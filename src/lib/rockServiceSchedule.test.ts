@@ -112,3 +112,38 @@ describe('matchRockSchedule channel normalisation', () => {
     expect(matchRockSchedule('MNL Crowne // September 30, 2026', SERVICES)).toBeNull();
   });
 });
+
+describe('matchRockSchedule dated one-off services', () => {
+  const DATED = [
+    { scheduleId: 637, name: 'MNL Metrotent 10AM (2026-12-06)' },
+    { scheduleId: 638, name: 'MNL Metrotent 4PM (2026-12-06)' },
+    { scheduleId: 864, name: 'MNL Podium 9AM (2026-11-29)' },
+    { scheduleId: 493, name: 'MNL Podium 9AM' },
+  ];
+
+  it('matches the live 2026-12-06 Metrotent runsheet titles to their dated schedules', () => {
+    expect(matchRockSchedule('MNL Metrotent (2026-12-06) // December 6, 2026 // 10AM', DATED)).toEqual({
+      scheduleId: 637,
+      isoDate: '2026-12-06',
+    });
+    expect(matchRockSchedule('MNL Metrotent (2026-12-06) // December 6, 2026 // 4PM', DATED)?.scheduleId).toBe(638);
+  });
+
+  it('also matches a dated schedule when the title leaves the date out', () => {
+    expect(matchRockSchedule('MNL Metrotent // December 6, 2026 // 10AM', DATED)?.scheduleId).toBe(637);
+  });
+
+  it('never matches a dated schedule on another date', () => {
+    expect(matchRockSchedule('MNL Metrotent // December 13, 2026 // 10AM', DATED)).toBeNull();
+    expect(matchRockSchedule('MNL Podium // December 6, 2026 // 9AM', DATED)?.scheduleId).toBe(493);
+  });
+
+  it('returns null when the title date disagrees with the title own date', () => {
+    expect(matchRockSchedule('MNL Metrotent (2026-12-13) // December 6, 2026 // 10AM', DATED)).toBeNull();
+  });
+
+  it('matches a dated time-less schedule by its base name', () => {
+    const services = [{ scheduleId: 9, name: 'MNL Family Night (2026-12-09)' }];
+    expect(matchRockSchedule('MNL Family Night // December 9, 2026 // 7PM', services)?.scheduleId).toBe(9);
+  });
+});
