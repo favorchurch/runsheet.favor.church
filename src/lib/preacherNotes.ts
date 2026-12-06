@@ -4,6 +4,25 @@ import type { PreacherNote } from '@/types/PreacherNotes';
 
 export const PREACHER_NOTES_ATTRIBUTE_KEY = 'PreacherNotes';
 export const PREACHER_NOTES_ATTRIBUTE_GUID = 'B69F2184-2101-44B4-84E3-D6B63B6CE151';
+/**
+ * Rock BinaryFileType "Runsheet Preacher Notes" that new PDFs upload into. The same Guid is
+ * created on prod and preview. It must not require view security: GetFile.ashx ignores the
+ * API key header, so the file Guid itself is the secret.
+ */
+export const PREACHER_NOTES_BINARY_FILE_TYPE_GUID = '7718c36e-16df-43df-b360-4faff63a4b82';
+const BINARY_FILE_PATH_RE = /^BinaryFile\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i;
+
+/** Stored note path for a BinaryFile: `BinaryFile/<guid>`. */
+export function buildBinaryFileNotePath(guid: string): string {
+  return `BinaryFile/${guid.toLowerCase()}`;
+}
+
+/** The BinaryFile Guid of a `BinaryFile/<guid>` note path, or null for any other path. */
+export function parseBinaryFileNotePath(path: string | null | undefined): string | null {
+  if (typeof path !== 'string') return null;
+  const match = BINARY_FILE_PATH_RE.exec(path);
+  return match ? match[1].toLowerCase() : null;
+}
 export const PREACHER_NOTES_MAX_BYTES = Math.floor(4.4 * 1024 * 1024); // 4.4 MB (~4,613,734 bytes)
 export const PREACHER_NOTES_MAX_COUNT = 10;
 export const PREACHER_NOTES_MAX_QUERY_STRING_LENGTH = 1800;
@@ -94,7 +113,8 @@ function escapeRegex(str: string): string {
 }
 
 /**
- * Validates a preacher note storage path. Accepts `PreacherNotes/(MNL|BNE|SEL|ALL)/<name>.pdf`,
+ * Validates a preacher note storage path. Accepts `BinaryFile/<guid>` (current uploads),
+ * `PreacherNotes/(MNL|BNE|SEL|ALL)/<name>.pdf` (Rock content folder, uploaded before Rock 18.8),
  * plus the earlier per-runsheet layout `PreacherNotes/<CAMPUS>/<that channelId>/<hex>/<name>.pdf`
  * so notes linked before the flat layout still open. Rejects `..`, backslashes and a leading slash.
  * Which runsheet owns a flat path is decided by its saved list, not by the path.
@@ -104,6 +124,8 @@ export function isValidNotePath(path: string | null | undefined, channelId: numb
   if (path.startsWith('/')) return false;
   if (path.includes('\\')) return false;
   if (path.includes('..')) return false;
+
+  if (parseBinaryFileNotePath(path)) return true;
 
   if (/^PreacherNotes\/(MNL|BNE|SEL|ALL)\/[^/]+\.pdf$/.test(path)) return true;
 

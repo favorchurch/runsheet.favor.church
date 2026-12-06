@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { renderRunsheetPdf } from '@/lib/runsheetExport';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { uploadRockContent } from '@/server-actions/internal/rockContentUpload';
+import { uploadRockBinaryFile } from '@/server-actions/internal/rockContentUpload';
 import { rockDelete, rockGet, rockPatch, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import {
   getPreacherNotesAttributeValue,
@@ -38,8 +38,7 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
 
 jest.mock('@/server-actions/internal/rockContentUpload', () => ({
   fetchRockContent: jest.fn(),
-  uploadRockContent: jest.fn(),
-  RockContentExistsError: class RockContentExistsError extends Error {},
+  uploadRockBinaryFile: jest.fn(),
 }));
 
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({
@@ -66,7 +65,7 @@ const mockRockPost = jest.mocked(rockPost);
 const mockRockPatch = jest.mocked(rockPatch);
 const mockRockPut = jest.mocked(rockPut);
 const mockRockDelete = jest.mocked(rockDelete);
-const mockUpload = jest.mocked(uploadRockContent);
+const mockUpload = jest.mocked(uploadRockBinaryFile);
 const mockGetNotes = jest.mocked(getPreacherNotesAttributeValue);
 const mockSetNotes = jest.mocked(setPreacherNotesAttributeValue);
 const mockRender = jest.mocked(renderRunsheetPdf);
@@ -162,7 +161,7 @@ beforeEach(() => {
   mockRockDelete.mockResolvedValue(null);
   mockGetNotes.mockResolvedValue([]);
   mockSetNotes.mockImplementation(async (_id, notes) => notes as any);
-  mockUpload.mockImplementation(async (folder, _file, name) => `${folder}${name}`);
+  mockUpload.mockImplementation(async () => ({ id: 7, guid: 'a1b2c3d4-0000-4000-8000-0123456789ab' }));
   mockRender.mockResolvedValue(Buffer.from('%PDF-1.4'));
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});

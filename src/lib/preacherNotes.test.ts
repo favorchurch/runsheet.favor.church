@@ -1,11 +1,13 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  buildBinaryFileNotePath,
   buildPreacherNotesFileName,
   buildPreacherNotesFolder,
   computePreacherNotesQueryString,
   formatContentDisposition,
   isPdf,
   isValidNotePath,
+  parseBinaryFileNotePath,
   parsePreacherNotes,
   sanitizeStorageFileName,
   serializePreacherNotes,
@@ -180,6 +182,28 @@ describe('buildPreacherNotesFileName', () => {
       '2026-10-12 10AM QA 1 final 100.pdf',
     );
     expect(buildPreacherNotesFileName('MNL // October 12, 2026 // 10AM', 'notes.pdf', 1)).toBe('2026-10-12 10AM notes.pdf');
+  });
+});
+
+describe('BinaryFile note paths', () => {
+  const guid = 'A1B2C3D4-0000-4000-8000-0123456789AB';
+
+  it('builds a lowercase BinaryFile/<guid> path that parses back and validates for any channel', () => {
+    const path = buildBinaryFileNotePath(guid);
+    expect(path).toBe('BinaryFile/a1b2c3d4-0000-4000-8000-0123456789ab');
+    expect(parseBinaryFileNotePath(path)).toBe(guid.toLowerCase());
+    expect(isValidNotePath(path, 42)).toBe(true);
+    expect(isValidNotePath(path, 'x')).toBe(true);
+  });
+
+  it('rejects malformed BinaryFile paths and does not parse Content folder paths', () => {
+    expect(parseBinaryFileNotePath('PreacherNotes/MNL/notes.pdf')).toBeNull();
+    expect(parseBinaryFileNotePath('BinaryFile/not-a-guid')).toBeNull();
+    expect(parseBinaryFileNotePath('BinaryFile/a1b2c3d4-0000-4000-8000-0123456789ab/extra')).toBeNull();
+    expect(parseBinaryFileNotePath('/BinaryFile/a1b2c3d4-0000-4000-8000-0123456789ab')).toBeNull();
+    expect(parseBinaryFileNotePath(null)).toBeNull();
+    expect(isValidNotePath('BinaryFile/not-a-guid', 42)).toBe(false);
+    expect(isValidNotePath('BinaryFile/a1b2c3d4-0000-4000-8000-0123456789ab/../x', 42)).toBe(false);
   });
 });
 
