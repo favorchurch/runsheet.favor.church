@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { formatContentDisposition, isValidNotePath } from '@/lib/preacherNotes';
-import { fetchRockContent } from '@/server-actions/internal/rockContentUpload';
+import { formatContentDisposition, isValidNotePath, parseBinaryFileNotePath } from '@/lib/preacherNotes';
+import { fetchRockBinaryFile, fetchRockContent } from '@/server-actions/internal/rockContentUpload';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 
@@ -55,7 +55,10 @@ export async function GET(request: Request) {
     // Fetch and stream from Rock
     let rockResponse: Response;
     try {
-      rockResponse = await fetchRockContent(pathParam);
+      const binaryFileGuid = parseBinaryFileNotePath(pathParam);
+      rockResponse = binaryFileGuid
+        ? await fetchRockBinaryFile(binaryFileGuid)
+        : await fetchRockContent(pathParam);
     } catch (rockError) {
       console.error('Failed to fetch content from Rock:', rockError);
       return NextResponse.json({ error: 'Could not fetch file from storage.' }, { status: 404 });

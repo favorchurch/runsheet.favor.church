@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { PREACHER_NOTES_MAX_BYTES } from '@/lib/preacherNotes';
+import { PREACHER_NOTES_BINARY_FILE_TYPE_GUID, PREACHER_NOTES_MAX_BYTES } from '@/lib/preacherNotes';
 import {
+  fetchRockBinaryFile,
   fetchRockContent,
-  RockContentExistsError,
-  uploadRockContent,
+  uploadRockBinaryFile,
 } from '@/server-actions/internal/rockContentUpload';
 import {
   getPreacherNotesAttributeValue,
@@ -28,9 +28,9 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
 }));
 
 jest.mock('@/server-actions/internal/rockContentUpload', () => ({
+  fetchRockBinaryFile: jest.fn(),
   fetchRockContent: jest.fn(),
-  uploadRockContent: jest.fn(),
-  RockContentExistsError: class RockContentExistsError extends Error {},
+  uploadRockBinaryFile: jest.fn(),
 }));
 
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({
@@ -47,7 +47,9 @@ jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({
 
 const mockGetRockSession = jest.mocked(getRockSession);
 const mockRockGet = jest.mocked(rockGet);
-const mockUploadRockContent = jest.mocked(uploadRockContent);
+const BINARY_GUID = 'a1b2c3d4-0000-4000-8000-0123456789ab';
+const mockUploadRockBinaryFile = jest.mocked(uploadRockBinaryFile);
+const mockFetchRockBinaryFile = jest.mocked(fetchRockBinaryFile);
 const mockFetchRockContent = jest.mocked(fetchRockContent);
 const mockGetAttributeValue = jest.mocked(getPreacherNotesAttributeValue);
 const mockSetAttributeValue = jest.mocked(setPreacherNotesAttributeValue);
@@ -61,7 +63,7 @@ function session(campus: 'MNL' | 'BNE', editor: boolean) {
 }
 
 function expectNoRockStorageOrAttributeCalls() {
-  expect(mockUploadRockContent).not.toHaveBeenCalled();
+  expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
   expect(mockFetchRockContent).not.toHaveBeenCalled();
   expect(mockGetAttributeValue).not.toHaveBeenCalled();
   expect(mockSetAttributeValue).not.toHaveBeenCalled();
@@ -265,7 +267,7 @@ describe('runsheet-notes route handlers access and validation', () => {
       expect(response.status).toBe(400);
       const json = await response.json();
       expect(json.error).toContain('Only PDF files');
-      expect(mockUploadRockContent).not.toHaveBeenCalled();
+      expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('rejects files exceeding PREACHER_NOTES_MAX_BYTES with 413', async () => {
@@ -285,7 +287,7 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const response = await postUpload(request);
       expect(response.status).toBe(413);
-      expect(mockUploadRockContent).not.toHaveBeenCalled();
+      expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('rejects non-PDF magic bytes with 400', async () => {
@@ -303,13 +305,13 @@ describe('runsheet-notes route handlers access and validation', () => {
       expect(response.status).toBe(400);
       const json = await response.json();
       expect(json.error).toContain('magic bytes');
-      expect(mockUploadRockContent).not.toHaveBeenCalled();
+      expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('successfully uploads valid PDF, updates attribute list, and returns new list', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      const returnedPath = 'PreacherNotes/MNL/2026-08-16_10AM_notes.pdf';
-      mockUploadRockContent.mockResolvedValueOnce(returnedPath);
+      const returnedPath = `BinaryFile/${BINARY_GUID}`;
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: BINARY_GUID });
       mockGetAttributeValue.mockResolvedValueOnce([]);
       mockSetAttributeValue.mockImplementation(async (_chId, notes) => notes as any);
 
@@ -330,9 +332,9 @@ describe('runsheet-notes route handlers access and validation', () => {
       expect(json.notes[0].name).toBe('2026-08-16 10AM notes.pdf');
       expect(json.notes[0].path).toBe(returnedPath);
 
-      expect(mockUploadRockContent).toHaveBeenCalledTimes(1);
-      expect(mockUploadRockContent).toHaveBeenCalledWith(
-        'PreacherNotes/MNL/',
+      expect(mockUploadRockBinaryFile).toHaveBeenCalledTimes(1);
+      expect(mockUploadRockBinaryFile).toHaveBeenCalledWith(
+        PREACHER_NOTES_BINARY_FILE_TYPE_GUID,
         expect.anything(),
         '2026-08-16 10AM notes.pdf',
       );
@@ -341,8 +343,8 @@ describe('runsheet-notes route handlers access and validation', () => {
 
     it('names the stored file after the service date and time and sanitizes the original name', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      const returnedPath = 'PreacherNotes/MNL/2026-08-16_10AM_Sermon.pdf';
-      mockUploadRockContent.mockResolvedValueOnce(returnedPath);
+      const returnedPath = `BinaryFile/${BINARY_GUID}`;
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: BINARY_GUID });
       mockGetAttributeValue.mockResolvedValueOnce([]);
       mockSetAttributeValue.mockImplementation(async (_chId, notes) => notes as any);
 
@@ -356,8 +358,8 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const response = await postUpload(request);
       expect(response.status).toBe(200);
-      expect(mockUploadRockContent).toHaveBeenCalledWith(
-        'PreacherNotes/MNL/',
+      expect(mockUploadRockBinaryFile).toHaveBeenCalledWith(
+        PREACHER_NOTES_BINARY_FILE_TYPE_GUID,
         expect.anything(),
         '2026-08-16 10AM Sermon.pdf',
       );
@@ -367,14 +369,12 @@ describe('runsheet-notes route handlers access and validation', () => {
       expect(json.notes[0].path).toBe(returnedPath);
     });
 
-    it('retries with a numbered name when Rock already holds the file name', async () => {
+    it('uploads a repeated file name as its own BinaryFile without renaming it', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      const returnedPath = 'PreacherNotes/MNL/2026-08-16_10AM_notes_3.pdf';
-      mockUploadRockContent
-        .mockRejectedValueOnce(new RockContentExistsError())
-        .mockRejectedValueOnce(new RockContentExistsError())
-        .mockResolvedValueOnce(returnedPath);
-      mockGetAttributeValue.mockResolvedValue([]);
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 8, guid: BINARY_GUID });
+      mockGetAttributeValue.mockResolvedValue([
+        { name: '2026-08-16 10AM notes.pdf', path: 'BinaryFile/00000000-0000-4000-8000-000000000001' },
+      ]);
       mockSetAttributeValue.mockImplementation(async (_chId, notes) => notes as any);
 
       const formData = new FormData();
@@ -387,21 +387,19 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const response = await postUpload(request);
       expect(response.status).toBe(200);
-      expect(mockUploadRockContent.mock.calls.map((call) => call[2])).toEqual([
+      expect(mockUploadRockBinaryFile.mock.calls.map((call: any[]) => call[2])).toEqual([
         '2026-08-16 10AM notes.pdf',
-        '2026-08-16 10AM notes_2.pdf',
-        '2026-08-16 10AM notes_3.pdf',
       ]);
 
       const json = await response.json();
-      expect(json.notes[0].name).toBe('2026-08-16 10AM notes_3.pdf');
-      expect(json.notes[0].path).toBe(returnedPath);
+      expect(json.notes).toHaveLength(2);
+      expect(json.notes[1].path).toBe(`BinaryFile/${BINARY_GUID}`);
     });
 
     it('returns 500 and does not link note if returned path fails isValidNotePath', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      // Rock returned an invalid path (e.g. wrong channelId or invalid segment)
-      mockUploadRockContent.mockResolvedValueOnce('PreacherNotes/MNL/99/invalid/notes.pdf');
+      // Rock returned a Guid that does not form a valid note path
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: 'not-a-guid' });
 
       const formData = new FormData();
       formData.append('file', createPdfFile('notes.pdf'));
@@ -421,7 +419,7 @@ describe('runsheet-notes route handlers access and validation', () => {
 
     it('returns 500 stating file reached Rock but was not linked if attribute read throws after upload', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      mockUploadRockContent.mockResolvedValueOnce('PreacherNotes/MNL/42/deadbeef/notes.pdf');
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: BINARY_GUID });
       mockGetAttributeValue.mockResolvedValueOnce([]); // pre-check before upload succeeds
       mockGetAttributeValue.mockRejectedValueOnce(new Error('Rock attribute read failed')); // read inside mutate throws after upload
 
@@ -442,7 +440,7 @@ describe('runsheet-notes route handlers access and validation', () => {
 
     it('returns 500 stating file reached Rock but was not linked if attribute save throws', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      mockUploadRockContent.mockResolvedValueOnce('PreacherNotes/MNL/42/deadbeef/notes.pdf');
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: BINARY_GUID });
       mockGetAttributeValue.mockResolvedValueOnce([]);
       mockSetAttributeValue.mockRejectedValueOnce(new Error('Rock attribute write failed'));
 
@@ -482,7 +480,7 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const json = await response.json();
       expect(json.error).toBe('A runsheet can hold up to 10 Preacher Notes PDFs');
-      expect(mockUploadRockContent).not.toHaveBeenCalled();
+      expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('rejects upload with 400 and clear message when note list with long ASCII names exceeds query string budget before sending to Rock', async () => {
@@ -507,7 +505,7 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const json = await response.json();
       expect(json.error).toBe('Too many or too long Preacher Notes names; unlink one or shorten file names');
-      expect(mockUploadRockContent).not.toHaveBeenCalled();
+      expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('rejects upload with 400 and clear message when note list with Korean names exceeds query string budget before sending to Rock', async () => {
@@ -533,13 +531,12 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const json = await response.json();
       expect(json.error).toBe('Too many or too long Preacher Notes names; unlink one or shorten file names');
-      expect(mockUploadRockContent).not.toHaveBeenCalled();
+      expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('returns 400 "A runsheet can hold up to 10 Preacher Notes PDFs" when runsheet list reaches 10 between pre-check and mutate', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      const returnedPath = 'PreacherNotes/MNL/42/deadbeef/notes.pdf';
-      mockUploadRockContent.mockResolvedValueOnce(returnedPath);
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: BINARY_GUID });
 
       const nineNotes = Array.from({ length: 9 }, (_, i) => ({
         name: `note_${i}.pdf`,
@@ -568,15 +565,14 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const json = await response.json();
       expect(json.error).toBe('A runsheet can hold up to 10 Preacher Notes PDFs');
-      expect(mockUploadRockContent).toHaveBeenCalledTimes(1);
+      expect(mockUploadRockBinaryFile).toHaveBeenCalledTimes(1);
       // setPreacherNotesAttributeValue was not called because mutate callback threw
       expect(mockSetAttributeValue).not.toHaveBeenCalled();
     });
 
     it('returns 400 "Too many or too long Preacher Notes names..." when query string budget is exceeded between pre-check and mutate', async () => {
       mockGetRockSession.mockResolvedValue(session('MNL', true));
-      const returnedPath = 'PreacherNotes/MNL/42/deadbeef/notes.pdf';
-      mockUploadRockContent.mockResolvedValueOnce(returnedPath);
+      mockUploadRockBinaryFile.mockResolvedValueOnce({ id: 7, guid: BINARY_GUID });
 
       // Fast-path sees empty list
       mockGetAttributeValue.mockResolvedValueOnce([]);
@@ -600,7 +596,7 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       const json = await response.json();
       expect(json.error).toBe('Too many or too long Preacher Notes names; unlink one or shorten file names');
-      expect(mockUploadRockContent).toHaveBeenCalledTimes(1);
+      expect(mockUploadRockBinaryFile).toHaveBeenCalledTimes(1);
       expect(mockSetAttributeValue).not.toHaveBeenCalled();
     });
   });
@@ -656,6 +652,37 @@ describe('runsheet-notes route handlers access and validation', () => {
         'inline; filename="Sermon _Quote_ Notes.pdf"; filename*=UTF-8\'\'Sermon%20%22Quote%22%20Notes.pdf',
       );
       expect(response.headers.get('Content-Length')).toBe('2048');
+    });
+
+    it('streams a BinaryFile note through GetFile and leaves the Content folder alone', async () => {
+      mockGetRockSession.mockResolvedValue(session('MNL', true));
+      const targetPath = `BinaryFile/${BINARY_GUID}`;
+      mockGetAttributeValue.mockResolvedValueOnce([{ name: 'notes.pdf', path: targetPath }]);
+      mockFetchRockBinaryFile.mockResolvedValueOnce(
+        new Response(new ReadableStream(), { status: 200, headers: { 'Content-Length': '512' } }),
+      );
+
+      const request = new Request(`http://localhost:8000/api/runsheet-notes/file?channelId=42&path=${encodeURIComponent(targetPath)}`);
+      const response = await getFile(request);
+
+      expect(response.status).toBe(200);
+      expect(mockFetchRockBinaryFile).toHaveBeenCalledWith(BINARY_GUID);
+      expect(mockFetchRockContent).not.toHaveBeenCalled();
+      expect(response.headers.get('Content-Type')).toBe('application/pdf');
+      expect(response.headers.get('Content-Length')).toBe('512');
+    });
+
+    it('rejects a BinaryFile path that is not in the runsheet saved list', async () => {
+      mockGetRockSession.mockResolvedValue(session('MNL', true));
+      mockGetAttributeValue.mockResolvedValueOnce([
+        { name: 'notes.pdf', path: 'BinaryFile/00000000-0000-4000-8000-000000000001' },
+      ]);
+
+      const request = new Request(`http://localhost:8000/api/runsheet-notes/file?channelId=42&path=${encodeURIComponent(`BinaryFile/${BINARY_GUID}`)}`);
+      const response = await getFile(request);
+
+      expect(response.status).toBe(404);
+      expect(mockFetchRockBinaryFile).not.toHaveBeenCalled();
     });
 
     it('sets attachment disposition when download=true or download=1', async () => {

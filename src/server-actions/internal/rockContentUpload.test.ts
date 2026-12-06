@@ -1,10 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
+  fetchRockBinaryFile,
   fetchRockContent,
   fetchRockContentStream,
   getRockRootUrl,
-  RockContentExistsError,
-  uploadRockContent,
+  uploadRockBinaryFile,
 } from './rockContentUpload';
 import { ROCK_API_KEY, ROCK_API_URL } from '@/constants/server';
 
@@ -25,101 +25,133 @@ describe('rockContentUpload', () => {
     });
   });
 
-  describe('uploadRockContent', () => {
-    it('posts multipart with FolderPath and file, Authorization-Token, and returns FileName', async () => {
-      const returnedFileName = 'PreacherNotes/MNL/42/deadbeef/notes.pdf';
-      mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ FileName: returnedFileName }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
-      );
+  describe('uploadRockBinaryFile', () => {
+    const TYPE_GUID = '7718c36e-16df-43df-b360-4faff63a4b82';
+    const lookupOk = () =>
+      new Response(JSON.stringify([{ Guid: 'A1B2C3D4-0000-4000-8000-0123456789AB' }]), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
 
-      const buffer = Buffer.from('%PDF-1.4 test');
-      const folder = 'PreacherNotes/MNL/42/deadbeef/';
-      const result = await uploadRockContent(folder, buffer, 'notes.pdf');
+    it('posts multipart to BinaryFiles/Upload with the key header, then resolves the Guid', async () => {
+      mockFetch.mockResolvedValueOnce(new Response('42', { status: 201 }));
+      mockFetch.mockResolvedValueOnce(lookupOk());
 
-      expect(result).toBe(returnedFileName);
-      expect(mockFetch).toHaveBeenCalledTimes(1);
+      const result = await uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf');
 
-      const [url, init] = mockFetch.mock.calls[0];
-      expect(url).toBe(`${getRockRootUrl()}/FileUploader.ashx`);
-      expect(init?.method).toBe('POST');
-      expect((init?.headers as Record<string, string>)['Authorization-Token']).toBe(ROCK_API_KEY);
-      expect(init?.signal).toBeDefined();
+      expect(result).toEqual({ id: 42, guid: 'a1b2c3d4-0000-4000-8000-0123456789ab' });
+      expect(mockFetch).toHaveBeenCalledTimes(2);
 
-      const body = init?.body as FormData;
+      const [uploadUrl, uploadInit] = mockFetch.mock.calls[0];
+      expect(uploadUrl).toBe(`${ROCK_API_URL.replace(/\/+$/, '')}/BinaryFiles/Upload?binaryFileTypeGuid=${TYPE_GUID}`);
+      expect(uploadInit?.method).toBe('POST');
+      expect((uploadInit?.headers as Record<string, string>)['Authorization-Token']).toBe(ROCK_API_KEY);
+      expect(uploadInit?.signal).toBeDefined();
+      const body = uploadInit?.body as FormData;
       expect(body).toBeInstanceOf(FormData);
-      expect(body.get('FolderPath')).toBe(folder);
-      const fileEntry = body.get('file');
-      expect(fileEntry).toBeTruthy();
+      const fileEntry = body.get('file') as File;
+      expect(fileEntry.name).toBe('notes.pdf');
+      expect(fileEntry.type).toBe('application/pdf');
+
+      const [lookupUrl, lookupInit] = mockFetch.mock.calls[1];
+      expect(String(lookupUrl)).toContain('/BinaryFiles?');
+      const lookupParams = new URL(String(lookupUrl)).searchParams;
+      expect(lookupParams.get('$filter')).toBe('Id eq 42');
+      expect(lookupParams.get('$select')).toBe('Guid');
+      expect((lookupInit?.headers as Record<string, string>)['Authorization-Token']).toBe(ROCK_API_KEY);
     });
 
     it('throws sanitized error on non-2xx without leaking token or raw body', async () => {
       const secretToken = ROCK_API_KEY || 'super-secret-rock-token';
-      const sensitiveRockBody = '<html>Internal Rock stack trace with database password and token</html>';
-
       mockFetch.mockResolvedValueOnce(
-        new Response(sensitiveRockBody, {
-          status: 500,
-          statusText: 'Internal Server Error',
+        new Response('<html>Internal Rock stack trace with database password and token</html>', {
+          status: 401,
+          statusText: 'Unauthorized',
         }),
       );
 
-      const buffer = Buffer.from('%PDF-1.4 test');
       let caughtError: any;
       try {
-        await uploadRockContent('PreacherNotes/MNL/42/deadbeef/', buffer, 'notes.pdf');
+        await uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf');
       } catch (err: any) {
         caughtError = err;
       }
 
       expect(caughtError).toBeDefined();
-      expect(caughtError.message).toMatch(/Rock upload failed with status 500: Internal Server Error/);
+      expect(caughtError.message).toMatch(/Rock upload failed with status 401: Unauthorized/);
       expect(caughtError.message).not.toContain(secretToken);
       expect(caughtError.message).not.toContain('stack trace');
       expect(caughtError.message).not.toContain('database password');
     });
 
-    it('throws RockContentExistsError when Rock refuses to overwrite an existing file', async () => {
-      mockFetch.mockResolvedValueOnce(new Response('File already exists.', { status: 400 }));
-
-      await expect(
-        uploadRockContent('PreacherNotes/MNL/', Buffer.from('%PDF-1.4 test'), 'notes.pdf'),
-      ).rejects.toBeInstanceOf(RockContentExistsError);
-    });
-
-    it('keeps the sanitized error for other 400 responses', async () => {
-      mockFetch.mockResolvedValueOnce(new Response('Invalid folder path.', { status: 400, statusText: 'Bad Request' }));
-
-      await expect(
-        uploadRockContent('PreacherNotes/MNL/', Buffer.from('%PDF-1.4 test'), 'notes.pdf'),
-      ).rejects.toThrow(/Rock upload failed with status 400/);
-    });
-
     it('throws sanitized error on network error or timeout during upload', async () => {
-      mockFetch.mockRejectedValueOnce(
-        new DOMException('The operation was aborted due to timeout', 'TimeoutError'),
-      );
+      mockFetch.mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
 
-      const buffer = Buffer.from('%PDF-1.4 test');
-      await expect(
-        uploadRockContent('PreacherNotes/MNL/42/deadbeef/', buffer, 'notes.pdf'),
-      ).rejects.toThrow(/Rock upload network error: The operation was aborted due to timeout/);
+      await expect(uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf')).rejects.toThrow(
+        /Rock upload network error: The operation was aborted due to timeout/,
+      );
     });
 
-    it('throws when FileName is missing from Rock JSON response', async () => {
+    it('throws when Rock does not answer with a BinaryFile id', async () => {
+      mockFetch.mockResolvedValueOnce(new Response('not a number', { status: 201 }));
+
+      await expect(uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf')).rejects.toThrow(
+        /missing BinaryFile id/,
+      );
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+    });
+
+    it('throws when the Guid lookup returns no row or a bad Guid', async () => {
+      mockFetch.mockResolvedValueOnce(new Response('42', { status: 201 }));
+      mockFetch.mockResolvedValueOnce(new Response('[]', { status: 200 }));
+
+      await expect(uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf')).rejects.toThrow(
+        /missing BinaryFile guid/,
+      );
+    });
+
+    it('throws a sanitized error when the Guid lookup fails', async () => {
+      mockFetch.mockResolvedValueOnce(new Response('42', { status: 201 }));
+      mockFetch.mockResolvedValueOnce(new Response('secret detail', { status: 401, statusText: 'Unauthorized' }));
+
+      const err: any = await uploadRockBinaryFile(TYPE_GUID, Buffer.from('%PDF-1.4 test'), 'notes.pdf').catch((e) => e);
+      expect(err.message).toMatch(/Rock upload failed with status 401: Unauthorized/);
+      expect(err.message).not.toContain('secret detail');
+    });
+  });
+
+  describe('fetchRockBinaryFile', () => {
+    it('refuses a 200 response that is not a PDF (a Rock error page)', async () => {
       mockFetch.mockResolvedValueOnce(
-        new Response(JSON.stringify({ other: 'field' }), {
-          status: 200,
-          headers: { 'Content-Type': 'application/json' },
-        }),
+        new Response('<html>Rock - Error</html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
       );
 
-      const buffer = Buffer.from('%PDF-1.4 test');
-      await expect(
-        uploadRockContent('PreacherNotes/MNL/42/deadbeef/', buffer, 'notes.pdf'),
-      ).rejects.toThrow(/missing FileName/);
+      await expect(fetchRockBinaryFile('a1b2c3d4-0000-4000-8000-0123456789ab')).rejects.toThrow(
+        /response is not a PDF/,
+      );
+    });
+
+    it('fetches {ROCK_ROOT}/GetFile.ashx?guid= without the API key header', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response('%PDF', { status: 200, headers: { 'Content-Type': 'application/pdf' } }),
+      );
+
+      const response = await fetchRockBinaryFile('a1b2c3d4-0000-4000-8000-0123456789ab');
+
+      expect(response.ok).toBe(true);
+      const [url, init] = mockFetch.mock.calls[0];
+      expect(url).toBe(`${getRockRootUrl()}/GetFile.ashx?guid=a1b2c3d4-0000-4000-8000-0123456789ab`);
+      expect(init?.method).toBe('GET');
+      expect(init?.headers).toBeUndefined();
+      expect(init?.signal).toBeDefined();
+    });
+
+    it('throws sanitized error on non-2xx and on network error', async () => {
+      mockFetch.mockResolvedValueOnce(new Response('Sensitive details', { status: 403, statusText: 'Forbidden' }));
+      await expect(fetchRockBinaryFile('a1b2c3d4-0000-4000-8000-0123456789ab')).rejects.toThrow(/Rock fetch failed with status 403: Forbidden/);
+
+      mockFetch.mockRejectedValueOnce(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      await expect(fetchRockBinaryFile('a1b2c3d4-0000-4000-8000-0123456789ab')).rejects.toThrow(/Rock fetch network error/);
     });
   });
 
