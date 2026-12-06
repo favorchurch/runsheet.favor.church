@@ -55,8 +55,9 @@ describe('rockContentUpload', () => {
 
       const [lookupUrl, lookupInit] = mockFetch.mock.calls[1];
       expect(String(lookupUrl)).toContain('/BinaryFiles?');
-      expect(decodeURIComponent(String(lookupUrl))).toContain('$filter=Id eq 42');
-      expect(decodeURIComponent(String(lookupUrl))).toContain('$select=Guid');
+      const lookupParams = new URL(String(lookupUrl)).searchParams;
+      expect(lookupParams.get('$filter')).toBe('Id eq 42');
+      expect(lookupParams.get('$select')).toBe('Guid');
       expect((lookupInit?.headers as Record<string, string>)['Authorization-Token']).toBe(ROCK_API_KEY);
     });
 
@@ -120,8 +121,20 @@ describe('rockContentUpload', () => {
   });
 
   describe('fetchRockBinaryFile', () => {
+    it('refuses a 200 response that is not a PDF (a Rock error page)', async () => {
+      mockFetch.mockResolvedValueOnce(
+        new Response('<html>Rock - Error</html>', { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' } }),
+      );
+
+      await expect(fetchRockBinaryFile('a1b2c3d4-0000-4000-8000-0123456789ab')).rejects.toThrow(
+        /response is not a PDF/,
+      );
+    });
+
     it('fetches {ROCK_ROOT}/GetFile.ashx?guid= without the API key header', async () => {
-      mockFetch.mockResolvedValueOnce(new Response('%PDF', { status: 200 }));
+      mockFetch.mockResolvedValueOnce(
+        new Response('%PDF', { status: 200, headers: { 'Content-Type': 'application/pdf' } }),
+      );
 
       const response = await fetchRockBinaryFile('a1b2c3d4-0000-4000-8000-0123456789ab');
 

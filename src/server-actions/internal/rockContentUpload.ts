@@ -123,6 +123,12 @@ export async function fetchRockBinaryFile(guid: string): Promise<Response> {
     throw new Error(`Rock fetch failed with status ${response.status}: ${response.statusText || 'Fetch error'}`);
   }
 
+  // Rock answers some failures with a 200 HTML error page; never relay one as a PDF.
+  if (!/^application\/pdf\b/i.test(response.headers.get('content-type') || '')) {
+    await response.body?.cancel().catch(() => undefined);
+    throw new Error('Rock fetch failed: response is not a PDF');
+  }
+
   return response;
 }
 
