@@ -15,3 +15,17 @@ This is the one canonical testing section for agents. Details (tiers, Jest env s
 - **CI:** the only GitHub workflow is `.github/workflows/secret-scan.yml`, so there is no CI test gate today. Vercel builds on every push. Actions permissions are `allowed_actions: local_only` (checked with `gh api repos/favorchurch/runsheet.favor.church/actions/permissions`), which allows only actions defined in repositories owned by this org or enterprise. `secret-scan.yml` uses the external `actions/checkout@v4`, so it cannot run today: every run ends in `startup_failure` (`gh run list --workflow secret-scan.yml`). Fixing that belongs to rock-steward#157.
 - **Receipts:** if a PR has a GitHub Actions test run, inspect that run. Otherwise quote the local command output with its exit code in the PR or issue.
 - **Ownership:** [rock-steward#157](https://github.com/favorchurch/rock-steward/issues/157) owns CI cadence, caching, runner and action permissions, required-check semantics and rollout. Do not add a second testing section here or in CLAUDE.md.
+
+<!-- favor-review-policy:start -->
+## Mandatory Favor PR review
+
+Every pull request in this repository **MUST** be reviewed by Favor Review, the canonical PR review service, by posting the PR comment `/review` (default reviewer). Use `gh pr comment <n> --body "/review"`.
+
+- **MUST NOT** replace it with self-review, a locally dispatched reviewer, a subagent, a direct model call or `@claude review`. These may supplement it only.
+- **MUST** honor an explicit reviewer choice with the documented syntax: `/review codex`, `/review sonnet`, `/review opus`, `/review sonnet sub`, `/review opus sub` (default is `/review` or `/review shared`). Never switch reviewer silently.
+- **MUST** confirm the published review is for the PR's current HEAD and base, and resolve blocking findings before merging. After any push, request the review again with the same command.
+- **MUST** fail visibly: if the review fails, is unavailable, or the reviewer's subscription is exhausted, say so on the PR and stop. Do not merge on an acknowledgement alone. Only if the service is genuinely unavailable for this repository and repository policy permits another independent review may you use one, recorded on the PR as a **bootstrap exception** (never called a Favor Review).
+- Reviews never authorize a merge by themselves; branch protection, required checks and deployment rules still apply.
+
+Full instructions: the `favor-review` skill in https://github.com/favorchurch/favor-skills and https://github.com/favorchurch/favor-review/blob/main/docs/USAGE.md.
+<!-- favor-review-policy:end -->
