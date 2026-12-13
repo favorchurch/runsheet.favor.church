@@ -200,7 +200,30 @@ describe('viewer suggests an event', () => {
         sourceRef: '42',
       }),
     );
-    expect(await screen.findByRole('status')).toHaveTextContent(/already on the MNL editors' review list/);
+    expect(await screen.findByRole('status')).toHaveTextContent(/already awaiting review by MNL editors/);
+  });
+
+  it('says an existing pending suggestion keeps its original details when new times and venue are typed', async () => {
+    mockSuggest.mockResolvedValue({
+      success: true,
+      existing: true,
+      suggestion: suggestion({ title: 'Prayer Night', sessions: ['7PM'], venue: null }),
+    });
+    wrapWithQuery(<RunsheetManager user={viewerUser} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /suggest one/i }));
+    fireEvent.change(screen.getByLabelText(/^date$/i), { target: { value: '2099-04-03' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer Night' } });
+    fireEvent.change(screen.getByLabelText(/session times/i), { target: { value: '7PM, 9:00 pm' } });
+    fireEvent.change(screen.getByLabelText(/venue/i), { target: { value: 'Main Auditorium' } });
+    fireEvent.click(screen.getByRole('button', { name: /^suggest this event$/i }));
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent(/"Prayer Night" is already awaiting review by MNL editors/),
+    );
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent(/session times and venue you just entered were not added/i);
+    expect(status).not.toHaveTextContent(/suggestion sent/i);
   });
 
   it('shows the server error and keeps the button for a retry when a suggestion fails', async () => {

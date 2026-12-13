@@ -15,7 +15,7 @@ const SUGGEST_FAILED = 'Could not send the suggestion. Please try again.';
 function confirmationMessage(result: SuggestEventResult, campus: string, fallbackTitle: string): string {
   const label = `"${result.suggestion?.title ?? fallbackTitle}"`;
   return result.existing
-    ? `${label} is already on the ${campus} editors' review list.`
+    ? `${label} is already awaiting review by ${campus} editors. The session times and venue you just entered were not added.`
     : `Suggestion sent. ${campus} editors will review ${label}.`;
 }
 
