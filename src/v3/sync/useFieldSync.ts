@@ -1,0 +1,47 @@
+'use client';
+
+import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { createFieldSync, summarize, type FieldSaveTransport, type FieldSync, type FieldSyncSnapshot } from './fieldSync';
+import { validateLocalField } from './values';
+
+export interface UseFieldSyncOptions {
+  save: FieldSaveTransport;
+  online: boolean;
+  debounceMs?: number;
+}
+
+/**
+ * One field save engine for the life of the workspace, so switching between Timeline and Bulk edit
+ * (or closing the editor) keeps every unsaved value. Leaving the page with unsaved values asks first.
+ */
+export function useFieldSync({ save, online, debounceMs }: UseFieldSyncOptions): { sync: FieldSync; snapshot: FieldSyncSnapshot } {
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  const syncRef = useRef<FieldSync | null>(null);
+  if (!syncRef.current) {
+    syncRef.current = createFieldSync({
+      save: (request) => saveRef.current(request),
+      online,
+      debounceMs,
+      validate: validateLocalField,
+    });
+  }
+  const sync = syncRef.current;
+
+  useEffect(() => sync.setOnline(online), [sync, online]);
+  useEffect(() => () => sync.dispose(), [sync]);
+
+  const snapshot = useSyncExternalStore(sync.subscribe, sync.getSnapshot, sync.getSnapshot);
+
+  const unsaved = summarize(snapshot).kind !== 'saved';
+  useEffect(() => {
+    if (!unsaved) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsaved]);
+
+  return { sync, snapshot };
+}

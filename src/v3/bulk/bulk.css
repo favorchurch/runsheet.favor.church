@@ -1,0 +1,136 @@
+/*
+ * Bulk edit grid (SPEC "Editing", D07, D08): 40px cells, a sticky header row and activity column,
+ * scrolling inside its own frame so the page never scrolls sideways. Values come only from tokens.css.
+ */
+.v3 .v3-bk {
+  display: flex;
+  flex-direction: column;
+  height: calc(100dvh - var(--row-min) - var(--s1) - 1px);
+}
+.v3 .v3-bk-wrap {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+.v3 .v3-bk-grid {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  min-width: calc(var(--side) * 4);
+  font-size: var(--t-m);
+}
+.v3 .v3-bk-grid thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--sunk);
+  text-align: left;
+  font-size: var(--t-s);
+  font-weight: 700;
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--ink);
+  border-right: 1px solid var(--rule);
+  white-space: nowrap;
+}
+.v3 .v3-bk-grid tbody th,
+.v3 .v3-bk-grid td {
+  border-bottom: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  padding: 0;
+  vertical-align: top;
+  background: var(--surface);
+  text-align: left;
+  font-weight: 400;
+}
+.v3 .v3-bk-grid .v3-bk-sticky {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+}
+.v3 .v3-bk-grid thead .v3-bk-sticky {
+  z-index: 3;
+}
+.v3 .v3-bk-title {
+  min-width: calc(var(--s7) * 4 + var(--s5) + var(--s1));
+}
+.v3 .v3-bk-ppl {
+  min-width: calc(var(--s7) * 3 + var(--s4));
+}
+.v3 .v3-bk-rich {
+  min-width: calc(var(--s7) * 4 + var(--s2));
+}
+.v3 .v3-bk-grid input {
+  display: block;
+  width: 100%;
+  min-height: var(--cell);
+  border: 0;
+  background: transparent;
+  padding: var(--s2) var(--s3);
+  line-height: 1.4;
+  font-size: var(--t-m);
+}
+.v3 .v3-bk-title input {
+  font-weight: 700;
+}
+.v3 .v3-bk-num input {
+  width: calc(var(--s7) + var(--s4));
+  text-align: right;
+  font-weight: 700;
+}
+.v3 .v3-bk-grid input[aria-invalid='true'] {
+  color: var(--bad);
+}
+.v3 .v3-bk-grid td.v3-bk-ro {
+  padding: var(--s2) var(--s3);
+  background: var(--bg);
+  white-space: nowrap;
+  color: var(--muted);
+}
+.v3 .v3-bk-grid td.v3-bk-ro.v3-bk-ppl {
+  white-space: normal;
+  color: var(--ink);
+}
+.v3 .v3-bk-view {
+  min-height: var(--cell);
+  padding: var(--s2) var(--s3);
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+.v3 .v3-bk-grid input:focus-visible,
+.v3 .v3-bk-view:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+  border-radius: 0;
+}
+/* a cell that did not save: tinted, and it says so to screen readers */
+.v3 .v3-bk-grid .v3-bk-bad {
+  background: var(--warn-soft);
+}
+.v3 .v3-bk-on .v3-fmt {
+  margin: var(--s1);
+}
+.v3 .v3-bk-on .v3-rte-c {
+  min-height: var(--cell);
+  border: 0;
+  border-radius: 0;
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-m);
+  line-height: 1.4;
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.v3 .v3-bk-on .v3-note {
+  margin: var(--s1);
+}
+.v3 .v3-bk-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s4);
+  align-items: center;
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--rule);
+  background: var(--bg);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
