@@ -140,6 +140,29 @@ describe('opening a service', () => {
     expect(hook.result.current.toast).toBeNull();
   });
 
+  it('lands a change saved between reading awareness and the log, and keeps the history marked', async () => {
+    const s = store({ lastSeen: 1 });
+    land(s, entry(2, PAOLO, ACT.sermon, 'Before opening'));
+    const client = fakeClient(s);
+    const read = client.getAwareness.getMockImplementation()!;
+    client.getAwareness.mockImplementationOnce(async (channelId: number) => {
+      const result = await read(channelId);
+      land(s, entry(3, PAOLO, ACT.mc2));
+      return result;
+    });
+    const onRemoteChange = jest.fn();
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client, onRemoteChange }));
+    await flush();
+    expect(onRemoteChange).toHaveBeenCalledTimes(1);
+    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    expect(hook.result.current.changes?.items.map((c) => c.itemId).sort()).toEqual([ACT.mc2, ACT.sermon].sort());
+    // The next poll starts after it, so nothing lands twice.
+    await advance(POLL_VISIBLE_MS);
+    expect(client.getChanges).toHaveBeenLastCalledWith(7, 3);
+    expect(onRemoteChange).toHaveBeenCalledTimes(1);
+  });
+
   it('marks nothing on a first ever visit and records it as seen', async () => {
     const s = store({ lastSeen: null });
     land(s, entry(4, PAOLO, ACT.mc2));

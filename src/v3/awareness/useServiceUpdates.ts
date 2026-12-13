@@ -152,7 +152,10 @@ export function useServiceUpdates({
         if (!log.success) throw new Error(log.error);
         const entries = log.entries ?? [];
         revision.current = Math.max(currentRevision, ...entries.map((e) => e.revision));
-        setUnseen(mergeEntries([], remoteEntries(entries, self)));
+        setUnseen(mergeEntries([], remoteEntries(entries.filter((e) => e.revision <= currentRevision), self)));
+        // Saved after the awareness read: the plan may predate it, so it lands like a poll's change.
+        const arrived = remoteEntries(entries.filter((e) => e.revision > currentRevision), self);
+        if (arrived.length > 0) landed(arrived);
       } else {
         revision.current = currentRevision;
       }
