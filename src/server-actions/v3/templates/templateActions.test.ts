@@ -172,6 +172,93 @@ describe('one default per campus and type', () => {
     ]);
   });
 
+  it('concurrent set-default calls on one server leave exactly one default', async () => {
+    const ids: number[] = [];
+    for (const name of ['Alpha', 'Bravo', 'Charlie']) {
+      const created = await createTemplate({ name, campus: 'MNL', type: 'sunday' });
+      ids.push(created.success ? created.template.id : 0);
+    }
+    fake.yieldBetweenRequests = true;
+
+    const results = await Promise.all(ids.map((id) => setDefaultTemplate(id)));
+
+    expect(results.every((r) => r.success)).toBe(true);
+    const defaults = [mnlMaster, ...ids].filter((id) => fake.valueOf(id, DEFAULT) === 'True');
+    // Requests run in arrival order, so the last one wins.
+    expect(defaults).toEqual([ids[2]]);
+  });
+
+  it('clears a default another server sets mid-change and re-asserts the target', async () => {
+    const created = await createTemplate({ name: 'Mine', campus: 'MNL', type: 'sunday' });
+    const id = created.success ? created.template.id : 0;
+    const otherServers = fake.addChannel('MNL // Theirs // Runsheet Master Template', 60);
+    fake.setValue(otherServers, TYPE, 'sunday');
+    let injected = false;
+    fake.beforeRequest = (request) => {
+      // Another instance sets its own default right after this one sets the target.
+      if (!injected && request.params?.attributeKey === DEFAULT && request.params?.attributeValue === 'True') {
+        injected = true;
+        queueMicrotask(() => fake.setValue(otherServers, DEFAULT, 'True'));
+      }
+    };
+
+    const result = await setDefaultTemplate(id);
+
+    expect(result.success).toBe(true);
+    expect(injected).toBe(true);
+    expect([mnlMaster, otherServers, id].filter((c) => fake.valueOf(c, DEFAULT) === 'True')).toEqual([id]);
+  });
+
+  it('when another server re-sets its default every round, the last pass still leaves only the target', async () => {
+    const created = await createTemplate({ name: 'Mine', campus: 'MNL', type: 'sunday' });
+    const id = created.success ? created.template.id : 0;
+    fake.beforeRequest = (request) => {
+      if (request.params?.attributeKey === DEFAULT && request.params?.attributeValue === 'True') {
+        queueMicrotask(() => fake.setValue(mnlMaster, DEFAULT, 'True'));
+      }
+    };
+
+    const result = await setDefaultTemplate(id);
+
+    expect(result.success).toBe(true);
+    expect([mnlMaster, id].filter((c) => fake.valueOf(c, DEFAULT) === 'True')).toEqual([id]);
+  });
+
+  it('fails loudly when another server keeps changing the default on every write', async () => {
+    const created = await createTemplate({ name: 'Mine', campus: 'MNL', type: 'sunday' });
+    const id = created.success ? created.template.id : 0;
+    fake.beforeRequest = (request) => {
+      if (request.params?.attributeKey === DEFAULT) queueMicrotask(() => fake.setValue(mnlMaster, DEFAULT, 'True'));
+    };
+
+    const result = await setDefaultTemplate(id);
+
+    expect(result).toEqual({
+      success: false,
+      error: 'Another default change for MNL sunday templates happened at the same time. Reload and try again.',
+    });
+  });
+
+  it('a type change leaves the old type before taking the new type default', async () => {
+    const result = await updateTemplateSettings(mnlMaster, { type: 'youth' });
+    expect(result.success).toBe(true);
+    const order = fake
+      .writes()
+      .filter((w) => w.path === `/ContentChannels/AttributeValue/${mnlMaster}`)
+      .map((w) => `${w.params?.attributeKey}=${w.params?.attributeValue}`);
+    expect(order.indexOf(`${DEFAULT}=False`)).toBeGreaterThanOrEqual(0);
+    expect(order.indexOf(`${DEFAULT}=False`)).toBeLessThan(order.indexOf(`${TYPE}=youth`));
+    expect([mnlMaster, mnlYouth].filter((c) => fake.valueOf(c, DEFAULT) === 'True')).toEqual([mnlMaster]);
+  });
+
+  it('create reports a default it could not set without failing the created template', async () => {
+    fake.beforeRequest = (request) => {
+      if (request.params?.attributeKey === DEFAULT) queueMicrotask(() => fake.setValue(mnlMaster, DEFAULT, 'True'));
+    };
+    const result = await createTemplate({ name: 'Racing', campus: 'MNL', type: 'sunday', isDefault: true });
+    expect(result).toEqual(expect.objectContaining({ success: true, defaultFailed: true }));
+  });
+
   it('create with isDefault takes over the default in the same action', async () => {
     const created = await createTemplate({ name: 'Youth Camp', campus: 'MNL', type: 'youth', isDefault: true });
     const id = created.success ? created.template.id : 0;

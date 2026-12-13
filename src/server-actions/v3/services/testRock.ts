@@ -1,4 +1,33 @@
 /** Rock fixtures shared by the T6 server-action tests. */
+
+/**
+ * An in-memory Redis answering the commands the create lease sends (SET NX PX,
+ * EXISTS and the two compare-and-act EVAL scripts). `down` makes every
+ * command fail as redisCommand reports it: null.
+ */
+export function fakeRedis() {
+  const store = new Map<string, string>();
+  const state = { down: false, store };
+  const command = async (cmd: Array<string | number>): Promise<unknown> => {
+    if (state.down) return null;
+    const [name, ...args] = cmd.map(String);
+    if (name === 'SET') {
+      const [key, value] = args;
+      if (args.includes('NX') && store.has(key)) return null;
+      store.set(key, value);
+      return 'OK';
+    }
+    if (name === 'EXISTS') return store.has(args[0]) ? 1 : 0;
+    if (name === 'EVAL') {
+      const [script, , key, token] = args;
+      if (store.get(key) !== token) return 0;
+      if (script.includes("'DEL'")) store.delete(key);
+      return 1;
+    }
+    throw new Error(`fakeRedis: unexpected ${name}`);
+  };
+  return { state, command };
+}
 export const CATEGORY_TREE = [
   [50, null], [302, 50], [303, 50], [304, 50], [416, 302],
   [171, null], [305, 171], [306, 171], [307, 171], [483, 305], [481, 305],
