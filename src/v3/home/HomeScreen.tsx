@@ -317,16 +317,14 @@ export function HomeScreen({
     />
   );
   const changed = <ChangesSection changes={changes} />;
-  const strip = canPlan && roster.state === 'ready' && serving.next;
+  const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
 
   return (
     <>
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
       <PageHeader title="Home" sub={sub} />
       <div className="v3-page">
-        {strip ? (
-          <ServingStrip next={serving.next as MyAssignment} pending={serving.needsResponse.length} today={today} />
-        ) : null}
+        {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}
         <div className="v3-cols">
           {canPlan ? (
             <>
@@ -334,7 +332,7 @@ export function HomeScreen({
                 {planning}
                 {changed}
               </div>
-              <div className="v3-side">{servingSection(strip ? 'v3-only-desk' : undefined)}</div>
+              <div className="v3-side">{servingSection(stripNext ? 'v3-only-desk' : undefined)}</div>
             </>
           ) : (
             <>

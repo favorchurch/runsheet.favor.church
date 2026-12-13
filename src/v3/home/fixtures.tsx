@@ -33,7 +33,7 @@ function manilaServices(viewer: 'planner' | 'volunteer'): HomeService[] {
   const serving = viewer === 'planner' ? 'Service Producer' : 'FOH Engineer';
   return [
     svc(4101, '2026-12-13', 'Sunday Service · 9:00 AM', `${MAIN} · 13 activities, ends 10:46 AM`, {
-      youServe: viewer === 'planner' || viewer === 'volunteer' ? serving : undefined,
+      youServe: serving,
       changed: 'Changed 12 min ago',
     }),
     svc(4102, '2026-12-13', 'Sunday Service · 11:00 AM', `${MAIN} · 13 activities, ends 1:16 PM`),
