@@ -140,6 +140,19 @@ describe('Create for', () => {
     expect(primary()).toHaveTextContent('Create runsheet');
   });
 
+  it('a cleared date and back also returns the choice to This service only', async () => {
+    setup();
+    await chooseNine();
+    pick(/All sessions on this date/);
+    expect(screen.getByRole('radio', { name: /All sessions on this date/ })).toBeChecked();
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
+    await waitFor(() => expect(createFor()).toBeNull());
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-20' } });
+    await waitFor(() => expect(createFor()).toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: /This service only/ })).toBeChecked();
+    expect(primary()).toHaveTextContent('Create runsheet');
+  });
+
   it('previews All sessions with duplicates marked, and goes back to This service only when the date changes', async () => {
     setup();
     await chooseNine();

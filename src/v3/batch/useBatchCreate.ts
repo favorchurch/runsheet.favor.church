@@ -95,7 +95,9 @@ export function useBatchCreate({
   const pending = useRef(!key);
   // Changing campus, type, date or schedule returns the choice to This service only, also on a change back.
   useEffect(() => {
+    // A key that goes away (date cleared, list failed or lacking the schedule) also ends the choice.
     if (key) setChoice((c) => (c && c.key !== key ? null : c));
+    else if (!pending.current) setChoice(null);
   }, [key]);
   useEffect(() => {
     if (!key || !pending.current) return;
