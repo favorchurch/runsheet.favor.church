@@ -97,11 +97,47 @@ describe('Create for', () => {
   });
 
   it('is not rendered when neither batch option applies', async () => {
-    setup({ initialForm: { ...SUNDAY, type: 'events', date: '2026-12-24' } });
+    const { actions } = setup({ initialForm: { ...SUNDAY, type: 'events', date: '2026-12-24' } });
     await waitFor(() => expect(screen.getByRole('radio', { name: /Christmas Eve/ })).toBeInTheDocument());
     pick(/Christmas Eve/);
+    await waitFor(() => expect(actions.getBatchOptions).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await (actions.getBatchOptions as jest.Mock).mock.results[0].value;
+    });
+    expect(createFor()).toBeNull();
+    // Positive control: a Sunday schedule with options shows the group in the same sheet.
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'sunday' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-20' } });
+    await chooseNine();
+  });
+
+  it('loads the options again after a failed load when the schedule is chosen again', async () => {
+    const { actions } = setup();
+    const real = actions.getBatchOptions as jest.Mock;
+    const ok = real.getMockImplementation()!;
+    real.mockImplementationOnce(async () => ({ ok: false, error: 'Could not check Rock.' }));
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).toBeInTheDocument());
+    pick('Sunday Service · 9:00 AM');
+    await waitFor(() => expect(real).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
     expect(createFor()).toBeNull();
+    real.mockImplementation(ok);
+    pick('Sunday Service · 11:00 AM');
+    pick('Sunday Service · 9:00 AM');
+    await waitFor(() => expect(real).toHaveBeenCalledTimes(3));
+    await waitFor(() => expect(createFor()).toBeInTheDocument());
+  });
+
+  it('a change of date and back still returns the choice to This service only', async () => {
+    setup();
+    await chooseNine();
+    pick(/All sessions on this date/);
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-27' } });
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-20' } });
+    await waitFor(() => expect(createFor()).toBeInTheDocument());
+    expect(screen.getByRole('radio', { name: /This service only/ })).toBeChecked();
+    expect(primary()).toHaveTextContent('Create runsheet');
   });
 
   it('previews All sessions with duplicates marked, and goes back to This service only when the date changes', async () => {
@@ -169,16 +205,19 @@ describe('Create for', () => {
   });
 
   it('offline shows the batch options disabled with Needs a connection', async () => {
-    const base = fixtureBatchActions();
-    const { rerender, props } = setup();
+    const { rerender, props, actions } = setup();
     await chooseNine();
+    pick(/All sessions on this date/);
+    expect(primary()).toHaveTextContent('Create 1 runsheet');
     rerender(<NewServiceSheet {...props} online={false} actions={props.actions} />);
+    expect(primary()).toHaveTextContent('Create runsheet');
+    fireEvent.click(primary());
+    expect(actions.createBatch).not.toHaveBeenCalled();
     const sessions = screen.getByRole('radio', { name: /All sessions on this date/ });
     expect(sessions).toBeDisabled();
     expect(screen.getByRole('radio', { name: /Upcoming dates/ })).toBeDisabled();
     expect(within(createFor()!).getAllByText('Needs a connection.')).toHaveLength(2);
     expect(screen.getByRole('radio', { name: /This service only/ })).toBeChecked();
-    expect(base).toBeTruthy();
   });
 });
 
@@ -263,7 +302,8 @@ describe('Creating and result', () => {
     expect(await screen.findByRole('heading', { name: 'Nothing was created' })).toBeInTheDocument();
     const items = screen.getAllByRole('listitem').map((li) => li.textContent);
     expect(items).toEqual(['Open 9:00 AM · Sun 27 DecSkipped', '11:00 AM · Sun 27 DecNot created', '4:00 PM · Sun 27 DecNot created']);
-    expect(refresh).not.toHaveBeenCalled();
+    // Rock had a runsheet the list did not show: the list is reloaded.
+    expect(refresh).toHaveBeenCalledTimes(1);
   });
 
   it('after a total failure the entries are kept for next time; after a success they are cleared', async () => {

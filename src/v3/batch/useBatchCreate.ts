@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { MIN_UPCOMING, type BatchMode, type BatchOptions } from '@/lib/v3/batch/batchPlan';
+import { MIN_UPCOMING, upcomingCountMessage, type BatchMode, type BatchOptions } from '@/lib/v3/batch/batchPlan';
 import type { CreateBatchInput } from '@/server-actions/v3/batch/createBatch';
 import { buildCreateInput, type NewServiceForm } from '@/v3/services/model';
 import type { ServiceActions } from '@/v3/services/types';
@@ -9,7 +9,6 @@ import {
   availableModes,
   buildPreview,
   parseCount,
-  upcomingCountMessage,
   type CreateFor,
   type KnownRunsheet,
   type Preview,
@@ -94,6 +93,10 @@ export function useBatchCreate({
   const [choice, setChoice] = useState<Choice | null>(() => (key ? fromInitial(key) : null));
   // An initial choice given before the schedule list confirms the schedule applies to the first one confirmed.
   const pending = useRef(!key);
+  // Changing campus, type, date or schedule returns the choice to This service only, also on a change back.
+  useEffect(() => {
+    if (key) setChoice((c) => (c && c.key !== key ? null : c));
+  }, [key]);
   useEffect(() => {
     if (!key || !pending.current) return;
     pending.current = false;
@@ -108,7 +111,9 @@ export function useBatchCreate({
   const { getBatchOptions } = actions;
   useEffect(() => {
     if (!key || !getBatchOptions || !online) return;
-    if (cacheRef.current[key]) return;
+    // A failed load is tried again when the schedule is chosen again or the connection returns.
+    const known = cacheRef.current[key];
+    if (known && known.status !== 'error') return;
     const [campus, type, date, id] = key.split('|');
     setCache((all) => ({ ...all, [key]: { status: 'loading' } }));
     getBatchOptions({ campus, type, date, scheduleId: Number(id) })
@@ -119,8 +124,8 @@ export function useBatchCreate({
       .then((state) => setCache((all) => ({ ...all, [key]: state })));
   }, [key, online, getBatchOptions]);
 
-  const known_ = key ? cache[key] : undefined;
-  const options = known_?.status === 'ready' ? known_.options : null;
+  const cached = key ? cache[key] : undefined;
+  const options = cached?.status === 'ready' ? cached.options : null;
   // Batch needs createBatch; offline, the options loaded earlier (or the sessions Rock listed) show disabled.
   const modes: BatchMode[] = !actions.createBatch
     ? []
@@ -165,6 +170,8 @@ export function useBatchCreate({
     if (!create) return;
     const queue = base.rows.filter((r) => r.state === 'wait').map((r) => r.key);
     let rows = base.rows;
+    // Rock created or already had a row sent in this round: the Services list needs reloading.
+    let changed = false;
     for (let i = 0; i < queue.length; i++) {
       const rowKey = queue[i];
       rows = rows.map((r) => (r.key === rowKey ? { ...r, state: 'busy' } : r));
@@ -176,6 +183,7 @@ export function useBatchCreate({
         result = null;
       }
       const got = result?.ok ? result.rows.find((r) => r.key === rowKey) : undefined;
+      if (got && got.status !== 'failed') changed = true;
       rows = rows.map((r): RunRow => {
         if (r.key !== rowKey) return r;
         if (got?.status === 'created') return { ...r, state: 'done', channelId: got.channelId };
@@ -184,7 +192,7 @@ export function useBatchCreate({
       });
     }
     setRun({ ...base, rows, phase: 'done', k: queue.length, total: queue.length });
-    if (rows.some((r) => r.state === 'done')) createdRef.current?.();
+    if (changed) createdRef.current?.();
   };
 
   /** Starts the batch; 'count' when Number of dates needs fixing (its error now shows). */

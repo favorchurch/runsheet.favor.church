@@ -5,7 +5,6 @@
  */
 import {
   MIN_UPCOMING,
-  upcomingCountMessage,
   type BatchMode,
   type BatchOptions,
   type BatchRow,
@@ -159,8 +158,6 @@ export function parseCount(draft: string, max: number): number | null {
   const n = Number(text);
   return n >= MIN_UPCOMING && n <= max ? n : null;
 }
-
-export { upcomingCountMessage, MIN_UPCOMING };
 
 /* ---------- Creating and result ---------- */
 
