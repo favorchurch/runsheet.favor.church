@@ -1,0 +1,473 @@
+/*
+ * Service workspace (SPEC "Service workspace", "Views", section 4): timeline, team views, key roles,
+ * preacher notes and the context column. Builds on the .v3-svc-*, .v3-act-*, .v3-ctx, .v3-roles and
+ * .v3-fab rules in src/v3/styles/v3.css and the under-900 deep green header in shell.css. Values come
+ * only from tokens.css; the only literal lengths are 1px and 2px hairlines. Selectors start at .v3 so
+ * they outrank v3.css whatever the load order.
+ */
+
+/* ---------- service header ---------- */
+/* The light-ground colours, captured above the header. Under 900 shell.css swaps --ink, --muted,
+   --sunk, --bad and --focus for on-dark values on the whole header; menus that open from it sit on
+   a white surface and take these back. */
+.v3 .v3-ws {
+  --ws-ink: var(--ink);
+  --ws-muted: var(--muted);
+  --ws-sunk: var(--sunk);
+  --ws-bad: var(--bad);
+  --ws-focus: var(--focus);
+}
+.v3 .v3-ws-top .v3-pop {
+  --ink: var(--ws-ink);
+  --muted: var(--ws-muted);
+  --sunk: var(--ws-sunk);
+  --bad: var(--ws-bad);
+  --focus: var(--ws-focus);
+  color: var(--ink);
+}
+.v3 .v3-ws-top .v3-pop :focus-visible {
+  outline-color: var(--focus);
+}
+.v3 .v3-ws-top .v3-svc-bar {
+  gap: var(--s2);
+}
+.v3 .v3-ws-sub {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v3 .v3-ws-sync-warn {
+  color: var(--warn);
+}
+.v3 .v3-ws-wide,
+.v3 .v3-ws-desk {
+  display: none;
+}
+
+/* ---------- body: one column under 1180 ---------- */
+.v3 .v3-ws-body {
+  grid-template-columns: minmax(0, 1fr);
+}
+.v3 .v3-ws-side {
+  display: none;
+}
+.v3 .v3-ws-tl {
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* context disclosures above the timeline (under 1180) */
+.v3 .v3-ws-disc {
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-disc-h {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: var(--s3);
+  min-height: var(--row-quiet);
+  padding: var(--s2) var(--s5);
+  font-size: var(--t-m);
+  text-align: left;
+  transition: background-color var(--d-fast) var(--ease);
+}
+.v3 .v3-ws-disc-h:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-ws-disc-t {
+  font-weight: 700;
+}
+.v3 .v3-ws-disc-h .v3-chev {
+  margin: 0 0 0 auto;
+}
+.v3 .v3-ws-disc[data-open='true'] .v3-chev {
+  transform: rotate(180deg);
+}
+.v3 .v3-ws-disc-b {
+  padding: 0 var(--s5) var(--s4);
+}
+@media (hover: hover) {
+  .v3 .v3-ws-disc-h:hover {
+    background: var(--sunk);
+  }
+}
+
+/* key roles */
+.v3 .v3-ws-link {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  color: var(--muted);
+  margin-bottom: var(--s2);
+}
+.v3 .v3-ws-link-warn {
+  color: var(--warn);
+  font-weight: 700;
+}
+.v3 .v3-ws-note {
+  margin-bottom: var(--s3);
+}
+.v3 .v3-ws-disc .v3-ws-roles li {
+  grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
+}
+.v3 .v3-ws-role-n {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-ws-roles .v3-role-v {
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+/* preacher notes */
+.v3 .v3-ws-files li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2);
+  align-items: center;
+  min-height: var(--touch);
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-m);
+}
+.v3 .v3-ws-files a {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  min-width: 0;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+
+/* recent changes */
+.v3 .v3-ws-chg-list li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: var(--s2);
+  align-items: baseline;
+  padding: var(--s2) 0;
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-m);
+  line-height: 1.4;
+}
+.v3 .v3-ws-chg-list .v3-ws-meta {
+  display: block;
+  white-space: normal;
+}
+
+/* ---------- timeline ---------- */
+.v3 .v3-ws-ttl {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--s2);
+}
+.v3 .v3-act-sub:has(> .v3-ws-lens) {
+  color: var(--ink);
+  font-size: var(--t-m);
+  line-height: 1.4;
+  -webkit-line-clamp: 3;
+  margin-top: 2px;
+}
+.v3 .v3-ws-lab {
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--muted);
+  margin-bottom: 2px;
+}
+.v3 .v3-ws-prose {
+  font-size: var(--t-b);
+  line-height: 1.5;
+  max-width: 62ch;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-ws-prose ul {
+  list-style: disc;
+  padding-left: 1.3em;
+}
+.v3 .v3-ws-prose ol {
+  list-style: decimal;
+  padding-left: 1.3em;
+}
+.v3 .v3-ws-prose p + p,
+.v3 .v3-ws-prose p + ul,
+.v3 .v3-ws-prose p + ol {
+  margin-top: 0.35em;
+}
+.v3 .v3-ws-songs li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2);
+  align-items: center;
+  min-height: var(--touch);
+  border-top: 1px solid var(--rule);
+  font-size: var(--t-m);
+}
+.v3 .v3-ws-songs li:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-song {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.v3 .v3-ws-meta {
+  color: var(--muted);
+  font-size: var(--t-s);
+  white-space: nowrap;
+}
+.v3 .v3-ws-trunc {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v3 .v3-ws-team {
+  display: grid;
+  gap: var(--s2);
+}
+.v3 .v3-ws-team > div {
+  display: grid;
+  grid-template-columns: calc(var(--s7) * 2 + var(--s6)) minmax(0, 1fr);
+  gap: var(--s3);
+  font-size: var(--t-m);
+  line-height: 1.45;
+}
+.v3 .v3-ws-team dt,
+.v3 .v3-ws-team > .v3-ws-dim dd {
+  color: var(--muted);
+}
+.v3 .v3-ws-team > .v3-ws-hit {
+  background: var(--accent-soft);
+  margin: 0 calc(var(--s2) * -1);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r1);
+}
+.v3 .v3-ws-team > .v3-ws-hit dt {
+  color: var(--ink);
+  font-weight: 700;
+}
+.v3 .v3-ws-chg-note {
+  color: var(--accent-text);
+}
+.v3 .v3-ws-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-ws-add {
+  padding: var(--s3) var(--s5);
+}
+.v3 .v3-ws-end {
+  padding: var(--s3) var(--s5) calc(var(--s7) * 2 + var(--s5));
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-ws-gap {
+  margin-bottom: var(--s2);
+}
+.v3 .v3-ws-after {
+  margin-top: var(--s2);
+}
+.v3 .v3-ws-b {
+  display: block;
+  font-weight: 700;
+}
+
+/* floating view selector: bottom-center of the timeline column on every width */
+.v3 .v3-ws-fab {
+  left: 50%;
+  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
+}
+.v3 .v3-ws-fab .v3-fab-btn b {
+  font-weight: 700;
+}
+.v3 .v3-ws-fab .v3-pop {
+  min-width: calc(var(--pop-min) + var(--s5));
+}
+
+/* toast with Undo */
+.v3 .v3-ws-toast-act {
+  min-height: var(--touch);
+  padding: 0 var(--s2);
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+/* empty, error, no access, loading */
+.v3 .v3-ws-page {
+  max-width: calc(var(--side) * 3 - var(--s5));
+  margin: 0 auto;
+}
+.v3 .v3-ws-empty {
+  padding: var(--s5) var(--s4);
+  color: var(--muted);
+}
+.v3 .v3-ws-empty-t {
+  color: var(--ink);
+  font-weight: 700;
+  margin-bottom: var(--s1);
+}
+.v3 .v3-ws-empty .v3-btn {
+  margin-top: var(--s3);
+}
+.v3 .v3-ws-pad {
+  padding: var(--s4);
+}
+.v3 .v3-ws-sk-list li {
+  display: grid;
+  grid-template-columns: var(--time-col) minmax(0, 1fr);
+  gap: var(--s3);
+  padding: var(--s3) var(--s4);
+  min-height: var(--row-min);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-sk {
+  display: block;
+  background: var(--sunk);
+  border-radius: var(--s1);
+  animation: v3-ws-pulse var(--d-flash) var(--ease) infinite alternate;
+}
+.v3 .v3-ws-sk-title {
+  display: inline-block;
+  width: calc(var(--side) / 2);
+  max-width: 100%;
+  height: var(--s5);
+}
+.v3 .v3-ws-sk-time {
+  width: calc(var(--s7) + var(--s5));
+  height: var(--s4);
+}
+.v3 .v3-ws-sk-dur {
+  width: calc(var(--s6) + var(--s2));
+  height: var(--s3);
+  margin-top: var(--s2);
+}
+.v3 .v3-ws-sk-t {
+  width: 60%;
+  height: var(--s4);
+}
+.v3 .v3-ws-sk-t[data-row='1'] {
+  width: 54%;
+}
+.v3 .v3-ws-sk-t[data-row='2'] {
+  width: 48%;
+}
+.v3 .v3-ws-sk-t[data-row='3'] {
+  width: 42%;
+}
+.v3 .v3-ws-sk-s {
+  width: 50%;
+  height: var(--s3);
+  margin-top: var(--s2);
+}
+.v3 .v3-ws-sk-s[data-row='1'] {
+  width: 58%;
+}
+.v3 .v3-ws-sk-s[data-row='2'] {
+  width: 44%;
+}
+@keyframes v3-ws-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+
+/* the activity editor (owned by the editor feature) replaces the context column */
+.v3 .v3-ws-editor {
+  display: block;
+}
+
+/* ---------- under 600: 16px gutters, expanded content full width ---------- */
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-act-h,
+  .v3 .v3-ws .v3-chg-bar,
+  .v3 .v3-ws-disc-h,
+  .v3 .v3-ws-add,
+  .v3 .v3-ws-end {
+    padding-left: var(--s4);
+    padding-right: var(--s4);
+  }
+  .v3 .v3-ws-disc-b {
+    padding: 0 var(--s4) var(--s4);
+  }
+  .v3 .v3-ws .v3-act-b {
+    padding: 0 var(--s4) var(--s5);
+  }
+  .v3 .v3-ws-team > div {
+    grid-template-columns: calc(var(--s7) * 2 + var(--s5)) minmax(0, 1fr);
+  }
+}
+
+/* ---------- under 900: deep green header (shell.css), one column up to 720 ---------- */
+@media (max-width: 899px) {
+  .v3 .v3-ws-top .v3-svc-bar {
+    padding: var(--s2) var(--s2) var(--s2) var(--s1);
+  }
+  .v3 .v3-ws-top .v3-svc-ttl h1 {
+    font-size: var(--t-l);
+  }
+  .v3 .v3-ws-tl {
+    max-width: calc(var(--side) * 2 - var(--s7) * 2 + var(--s4));
+  }
+  .v3 .v3-ws-editor {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-sheet);
+    height: auto;
+    border: 0;
+  }
+  .v3 .v3-ws .v3-toast {
+    left: var(--s4);
+    right: var(--s4);
+    max-width: none;
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
+  }
+}
+
+/* ---------- 900 and up: rail beside, the view selector centred on the timeline ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-ws-desk {
+    display: inline;
+  }
+  .v3 .v3-ws-fab {
+    left: calc(var(--rail) + (100vw - var(--rail)) / 2);
+    bottom: var(--s5);
+  }
+}
+
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3 .v3-ws-editor {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: calc(var(--side) + var(--s6) + var(--s2));
+    height: 100dvh;
+    z-index: var(--z-sheet);
+    border-left: 1px solid var(--ink);
+    box-shadow: var(--shadow);
+  }
+}
+
+/* ---------- 1180 and up: timeline + 400 context column ---------- */
+@media (min-width: 1180px) {
+  .v3 .v3-ws-body {
+    grid-template-columns: minmax(0, 1fr) var(--side);
+  }
+  .v3 .v3-ws-side {
+    display: block;
+  }
+  .v3 .v3-ws-inline,
+  .v3 .v3-ws-narrow {
+    display: none;
+  }
+  .v3 .v3-ws-wide {
+    display: inline;
+  }
+  .v3 .v3-ws-fab {
+    left: calc(var(--rail) + (100vw - var(--rail) - var(--side)) / 2);
+  }
+}
