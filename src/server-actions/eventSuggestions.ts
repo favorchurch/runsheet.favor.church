@@ -8,6 +8,7 @@ import {
   EVENT_SUGGESTION_STATUSES,
   eventSuggestionsTableName,
   isCampusCode,
+  isStalledAccept,
   isSuggestionId,
   normalizeEventSuggestionInput,
   toEventSuggestion,
@@ -59,6 +60,8 @@ const STORE_FAILED = 'Could not reach the event suggestion store. Please try aga
 const CAMPUS_DENIAL = 'You are not authorized for this runsheet campus.';
 const EDIT_DENIAL = 'Unauthorized: Only runsheet editors can review event suggestions.';
 const NOT_FOUND = 'This event suggestion no longer exists.';
+const RETRY = 'This suggestion changed while you were reviewing it. Please try again.';
+const SUPERSEDED = 'Some runsheets could not be created, and a newer suggestion for this event is now pending. Accept that one to retry.';
 const UNIQUE_VIOLATION = '23505';
 const LIST_LIMIT = 200;
 
@@ -230,11 +233,17 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
 
     const targetStatus: EventSuggestionStatus = action === 'accept' ? 'accepted' : 'dismissed';
     const now = new Date().toISOString();
-    const claim = await table()
+    // A pending row is claimed by moving it off pending. A stalled accept is
+    // re-claimed by its old resolved_at, so only one retry takes it over.
+    const retakeStalled = action === 'accept' && isStalledAccept(row, Date.now());
+    const claimQuery = table()
       .update({ status: targetStatus, resolved_by_person_id: personId, resolved_at: now, updated_at: now })
       .eq('id', row.id)
-      .eq('campus', row.campus)
-      .eq('status', 'pending')
+      .eq('campus', row.campus);
+    const claim = await (retakeStalled
+      ? claimQuery.eq('status', 'accepted').eq('resolved_at', row.resolved_at as string)
+      : claimQuery.eq('status', 'pending')
+    )
       .select('*')
       .maybeSingle();
     if (claim.error) {
@@ -245,7 +254,14 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
     if (!claim.data) {
       // Lost the race or already resolved: report the stored outcome, create nothing.
       const latest = await table().select('*').eq('id', row.id).maybeSingle();
-      const latestRow = (latest.data as EventSuggestionRow | null) ?? row;
+      if (latest.error) {
+        logStoreError('reload after lost claim', latest.error);
+        return { success: false, error: STORE_FAILED };
+      }
+      const latestRow = latest.data as EventSuggestionRow | null;
+      if (!latestRow) return { success: false, error: NOT_FOUND };
+      // Back to pending: a failed accept reopened it between our reads.
+      if (latestRow.status === 'pending') return { success: false, error: RETRY };
       if (latestRow.status === targetStatus) {
         return { success: true, alreadyResolved: true, suggestion: toEventSuggestion(latestRow) };
       }
@@ -283,6 +299,25 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
         .eq('status', 'accepted')
         .select('*')
         .maybeSingle();
+      if (reopened.error?.code === UNIQUE_VIOLATION) {
+        // A newer pending suggestion for this event took the slot meanwhile:
+        // close this one as superseded rather than leave it falsely accepted.
+        const superseded = await table()
+          .update({ status: 'dismissed', created_runsheet_ids: runsheetIds, updated_at: new Date().toISOString() })
+          .eq('id', claimed.id)
+          .eq('status', 'accepted')
+          .select('*')
+          .maybeSingle();
+        if (superseded.error) logStoreError('supersede after failed create', superseded.error);
+        return {
+          success: false,
+          sessions: created.sessions,
+          suggestion: toEventSuggestion((superseded.data as EventSuggestionRow | null) ?? claimed),
+          error: SUPERSEDED,
+        };
+      }
+      // Any other reopen failure leaves it accepted without runsheet ids,
+      // which a later accept may retake once it counts as stalled.
       if (reopened.error) logStoreError('reopen after failed create', reopened.error);
       return {
         success: false,

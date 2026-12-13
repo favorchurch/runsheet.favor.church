@@ -178,6 +178,21 @@ export function normalizeEventSuggestionInput(input: EventSuggestionInput): Vali
   };
 }
 
+/** An accept that stops this long before storing runsheet ids may be retried. */
+export const STALLED_ACCEPT_MS = 10 * 60 * 1000;
+
+/**
+ * An accept that never recorded its runsheets (the request died mid-create, or
+ * storing the ids failed) and is old enough that it is not still running.
+ * Retrying it is safe because the runsheet create is idempotent.
+ */
+export function isStalledAccept(row: Pick<EventSuggestionRow, 'status' | 'created_runsheet_ids' | 'resolved_at'>, nowMs: number): boolean {
+  if (row.status !== 'accepted' || !row.resolved_at) return false;
+  if (Array.isArray(row.created_runsheet_ids) && row.created_runsheet_ids.length > 0) return false;
+  const resolvedMs = Date.parse(row.resolved_at);
+  return Number.isFinite(resolvedMs) && nowMs - resolvedMs >= STALLED_ACCEPT_MS;
+}
+
 export function toEventSuggestion(row: EventSuggestionRow): EventSuggestion {
   return {
     id: row.id,

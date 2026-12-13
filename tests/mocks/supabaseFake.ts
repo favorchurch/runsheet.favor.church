@@ -21,6 +21,9 @@ export interface FakeSupabaseCall {
 
 export interface FakeSupabase {
   tables: Map<string, Row[]>;
+  /** Queued failures: the next query of this op returns the error instead of running. */
+  failures: Array<{ op: FakeSupabaseCall['op']; error: { code?: string; message: string } }>;
+  failNext(op: FakeSupabaseCall['op'], error?: { code?: string; message: string }): void;
   calls: FakeSupabaseCall[];
   client: { from(table: string): FakeQuery };
   rows(table: string): Row[];
@@ -116,6 +119,8 @@ class FakeQuery implements PromiseLike<{ data: any; error: any }> {
     if (this.executed) throw new Error('Supabase query builder reused after it ran.');
     this.executed = true;
     this.db.calls.push({ table: this.table, op: this.op, filters: [...this.filters], payload: this.payload });
+    const failure = this.db.failures.findIndex((f) => f.op === this.op);
+    if (failure >= 0) return { data: null, error: this.db.failures.splice(failure, 1)[0].error };
     const rows = this.db.rows(this.table);
     const matches = (r: Row) => this.filters.every(([c, v]) => r[c] === v);
     let result: Row[];
@@ -161,6 +166,10 @@ export function createFakeSupabase(unique: Record<string, PartialUniqueIndex[]> 
   const db: FakeSupabase = {
     tables: new Map(),
     calls: [],
+    failures: [],
+    failNext(op, error = { code: 'XX000', message: 'injected failure' }) {
+      db.failures.push({ op, error });
+    },
     rows(table: string) {
       if (!db.tables.has(table)) db.tables.set(table, []);
       return db.tables.get(table)!;

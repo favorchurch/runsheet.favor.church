@@ -59,6 +59,7 @@ function createdOk(ids: number[]) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockCreate.mockReset();
   jest.spyOn(console, 'error').mockImplementation(() => undefined);
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   process.env.SUPABASE_URL = 'https://supabase.test.invalid';
@@ -289,8 +290,15 @@ describe('resolveEventSuggestion', () => {
     });
 
     const failed = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
-    expect(failed.success).toBe(false);
-    expect(rows()[0]).toMatchObject({ status: 'pending', resolved_by_person_id: null });
+    expect(failed).toMatchObject({ success: false, suggestion: { status: 'pending' } });
+    expect(failed.sessions).toHaveLength(2);
+    expect(failed.error).toBeTruthy();
+    expect(rows()[0]).toMatchObject({
+      status: 'pending',
+      resolved_by_person_id: null,
+      resolved_at: null,
+      created_runsheet_ids: [501],
+    });
 
     createdOk([501, 502]);
     const retried = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
@@ -361,3 +369,199 @@ describe('store configuration', () => {
     expect(db.rows('runsheet_event_suggestions')).toHaveLength(1);
   });
 });
+
+describe('editor gate', () => {
+  const scopedNonEditor = principal({ personId: 41, view: ['MNL'], edit: ['MNL'], editor: false });
+
+  it('needs the editor role, not just an edit scope, to list or resolve', async () => {
+    const pending = await seedPending();
+    mockSession.mockResolvedValue(scopedNonEditor);
+
+    expect(await listEventSuggestions({ campus: 'MNL' })).toEqual({
+      success: false,
+      suggestions: [],
+      error: 'Unauthorized: Only runsheet editors can review event suggestions.',
+    });
+    for (const action of ['accept', 'dismiss'] as const) {
+      expect(await resolveEventSuggestion({ id: pending.id, action })).toMatchObject({ success: false });
+    }
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(rows()[0].status).toBe('pending');
+  });
+});
+
+describe('listing filters and order', () => {
+  it('filters by status and orders by event date', async () => {
+    await seedPending({ ...leadersNight, title: 'Late', date: '2026-12-30' });
+    await seedPending({ ...leadersNight, title: 'Early', date: '2026-12-01' });
+    await seedPending({ ...leadersNight, title: 'Gone', date: '2026-12-05' });
+    rows()[2].status = 'dismissed';
+    mockSession.mockResolvedValue(mnlEditor);
+
+    expect((await listEventSuggestions({ campus: 'MNL' })).suggestions.map((s) => s.title)).toEqual(['Early', 'Late']);
+    expect((await listEventSuggestions({ campus: 'MNL', status: 'dismissed' })).suggestions.map((s) => s.title)).toEqual(['Gone']);
+  });
+
+  it('rejects an invalid campus or status before reading the store', async () => {
+    mockSession.mockResolvedValue(mnlEditor);
+    expect((await listEventSuggestions({ campus: 'XYZ' as any })).success).toBe(false);
+    expect((await listEventSuggestions({ campus: 'MNL', status: 'deleted' as any })).success).toBe(false);
+    expect(mockCreateClient).not.toHaveBeenCalled();
+  });
+});
+
+describe('store failures', () => {
+  const STORE_FAILED = 'Could not reach the event suggestion store. Please try again.';
+
+  it('a failed pending lookup stops the suggestion before any insert', async () => {
+    mockSession.mockResolvedValue(mnlViewer);
+    db.failNext('select');
+
+    expect(await suggestEvent(leadersNight)).toEqual({ success: false, error: STORE_FAILED });
+    expect(db.calls.filter((c) => c.op === 'insert')).toHaveLength(0);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('a failed insert is reported', async () => {
+    mockSession.mockResolvedValue(mnlViewer);
+    db.failNext('insert');
+
+    expect(await suggestEvent(leadersNight)).toEqual({ success: false, error: STORE_FAILED });
+  });
+
+  it('a failed list is reported', async () => {
+    mockSession.mockResolvedValue(mnlEditor);
+    db.failNext('select');
+
+    expect(await listEventSuggestions({ campus: 'MNL' })).toEqual({ success: false, suggestions: [], error: STORE_FAILED });
+  });
+
+  it('a failed load or claim creates nothing', async () => {
+    const pending = await seedPending();
+    mockSession.mockResolvedValue(mnlEditor);
+
+    db.failNext('select');
+    expect(await resolveEventSuggestion({ id: pending.id, action: 'accept' })).toEqual({ success: false, error: STORE_FAILED });
+    db.failNext('update');
+    expect(await resolveEventSuggestion({ id: pending.id, action: 'accept' })).toEqual({ success: false, error: STORE_FAILED });
+
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(rows()[0].status).toBe('pending');
+  });
+});
+
+describe('missing person id', () => {
+  it('refuses to suggest or resolve without a Rock person', async () => {
+    const pending = await seedPending();
+    const calls = mockCreateClient.mock.calls.length;
+
+    mockSession.mockResolvedValue({ ...mnlViewer, personId: undefined });
+    expect(await suggestEvent({ ...leadersNight, title: 'Other' })).toEqual({ success: false, error: 'Could not identify your Rock profile.' });
+    mockSession.mockResolvedValue({ ...mnlEditor, personId: 0 });
+    expect(await resolveEventSuggestion({ id: pending.id, action: 'accept' })).toEqual({
+      success: false,
+      error: 'Could not identify your Rock profile.',
+    });
+
+    expect(mockCreateClient.mock.calls.length).toBe(calls);
+    expect(rows()).toHaveLength(1);
+  });
+});
+
+describe('accept races and recovery', () => {
+  it('accept and dismiss racing: exactly one wins and the create matches it', async () => {
+    const pending = await seedPending();
+    mockSession.mockResolvedValue(mnlEditor);
+    createdOk([501]);
+
+    const [accept, dismiss] = await Promise.all([
+      resolveEventSuggestion({ id: pending.id, action: 'accept' }),
+      resolveEventSuggestion({ id: pending.id, action: 'dismiss' }),
+    ]);
+
+    const winners = [accept, dismiss].filter((r) => r.success && !r.alreadyResolved);
+    expect(winners).toHaveLength(1);
+    const loser = loserOf(accept, dismiss);
+    expect(loser).toMatchObject({ success: false, alreadyResolved: true });
+    expect(mockCreate).toHaveBeenCalledTimes(rows()[0].status === 'accepted' ? 1 : 0);
+  });
+
+  it('retakes an accept that stalled without storing runsheet ids', async () => {
+    const pending = await seedPending();
+    Object.assign(rows()[0], {
+      status: 'accepted',
+      resolved_by_person_id: 99,
+      resolved_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    });
+    mockSession.mockResolvedValue(mnlEditor);
+    createdOk([501, 502]);
+
+    const result = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
+
+    expect(result).toMatchObject({ success: true, suggestion: { status: 'accepted', resolvedByPersonId: 21, createdRunsheetIds: [501, 502] } });
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retake an accept that may still be running', async () => {
+    const pending = await seedPending();
+    Object.assign(rows()[0], { status: 'accepted', resolved_by_person_id: 99, resolved_at: new Date().toISOString() });
+    mockSession.mockResolvedValue(mnlEditor);
+
+    const result = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
+
+    expect(result).toMatchObject({ success: true, alreadyResolved: true });
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('closes a failed accept as superseded when a newer suggestion took its place', async () => {
+    const pending = await seedPending();
+    mockSession.mockResolvedValue(mnlEditor);
+    let newerId = '';
+    mockCreate.mockImplementationOnce(async () => {
+      // While the create runs, a viewer suggests the same event again.
+      mockSession.mockResolvedValueOnce(mnlViewer);
+      newerId = (await suggestEvent(leadersNight)).suggestion!.id;
+      return { success: false, sessions: [{ time: '9AM', title: 'a', status: 'failed' as const, error: 'Rock down' }] };
+    });
+
+    const result = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
+
+    expect(result).toMatchObject({ success: false, suggestion: { id: pending.id, status: 'dismissed' } });
+    expect(result.error).toMatch(/newer suggestion/);
+    expect(rows().find((r) => r.id === pending.id)!.status).toBe('dismissed');
+    expect(rows().find((r) => r.id === newerId)!.status).toBe('pending');
+  });
+
+  it('reports a lost claim whose row went back to pending as retryable', async () => {
+    const pending = await seedPending();
+    mockSession.mockResolvedValue(mnlEditor);
+    // Another request holds the row, then reopens it after our claim misses.
+    rows()[0].status = 'accepted';
+    rows()[0].resolved_at = new Date().toISOString();
+    const original = db.client.from;
+    let selects = 0;
+    db.client.from = (table: string) => {
+      const q = original(table);
+      const select = q.select.bind(q);
+      q.select = ((cols?: string) => {
+        selects += 1;
+        // 1: load, 2: claim's returning select, 3: reload after the missed claim.
+        if (selects === 3) rows()[0].status = 'pending';
+        return select(cols);
+      }) as any;
+      return q;
+    };
+
+    const result = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
+
+    expect(result).toEqual({
+      success: false,
+      error: 'This suggestion changed while you were reviewing it. Please try again.',
+    });
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+});
+
+function loserOf<T extends { success: boolean; alreadyResolved?: boolean }>(a: T, b: T): T {
+  return a.success && !a.alreadyResolved ? b : a;
+}
