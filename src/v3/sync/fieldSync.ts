@@ -34,6 +34,8 @@ export interface FieldEntry {
   field: string;
   /** What the person has on screen. */
   value: string;
+  /** While `value` fails a client check: the last value that passed, which the plan keeps showing. */
+  lastValid?: string;
   /** The value the server holds as far as this client knows; sent as baseValue. */
   base: string | null;
   /** The plan's value when the first edit was made, to tell a reloaded plan from a stale one. */
@@ -139,6 +141,14 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
   async function send(key: string): Promise<void> {
     const entry = entries.get(key);
     if (disposed || !entry || !SENDABLE.has(entry.state)) return;
+    // Never send a value that fails a client check (it waits as invalid until it is fixed).
+    const invalid = options.validate?.(entry.field, entry.value) ?? null;
+    if (invalid) {
+      cancel(key);
+      entries.set(key, { ...entry, state: 'invalid', error: invalid, lastValid: entry.lastValid ?? entry.base ?? entry.loaded });
+      emit();
+      return;
+    }
     // One request per field: the reply sends again when the value moved on meanwhile.
     if (inFlight.has(key)) return;
     if (!online) {
@@ -165,8 +175,11 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     inFlight.delete(key);
     const current = entries.get(key);
     if (disposed || !current) return;
+    // Edited into a value that cannot be sent, or waiting on a decision: only a confirmation moves its base.
+    const held = current.state === 'invalid' || current.state === 'conflict';
 
     if (!result) {
+      if (held) return;
       entries.set(key, {
         ...current,
         state: online ? 'failed' : 'local',
@@ -179,7 +192,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       const confirmed: FieldEntry = { ...current, base: result.value, savedAt: at, theirs: undefined, by: undefined, error: undefined, unreachable: undefined };
       if (current.value === sent) {
         entries.set(key, { ...confirmed, state: 'saved' });
-      } else if (current.state === 'invalid' || current.state === 'conflict') {
+      } else if (held) {
         entries.set(key, confirmed);
       } else {
         entries.set(key, { ...confirmed, state: waiting() });
@@ -188,7 +201,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     } else if (result.status === 'conflict') {
       cancel(key);
       entries.set(key, { ...current, state: 'conflict', theirs: result.theirs, by: result.by, error: undefined });
-    } else {
+    } else if (!held) {
       entries.set(key, { ...current, state: 'failed', error: result.error, unreachable: undefined });
     }
     emit();
@@ -211,6 +224,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
 
       const base = prev ? prev.base : loaded;
       const invalid = options.validate?.(field, value) ?? null;
+      const lastValid = invalid ? (prev ? (prev.lastValid ?? prev.value) : loaded) : undefined;
       let state: FieldSaveState;
       if (prev?.state === 'conflict') state = 'conflict';
       else if (invalid) state = 'invalid';
@@ -222,6 +236,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         itemId,
         field,
         value,
+        lastValid,
         base,
         loaded: prev ? prev.loaded : loaded,
         state,
@@ -270,7 +285,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       if (!entry || entry.state !== 'conflict' || entry.theirs === undefined) return;
       cancel(key);
       // Their value is what the server holds: nothing to send.
-      entries.set(key, { ...entry, value: entry.theirs, base: entry.theirs, state: 'saved', theirs: undefined, by: undefined, error: undefined });
+      entries.set(key, { ...entry, value: entry.theirs, lastValid: undefined, base: entry.theirs, state: 'saved', theirs: undefined, by: undefined, error: undefined });
       emit();
     },
 
