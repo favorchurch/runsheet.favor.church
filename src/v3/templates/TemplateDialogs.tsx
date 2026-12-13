@@ -246,10 +246,15 @@ export interface DeleteTemplateDialogProps {
 }
 
 /** Delete template, confirmed (M55). Says what happens when it was the default. */
-export function DeleteTemplateDialog({ open, onClose, template, actions, onDeleted }: DeleteTemplateDialogProps) {
+export function DeleteTemplateDialog(props: DeleteTemplateDialogProps) {
+  // State lives in the body, so every open starts without an old error or busy state.
+  if (!props.open) return null;
+  return <DeleteTemplateBody {...props} />;
+}
+
+function DeleteTemplateBody({ onClose, template, actions, onDeleted }: DeleteTemplateDialogProps) {
   const [busy, setBusy] = useState(false);
   const [alert, setAlert] = useState<string | null>(null);
-  if (!open) return null;
 
   const remove = async () => {
     if (busy) return;

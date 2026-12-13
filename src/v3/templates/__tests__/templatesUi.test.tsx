@@ -196,6 +196,18 @@ describe('Template settings and delete', () => {
     expect(onDeleted).toHaveBeenCalled();
   });
 
+  it('starts each open of the delete confirm fresh', async () => {
+    const actions = fakeActions();
+    actions.deleteTemplate.mockResolvedValueOnce({ success: false, error: 'You are not authorized for this template.' });
+    const props = { template: FIXTURE_TEMPLATES[1], onClose: jest.fn(), actions, onDeleted: jest.fn() };
+    const { rerender } = render(<DeleteTemplateDialog open {...props} />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Delete template' })));
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    rerender(<DeleteTemplateDialog open={false} {...props} />);
+    rerender(<DeleteTemplateDialog open {...props} />);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('keeps the confirm open when Rock refuses the delete', async () => {
     const actions = fakeActions();
     actions.deleteTemplate.mockResolvedValueOnce({ success: false, error: 'You are not authorized for this template.' });

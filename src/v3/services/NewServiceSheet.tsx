@@ -260,11 +260,11 @@ function SheetBody({
 
   const submit = async () => {
     if (busy || newOffline) return;
-    // A schedule the loaded list no longer offers counts as none chosen, whatever the effect timing.
+    // A schedule the current list does not confirm (not offered, or the list for these entries is
+    // still loading or failed) counts as none chosen, whatever the effect timing.
     const stale =
       form.schedule.startsWith('s:') &&
-      current?.status === 'ready' &&
-      !current.choices.some((c) => scheduleValue(c.id) === form.schedule);
+      !(current?.status === 'ready' && current.choices.some((c) => scheduleValue(c.id) === form.schedule));
     const entries = stale ? { ...form, schedule: '' } : form;
     const found = validateNewService(entries, mayAdd);
     if (Object.keys(found).length > 0) {
@@ -291,8 +291,14 @@ function SheetBody({
     }
     setBusy(false);
     if (!result) return setAlert(UNREACHABLE_ALERT);
+    const reloadChoices = () => {
+      setChoices((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
+      setReload((n) => n + 1);
+    };
     switch (result.code) {
       case 'validation':
+        // Rock's list may have changed under the planner (a schedule gone): fetch it again.
+        if (result.fieldErrors.schedule) reloadChoices();
         setErrors(result.fieldErrors);
         setFocusField(firstErrorField(result.fieldErrors));
         break;
@@ -300,9 +306,16 @@ function SheetBody({
         setAlert(ROCK_REJECTED_ALERT);
         break;
       case 'runsheet_failed':
-        // A schedule that was added is now in Rock: reload the list so it can be chosen.
-        if (result.scheduleId) setChoices((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
+        // The schedule was added to Rock before the runsheet failed: reload the list and choose
+        // it, so a retry uses it instead of adding another (even if the entries were edited).
+        if (result.scheduleId) {
+          reloadChoices();
+          update({ schedule: scheduleValue(result.scheduleId) });
+        }
         setAlert({ title: 'The runsheet was not created.', body: result.message });
+        break;
+      case 'in_progress':
+        setAlert({ title: 'This service is already being created.', body: result.message });
         break;
       default:
         setAlert({ title: 'Nothing was created.', body: result.message });
@@ -409,7 +422,13 @@ function SheetBody({
           onChange={(e) => update({ date: e.target.value })}
         />
 
-        <fieldset className="v3-field v3-ns-sched" aria-describedby={scheduleDescribedBy}>
+        <fieldset
+          className="v3-field v3-ns-sched"
+          aria-describedby={scheduleDescribedBy}
+          // Focus target for a schedule error when no radio is offered.
+          id={readyChoices.length === 0 && !mayAdd ? fid('schedule') : undefined}
+          tabIndex={readyChoices.length === 0 && !mayAdd ? -1 : undefined}
+        >
           <legend className="v3-lab">
             <span>Schedule</span>
             <span className="v3-hint">From Rock · {typeLabel}</span>
@@ -429,10 +448,14 @@ function SheetBody({
               <Note tone="bad">
                 <span>{current.message}</span>
               </Note>
-              <Button onClick={() => {
-                setChoices((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
-                setReload((n) => n + 1);
-              }}>Try again</Button>
+              <Button
+                onClick={() => {
+                  setChoices((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
+                  setReload((n) => n + 1);
+                }}
+              >
+                Try again
+              </Button>
             </div>
           ) : null}
           {readyChoices.map((choice, index) => (

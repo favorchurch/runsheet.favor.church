@@ -86,6 +86,9 @@ describe('New service sheet', () => {
     expect(screen.queryByText('New schedule')).toBeNull();
     fireEvent.click(primary());
     expect(await screen.findByText('Choose a schedule.')).toBeInTheDocument();
+    // No radio to focus: focus goes to the Schedule group, which the error describes.
+    await waitFor(() => expect(document.activeElement?.tagName).toBe('FIELDSET'));
+    expect(document.activeElement).toHaveAttribute('aria-describedby');
   });
 
   it('refuses to submit without a schedule, showing the error under it and focusing the first choice', async () => {
@@ -226,12 +229,76 @@ describe('New service sheet', () => {
   });
 
   it('unchooses a schedule that the new date does not have', async () => {
-    setup({ initialForm: { ...SUNDAY, schedule: 's:501' } });
+    const { actions } = setup({ initialForm: { ...SUNDAY, schedule: 's:501' } });
     await waitFor(() => expect(radios()[0]).toBeChecked());
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-21' } });
     expect(await screen.findByText('No schedule in Rock for Manila on Mon 21 Dec under Sunday services.')).toBeInTheDocument();
+    // Back on the first date, nothing is chosen any more.
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-20' } });
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    expect(radios().filter((r) => (r as HTMLInputElement).checked)).toHaveLength(0);
     fireEvent.click(primary());
     expect(await screen.findByText('Choose a schedule, or add a new one.')).toBeInTheDocument();
+    expect(actions.createService).not.toHaveBeenCalled();
+  });
+
+  it('never sends a schedule while the list for the entries is still loading', async () => {
+    const getScheduleChoices = jest.fn(() => new Promise<never>(() => undefined));
+    const createService = jest.fn();
+    setup({ actions: { getScheduleChoices, createService }, initialForm: { ...SUNDAY, schedule: 's:501' } });
+    expect(screen.getByText('Loading schedules from Rock')).toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(await screen.findByText('Choose a schedule, or add a new one.')).toBeInTheDocument();
+    expect(createService).not.toHaveBeenCalled();
+  });
+
+  it('after the runsheet fails behind an added schedule, reloads the list and retries with that schedule', async () => {
+    const added = { id: 600, name: 'New Year Eve Thanksgiving', time: '9PM', categoryId: 2 };
+    const getScheduleChoices = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' })
+      .mockResolvedValue({ ok: true, choices: [added], canAddSchedule: true, timeZone: 'Asia/Manila' });
+    const createService = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'runsheet_failed',
+        message: 'The schedule was added to Rock, but the runsheet could not be created.',
+        scheduleId: 600,
+      })
+      .mockResolvedValue({ ok: true, channelId: 88, title: 't', scheduleId: 600, scheduleCreated: false, existed: false, startApplied: true });
+    const { onCreated } = setup({
+      actions: { getScheduleChoices, createService },
+      initialForm: { ...SUNDAY, type: 'events', date: '2026-12-31', schedule: 'new', name: 'New Year Eve Thanksgiving', startTime: '21:00', endTime: '23:30' },
+    });
+    await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.');
+    await act(async () => fireEvent.click(primary()));
+    expect(screen.getByRole('alert')).toHaveTextContent('The runsheet was not created.');
+    await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('radio', { name: 'New Year Eve Thanksgiving · 9:00 PM' })).toBeChecked();
+    expect(primary()).toHaveTextContent('Create runsheet');
+
+    await act(async () => fireEvent.click(primary()));
+    expect(createService).toHaveBeenLastCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-31', templateId: 901, scheduleId: 600 });
+    expect(onCreated).toHaveBeenCalledWith('/services/88');
+  });
+
+  it('reloads the list when the server says the chosen schedule is gone', async () => {
+    const base = fixtureServiceActions();
+    const getScheduleChoices = jest.fn(base.getScheduleChoices);
+    setup(
+      { actions: { getScheduleChoices, createService: async () => ({ ok: false, code: 'validation', fieldErrors: { schedule: 'gone' } }) }, initialForm: { ...SUNDAY, schedule: 's:501' } },
+    );
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    await act(async () => fireEvent.click(primary()));
+    await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
+  });
+
+  it('names an in-progress create plainly', async () => {
+    setup({ initialForm: { ...SUNDAY, schedule: 's:501' } }, async () => ({ ok: false, code: 'in_progress', message: 'Wait a moment, then check Services.' }));
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    await act(async () => fireEvent.click(primary()));
+    expect(screen.getByRole('alert')).toHaveTextContent('This service is already being created.Wait a moment, then check Services.');
   });
 
   it('shows a schedule load failure with Try again', async () => {
