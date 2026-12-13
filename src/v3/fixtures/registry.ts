@@ -4,6 +4,7 @@ import { PrimitivesGallery } from './gallery/Primitives';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { editorFixtures } from '@/v3/editor/fixtures';
+import { offlineFixtures } from '@/v3/offline/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -17,4 +18,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...shellFixtures,
   ...workspaceFixtures,
   ...editorFixtures,
+  ...offlineFixtures,
 };
