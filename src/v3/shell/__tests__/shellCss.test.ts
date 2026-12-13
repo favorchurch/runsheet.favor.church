@@ -74,7 +74,7 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
     expect(tokens).toMatch(/--t-m: 15px;/);
     expect(tokens).toMatch(/--t-xl: 22px;/);
-    const sub = rule(shellCss, '.v3 .v3-brand-sub');
+    const sub = rule(stripComments(v3Css), '.v3-brand-sub');
     expect(sub).toMatch(/display: block/);
     expect(sub).toMatch(/margin-top: 2px/);
     expect(sub).toMatch(/font: 400 var\(--t-m\) \/ 1 var\(--f-ui\)/);

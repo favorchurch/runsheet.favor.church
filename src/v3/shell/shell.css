@@ -91,15 +91,6 @@
   overflow-wrap: anywhere;
 }
 
-/* ---------- rail wordmark: "Studio" 2px under "Runsheet" (SPEC section 13) ---------- */
-.v3 .v3-brand-sub {
-  display: block;
-  margin-top: 2px;
-  font: 400 var(--t-m) / 1 var(--f-ui);
-  letter-spacing: 0;
-  color: var(--nav-muted);
-}
-
 /* ---------- under 900: tab bar, and deep green top bars edge to edge ---------- */
 @media (max-width: 899px) {
   .v3 .v3-shell {
