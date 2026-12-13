@@ -165,6 +165,7 @@ describe('activity editor', () => {
     expect(within(editor()).getByText('Give the activity a title so others can find it.')).toBeInTheDocument();
     expect(within(editor()).getByLabelText('Title')).toHaveAttribute('aria-invalid', 'true');
     expect(chip()).toHaveTextContent('1 not saved');
+    expect(screen.queryByRole('button', { name: /Retry/ })).not.toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 50));
     expect(save).not.toHaveBeenCalled();
   });
@@ -201,6 +202,17 @@ describe('activity editor', () => {
     await release();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1][0]).toEqual({ itemId: ACT.sermon, field: 'PLATFORM', baseValue: '', value: 'Ana Lopez' });
+  });
+
+  it('closes the people search with the button that opened it', () => {
+    render(<Harness save={deferredSave().save} initial={{ editingId: ACT.sermon }} />);
+    const add = within(editor()).getByRole('button', { name: 'Add person' });
+    fireEvent.mouseDown(add);
+    fireEvent.click(add);
+    expect(screen.getByRole('dialog', { name: 'Search people in Rock' })).toBeInTheDocument();
+    fireEvent.mouseDown(add);
+    fireEvent.click(add);
+    expect(screen.queryByRole('dialog', { name: 'Search people in Rock' })).not.toBeInTheDocument();
   });
 
   it('closes with Done or Escape and returns focus to the activity', () => {

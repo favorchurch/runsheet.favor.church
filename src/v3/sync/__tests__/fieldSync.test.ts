@@ -82,7 +82,7 @@ describe('createFieldSync', () => {
     expect(entry?.state).toBe('failed');
     expect(entry?.value).toBe('<p>Ushers at doors.</p>');
     expect(fieldMark(entry)).toBe('notSaved');
-    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 1 });
+    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 1, retryable: 1 });
 
     sync.retry();
     expect(save).toHaveBeenCalledTimes(2);
@@ -151,7 +151,7 @@ describe('createFieldSync', () => {
     jest.advanceTimersByTime(2000);
     expect(save).not.toHaveBeenCalled();
     expect(sync.getSnapshot().entries.get(fieldKey(11, 'ACTIVITYTITLE'))?.state).toBe('invalid');
-    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2 });
+    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2, retryable: 0 });
   });
 
   it('typing back to the confirmed value needs no save; nothing is recorded for an untouched field', () => {
@@ -183,5 +183,92 @@ describe('createFieldSync', () => {
     sync.edit(2, 'ACTIVITYTITLE', '', 'x');
     sync.edit(2, 'DURATION', '9', '8');
     expect(rowMarks(sync.getSnapshot())).toEqual({ 1: 'saving', 2: 'notSaved' });
+  });
+
+  it('starts again from the reloaded value when the plan has moved past a confirmed save', async () => {
+    const { sync, save, calls } = setup();
+    const key = fieldKey(11, 'LIGHTING');
+    sync.edit(11, 'LIGHTING', 'A', 'X');
+    jest.advanceTimersByTime(500);
+    calls[0].resolve(saved(calls[0].request));
+    await flushPromises();
+
+    // The plan reloads with someone else's value; typing my old value again must be sent on their base.
+    sync.edit(11, 'LIGHTING', 'A', 'B');
+    expect(sync.getSnapshot().entries.get(key)).toMatchObject({ state: 'pending', base: 'B', loaded: 'B' });
+    jest.advanceTimersByTime(500);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(calls[1].request).toEqual({ itemId: 11, field: 'LIGHTING', baseValue: 'B', value: 'A' });
+    calls[1].resolve(saved(calls[1].request));
+    await flushPromises();
+
+    // The plan reloads with my own value; the next edit starts from it and stays shown once saved.
+    sync.edit(11, 'LIGHTING', 'A2', 'A');
+    expect(sync.getSnapshot().entries.get(key)).toMatchObject({ base: 'A', loaded: 'A' });
+    // Back to the reloaded value with nothing to send: the entry goes away.
+    sync.edit(11, 'LIGHTING', 'A', 'A');
+    jest.advanceTimersByTime(500);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the newer value when the in-flight save is refused or conflicts', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '46', '45');
+    jest.advanceTimersByTime(500);
+    sync.edit(11, 'DURATION', '48', '45');
+    calls[0].resolve({ status: 'failed', reason: 'rock-error', error: 'nope' });
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'failed', value: '48', base: '45' });
+    sync.retry(KEY);
+    expect(calls[1].request).toEqual({ itemId: 11, field: 'DURATION', baseValue: '45', value: '48' });
+
+    sync.edit(11, 'DURATION', '50', '45');
+    calls[1].resolve({ status: 'conflict', itemId: 11, field: 'DURATION', theirs: '30', by: null });
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'conflict', value: '50', theirs: '30' });
+    jest.advanceTimersByTime(2000);
+    expect(save).toHaveBeenCalledTimes(2);
+    sync.keepMine(KEY);
+    expect(calls[2].request).toEqual({ itemId: 11, field: 'DURATION', baseValue: '30', value: '50' });
+  });
+
+  it('ignores a stale reply for a field that has a newer request in flight', async () => {
+    const { sync, calls } = setup();
+    sync.edit(11, 'DURATION', '46', '45');
+    jest.advanceTimersByTime(500);
+    sync.retain(new Set());
+    sync.edit(11, 'DURATION', '50', '40');
+    jest.advanceTimersByTime(500);
+    expect(calls).toHaveLength(2);
+    calls[0].resolve(saved(calls[0].request));
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'saving', value: '50', base: '40' });
+    expect(sync.getSnapshot().lastSavedAt).toBeNull();
+  });
+
+  it('sends again on reconnect a save that failed because the network was gone, but not a refused one', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '47', '45');
+    sync.edit(12, 'DURATION', '20', '15');
+    jest.advanceTimersByTime(500);
+    calls[0].reject(new Error('network'));
+    calls[1].resolve({ status: 'failed', reason: 'rock-error', error: 'refused' });
+    await flushPromises();
+    sync.setOnline(false);
+    sync.setOnline(true);
+    expect(save).toHaveBeenCalledTimes(3);
+    expect(calls[2].request.itemId).toBe(11);
+    expect(sync.getSnapshot().entries.get(fieldKey(12, 'DURATION'))?.state).toBe('failed');
+  });
+
+  it('offers Retry only for values it can send', async () => {
+    const { sync, calls } = setup();
+    sync.edit(11, 'ACTIVITYTITLE', '', 'Sermon');
+    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 1, retryable: 0 });
+    sync.edit(12, 'DURATION', '20', '15');
+    jest.advanceTimersByTime(500);
+    calls[0].resolve({ status: 'failed', reason: 'rock-error', error: 'refused' });
+    await flushPromises();
+    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2, retryable: 1 });
   });
 });

@@ -348,6 +348,7 @@ function PeopleField({
           <SearchPopover
             label="Search people in Rock"
             placeholder="Search by name"
+            opener={addRef}
             minChars={2}
             search={async (query) => (await search(query)).map((p) => ({ id: `p:${p.id}`, label: p.name }))}
             extra={(query) => (query.length >= 2 ? { id: `guest:${query}`, label: `Add “${query}” as a guest` } : null)}
@@ -423,6 +424,7 @@ function SongField({
             <SearchPopover
               label="Search the song library"
               placeholder="Song title"
+              opener={addRef}
               search={async (query) =>
                 (await search(query)).map((s) => {
                   found.current.set(String(s.id), s);

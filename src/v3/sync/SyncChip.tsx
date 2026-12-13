@@ -30,11 +30,17 @@ export function SyncChip({ summary, savedAt, onRetry }: { summary: SyncSummary; 
         </span>
       );
     case 'failed':
-      return (
+      // Retry only when there is something it can send; a value that fails a check waits for a fix.
+      return summary.retryable > 0 ? (
         <button type="button" className="v3-sync v3-sync-bad v3-sync-btn" onClick={onRetry}>
           <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />
           {summary.count} not saved · Retry
         </button>
+      ) : (
+        <span className="v3-sync v3-sync-bad" role="status">
+          <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />
+          {summary.count} not saved
+        </span>
       );
     case 'saving':
       return (

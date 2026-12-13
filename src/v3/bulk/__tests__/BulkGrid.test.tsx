@@ -117,6 +117,21 @@ describe('bulk edit', () => {
     expect(minutes('Pre-roll Starts').closest('td')).not.toHaveClass('v3-bk-bad');
   });
 
+  it('shows a title conflict under the cell, and Keep mine sends over their value on purpose', async () => {
+    const save = jest
+      .fn<Promise<SaveFieldResult>, [FieldSaveRequest]>()
+      .mockResolvedValueOnce({ status: 'conflict', itemId: 11, field: 'ACTIVITYTITLE', theirs: 'Message', by: { personId: 2, displayName: 'Paolo Reyes', changedAt: '' } })
+      .mockImplementation(ok);
+    render(<Harness save={save} />);
+    fireEvent.change(within(grid()).getByRole('textbox', { name: 'Activity title, row 11' }), { target: { value: 'Sermon part 3' } });
+    const note = await within(grid()).findByRole('alert');
+    expect(note).toHaveTextContent('Paolo Reyes changed Activity while you were typing.');
+    expect(note.closest('th')).toHaveClass('v3-bk-bad');
+    fireEvent.click(within(note).getByRole('button', { name: 'Keep mine' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0]).toEqual({ itemId: 11, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' });
+  });
+
   it('keeps unsaved work when switching between Timeline and Bulk edit', async () => {
     render(<Harness save={never} />);
     fireEvent.change(within(grid()).getByRole('textbox', { name: 'Activity title, row 11' }), { target: { value: 'Message' } });

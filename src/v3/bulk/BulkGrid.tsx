@@ -157,6 +157,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                 const bad = needsAttention(entry);
                 const at = { row: rowIndex, col: colIndex };
                 const mark = bad ? <VisuallyHidden>{entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved'}</VisuallyHidden> : null;
+                // A changed-by-someone-else note under the cell; title and minutes have no editor to hold it.
+                const conflictNote =
+                  entry?.state === 'conflict' && entry.theirs !== undefined ? (
+                    <ConflictNote
+                      fieldLabel={column.kind === 'minutes' ? 'Minutes' : column.label}
+                      theirs={entry.theirs}
+                      by={entry.by}
+                      onKeepMine={() => sync.keepMine(entry.key)}
+                      onUseTheirs={() => sync.useTheirs(entry.key)}
+                    />
+                  ) : null;
 
                 if (column.kind === 'title') {
                   return (
@@ -171,6 +182,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                         onKeyDown={(event) => onInputKey(event, at)}
                       />
                       {mark}
+                      {conflictNote}
                     </th>
                   );
                 }
@@ -186,6 +198,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                         onKeyDown={(event) => onInputKey(event, at)}
                       />
                       {mark}
+                      {conflictNote}
                     </td>
                   );
                 }
@@ -211,15 +224,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                           onKeyDown={(event, editor) => onRichKey(event, editor, at)}
                           className="v3-bk-rte"
                         />
-                        {entry?.state === 'conflict' && entry.theirs !== undefined ? (
-                          <ConflictNote
-                            fieldLabel={column.label}
-                            theirs={entry.theirs}
-                            by={entry.by}
-                            onKeepMine={() => sync.keepMine(entry.key)}
-                            onUseTheirs={() => sync.useTheirs(entry.key)}
-                          />
-                        ) : null}
+                        {conflictNote}
                       </>
                     ) : (
                       <div

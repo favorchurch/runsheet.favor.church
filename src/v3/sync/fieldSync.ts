@@ -44,6 +44,8 @@ export interface FieldEntry {
   error?: string;
   /** When the server last confirmed a value for this field (ms since epoch). */
   savedAt?: number;
+  /** The last send never reached the server: sent again on reconnect. */
+  unreachable?: boolean;
 }
 
 export interface FieldSaveRequest {
@@ -165,11 +167,16 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     if (disposed || !current) return;
 
     if (!result) {
-      entries.set(key, { ...current, state: online ? 'failed' : 'local', error: online ? 'Could not reach the server.' : undefined });
+      entries.set(key, {
+        ...current,
+        state: online ? 'failed' : 'local',
+        error: online ? 'Could not reach the server.' : undefined,
+        unreachable: true,
+      });
     } else if (result.status === 'saved') {
       const at = now();
       lastSavedAt = at;
-      const confirmed: FieldEntry = { ...current, base: result.value, savedAt: at, theirs: undefined, by: undefined, error: undefined };
+      const confirmed: FieldEntry = { ...current, base: result.value, savedAt: at, theirs: undefined, by: undefined, error: undefined, unreachable: undefined };
       if (current.value === sent) {
         entries.set(key, { ...confirmed, state: 'saved' });
       } else if (current.state === 'invalid' || current.state === 'conflict') {
@@ -182,7 +189,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       cancel(key);
       entries.set(key, { ...current, state: 'conflict', theirs: result.theirs, by: result.by, error: undefined });
     } else {
-      entries.set(key, { ...current, state: 'failed', error: result.error });
+      entries.set(key, { ...current, state: 'failed', error: result.error, unreachable: undefined });
     }
     emit();
   }
@@ -190,8 +197,17 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
   return {
     edit(itemId, field, value, loaded) {
       const key = fieldKey(itemId, field);
-      const prev = entries.get(key);
-      if (!prev && value === loaded) return;
+      const found = entries.get(key);
+      // A confirmed value the plan has since moved past (reloaded with it, or with a later edit by
+      // someone else): the reloaded value is the new starting point, as if nothing had been typed.
+      const prev = found && found.state === 'saved' && !inFlight.has(key) && found.loaded !== loaded ? undefined : found;
+      if (!prev && value === loaded) {
+        if (found) {
+          entries.delete(key);
+          emit();
+        }
+        return;
+      }
 
       const base = prev ? prev.base : loaded;
       const invalid = options.validate?.(field, value) ?? null;
@@ -213,6 +229,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         by: prev?.by,
         error: invalid ?? undefined,
         savedAt: prev?.savedAt,
+        unreachable: prev?.unreachable,
       });
       if (state === 'pending') schedule(key);
       else cancel(key);
@@ -265,7 +282,8 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       if (next === online) return;
       online = next;
       for (const [key, entry] of entries) {
-        if (next && entry.state === 'local') {
+        // Back online: send what waited on this device, and what failed only because the network was gone.
+        if (next && (entry.state === 'local' || (entry.state === 'failed' && entry.unreachable))) {
           entries.set(key, { ...entry, state: 'pending' });
         } else if (!next && entry.state === 'pending') {
           cancel(key);
@@ -309,7 +327,8 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
 export type SyncSummary =
   | { kind: 'saved'; at: number | null }
   | { kind: 'saving' }
-  | { kind: 'failed'; count: number }
+  /** `retryable`: how many of them Retry can send (an empty title cannot be sent until it is fixed). */
+  | { kind: 'failed'; count: number; retryable: number }
   | { kind: 'conflict'; count: number }
   | { kind: 'offline'; waiting: number };
 
@@ -320,15 +339,19 @@ export type SyncSummary =
 export function summarize(snapshot: FieldSyncSnapshot): SyncSummary {
   let conflict = 0;
   let failed = 0;
+  let retryable = 0;
   let busy = 0;
   for (const entry of snapshot.entries.values()) {
     if (entry.state === 'conflict') conflict += 1;
-    else if (entry.state === 'failed' || entry.state === 'invalid') failed += 1;
+    else if (entry.state === 'failed' || entry.state === 'invalid') {
+      failed += 1;
+      if (entry.state === 'failed') retryable += 1;
+    }
     else if (entry.state !== 'saved') busy += 1;
   }
   if (!snapshot.online) return { kind: 'offline', waiting: conflict + failed + busy };
   if (conflict > 0) return { kind: 'conflict', count: conflict };
-  if (failed > 0) return { kind: 'failed', count: failed };
+  if (failed > 0) return { kind: 'failed', count: failed, retryable };
   if (busy > 0) return { kind: 'saving' };
   return { kind: 'saved', at: snapshot.lastSavedAt };
 }

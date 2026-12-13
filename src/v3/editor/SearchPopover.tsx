@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type RefObject } from 'react';
 import { Spinner } from '@/v3/ui';
 
 export interface SearchOption {
@@ -21,6 +21,7 @@ export function SearchPopover({
   onPick,
   onClose,
   extra,
+  opener,
 }: {
   label: string;
   placeholder: string;
@@ -30,6 +31,8 @@ export function SearchPopover({
   onClose: () => void;
   /** An extra choice built from the query, such as adding a guest by name. */
   extra?: (query: string) => SearchOption | null;
+  /** The button that opened it: its own click toggles, so it does not count as outside. */
+  opener?: RefObject<HTMLElement | null>;
 }) {
   const [query, setQuery] = useState('');
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'done' | 'failed'; options: SearchOption[] }>({ status: 'idle', options: [] });
@@ -44,11 +47,13 @@ export function SearchPopover({
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) onClose();
+      const target = event.target as Node;
+      if (opener?.current?.contains(target)) return;
+      if (wrapRef.current && !wrapRef.current.contains(target)) onClose();
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [onClose]);
+  }, [onClose, opener]);
 
   useEffect(() => {
     const trimmed = query.trim();
