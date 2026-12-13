@@ -180,7 +180,8 @@ function SheetBody({
 
   // Load the Rock schedules for campus, type and date; a loaded list is kept for offline use.
   useEffect(() => {
-    if (!isIsoDate(form.date)) return;
+    const [campus, type, date] = key.split('|');
+    if (!isIsoDate(date)) return;
     const known = choicesRef.current[key];
     if (known && (known.status === 'ready' || known.status === 'loading')) return;
     if (!online) {
@@ -188,7 +189,6 @@ function SheetBody({
       return;
     }
     setChoices((all) => ({ ...all, [key]: { status: 'loading' } }));
-    const [campus, type, date] = key.split('|');
     actions
       .getScheduleChoices({ campus, type, date })
       .then(
@@ -199,14 +199,14 @@ function SheetBody({
         (): ChoicesState => ({ status: 'error', message: 'Could not load schedules from Rock. Try again.' }),
       )
       .then((state) => setChoices((all) => ({ ...all, [key]: state })));
-  }, [key, online, reload, actions, form.date]);
+  }, [key, online, reload, actions]);
 
   // A chosen schedule that is not offered any more (new date, type or campus) is unchosen.
   useEffect(() => {
     if (form.schedule === NEW_SCHEDULE && !mayAdd) setForm((f) => ({ ...f, schedule: '' }));
-    if (form.schedule.startsWith('s:')) {
-      const offered = current?.status === 'ready' && current.choices.some((c) => scheduleValue(c.id) === form.schedule);
-      if (!offered && current?.status !== 'loading') setForm((f) => ({ ...f, schedule: '' }));
+    // Only once Rock's list for these entries is loaded and lacks it; never while it is loading.
+    if (form.schedule.startsWith('s:') && current?.status === 'ready') {
+      if (!current.choices.some((c) => scheduleValue(c.id) === form.schedule)) setForm((f) => ({ ...f, schedule: '' }));
     }
   }, [current, form.schedule, mayAdd]);
 
@@ -239,11 +239,12 @@ function SheetBody({
     const next = planning.find((p) => p.campus === campus);
     if (!next) return;
     const type = next.types.includes(form.type) ? form.type : next.types[0];
+    // A picked template stays only if it belongs to the new campus.
+    const keepsStart = startTouched && templates.some((t) => templateValue(t.id) === form.startFrom && t.campus === campus);
     update({
       campus,
       type,
-      date: form.date,
-      startFrom: startTouched ? (templates.some((t) => templateValue(t.id) === form.startFrom && t.campus === campus) ? form.startFrom : EMPTY_START) : defaultStartFrom(templates, campus, type),
+      startFrom: keepsStart ? form.startFrom : startTouched ? EMPTY_START : defaultStartFrom(templates, campus, type),
     });
   };
 
@@ -259,7 +260,13 @@ function SheetBody({
 
   const submit = async () => {
     if (busy || newOffline) return;
-    const found = validateNewService(form, mayAdd);
+    // A schedule the loaded list no longer offers counts as none chosen, whatever the effect timing.
+    const stale =
+      form.schedule.startsWith('s:') &&
+      current?.status === 'ready' &&
+      !current.choices.some((c) => scheduleValue(c.id) === form.schedule);
+    const entries = stale ? { ...form, schedule: '' } : form;
+    const found = validateNewService(entries, mayAdd);
     if (Object.keys(found).length > 0) {
       setAlert(null);
       setErrors(found);
@@ -271,7 +278,7 @@ function SheetBody({
     setBusy(true);
     let result: Awaited<ReturnType<ServiceActions['createService']>> | null = null;
     try {
-      result = await actions.createService(buildCreateInput(form));
+      result = await actions.createService(buildCreateInput(entries));
     } catch {
       result = null;
     }

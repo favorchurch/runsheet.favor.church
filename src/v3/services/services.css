@@ -4,6 +4,39 @@
  * too (.v3-pick, .v3-two, .v3-list, .v3-lrow) live here: load this file wherever those render.
  */
 
+/*
+ * Under 900 the page and service headers redefine --ink, --muted and the status colours for the
+ * deep green bar (shell.css). Menus and dialogs opened from a control in that bar sit on light
+ * surfaces, so they get the light-ground values back. The aliases resolve on .v3, above the bar.
+ */
+.v3 {
+  --ground-ink: var(--ink);
+  --ground-muted: var(--muted);
+  --ground-sunk: var(--sunk);
+  --ground-focus: var(--focus);
+  --ground-warn: var(--warn);
+  --ground-bad: var(--bad);
+  --ground-link: var(--link);
+}
+.v3 .v3-top :is(.v3-pop, .v3-sheet, .v3-toast),
+.v3 .v3-svc-top :is(.v3-pop, .v3-sheet, .v3-toast) {
+  --ink: var(--ground-ink);
+  --muted: var(--ground-muted);
+  --sunk: var(--ground-sunk);
+  --focus: var(--ground-focus);
+  --warn: var(--ground-warn);
+  --bad: var(--ground-bad);
+  --link: var(--ground-link);
+  color: var(--ink);
+}
+.v3 .v3-top :is(.v3-pop, .v3-sheet) :focus-visible,
+.v3 .v3-svc-top :is(.v3-pop, .v3-sheet) :focus-visible {
+  outline-color: var(--ground-focus);
+}
+.v3 .v3-toast {
+  color: var(--bg);
+}
+
 /* ---------- header campus control ---------- */
 .v3 .v3-campus-btn {
   gap: var(--s2);
@@ -241,6 +274,11 @@
   background: var(--ink);
   border-color: var(--ink);
   color: var(--bg);
+}
+/* Cancel takes its own width so "Create schedule and runsheet" fits at 320. */
+.v3 .v3-sheet:has(.v3-ns) .v3-sheet-f .v3-btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
 }
 .v3 .v3-subform > .v3-ns-help {
   margin-top: var(--s1);

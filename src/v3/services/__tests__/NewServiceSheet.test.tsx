@@ -1,0 +1,277 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { FIXTURE_TEMPLATES, fixturePlanning, fixtureServiceActions, seededChoices } from '../fixtures/data';
+import { NEW_SCHEDULE_OFFLINE, NO_SCHEDULE_PERMISSION, NewServiceSheet, type NewServiceSheetProps } from '../NewServiceSheet';
+import type { NewServiceForm } from '../model';
+import type { CreateServiceResult, ServiceActions } from '../types';
+
+jest.mock('next/navigation', () => ({ useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
+
+const SUNDAY: Partial<NewServiceForm> = { campus: 'MNL', type: 'sunday', date: '2026-12-20', startFrom: 't:901' };
+
+function setup(props: Partial<NewServiceSheetProps> = {}, create?: (input: unknown) => Promise<CreateServiceResult>) {
+  const base = fixtureServiceActions(true);
+  const actions: ServiceActions = {
+    getScheduleChoices: jest.fn(base.getScheduleChoices),
+    createService: jest.fn(
+      create ??
+        (async (): Promise<CreateServiceResult> => ({
+          ok: true,
+          channelId: 77,
+          title: 't',
+          scheduleId: 1,
+          scheduleCreated: false,
+          existed: false,
+          startApplied: true,
+        })),
+    ),
+  };
+  const onCreated = jest.fn();
+  const utils = render(
+    <NewServiceSheet
+      open
+      onClose={jest.fn()}
+      planning={fixturePlanning(true)}
+      templates={FIXTURE_TEMPLATES}
+      initialCampus="MNL"
+      actions={actions}
+      online
+      onCreated={onCreated}
+      initialForm={SUNDAY}
+      {...props}
+    />,
+  );
+  return { ...utils, actions, onCreated };
+}
+
+const primary = () => screen.getByRole('button', { name: /^Create/ });
+const radios = () => screen.getAllByRole('radio').filter((r) => (r as HTMLInputElement).name.endsWith('-schedule'));
+const radioNames = () => radios().map((r) => r.closest('label')!.textContent);
+
+describe('New service sheet', () => {
+  it('shows the fields in SPEC order and the Rock schedules with New schedule last', async () => {
+    const { container, actions } = setup();
+    expect(Array.from(container.ownerDocument.querySelectorAll('.v3-ns .v3-lab'), (l) => l.firstChild?.textContent)).toEqual([
+      'Start from',
+      'Campus',
+      'Type',
+      'Date',
+      'Schedule',
+    ]);
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    expect(actions.getScheduleChoices).toHaveBeenCalledWith({ campus: 'MNL', type: 'sunday', date: '2026-12-20' });
+    expect(radioNames()).toEqual([
+      'Sunday Service · 9:00 AM',
+      'Sunday Service · 11:00 AM',
+      'Sunday Service · 4:00 PM',
+      'New scheduleNot in Rock yet. Add it here.',
+    ]);
+    expect(screen.getByText('From Rock · Sunday services')).toBeInTheDocument();
+    expect(primary()).toHaveTextContent('Create runsheet');
+  });
+
+  it('says when Rock has no schedule for the date, leaving New schedule as the only option', async () => {
+    setup({ initialForm: { ...SUNDAY, type: 'events', date: '2026-12-31' } });
+    expect(await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.')).toBeInTheDocument();
+    expect(radioNames()).toEqual(['New scheduleNot in Rock yet. Add it here.']);
+  });
+
+  it('replaces New schedule with the ask-an-administrator line without permission', async () => {
+    const form = { ...SUNDAY, type: 'events' as const, date: '2026-12-31' };
+    setup({ planning: fixturePlanning(false), initialForm: form, initialChoices: seededChoices({ campus: 'MNL', type: 'events', date: '2026-12-31' }, false) });
+    expect(screen.getByText(NO_SCHEDULE_PERMISSION)).toBeInTheDocument();
+    expect(screen.queryByText('New schedule')).toBeNull();
+    fireEvent.click(primary());
+    expect(await screen.findByText('Choose a schedule.')).toBeInTheDocument();
+  });
+
+  it('refuses to submit without a schedule, showing the error under it and focusing the first choice', async () => {
+    const { actions } = setup();
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    fireEvent.click(primary());
+    const error = await screen.findByText('Choose a schedule, or add a new one.');
+    expect(actions.createService).not.toHaveBeenCalled();
+    const first = radios()[0];
+    expect(document.activeElement).toBe(first);
+    expect(first.getAttribute('aria-describedby')).toBe(error.closest('p')!.id);
+  });
+
+  it('creates from an existing schedule and opens the new runsheet', async () => {
+    const { actions, onCreated } = setup();
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    fireEvent.click(radios()[1]);
+    await act(async () => fireEvent.click(primary()));
+    expect(actions.createService).toHaveBeenCalledTimes(1);
+    expect(actions.createService).toHaveBeenCalledWith({ campus: 'MNL', type: 'sunday', date: '2026-12-20', templateId: 901, scheduleId: 502 });
+    expect(onCreated).toHaveBeenCalledWith('/services/77');
+  });
+
+  it('opens the inline New schedule form with the time zone, next dates and consequence note', async () => {
+    setup();
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    fireEvent.click(screen.getByRole('radio', { name: /New schedule/ }));
+    expect(primary()).toHaveTextContent('Create schedule and runsheet');
+    for (const label of ['Schedule name', 'Starts', 'Ends']) expect(screen.getByLabelText(label)).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: 'One time' })).toBeChecked();
+    expect(screen.queryByText('On these days')).toBeNull();
+    expect(screen.getByText('Times are in Asia/Manila, the campus time zone, whatever your device says.')).toBeInTheDocument();
+    expect(screen.getByText(/Next dates:/).parentElement).toHaveTextContent('Next dates: Sun 20 Dec');
+    expect(screen.getByText(/This adds a schedule to Rock under Sunday services · Manila\./)).toBeInTheDocument();
+    expect(screen.queryByText(/first date only/)).toBeNull();
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Weekly' }));
+    expect(screen.getByText('On these days')).toBeInTheDocument();
+    expect(screen.getByLabelText('Last date (optional)')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sunday' }));
+    expect(screen.getByRole('button', { name: 'Sunday' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByText(/Next dates:/).parentElement).toHaveTextContent(
+      'Next dates: Sun 20 Dec, Sun 27 Dec, Sun 3 Jan, Sun 10 Jan and on',
+    );
+    expect(screen.getByText(/The runsheet is created for the first date only\./)).toBeInTheDocument();
+  });
+
+  it('validates the new schedule inline: end before start and no day chosen', async () => {
+    const { actions } = setup({
+      initialForm: { ...SUNDAY, type: 'youth', date: '2026-12-16', schedule: 'new', repeats: 'weekly', name: 'Youth Midweek', startTime: '19:00', endTime: '18:00' },
+    });
+    fireEvent.click(primary());
+    expect(await screen.findByText('End time must be after start time.')).toBeInTheDocument();
+    expect(screen.getByText('Choose at least one day.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Starts')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByLabelText('Ends')).toHaveAttribute('aria-invalid', 'true');
+    expect(document.activeElement).toBe(screen.getByLabelText('Starts'));
+    expect(actions.createService).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText('Ends'), { target: { value: '21:00' } });
+    expect(screen.queryByText('End time must be after start time.')).toBeNull();
+  });
+
+  it('asks for a schedule name and times', async () => {
+    setup({ initialForm: { ...SUNDAY, schedule: 'new' } });
+    fireEvent.click(primary());
+    expect(await screen.findByText('Enter a schedule name.')).toBeInTheDocument();
+    expect(screen.getByText('Enter a start and an end time.')).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByLabelText('Schedule name'));
+  });
+
+  it('shows Creating in Rock while saving, ignores a second press, and keeps every entry when Rock refuses', async () => {
+    let finish!: (r: CreateServiceResult) => void;
+    const { actions } = setup(
+      { initialForm: { ...SUNDAY, type: 'events', date: '2026-12-31', schedule: 'new', name: 'New Year Eve Thanksgiving', startTime: '21:00', endTime: '23:30' } },
+      () => new Promise((resolve) => (finish = resolve)),
+    );
+    await act(async () => fireEvent.click(primary()));
+    const busy = screen.getByRole('button', { name: /Creating in Rock/ });
+    expect(busy).toHaveAttribute('aria-busy', 'true');
+    fireEvent.click(busy);
+    expect(actions.createService).toHaveBeenCalledTimes(1);
+    expect(actions.createService).toHaveBeenCalledWith(
+      expect.objectContaining({ newSchedule: expect.objectContaining({ name: 'New Year Eve Thanksgiving', repeats: 'once', startTime: '21:00' }) }),
+    );
+
+    await act(async () => finish({ ok: false, code: 'schedule_rejected', message: 'x' }));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Rock did not accept the new schedule.');
+    expect(alert).toHaveTextContent('Nothing was created. Your entries are still here.');
+    expect(document.activeElement).toBe(alert);
+    expect(screen.getByLabelText('Schedule name')).toHaveValue('New Year Eve Thanksgiving');
+    expect(screen.getByLabelText('Starts')).toHaveValue('21:00');
+    expect(primary()).toHaveTextContent('Create schedule and runsheet');
+  });
+
+  it('puts server field errors under their fields and shows other failures as an alert', async () => {
+    const first = setup({ initialForm: { ...SUNDAY, schedule: 's:501' } }, async () => ({
+      ok: false,
+      code: 'validation',
+      fieldErrors: { schedule: 'That schedule is not in Rock for this date any more. Choose another.' },
+    }));
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    await act(async () => fireEvent.click(primary()));
+    expect(screen.getByText('That schedule is not in Rock for this date any more. Choose another.')).toBeInTheDocument();
+    first.unmount();
+
+    const second = setup({ initialForm: { ...SUNDAY, schedule: 's:501' } }, async () => ({ ok: false, code: 'runsheet_failed', message: 'The runsheet could not be created in Rock. Try again.' }));
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    await act(async () => fireEvent.click(primary()));
+    expect(screen.getByRole('alert')).toHaveTextContent('The runsheet could not be created in Rock. Try again.');
+    second.unmount();
+
+    setup({ initialForm: { ...SUNDAY, schedule: 's:501' } }, async () => {
+      throw new Error('network');
+    });
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    await act(async () => fireEvent.click(primary()));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not reach Rock.');
+  });
+
+  it('offline: New schedule needs a connection and disables the primary button', async () => {
+    const { actions } = setup({ online: false, initialForm: { ...SUNDAY, schedule: 'new' }, initialChoices: seededChoices({ campus: 'MNL', type: 'sunday', date: '2026-12-20' }) });
+    expect(screen.getByText('Needs a connection.')).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /New schedule/ })).toBeDisabled();
+    expect(primary()).toBeDisabled();
+    expect(screen.getByText(NEW_SCHEDULE_OFFLINE)).toBeInTheDocument();
+    // Schedules already loaded can still be chosen.
+    fireEvent.click(radios()[0]);
+    expect(primary()).toBeEnabled();
+    expect(actions.getScheduleChoices).not.toHaveBeenCalled();
+  });
+
+  it('offline with nothing loaded says the schedules need a connection', () => {
+    const { actions } = setup({ online: false });
+    expect(screen.getByText('Rock schedules need a connection to load.')).toBeInTheDocument();
+    expect(actions.getScheduleChoices).not.toHaveBeenCalled();
+  });
+
+  it('unchooses a schedule that the new date does not have', async () => {
+    setup({ initialForm: { ...SUNDAY, schedule: 's:501' } });
+    await waitFor(() => expect(radios()[0]).toBeChecked());
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-21' } });
+    expect(await screen.findByText('No schedule in Rock for Manila on Mon 21 Dec under Sunday services.')).toBeInTheDocument();
+    fireEvent.click(primary());
+    expect(await screen.findByText('Choose a schedule, or add a new one.')).toBeInTheDocument();
+  });
+
+  it('shows a schedule load failure with Try again', async () => {
+    const getScheduleChoices = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, error: 'Could not load schedules from Rock. Try again.' })
+      .mockImplementation(fixtureServiceActions().getScheduleChoices);
+    setup({ actions: { getScheduleChoices, createService: jest.fn() } });
+    expect(await screen.findByText('Could not load schedules from Rock. Try again.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    expect(getScheduleChoices).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts from the default template of the type until the planner picks one', async () => {
+    setup({ initialForm: { campus: 'MNL', type: 'sunday', date: '2026-12-20' } });
+    const start = screen.getByLabelText('Start from') as HTMLSelectElement;
+    expect(within(start).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      'Sunday Service template',
+      'Youth Night template',
+      'Empty runsheet',
+    ]);
+    expect(start.value).toBe('t:901');
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'youth' } });
+    expect(start.value).toBe('t:902');
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'kids' } });
+    expect(start.value).toBe('empty');
+    fireEvent.change(start, { target: { value: 't:901' } });
+    fireEvent.change(screen.getByLabelText('Type'), { target: { value: 'youth' } });
+    expect(start.value).toBe('t:901');
+    await waitFor(() => expect(screen.getByText('From Rock · Youth services')).toBeInTheDocument());
+  });
+
+  it('renders a slot after the Schedule group for later additions', () => {
+    setup({ afterSchedule: ({ form }) => <p>Slot for {form.date}</p> });
+    expect(screen.getByText('Slot for 2026-12-20')).toBeInTheDocument();
+  });
+
+  it('renders nothing for a person with no campus to plan', () => {
+    const { container } = setup({ planning: [] });
+    expect(container).toBeEmptyDOMElement();
+  });
+});

@@ -2,7 +2,8 @@
 
 import { AdjustmentsHorizontalIcon, DocumentDuplicateIcon, EllipsisHorizontalIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Menu, Toast } from '@/v3/ui';
 import { templateHref, type TemplateView } from './model';
 import { DeleteTemplateDialog, TemplateFormDialog } from './TemplateDialogs';
@@ -41,8 +42,17 @@ export function TemplateMoreMenu({
   const [dialog, setDialog] = useState<'settings' | 'delete' | null>(initialDialog);
   const [message, setMessage] = useState<string | null>(null);
   const [duplicating, setDuplicating] = useState(false);
+  const anchorRef = useRef<HTMLSpanElement>(null);
+  const [layer, setLayer] = useState<Element | null>(null);
+
+  // The menu sits in the sticky service header, a stacking context under the tab bar, so its
+  // dialogs and toast render at the V3 root instead (inside .v3, which scopes their styles).
+  useEffect(() => {
+    setLayer(anchorRef.current?.closest('.v3') ?? document.body);
+  }, []);
 
   if (!template.canEdit) return null;
+  const inLayer = (node: ReactNode) => (layer ? createPortal(node, layer) : null);
 
   const duplicate = async () => {
     if (duplicating) return;
@@ -64,6 +74,7 @@ export function TemplateMoreMenu({
 
   return (
     <>
+      <span ref={anchorRef} hidden />
       <Menu
         label="More actions"
         trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />}
@@ -91,6 +102,8 @@ export function TemplateMoreMenu({
           },
         ]}
       />
+      {inLayer(
+        <>
       <TemplateFormDialog
         open={dialog === 'settings'}
         mode="settings"
@@ -116,6 +129,8 @@ export function TemplateMoreMenu({
         }}
       />
       {message ? <Toast>{message}</Toast> : null}
+        </>,
+      )}
     </>
   );
 }
