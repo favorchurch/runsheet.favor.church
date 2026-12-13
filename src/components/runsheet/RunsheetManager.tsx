@@ -25,7 +25,7 @@ import {
   useAvailableRunsheetChannels,
   useRunsheetDetails,
 } from './runsheetQueries';
-import { CreateRunsheetForm } from './CreateRunsheetForm';
+import { CreateRunsheetPanel } from './CreateOneOffRunsheetForm';
 import { RunsheetTableEditor } from './RunsheetTableEditorDiff';
 import { RunsheetCompareView } from './RunsheetCompareView';
 import { RunsheetTableSkeleton } from './RunsheetTableSkeleton';
@@ -53,6 +53,7 @@ export function RunsheetManager({
 }: RunsheetManagerProps) {
   const [selectedChannelId, setSelectedChannelId] = useState<number | null>(initialChannelId);
   const [showCreateForm, setShowCreateForm] = useState(initialShowCreate);
+  const [oneOffSaving, setOneOffSaving] = useState(false);
 
   const [isEditorDirty, setIsEditorDirty] = useState(false);
   const [showUnsavedModal, setShowUnsavedModal] = useState(false);
@@ -300,7 +301,7 @@ export function RunsheetManager({
   };
 
   const handleSelectChannel = (id: number) => {
-    if (!id || (id === selectedChannelId && !showCreateForm)) return;
+    if (oneOffSaving || !id || (id === selectedChannelId && !showCreateForm)) return;
 
     const action: PendingNavigationAction = id ? { type: 'selectChannel', id } : { type: 'selectEmptyChannel' };
 
@@ -328,6 +329,7 @@ export function RunsheetManager({
   };
 
   const handleToggleCreateForm = () => {
+    if (oneOffSaving) return;
     const action: PendingNavigationAction = { type: 'toggleCreateForm' };
     if (hasUnsavedWork) {
       setPendingAction(action);
@@ -338,6 +340,7 @@ export function RunsheetManager({
   };
 
   const handleGoHome = () => {
+    if (oneOffSaving) return;
     if (!selectedChannelId && !showCreateForm && !loading) return;
 
     const action: PendingNavigationAction = { type: 'selectEmptyChannel' };
@@ -509,7 +512,7 @@ export function RunsheetManager({
                 <select
                   className="w-full sm:w-auto min-w-0 max-w-full md:max-w-md text-ellipsis rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs sm:text-sm font-medium text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
                   value={selectedChannelId || ''}
-                  disabled={channelsLoading}
+                  disabled={channelsLoading || oneOffSaving}
                   onChange={(e) => {
                     const val = Number(e.target.value);
                     if (val) handleSelectChannel(val);
@@ -581,7 +584,8 @@ export function RunsheetManager({
             {canEdit && (
               <button
                 onClick={handleToggleCreateForm}
-                className="w-full md:w-auto shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer min-h-[34px]"
+                disabled={oneOffSaving}
+                className="w-full md:w-auto shrink-0 whitespace-nowrap rounded-lg bg-slate-900 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer min-h-[34px] disabled:opacity-50"
               >
                 {showCreateForm ? 'Close Form' : '+ Create New Runsheet'}
               </button>
@@ -590,9 +594,16 @@ export function RunsheetManager({
 
           {canEdit && showCreateForm && (
             <div className="mx-auto max-w-lg">
-              <CreateRunsheetForm
+              <CreateRunsheetPanel
                 runsheetCampuses={userCampuses}
                 growOnly={growOnly}
+                lookupDateScoped
+                existingChannels={availableChannels}
+                existingChannelsLoading={channelsLoading}
+                existingChannelsFailed={channelsQuery.isError}
+                onOpenExisting={handleSelectChannel}
+                onOneOffSavingChange={setOneOffSaving}
+                onOneOffSessionsCreated={() => queryClient.invalidateQueries(runsheetQueryKeys.channelsRoot)}
                 onCreated={handleRunsheetCreated}
                 onCancel={handleToggleCreateForm}
               />

@@ -7,6 +7,7 @@ import {
   runsheetHomeCampus,
 } from './runsheetChannelAccess';
 import type { GrowSchedule } from './growRunsheets';
+import { planOneOffSessions } from './oneOffRunsheet';
 
 const grow: GrowSchedule[] = [{ id: 477, name: 'MNL Grow - Bible Essentials', iCalendarContent: '' }];
 const GROW_TITLE = 'MNL Grow - Bible Essentials // September 29, 2026 // 7PM';
@@ -82,6 +83,53 @@ describe('rostered-only view', () => {
     const events = { rolesMap: { viewer: ['19109'] }, access: { runsheetCampuses: ['MNL'] } };
     expect(canViewRunsheetChannel(events, 'MNL Crowne // October 4, 2026 // 5PM', grow)).toBe(true);
     expect(canEditRunsheetChannel(events, SUNDAY, grow)).toBe(false);
+  });
+});
+
+describe('standalone one-off channel access', () => {
+  const standalone = planOneOffSessions('Winter Workshop', 'MNL', '2026-09-27', ['15:00']).sessions![0].title;
+
+  it('retains blanket home-campus view and edit rights without granting cross-campus access', () => {
+    const viewer = { rolesMap: { viewer: ['1'] }, access: { runsheetCampuses: ['MNL'] } };
+    const editor = {
+      rolesMap: { editor: ['1'] },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+    };
+    const otherCampus = {
+      rolesMap: { viewer: ['1'], editor: ['1'] },
+      access: { runsheetCampuses: ['BNE'], runsheetEditCampuses: ['BNE'] },
+    };
+    expect(canViewRunsheetChannel(viewer, standalone, grow)).toBe(true);
+    expect(canEditRunsheetChannel(viewer, standalone, grow)).toBe(false);
+    expect(canViewRunsheetChannel(editor, standalone, grow)).toBe(true);
+    expect(canEditRunsheetChannel(editor, standalone, grow)).toBe(true);
+    expect(canEditRunsheetTitle(editor, standalone)).toBe(true);
+    expect(canViewRunsheetChannel(otherCampus, standalone, grow)).toBe(false);
+    expect(canEditRunsheetChannel(otherCampus, standalone, grow)).toBe(false);
+  });
+
+  it('keeps roster gates for scheduled sessions and excludes standalone sessions from that eligibility', () => {
+    const rostered = {
+      rolesMap: { rosteredViewer: ['MNL:2026-09-27:15:00:00'] },
+      contact: { campusId: 1 },
+      access: { runsheetCampuses: [] },
+    };
+    expect(canViewRunsheetChannel(rostered, SUNDAY, grow)).toBe(true);
+    expect(canViewRunsheetChannel(rostered, standalone, grow)).toBe(false);
+  });
+
+  it('keeps Grow course grants limited to scheduled Grow channels, including in the UI hint', () => {
+    const growEditor = { rolesMap: { growEditor: ['1'] }, contact: { campusId: 1 } };
+    const growViewer = { rolesMap: { growViewer: ['477:2026-09-29'] }, contact: { campusId: 1 } };
+    const oneOffGrow = planOneOffSessions('Grow - Bible Essentials', 'MNL', '2026-09-29', ['19:00']).sessions![0].title;
+    expect(canViewRunsheetChannel(growEditor, GROW_TITLE, grow)).toBe(true);
+    expect(canViewRunsheetChannel(growViewer, GROW_TITLE, grow)).toBe(true);
+    expect(canEditRunsheetChannel(growEditor, GROW_TITLE, grow)).toBe(true);
+    expect(canEditRunsheetTitle(growEditor, GROW_TITLE)).toBe(true);
+    expect(canViewRunsheetChannel(growEditor, oneOffGrow, grow)).toBe(false);
+    expect(canViewRunsheetChannel(growViewer, oneOffGrow, grow)).toBe(false);
+    expect(canEditRunsheetChannel(growEditor, oneOffGrow, grow)).toBe(false);
+    expect(canEditRunsheetTitle(growEditor, oneOffGrow)).toBe(false);
   });
 });
 

@@ -23,6 +23,8 @@ import {
   KIDS_SERVICES_CATEGORY_ID,
   scheduleRootsForCategory,
   SCHEDULE_CATEGORY_ENTITY_TYPE_ID,
+  isSundayCategoryName,
+  SUNDAY_SERVICES_CATEGORY_ID,
   YOUTH_SERVICES_CATEGORY_ID,
 } from '@/lib/scheduleCategoryTree';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
@@ -38,6 +40,7 @@ export interface ScheduleOption {
   categoryId: number;
   timeLabel: string;
   nextDate?: string;
+  confirmedOccurrence?: ScheduleOccurrenceOption;
   upcomingOccurrences?: ScheduleOccurrenceOption[];
 }
 
@@ -235,10 +238,22 @@ export async function rockGetScheduleOptions(
       }
     });
 
-    // Only schedules that still have an occurrence from today onward.
+    const historicalEventLookup = Boolean(campus && contentCategory?.Name &&
+      !isSundayCategoryName(contentCategory.Name) && categoryId !== SUNDAY_SERVICES_CATEGORY_ID &&
+      !targetCategoryIds.some((id) => Object.values(CAMPUS_SUNDAY_SCHEDULE_ROOT_IDS).includes(id)));
+    const requestedOccurrence = (s: NonNullable<typeof rawSchedules>[number]) => {
+      if (typeof dateStr !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr) || !s.iCalendarContent ||
+          (s.EffectiveStartDate && s.EffectiveStartDate.slice(0, 10) > dateStr)) return undefined;
+      const occurrence = expandIcalOccurrences(s.iCalendarContent, dateStr, s.EffectiveEndDate, 1)[0];
+      return occurrence?.date === dateStr ? occurrence : undefined;
+    };
+
+    // Keep a past one-off only when it actually occurs on the requested event date.
+    // The ordinary Sunday dropdown still only offers current schedules.
     const today = manilaToday();
     list = list.filter(
-      (s) => !s.iCalendarContent || expandIcalOccurrences(s.iCalendarContent, today, s.EffectiveEndDate, 1).length > 0,
+      (s) => !s.iCalendarContent || expandIcalOccurrences(s.iCalendarContent, today, s.EffectiveEndDate, 1).length > 0 ||
+        (historicalEventLookup && Boolean(requestedOccurrence(s))),
     );
 
     // 3. Keep the schedules that actually occur on the chosen date. Rock
@@ -262,14 +277,17 @@ export async function rockGetScheduleOptions(
         : [];
       const next = occurrences[0];
       const onDate = dateStr ? occurrences.find((o) => o.date === dateStr) : undefined;
+      // A suggestion requires a real occurrence, not the picker's weekday fallback.
+      const confirmed = requestedOccurrence(s);
       return {
         id: s.Id,
         name: s.Name,
         categoryId: s.CategoryId,
         // The schedule's own start time; names such as "MNL Tuesday Meeting"
         // carry none.
-        timeLabel: onDate?.time || next?.time || formatScheduleTime(s.Name),
+        timeLabel: onDate?.time || (historicalEventLookup && confirmed?.time) || next?.time || formatScheduleTime(s.Name),
         nextDate: next?.date,
+        ...(confirmed && confirmed.date === dateStr ? { confirmedOccurrence: confirmed } : {}),
         upcomingOccurrences: occurrences.map((o) => ({ date: o.date, time: o.time })),
       };
     });

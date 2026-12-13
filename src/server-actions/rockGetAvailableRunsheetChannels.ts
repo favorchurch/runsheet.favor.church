@@ -13,9 +13,10 @@ export interface RunsheetChannelOption {
   time: string;
 }
 
-import { extractChannelDate, extractChannelTime, sortRunsheetChannels } from '@/lib/runsheetDate';
+import { extractChannelDate, extractChannelTime, formatChannelDateSortKey, sortRunsheetChannels } from '@/lib/runsheetDate';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { getRunsheetTimeZone } from '@/lib/runsheetLiveProgress';
+import { extractRunsheetCampus, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from "@/lib/runsheetCampus";
 
 function getTodayInTimezone(timeZone = 'Asia/Manila'): Date {
   const now = new Date();
@@ -99,5 +100,48 @@ export async function rockGetAvailableRunsheetChannels(includeArchived = false):
       channels: [],
       error: 'Failed to fetch runsheet channels',
     };
+  }
+}
+
+/** Date lookup for create/reuse; the 200-row home picker is not an archive. */
+export async function rockFindRunsheetChannelsByDate(date: string, campus: RunsheetCampusCode | null): Promise<{
+  success: boolean;
+  channels: RunsheetChannelOption[];
+}> {
+  const empty = { success: false, channels: [] };
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) ||
+      formatChannelDateSortKey(new Date(`${date}T12:00:00`)) !== date ||
+      (campus !== null && !RUNSHEET_CAMPUS_CODES.includes(campus))) return empty;
+  try {
+    const session = await getRockSession();
+    if (!assertRunsheetViewAccess(session).allowed) return empty;
+    const growSchedules = hasGrowRole(session) ? await fetchGrowSchedules() : [];
+    const matches: RunsheetChannelOption[] = [];
+    const size = 200;
+    let before: number | undefined;
+    // Keyset paging avoids a moving offset while another editor creates a channel.
+    for (;;) {
+      const rows = await rockGet('/ContentChannels', {
+        $filter: 'ContentChannelTypeId eq 13' + (before ? ` and Id lt ${before}` : ''),
+        $select: 'Id,Name',
+        $orderby: 'Id desc',
+        $top: size,
+      }) as Array<{ Id: number; Name: string }> | null;
+      if (!Array.isArray(rows)) return empty;
+      if (rows.length === 0) break;
+      const next = rows[rows.length - 1].Id;
+      if (!Number.isSafeInteger(next) || next < 1 || (before !== undefined && next >= before)) return empty;
+      before = next;
+      for (const { Id, Name } of rows) {
+        if (formatChannelDateSortKey(Name) !== date || (campus && extractRunsheetCampus(Name) !== campus) ||
+            isMasterTemplateName(Name) || !canViewRunsheetChannel(session, Name, growSchedules) ||
+            (isChannelPast(Name) && !canEditRunsheetChannel(session, Name, growSchedules))) continue;
+        matches.push({ id: Id, name: Name, time: extractChannelTime(Name) });
+      }
+      // Continue to an empty page even if Rock enforces a smaller page size.
+    }
+    return { success: true, channels: sortRunsheetChannels(matches) };
+  } catch {
+    return empty;
   }
 }
