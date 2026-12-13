@@ -43,6 +43,12 @@ export function parseMinutes(text: string): number | null {
   return minutes <= MAX_DURATION_MINUTES ? minutes : null;
 }
 
+/** A typed minutes box as stored: whole minutes normalized ("045" is "45"), anything else as typed so it reads invalid. */
+export function minutesToStored(text: string): string {
+  const minutes = parseMinutes(text);
+  return minutes === null ? text : String(minutes);
+}
+
 /** Client checks before a value is sent; the server checks again. */
 export function validateLocalField(field: string, value: string): string | null {
   if (field === TITLE_FIELD_KEY) return htmlToPlainText(value).trim() ? null : TITLE_REQUIRED;

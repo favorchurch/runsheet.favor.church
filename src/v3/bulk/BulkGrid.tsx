@@ -21,8 +21,8 @@ import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
-import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
-import { parseMinutes, titleToStored } from '@/v3/sync/values';
+import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
+import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
@@ -446,7 +446,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
             label={`Minutes, ${name}`}
             minutes={activity.durationMinutes}
             onFocus={() => setActive(null)}
-            onChange={(minutes) => edit(activity, column.key, String(minutes))}
+            onChange={(value) => edit(activity, column.key, value)}
             onKeyDown={(event) => onInputKey(event, at)}
           />
           {srMark}
@@ -649,10 +649,11 @@ function MinutesInput({
   label: string;
   minutes: number;
   onFocus: () => void;
-  onChange: (minutes: number) => void;
+  /** The stored value: whole minutes, or the text as typed while it is not a valid number (kept, not sent). */
+  onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const [draft, setDraft] = useMinutesDraft(minutes);
+  const box = useMinutesInput(minutes, onChange);
   return (
     <input
       ref={inputRef}
@@ -660,15 +661,11 @@ function MinutesInput({
       // Min opens the number pad.
       inputMode="numeric"
       pattern="[0-9]*"
-      value={draft}
-      aria-invalid={parseMinutes(draft) === null || undefined}
+      value={box.draft}
+      aria-invalid={box.invalid || undefined}
       onFocus={onFocus}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        const next = parseMinutes(event.target.value);
-        if (next !== null && next !== minutes) onChange(next);
-      }}
-      onBlur={() => setDraft(String(minutes))}
+      onChange={(event) => box.type(event.target.value)}
+      onBlur={box.blur}
       onKeyDown={onKeyDown}
     />
   );

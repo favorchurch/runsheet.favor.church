@@ -5,8 +5,6 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
-import type { SaveFieldResult } from '@/lib/v3/plan/types';
-import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
 
@@ -407,5 +405,30 @@ describe('bulk edit on every width', () => {
     fireEvent.keyDown(minutes('Runsheet Huddle'), { key: 'Tab' });
     const detail = await screen.findByRole('textbox', { name: 'Detail, Runsheet Huddle' });
     expect(detail).toHaveAttribute('contenteditable', 'true');
+  });
+
+  it('a minutes cell cleared before it is sent is tinted, not sent, and goes back to the last valid value on blur', async () => {
+    const save = jest.fn(ok);
+    render(<Harness save={save} />);
+    fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
+    fireEvent.change(minutes('Sermon'), { target: { value: '' } });
+    expect(minutes('Sermon').closest('td')).toHaveClass('v3-bk-bad');
+    expect(startOf(11)).toHaveTextContent('10:31 AM');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(save).not.toHaveBeenCalled();
+
+    fireEvent.blur(minutes('Sermon'));
+    expect(minutes('Sermon')).toHaveValue('47');
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
+  });
+
+  it('switching to Timeline while a minutes cell is cleared saves the last valid value', async () => {
+    const save = jest.fn(ok);
+    render(<Harness save={save} />);
+    fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
+    fireEvent.change(minutes('Sermon'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
+    await waitFor(() => expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saved'));
   });
 });
