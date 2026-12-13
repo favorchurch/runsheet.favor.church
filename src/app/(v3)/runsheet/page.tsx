@@ -5,7 +5,7 @@ import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { ConnectedRunsheetTab } from '@/v3/runsheet-tab/ConnectedRunsheetTab';
-import { chooseService, nextService, parseServiceParam, servicesToday } from '@/v3/runsheet-tab/schedule';
+import { chooseService, nextService, parseServiceParam, servicesToday, type PlanWindow } from '@/v3/runsheet-tab/schedule';
 import { NoServiceToday, RunsheetTabError } from '@/v3/runsheet-tab/states';
 import { requireV3User } from '@/v3/signin/gate';
 import { planLoadState } from '@/v3/workspace/heading';
@@ -30,10 +30,29 @@ export default async function RunsheetTabPage({ searchParams }: { searchParams: 
   const now = new Date();
   const campus = runsheetHomeCampus(user);
   const today = servicesToday(list.channels, now, campus);
-  const service = chooseService(today, parseServiceParam(requested), now);
+  const requestedId = parseServiceParam(requested);
+
+  // Without a valid request among several services, each plan's own window says which one is
+  // running: the start time in a channel name can disagree with the plan. Plans that fail to load
+  // here fall back to the name's start time and are retried below only if chosen.
+  const loaded = new Map<number, Awaited<ReturnType<typeof getServicePlan>>>();
+  if (today.length > 1 && !today.some((s) => s.id === requestedId)) {
+    await Promise.all(
+      today.map(async (s) => {
+        const loadedPlan = await getServicePlan(s.id).catch(() => null);
+        if (loadedPlan) loaded.set(s.id, loadedPlan);
+      }),
+    );
+  }
+  const windows = new Map<number, PlanWindow>();
+  for (const [id, planResult] of loaded) {
+    if (planResult.success) windows.set(id, { start: planResult.plan.serviceStartMinutes, end: planResult.plan.plannedEndMinutes });
+  }
+
+  const service = chooseService(today, requestedId, now, windows);
   if (!service) return <NoServiceToday next={nextService(list.channels, now, campus)} />;
 
-  const result = await getServicePlan(service.id);
+  const result = loaded.get(service.id) ?? (await getServicePlan(service.id));
   if (!result.success) return planLoadState(result) === 'no-access' ? <WorkspaceNoAccess /> : <RunsheetTabError />;
 
   const { plan } = result;

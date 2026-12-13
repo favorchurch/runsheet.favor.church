@@ -96,18 +96,43 @@ export function parseServiceParam(raw: string | string[] | undefined): number | 
   return value && /^[1-9]\d{0,8}$/.test(value) ? Number(value) : null;
 }
 
+/** A service's planned window, campus-local minutes past midnight, read from its loaded plan. */
+export interface PlanWindow {
+  start: number;
+  end: number;
+}
+
 /**
- * The service to open: the one asked for when it is one of today's, otherwise the latest one that
- * has started, otherwise the first of the day. Only today's services can be chosen.
+ * The service to open: the one asked for when it is one of today's, otherwise the one running now.
+ * When several are running, the one whose planned window starts last wins, and a tie keeps the
+ * earlier row. Windows come from each loaded plan; a service with no plan falls back to the start
+ * time in its name and counts as running once started. When none has started, the earliest
+ * planned start. Only today's services can be chosen.
  */
-export function chooseService(today: readonly TabService[], requestedId: number | null, now: Date): TabService | null {
+export function chooseService(
+  today: readonly TabService[],
+  requestedId: number | null,
+  now: Date,
+  windows: ReadonlyMap<number, PlanWindow> = new Map(),
+): TabService | null {
   if (today.length === 0) return null;
   const requested = requestedId === null ? undefined : today.find((service) => service.id === requestedId);
   if (requested) return requested;
-  const started = today.filter(
-    (service) => service.startMinutes !== undefined && readCampusClock(now, service.timeZone).minutes >= service.startMinutes,
-  );
-  return started[started.length - 1] ?? today[0];
+
+  const candidates = today.flatMap((service) => {
+    const window = windows.get(service.id);
+    const start = window?.start ?? service.startMinutes;
+    if (start === undefined) return [];
+    return [{ service, start, end: window?.end ?? Infinity, minutes: readCampusClock(now, service.timeZone).minutes }];
+  });
+  const started = candidates.filter((c) => c.minutes >= c.start);
+  const running = started.filter((c) => c.minutes < c.end);
+  const best = (pool: typeof candidates, later: boolean) =>
+    pool.reduce<(typeof candidates)[number] | undefined>(
+      (kept, c) => (!kept || (later ? c.start > kept.start : c.start < kept.start) ? c : kept),
+      undefined,
+    )?.service;
+  return best(running.length ? running : started, true) ?? best(candidates, false) ?? today[0];
 }
 
 /** "Sun 20 Dec" from YYYY-MM-DD. */

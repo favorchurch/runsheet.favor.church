@@ -101,6 +101,52 @@ describe('chooseService', () => {
   it('is null when there is no service today', () => {
     expect(chooseService([], 1, SUNDAY_947)).toBeNull();
   });
+
+  describe('with planned windows that disagree with the names', () => {
+    // Named 9AM and 11AM, but the plans say the 9AM runsheet starts at 10:00 and the 11AM one at 9:00.
+    const windows = new Map([
+      [1, { start: 600, end: 720 }],
+      [2, { start: 540, end: 720 }],
+    ]);
+    const TEN_FIFTEEN = new Date('2026-12-13T02:15:00Z'); // 10:15 AM Manila
+    const ELEVEN_FIFTEEN = new Date('2026-12-13T03:15:00Z'); // both names have started
+
+    it('opens the running service whose planned window starts last, whatever the name order', () => {
+      expect(chooseService(today, null, ELEVEN_FIFTEEN, windows)?.id).toBe(1);
+      expect(chooseService([...today].reverse(), null, ELEVEN_FIFTEEN, windows)?.id).toBe(1);
+      expect(chooseService(today, null, ELEVEN_FIFTEEN)?.id).toBe(2); // names alone say the 11AM one
+    });
+
+    it('prefers a running service over a later-starting one that has ended', () => {
+      const ended = new Map([
+        [1, { start: 540, end: 720 }],
+        [2, { start: 570, end: 600 }],
+      ]);
+      expect(chooseService(today, null, ELEVEN_FIFTEEN, ended)?.id).toBe(1);
+    });
+
+    it('falls back to the latest started when none is running', () => {
+      const allEnded = new Map([
+        [1, { start: 480, end: 520 }],
+        [2, { start: 500, end: 540 }],
+      ]);
+      expect(chooseService(today, null, TEN_FIFTEEN, allEnded)?.id).toBe(2);
+    });
+
+    it('opens the earliest planned start when none has started, and keeps the first row on a tie', () => {
+      const early = new Date('2026-12-12T22:00:00Z'); // 6:00 AM Manila
+      expect(chooseService(today, null, early, windows)?.id).toBe(2);
+      const tied = new Map([
+        [1, { start: 540, end: 600 }],
+        [2, { start: 540, end: 600 }],
+      ]);
+      expect(chooseService(today, null, SUNDAY_947, tied)?.id).toBe(1);
+    });
+
+    it('still honors a request for one of today', () => {
+      expect(chooseService(today, 2, TEN_FIFTEEN, windows)?.id).toBe(2);
+    });
+  });
 });
 
 describe('parseServiceParam', () => {

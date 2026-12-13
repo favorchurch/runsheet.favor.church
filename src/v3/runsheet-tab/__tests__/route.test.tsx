@@ -42,9 +42,13 @@ async function open(searchParams: { service?: string | string[] } = {}) {
   render(await RunsheetTabPage({ searchParams: Promise.resolve(searchParams) }));
 }
 
-const planFor = (id: number) => ({
+const planFor = (id: number, startMinutes = 8 * 60) => ({
   success: true as const,
-  plan: { ...fixturePlan({ canEdit: false, entitled: false }), channelId: id, name: 'MNL Sunday Service // December 13, 2026 // 9AM' },
+  plan: {
+    ...fixturePlan({ canEdit: false, entitled: false, startMinutes }),
+    channelId: id,
+    name: 'MNL Sunday Service // December 13, 2026 // 9AM',
+  },
 });
 
 beforeEach(() => {
@@ -71,8 +75,7 @@ describe('/runsheet', () => {
 
   it("opens today's service for the campus: the latest one that has started, with a picker for the other", async () => {
     await open();
-    expect(mockPlan).toHaveBeenCalledTimes(1);
-    expect(mockPlan).toHaveBeenCalledWith(2291);
+    expect(mockPlan.mock.calls.map(([id]) => id).sort()).toEqual([2291, 2292]); // each once: the chosen plan is reused
     expect(screen.getByRole('heading', { level: 1, name: 'Runsheet' })).toBeInTheDocument();
     expect(screen.getByText('MNL Sunday Service · 9:00 AM · Manila time 9:47 AM')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Service: 9:00 AM' })).toBeInTheDocument();
@@ -80,8 +83,33 @@ describe('/runsheet', () => {
     expect(screen.queryByRole('button', { name: /add activity/i })).not.toBeInTheDocument();
   });
 
+  it('opens the running service by its plan window even when the names order them the other way', async () => {
+    // Named 9AM and 11AM, but the 9AM plan starts at 9:30 and the 11AM plan at 8:00; both run at 9:47.
+    mockPlan.mockImplementation(async (id: number) => planFor(id, id === 2291 ? 9 * 60 + 30 : 8 * 60));
+    await open();
+    expect(mockPlan).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: 'Service: 9:00 AM' })).toBeInTheDocument();
+    expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2291 }));
+
+    jest.clearAllMocks();
+    mockPlan.mockImplementation(async (id: number) => planFor(id, id === 2291 ? 8 * 60 : 9 * 60 + 30));
+    mockSongs.mockResolvedValue({});
+    document.body.innerHTML = '';
+    await open();
+    expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2292 }));
+  });
+
+  it('falls back to the name when a plan cannot be read for the choice', async () => {
+    mockPlan.mockImplementation(async (id: number) =>
+      id === 2292 ? ({ success: false, error: 'Could not load this service plan right now.' } as never) : planFor(id),
+    );
+    await open();
+    expect(screen.getByRole('button', { name: 'Service: 9:00 AM' })).toBeInTheDocument();
+  });
+
   it('opens the service asked for with ?service when it is one of today', async () => {
     await open({ service: '2292' });
+    expect(mockPlan).toHaveBeenCalledTimes(1);
     expect(mockPlan).toHaveBeenCalledWith(2292);
   });
 
@@ -89,7 +117,8 @@ describe('/runsheet', () => {
     "never loads a runsheet that is not one of today's services (?service=%s)",
     async (service) => {
       await open({ service });
-      expect(mockPlan).toHaveBeenCalledTimes(1);
+      expect(mockPlan).not.toHaveBeenCalledWith(2300);
+      expect(mockPlan).not.toHaveBeenCalledWith(9999);
       expect(mockPlan).toHaveBeenCalledWith(2291);
     },
   );
