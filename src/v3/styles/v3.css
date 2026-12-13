@@ -138,22 +138,19 @@
   text-decoration: none;
   color: var(--ink);
   white-space: nowrap;
+  text-align: center;
   transition:
     background-color var(--d-fast) var(--ease),
     transform var(--d-press);
 }
-.v3 .v3-btn {
-  border: 1px solid var(--ink);
-  text-align: center;
-}
 .v3-btn:active:not(:disabled):not([aria-disabled='true']) {
   transform: translateY(1px);
 }
-.v3 .v3-btn-primary {
+.v3-btn-primary {
   background: var(--ink);
   color: var(--bg);
 }
-.v3 .v3-btn-quiet {
+.v3-btn-quiet {
   border-color: transparent;
   font-weight: 400;
   color: var(--link);
@@ -161,11 +158,11 @@
   text-decoration: underline;
   text-underline-offset: var(--mark);
 }
-.v3 .v3-btn-danger {
+.v3-btn-danger {
   border-color: var(--bad);
   color: var(--bad);
 }
-.v3 .v3-btn-icon {
+.v3-btn-icon {
   width: var(--touch);
   padding: 0;
   border-color: transparent;
@@ -895,11 +892,7 @@ textarea.v3-inp {
   color: var(--nav-muted);
   text-decoration: none;
 }
-.v3 .v3-tab {
-  color: var(--nav-muted);
-  text-decoration: none;
-}
-.v3 .v3-tab[aria-current='page'] {
+.v3-tab[aria-current='page'] {
   color: var(--nav-ink);
   font-weight: 700;
   background: var(--nav-cur);
@@ -1096,7 +1089,7 @@ textarea.v3-inp {
   bottom: var(--s5);
   z-index: var(--z-fab);
 }
-.v3 .v3-fab-btn {
+.v3-fab-btn {
   display: flex;
   align-items: center;
   gap: var(--s2);

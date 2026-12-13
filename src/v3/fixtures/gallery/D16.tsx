@@ -55,7 +55,7 @@ export function D16KeyboardFocusRing() {
     focusRef.current?.focus({ preventScroll: true });
   }, []);
 
-  const filled = svc.roles.filter((role) => 'person' in role && role.person).length;
+  const filled = svc.roles.filter((role) => role.person).length;
 
   return (
     <>
@@ -156,13 +156,13 @@ export function D16KeyboardFocusRing() {
                     start={act.start}
                     duration={act.duration}
                     title={act.title}
-                    people={'people' in act ? act.people : undefined}
-                    sub={'sub' in act ? act.sub : undefined}
-                    change={'change' in act ? act.change : undefined}
+                    people={act.people}
+                    sub={act.sub}
+                    change={act.change}
                     expanded={Boolean(open[act.id])}
                     onToggle={() => setOpen((prev) => ({ ...prev, [act.id]: !prev[act.id] }))}
                   >
-                    {'sub' in act ? <p>{act.sub}</p> : <p className="v3-muted">No detail yet.</p>}
+                    {act.sub ? <p>{act.sub}</p> : <p className="v3-muted">No detail yet.</p>}
                   </ActivityRow>
                 ))}
               </ul>
@@ -183,10 +183,10 @@ export function D16KeyboardFocusRing() {
                       <span>
                         <button
                           type="button"
-                          className={'person' in role && role.person ? 'v3-role-v' : 'v3-role-v v3-unfilled'}
-                          aria-label={`${role.role}: ${'person' in role && role.person ? role.person : 'Unfilled'}. Change`}
+                          className={role.person ? 'v3-role-v' : 'v3-role-v v3-unfilled'}
+                          aria-label={`${role.role}: ${role.person ?? 'Unfilled'}. Change`}
                         >
-                          {'person' in role && role.person ? role.person : 'Unfilled'}
+                          {role.person ?? 'Unfilled'}
                           <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
                         </button>
                       </span>

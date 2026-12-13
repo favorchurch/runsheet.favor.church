@@ -15,7 +15,19 @@ export interface FixtureRole {
   person?: string;
 }
 
-export const SERVICE_FIXTURE = {
+export interface ServiceFixture {
+  title: string;
+  sub: string;
+  savedAt: string;
+  presence: Array<{ initials: string; name: string }>;
+  changes: { count: number; latest: string };
+  viewer: { name: string; initials: string; campus: string };
+  rosterCount: number;
+  activities: FixtureActivity[];
+  roles: FixtureRole[];
+}
+
+export const SERVICE_FIXTURE: ServiceFixture = {
   title: 'Sunday Service · 9:00 AM',
   sub: 'Sun 13 Dec · Manila · Main Auditorium',
   savedAt: '9:46 AM',
@@ -73,7 +85,7 @@ export const SERVICE_FIXTURE = {
       change: 'Changed 29 min ago: Detail updated',
     },
     { id: 'a10', start: '9:43 AM', duration: '2 min', title: 'Just A Minute', people: 'Liza Ramos' },
-  ] satisfies FixtureActivity[],
+  ],
   roles: [
     { role: 'Service Director', person: 'Paolo Reyes' },
     { role: 'Service Producer', person: 'Mara Santos' },
@@ -85,5 +97,5 @@ export const SERVICE_FIXTURE = {
     { role: 'Worship Leaders', person: 'Ana Lopez' },
     { role: 'Host Core Cap', person: 'Liza Ramos' },
     { role: 'Security Lead' },
-  ] satisfies FixtureRole[],
-} as const;
+  ],
+};
