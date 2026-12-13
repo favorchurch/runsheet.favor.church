@@ -104,9 +104,20 @@ export function parseCaptureArgs(
     };
 
     switch (flag) {
-      case '--base-url':
-        opts.baseUrl = takeValue().replace(/\/+$/, '');
+      case '--base-url': {
+        const normalized = takeValue().replace(/\/+$/, '');
+        let parsedUrl: URL;
+        try {
+          parsedUrl = new URL(normalized);
+        } catch {
+          throw new Error(`Invalid --base-url value: ${normalized}`);
+        }
+        if (parsedUrl.protocol !== 'http:' && parsedUrl.protocol !== 'https:') {
+          throw new Error(`Invalid --base-url protocol: ${parsedUrl.protocol}`);
+        }
+        opts.baseUrl = normalized;
         break;
+      }
       case '--out-dir':
         opts.outDir = takeValue();
         break;
@@ -134,6 +145,11 @@ export function parseCaptureArgs(
           .filter(Boolean);
         if (items.length === 0) {
           throw new Error('--only requires at least one render id');
+        }
+        const knownIds = new Set(buildRenderManifest().map((t) => t.id));
+        const unknown = items.filter((id) => !knownIds.has(id));
+        if (unknown.length > 0) {
+          throw new Error(`Unknown render id(s) in --only: ${unknown.join(', ')}`);
         }
         opts.only = new Set(items);
         break;
@@ -232,7 +248,7 @@ function baseRecord(
   };
 }
 
-async function captureTarget(
+export async function captureTarget(
   page: Page,
   target: RenderTarget,
   opts: CaptureOptions,
@@ -305,7 +321,7 @@ async function captureTarget(
   }
 }
 
-async function comparePrototypes(
+export async function comparePrototypes(
   rev5Targets: RenderTarget[],
   opts: CaptureOptions,
 ): Promise<PrototypeCompareRecord[]> {
@@ -351,7 +367,17 @@ async function comparePrototypes(
   return results;
 }
 
-export async function runCapture(opts: CaptureOptions): Promise<VisualRunSummary> {
+export interface BrowserLike {
+  newContext(options?: Parameters<import('playwright').Browser['newContext']>[0]): Promise<
+    Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>
+  >;
+  close(): Promise<void>;
+}
+
+export async function runCapture(
+  opts: CaptureOptions,
+  deps: { launchBrowser?: () => Promise<BrowserLike> } = {},
+): Promise<VisualRunSummary> {
   await mkdir(join(opts.outDir, 'actual'), { recursive: true });
   await mkdir(join(opts.outDir, 'diff'), { recursive: true });
   await mkdir(join(opts.outDir, 'side-by-side'), { recursive: true });
@@ -370,8 +396,8 @@ export async function runCapture(opts: CaptureOptions): Promise<VisualRunSummary
   }
   assertReferenceDirsExist(opts.refs, [...requiredSuites]);
 
-  const browser = await chromium.launch({ headless: true });
-  const contexts = new Map<string, BrowserContext>();
+  const browser = await (deps.launchBrowser ? deps.launchBrowser() : chromium.launch({ headless: true }));
+  const contexts = new Map<string, Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>>();
   const captures: RenderCaptureRecord[] = [];
 
   try {
@@ -383,9 +409,11 @@ export async function runCapture(opts: CaptureOptions): Promise<VisualRunSummary
           viewport: { width: target.viewport.width, height: target.viewport.height },
           deviceScaleFactor: target.viewport.deviceScaleFactor,
           hasTouch: target.viewport.hasTouch,
-          isMobile: target.viewport.hasTouch && target.viewport.width < 800,
+          isMobile: target.viewport.hasTouch && Math.min(target.viewport.width, target.viewport.height) < 800,
         });
         contexts.set(key, context);
+      } else {
+        await context.clearCookies();
       }
 
       const page = await context.newPage();

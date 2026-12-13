@@ -28,6 +28,7 @@ Every render with a missing route or diff ratio > 15% (98 targets) is accounted 
 4. **Intended Revision 6 & "Runsheet Studio" changes (`M24`–`M31`, `M38`–`M41`, `M53`–`M57`, `D07`, `D08`, `D11`, `D18`)**: Unified `ServiceWorkspace` on the Runsheet tab, 52px workspace bar under 900px, `Auto`/`View only` bulk headers, and stacked `Runsheet Studio` wordmark.
 5. **Scroll offset & sticky offline-strip placement (`M15`, `M17`, `M47`–`M49`, `B01`, `B11`, `B13`, `B15`, `R6-P21`–`P23`, `R6-D02`, `R6-P03`–`P13`, `R6-G12`, `R6-G14`–`G15`)**: Prototype scripts scrolled `.sheet-b` / `window` / `.grid-wrap` to specific offsets or pinned the offline/reconnect strip inside the dark header; `/dev/v3` fixtures start at `0` (or target element scroll) and render the strip above the scrolling body.
 6. **Missing routes in `fixtureRegistry` (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`)**: Not registered as standalone `/dev/v3/[render]` entries (`D21`/`D23` are animation/hover frames; `M42` is prototype-only controls; `D17`/`T06` collapsed rails are covered by `D22`/`N02`/`N03`; `M35` Services error state has no fixture).
+7. **Additional targets above threshold**: `D02`, `M02`, `M12`, `M19`, `M20`, `M21`, `M22`, `M50`, `M51`, `B02`, `B03`, `B04`, `B05`, `B06`, `B12`, `R6-D03`, `R6-D08`, `R6-E01`, `R6-E03`, `R6-G04`, `R6-G10`, `R6-G11`, `R6-P16`, `R6-P17`, `R6-P24`, `R6-P27`, `R6-S01`, `R6-S02`, `R6-T04` (see per-render notes below).
 
 ## Prototype Revision 5 vs Revision 6 Re-renders
 

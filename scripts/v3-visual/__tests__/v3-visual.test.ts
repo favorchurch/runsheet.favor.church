@@ -1,13 +1,19 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, mkdirSync, rmSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import type { Page } from 'playwright';
 import sharp from 'sharp';
+import { fixtureRegistry } from '@/v3/fixtures/registry';
 import {
+  captureTarget,
   classifyHttpFailure,
   cleanupBrowserResources,
+  comparePrototypes,
   computeExitCode,
   parseCaptureArgs,
+  runCapture,
+  type BrowserLike,
   type RenderCaptureRecord,
   type VisualRunSummary,
 } from '../capture';
@@ -18,6 +24,7 @@ import {
   renderIdFromFilename,
   resolveReferenceDirs,
   viewportForRenderId,
+  type RenderTarget,
 } from '../renders';
 import { generateRenderParityMarkdown, noteForCapture } from '../report';
 
@@ -49,6 +56,10 @@ describe('v3-visual render manifest and directory resolution', () => {
 
     const ids = manifest.map((t) => t.id);
     expect(new Set(ids).size).toBe(manifest.length);
+
+    const registeredKeys = new Set(Object.keys(fixtureRegistry));
+    const missingFromRegistry = manifest.filter((t) => t.routeId !== null && !registeredKeys.has(t.routeId));
+    expect(missingFromRegistry).toEqual([]);
   });
 
   it('assigns the reference viewport per render id and rejects unknown render ids', () => {
@@ -105,8 +116,11 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
     expect(opts.outDir).toBe('/tmp/work/.scratch/f781f495/visual');
   });
 
-  it('rejects unknown flags, missing values, empty --only, invalid --suite, and bad --threshold', () => {
+  it('rejects unknown flags, invalid URLs, unknown --only ids, missing values, invalid --suite, and bad --threshold', () => {
     expect(() => parseCaptureArgs(['--unknown'])).toThrow(/Unknown argument/);
+    expect(() => parseCaptureArgs(['--base-url', '/'])).toThrow(/Invalid --base-url/);
+    expect(() => parseCaptureArgs(['--base-url', 'ftp://localhost:3000'])).toThrow(/Invalid --base-url protocol/);
+    expect(() => parseCaptureArgs(['--only', 'M01,M999'])).toThrow(/Unknown render id\(s\) in --only: M999/);
     expect(() => parseCaptureArgs(['--threshold'])).toThrow(/Missing value for --threshold/);
     expect(() => parseCaptureArgs(['--threshold', '   '])).toThrow(/requires a value/);
     expect(() => parseCaptureArgs(['--threshold', '-1'])).toThrow(/Invalid --threshold/);
@@ -159,16 +173,218 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
   });
 });
 
+async function quadrantPng(scale: number, bottomRight: [number, number, number] = [20, 40, 220]): Promise<Buffer> {
+  const w = 10 * scale;
+  const h = 5 * scale;
+  return sharp({
+    create: { width: w * 2, height: h * 2, channels: 4, background: { r: 220, g: 30, b: 30, alpha: 255 } },
+  })
+    .composite([
+      { input: await solidPng(w, h, [20, 200, 40]), left: w, top: 0 },
+      { input: await solidPng(w, h, [240, 220, 20]), left: 0, top: h },
+      { input: await solidPng(w, h, bottomRight), left: w, top: h },
+    ])
+    .png()
+    .toBuffer();
+}
+
+function makeMockPage(opts: {
+  status?: number | null;
+  screenshotPng?: Buffer;
+  overflowX?: number;
+  gotoError?: Error;
+  emitPageError?: string;
+}): { page: Page; listeners: Set<(err: Error) => void>; gotoMock: jest.Mock } {
+  const listeners = new Set<(err: Error) => void>();
+  const gotoMock = jest.fn(async () => {
+    if (opts.emitPageError) {
+      for (const fn of listeners) fn(new Error(opts.emitPageError));
+    }
+    if (opts.gotoError) throw opts.gotoError;
+    return opts.status === null ? null : { status: () => opts.status };
+  });
+
+  const page = {
+    on: jest.fn((event: string, fn: (err: Error) => void) => {
+      if (event === 'pageerror') listeners.add(fn);
+    }),
+    off: jest.fn((event: string, fn: (err: Error) => void) => {
+      if (event === 'pageerror') listeners.delete(fn);
+    }),
+    goto: gotoMock,
+    waitForFunction: jest.fn(async () => undefined),
+    evaluate: jest.fn(async () => opts.overflowX ?? 0),
+    waitForTimeout: jest.fn(async () => undefined),
+    addStyleTag: jest.fn(async () => undefined),
+    screenshot: jest.fn(async () => opts.screenshotPng ?? Buffer.alloc(0)),
+  } as unknown as Page;
+
+  return { page, listeners, gotoMock };
+}
+
+describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
+  it('captures a target, writes outputs, compares rev6 when present, handles HTTP/missing/error cases, and cleans up listeners', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'v3-visual-capture-'));
+    try {
+      const refs = {
+        rev5: join(tmp, 'rev5'),
+        batch: join(tmp, 'batch'),
+        rev6: join(tmp, 'rev6'),
+      };
+      const outDir = join(tmp, 'out');
+      mkdirSync(refs.rev5, { recursive: true });
+      mkdirSync(refs.batch, { recursive: true });
+      mkdirSync(refs.rev6, { recursive: true });
+      mkdirSync(join(outDir, 'actual'), { recursive: true });
+      mkdirSync(join(outDir, 'diff'), { recursive: true });
+      mkdirSync(join(outDir, 'side-by-side'), { recursive: true });
+
+      const refPng = await solidPng(10, 10, [10, 20, 30]);
+      const actPng = await solidPng(10, 10, [10, 20, 30]);
+      const rev6DiffPng = await solidPng(10, 10, [200, 200, 200]);
+      writeFileSync(join(refs.rev5, 'M01-home-volunteer.png'), refPng);
+      writeFileSync(join(refs.rev6, 'M01-home-volunteer.png'), rev6DiffPng);
+
+      const opts = parseCaptureArgs(['--base-url', 'http://127.0.0.1:3100', '--out-dir', outDir], tmp, {});
+      opts.refs = refs;
+
+      const target: RenderTarget = {
+        id: 'M01',
+        suite: 'rev5',
+        refFile: 'M01-home-volunteer.png',
+        routeId: 'M01',
+        viewport: { width: 390, height: 844, deviceScaleFactor: 2, hasTouch: true },
+      };
+
+      const missingRoute = await captureTarget(makeMockPage({}).page, { ...target, id: 'D17', routeId: null }, opts);
+      expect(missingRoute.status).toBe('missing-route');
+
+      const missingRef = await captureTarget(
+        makeMockPage({}).page,
+        { ...target, refFile: 'does-not-exist.png' },
+        opts,
+      );
+      expect(missingRef.status).toBe('missing-reference');
+
+      const http404 = makeMockPage({ status: 404 });
+      const res404 = await captureTarget(http404.page, target, opts);
+      expect(res404.status).toBe('error');
+      expect(res404.httpStatus).toBe(404);
+      expect(http404.listeners.size).toBe(0);
+
+      const thrown = makeMockPage({ gotoError: new Error('net::ERR_CONNECTION_REFUSED'), emitPageError: 'boom' });
+      const resErr = await captureTarget(thrown.page, target, opts);
+      expect(resErr.status).toBe('error');
+      expect(resErr.pageErrors).toEqual(['boom']);
+      expect(thrown.listeners.size).toBe(0);
+
+      const okMock = makeMockPage({ status: 200, screenshotPng: actPng, overflowX: 4 });
+      const okRes = await captureTarget(okMock.page, target, opts);
+      expect(okRes.status).toBe('ok');
+      expect(okRes.diffRatio).toBe(0);
+      expect(okRes.rev6DiffRatio).toBe(1);
+      expect(okRes.overflowX).toBe(4);
+      expect(okMock.listeners.size).toBe(0);
+      expect(existsSync(join(outDir, 'actual', 'M01.png'))).toBe(true);
+      expect(existsSync(join(outDir, 'diff', 'M01.png'))).toBe(true);
+      expect(existsSync(join(outDir, 'side-by-side', 'M01.png'))).toBe(true);
+
+      writeFileSync(join(refs.rev5, 'D01-home.png'), refPng);
+      writeFileSync(join(refs.rev6, 'D01-home.png'), refPng);
+      writeFileSync(join(refs.rev5, 'D16-missing.png'), refPng);
+      const protoResults = await comparePrototypes(
+        [
+          { ...target, id: 'D01', refFile: 'D01-home.png' },
+          { ...target, id: 'M01', refFile: 'M01-home-volunteer.png' },
+          { ...target, id: 'D16', refFile: 'D16-missing.png' },
+        ],
+        opts,
+      );
+      expect(protoResults.map((r) => [r.id, r.status, r.diffRatio])).toEqual([
+        ['D01', 'compared', 0],
+        ['M01', 'compared', 1],
+        ['D16', 'missing-rev6', null],
+      ]);
+      expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D01.png'))).toBe(false);
+      expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'M01.png'))).toBe(true);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+
+  it('runCapture sets isMobile on touch landscape, clears cookies on shared contexts, writes summary.json, and closes browser', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'v3-visual-run-'));
+    try {
+      const refs = {
+        rev5: join(tmp, 'rev5'),
+        batch: join(tmp, 'batch'),
+        rev6: join(tmp, 'rev6'),
+      };
+      const outDir = join(tmp, 'out');
+      mkdirSync(refs.rev5, { recursive: true });
+      mkdirSync(refs.batch, { recursive: true });
+      mkdirSync(refs.rev6, { recursive: true });
+
+      const png = await solidPng(10, 10, [30, 40, 50]);
+      writeFileSync(join(refs.rev6, 'R6-G19-landscape-bulk.png'), png);
+      writeFileSync(join(refs.rev6, 'R6-G20-landscape-bulk-keyboard.png'), png);
+
+      const opts = parseCaptureArgs(
+        ['--out-dir', outDir, '--only', 'R6-G19,R6-G20', '--skip-prototype-compare'],
+        tmp,
+        {},
+      );
+      opts.refs = refs;
+
+      const contextOptions: Array<Record<string, unknown>> = [];
+      const clearCookies = jest.fn(async () => undefined);
+      const contextClose = jest.fn(async () => undefined);
+      const browserClose = jest.fn(async () => undefined);
+      const pageClose = jest.fn(async () => undefined);
+
+      const mockBrowser: BrowserLike = {
+        newContext: jest.fn(async (ctxOpts?: Record<string, unknown>) => {
+          if (ctxOpts) contextOptions.push(ctxOpts);
+          return {
+            newPage: jest.fn(async () => {
+              const { page } = makeMockPage({ status: 200, screenshotPng: png });
+              (page as unknown as { close: () => Promise<void> }).close = pageClose;
+              return page;
+            }),
+            clearCookies,
+            close: contextClose,
+          };
+        }),
+        close: browserClose,
+      };
+
+      const summary = await runCapture(opts, { launchBrowser: async () => mockBrowser });
+      expect(contextOptions).toEqual([
+        { viewport: { width: 844, height: 390 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true },
+      ]);
+      expect(clearCookies).toHaveBeenCalledTimes(1);
+      expect(pageClose).toHaveBeenCalledTimes(2);
+      expect(contextClose).toHaveBeenCalledTimes(1);
+      expect(browserClose).toHaveBeenCalledTimes(1);
+      expect(summary.captures).toHaveLength(2);
+      expect(summary.prototypeRev5VsRev6).toEqual([]);
+
+      const written = JSON.parse(readFileSync(join(outDir, 'summary.json'), 'utf8')) as VisualRunSummary;
+      expect(written.captures.map((c) => c.id)).toEqual(['R6-G19', 'R6-G20']);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('v3-visual image diff', () => {
-  it('returns zero diffRatio for channel-asymmetric identical 2x images and preserves side-by-side dimensions', async () => {
-    const ref = await solidPng(20, 10, [200, 15, 45]);
-    const act2x = await solidPng(40, 20, [200, 15, 45]);
+  it('downsamples non-uniform 2x images accurately and renders reference, actual, separator, and diff panels', async () => {
+    const ref = await quadrantPng(1);
+    const act2x = await quadrantPng(2);
 
     const res = await comparePngBuffers(act2x, ref, { threshold: 16 });
-    expect(res.metrics.diffRatio).toBe(0);
-    expect(res.metrics.diffPixels).toBe(0);
-    expect(res.metrics.exactDiffPixels).toBe(0);
-    expect(res.metrics.meanAbsDiff).toBe(0);
+    // Lanczos3 downsampling may ring slightly along 1px high-contrast quadrant seams, while interior pixels match.
+    expect(res.metrics.diffRatio).toBeLessThan(0.05);
     expect(res.metrics.sizeMismatch).toBe(false);
     expect(res.metrics.actualWidth).toBe(40);
     expect(res.metrics.actualHeight).toBe(20);
@@ -176,6 +392,37 @@ describe('v3-visual image diff', () => {
     const sbsMeta = await sharp(res.sideBySidePng).metadata();
     expect(sbsMeta.width).toBe(20 * 3 + 4);
     expect(sbsMeta.height).toBe(10);
+
+    const sbsRaw = await sharp(res.sideBySidePng).ensureAlpha().raw().toBuffer();
+    const px = (x: number, y: number): number[] => {
+      const o = (y * (sbsMeta.width ?? 0) + x) * 4;
+      return [sbsRaw[o], sbsRaw[o + 1], sbsRaw[o + 2], sbsRaw[o + 3]];
+    };
+    // Reference panel quadrant corners (top-left red, top-right green, bottom-right blue)
+    expect(px(0, 0)).toEqual([220, 30, 30, 255]);
+    expect(px(19, 0)).toEqual([20, 200, 40, 255]);
+    expect(px(19, 9)).toEqual([20, 40, 220, 255]);
+    // 2px sage separator at x=20
+    expect(px(20, 2)).toEqual([142, 156, 136, 255]);
+    // Normalized actual panel quadrant corners (offset x=22)
+    expect(px(22, 0)).toEqual([220, 30, 30, 255]);
+    expect(px(41, 0)).toEqual([20, 200, 40, 255]);
+    expect(px(41, 9)).toEqual([20, 40, 220, 255]);
+    // Diff panel (offset x=44) has no magenta highlights at interior pixels
+    expect(px(44, 0)[0]).not.toBe(235);
+
+    const changed2x = await quadrantPng(2, [240, 240, 240]);
+    const diffRes = await comparePngBuffers(changed2x, ref, { threshold: 16 });
+    expect(diffRes.metrics.diffRatio).toBeGreaterThan(0.2);
+    expect(diffRes.metrics.diffRatio).toBeLessThan(0.35);
+    const diffPanelRaw = await sharp(diffRes.diffPng).ensureAlpha().raw().toBuffer();
+    const bottomRightOffset = (8 * 20 + 18) * 4;
+    expect([
+      diffPanelRaw[bottomRightOffset],
+      diffPanelRaw[bottomRightOffset + 1],
+      diffPanelRaw[bottomRightOffset + 2],
+      diffPanelRaw[bottomRightOffset + 3],
+    ]).toEqual([235, 30, 120, 255]);
   });
 
   it('enforces exact threshold boundary, highlights changed pixels in diffPng, and rejects empty buffers', async () => {
@@ -273,11 +520,29 @@ describe('v3-visual parity report formatter', () => {
     };
 
     const md = generateRenderParityMarkdown(summary);
+    expect(md).toContain('**Missing routes in `fixtureRegistry`**: 0');
+    expect(md).not.toContain('(`D17`, `D21`');
     expect(md).toContain('**Horizontal overflow (> 0px)**: 1');
     expect(md).toContain('**Page / runtime errors**: 2');
     expect(md).toContain('Closer to rev6 re-render than rev5 baseline. [aspect/size mismatch; overflowX=12px; pageErrors=1]');
     expect(md).toContain('line1 line2 \\| pipe');
+    expect(md).toContain('**Unchanged (≤ 0.50% pixel diff)**: 1 screens (`D02`)');
+    expect(md).toContain('**Missing in Rev6 re-renders**: 1 (`D16`; `D16` was not in `shot-rev5-screens.mjs`)');
     expect(md).toContain('Focus ring emulation on sheet heading');
-    expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.5 })).toContain('Scroll or spacing variance');
+    expect(md).toContain('Additional targets above threshold');
+    expect(md).not.toContain('Real CSS cascade defect (`T02`');
+
+    const skippedMd = generateRenderParityMarkdown({ ...summary, prototypeRev5VsRev6: [] });
+    expect(skippedMd).toContain('comparison was skipped (`--skip-prototype-compare`)');
+    expect(skippedMd).not.toContain('Compared all 0 revision 5 reference PNGs');
+
+    expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.15 })).toContain('within minor font');
+    expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.1501 })).toContain('Scroll or spacing variance');
+    expect(noteForCapture({ ...base, id: 'UNKNOWN-2', suite: 'rev5', diffRatio: 0.1, rev6DiffRatio: 0.05 })).toContain(
+      'within minor font',
+    );
+    expect(noteForCapture({ ...base, id: 'D17', routeId: null, status: 'missing-route', aliasNote: 'Custom alias' })).toContain(
+      'Not registered in fixtureRegistry',
+    );
   });
 });
