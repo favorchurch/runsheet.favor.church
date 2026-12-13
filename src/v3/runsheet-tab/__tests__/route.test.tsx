@@ -52,10 +52,10 @@ async function open(searchParams: { service?: string | string[] } = {}) {
 }
 
 // The 9:00 AM service runs 8:00 to 10:46, the 11:00 AM one 10:00 to 12:46.
-const planFor = (id: number, canEdit = false) => ({
+const planFor = (id: number, canEdit = false, startMinutes = id === 2292 ? 600 : 480) => ({
   success: true as const,
   plan: {
-    ...fixturePlan({ canEdit, entitled: false, startMinutes: id === 2292 ? 600 : 480 }),
+    ...fixturePlan({ canEdit, entitled: false, startMinutes }),
     channelId: id,
     name: CHANNELS.find((c) => c.id === id)?.name ?? 'MNL Sunday Service // December 13, 2026 // 9AM',
   },
@@ -133,6 +133,25 @@ describe('/runsheet', () => {
       'MNL Sunday Service · 9:00 AM · Ended',
       'MNL Sunday Service · 11:00 AM · Live',
     ]);
+  });
+
+  it('opens the running service by its plan window even when the names order them the other way', async () => {
+    // Named 9AM and 11AM, but the 9AM plan starts at 9:30 and the 11AM plan at 8:00; both run at 9:47.
+    mockPlan.mockImplementation(async (id: number) => planFor(id, false, id === 2291 ? 9 * 60 + 30 : 8 * 60));
+    await open();
+    expect(mockPlan).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2291 }));
+  });
+
+  it('leaves out a service whose plan read throws, and opens another', async () => {
+    mockPlan.mockImplementation(async (id: number) => {
+      if (id === 2292) throw new Error('Rock timed out');
+      return planFor(id);
+    });
+    await open();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
   });
 
   it('opens the service asked for with ?service when it is one of today', async () => {

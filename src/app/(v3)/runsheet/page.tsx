@@ -36,13 +36,16 @@ export default async function RunsheetTabPage({ searchParams }: { searchParams: 
   const today = servicesToday(list.channels, now, campus);
   if (today.length === 0) return <NoServiceToday next={nextService(list.channels, now, campus)} />;
 
-  const loaded = await Promise.all(today.map(async (service) => ({ service, result: await getServicePlan(service.id) })));
+  // A plan that cannot be read, or whose read throws, is left out of the choice and the picker.
+  const loaded = await Promise.all(
+    today.map(async (service) => ({ service, result: await getServicePlan(service.id).catch(() => null) })),
+  );
   const open = loaded.flatMap(({ service, result }) =>
-    result.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
+    result?.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
   );
   const chosen = chooseService(open, parseServiceParam(requested), now);
   if (!chosen) {
-    const refused = loaded.every(({ result }) => !result.success && planLoadState(result) === 'no-access');
+    const refused = loaded.every(({ result }) => result && !result.success && planLoadState(result) === 'no-access');
     return refused ? <WorkspaceNoAccess /> : <RunsheetTabError />;
   }
 
