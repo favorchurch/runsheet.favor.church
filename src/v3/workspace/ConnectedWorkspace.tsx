@@ -2,7 +2,7 @@
 
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -16,12 +16,15 @@ import {
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
-import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
 import { useShell, useShellDestination } from '@/v3/shell/ShellContext';
+import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
+import { createServerBindings } from '@/v3/offline/serverBindings';
+import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
-import { ServiceWorkspace, type TodayChoice } from './ServiceWorkspace';
+import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
@@ -77,6 +80,27 @@ export interface ConnectedWorkspaceProps {
   entry?: 'tab' | 'link';
   /** Today's services on the campus, for the tab's picker. */
   services?: readonly TodayChoice[];
+  /**
+   * T22 (A16): the signed-in person and the runsheet's campus. With it the workspace keeps a device
+   * copy for reading offline, offline editing and reconnect reconciliation (T15), composed with the
+   * same edit visit, awareness and service actions.
+   */
+  identity?: OfflineIdentity;
+}
+
+/** The live editing engine (one per visit) under the workspace. */
+function LiveEditingWorkspace({
+  workspace,
+  options,
+  flushRef,
+}: {
+  workspace: ServiceWorkspaceProps;
+  options: UseActivityEditingOptions;
+  flushRef: MutableRefObject<(() => void) | undefined>;
+}) {
+  const editing = useActivityEditing(options);
+  flushRef.current = editing.flushSaves;
+  return <ServiceWorkspace {...workspace} {...editing} />;
 }
 
 /**
@@ -85,7 +109,7 @@ export interface ConnectedWorkspaceProps {
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
  * a running service reads first and turns editing on for this visit only (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', services }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', services, identity }: ConnectedWorkspaceProps) {
   const router = useRouter();
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
@@ -158,8 +182,10 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     },
     [channelId, columns],
   );
-  const editing = useActivityEditing({ plan, save, songs, savedAt, services: EDITOR_SERVICES });
-  flushRef.current = editing.flushSaves;
+  const server = useMemo(
+    () => (identity ? createServerBindings({ channelId, columns, refresh: () => router.refresh() }) : null),
+    [identity, channelId, columns, router],
+  );
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
@@ -195,33 +221,45 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
         onAccount={entry === 'tab' ? shell?.openAccount : undefined}
         navigate={navigate}
       >
-        {(parts) => (
-          <ServiceWorkspace
-            plan={plan}
-            title={title}
-            time={time}
-            date={date}
-            sub={sub}
-            songs={songs}
-            actions={actions}
-            savedAt={savedAt}
-            {...editing}
-            entry={entry}
-            live={live}
-            services={services}
-            onPickService={onPickService}
-            picked={picked}
+        {(parts) => {
+          const workspace: ServiceWorkspaceProps = {
+            plan,
+            title,
+            time,
+            date,
+            sub,
+            songs,
+            actions,
+            savedAt,
+            entry,
+            live,
+            services,
+            onPickService,
+            picked,
             // T12: presence sits in the workspace bar beside the Timeline / Bulk edit switch.
-            presence={<PresenceAvatars people={awareness.others} />}
-            headerTools={parts.headerTools}
-            changes={awareness.changes}
-            flash={awareness.flash}
-            editing={awareness.editing}
-            onEditingChange={setEditingItemId}
-            moreItems={parts.moreItems}
+            presence: <PresenceAvatars people={awareness.others} />,
+            headerTools: parts.headerTools,
+            changes: awareness.changes,
+            flash: awareness.flash,
+            editing: awareness.editing,
+            onEditingChange: setEditingItemId,
+            moreItems: parts.moreItems,
             // end T12
-          />
-        )}
+          };
+          // T22 (A16): with the person's identity the workspace also works offline.
+          return identity && server ? (
+            <OfflineWorkspace
+              {...workspace}
+              todayServices={services}
+              services={EDITOR_SERVICES}
+              identity={identity}
+              server={server}
+              flushRef={flushRef}
+            />
+          ) : (
+            <LiveEditingWorkspace workspace={workspace} options={{ plan, save, songs, savedAt, services: EDITOR_SERVICES }} flushRef={flushRef} />
+          );
+        }}
       </ServiceActionsHost>
       {/* T12 */}
       {awareness.toast ? <Toast>{awareness.toast}</Toast> : null}

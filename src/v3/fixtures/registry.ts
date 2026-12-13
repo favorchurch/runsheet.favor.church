@@ -10,6 +10,7 @@ import { historyFixtures } from '@/v3/history/fixtures';
 import { editorFixtures } from '@/v3/editor/fixtures';
 import { liveEditFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
+import { bulkFixtures } from '@/v3/bulk/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -29,4 +30,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...runsheetTabFixtures,
   ...liveEditFixtures,
   ...offlineFixtures,
+  ...bulkFixtures,
 };

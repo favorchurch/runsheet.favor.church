@@ -1,8 +1,11 @@
 import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
+import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
+import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
+import { ConnectedOfflineWorkspace } from '@/v3/offline/ConnectedOfflineWorkspace';
 import { requireV3User } from '@/v3/signin/gate';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { planLoadState, workspaceHeading } from '@/v3/workspace/heading';
@@ -20,10 +23,12 @@ const CHANNEL_ID = /^[1-9]\d{0,8}$/;
  * shared link: the same workspace as the Runsheet tab, with Back (SPEC 13.1). getServicePlan
  * enforces campus, Kids and Grow access on the server and returns preacher notes only to people
  * entitled to them; a refused or hidden runsheet shows No access without saying whose it is.
+ * A16: it works offline too (T15), keyed to the signed-in person and the runsheet's campus, with the
+ * same per-visit edit state (T21).
  */
 export default async function ServiceWorkspacePage({ params }: { params: Promise<{ channelId: string }> }) {
   const { channelId } = await params;
-  await requireV3User(`/services/${encodeURIComponent(channelId)}`);
+  const user = await requireV3User(`/services/${encodeURIComponent(channelId)}`);
   if (!CHANNEL_ID.test(channelId)) return <WorkspaceNoAccess />;
 
   const result = await getServicePlan(Number(channelId));
@@ -35,14 +40,16 @@ export default async function ServiceWorkspacePage({ params }: { params: Promise
   const schedule = serviceSchedule(plan.name);
   const heading = workspaceHeading(plan.name, plan.subtitle, schedule);
   const songs = await loadWorkspaceSongs(plan);
-  return (
-    <ConnectedWorkspace
-      plan={plan}
-      {...heading}
-      songs={songs}
-      schedule={schedule}
-      clock={readCampusClock(new Date(), schedule.timeZone)}
-    />
-  );
+  const props = {
+    plan,
+    ...heading,
+    songs,
+    schedule,
+    clock: readCampusClock(new Date(), schedule.timeZone),
+  };
+  const personId = user?.contact?.id;
+  const campus = extractRunsheetCampus(plan.name) ?? runsheetHomeCampus(user);
+  // The device copy belongs to one person and campus; without both the workspace stays online-only.
+  if (typeof personId !== 'number' || !campus) return <ConnectedWorkspace {...props} />;
+  return <ConnectedOfflineWorkspace {...props} identity={{ personId, campus }} />;
 }
-

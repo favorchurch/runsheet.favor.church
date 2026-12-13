@@ -3,36 +3,39 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo } from 'react';
+import fs from 'fs';
+import path from 'path';
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
-import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
-import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
-import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
 import { gridColumns, nextCell } from '../BulkGrid';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 
-const HISTORY = { recorded: false, reason: 'unconfigured' as const };
-const ok = async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY });
-const never = () => new Promise<SaveFieldResult>(() => undefined);
-
-function Harness({ save, initial = { layout: 'bulk' } }: { save: UseActivityEditingOptions['save']; initial?: UseActivityEditingOptions['initial'] }) {
-  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
-  const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const editing = useActivityEditing({ plan, save, initial, debounceMs: 10 });
-  return <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" actions={actions} offline={false} {...editing} />;
-}
-
-const grid = () => screen.getByRole('table');
+const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const frame = () => document.querySelector('.v3-bk') as HTMLElement;
+const wrap = () => screen.getByRole('region', { name: /^Bulk edit\./ });
+const headers = () => within(grid()).getAllByRole('columnheader');
+const header = (name: string) => headers().find((h) => h.getAttribute('data-key') === name)!;
 const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Minutes, ${title}` });
-const startOf = (rowIndex: number) => within(grid()).getAllByRole('row')[rowIndex + 1].querySelectorAll('td')[0];
-const setMatchMedia = (matches: boolean | undefined) => {
-  if (matches === undefined) delete (window as { matchMedia?: unknown }).matchMedia;
-  else window.matchMedia = ((query: string) => ({ matches, media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() })) as never;
-};
+const title = (row: number) => within(grid()).getByRole('textbox', { name: `Activity title, row ${row}` });
+const bodyRows = () => within(grid()).getAllByRole('row').slice(1).filter((tr) => !tr.classList.contains('v3-bk-now'));
+const startOf = (rowIndex: number) => bodyRows()[rowIndex].querySelectorAll('td')[0];
 
-afterEach(() => setMatchMedia(undefined));
+let scrollTo: jest.Mock;
+beforeEach(() => {
+  scrollTo = jest.fn(function (this: HTMLElement, options: ScrollToOptions) {
+    if (options.left !== undefined) this.scrollLeft = options.left;
+  });
+  (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = scrollTo;
+  // Leaving Bulk edit returns the page to where the timeline was read; jsdom does not scroll.
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  clearMedia();
+  delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+});
 
 describe('nextCell', () => {
   const size = { rows: 3, cols: 4 };
@@ -50,7 +53,7 @@ describe('nextCell', () => {
 });
 
 describe('gridColumns', () => {
-  it('puts the activity, minutes, detail and then each team note in order', () => {
+  it('puts the activity, minutes, detail and then each team note in Tab order', () => {
     expect(gridColumns(fixturePlan({ canEdit: true })).map((c) => c.label)).toEqual([
       'Activity',
       'Min',
@@ -64,17 +67,268 @@ describe('gridColumns', () => {
   });
 });
 
-describe('bulk edit', () => {
-  it('shows the same plan as a grid with a sticky activity column and read-only start and people', () => {
-    render(<Harness save={ok} />);
-    const headers = within(grid()).getAllByRole('columnheader').map((h) => h.textContent);
-    expect(headers.slice(0, 5)).toEqual(['Activity', 'Start', 'Min', 'People', 'Detail']);
-    expect(within(grid()).getAllByRole('columnheader')[0]).toHaveClass('v3-bk-sticky');
+describe('C7 grid frame', () => {
+  it('shows all 10 columns in order on every width, with the stated width per column', () => {
+    for (const touch of [true, false]) {
+      mockMedia({ touch });
+      const { unmount } = render(<Harness />);
+      expect(headers().map((h) => h.textContent)).toEqual([
+        'Activity',
+        'Start Auto',
+        'Min',
+        'People View only',
+        'Detail',
+        'Main instrument',
+        'LED / Live screens',
+        'Overlay / Broadcast',
+        'Lighting',
+        'Audio',
+      ]);
+      expect([...grid().querySelectorAll('col')].map((c) => c.className)).toEqual(
+        ['act', 'start', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
+      );
+      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 10 columns. Scrolls sideways.');
+      unmount();
+    }
+  });
+
+  it('keeps the headers and Activity sticky, and the whole plan in one row per activity', () => {
+    render(<Harness />);
+    expect(headers()[0]).toHaveClass('v3-bk-sticky');
     expect(within(grid()).getAllByRole('rowheader')[0]).toHaveClass('v3-bk-sticky');
-    expect(within(grid()).getAllByRole('row')).toHaveLength(14);
+    expect(bodyRows()).toHaveLength(13);
     expect(startOf(0)).toHaveTextContent('8:00 AM');
     expect(screen.getByText('13 activities · Planned end 10:46 AM')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+  });
+
+  it('shades Activity once scrolled, moves the position bar, and drops Show more columns at the last column', () => {
+    render(<Harness />);
+    const region = wrap();
+    Object.defineProperty(region, 'scrollWidth', { configurable: true, value: 2000 });
+    Object.defineProperty(region, 'clientWidth', { configurable: true, value: 400 });
+    region.scrollLeft = 0;
+    fireEvent.scroll(region);
+    expect(frame()).not.toHaveAttribute('data-scrolled');
+    expect(frame()).not.toHaveAttribute('data-end');
+    expect((document.querySelector('.v3-bk-pos i') as HTMLElement).style.width).toBe('20%');
+    region.scrollLeft = 1600;
+    fireEvent.scroll(region);
+    expect(frame()).toHaveAttribute('data-scrolled');
+    expect(frame()).toHaveAttribute('data-end');
+    expect((document.querySelector('.v3-bk-pos i') as HTMLElement).style.left).toBe('80%');
+  });
+
+  it('Show more columns scrolls about one screen right, smoothly unless motion is reduced (C13)', () => {
+    mockMedia({ touch: true });
+    const { unmount } = render(<Harness />);
+    Object.defineProperty(wrap(), 'clientWidth', { configurable: true, value: 390 });
+    Object.defineProperty(header('ACTIVITYTITLE'), 'offsetWidth', { configurable: true, value: 144 });
+    fireEvent.click(screen.getByRole('button', { name: 'Show more columns' }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 197, behavior: 'smooth' });
+    unmount();
+
+    mockMedia({ touch: true, reduce: true });
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more columns' }));
+    expect(scrollTo).toHaveBeenLastCalledWith({ left: 160, behavior: 'auto' });
+  });
+
+  it('keeps the frame for pans only: no row action and no reorder control inside the grid (C13)', () => {
+    render(<Harness />);
+    expect(within(grid()).queryAllByRole('button')).toHaveLength(0);
+    const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
+    expect(css).toMatch(/\.v3-bk-wrap \{[^}]*touch-action: pan-x pan-y;/);
+    expect(css).toMatch(/\.v3-bk-wrap \{[^}]*overscroll-behavior: contain;/);
+  });
+});
+
+describe('C8 cells', () => {
+  it('explains where to change a view-only cell when it is tapped, and never focuses it', () => {
+    render(<Harness />);
+    expect(startOf(0).querySelector('input, textarea, [tabindex]')).toBeNull();
+    fireEvent.click(startOf(0));
+    expect(screen.getByText('Start times follow the durations before them. Change Min to move a start.')).toBeInTheDocument();
+    fireEvent.click(bodyRows()[0].querySelectorAll('td')[2]);
+    expect(screen.getByText('People are edited in the timeline.')).toBeInTheDocument();
+  });
+
+  it("marks the focused cell's row and column so it can be placed after a sideways scroll", async () => {
+    render(<Harness />);
+    act(() => minutes('MC1').focus());
+    expect(title(7).closest('th')).toHaveClass('v3-bk-rowf');
+    expect(header('DURATION')).toHaveClass('v3-bk-colf');
+    expect(title(6).closest('th')).not.toHaveClass('v3-bk-rowf');
+    act(() => minutes('MC1').blur());
+    await waitFor(() => expect(header('DURATION')).not.toHaveClass('v3-bk-colf'));
+  });
+
+  it('starts typing on a tap anywhere in a cell', () => {
+    render(<Harness />);
+    fireEvent.click(minutes('MC1').closest('td')!);
+    expect(minutes('MC1')).toHaveFocus();
+  });
+
+  it('labels every editable cell with its column and activity', () => {
+    render(<Harness />);
+    expect(within(grid()).getByRole('textbox', { name: 'Lighting, Sermon' })).toBeInTheDocument();
+    expect(within(grid()).getByRole('textbox', { name: 'Detail, MC1' })).toBeInTheDocument();
+  });
+});
+
+describe('C10 saving', () => {
+  it('marks a cell on its way as pending, and the header says Saving, never Saved', async () => {
+    render(<Harness save={never} />);
+    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
+    const cell = minutes('Doors Open').closest('td')!;
+    expect(cell).toHaveClass('v3-bk-pend');
+    expect(cell).toHaveTextContent('Saving');
+    await waitFor(() => expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saving'));
+    expect(document.querySelector('.v3-svc-tools .v3-sync')).not.toHaveTextContent('Saved');
+  });
+
+  it('tints a cell that did not save, says so, and offers Retry in the header', async () => {
+    const save = jest.fn(failed);
+    render(<Harness save={save} />);
+    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
+    expect(await screen.findByRole('button', { name: '1 not saved · Retry' })).toBeInTheDocument();
+    const cell = minutes('Doors Open').closest('td')!;
+    expect(cell).toHaveClass('v3-bk-bad');
+    expect(cell).not.toHaveClass('v3-bk-pend');
+    expect(cell).toHaveTextContent('Not saved');
+    expect(minutes('Pre-roll Starts').closest('td')).not.toHaveClass('v3-bk-bad');
+  });
+
+  it('clears the mark only once the save is confirmed', async () => {
+    let resolve: (r: SaveFieldResult) => void = () => undefined;
+    const save = jest.fn((r: FieldSaveRequest) => new Promise<SaveFieldResult>((done) => (resolve = () => done({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false, reason: 'unconfigured' } }))));
+    render(<Harness save={save} />);
+    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(minutes('Doors Open').closest('td')).toHaveClass('v3-bk-pend');
+    await act(async () => resolve({} as SaveFieldResult));
+    await waitFor(() => expect(minutes('Doors Open').closest('td')).not.toHaveClass('v3-bk-pend'));
+  });
+
+  it('shows a title conflict under the cell, and Keep mine sends over their value on purpose', async () => {
+    const save = jest
+      .fn<Promise<SaveFieldResult>, [FieldSaveRequest]>()
+      .mockResolvedValueOnce({ status: 'conflict', itemId: 11, field: 'ACTIVITYTITLE', theirs: 'Message', by: { personId: 2, displayName: 'Paolo Reyes', changedAt: '' } })
+      .mockImplementation(ok);
+    render(<Harness save={save} />);
+    fireEvent.change(title(11), { target: { value: 'Sermon part 3' } });
+    const note = await within(grid()).findByRole('alert');
+    expect(note).toHaveTextContent('Paolo Reyes changed Activity while you were typing.');
+    expect(note.closest('th')).toHaveClass('v3-bk-bad');
+    fireEvent.click(within(note).getByRole('button', { name: 'Keep mine' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    expect(save.mock.calls[1][0]).toEqual({ itemId: 11, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' });
+  });
+});
+
+describe('C11 team view in Bulk edit', () => {
+  const choose = (team: string) => {
+    fireEvent.click(screen.getByRole('button', { name: /^View: / }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: team }));
+  };
+
+  it("emphasises the team's column, quiets the other team columns, hides none and keeps them editable", () => {
+    render(<Harness />);
+    choose('Audio');
+    expect(header('AUDIO')).toHaveClass('v3-bk-hit');
+    expect(header('AUDIO')).toHaveTextContent('Audio, selected team');
+    for (const key of ['MAININSTRUMENT', 'LED WALL', 'OVERLAYBROADCAST', 'LIGHTING', 'PEOPLE']) expect(header(key)).toHaveClass('v3-bk-dim');
+    for (const key of ['ACTIVITYTITLE', 'START', 'DURATION', 'DESCRIPTION']) {
+      expect(header(key)).not.toHaveClass('v3-bk-dim');
+      expect(header(key)).not.toHaveClass('v3-bk-hit');
+    }
+    expect(headers()).toHaveLength(10);
+    expect(within(grid()).getByRole('textbox', { name: 'Lighting, Sermon' }).closest('td')).toHaveClass('v3-bk-dim');
+    choose('All');
+    expect(grid().querySelectorAll('.v3-bk-hit, .v3-bk-dim')).toHaveLength(0);
+  });
+
+  it('Platform selects People', () => {
+    render(<Harness />);
+    choose('Platform');
+    expect(header('PEOPLE')).toHaveClass('v3-bk-hit');
+    expect(header('AUDIO')).toHaveClass('v3-bk-dim');
+  });
+
+  it('brings the chosen column next to Activity: at once on entry, smoothly when chosen here', () => {
+    Object.defineProperty(HTMLTableCellElement.prototype, 'offsetLeft', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return { AUDIO: 1200, LIGHTING: 1016, ACTIVITYTITLE: 0 }[this.getAttribute('data-key') ?? ''] ?? 0;
+      },
+    });
+    Object.defineProperty(HTMLTableCellElement.prototype, 'offsetWidth', { configurable: true, get: () => 144 });
+    try {
+      render(<Harness view="audio" />);
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 1056, behavior: 'auto' });
+      choose('Lighting');
+      expect(scrollTo).toHaveBeenLastCalledWith({ left: 872, behavior: 'smooth' });
+    } finally {
+      delete (HTMLTableCellElement.prototype as { offsetLeft?: unknown }).offsetLeft;
+      delete (HTMLTableCellElement.prototype as { offsetWidth?: unknown }).offsetWidth;
+    }
+  });
+
+  it('keeps one selection across Timeline and Bulk edit', () => {
+    render(<Harness />);
+    choose('Lighting');
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    expect(screen.getByRole('button', { name: 'View: Lighting' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    expect(header('LIGHTING')).toHaveClass('v3-bk-hit');
+  });
+});
+
+describe('C12 running service', () => {
+  it('puts the thin campus time row in the grid and leaves the rows above editable and not muted', () => {
+    render(<Harness schedule={MANILA} editing />);
+    const now = grid().querySelector('tr.v3-bk-now')!;
+    expect(now).toHaveTextContent('9:47 AM Manila time. Rows above were planned for earlier.');
+    // The time row sits before Sermon (9:44 to 10:29), after Just A Minute.
+    expect(now.nextElementSibling).toContainElement(title(11));
+    expect(now.previousElementSibling).toContainElement(title(10));
+    expect(title(1)).not.toBeDisabled();
+    expect(title(1).closest('tr')!.querySelectorAll('.v3-muted, .v3-bk-dim')).toHaveLength(0);
+    fireEvent.change(title(1), { target: { value: 'Huddle' } });
+    expect(title(1)).toHaveValue('Huddle');
+  });
+
+  it('shows no time row on an upcoming service', () => {
+    render(<Harness schedule={UPCOMING} />);
+    expect(grid().querySelector('tr.v3-bk-now')).toBeNull();
+  });
+});
+
+describe('bulk edit on every width', () => {
+  it('is offered under 900 and on touch screens, as at 900 and up', () => {
+    for (const touch of [true, false]) {
+      mockMedia({ touch });
+      const { unmount } = render(<Harness initial={{ layout: 'timeline' }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+      expect(grid()).toBeInTheDocument();
+      unmount();
+    }
+  });
+
+  it('keeps unsaved work when switching between Timeline and Bulk edit', () => {
+    render(<Harness save={never} />);
+    fireEvent.change(title(11), { target: { value: 'Message' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    const flow = screen.getByRole('list', { name: 'Service flow' });
+    expect(within(flow).getByText('Message')).toBeInTheDocument();
+    expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saving');
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    expect(title(11)).toHaveValue('Message');
+  });
+
+  it('shows the View button in Bulk edit too', () => {
+    render(<Harness />);
+    expect(screen.getByRole('button', { name: 'View: All' })).toBeInTheDocument();
   });
 
   it('saves a cell as it is typed and moves later starts at once', async () => {
@@ -87,74 +341,18 @@ describe('bulk edit', () => {
   });
 
   it('moves across with Tab, down with Enter, and opens a text cell for typing', async () => {
-    render(<Harness save={ok} />);
-    const title1 = within(grid()).getByRole('textbox', { name: 'Activity title, row 1' });
-    title1.focus();
-    fireEvent.keyDown(title1, { key: 'Tab' });
+    render(<Harness />);
+    title(1).focus();
+    fireEvent.keyDown(title(1), { key: 'Tab' });
     expect(minutes('Runsheet Huddle')).toHaveFocus();
     fireEvent.keyDown(minutes('Runsheet Huddle'), { key: 'Enter' });
     expect(minutes('All-In Huddle')).toHaveFocus();
     fireEvent.keyDown(minutes('All-In Huddle'), { key: 'Tab', shiftKey: true });
-    expect(within(grid()).getByRole('textbox', { name: 'Activity title, row 2' })).toHaveFocus();
-
-    fireEvent.keyDown(within(grid()).getByRole('textbox', { name: 'Activity title, row 2' }), { key: 'Enter' });
-    expect(within(grid()).getByRole('textbox', { name: 'Activity title, row 3' })).toHaveFocus();
-
+    expect(title(2)).toHaveFocus();
+    fireEvent.keyDown(title(2), { key: 'Enter' });
+    expect(title(3)).toHaveFocus();
     fireEvent.keyDown(minutes('Runsheet Huddle'), { key: 'Tab' });
     const detail = await screen.findByRole('textbox', { name: 'Detail, Runsheet Huddle' });
     expect(detail).toHaveAttribute('contenteditable', 'true');
-    expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
-  });
-
-  it('tints a cell that did not save and says so', async () => {
-    const save = jest.fn(async (): Promise<SaveFieldResult> => ({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
-    render(<Harness save={save} />);
-    fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
-    expect(await screen.findByRole('button', { name: '1 not saved · Retry' })).toBeInTheDocument();
-    const cell = minutes('Doors Open').closest('td')!;
-    expect(cell).toHaveClass('v3-bk-bad');
-    expect(cell).toHaveTextContent('Not saved');
-    expect(minutes('Pre-roll Starts').closest('td')).not.toHaveClass('v3-bk-bad');
-  });
-
-  it('shows a title conflict under the cell, and Keep mine sends over their value on purpose', async () => {
-    const save = jest
-      .fn<Promise<SaveFieldResult>, [FieldSaveRequest]>()
-      .mockResolvedValueOnce({ status: 'conflict', itemId: 11, field: 'ACTIVITYTITLE', theirs: 'Message', by: { personId: 2, displayName: 'Paolo Reyes', changedAt: '' } })
-      .mockImplementation(ok);
-    render(<Harness save={save} />);
-    fireEvent.change(within(grid()).getByRole('textbox', { name: 'Activity title, row 11' }), { target: { value: 'Sermon part 3' } });
-    const note = await within(grid()).findByRole('alert');
-    expect(note).toHaveTextContent('Paolo Reyes changed Activity while you were typing.');
-    expect(note.closest('th')).toHaveClass('v3-bk-bad');
-    fireEvent.click(within(note).getByRole('button', { name: 'Keep mine' }));
-    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
-    expect(save.mock.calls[1][0]).toEqual({ itemId: 11, field: 'ACTIVITYTITLE', baseValue: 'Message', value: 'Sermon part 3' });
-  });
-
-  it('keeps unsaved work when switching between Timeline and Bulk edit', async () => {
-    render(<Harness save={never} />);
-    fireEvent.change(within(grid()).getByRole('textbox', { name: 'Activity title, row 11' }), { target: { value: 'Message' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    const flow = screen.getByRole('list', { name: 'Service flow' });
-    expect(within(flow).getByText('Message')).toBeInTheDocument();
-    expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saving');
-    act(() => {
-      fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    });
-    expect(within(grid()).getByRole('textbox', { name: 'Activity title, row 11' })).toHaveValue('Message');
-  });
-
-  it('is not offered under 900: the timeline shows instead', () => {
-    setMatchMedia(false);
-    render(<Harness save={ok} />);
-    expect(screen.queryByRole('table')).not.toBeInTheDocument();
-    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
-  });
-
-  it('is available at 900 and up', () => {
-    setMatchMedia(true);
-    render(<Harness save={ok} />);
-    expect(screen.getByRole('table')).toBeInTheDocument();
   });
 });

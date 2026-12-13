@@ -14,6 +14,8 @@ import {
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
+import { gridTimeLine } from '@/v3/bulk/layout';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
@@ -325,6 +327,12 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   }, []);
 
   const view = teamView(viewId);
+  // T22: what the bulk grid needs from this visit.
+  const gridNow = running && elapsed > 0 && clock ? gridTimeLine(clock.minutes, live?.schedule.campusName ?? props.campus ?? '') : null;
+  const gridContext = useMemo<BulkGridContextValue>(
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
+    [viewId, gridNow, elapsed, offline],
+  );
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -662,14 +670,18 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     );
   }
 
-  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  // T11: bulk edit under the same header. T22: on every width, with the same View button and team
+  // selection as the timeline (13.6) and the campus time row of a running service (13.5).
   if (bulk && props.renderBulk) {
     return (
-      <div className="v3-ws v3-ws-bulk" data-phase={phase}>
+      <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
-        {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
+        <BulkGridContext.Provider value={gridContext}>
+          {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
+        </BulkGridContext.Provider>
+        <ViewSelector value={viewId} onChange={changeView} />
         {toastEl}
       </div>
     );

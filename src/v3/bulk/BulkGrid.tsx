@@ -1,18 +1,32 @@
 'use client';
 
-import { PlusIcon } from '@heroicons/react/24/outline';
+import { ChevronRightIcon, ClockIcon, PlusIcon } from '@heroicons/react/24/outline';
 import type { Editor } from '@tiptap/react';
-import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FocusEvent as ReactFocusEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+} from 'react';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
-import { DURATION_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
-import { fieldKey, needsAttention, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
+import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
 import { parseMinutes, titleToStored } from '@/v3/sync/values';
-import { Button, cx, VisuallyHidden } from '@/v3/ui';
+import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
+import { useBulkGridContext } from './context';
+import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
 
 export interface BulkGridProps {
   /** Every activity as shown, local values included. */
@@ -30,21 +44,17 @@ interface GridColumn {
   kind: 'title' | 'minutes' | 'rich';
 }
 
-/** The editable columns in order: activity, minutes, then detail and each team note. */
+/** The editable columns in Tab order: activity, minutes, then detail and each team note. */
 export function gridColumns(plan: Pick<ServicePlan, 'columns'>): GridColumn[] {
-  const detailKey = detailColumnKey(plan.columns);
-  const rich = plan.columns.filter((column) => column.kind === 'richText');
-  rich.sort((a, b) => Number(b.key === detailKey) - Number(a.key === detailKey));
-  return [
-    { key: TITLE_FIELD_KEY, label: 'Activity', kind: 'title' },
-    { key: DURATION_FIELD_KEY, label: 'Min', kind: 'minutes' },
-    ...rich.map((column) => ({ key: column.key, label: column.key === detailKey ? 'Detail' : column.name, kind: 'rich' as const })),
-  ];
+  return tableColumns(plan)
+    .filter((column): column is TableColumn & { kind: GridColumn['kind'] } => column.edit !== undefined)
+    .map(({ key, label, kind }) => ({ key, label, kind }));
 }
 
 /**
  * Where Tab, Shift+Tab and Enter go from a cell (SPEC "Editing": Tab moves across, Enter moves down).
- * Tab wraps to the next row; null when the move would leave the grid.
+ * Tab wraps to the next row; null when the move would leave the grid. The cell bar's Previous, Next
+ * and Same column next activity move the same way.
  */
 export function nextCell(
   at: { row: number; col: number },
@@ -57,21 +67,53 @@ export function nextCell(
   return { row: Math.floor(flat / size.cols), col: flat % size.cols };
 }
 
+type At = { row: number; col: number };
 const cellId = (row: number, col: number) => `${row}:${col}`;
+const HINT_MS = 4_000;
+/** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
+const CARET_GAP = 8;
+
+function reducedMotion(): boolean {
+  return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
+function parseCell(el: Element | null): At | null {
+  const id = el?.closest?.('[data-cell]')?.getAttribute('data-cell');
+  if (!id) return null;
+  const [row, col] = id.split(':').map(Number);
+  return { row, col };
+}
 
 /**
- * Bulk edit (SPEC "Editing", D07, D08): the same plan as a grid, for planners at 900 and wider. The
- * activity column is sticky; start and people are read here and edited in the timeline. Cells save as
- * you type through the same engine as the editor, so switching back to the timeline keeps everything.
- * A cell that did not save is tinted and says so.
+ * Bulk edit on every width (SPEC 13.5 to 13.7, 13.9): the whole plan as a 10-column grid that scrolls
+ * both ways inside its own frame, so the app never scrolls sideways. Column headers and Activity stay
+ * put; a position bar, "Show more columns" and a soft edge say more columns are to the right. Start
+ * and People are view only (tapping one says where to change it). The focused cell is ringed, its row
+ * and column marked. A chosen team's column is emphasised and brought next to Activity; the other team
+ * columns go quiet and stay editable. Cells save as you type through the same engine as the editor:
+ * a pending cell is warm with a hollow dot, a failed one red with "!". On a touch keyboard the cell bar
+ * sits on the keyboard. The frame takes pans only: no row action starts here.
  */
 export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: BulkGridProps) {
-  const columns = gridColumns(plan);
+  const { view, now, offline } = useBulkGridContext();
+  const table = useMemo(() => tableColumns(plan), [plan]);
+  const columns = useMemo(() => table.filter((column) => column.edit !== undefined), [table]);
   const cells = useRef(new Map<string, HTMLElement>());
-  const [active, setActive] = useState<{ row: number; col: number } | null>(null);
-  const pendingFocus = useRef<{ row: number; col: number } | null>(null);
+  const heads = useRef(new Map<string, HTMLTableCellElement>());
+  const frameRef = useRef<HTMLDivElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const tableRef = useRef<HTMLTableElement>(null);
+  const thumbRef = useRef<HTMLElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState<At | null>(null);
+  const [focused, setFocused] = useState<At | null>(null);
+  const [hint, setHint] = useState<string | null>(null);
+  const pendingFocus = useRef<At | null>(null);
   /** Escape hands focus back to the cell without opening its editor again. */
   const keepClosed = useRef(false);
+  const touch = useTouchKeyboard();
+  const keyboard = touch && focused !== null;
+  const inset = useKeyboardInset(keyboard);
 
   useEffect(() => {
     const target = pendingFocus.current;
@@ -80,13 +122,123 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
     cells.current.get(cellId(target.row, target.col))?.focus();
   });
 
+  useEffect(() => {
+    if (!hint) return;
+    const timer = window.setTimeout(() => setHint(null), HINT_MS);
+    return () => window.clearTimeout(timer);
+  }, [hint]);
+
+  // ---- sideways position: Activity's shadow, Show more columns, edge shade, position bar ----------
+  const syncScroll = useCallback(() => {
+    const wrap = wrapRef.current;
+    const frame = frameRef.current;
+    if (!wrap || !frame) return;
+    const state = scrollState(wrap.scrollLeft, wrap.scrollWidth, wrap.clientWidth);
+    frame.toggleAttribute('data-scrolled', state.scrolled);
+    frame.toggleAttribute('data-end', state.end);
+    frame.toggleAttribute('data-fits', state.fits);
+    if (thumbRef.current) {
+      thumbRef.current.style.left = `${state.thumbLeft}%`;
+      thumbRef.current.style.width = `${state.thumbWidth}%`;
+    }
+  }, []);
+
+  useLayoutEffect(() => {
+    syncScroll();
+    window.addEventListener('resize', syncScroll);
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncScroll) : null;
+    if (observer && wrapRef.current) observer.observe(wrapRef.current);
+    return () => {
+      window.removeEventListener('resize', syncScroll);
+      observer?.disconnect();
+    };
+  }, [syncScroll]);
+
+  const scrollWrapTo = useCallback(
+    (left: number, smooth: boolean) => {
+      const wrap = wrapRef.current;
+      if (!wrap) return;
+      const behavior: ScrollBehavior = smooth && !reducedMotion() ? 'smooth' : 'auto';
+      if (typeof wrap.scrollTo === 'function') wrap.scrollTo({ left, behavior });
+      else wrap.scrollLeft = left;
+      syncScroll();
+    },
+    [syncScroll],
+  );
+
+  const stickyWidth = () => heads.current.get(TITLE_FIELD_KEY)?.offsetWidth ?? 0;
+
+  // Choosing a team brings its column next to Activity: at once when the grid opens with a team
+  // chosen, with a smooth scroll when the team changes here (none under reduced motion).
+  const located = useRef(false);
+  useLayoutEffect(() => {
+    const first = !located.current;
+    located.current = true;
+    const column = table.find((c) => teamEmphasis(c, view) === 'hit');
+    const th = column ? heads.current.get(column.key) : undefined;
+    if (!th) return;
+    scrollWrapTo(locateLeft(th.offsetLeft, stickyWidth()), !first);
+    // The column is located when the team changes, never when the plan reloads.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view]);
+
+  const showMore = () => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    scrollWrapTo(wrap.scrollLeft + moreColumnsStep(wrap.clientWidth, stickyWidth()), true);
+  };
+
+  // ---- the on-screen keyboard: the grid ends at the cell bar, the tab bar and View button hide ----
+  useLayoutEffect(() => {
+    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
+    if (!host) return;
+    if (!keyboard) {
+      host.style.removeProperty('--v3-kb-h');
+      return;
+    }
+    host.style.setProperty('--v3-kb-h', `${(barRef.current?.offsetHeight ?? 0) + inset}px`);
+    return () => {
+      host.style.removeProperty('--v3-kb-h');
+    };
+  }, [keyboard, inset]);
+
+  // The focused cell is kept in view (clear of the sticky header and Activity column), also once a
+  // text cell's editor has mounted and taken focus.
+  useEffect(() => {
+    if (!focused) return;
+    const el = tableRef.current?.querySelector(`[data-cell="${cellId(focused.row, focused.col)}"]`);
+    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [focused, active]);
+
+  /** A cell growing as it is typed in keeps its end above the keyboard. */
+  const keepCaretInView = () => {
+    const wrap = wrapRef.current;
+    const cell = document.activeElement?.closest('td, th');
+    if (!wrap || !cell || !wrap.contains(cell)) return;
+    const below = cell.getBoundingClientRect().bottom - (wrap.getBoundingClientRect().bottom - CARET_GAP);
+    if (below > 0) wrap.scrollTop += below;
+  };
+
+  const onFocusIn = (event: ReactFocusEvent) => {
+    const at = parseCell(event.target as Element);
+    if (at) setFocused((prev) => (prev && prev.row === at.row && prev.col === at.col ? prev : at));
+  };
+  const onFocusOut = () => {
+    // Focus may move between a cell's view and its editor; decide once it has landed.
+    window.setTimeout(() => {
+      const el = document.activeElement;
+      if (!el || !tableRef.current?.contains(el) || !parseCell(el)) setFocused(null);
+    }, 0);
+  };
+
+  // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   const detailKey = detailColumnKey(plan.columns);
   const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
   const edit = (activity: PlanActivity, key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
 
   /** Moves to another cell; a rich cell opens its editor when it takes focus. */
-  const go = (from: { row: number; col: number }, key: 'Tab' | 'ShiftTab' | 'Enter'): boolean => {
+  const go = (from: At, key: 'Tab' | 'ShiftTab' | 'Enter'): boolean => {
     const target = nextCell(from, key, { rows: rows.length, cols: columns.length });
     if (!target) return false;
     // A text cell opens its editor, which takes focus as it mounts; inputs take it at once.
@@ -96,14 +248,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
     return true;
   };
 
-  const onInputKey = (event: ReactKeyboardEvent, at: { row: number; col: number }) => {
+  const onInputKey = (event: ReactKeyboardEvent, at: At) => {
     const key = event.key === 'Tab' ? (event.shiftKey ? 'ShiftTab' : 'Tab') : event.key === 'Enter' ? 'Enter' : null;
     // Enter never adds a line to a title or a number, even on the last row.
     if (key === 'Enter') event.preventDefault();
     if (key && go(at, key)) event.preventDefault();
   };
 
-  const onRichKey = (event: KeyboardEvent, editor: Editor, at: { row: number; col: number }): boolean => {
+  const onRichKey = (event: KeyboardEvent, editor: Editor, at: At): boolean => {
     if (event.key === 'Escape') {
       setActive(null);
       keepClosed.current = true;
@@ -112,164 +264,282 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
     }
     if (event.key === 'Tab') return go(at, event.shiftKey ? 'ShiftTab' : 'Tab');
     const plainEnter = event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
-    // Inside a list, Enter continues the list; Shift+Enter is a line break.
-    if (plainEnter && !editor.isActive('listItem')) return go(at, 'Enter');
+    // On a touch keyboard Return adds a line and the cell bar moves between cells (R3). With a
+    // hardware keyboard Enter moves down; inside a list it continues the list.
+    if (plainEnter && !touch && !editor.isActive('listItem')) return go(at, 'Enter');
     return false;
+  };
+
+  const onBarMove = (move: CellBarMove) => {
+    if (!focused) return;
+    if (move === 'done') {
+      (document.activeElement as HTMLElement | null)?.blur();
+      return;
+    }
+    go(focused, move === 'prev' ? 'ShiftTab' : move === 'next' ? 'Tab' : 'Enter');
   };
 
   const register = (row: number, col: number) => (el: HTMLElement | null) => {
     if (el) cells.current.set(cellId(row, col), el);
     else cells.current.delete(cellId(row, col));
   };
+  const registerHead = (key: string) => (el: HTMLTableCellElement | null) => {
+    if (el) heads.current.set(key, el);
+    else heads.current.delete(key);
+  };
 
   const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const focusedColumn = focused ? columns[focused.col] : undefined;
+  const focusedRow = focused ? rows[focused.row] : undefined;
+  const focusedEntry = focusedColumn && focusedRow ? entryOf(focusedRow, focusedColumn.key) : undefined;
+
+  /** A tap anywhere in a cell starts typing, not only on its text. */
+  const focusCell = (at: At) => (event: ReactMouseEvent) => {
+    if (event.target === event.currentTarget) cells.current.get(cellId(at.row, at.col))?.focus();
+  };
+
+  const header = (column: TableColumn) => {
+    const emphasis = teamEmphasis(column, view);
+    const sticky = column.kind === 'title';
+    const note = column.kind === 'start' ? 'Auto' : column.kind === 'people' ? 'View only' : null;
+    return (
+      <th
+        key={column.key}
+        ref={registerHead(column.key)}
+        scope="col"
+        data-key={column.key}
+        className={cx(
+          sticky && 'v3-bk-sticky v3-bk-title',
+          emphasis === 'hit' && 'v3-bk-hit',
+          emphasis === 'dim' && 'v3-bk-dim',
+          focusedColumn?.key === column.key && 'v3-bk-colf',
+        )}
+      >
+        {column.label}
+        {note ? (
+          <>
+            {' '}
+            <span className="v3-bk-hn">{note}</span>
+          </>
+        ) : null}
+        {emphasis === 'hit' ? <VisuallyHidden>, selected team</VisuallyHidden> : null}
+      </th>
+    );
+  };
+
+  const renderCell = (activity: PlanActivity, rowIndex: number, column: TableColumn) => {
+    const name = activity.titleText || 'Untitled activity';
+    const emphasis = teamEmphasis(column, view);
+    const tone = cx(emphasis === 'hit' && 'v3-bk-hit', emphasis === 'dim' && 'v3-bk-dim');
+
+    if (column.kind === 'start' || column.kind === 'people') {
+      const names = peopleNames(activity);
+      return (
+        <td
+          key={column.key}
+          className={cx('v3-bk-ro', column.kind === 'people' && 'v3-bk-ppl', tone)}
+          data-start={column.kind === 'start' ? activity.id : undefined}
+          onClick={() => setHint(column.kind === 'start' ? VIEW_ONLY_HINT.start : VIEW_ONLY_HINT.people)}
+        >
+          {column.kind === 'start' ? (
+            formatClock(activity.plannedStartMinutes)
+          ) : names.length > 0 ? (
+            names.join(', ')
+          ) : (
+            <span className="v3-muted">None</span>
+          )}
+        </td>
+      );
+    }
+
+    const colIndex = column.edit!;
+    const at = { row: rowIndex, col: colIndex };
+    const entry = entryOf(activity, column.key);
+    const mark = cellMark(entry);
+    const markClass = cx(mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad');
+    const markText =
+      mark === 'bad' ? (entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : mark === 'pending' ? cellSaveLabel(entry, offline) : '';
+    const srMark = markText ? <VisuallyHidden>{markText}</VisuallyHidden> : null;
+    // A changed-by-someone-else note under the cell; title and minutes have no editor to hold it.
+    const conflictNote =
+      entry?.state === 'conflict' && entry.theirs !== undefined ? (
+        <ConflictNote
+          fieldLabel={column.kind === 'minutes' ? 'Minutes' : column.label}
+          theirs={entry.theirs}
+          by={entry.by}
+          onKeepMine={() => sync.keepMine(entry.key)}
+          onUseTheirs={() => sync.useTheirs(entry.key)}
+        />
+      ) : null;
+
+    if (column.kind === 'title') {
+      return (
+        <th
+          scope="row"
+          key={column.key}
+          data-cell={cellId(rowIndex, colIndex)}
+          className={cx('v3-bk-sticky v3-bk-title', markClass, focused?.row === rowIndex && 'v3-bk-rowf')}
+          onClick={focusCell(at)}
+        >
+          <TitleInput
+            inputRef={register(rowIndex, colIndex)}
+            label={`Activity title, row ${rowIndex + 1}`}
+            invalid={entry?.state === 'invalid'}
+            titleText={activity.titleText}
+            onFocus={() => setActive(null)}
+            onChange={(text) => edit(activity, column.key, titleToStored(text))}
+            onKeyDown={(event) => onInputKey(event, at)}
+          />
+          {srMark}
+          {conflictNote}
+        </th>
+      );
+    }
+    if (column.kind === 'minutes') {
+      return (
+        <td key={column.key} data-cell={cellId(rowIndex, colIndex)} className={cx('v3-bk-num', markClass)} onClick={focusCell(at)}>
+          <MinutesInput
+            inputRef={register(rowIndex, colIndex)}
+            label={`Minutes, ${name}`}
+            minutes={activity.durationMinutes}
+            onFocus={() => setActive(null)}
+            onChange={(minutes) => edit(activity, column.key, String(minutes))}
+            onKeyDown={(event) => onInputKey(event, at)}
+          />
+          {srMark}
+          {conflictNote}
+        </td>
+      );
+    }
+    const isActive = active?.row === rowIndex && active.col === colIndex;
+    const value = valueOf(activity, column.key);
+    return (
+      <td
+        key={column.key}
+        data-cell={cellId(rowIndex, colIndex)}
+        className={cx('v3-bk-rich', tone, markClass, isActive && 'v3-bk-on')}
+        onClick={focusCell(at)}
+        onBlur={(event) => {
+          if (!isActive || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setActive((current) => (current && current.row === rowIndex && current.col === colIndex ? null : current));
+        }}
+      >
+        {isActive ? (
+          <>
+            <RichTextEditor
+              label={`${column.label}, ${name}`}
+              value={value}
+              toolbar="always"
+              autoFocus
+              onChange={(next) => edit(activity, column.key, next)}
+              onKeyDown={(event, editor) => onRichKey(event, editor, at)}
+              className="v3-bk-rte"
+            />
+            {conflictNote}
+          </>
+        ) : (
+          <div
+            ref={register(rowIndex, colIndex)}
+            role="textbox"
+            aria-multiline="true"
+            aria-label={`${column.label}, ${name}`}
+            tabIndex={0}
+            className="v3-bk-view"
+            onFocus={() => {
+              if (keepClosed.current) keepClosed.current = false;
+              else setActive(at);
+            }}
+          >
+            <RichTextContent value={value} />
+            {srMark}
+          </div>
+        )}
+      </td>
+    );
+  };
+
+  const nowRow = (rowIndex: number) =>
+    now && now.before === rowIndex && rowIndex > 0 ? (
+      <tr className="v3-bk-now">
+        <td colSpan={table.length}>
+          <span>
+            <ClockIcon aria-hidden="true" className="v3-ic-s" />
+            {now.text}
+          </span>
+        </td>
+      </tr>
+    ) : null;
+
+  const width = `calc(${table.map((column) => `var(--v3-bk-${column.width})`).join(' + ')})`;
 
   return (
-    <div className="v3-bk">
-      <div className="v3-bk-wrap">
-        <table className="v3-bk-grid">
-          <thead>
-            <tr>
-              <th scope="col" className="v3-bk-sticky v3-bk-title">
-                Activity
-              </th>
-              <th scope="col">Start</th>
-              <th scope="col">Min</th>
-              <th scope="col" className="v3-bk-ppl">
-                People
-              </th>
-              {columns
-                .filter((c) => c.kind === 'rich')
-                .map((c) => (
-                  <th key={c.key} scope="col" className="v3-bk-rich">
-                    {c.label}
-                  </th>
-                ))}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((activity, rowIndex) => {
-              const name = activity.titleText || 'Untitled activity';
-              const names = peopleNames(activity);
-              const cell = (colIndex: number) => {
-                const column = columns[colIndex];
-                const entry = entryOf(activity, column.key);
-                const bad = needsAttention(entry);
-                const at = { row: rowIndex, col: colIndex };
-                const mark = bad ? <VisuallyHidden>{entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved'}</VisuallyHidden> : null;
-                // A changed-by-someone-else note under the cell; title and minutes have no editor to hold it.
-                const conflictNote =
-                  entry?.state === 'conflict' && entry.theirs !== undefined ? (
-                    <ConflictNote
-                      fieldLabel={column.kind === 'minutes' ? 'Minutes' : column.label}
-                      theirs={entry.theirs}
-                      by={entry.by}
-                      onKeepMine={() => sync.keepMine(entry.key)}
-                      onUseTheirs={() => sync.useTheirs(entry.key)}
-                    />
-                  ) : null;
-
-                if (column.kind === 'title') {
-                  return (
-                    <th scope="row" key={column.key} className={cx('v3-bk-sticky v3-bk-title', bad && 'v3-bk-bad')}>
-                      <TitleInput
-                        inputRef={register(rowIndex, colIndex)}
-                        label={`Activity title, row ${rowIndex + 1}`}
-                        invalid={entry?.state === 'invalid'}
-                        titleText={activity.titleText}
-                        onFocus={() => setActive(null)}
-                        onChange={(text) => edit(activity, column.key, titleToStored(text))}
-                        onKeyDown={(event) => onInputKey(event, at)}
-                      />
-                      {mark}
-                      {conflictNote}
-                    </th>
-                  );
-                }
-                if (column.kind === 'minutes') {
-                  return (
-                    <td key={column.key} className={cx('v3-bk-num', bad && 'v3-bk-bad')}>
-                      <MinutesInput
-                        inputRef={register(rowIndex, colIndex)}
-                        label={`Minutes, ${name}`}
-                        minutes={activity.durationMinutes}
-                        onFocus={() => setActive(null)}
-                        onChange={(minutes) => edit(activity, column.key, String(minutes))}
-                        onKeyDown={(event) => onInputKey(event, at)}
-                      />
-                      {mark}
-                      {conflictNote}
-                    </td>
-                  );
-                }
-                const isActive = active?.row === rowIndex && active.col === colIndex;
-                const value = valueOf(activity, column.key);
-                return (
-                  <td
-                    key={column.key}
-                    className={cx('v3-bk-rich', bad && 'v3-bk-bad', isActive && 'v3-bk-on')}
-                    onBlur={(event) => {
-                      if (!isActive || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-                      setActive((current) => (current && current.row === rowIndex && current.col === colIndex ? null : current));
-                    }}
-                  >
-                    {isActive ? (
-                      <>
-                        <RichTextEditor
-                          label={`${column.label}, ${name}`}
-                          value={value}
-                          toolbar="always"
-                          autoFocus
-                          onChange={(next) => edit(activity, column.key, next)}
-                          onKeyDown={(event, editor) => onRichKey(event, editor, at)}
-                          className="v3-bk-rte"
-                        />
-                        {conflictNote}
-                      </>
-                    ) : (
-                      <div
-                        ref={register(rowIndex, colIndex)}
-                        role="textbox"
-                        aria-multiline="true"
-                        aria-label={`${column.label}, ${name}`}
-                        tabIndex={0}
-                        className="v3-bk-view"
-                        onFocus={() => {
-                          if (keepClosed.current) keepClosed.current = false;
-                          else setActive(at);
-                        }}
-                      >
-                        <RichTextContent value={value} />
-                        {mark}
-                      </div>
-                    )}
-                  </td>
-                );
-              };
-              return (
-                <tr key={activity.id}>
-                  {cell(0)}
-                  <td className="v3-bk-ro">{formatClock(activity.plannedStartMinutes)}</td>
-                  {cell(1)}
-                  <td className="v3-bk-ro v3-bk-ppl">{names.length > 0 ? names.join(', ') : <span className="v3-muted">None</span>}</td>
-                  {columns.slice(2).map((_, i) => cell(i + 2))}
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
+      <div className="v3-bk-pos" aria-hidden="true">
+        <i ref={thumbRef} />
       </div>
-      <div className="v3-bk-foot">
-        {onAddActivity ? (
-          <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={onAddActivity}>
-            Add activity
-          </Button>
-        ) : null}
-        <span>
-          {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
-        </span>
-        <span>Same plan as the timeline. Cells save as you type. People, songs and reordering are edited in the timeline.</span>
+      <div className="v3-bk-box">
+        <div
+          className="v3-bk-wrap"
+          ref={wrapRef}
+          role="region"
+          tabIndex={-1}
+          aria-label={`Bulk edit. ${rows.length} ${rows.length === 1 ? 'activity' : 'activities'}, ${table.length} columns. Scrolls sideways.`}
+          onScroll={syncScroll}
+        >
+          <table
+            className="v3-bk-grid"
+            ref={tableRef}
+            aria-label="Bulk edit grid"
+            style={{ ['--v3-bk-w' as string]: width }}
+            onFocus={onFocusIn}
+            onBlur={onFocusOut}
+            onInput={() => window.requestAnimationFrame?.(keepCaretInView)}
+          >
+            <colgroup>
+              {table.map((column) => (
+                <col key={column.key} className={`v3-bk-c-${column.width}`} />
+              ))}
+            </colgroup>
+            <thead>
+              <tr>{table.map(header)}</tr>
+            </thead>
+            <tbody>
+              {rows.map((activity, rowIndex) => (
+                <Fragment key={activity.id}>
+                  {nowRow(rowIndex)}
+                  <tr>{table.map((column) => renderCell(activity, rowIndex, column))}</tr>
+                </Fragment>
+              ))}
+            </tbody>
+          </table>
+          <div className="v3-bk-foot">
+            {onAddActivity ? (
+              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={onAddActivity}>
+                Add activity
+              </Button>
+            ) : null}
+            <span className="v3-bk-end">
+              {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+            </span>
+            <span className="v3-bk-note">Same plan as the timeline. Cells save as you type. People, songs and reordering are edited in the timeline.</span>
+          </div>
+        </div>
+        <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
+          <ChevronRightIcon aria-hidden="true" className="v3-ic" />
+        </button>
       </div>
+      {keyboard && focusedColumn && focusedRow ? (
+        <CellBar
+          ref={barRef}
+          column={focusedColumn.kind === 'minutes' ? 'Minutes' : focusedColumn.label}
+          state={cellSaveLabel(focusedEntry, offline)}
+          stateTone={cellMark(focusedEntry)}
+          activity={focusedRow.titleText || 'Untitled activity'}
+          bottom={inset}
+          onMove={onBarMove}
+        />
+      ) : null}
+      {hint ? <Toast>{hint}</Toast> : null}
     </div>
   );
 }
@@ -292,9 +562,20 @@ function TitleInput({
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
   const [draft, setDraft] = useTitleDraft(titleText);
+  const own = useRef<HTMLTextAreaElement | null>(null);
+  // The cell grows with its text (browsers without field-sizing).
+  useLayoutEffect(() => {
+    const el = own.current;
+    if (!el || (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content'))) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, [draft]);
   return (
     <textarea
-      ref={inputRef}
+      ref={(el) => {
+        own.current = el;
+        inputRef(el);
+      }}
       rows={1}
       aria-label={label}
       aria-invalid={invalid || undefined}
@@ -331,7 +612,9 @@ function MinutesInput({
     <input
       ref={inputRef}
       aria-label={label}
+      // Min opens the number pad.
       inputMode="numeric"
+      pattern="[0-9]*"
       value={draft}
       aria-invalid={parseMinutes(draft) === null || undefined}
       onFocus={onFocus}

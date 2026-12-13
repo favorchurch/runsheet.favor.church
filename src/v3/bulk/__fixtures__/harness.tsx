@@ -1,0 +1,73 @@
+import { useMemo } from 'react';
+import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import type { SaveFieldResult } from '@/lib/v3/plan/types';
+import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
+import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
+import { useLiveService } from '@/v3/live-edit/useLiveService';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import type { TeamViewId } from '@/v3/workspace/model';
+import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
+
+const HISTORY = { recorded: false, reason: 'unconfigured' as const };
+export const ok = async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY });
+export const never = () => new Promise<SaveFieldResult>(() => undefined);
+export const failed = async (): Promise<SaveFieldResult> => ({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+
+const TODAY = '2026-12-13';
+export const MANILA: ServiceSchedule = { dateKey: TODAY, timeZone: 'Asia/Manila', campusName: 'Manila' };
+export const UPCOMING: ServiceSchedule = { ...MANILA, dateKey: '2026-12-20' };
+/** 9:47 AM Manila on Sunday 13 December 2026: the 9:00 AM service is running. */
+export const DURING: CampusClock = { dateKey: TODAY, minutes: 9 * 60 + 47 };
+
+export interface HarnessProps {
+  save?: UseActivityEditingOptions['save'];
+  initial?: UseActivityEditingOptions['initial'];
+  offline?: boolean;
+  /** A dated service on the fixture clock; without it the service has no live marks. */
+  schedule?: ServiceSchedule;
+  editing?: boolean;
+  view?: TeamViewId;
+}
+
+/** The workspace with the real editing engine and grid, optionally on a running service. */
+export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view }: HarnessProps) {
+  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
+  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10 });
+  const live = useLiveService({
+    serviceId: plan.channelId,
+    canEdit: true,
+    schedule: schedule ?? MANILA,
+    window: serviceWindow(plan.activities, plan.serviceStartMinutes),
+    clock: DURING,
+    frozenClock: true,
+    initialEditing: editing,
+  });
+  return (
+    <ServiceWorkspace
+      plan={plan}
+      title="Sunday Service"
+      sub="Sun 13 Dec"
+      actions={actions}
+      offline={offline}
+      initial={{ view }}
+      {...engine}
+      live={schedule ? live : undefined}
+    />
+  );
+}
+
+/** matchMedia answering by kind of query: touch keyboard, reduced motion; everything else false. */
+export function mockMedia({ touch = false, reduce = false }: { touch?: boolean; reduce?: boolean } = {}) {
+  window.matchMedia = ((query: string) => ({
+    matches: /pointer: coarse|max-width: 899px/.test(query) ? touch : /prefers-reduced-motion/.test(query) ? reduce : false,
+    media: query,
+    addEventListener: jest.fn(),
+    removeEventListener: jest.fn(),
+  })) as never;
+}
+
+export function clearMedia() {
+  delete (window as { matchMedia?: unknown }).matchMedia;
+}

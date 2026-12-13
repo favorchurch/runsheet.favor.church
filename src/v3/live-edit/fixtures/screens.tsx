@@ -121,10 +121,12 @@ const PRESENCE = [
   { channelId: 2291, personId: 103, displayName: 'Hannah Lim', mode: 'viewing' as const, editingItemId: null, lastHeartbeatAt: '', expiresAt: '' },
 ];
 
-type SaveMode = 'ok' | 'conflict';
+type SaveMode = 'ok' | 'conflict' | 'fail';
 function fixtureSave(mode: SaveMode): FieldSaveTransport {
   return async (request): Promise<SaveFieldResult> =>
-    mode === 'conflict'
+    mode === 'fail'
+      ? { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }
+      : mode === 'conflict'
       ? { status: 'conflict', itemId: request.itemId, field: request.field, theirs: '<p>Changed by Paolo</p>', by: { personId: 102, displayName: 'Paolo Reyes', changedAt: '2026-12-13T01:40:00.000Z' } }
       : { status: 'saved', itemId: request.itemId, field: request.field, value: request.value, history: { recorded: false, reason: 'unconfigured' } };
 }
@@ -152,7 +154,7 @@ export interface R6Options {
   disclosures?: Array<'roles' | 'notes'>;
   hideEarlier?: boolean;
   /** Open the More menu or the title picker on open. */
-  open?: 'more' | 'picker';
+  open?: 'more' | 'picker' | 'view';
   history?: boolean;
   offline?: boolean;
   /** Edits kept on this device (offline) or waiting for a decision (conflict). */
@@ -161,7 +163,69 @@ export interface R6Options {
   focusEdit?: boolean;
   /** Read from the top instead of the campus time line. */
   top?: boolean;
+  // T22: bulk edit on every width (R6-G*, D04 to D07, D10, D12, T02, T03, T05).
+  /** Open in Bulk edit. */
+  bulk?: boolean;
+  /** Steps played in the grid once it is open (focus a cell, type, scroll, tap a view-only cell). */
+  grid?: GridSteps;
+  /** Saves fail (R6-G13, D12). */
+  saveFail?: boolean;
 }
+
+/** Grid steps a render starts from, as in the prototype's shot list. */
+export interface GridSteps {
+  /** Activity id and field key of the cell to focus. */
+  focus?: { itemId: number; field: string };
+  /** Text typed into the focused cell (a title, minutes or text cell). */
+  type?: string;
+  /** Scroll the grid to this position (sideways, down); Infinity scrolls to the end. */
+  scroll?: [number, number];
+  /** Tap the first Start cell (the view-only hint). */
+  hint?: boolean;
+  /** Press Add activity. */
+  add?: boolean;
+}
+
+/** Plays the grid steps (R6-G*): what the prototype's shot list does by script. */
+function useGridSteps(steps: GridSteps | undefined) {
+  useEffect(() => {
+    if (!steps) return;
+    const timer = window.setTimeout(() => {
+      const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
+      if (steps.scroll && wrap) wrap.scrollTo(Math.min(steps.scroll[0], wrap.scrollWidth), Math.min(steps.scroll[1], wrap.scrollHeight));
+      if (steps.hint) document.querySelector<HTMLElement>('.v3-bk-ro')?.click();
+      if (steps.add) document.querySelector<HTMLElement>('.v3-bk-foot .v3-btn')?.click();
+      if (steps.focus) {
+        const row = [...document.querySelectorAll('.v3-bk-grid tbody tr:not(.v3-bk-now)')].find((tr) =>
+          tr.querySelector(`[aria-label="Activity title, row ${ACTIVITY_ORDER.indexOf(steps.focus!.itemId) + 1}"]`),
+        );
+        const columns = [...document.querySelectorAll('.v3-bk-grid thead th')].map((th) => th.getAttribute('data-key'));
+        const cell = row?.children[columns.indexOf(steps.focus.field)];
+        const target = cell?.querySelector<HTMLElement>('textarea, input, [role="textbox"]');
+        target?.focus();
+        if (steps.type !== undefined) window.setTimeout(() => typeInto(steps.type!), 50);
+      }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [steps]);
+}
+
+/** Types into the focused cell as a person would (React reads native input events). */
+function typeInto(text: string) {
+  const el = document.activeElement as HTMLElement | null;
+  if (!el) return;
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) {
+    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, text);
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    return;
+  }
+  document.execCommand('selectAll');
+  document.execCommand('insertText', false, text);
+}
+
+/** Activity ids in plan order (the fixture plan). */
+const ACTIVITY_ORDER = fixturePlan({ canEdit: true }).activities.map((a) => a.id);
 
 /** Plays the steps a render starts from (open a menu, Edit then Finish editing, focus Edit). */
 function useOpeningSteps({ open, finish, focusEdit, top }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top'>) {
@@ -175,6 +239,7 @@ function useOpeningSteps({ open, finish, focusEdit, top }: Pick<R6Options, 'open
       }
       if (open === 'more') click('.v3-ws-top button[aria-label="More actions"]');
       if (open === 'picker') click('.v3-ws-pick');
+      if (open === 'view') click('.v3-ws-fab .v3-fab-btn');
       if (focusEdit) document.querySelector<HTMLElement>('.v3-wsbar-edit')?.focus();
     }, 100);
     return () => window.clearTimeout(timer);
@@ -197,14 +262,18 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
   const [roles, setRoles] = useState(plan.keyRoles);
   const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
-  const save = useMemo(() => fixtureSave(options.conflict ? 'conflict' : 'ok'), [options.conflict]);
+  const save = useMemo(() => fixtureSave(options.saveFail ? 'fail' : options.conflict ? 'conflict' : 'ok'), [options.conflict, options.saveFail]);
   const editing = useActivityEditing({
     plan,
     save,
     songs: FIXTURE_SONGS,
     savedAt: '9:46 AM',
     offline,
-    initial: { editingId: options.editorOpen, edits: options.queue ? QUEUE.slice(0, options.queue) : undefined },
+    initial: {
+      editingId: options.editorOpen,
+      edits: options.queue ? QUEUE.slice(0, options.queue) : undefined,
+      layout: options.bulk ? 'bulk' : undefined,
+    },
   });
   const span = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan]);
   const live = useLiveService({
@@ -217,6 +286,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     initialEditing: options.editing,
   });
   useOpeningSteps(options);
+  useGridSteps(options.grid);
 
   const historyClient = useMemo(() => fixtureHistoryClient(), []);
   const api = useMemo(() => fixtureServiceApi(), []);
@@ -264,7 +334,8 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             picked={picked}
             presence={busy ? <PresenceAvatars people={PRESENCE} /> : undefined}
             editing={busy && options.editorOpen !== ACT.sermon ? { [ACT.sermon]: 'Paolo Reyes' } : undefined}
-            changes={service.busy && !seen ? fixtureChanges(() => setSeen(true)) : undefined}
+            // The R6 grid renders start with the changes already seen (the prototype's grid has no change bar).
+            changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
             initial={{ expanded: options.expanded, view: options.view, disclosures: options.disclosures, hideEarlier: options.hideEarlier }}
