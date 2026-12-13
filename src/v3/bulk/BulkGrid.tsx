@@ -10,7 +10,7 @@ import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, needsAttention, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
-import { parseMinutes, titleToStored } from '@/v3/sync/values';
+import { minutesToStored, parseMinutes, titleToStored } from '@/v3/sync/values';
 import { Button, cx, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 
@@ -194,7 +194,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                         label={`Minutes, ${name}`}
                         minutes={activity.durationMinutes}
                         onFocus={() => setActive(null)}
-                        onChange={(minutes) => edit(activity, column.key, String(minutes))}
+                        onChange={(value) => edit(activity, column.key, value)}
                         onKeyDown={(event) => onInputKey(event, at)}
                       />
                       {mark}
@@ -323,7 +323,8 @@ function MinutesInput({
   label: string;
   minutes: number;
   onFocus: () => void;
-  onChange: (minutes: number) => void;
+  /** The stored value: whole minutes, or the text as typed while it is not a valid number (kept, not sent). */
+  onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
   const [draft, setDraft] = useMinutesDraft(minutes);
@@ -337,10 +338,13 @@ function MinutesInput({
       onFocus={onFocus}
       onChange={(event) => {
         setDraft(event.target.value);
-        const next = parseMinutes(event.target.value);
-        if (next !== null && next !== minutes) onChange(next);
+        onChange(minutesToStored(event.target.value));
       }}
-      onBlur={() => setDraft(String(minutes))}
+      onBlur={() => {
+        // Leaving an invalid entry puts back the last good duration, on screen and in the save.
+        if (parseMinutes(draft) === null) onChange(String(minutes));
+        setDraft(String(minutes));
+      }}
       onKeyDown={onKeyDown}
     />
   );

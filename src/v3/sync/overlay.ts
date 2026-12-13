@@ -43,7 +43,9 @@ export function shownValue(entry: FieldEntry | undefined, activity: PlanActivity
 }
 
 function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string | undefined): PlanActivity {
-  const { field, value } = entry;
+  const { field } = entry;
+  // A value that fails a client check is not laid over the plan: the last good one stays.
+  const value = entry.lastValid ?? entry.value;
   if (field === TITLE_FIELD_KEY) return { ...activity, title: value, titleText: htmlToPlainText(value) };
   if (field === DURATION_FIELD_KEY) return { ...activity, durationMinutes: normalizeDuration(value) };
   if (field === SONG_FIELD_KEY) {

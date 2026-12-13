@@ -109,6 +109,45 @@ describe('activity editor', () => {
     expect(row('Sermon')).toHaveTextContent('40 min');
   });
 
+  it('clearing the duration before it is sent cancels the save and keeps the last valid duration', async () => {
+    const { save } = deferredSave();
+    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+    const input = within(editor()).getByLabelText('Duration in minutes');
+    fireEvent.change(input, { target: { value: '47' } });
+    fireEvent.change(input, { target: { value: '' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(chip()).toHaveTextContent('1 not saved');
+    expect(row('Sermon')).toHaveTextContent('47 min');
+    expect(screen.getByText('Planned end 10:48 AM')).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(save).not.toHaveBeenCalled();
+
+    // Leaving the box puts the last valid duration back and saves it.
+    fireEvent.blur(input);
+    expect(input).toHaveValue('47');
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '47' });
+  });
+
+  it('a duration cleared while its save is in flight never reads Saved', async () => {
+    const { save, release } = deferredSave();
+    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+    const input = within(editor()).getByLabelText('Duration in minutes');
+    fireEvent.change(input, { target: { value: '47' } });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    fireEvent.change(input, { target: { value: 'x' } });
+    await release();
+    expect(chip()).toHaveTextContent('1 not saved');
+    expect(chip()).not.toHaveTextContent('Saved');
+    expect(input).toHaveValue('x');
+    expect(row('Sermon')).toHaveTextContent('47 min');
+
+    fireEvent.change(input, { target: { value: '47' } });
+    expect(chip()).toHaveTextContent('Saved');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('marks a refused save Not saved, offers Retry in the header and sends it again', async () => {
     let fail = true;
     const save = jest.fn(

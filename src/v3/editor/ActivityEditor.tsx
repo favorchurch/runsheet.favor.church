@@ -14,7 +14,7 @@ import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSna
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
 import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
-import { DURATION_INVALID, joinPeople, parseMinutes, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
+import { DURATION_INVALID, joinPeople, minutesToStored, parseMinutes, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
 import { Button, IconButton } from '@/v3/ui';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { ConflictNote } from './ConflictNote';
@@ -115,7 +115,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
             minutes={activity.durationMinutes}
             status={status(DURATION_FIELD_KEY)}
             ripple={(baseline) => rippleText(rows, plan.serviceStartMinutes, activity.id, baseline, activity.durationMinutes)}
-            onChange={(minutes) => edit(DURATION_FIELD_KEY, String(minutes))}
+            onChange={(value) => edit(DURATION_FIELD_KEY, value)}
           />
           {conflict(DURATION_FIELD_KEY, 'Duration')}
 
@@ -239,7 +239,8 @@ function DurationField({
   minutes: number;
   status: ReactNode;
   ripple: (baselineMinutes: number) => ReturnType<typeof rippleText>;
-  onChange: (minutes: number) => void;
+  /** The stored value: whole minutes, or the text as typed while it is not a valid number (kept, not sent). */
+  onChange: (value: string) => void;
 }) {
   // The ripple counts from the duration the editor opened with.
   const [baseline] = useState(minutes);
@@ -249,7 +250,7 @@ function DurationField({
   const set = (next: number) => {
     const clamped = Math.min(MAX_DURATION_MINUTES, Math.max(0, next));
     setDraft(String(clamped));
-    if (clamped !== minutes) onChange(clamped);
+    onChange(String(clamped));
   };
   const rippleId = `${id}-ripple`;
   const errorId = `${id}-err`;
@@ -271,10 +272,13 @@ function DurationField({
           aria-describedby={typed === null ? `${errorId} ${rippleId}` : rippleId}
           onChange={(event) => {
             setDraft(event.target.value);
-            const next = parseMinutes(event.target.value);
-            if (next !== null && next !== minutes) onChange(next);
+            onChange(minutesToStored(event.target.value));
           }}
-          onBlur={() => setDraft(String(minutes))}
+          onBlur={() => {
+            // Leaving an invalid entry puts back the last good duration, on screen and in the save.
+            if (typed === null) onChange(String(minutes));
+            setDraft(String(minutes));
+          }}
         />
         <button type="button" aria-label="One minute longer" disabled={minutes >= MAX_DURATION_MINUTES} onClick={() => set(minutes + 1)}>
           <PlusIcon aria-hidden="true" className="v3-ic" />

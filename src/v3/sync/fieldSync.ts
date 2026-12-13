@@ -34,6 +34,8 @@ export interface FieldEntry {
   field: string;
   /** What the person has on screen. */
   value: string;
+  /** While `value` fails a client check: the last value that passed, which the plan keeps showing. */
+  lastValid?: string;
   /** The value the server holds as far as this client knows; sent as baseValue. */
   base: string | null;
   /** The plan's value when the first edit was made, to tell a reloaded plan from a stale one. */
@@ -211,6 +213,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
 
       const base = prev ? prev.base : loaded;
       const invalid = options.validate?.(field, value) ?? null;
+      const lastValid = invalid ? (prev ? (prev.lastValid ?? prev.value) : loaded) : undefined;
       let state: FieldSaveState;
       if (prev?.state === 'conflict') state = 'conflict';
       else if (invalid) state = 'invalid';
@@ -222,6 +225,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         itemId,
         field,
         value,
+        lastValid,
         base,
         loaded: prev ? prev.loaded : loaded,
         state,
@@ -270,7 +274,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       if (!entry || entry.state !== 'conflict' || entry.theirs === undefined) return;
       cancel(key);
       // Their value is what the server holds: nothing to send.
-      entries.set(key, { ...entry, value: entry.theirs, base: entry.theirs, state: 'saved', theirs: undefined, by: undefined, error: undefined });
+      entries.set(key, { ...entry, value: entry.theirs, lastValid: undefined, base: entry.theirs, state: 'saved', theirs: undefined, by: undefined, error: undefined });
       emit();
     },
 
