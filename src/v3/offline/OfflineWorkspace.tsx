@@ -392,7 +392,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
                 draftSync.setDraft(progress);
                 // Awaited: a restore goes out only once the device knows it was sent.
                 return persist(progress).then(() => undefined);
-              });
+              }, discarded);
         // Discarded meanwhile: what was discarded stays gone. Show what Rock holds now.
         if (discarded()) server.actions.refresh?.();
         else settle(outcome, sent, asked);
@@ -424,6 +424,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const decide = (cardId: string, choice: ConflictChoice) => {
     const current = draftRef.current;
     if (!current?.review) return;
+    // A restore that may have reached Rock stays "mine": keeping it deleted would leave the copy behind.
+    if (current.review.restoring?.[cardId] && choice !== 'mine') return;
     replaceDraft({
       ...current,
       review: {

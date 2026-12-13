@@ -272,6 +272,29 @@ describe('reconnect', () => {
     expect(srv.applyBatch.mock.calls[1][0]).toEqual([expect.objectContaining({ kind: 'saveField', field: 'DURATION', value: '50' })]);
   });
 
+  it('saves a restore as sent before it goes out, and keeps that card on "mine" once it may have reached Rock', async () => {
+    const gone: Reply = (op) => (op.kind === 'saveField' ? { status: 'failed', reason: 'not-found', error: 'gone' } : saved(op));
+    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon, reply: gone });
+    await typeTitleOffline(store);
+    goOnline();
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
+    fireEvent.click(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ }));
+
+    let onDevice: Record<string, number[]> | undefined;
+    (srv.restore as jest.Mock).mockImplementationOnce(async () => {
+      onDevice = (await store.loadDraft(MARA, 2291))?.review?.restoring;
+      throw new TypeError('Failed to fetch');
+    });
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Apply and sync' }));
+    expect(await within(sheet).findByText(/Your decisions could not be synced./)).toBeInTheDocument();
+    expect(Object.keys(onDevice ?? {})).toHaveLength(1);
+
+    fireEvent.click(within(sheet).getByRole('radio', { name: /Accept the deletion/ }));
+    expect(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ })).toHaveAttribute('aria-checked', 'true');
+    await waitFor(async () => expect(Object.values((await store.loadDraft(MARA, 2291))?.review?.decisions ?? {})).toEqual(['mine']));
+  });
+
   it('Discard removes the changes only after confirming', async () => {
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
     srv.applyBatch.mockRejectedValue(new TypeError('Failed to fetch'));
