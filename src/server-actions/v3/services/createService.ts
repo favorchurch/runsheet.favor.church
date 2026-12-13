@@ -1,0 +1,244 @@
+'use server';
+
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
+import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
+import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { canUserEditRunsheet } from '@/lib/permissions';
+import { extractRunsheetCampus } from '@/lib/runsheetCampus';
+import { newScheduleCategoryId, isServiceType } from '@/lib/v3/schedule/scheduleCategory';
+import {
+  buildScheduleICal,
+  firstScheduleDate,
+  icalTimingLines,
+  scheduleTimeLabel,
+  type ScheduleRule,
+} from '@/lib/v3/schedule/scheduleRule';
+import {
+  CREATE_SERVICE_ERRORS,
+  isCampusCode,
+  validateCreateService,
+  type CreateServiceFieldErrors,
+  type CreateServiceInput,
+} from '@/lib/v3/services/createServiceInput';
+import { canAddSchedules, creatableServiceTypes } from '@/lib/v3/services/servicePermissions';
+import { buildServiceTitle } from '@/lib/v3/services/serviceTitle';
+import type { RunsheetItemRow } from '@/types/Runsheet';
+import { loadScheduleChoices } from './scheduleChoices';
+
+export type { CreateServiceInput, CreateServiceFieldErrors };
+
+export type CreateServiceResult =
+  | {
+      ok: true;
+      channelId: number;
+      title: string;
+      scheduleId: number;
+      /** A new Rock schedule was added for this service. */
+      scheduleCreated: boolean;
+      /** A runsheet for this service already existed; it was left as it was. */
+      existed: boolean;
+      /** False when the runsheet was created but its starting activities could not be written. */
+      startApplied: boolean;
+    }
+  /** Fix the fields; nothing was written. */
+  | { ok: false; code: 'validation'; fieldErrors: CreateServiceFieldErrors }
+  /** Not allowed; nothing was written. */
+  | { ok: false; code: 'forbidden'; message: string }
+  /** Rock refused the schedule; nothing was created. Keep the sheet and its entries. */
+  | { ok: false; code: 'schedule_rejected'; message: string }
+  /**
+   * The runsheet could not be created. When the schedule was added first,
+   * `scheduleId` names it so a retry chooses it instead of adding another.
+   */
+  | { ok: false; code: 'runsheet_failed'; message: string; scheduleId?: number };
+
+const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
+
+const fieldError = (fieldErrors: CreateServiceFieldErrors): CreateServiceResult => ({
+  ok: false,
+  code: 'validation',
+  fieldErrors,
+});
+const forbidden = (message: string): CreateServiceResult => ({ ok: false, code: 'forbidden', message });
+
+const toId = (result: unknown): number => {
+  const id = typeof result === 'number' ? result : Number((result as { Id?: number; id?: number } | null)?.Id ?? (result as { id?: number } | null)?.id);
+  return Number.isSafeInteger(id) && id > 0 ? id : NaN;
+};
+
+/** The template's activities as unsaved rows for a new runsheet (roster rows and cross-service keys dropped). */
+function templateRows(items: RunsheetItemRow[]): RunsheetItemRow[] {
+  const stamp = Date.now();
+  return items
+    .filter((row) => !row.isDeleted && !(row.title && row.title.startsWith('Roster:')))
+    .map((row, idx) => ({
+      ...row,
+      id: `new_${idx}_${stamp}`,
+      isNew: true,
+      changedKeys: undefined,
+      order: idx + 1,
+      attributeValues: { ...row.attributeValues, [SIBLINGKEY_ATTRIBUTE_KEY]: '' },
+    }));
+}
+
+/**
+ * Adds the schedule to Rock under the campus type category (F1), with no
+ * Sign-Up Group, Location or workflow (F2). A schedule with the same name and
+ * timing already in that category is reused, so a retry never adds a second.
+ */
+async function addRockSchedule(name: string, rule: ScheduleRule, categoryId: number): Promise<number> {
+  const iCalendarContent = buildScheduleICal(rule);
+  const escaped = name.replace(/'/g, "''");
+  const existing = ((await rockGet(
+    '/Schedules',
+    {
+      $filter: `CategoryId eq ${categoryId} and IsActive eq true and Name eq '${escaped}'`,
+      $select: 'Id,iCalendarContent',
+    },
+    true,
+  )) || []) as Array<{ Id: number; iCalendarContent?: string }>;
+  const wanted = icalTimingLines(iCalendarContent).join('\n');
+  const same = existing.find((s) => icalTimingLines(s.iCalendarContent || '').join('\n') === wanted);
+  if (same && toId(same.Id)) return toId(same.Id);
+
+  const id = toId(
+    await rockPost('/Schedules', { Name: name, IsActive: true, iCalendarContent, CategoryId: categoryId }),
+  );
+  if (Number.isNaN(id)) throw new Error('Rock returned no schedule id');
+  return id;
+}
+
+/** Replaces a new runsheet's activities with the chosen start; false when Rock did not take them. */
+async function replaceActivities(
+  channelId: number,
+  knownItems: RunsheetItemRow[] | undefined,
+  rows: RunsheetItemRow[],
+): Promise<boolean> {
+  try {
+    const items = knownItems ?? (await rockGetRunsheetDetails(channelId)).data?.items;
+    if (!items) return false;
+    const saved = await rockBulkSaveRunsheetItems(
+      channelId,
+      rows,
+      items.map((item) => item.id).filter((id): id is number => typeof id === 'number'),
+    );
+    if (!saved.success) console.warn('[v3/services] starting activities not applied', { channelId });
+    return saved.success;
+  } catch (error) {
+    console.warn('[v3/services] starting activities not applied', { channelId, error: error instanceof Error ? error.message : error });
+    return false;
+  }
+}
+
+/**
+ * New service: creates the runsheet for one date from an existing Rock
+ * schedule, or adds a new Rock schedule first. Every check runs before the
+ * first write; a refused schedule leaves nothing behind.
+ */
+export async function createService(input: CreateServiceInput): Promise<CreateServiceResult> {
+  const session = await getRockSession();
+  if (!canUserEditRunsheet(session)) return forbidden(CREATE_SERVICE_ERRORS.notEditor);
+
+  const campus = input?.campus;
+  const type = input?.type;
+  const mayAddSchedule = isCampusCode(campus) && isServiceType(type) && canAddSchedules(session, campus, type);
+  const checked = validateCreateService(input, { mayAddSchedule });
+  if (!checked.ok) return fieldError(checked.errors);
+  const value = checked.value;
+
+  if (!creatableServiceTypes(session, value.campus).includes(value.type)) return forbidden(CREATE_SERVICE_ERRORS.type);
+  if (value.schedule.kind === 'new' && !mayAddSchedule) return forbidden(CREATE_SERVICE_ERRORS.addSchedule);
+
+  try {
+    // Starting activities, read before anything is written.
+    let startRows: RunsheetItemRow[] | null = null;
+    if (value.startFrom.kind === 'template') {
+      const template = await rockGetRunsheetDetails(value.startFrom.templateId);
+      if (!template.success || !template.data || extractRunsheetCampus(template.data.name) !== value.campus) {
+        return fieldError({ startFrom: CREATE_SERVICE_ERRORS.template });
+      }
+      startRows = templateRows(template.data.items);
+    } else if (value.startFrom.kind === 'empty') {
+      startRows = [];
+    }
+
+    let title: string;
+    let scheduleId: number | null = null;
+    let newSchedule: { name: string; rule: ScheduleRule; categoryId: number } | null = null;
+
+    if (value.schedule.kind === 'existing') {
+      const wanted = value.schedule.scheduleId;
+      const choice = (await loadScheduleChoices(value.campus, value.type, value.date, { noCache: true })).find(
+        (c) => c.id === wanted,
+      );
+      if (!choice) return fieldError({ schedule: CREATE_SERVICE_ERRORS.scheduleGone });
+      const built = buildServiceTitle({
+        scheduleName: choice.name,
+        campus: value.campus,
+        type: value.type,
+        date: value.date,
+        timeLabel: choice.time,
+      });
+      if (!built.ok) return fieldError({ schedule: built.error });
+      title = built.title;
+      scheduleId = choice.id;
+    } else {
+      const { name, rule } = value.schedule;
+      const categoryId = newScheduleCategoryId(value.campus, value.type);
+      const first = firstScheduleDate(rule);
+      if (categoryId === null || !first) return forbidden(CREATE_SERVICE_ERRORS.addSchedule);
+      // Weekly: the runsheet is for the first date only.
+      const built = buildServiceTitle({
+        scheduleName: name,
+        campus: value.campus,
+        type: value.type,
+        date: first,
+        timeLabel: scheduleTimeLabel(rule),
+      });
+      if (!built.ok) return fieldError({ name: built.error });
+      title = built.title;
+      newSchedule = { name, rule, categoryId };
+    }
+
+    // The same gate every runsheet write passes, on the exact title.
+    const access = await assertRunsheetEditAccess(session, title);
+    if (!access.allowed) return forbidden(access.error || CREATE_SERVICE_ERRORS.type);
+
+    if (newSchedule) {
+      try {
+        scheduleId = await addRockSchedule(newSchedule.name, newSchedule.rule, newSchedule.categoryId);
+      } catch (error) {
+        console.error('[v3/services] Rock refused the schedule', error instanceof Error ? error.message : error);
+        return { ok: false, code: 'schedule_rejected', message: CREATE_SERVICE_ERRORS.scheduleRejected };
+      }
+    }
+
+    const runsheetFailed = (): CreateServiceResult =>
+      newSchedule
+        ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
+        : { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
+
+    let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
+    try {
+      created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
+    } catch (error) {
+      console.error('[v3/services] runsheet create threw', error instanceof Error ? error.message : error);
+      return runsheetFailed();
+    }
+    if (!created.success || !created.id) return runsheetFailed();
+
+    const base = { ok: true as const, channelId: created.id, title, scheduleId: scheduleId!, scheduleCreated: Boolean(newSchedule) };
+    if (created.skipped) return { ...base, existed: true, startApplied: false };
+
+    // rockCreateServiceRunsheet starts from the campus default; swap in the chosen start.
+    const startApplied = startRows ? await replaceActivities(created.id, created.data?.items, startRows) : true;
+    return { ...base, existed: false, startApplied };
+  } catch (error) {
+    console.error('[v3/services] create service failed', error instanceof Error ? error.message : error);
+    return { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
+  }
+}
