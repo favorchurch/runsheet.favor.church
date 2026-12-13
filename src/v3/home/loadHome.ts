@@ -58,8 +58,8 @@ export function homeRows(rows: ServiceRow[], today: string): ServiceRow[] {
  * Home's services and changes. Services come from listServices for the home campus; unseen changes
  * come from the person's seen markers and the change log, read only for the services Home shows.
  * Each read re-checks view access. A store that is not configured means no changes section. Failed
- * awareness or change-log reads make the changes section an error when nothing loaded, or incomplete
- * (the changes that did load, flagged) when some did; never the whole page's error.
+ * awareness or change-log reads make the changes section an error when every service's read failed,
+ * or incomplete (the changes that did load, flagged) when some succeeded; never the whole page's error.
  */
 export async function loadHomeSections(input: {
   campus: RunsheetCampusCode | null;
@@ -69,7 +69,8 @@ export async function loadHomeSections(input: {
 }): Promise<HomeSections> {
   const now = input.now ?? new Date();
   const list = await listServices({ campus: input.campus });
-  if (!list.ok) return { services: { state: 'error' }, changes: { state: 'error' }, canPlan: null };
+  // No change was read: the services error is the one failure Home reports.
+  if (!list.ok) return { services: { state: 'error' }, changes: { state: 'ready', items: [] }, canPlan: null };
 
   const rows = homeRows(
     list.groups.flatMap((g) => g.services),
@@ -77,6 +78,7 @@ export async function loadHomeSections(input: {
   );
 
   let changesFailed = false;
+  let readsOk = 0;
   const changed = new Map<number, V3ChangeLogEntry[]>();
   await Promise.all(
     rows.map(async (row) => {
@@ -85,7 +87,10 @@ export async function loadHomeSections(input: {
         changesFailed = true;
         return;
       }
-      if (!awareness.available || !awareness.awareness?.hasUnseenChanges) return;
+      if (!awareness.available || !awareness.awareness?.hasUnseenChanges) {
+        readsOk += 1;
+        return;
+      }
       const log = await v3GetChangeLog(row.id, {
         sinceRevision: awareness.awareness.seenMarker?.lastSeenRevision ?? 0,
         limit: 20,
@@ -94,6 +99,7 @@ export async function loadHomeSections(input: {
         changesFailed = true;
         return;
       }
+      readsOk += 1;
       if (log.entries?.length) changed.set(row.id, log.entries);
     }),
   );
@@ -131,7 +137,7 @@ export async function loadHomeSections(input: {
     services: { state: 'ready', items: services },
     changes: !changesFailed
       ? { state: 'ready', items: changes }
-      : changes.length
+      : readsOk
         ? { state: 'ready', items: changes, incomplete: true }
         : { state: 'error' },
     canPlan: list.canPlan,

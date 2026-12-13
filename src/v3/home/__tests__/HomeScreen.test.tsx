@@ -250,6 +250,12 @@ describe('Services and changes', () => {
     expect(onReload).toHaveBeenCalled();
   });
 
+  it('an incomplete read with no loaded changes still says some are missing', () => {
+    renderHome({ changes: { state: 'ready', items: [], incomplete: true } });
+    const section = screen.getByRole('region', { name: 'Changed since you last looked' });
+    expect(within(section).getByRole('alert')).toHaveTextContent('Changes could not be loaded.');
+  });
+
   it('a complete changes list shows no error', () => {
     renderHome();
     const section = screen.getByRole('region', { name: 'Changed since you last looked' });
