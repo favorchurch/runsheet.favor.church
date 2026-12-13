@@ -339,8 +339,10 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
 
   // ---- reconnect -----------------------------------------------------------------------------
   const prepare = server.prepare;
+  /** Access that changed is tried once more per visit (on load), never in a loop. */
+  const accessRetried = useRef(false);
   const settle = useCallback(
-    (outcome: SyncOutcome, sent: OfflineDraft, apply: boolean) => {
+    (outcome: SyncOutcome, sent: OfflineDraft, asked: boolean) => {
       const next = withLateChanges(outcome.draft, sent, draftSync.getDraft(), identityRef.current);
       let kept = next;
       for (const field of outcome.leftovers) {
@@ -355,9 +357,10 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       }
       replaceDraft(kept);
       if (outcome.kind === 'synced' || outcome.kind === 'review') server.actions.refresh?.();
+      if (outcome.kind === 'access') accessRetried.current = true;
       if (outcome.kind === 'synced') {
         setSheet(false);
-        if (apply) setToast('Offline changes synced.');
+        if (asked) setToast('Offline changes synced.');
         else if (outcome.synced > 0) setToast(`Back online. ${outcome.synced} ${outcome.synced === 1 ? 'change' : 'changes'} synced.`);
       }
     },
@@ -365,7 +368,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   );
 
   const run = useCallback(
-    async (step: 'sync' | 'apply') => {
+    /** `asked`: the person pressed Apply and sync or Try again (rather than reconnecting). */
+    async (step: 'sync' | 'apply', asked: boolean) => {
       const sent = draftRef.current;
       if (!sent || syncingRef.current) return;
       syncingRef.current = true;
@@ -378,7 +382,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
                 draftRef.current = progress;
                 void persist(progress);
               });
-        settle(outcome, sent, step === 'apply');
+        settle(outcome, sent, asked);
       } finally {
         syncingRef.current = false;
         setSyncing(false);
@@ -387,15 +391,14 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     [server, prepare, persist, settle],
   );
 
-  const accessRetried = useRef(false);
   const status = draft?.status;
   useEffect(() => {
     if (!online || !loaded || syncingRef.current || !status) return;
     // Back online: send what was made offline. Access that changed is tried once more per visit.
-    if (status === 'local') void run('sync');
+    if (status === 'local') void run('sync', false);
     else if (status === 'access' && !accessRetried.current) {
       accessRetried.current = true;
-      void run('sync');
+      void run('sync', false);
     }
   }, [online, loaded, status, syncing, run]);
 
@@ -421,7 +424,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     const current = draftRef.current;
     if (!current) return;
     const step = current.status === 'failed' && current.failedStage === 'sync' ? 'sync' : 'apply';
-    void run(step);
+    void run(step, true);
   };
 
   const copy = async () => {
@@ -493,11 +496,9 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       deleteActivity: () => needsConnection('Deleting activities'),
       restoreActivity: () => needsConnection('Undo'),
       moveActivity: async ({ itemId, direction }) => {
-        draftSync.move(
-          itemId,
-          direction,
-          rowsRef.current.map((row) => row.id),
-        );
+        const order = rowsRef.current.map((row) => row.id);
+        // Recorded once the timeline has moved the row itself, so the move is applied once, not twice.
+        window.setTimeout(() => draftSync.move(itemId, direction, order), 0);
         return { status: 'saved', itemId, history: NO_HISTORY };
       },
       refresh: () => undefined,
@@ -668,7 +669,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
           busy={syncing}
           onClose={() => setSheet(false)}
           onDecide={decide}
-          onApply={draft.status === 'failed' ? tryAgain : () => void run('apply')}
+          onApply={draft.status === 'failed' ? tryAgain : () => void run('apply', true)}
           onCopy={() => void copy()}
           onDiscard={discard}
         />
