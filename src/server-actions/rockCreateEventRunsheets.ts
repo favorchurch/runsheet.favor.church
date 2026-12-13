@@ -131,7 +131,9 @@ export async function rockCreateEventRunsheets(
     const planned: Array<{ time: string; title: string }> = [];
     try {
       for (const time of times) {
-        const title = buildEventSessionTitle({ campus, title: input.title, date: isoDate, time, venue });
+        // The venue lives only in the channel Description, never in the
+        // title, so changing or clearing it on a resubmit still matches.
+        const title = buildEventSessionTitle({ campus, title: input.title, date: isoDate, time });
         if (!planned.some((p) => p.title === title)) planned.push({ time, title });
       }
     } catch (err) {

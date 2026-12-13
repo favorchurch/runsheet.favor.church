@@ -135,8 +135,8 @@ const EVENT: RockCreateEventRunsheetsInput = {
   sessionTimes: ['7PM', '9PM'],
   venue: 'Podium Hall',
 };
-const TITLE_7PM = 'MNL Leaders Night - Podium Hall // December 20, 2026 // 7PM';
-const TITLE_9PM = 'MNL Leaders Night - Podium Hall // December 20, 2026 // 9PM';
+const TITLE_7PM = 'MNL Leaders Night // December 20, 2026 // 7PM';
+const TITLE_9PM = 'MNL Leaders Night // December 20, 2026 // 9PM';
 
 const FORBIDDEN_WRITE = /^\/(Schedules|EventItems|EventItemOccurrences|EventCalendarItems|EventCalendars|Registration\w*)\b|rsvp/i;
 
@@ -192,7 +192,7 @@ describe('rockCreateEventRunsheets', () => {
   });
 
   it('checks edit access for every session title before any Rock write', async () => {
-    const titles = ['9AM', '11AM', '1PM'].map((t) => `MNL Leaders Night - Podium Hall // December 20, 2026 // ${t}`);
+    const titles = ['9AM', '11AM', '1PM'].map((t) => `MNL Leaders Night // December 20, 2026 // ${t}`);
 
     const result = await rockCreateEventRunsheets({ ...EVENT, sessionTimes: ['9AM', '11AM', '1PM'] });
 
@@ -253,8 +253,33 @@ describe('rockCreateEventRunsheets', () => {
     expect(channelNames().filter((n) => n === TITLE_7PM)).toHaveLength(1);
   });
 
+  it.each([
+    ['blank', ''],
+    ['missing', undefined],
+    ['different', 'Main Auditorium'],
+  ])('resubmitting with the venue %s returns the existing ids and creates nothing', async (_label, venue) => {
+    const first = await rockCreateEventRunsheets(EVENT);
+    const createCalls = mockCreate.mock.calls.length;
+    const postsAfterFirst = channelPosts().length;
+
+    const second = await rockCreateEventRunsheets({ ...EVENT, venue });
+
+    expect(second.success).toBe(true);
+    expect(second.sessions.map((s) => [s.title, s.status])).toEqual([
+      [TITLE_7PM, 'existing'],
+      [TITLE_9PM, 'existing'],
+    ]);
+    expect(second.sessions.map((s) => s.id)).toEqual(first.sessions.map((s) => s.id));
+    expect(mockCreate).toHaveBeenCalledTimes(createCalls);
+    expect(mockDuplicate).not.toHaveBeenCalled();
+    expect(channelPosts()).toHaveLength(postsAfterFirst);
+    // The venue stays only in Description, never in any channel name.
+    expect(channelNames().some((n) => /podium|auditorium/i.test(n))).toBe(false);
+    for (const s of first.sessions) expect(channels.get(s.id!)?.Description).toBe('Podium Hall');
+  });
+
   it('treats a differently written but equal session as existing (case, spacing, 7:00 PM)', async () => {
-    const existingId = seedChannel('mnl  leaders night - podium hall // December 20, 2026 // 7:00 PM');
+    const existingId = seedChannel('mnl  leaders night // December 20, 2026 // 7:00 PM');
 
     const result = await rockCreateEventRunsheets(EVENT);
 
@@ -269,7 +294,7 @@ describe('rockCreateEventRunsheets', () => {
     const result = await rockCreateEventRunsheets({ ...EVENT, date: '2026-12-27', sessionTimes: ['7PM'] });
 
     expect(result.sessions).toEqual([
-      expect.objectContaining({ status: 'created', title: 'MNL Leaders Night - Podium Hall // December 27, 2026 // 7PM' }),
+      expect.objectContaining({ status: 'created', title: 'MNL Leaders Night // December 27, 2026 // 7PM' }),
     ]);
   });
 
