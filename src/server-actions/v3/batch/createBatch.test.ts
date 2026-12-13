@@ -47,6 +47,9 @@ const SCHEDULES = [
 /** Saturday 5PM from 5 Dec to 9 Jan: 4 sessions from 19 Dec. */
 const GROW = [{ id: 70, name: 'Grow 101', iCalendarContent: SATURDAY_5PM, effectiveEndDate: '2027-01-09' }];
 
+/** GROW as Rock returns it uncached by Id. */
+const GROW_ROWS = GROW.map((g) => ({ Id: g.id, Name: g.name, CategoryId: 0, iCalendarContent: g.iCalendarContent, EffectiveEndDate: g.effectiveEndDate }));
+
 let schedules: Array<Record<string, unknown>>;
 let nextChannel: number;
 
@@ -62,13 +65,22 @@ beforeEach(() => {
     if (url === '/Categories') return CATEGORY_TREE;
     if (url === '/Schedules') {
       const id = params?.$filter?.match(/^Id eq (\d+)$/)?.[1];
-      return id ? schedules.filter((s) => String(s.Id) === id) : schedules;
+      return id ? [...schedules, ...GROW_ROWS].filter((s) => String(s.Id) === id) : schedules;
     }
     return null;
   }) as never);
   create.mockImplementation((async () => ({ success: true, id: nextChannel++ })) as never);
   bulkSave.mockResolvedValue({ success: true } as never);
 });
+
+/** Rock extends Grow 101 to `end`; only an uncached read by Id sees it, fetchGrowSchedules stays stale. */
+function extendGrowCourseUncached(end: string) {
+  const fresh = get.getMockImplementation()!;
+  get.mockImplementation((async (url: string, params?: { $filter?: string }, noCache?: boolean) =>
+    url === '/Schedules' && params?.$filter === 'Id eq 70' && noCache === true
+      ? [{ ...GROW_ROWS[0], EffectiveEndDate: end }]
+      : fresh(url, params as never, noCache)) as never);
+}
 
 const asEditor = (campus = 'MNL') => session.mockResolvedValue(editorOf(campus) as never);
 const sundayBatch = (extra: Partial<CreateBatchInput>): CreateBatchInput => ({
@@ -179,6 +191,15 @@ describe('createBatch: Grow course', () => {
       'MNL Grow 101 // December 26, 2026 // 5PM',
       'MNL Grow 101 // January 2, 2027 // 5PM',
       'MNL Grow 101 // January 9, 2027 // 5PM',
+    ]);
+  });
+
+  it('plans every session of a course Rock just extended, past a stale cached Grow list', async () => {
+    session.mockResolvedValue(growEditor as never);
+    extendGrowCourseUncached('2027-01-23');
+    const result = await createBatch(growBatch({}));
+    expect(result.ok && result.rows.map((r) => r.date)).toEqual([
+      '2026-12-19', '2026-12-26', '2027-01-02', '2027-01-09', '2027-01-16', '2027-01-23',
     ]);
   });
 
@@ -340,6 +361,15 @@ describe('getBatchOptions', () => {
     expect(result.options.sessions?.map((r) => r.time)).toEqual(['9AM', '11AM', '4PM']);
     expect(result.options.upcoming).toMatchObject({ max: 7, defaultCount: 4 });
     expect(result.options.course).toBeNull();
+  });
+
+  it('lists every remaining session of a course Rock just extended, past a stale cached Grow list', async () => {
+    session.mockResolvedValue(growEditor as never);
+    extendGrowCourseUncached('2027-01-23');
+    const result = await getBatchOptions({ campus: 'MNL', type: 'grow', date: '2026-12-19', scheduleId: 70 });
+    expect(result.ok && result.options.course?.map((r) => r.date)).toEqual([
+      '2026-12-19', '2026-12-26', '2027-01-02', '2027-01-09', '2027-01-16', '2027-01-23',
+    ]);
   });
 
   it('returns no options for a one-time session', async () => {
