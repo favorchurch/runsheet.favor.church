@@ -1,0 +1,125 @@
+'use client';
+
+import { DocumentTextIcon } from '@heroicons/react/24/outline';
+import { Button, Dialog, Note, Spinner } from '@/v3/ui';
+import type { SongDetails } from '@/types/Song';
+import type { ServiceActionsApi } from './types';
+import { useLoad } from './useLoad';
+
+/** Only web links open from a song sheet: Rock content is free text. */
+export function safeHref(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+function Facts({ song, fallbackKey, fallbackBpm }: { song: Partial<SongDetails>; fallbackKey?: string; fallbackBpm?: string | number }) {
+  const facts: Array<[string, string | undefined]> = [
+    ['Key', song.key ?? fallbackKey],
+    ['BPM', song.bpm ?? (fallbackBpm === undefined ? undefined : String(fallbackBpm))],
+    ['Time', song.timeSignature],
+    ['CCLI', song.ccli],
+  ];
+  const shown = facts.filter((fact): fact is [string, string] => Boolean(fact[1]));
+  if (shown.length === 0) return null;
+  return (
+    <dl className="v3-act-facts">
+      {shown.map(([label, value]) => (
+        <div key={label} className="v3-act-fact">
+          <dt className="v3-muted">{label}</dt>
+          <dd>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+/**
+ * Song detail sheet (M37): artist, key, BPM, time and CCLI, the chord chart and vocal part files,
+ * and the lyrics by section. The key and BPM the activity already shows are used while Rock loads.
+ */
+export function SongSheet({
+  songId,
+  title,
+  songKey,
+  bpm,
+  api,
+  onClose,
+}: {
+  songId: number | string;
+  title: string;
+  songKey?: string;
+  bpm?: string | number;
+  api: Pick<ServiceActionsApi, 'loadSong'>;
+  onClose: () => void;
+}) {
+  const loaded = useLoad(() => api.loadSong({ songId, title }), `${songId}`);
+  const state = loaded.state;
+  const song = state.status === 'ready' && state.data.success ? state.data.song : null;
+
+  let body;
+  if (state.status === 'loading') {
+    body = (
+      <>
+        <Facts song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <p className="v3-act-status" role="status">
+          <Spinner /> Loading song
+        </p>
+      </>
+    );
+  } else if (state.status === 'error' || !state.data.success) {
+    body = (
+      <div role="alert">
+        <Facts song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <Note tone="bad">
+          <b>Could not load this song.</b> Check your connection and try again.
+        </Note>
+        <div className="v3-act-gap">
+          <Button onClick={loaded.retry}>Try again</Button>
+        </div>
+      </div>
+    );
+  } else if (!song) {
+    body = (
+      <>
+        <Facts song={{}} fallbackKey={songKey} fallbackBpm={bpm} />
+        <p className="v3-muted">This song is not in the Rock song library, so there are no chords or lyrics to show.</p>
+      </>
+    );
+  } else {
+    body = (
+      <>
+        {song.artist ? <p className="v3-muted">{song.artist}</p> : null}
+        <Facts song={song} fallbackKey={songKey} fallbackBpm={bpm} />
+        {song.sheetMusicLinks.length > 0 ? (
+          <div className="v3-act-files">
+            {song.sheetMusicLinks.map((link) => {
+              const href = safeHref(link.url);
+              return href ? (
+                <a key={link.url} className="v3-btn" href={href} target="_blank" rel="noopener noreferrer">
+                  <DocumentTextIcon aria-hidden="true" className="v3-ic" />
+                  {link.label}
+                </a>
+              ) : null;
+            })}
+          </div>
+        ) : null}
+        {song.sections.map((section, index) => (
+          <div key={index} className="v3-act-song-sec">
+            <div className="v3-act-small v3-muted v3-act-bold">{section.title}</div>
+            <p className="v3-act-lyrics">{section.content}</p>
+          </div>
+        ))}
+      </>
+    );
+  }
+
+  return (
+    <Dialog open onClose={onClose} title={song?.title || title}>
+      {body}
+    </Dialog>
+  );
+}

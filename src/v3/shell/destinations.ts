@@ -28,12 +28,16 @@ function under(pathname: string, base: string): boolean {
 }
 
 /**
- * The destination a path belongs to, for aria-current. A service workspace (/services/123) and a
- * template belong to Services. Anything else (sign-in, legacy routes) has no current destination.
+ * The destination a path belongs to, for aria-current. Revision 6 (SPEC 13.1): an open service
+ * workspace (/services/123) highlights the Runsheet tab, whichever entry was used, including its
+ * No access state. A template is not a service: its workspace keeps Services highlighted through
+ * the shell's override (useShellDestination). Anything else (sign-in, legacy routes) has no current
+ * destination.
  */
 export function destinationFor(pathname: string | null | undefined): DestinationId | null {
   const path = (pathname || '/').split(/[?#]/)[0].replace(/\/+$/, '') || '/';
   if (path === '/') return 'home';
+  if (/^\/services\/\d+$/.test(path)) return 'runsheet';
   for (const { id, href } of DESTINATIONS) {
     if (href !== '/' && under(path, href)) return id;
   }
