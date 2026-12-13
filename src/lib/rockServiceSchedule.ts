@@ -9,6 +9,7 @@
  * back to its free-text behaviour.
  */
 import { isRockLinkedCampus } from './rockRosterRoles';
+import { isStandaloneOneOffRunsheet } from './oneOffRunsheet';
 import {
   extractChannelDate,
   extractChannelTime,
@@ -41,7 +42,9 @@ function toIsoLocal(date: Date): string {
 export function parseChannelOccurrence(
   channelName: string,
 ): { isoDate: string; prefix: string; timeSignature: string } | null {
-  if (!isRockLinkedCampus(channelName)) return null;
+  // These runsheets are deliberately standalone even when Rock happens to
+  // have a schedule with the same event name. Linking requires a deliberate step.
+  if (isStandaloneOneOffRunsheet(channelName) || !isRockLinkedCampus(channelName)) return null;
   const date = extractChannelDate(channelName);
   if (!date || isNaN(date.getTime())) return null;
   const prefix = extractChannelTitleDisplay(channelName).trim();

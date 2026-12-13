@@ -16,13 +16,17 @@ jest.mock('@/server-actions/rockCreateServiceRunsheet');
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {
   CreateRunsheetForm,
   filterCategoriesForCampuses,
   titleCampusError,
 } from '@/components/runsheet/CreateRunsheetForm';
+import { CreateRunsheetPanel } from '@/components/runsheet/CreateOneOffRunsheetForm';
+import { planOneOffSessions } from '@/lib/oneOffRunsheet';
+import { matchRockSchedule } from '@/lib/rockServiceSchedule';
+import { getRunsheetKind } from '@/lib/runsheetKind';
 import { getRockContentChannelOptions } from '@/server-actions/getRockContentChannelOptions';
 import { rockGetScheduleOptions } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
@@ -139,6 +143,58 @@ describe('CreateRunsheetForm campus options', () => {
     expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
   });
 
+  it('finds accessible one-off sessions by campus and date and opens without creating', async () => {
+    const onOpenExisting = jest.fn();
+    const existingChannels = [
+      { id: 101, name: 'MNL Winter Program // December 15, 2030 // 11AM', time: '11AM' },
+      { id: 102, name: 'MNL Winter Program // December 15, 2030 // 4PM', time: '4PM' },
+      { id: 103, name: 'BNE Winter Program // December 15, 2030 // 4PM', time: '4PM' },
+      { id: 104, name: 'MNL Winter Program // December 16, 2030 // 4PM', time: '4PM' },
+    ];
+    render(<CreateRunsheetForm runsheetCampuses={['ALL']} existingChannels={existingChannels} onOpenExisting={onOpenExisting} />);
+
+    fireEvent.change(await screen.findByLabelText('Date'), { target: { value: '2030-12-15' } });
+    expect(screen.getByRole('button', { name: /open mnl winter program.*11am/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /open mnl winter program.*4pm/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /open bne winter program/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /open.*december 16/i })).not.toBeInTheDocument();
+
+    const search = screen.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: 'WINTER PROGRAM // DECEMBER 15, 2030 // 4PM' } });
+    expect(fireEvent.keyDown(search, { key: 'Enter' })).toBe(false);
+    expect(screen.queryByRole('button', { name: /open mnl winter program.*11am/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /open mnl winter program.*4pm/i }));
+    expect(onOpenExisting).toHaveBeenCalledWith(102);
+    expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getAllByRole('combobox')[1]).not.toBeDisabled());
+  });
+
+  it('does not submit a duplicate of a visible runsheet even when search hides other matches', async () => {
+    const onOpenExisting = jest.fn();
+    const existingName = 'MNL Winter Program // December 15, 2030 // 11AM';
+    render(
+      <CreateRunsheetForm
+        runsheetCampuses={['MNL']}
+        existingChannels={[{ id: 101, name: existingName, time: '11AM' }]}
+        onOpenExisting={onOpenExisting}
+      />,
+    );
+
+    const title = await screen.findByRole('textbox');
+    await waitFor(() => expect((title as HTMLInputElement).value).toMatch(/^AM \/\/ .+ \/\/ AM$/));
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'something unrelated' } });
+    fireEvent.change(title, { target: { value: '  mnl winter program// december 15, 2030 // 11am ' } });
+
+    expect(screen.getByText('This runsheet already exists.')).toBeInTheDocument();
+    const save = screen.getByRole('button', { name: 'Save Runsheet' });
+    expect(save).toBeDisabled();
+    fireEvent.submit(save.closest('form')!);
+    expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: `Open ${existingName}` }));
+    expect(onOpenExisting).toHaveBeenCalledWith(101);
+  });
+
   it('offers every campus to a Global user', async () => {
     render(<CreateRunsheetForm runsheetCampuses={['ALL']} />);
     await waitFor(() => expect(screen.getByRole('option', { name: 'SEL | SUNDAY SERVICES' })).toBeInTheDocument());
@@ -149,5 +205,90 @@ describe('CreateRunsheetForm campus options', () => {
     render(<CreateRunsheetForm runsheetCampuses={['BNE']} />);
     await waitFor(() => expect(screen.getByRole('option', { name: 'BNE | SUNDAY SERVICES' })).toBeInTheDocument());
     expect(screen.queryByRole('option', { name: 'MNL | SUNDAY SERVICES' })).not.toBeInTheDocument();
+  });
+
+  it('starts on the unchanged scheduled workflow and hides one-off creation for Grow-only editors', async () => {
+    render(<CreateRunsheetPanel runsheetCampuses={['MNL']} growOnly />);
+    expect(await screen.findByRole('heading', { name: 'Create New Runsheet' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'One-off event' })).not.toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByRole('combobox')[1]).not.toBeDisabled());
+  });
+
+  async function fillOneOffPanel(callbacks: { onOpenExisting?: (id: number) => void; onOneOffSessionsCreated?: () => void } = {}) {
+    render(<CreateRunsheetPanel runsheetCampuses={['MNL']} {...callbacks} />);
+    expect(screen.getByRole('button', { name: 'Rock schedule' })).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'One-off event' }));
+    expect(screen.queryByRole('option', { name: /Brisbane/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText('Event name'), { target: { value: 'Winter Workshop' } });
+    fireEvent.change(screen.getByLabelText('Event date'), { target: { value: '2030-12-13' } });
+    fireEvent.change(screen.getByLabelText('Session 1 start time'), { target: { value: '11:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Add another session' }));
+  }
+
+  const firstTitle = 'MNL Winter Workshop [One-off event] // December 13, 2030 // 11AM';
+  const secondTitle = 'MNL Winter Workshop [One-off event] // December 13, 2030 // 4PM';
+
+  it('creates sessions on any date and reuses successful title matches when retrying a partial result', async () => {
+    const onOpenExisting = jest.fn();
+    const onOneOffSessionsCreated = jest.fn();
+    const create = jest.mocked(rockCreateServiceRunsheet);
+    create.mockResolvedValueOnce({ success: true, id: 101 })
+      .mockRejectedValueOnce(new Error('synthetic timeout'))
+      .mockResolvedValueOnce({ success: true, id: 101, skipped: true })
+      .mockResolvedValueOnce({ success: true, id: 102 });
+
+    await fillOneOffPanel({ onOpenExisting, onOneOffSessionsCreated });
+    fireEvent.change(screen.getByLabelText('Session 2 start time'), { target: { value: '16:00' } });
+    const submit = screen.getByRole('button', { name: 'Create or reuse runsheets' });
+    fireEvent.click(submit);
+    expect(screen.getByRole('button', { name: 'Rock schedule' })).toBeDisabled();
+    fireEvent.submit(submit.closest('form')!);
+    expect(await screen.findByText(/some sessions could not be saved/i)).toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(2);
+    expect(create).toHaveBeenNthCalledWith(1, firstTitle, 13, undefined, { skipIfExists: true });
+    expect(create).toHaveBeenNthCalledWith(2, secondTitle, 13, undefined, { skipIfExists: true });
+
+    fireEvent.click(submit);
+    const results = await screen.findByRole('region', { name: 'Session results' });
+    expect(within(results).getByText('Already exists:')).toBeInTheDocument();
+    expect(within(results).getByText('Created:')).toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(create).toHaveBeenNthCalledWith(3, firstTitle, 13, undefined, { skipIfExists: true });
+    expect(create).toHaveBeenNthCalledWith(4, secondTitle, 13, undefined, { skipIfExists: true });
+    expect(onOneOffSessionsCreated).toHaveBeenCalledTimes(2);
+    fireEvent.click(within(results).getByRole('button', { name: `Open ${secondTitle}` }));
+    expect(onOpenExisting).toHaveBeenCalledWith(102);
+  });
+
+  it('rejects duplicate times without calling the Rock creator', async () => {
+    await fillOneOffPanel();
+    fireEvent.change(screen.getByLabelText('Session 2 start time'), { target: { value: '11:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create or reuse runsheets' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Each session needs a different start time.');
+    expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
+  });
+
+  it('rejects impossible dates and time values, and labels local midnight and noon correctly', () => {
+    expect(planOneOffSessions('Winter Workshop', 'MNL', '2030-02-31', ['11:00'])).toHaveProperty('error');
+    expect(planOneOffSessions('Winter Workshop', 'MNL', '2030-12-13', ['25:30'])).toHaveProperty('error');
+    expect(planOneOffSessions('Brisbane Launch', 'MNL', '2030-12-13', ['11:00'])).toHaveProperty('error');
+    expect(planOneOffSessions('Winter Workshop', 'MNL', '2030-12-13', ['12:00', '00:00']).sessions).toEqual([
+      { time: '00:00', title: 'MNL Winter Workshop [One-off event] // December 13, 2030 // 12AM' },
+      { time: '12:00', title: 'MNL Winter Workshop [One-off event] // December 13, 2030 // 12PM' },
+    ]);
+  });
+
+  it('does not infer a Rock roster for a standalone one-off, even on a Sunday', () => {
+    const sunday = '2030-12-15';
+    const standalone = planOneOffSessions('Winter Workshop', 'MNL', sunday, ['11:00']).sessions![0].title;
+    const regular = 'MNL Winter Workshop // December 15, 2030 // 11AM';
+    const schedules = [
+      { scheduleId: 120, name: 'MNL Winter Workshop 11AM' },
+      { scheduleId: 121, name: 'MNL Winter Workshop [One-off event] 11AM' },
+    ];
+    expect(matchRockSchedule(standalone, schedules)).toBeNull();
+    expect(matchRockSchedule(regular, schedules)).toEqual({ scheduleId: 120, isoDate: sunday });
+    expect(getRunsheetKind(standalone)).toBe('other');
+    expect(getRunsheetKind(regular)).toBe('sunday');
   });
 });

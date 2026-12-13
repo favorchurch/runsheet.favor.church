@@ -5,6 +5,7 @@ import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/se
 import { rockGetScheduleOptions, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
+import { ExistingRunsheetsSection, normalizeRunsheetTitle, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
 import { buildGrowRunsheetTitle, GROW_CONTENT_CHANNEL_CATEGORY_ID, GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
 import type { RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
 import toast from 'react-hot-toast';
@@ -85,7 +86,7 @@ export function generateRunsheetTitle(
   return `${prefix} // ${formattedDate} // ${slot}`;
 }
 
-import { ALL_CAMPUSES, extractRunsheetCampuses } from '@/lib/runsheetCampus';
+import { ALL_CAMPUSES, extractRunsheetCampus, extractRunsheetCampuses } from '@/lib/runsheetCampus';
 import { isGrowRunsheetTitle } from '@/lib/runsheetKind';
 import type { RunsheetDetails } from '@/types/Runsheet';
 
@@ -129,7 +130,7 @@ export function titleCampusError(
     : 'You are not authorized to create runsheets for any campus.';
 }
 
-interface CreateRunsheetFormProps {
+interface CreateRunsheetFormProps extends ExistingRunsheetLookupProps {
   runsheetCampuses?: string[];
   growOnly?: boolean;
   onCreated?: (
@@ -139,9 +140,20 @@ interface CreateRunsheetFormProps {
     rosterData?: RockRosterAssignmentsResult,
   ) => void;
   onCancel?: () => void;
+  onSavingChange?: (saving: boolean) => void;
 }
 
-export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCancel }: CreateRunsheetFormProps) {
+export function CreateRunsheetForm({
+  runsheetCampuses,
+  growOnly,
+  onCreated,
+  onCancel,
+  onSavingChange,
+  existingChannels = [],
+  existingChannelsLoading = false,
+  existingChannelsFailed = false,
+  onOpenExisting,
+}: CreateRunsheetFormProps) {
   const [categories, setCategories] = useState<ContentChannelCategoryOption[]>([]);
   const [schedules, setSchedules] = useState<ScheduleOption[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
@@ -157,6 +169,10 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
   const [upcomingCount, setUpcomingCount] = useState<number>(4);
   const [status, setStatus] = useState<{ type: 'idle' | 'loading' | 'success' | 'error'; message?: string }>({ type: 'idle' });
   const userEditedDateRef = useRef(false);
+
+  useEffect(() => {
+    onSavingChange?.(status.type === 'loading');
+  }, [onSavingChange, status.type]);
 
   const selectedSchedule = React.useMemo(
     () => schedules.find((s) => s.name === session),
@@ -304,6 +320,15 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
     }
   }, [isGrowSchedule, nonGrowUpcomingOccurrences.length]);
 
+  // These are the same already-authorized channels as the Runsheet picker.
+  // Opening one uses the ordinary view route; it does not create or link a Rock record.
+  const isBatch = batchCreateDateWide || batchCreateUpcoming;
+  const normalizedTitle = normalizeRunsheetTitle(title);
+  const exactMatch = onOpenExisting && normalizedTitle
+    ? existingChannels.find((channel) => normalizeRunsheetTitle(channel.name) === normalizedTitle)
+    : undefined;
+  const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
+  const suggestionCampus = extractRunsheetCampus(selectedCategory?.name || '');
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCategoryId) {
@@ -311,7 +336,9 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
       return;
     }
 
-    const isBatch = batchCreateDateWide || batchCreateUpcoming;
+    // Keep this check in the submit handler too, not only on the button.
+    if (!isBatch && exactMatch) return;
+
     const finalTitle = title.trim();
 
     if (!isBatch) {
@@ -712,6 +739,17 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
             </p>
           </div>
 
+          <ExistingRunsheetsSection
+            date={date}
+            campus={suggestionCampus}
+            exactMatch={exactMatch}
+            existingChannels={existingChannels}
+            existingChannelsLoading={existingChannelsLoading}
+            existingChannelsFailed={existingChannelsFailed}
+            onOpenExisting={onOpenExisting}
+            disabled={status.type === 'loading'}
+          />
+
           <div className="mt-2 flex items-center gap-3">
             <button
               type="button"
@@ -723,7 +761,7 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
             </button>
             <button
               type="submit"
-              disabled={status.type === 'loading'}
+              disabled={status.type === 'loading' || (!isBatch && !!exactMatch)}
               className="flex flex-1 items-center justify-center rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus:outline-none cursor-pointer disabled:opacity-50"
             >
               {status.type === 'loading'

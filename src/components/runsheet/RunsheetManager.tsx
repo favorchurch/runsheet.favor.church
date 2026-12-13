@@ -25,7 +25,7 @@ import {
   useAvailableRunsheetChannels,
   useRunsheetDetails,
 } from './runsheetQueries';
-import { CreateRunsheetForm } from './CreateRunsheetForm';
+import { CreateRunsheetPanel } from './CreateOneOffRunsheetForm';
 import { RunsheetTableEditor } from './RunsheetTableEditorDiff';
 import { RunsheetCompareView } from './RunsheetCompareView';
 import { RunsheetTableSkeleton } from './RunsheetTableSkeleton';
@@ -590,9 +590,14 @@ export function RunsheetManager({
 
           {canEdit && showCreateForm && (
             <div className="mx-auto max-w-lg">
-              <CreateRunsheetForm
+              <CreateRunsheetPanel
                 runsheetCampuses={userCampuses}
                 growOnly={growOnly}
+                existingChannels={availableChannels}
+                existingChannelsLoading={channelsLoading}
+                existingChannelsFailed={channelsQuery.isError}
+                onOpenExisting={handleSelectChannel}
+                onOneOffSessionsCreated={() => queryClient.invalidateQueries(runsheetQueryKeys.channelsRoot)}
                 onCreated={handleRunsheetCreated}
                 onCancel={handleToggleCreateForm}
               />

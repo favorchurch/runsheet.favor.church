@@ -58,6 +58,17 @@ tests/                     Jest setup and module mocks
 public/                    Static assets served at /
 ```
 
+## One-off event runsheets
+
+A campus editor can choose **Create New Runsheet → One-off event**, pick the
+campus and date, then add one or more campus-local session times. Existing
+runsheets for that campus and date can be opened directly. A repeated save
+uses the existing exact-title check to reuse previously created sessions.
+
+Each saved session is a normal runsheet with a **[One-off event]** title
+marker. It does not create an RSVP event or Rock Schedule, and it does not
+inherit a schedule's Rock roster by name.
+
 ## Cell formatting
 
 Text cells are rich text. Click a cell to edit it and use the formatting bar

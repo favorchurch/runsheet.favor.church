@@ -3,6 +3,7 @@
  * for runsheet channels, so the title is the signal.
  */
 import { extractChannelDate } from './runsheetDate';
+import { isStandaloneOneOffRunsheet } from './oneOffRunsheet';
 
 export type RunsheetKind = 'sunday' | 'youth' | 'kids' | 'grow' | 'other';
 
@@ -20,7 +21,7 @@ export function getRunsheetKind(name: string): RunsheetKind {
   if (/\bgrow\b/i.test(name)) return 'grow';
   if (/\bkids\b/i.test(name)) return 'kids';
   if (/youth|\bfy\b/i.test(name)) return 'youth';
-  if (extractChannelDate(name)?.getDay() === 0) return 'sunday';
+  if (!isStandaloneOneOffRunsheet(name) && extractChannelDate(name)?.getDay() === 0) return 'sunday';
   return 'other';
 }
 
