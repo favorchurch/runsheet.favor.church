@@ -464,6 +464,8 @@ describe('v3-visual image diff', () => {
     expect(mismatch.metrics.sizeMismatch).toBe(true);
 
     await expect(comparePngBuffers(Buffer.alloc(0), ref)).rejects.toThrow();
+    await expect(comparePngBuffers(ref, ref, { threshold: Number.NaN })).rejects.toThrow('Invalid threshold');
+    await expect(comparePngBuffers(ref, ref, { threshold: -1 })).rejects.toThrow('Invalid threshold');
   });
 });
 
@@ -544,5 +546,17 @@ describe('v3-visual parity report formatter', () => {
     expect(noteForCapture({ ...base, id: 'D17', routeId: null, status: 'missing-route', aliasNote: 'Custom alias' })).toContain(
       'Not registered in fixtureRegistry',
     );
+    expect(noteForCapture({ ...base, id: 'T02', status: 'error', error: 'HTTP 500', diffRatio: null })).toBe('HTTP 500');
+    expect(
+      noteForCapture({
+        ...base,
+        id: 'R6-E01',
+        suite: 'rev6',
+        aliasNote: 'Aliased',
+        status: 'missing-reference',
+        error: 'Missing reference PNG',
+        diffRatio: null,
+      }),
+    ).toBe('Missing reference PNG');
   });
 });

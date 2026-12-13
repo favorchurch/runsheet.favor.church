@@ -124,7 +124,8 @@ export function noteForCapture(record: RenderCaptureRecord): string {
   if (record.pageErrors.length > 0) flags.push(`pageErrors=${record.pageErrors.length}`);
 
   let base: string;
-  if (EXPLICIT_NOTES[record.id]) base = EXPLICIT_NOTES[record.id];
+  if (record.status === 'error' || record.status === 'missing-reference') base = record.error ?? record.status;
+  else if (EXPLICIT_NOTES[record.id]) base = EXPLICIT_NOTES[record.id];
   else if (record.aliasNote) base = record.aliasNote;
   else if (record.status !== 'ok') base = record.error ?? record.status;
   else if (record.diffRatio !== null && record.diffRatio > MATERIAL_THRESHOLD) {

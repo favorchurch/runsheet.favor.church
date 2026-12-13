@@ -70,6 +70,9 @@ export async function comparePngBuffers(
   options: { threshold?: number } = {},
 ): Promise<DiffResult> {
   const threshold = options.threshold ?? DEFAULT_THRESHOLD;
+  if (!Number.isFinite(threshold) || threshold < 0 || threshold > 255) {
+    throw new Error(`Invalid threshold: ${threshold}`);
+  }
   const ref = await toRgba(referencePng);
   const act = await toRgba(actualPng, ref.width, ref.height);
 
