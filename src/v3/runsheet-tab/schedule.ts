@@ -96,16 +96,34 @@ export interface TodayService extends TabService {
 /**
  * The service the Runsheet tab opens (SPEC 13.1, R10): the one asked for when it is one of today's,
  * otherwise the one running now (first activity start to planned end, campus time; when two overlap,
- * the one that started last), otherwise the next one today, otherwise the last one. Only today's
- * services can be chosen.
+ * the one whose planned window starts last, keeping the earlier row on a tie), otherwise the next
+ * one today (earliest planned window start), otherwise the last one (latest planned window start).
+ * Only today's services can be chosen.
  */
 export function chooseService<T extends TodayService>(today: readonly T[], requestedId: number | null, now: Date): T | null {
   if (today.length === 0) return null;
   const requested = requestedId === null ? undefined : today.find((service) => service.id === requestedId);
   if (requested) return requested;
   const phase = (service: T) => servicePhase(service.dateKey, service.window, readCampusClock(now, service.timeZone));
+  const best = (pool: readonly T[], later: boolean) =>
+    pool.reduce<T | undefined>(
+      (kept, service) => (!kept || (later ? service.window.start > kept.window.start : service.window.start < kept.window.start) ? service : kept),
+      undefined,
+    );
   const running = today.filter((service) => phase(service) === 'running');
-  return running[running.length - 1] ?? today.find((service) => phase(service) === 'upcoming') ?? today[today.length - 1];
+  if (running.length > 0) return best(running, true) ?? null;
+  const upcoming = today.filter((service) => phase(service) === 'upcoming');
+  if (upcoming.length > 0) return best(upcoming, false) ?? null;
+  return best(today, true) ?? today[today.length - 1];
+}
+
+/** "Sun 20 Dec" from YYYY-MM-DD. */
+export function formatServiceDate(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getUTCDay()];
+  const monthName = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getUTCMonth()];
+  return `${weekday} ${date.getUTCDate()} ${monthName}`;
 }
 
 /** "Sunday Service, Sun 20 Dec, 9:00 AM". */
