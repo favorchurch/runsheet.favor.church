@@ -1,5 +1,5 @@
 import { PREACHER_NOTES_ATTRIBUTE_GUID } from '@/lib/preacherNotes';
-import { buildV3StoreNames, DEFAULT_V3_STORE_TABLE_PREFIX, normalizeTablePrefix } from './config';
+import { buildV3StoreNames, PRODUCTION_V3_STORE_TABLE_PREFIX, normalizeTablePrefix } from './config';
 import { PRESENCE_TTL_SECONDS } from './presence';
 import { PREACHER_NOTES_CHANGE_SUMMARY } from './redaction';
 
@@ -12,7 +12,7 @@ const NORMALIZED_PREACHER_NOTES_GUID = PREACHER_NOTES_ATTRIBUTE_GUID.toLowerCase
  * - Row Level Security (RLS) is enabled on every table with no anon/authenticated policies
  *   (service_role only).
  */
-export function buildV3StoreDdl(rawPrefix: string = DEFAULT_V3_STORE_TABLE_PREFIX): string {
+export function buildV3StoreDdl(rawPrefix: string = PRODUCTION_V3_STORE_TABLE_PREFIX): string {
   const prefix = normalizeTablePrefix(rawPrefix);
   const names = buildV3StoreNames(prefix);
   const escapedPreacherSummary = PREACHER_NOTES_CHANGE_SUMMARY.replace(/'/g, "''");
