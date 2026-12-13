@@ -40,6 +40,7 @@
     "@mui/x-data-grid": "^6.20.4",
     "@next/third-parties": "^15.3.2",
     "@react-pdf/renderer": "4.9.0",
+    "@supabase/supabase-js": "^2.120.0",
     "@tailwindcss/aspect-ratio": "^0.4.2",
     "@tiptap/extension-text-align": "^3.29.2",
     "@tiptap/extension-text-style": "^3.29.2",
