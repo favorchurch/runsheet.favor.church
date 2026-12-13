@@ -223,6 +223,34 @@ describe('v3SaveRunsheetWithHistory', () => {
     expect(result.storeError).toBeTruthy();
   });
 
+  it('saves to Rock and reports unconfigured when URL and key are set but the table prefix is unset', async () => {
+    process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
+    process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
+    delete process.env.RUNSHEET_V3_STORE_TABLE_PREFIX;
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    mockBulkSave.mockResolvedValue({
+      success: true,
+      results: [{ clientId: 10, rockId: 10, ok: true }],
+    });
+
+    const result = await v3SaveRunsheetWithHistory({
+      channelId: 42,
+      items: [],
+      deletedItemIds: [],
+      columns: [],
+      changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
+    });
+    warnSpy.mockRestore();
+
+    expect(mockBulkSave).toHaveBeenCalledTimes(1);
+    expect(result.success).toBe(true);
+    expect(result.storeAvailable).toBe(false);
+    expect(result.storeUnavailableReason).toBe('unconfigured');
+    expect(result.historyRecorded).toBe(false);
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
   it('keeps the Rock save successful and degrades to unavailable when table prefix is invalid', async () => {
     process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
     process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';

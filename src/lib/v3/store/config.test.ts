@@ -61,14 +61,15 @@ describe('V3 store config & table prefix', () => {
   );
 
   it('accepts the production prefix only when VERCEL_ENV is production', () => {
+    for (const prefix of [PRODUCTION_V3_STORE_TABLE_PREFIX, 'runsheet_v3', '  runsheet_v3_  ']) {
+      expect(
+        parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: prefix, VERCEL_ENV: 'production' }),
+      ).toEqual({ url: 'https://v3.supabase.co', serviceRoleKey: 'svc-key', tablePrefix: 'runsheet_v3_' });
+    }
     expect(
-      parseV3StoreConfig({
-        ...BASE_ENV,
-        RUNSHEET_V3_STORE_TABLE_PREFIX: PRODUCTION_V3_STORE_TABLE_PREFIX,
-        VERCEL_ENV: 'production',
-      }),
-    ).toEqual({ url: 'https://v3.supabase.co', serviceRoleKey: 'svc-key', tablePrefix: 'runsheet_v3_' });
-    expect(warnSpy).not.toHaveBeenCalled();
+      parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: 'runsheet_v3_', VERCEL_ENV: 'Production' }),
+    ).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
   });
 
   it('accepts a non-production prefix on preview without warning', () => {
