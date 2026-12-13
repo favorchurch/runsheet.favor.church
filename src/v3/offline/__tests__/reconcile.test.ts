@@ -38,7 +38,10 @@ const saved: Reply = (op) =>
  * it: the same op sent again finds that row (applyOfflineBatch's replay protection). Pass the same
  * `rock` to two transports to send again to the same Rock.
  */
-function transport(reply: Reply = saved, fresh: ServicePlan | null = base, rock: Map<string, number> = new Map()) {
+const newRowSaved: Reply = (op) =>
+  op.kind === 'saveField' ? { status: 'saved', itemId: 3001, field: op.field, value: op.value, history: HISTORY } : saved(op);
+
+function transport(reply: Reply = saved, fresh: ServicePlan | null = base, rock: Map<string, number> = new Map(), newRow: Reply = newRowSaved) {
   const batches: OfflineOp[][] = [];
   const restores: OfflineOp[] = [];
   const answer = (op: OfflineOp): OfflineOpResult['result'] => {
@@ -47,8 +50,7 @@ function transport(reply: Reply = saved, fresh: ServicePlan | null = base, rock:
       if (!rock.has(op.opId)) rock.set(op.opId, 3001 + rock.size);
       return { status: 'saved', itemId: rock.get(op.opId)!, history: HISTORY };
     }
-    if (op.kind === 'saveField' && typeof op.itemId === 'string')
-      return { status: 'saved', itemId: 3001, field: op.field, value: op.value, history: HISTORY };
+    if (op.kind === 'saveField' && typeof op.itemId === 'string') return newRow(op);
     return reply(op);
   };
   const t: OfflineTransport & { batches: OfflineOp[][]; restores: OfflineOp[]; rock: Map<string, number>; loads: number } = {
@@ -410,7 +412,14 @@ describe('applyDecisions', () => {
   it('keeps every choice when applying fails, and does not restore twice on Try again', async () => {
     const draft = decide(await review(conflicts), 'mine');
     const fresh = { ...base, activities: base.activities.filter((a) => a.id !== ACT.justAMinute) };
+    const jam = base.activities.find((a) => a.id === ACT.justAMinute)!;
+    const ids = fresh.activities.map((a) => a.id);
+    const created = {
+      ...base,
+      activities: [...fresh.activities.slice(0, ids.indexOf(ACT.mc2) + 1), { ...jam, id: 3001 }, ...fresh.activities.slice(ids.indexOf(ACT.mc2) + 1)],
+    };
     const t = transport(saved, fresh);
+    t.loadPlan = jest.fn().mockResolvedValueOnce(fresh).mockResolvedValue(created);
     const real = (t.applyBatch as jest.Mock).getMockImplementation()!;
     // The restore lands; the decisions batch after it does not.
     (t.applyBatch as jest.Mock).mockImplementation(async (ops: OfflineOp[]) => {
@@ -430,10 +439,16 @@ describe('applyDecisions', () => {
       [0, 1],
     ]);
 
-    const retry = transport(saved, fresh, t.rock);
+    expect(failed.draft?.review?.restoredIds).toEqual({ [ACT.justAMinute]: 3001 });
+
+    const retry = transport(saved, created, t.rock);
     const outcome = await applyDecisions(failed.draft!, retry);
     expect(retry.restores).toEqual([]);
     expect(t.rock.size).toBe(1);
+    // MC2 still goes after the activity the first run brought back.
+    expect(retry.batches.at(-1)!.filter((op) => op.kind === 'move')).toEqual([
+      expect.objectContaining({ itemId: ACT.mc2, direction: 'down', baseAfterItemId: ACT.slowSongs }),
+    ]);
     expect(outcome.kind).toBe('synced');
   });
 
@@ -516,6 +531,85 @@ describe('applyDecisions', () => {
       expect(t.applyBatch).toHaveBeenCalledTimes(1);
     });
 
+    it('writes the person\'s value over one the new row already holds (a column default)', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh, new Map(), (op) =>
+        op.kind === 'saveField' ? { status: 'conflict', itemId: 3001, field: op.field, theirs: 'Default', by: null } : saved(op),
+      );
+      t.loadPlan = jest.fn().mockResolvedValueOnce(fresh).mockResolvedValue(created);
+      const outcome = await applyDecisions(draft, t);
+      expect(t.batches[1]).toContainEqual(
+        expect.objectContaining({ kind: 'saveField', itemId: 3001, field: 'AUDIO', baseValue: 'Default', value: 'Video playback, duck walk-in music' }),
+      );
+      expect(t.batches[1].every((op) => op.kind === 'saveField' && op.itemId === 3001 && op.baseValue === 'Default')).toBe(true);
+      expect(outcome.kind).toBe('synced');
+    });
+
+    it('keeps the card on mine and sends the same restore again when a field of the new row did not save', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh, new Map(), (op) =>
+        op.kind === 'saveField' ? { status: 'failed', reason: 'rock-error', error: 'Rock is busy.' } : saved(op),
+      );
+      const failed = await applyDecisions(draft, t);
+      const card = failed.draft!.review!.cards.find((c) => c.kind === 'deleted')!;
+      expect(failed.draft).toMatchObject({ status: 'failed', failedStage: 'apply' });
+      expect(failed.draft?.review?.restoring).toEqual([card.id]);
+      expect(failed.draft?.review?.applied).toEqual([]);
+
+      const retry = transport(saved, created, t.rock);
+      const outcome = await applyDecisions(failed.draft!, retry);
+      expect(retry.batches[0].map((op) => op.opId)).toEqual(t.batches[0].map((op) => op.opId));
+      expect(t.rock.size).toBe(1);
+      expect(outcome.kind).toBe('synced');
+    });
+
+    it('hands a field of the new row Rock refused for good back to live editing on that row', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh, new Map(), (op) =>
+        op.kind === 'saveField' ? { status: 'failed', reason: 'invalid', error: 'This field cannot be edited.' } : saved(op),
+      );
+      t.loadPlan = jest.fn().mockResolvedValueOnce(fresh).mockResolvedValue(created);
+      const outcome = await applyDecisions(draft, t);
+      expect(outcome.kind).toBe('synced');
+      expect(outcome.rejected).toContainEqual(expect.objectContaining({ itemId: 3001, field: 'AUDIO', key: '3001|AUDIO', base: '' }));
+    });
+
+    it('does not work out moves against a plan without the restored row when it cannot be read again', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh);
+      t.loadPlan = jest.fn().mockResolvedValueOnce(fresh).mockResolvedValue(null);
+      const failed = await applyDecisions(draft, t);
+      expect(failed.kind).toBe('failed');
+      expect(t.batches).toHaveLength(1);
+      expect(failed.draft?.review?.applied).toHaveLength(1);
+    });
+
+    it('forgets a restore whose batch Rock refused as a whole: it added nothing', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh);
+      (t.applyBatch as jest.Mock).mockImplementationOnce(async () => ({ success: false, error: 'Invalid offline changes.', results: [] }));
+      const failed = await applyDecisions(draft, t);
+      expect(failed.kind).toBe('failed');
+      expect(failed.draft?.review?.restoring).toEqual([]);
+    });
+
+    it('sends no second restore once the changes are discarded during the first', async () => {
+      let draft = draftWith([ACT.justAMinute, 'AUDIO', 'A', 'Video playback'], [ACT.wrapUp, 'AUDIO', 'B', '']);
+      const gone: Reply = () => ({ status: 'failed', reason: 'not-found', error: 'gone' });
+      draft = decide((await syncDraft(draft, transport(gone, base))).draft!, 'mine');
+      const without = { ...base, activities: base.activities.filter((a) => a.id !== ACT.justAMinute && a.id !== ACT.wrapUp) };
+      const t = transport(saved, without);
+      let discarded = false;
+      const real = (t.applyBatch as jest.Mock).getMockImplementation()!;
+      (t.applyBatch as jest.Mock).mockImplementationOnce(async (ops: OfflineOp[]) => {
+        discarded = true;
+        return real(ops);
+      });
+      await applyDecisions(draft, t, undefined, undefined, () => discarded);
+      expect(t.restores).toHaveLength(1);
+      expect(t.rock.size).toBe(1);
+    });
+
     it('two deleted activities alike each come back once, even when the second answer is lost', async () => {
       const twinBase = withFields({
         ...base,
@@ -543,6 +637,17 @@ describe('applyDecisions', () => {
       expect(t.rock.size).toBe(2);
       expect(outcome.kind).toBe('synced');
     });
+  });
+
+  it('restoreSnapshot puts an activity after one brought back before it, in the order they had', async () => {
+    let draft = draftWith([ACT.justAMinute, 'AUDIO', 'A', 'Video playback'], [ACT.wrapUp, 'AUDIO', 'B', '']);
+    const gone: Reply = () => ({ status: 'failed', reason: 'not-found', error: 'gone' });
+    draft = (await syncDraft(draft, transport(gone, base))).draft!;
+    const second = draft.review!.cards.find((c) => c.kind === 'deleted' && c.itemId === ACT.wrapUp) as DeletedConflictCard;
+    const above = second.restore.afterIds[0];
+    const fresh = { ...base, activities: base.activities.filter((a) => a.id !== above && a.id !== ACT.wrapUp) };
+    expect(restoreSnapshot(second, fresh).afterItemId).not.toBe(3001);
+    expect(restoreSnapshot(second, fresh, new Map([[above, 3001]])).afterItemId).toBe(3001);
   });
 
   it('restoreOps uses the same ids every time for one card, sends rich text prepared, and its fields on the new row', () => {

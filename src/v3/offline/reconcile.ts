@@ -389,7 +389,12 @@ export function movesToPlace(
 }
 
 /** Recreates an activity someone deleted, with this person's offline changes, where it was. */
-export function restoreSnapshot(card: DeletedConflictCard, fresh: Pick<CachedServicePlan, 'activities'>): ActivitySnapshot {
+export function restoreSnapshot(
+  card: DeletedConflictCard,
+  fresh: Pick<CachedServicePlan, 'activities'>,
+  /** Activities already brought back, deleted id to new id: one can sit after another. */
+  restored: ReadonlyMap<number, number> = new Map(),
+): ActivitySnapshot {
   const { restore } = card;
   const attributeValues: Record<string, string> = { ...restore.attributeValues };
   let { title, durationMinutes, songItemId } = restore;
@@ -399,8 +404,8 @@ export function restoreSnapshot(card: DeletedConflictCard, fresh: Pick<CachedSer
     else if (change.field === SONG_FIELD_KEY) songItemId = Number(change.value) || null;
     else attributeValues[change.field] = change.value;
   }
-  const freshIds = new Set(orderOf(fresh));
-  const afterItemId = restore.afterIds.find((id) => freshIds.has(id)) ?? null;
+  const held = new Set([...orderOf(fresh), ...restored.values()]);
+  const afterItemId = restore.afterIds.map((id) => restored.get(id) ?? id).find((id) => held.has(id)) ?? null;
   return { title, durationMinutes, songItemId, attributeValues, afterItemId, position: restore.position };
 }
 
@@ -467,16 +472,22 @@ export async function applyDecisions(
   const mineCards = review.cards.filter((card) => review.decisions[card.id] === 'mine');
   const applied = new Set(review.applied);
   const restoring = new Set(review.restoring);
-  const progress = (): OfflineReview => ({ ...review, applied: [...applied], restoring: [...restoring] });
-  /** Activities brought back here, old id to new id, so a move can still sit after them. */
-  const restored = new Map<number, number>();
+  /** Activities brought back, old id to new id (this run and earlier ones), so a move can still sit after them. */
+  const restored = new Map<number, number>(Object.entries(review.restoredIds ?? {}).map(([id, to]) => [Number(id), to]));
+  let restoredNow = false;
+  const progress = (): OfflineReview => ({
+    ...review,
+    applied: [...applied],
+    restoring: [...restoring],
+    restoredIds: Object.fromEntries(restored),
+  });
   const rejected: DraftField[] = [];
   let current: OfflineDraft = draft;
   let synced = 0;
 
   for (const card of mineCards) {
     if (card.kind !== 'deleted' || applied.has(card.id)) continue;
-    const ops = restoreOps(card.id, restoreSnapshot(card, fresh), prepare);
+    const ops = restoreOps(card.id, restoreSnapshot(card, fresh, restored), prepare);
     if (!restoring.has(card.id)) {
       // Kept on the device before it goes out: from here the card stays "mine" (see OfflineReview).
       restoring.add(card.id);
@@ -494,11 +505,29 @@ export async function applyDecisions(
     const byOp = new Map(res.results.map((r) => [r.opId, r.result]));
     const added = byOp.get(ops[0].opId);
     if (added?.status !== 'saved') {
-      // Rock answered that it added nothing: there is no row to keep the card on "mine" for.
-      if (added?.status === 'failed') restoring.delete(card.id);
+      // Rock answered that it added nothing (or refused the batch): no row to keep the card on "mine" for.
+      if (!added || added.status === 'failed') restoring.delete(card.id);
       return failedApply(current, progress());
     }
     const itemId = added.itemId;
+    // A field the new row already holds another value for (a column default, or an edit since a lost
+    // answer): the person chose their version of this activity, so it is written over that value.
+    const again: OfflineOp[] = [];
+    for (const op of ops.slice(1)) {
+      const result = byOp.get(op.opId);
+      if (op.kind === 'saveField' && result?.status === 'conflict')
+        again.push({ ...op, opId: `${op.opId}b`.slice(0, 64), baseValue: result.theirs });
+    }
+    if (again.length > 0) {
+      let res2: ApplyOfflineBatchResult | 'gate';
+      try {
+        res2 = await sendOps(transport, again.map((op) => (op.kind === 'saveField' ? { ...op, itemId } : op)));
+      } catch {
+        return failedApply(current, progress());
+      }
+      if (res2 === 'gate') return outcome('access', settle(current, { status: 'access', review: progress() }), { synced });
+      for (const r of res2.results) byOp.set(r.opId.replace(/b$/, ''), r.result);
+    }
     // A field Rock could not write yet: send the card again (the add is found by its marker).
     const unsent = ops.slice(1).filter((op) => {
       const result = byOp.get(op.opId);
@@ -513,13 +542,16 @@ export async function applyDecisions(
     applied.add(card.id);
     restoring.delete(card.id);
     restored.set(card.itemId, itemId);
+    restoredNow = true;
     synced += 1;
     current = settle(current, { review: progress() });
     await onProgress?.(current);
   }
 
   // A restore changed the order: read it again so moves are worked out against what Rock holds.
-  const reloaded = restored.size > 0 ? await transport.loadPlan().catch(() => null) : null;
+  const reloaded = restoredNow ? await transport.loadPlan().catch(() => null) : null;
+  // Moves worked out against a plan without the restored rows would go to the wrong place.
+  if (restoredNow && !reloaded) return failedApply(current, progress());
   const latest = reloaded ? toCachedServicePlan(reloaded) : fresh;
   const freshOrder = orderOf(latest);
   const freshIds = new Set(freshOrder);
@@ -621,7 +653,7 @@ export async function applyDecisions(
         status: 'review',
         failedStage: undefined,
         base: latest,
-        review: { ...review, synced: review.synced + synced, cards: newCards, decisions: {}, applied: [], restoring: undefined },
+        review: { ...progress(), synced: review.synced + synced, cards: newCards, decisions: {}, applied: [], restoring: undefined },
       }),
       { synced, rejected },
     );

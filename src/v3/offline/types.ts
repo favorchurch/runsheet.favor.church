@@ -117,6 +117,8 @@ export interface OfflineReview {
    * card stays "mine": sending it again finds that row by its op marker instead of adding another.
    */
   restoring?: string[];
+  /** Activities brought back so far, deleted id to the new id, so a move can still sit after them on Try again. */
+  restoredIds?: Record<string, number>;
 }
 
 /**
