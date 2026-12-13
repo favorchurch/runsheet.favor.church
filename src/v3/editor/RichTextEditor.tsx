@@ -1,0 +1,116 @@
+'use client';
+
+import { EditorContent, useEditor, type Editor } from '@tiptap/react';
+import { useEffect, useRef, useState, type FocusEvent } from 'react';
+import { embedCellUrl, extractCellUrl, legacyValueToHtml, normalizeRichTextValue } from '@/lib/richText';
+import { cx } from '@/v3/ui';
+import { RICH_TEXT_EXTENSIONS } from './extensions';
+import { FormatBar } from './FormatBar';
+
+export interface RichTextEditorProps {
+  /** Stored rich text (HTML, or legacy plain text with **bold** and ~~italic~~ markers). */
+  value: string;
+  /** The stored form of every change: normalised, with any attached cell link kept. */
+  onChange: (value: string) => void;
+  /** Accessible name of the text area. */
+  label: string;
+  id?: string;
+  describedBy?: string;
+  invalid?: boolean;
+  /** `always`: the bar sits above the text (Detail, an open grid cell). `focus`: only while editing (team notes). */
+  toolbar?: 'always' | 'focus';
+  autoFocus?: boolean;
+  /** Keys the host handles first (grid movement). Return true when handled. */
+  onKeyDown?: (event: KeyboardEvent, editor: Editor) => boolean;
+  /** The live editor, for hosts and tests. */
+  onEditor?: (editor: Editor | null) => void;
+  className?: string;
+}
+
+/**
+ * A rich text field on the shared runsheet schema (see extensions.ts) with the V3 formatting bar.
+ * Every edit is reported in the stored form, so it can be saved as typed. A value that changes from
+ * outside (Use theirs, a reload) replaces the content without reporting it back as an edit.
+ */
+export function RichTextEditor({
+  value,
+  onChange,
+  label,
+  id,
+  describedBy,
+  invalid,
+  toolbar = 'always',
+  autoFocus = false,
+  onKeyDown,
+  onEditor,
+  className,
+}: RichTextEditorProps) {
+  const initial = useRef(extractCellUrl(value));
+  // The attached cell link is not part of the editor schema: carry it around the editor.
+  const urlRef = useRef(initial.current.url);
+  // The value the editor content currently stands for.
+  const shownRef = useRef(value);
+  const onChangeRef = useRef(onChange);
+  const onKeyDownRef = useRef(onKeyDown);
+  onChangeRef.current = onChange;
+  onKeyDownRef.current = onKeyDown;
+  const editorRef = useRef<Editor | null>(null);
+  const [focused, setFocused] = useState(false);
+
+  const editor = useEditor({
+    extensions: RICH_TEXT_EXTENSIONS,
+    content: legacyValueToHtml(initial.current.contentHtml),
+    immediatelyRender: false,
+    editorProps: {
+      attributes: {
+        class: 'v3-rte-c',
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': label,
+        ...(id ? { id } : {}),
+        ...(describedBy ? { 'aria-describedby': describedBy } : {}),
+        ...(invalid ? { 'aria-invalid': 'true' } : {}),
+      },
+      handleKeyDown: (_view, event) => {
+        const instance = editorRef.current;
+        return instance ? (onKeyDownRef.current?.(event, instance) ?? false) : false;
+      },
+    },
+    onUpdate: ({ editor: instance }) => {
+      const next = embedCellUrl(normalizeRichTextValue(instance.getHTML()), urlRef.current);
+      shownRef.current = next;
+      onChangeRef.current(next);
+    },
+  });
+  editorRef.current = editor;
+
+  useEffect(() => {
+    onEditor?.(editor);
+    return () => onEditor?.(null);
+  }, [editor, onEditor]);
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || value === shownRef.current) return;
+    const parsed = extractCellUrl(value);
+    urlRef.current = parsed.url;
+    shownRef.current = value;
+    editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+  }, [editor, value]);
+
+  useEffect(() => {
+    if (!autoFocus || !editor || editor.isDestroyed) return;
+    editor.commands.focus('end', { scrollIntoView: false });
+  }, [autoFocus, editor]);
+
+  const onBlur = (event: FocusEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
+  };
+
+  const showBar = toolbar === 'always' || focused;
+  return (
+    <div className={cx('v3-rte', invalid && 'v3-rte-bad', className)} onFocus={() => setFocused(true)} onBlur={onBlur}>
+      {showBar ? <FormatBar editor={editor} /> : null}
+      <EditorContent editor={editor} className="v3-rte-box" />
+    </div>
+  );
+}
