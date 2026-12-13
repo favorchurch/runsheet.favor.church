@@ -1,0 +1,19 @@
+import dynamic from 'next/dynamic';
+import type { ComponentType } from 'react';
+
+// Loaded on demand: these fixtures import their stylesheets, which Jest cannot parse, and the
+// registry is imported by tests that never render them.
+const shell = () => import('./M01');
+const signin = () => import('@/v3/signin/fixtures');
+
+/** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
+export const shellFixtures: Record<string, ComponentType> = {
+  M01: dynamic(() => shell().then((m) => m.M01HomeVolunteer)),
+  D22: dynamic(() => shell().then((m) => m.D22SidebarCollapsed)),
+  M43: dynamic(() => signin().then((m) => m.SignInSignedOut)),
+  D15: dynamic(() => signin().then((m) => m.SignInSignedOut)),
+  M44: dynamic(() => signin().then((m) => m.SignInAccessCheckFailed)),
+  M45: dynamic(() => signin().then((m) => m.SignInNoAccess)),
+  'signin-opening': dynamic(() => signin().then((m) => m.SignInOpening)),
+  'signin-offline': dynamic(() => signin().then((m) => m.SignInOffline)),
+};
