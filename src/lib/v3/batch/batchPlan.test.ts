@@ -86,6 +86,21 @@ describe('planBatchOptions: Upcoming dates and course sessions', () => {
     expect(course).toBeNull();
   });
 
+  it('offers at most 12 dates for an open-ended weekly schedule', () => {
+    const dates = Array.from({ length: 20 }, (_, i) => new Date(Date.UTC(2026, 11, 20 + 7 * i)).toISOString().slice(0, 10));
+    const { upcoming } = planBatchOptions({ ...base, occurrences: sundays(dates) });
+    expect(upcoming).toMatchObject({ max: 12, defaultCount: 4 });
+    expect(upcoming?.rows).toHaveLength(12);
+    expect(upcoming?.rows.at(-1)?.date).toBe('2027-03-07');
+  });
+
+  it('keeps every remaining session of a long Grow course', () => {
+    const dates = Array.from({ length: 15 }, (_, i) => new Date(Date.UTC(2026, 11, 19 + 7 * i)).toISOString().slice(0, 10));
+    const onDate = [{ id: 70, name: 'Grow 101', time: '5PM' }];
+    const plan = planBatchOptions({ campus: 'MNL', type: 'grow', date: '2026-12-19', scheduleId: 70, onDate, occurrences: sundays(dates, '5PM') });
+    expect(plan.course).toHaveLength(15);
+  });
+
   it('defaults to the maximum when Rock has fewer than 4', () => {
     expect(planBatchOptions({ ...base, occurrences: sundays(['2026-12-20', '2026-12-27']) }).upcoming).toMatchObject({
       max: 2,

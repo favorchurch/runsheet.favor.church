@@ -43,7 +43,7 @@ export interface Occurrence {
 export interface BatchOptions {
   /** Every session of the chosen service on the date, chosen one included; null when fewer than 2. */
   sessions: BatchRow[] | null;
-  /** Non-Grow: the chosen schedule's dates from the chosen date on; null when fewer than 2. */
+  /** Non-Grow: the chosen schedule's dates from the chosen date on, at most MAX_UPCOMING; null when fewer than 2. */
   upcoming: { rows: BatchRow[]; max: number; defaultCount: number } | null;
   /** Grow: the course's remaining sessions from the chosen date on; null when fewer than 2. */
   course: BatchRow[] | null;
@@ -51,6 +51,12 @@ export interface BatchOptions {
 
 export const MIN_UPCOMING = 2;
 export const DEFAULT_UPCOMING = 4;
+/**
+ * Rock lists a year of dates for an open-ended weekly schedule. A batch runs
+ * in one request, one Rock create after another, so Upcoming dates offers at
+ * most this many; New service again continues from the last one.
+ */
+export const MAX_UPCOMING = 12;
 
 const TIME_TOKEN = /\b\d{1,2}(?::\d{2})?\s*(?:AM|PM)\b/gi;
 
@@ -118,12 +124,13 @@ export function planBatchOptions(input: PlanInput): BatchOptions {
   const dated = input.occurrences[0]?.date === input.date ? input.occurrences : [];
   const following = distinct(dated.map((o) => row(input, chosen, o.date, o.time)));
   const enough = following.length >= MIN_UPCOMING;
+  const upcoming = following.slice(0, MAX_UPCOMING);
 
   return {
     sessions: sessions.length >= 2 ? sessions : null,
     upcoming:
       input.type !== 'grow' && enough
-        ? { rows: following, max: following.length, defaultCount: Math.min(DEFAULT_UPCOMING, following.length) }
+        ? { rows: upcoming, max: upcoming.length, defaultCount: Math.min(DEFAULT_UPCOMING, upcoming.length) }
         : null,
     course: input.type === 'grow' && enough ? following : null,
   };

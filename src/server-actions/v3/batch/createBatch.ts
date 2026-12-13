@@ -26,7 +26,7 @@ export interface CreateBatchInput {
   templateId?: number | null;
   empty?: boolean;
   mode: BatchMode;
-  /** Upcoming dates only: how many dates, 2 to the number Rock returns. */
+  /** Upcoming dates only: how many dates, 2 to the number Rock returns (at most MAX_UPCOMING). Not checked with `only`. */
   count?: number;
   /** Create only these row keys (Try again, or one row at a time for live status). */
   only?: string[];
@@ -65,10 +65,13 @@ async function plannedRows(
   scheduleId: number,
   mode: BatchMode,
   count: unknown,
+  retrying: boolean,
 ): Promise<BatchRow[] | BatchFieldErrors> {
   const options = await loadBatchOptions(value.campus, value.type, value.date, scheduleId);
   if (mode === 'upcoming') {
     if (!options.upcoming) return { createFor: BATCH_ERRORS.notOffered };
+    // Retried rows are named by key, so Rock listing fewer dates since then does not block them.
+    if (retrying) return options.upcoming.rows;
     const checked = checkUpcomingCount(count, options.upcoming.max);
     if (!checked.ok) return { count: checked.error };
     return options.upcoming.rows.slice(0, checked.count);
@@ -130,7 +133,7 @@ export async function createBatch(input: CreateBatchInput): Promise<CreateBatchR
 
   let rows: BatchRow[];
   try {
-    const planned = await plannedRows(value, value.schedule.scheduleId, mode.mode, raw.count);
+    const planned = await plannedRows(value, value.schedule.scheduleId, mode.mode, raw.count, raw.only != null);
     if (!Array.isArray(planned)) return invalid(planned);
     const picked = selectRows(planned, raw.only);
     if (!picked) return invalid({ rows: BATCH_ERRORS.rows });

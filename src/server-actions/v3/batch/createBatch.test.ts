@@ -132,6 +132,14 @@ describe('createBatch: Upcoming dates', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('refuses more than 12 dates for an open-ended schedule', async () => {
+    asEditor();
+    schedules = SCHEDULES.map((s) => (s.Id === 55 ? { ...s, EffectiveEndDate: null } : s));
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 13 }));
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 12.' } });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('refuses it when the schedule has no date after the chosen one', async () => {
     asEditor();
     const result = await createBatch(sundayBatch({ scheduleId: 58, mode: 'upcoming', count: 2 }));
@@ -260,9 +268,9 @@ describe('createBatch: failures and Try again', () => {
   it('retries only the failed row, and a row created meanwhile comes back skipped', async () => {
     asEditor();
     create.mockImplementation((async (title: string) =>
-      title.includes('11AM') ? { success: false } : { success: true, id: nextChannel++ }) as never);
+      title.includes('December 27') ? { success: false } : { success: true, id: nextChannel++ }) as never);
     const first = await createBatch(sundayBatch({ mode: 'upcoming', count: 3, scheduleId: 56 }));
-    expect(statuses(first)).toEqual(['failed', 'failed', 'failed']);
+    expect(statuses(first)).toEqual(['created', 'failed', 'created']);
 
     create.mockReset();
     create.mockImplementation((async (title: string) =>
@@ -276,12 +284,23 @@ describe('createBatch: failures and Try again', () => {
     });
     expect(createdTitles()).toEqual(['MNL Crowne // December 27, 2026 // 11AM']);
 
-    // Running the whole batch again creates nothing twice.
+    // Running the whole batch again creates only what Rock does not have.
     create.mockReset();
-    create.mockResolvedValue({ success: true, id: 6300, skipped: true } as never);
-    const again = await createBatch(sundayBatch({ mode: 'upcoming', count: 3, scheduleId: 56 }));
-    expect(statuses(again)).toEqual(['skipped', 'skipped', 'skipped']);
-    expect(bulkSave).not.toHaveBeenCalled();
+    details.mockResolvedValue({ success: true, data: { name: 'new', items: [] } } as never);
+    create.mockImplementation((async (title: string) =>
+      title.includes('December 27') ? { success: true, id: 7100 } : { success: true, id: 6300, skipped: true }) as never);
+    const again = await createBatch(sundayBatch({ mode: 'upcoming', count: 3, scheduleId: 56, empty: true }));
+    expect(statuses(again)).toEqual(['skipped', 'created', 'skipped']);
+    expect(bulkSave.mock.calls.map((c) => c[0])).toEqual([7100]);
+  });
+
+  it('retries a row by key after Rock lists fewer dates than the first run', async () => {
+    asEditor();
+    // The first run asked for 7; Rock now ends the schedule on 10 Jan, so it lists 4.
+    schedules = SCHEDULES.map((s) => (s.Id === 55 ? { ...s, EffectiveEndDate: '2027-01-10' } : s));
+    const retry = await createBatch(sundayBatch({ mode: 'upcoming', count: 7, only: ['55:2027-01-10'] }));
+    expect(statuses(retry)).toEqual(['created']);
+    expect(createdTitles()).toEqual(['MNL Crowne // January 10, 2027 // 9AM']);
   });
 
   it('refuses to retry a row that is not in the batch', async () => {
