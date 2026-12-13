@@ -12,7 +12,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, globalEditor, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { createService } from './createService';
-import { CATEGORY_TREE, SUNDAY_9AM } from './testRock';
+import { CATEGORY_TREE, fakeRedis, SUNDAY_9AM } from './testRock';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn() }));
@@ -139,21 +139,54 @@ describe('createService with a new schedule', () => {
     expect(await createService(request)).toMatchObject({ ok: true });
   });
 
-  it('uses Redis for the claim when it is configured', async () => {
+  it('writes nothing when the shared lock is configured but down', async () => {
     asEditor();
+    const redis = fakeRedis();
+    redis.state.down = true;
     jest.mocked(isRedisEnabled).mockReturnValue(true);
-    jest.mocked(redisCommand).mockResolvedValue(null as never);
+    jest.mocked(redisCommand).mockImplementation(redis.command as never);
     const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
-    expect(result).toMatchObject({ ok: false, code: 'in_progress' });
-    expect(jest.mocked(redisCommand).mock.calls[0][0]).toEqual([
-      'SET',
-      'runsheet:v3:create-service:mnl christmas eve candlelight // december 24, 2026 // 6pm',
-      '1',
-      'NX',
-      'EX',
-      120,
-    ]);
+    expect(result).toEqual({ ok: false, code: 'unavailable', message: CREATE_SERVICE_ERRORS.unavailable });
     expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('claims the service title in Redis and releases it afterwards', async () => {
+    asEditor();
+    const redis = fakeRedis();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation(redis.command as never);
+    let heldDuringWrite: string | undefined;
+    post.mockImplementation((async () => {
+      heldDuringWrite = redis.state.store.get('runsheet:v3:create-service:mnl christmas eve candlelight // december 24, 2026 // 6pm');
+      return 901;
+    }) as never);
+    expect(await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once })).toMatchObject({ ok: true });
+    expect(heldDuringWrite).toMatch(/^[0-9a-f-]{36}$/);
+    expect(redis.state.store.size).toBe(0);
+  });
+
+  it('stops before creating the runsheet when the lease was lost during the schedule write', async () => {
+    asEditor();
+    const redis = fakeRedis();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation(redis.command as never);
+    post.mockImplementation((async () => {
+      // The lease expires and another request claims the same service.
+      redis.state.store.clear();
+      redis.state.store.set('runsheet:v3:create-service:mnl christmas eve candlelight // december 24, 2026 // 6pm', 'other');
+      return 901;
+    }) as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toEqual({
+      ok: false,
+      code: 'runsheet_failed',
+      message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule,
+      scheduleId: 901,
+    });
+    expect(create).not.toHaveBeenCalled();
+    // The other request's lease is untouched.
+    expect([...redis.state.store.values()]).toEqual(['other']);
   });
 
   it('returns a typed error and creates nothing when Rock rejects the schedule', async () => {
