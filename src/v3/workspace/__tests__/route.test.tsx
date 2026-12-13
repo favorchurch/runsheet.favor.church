@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
 import ServiceWorkspaceLoading from '@/app/(v3)/services/[channelId]/loading';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
@@ -95,6 +95,18 @@ describe('/services/[channelId]', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
     expect(addActivity).toHaveBeenCalledWith({ channelId: 42, afterItemId: 13, title: 'New activity', durationMinutes: 5 });
     expect(await screen.findByText('Could not add an activity. Failed to save changes to Rock.')).toBeInTheDocument();
+  });
+
+  it('reloads the plan from Rock after a change lands', async () => {
+    const { duplicateActivity } = jest.requireMock('@/server-actions/v3/plan/activities');
+    duplicateActivity.mockResolvedValue({ status: 'saved', itemId: 500, history: { recorded: false } });
+    mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: true }), channelId: 42 } });
+    await open('42');
+    fireEvent.click(screen.getByRole('button', { name: /MC1/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
+    expect(duplicateActivity).toHaveBeenCalledWith({ channelId: 42, itemId: 7 });
   });
 
   it('loads with the service header and a skeleton in its final shape', () => {

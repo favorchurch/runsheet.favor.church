@@ -8,6 +8,10 @@ import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixtu
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
 
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
 
 function setup(props: Partial<ServiceWorkspaceProps> & { plan?: ServicePlan } = {}) {
@@ -184,12 +188,103 @@ describe('planner controls', () => {
     expect(actions!.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.justAMinute });
     expect(rowButton('Sermon')).toHaveTextContent('9:43 AM');
     expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
+    expect(rowButton('Sermon')).toHaveFocus();
 
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(titles()).toContain('Just A Minute'));
     expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: ACT.mc2, position: 9 }) });
     expect(titles().indexOf('Just A Minute')).toBe(titles().indexOf('MC2') + 1);
     expect(rowButton('Sermon')).toHaveTextContent('9:44 AM');
+  });
+
+  it('keeps Undo when the last activity is deleted, and focuses Add activity', async () => {
+    const full = fixturePlan({ canEdit: true });
+    const plan = { ...full, activities: full.activities.slice(0, 1) };
+    const { actions } = setup({ plan });
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add activity' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()).toEqual(['Runsheet Huddle']));
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: null, position: 0 }) });
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('holds Undo while another change is saving instead of dropping it', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    setup({ plan, actions });
+    fireEvent.click(rowButton('Just A Minute'));
+    fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+
+    let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
+    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => expect(undo).toBeDisabled());
+    fireEvent.click(undo);
+    expect(actions.restoreActivity).not.toHaveBeenCalled();
+    expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
+    // Other planner controls wait too.
+    const menu = await openActivityMenu('MC1');
+    expect(within(menu).getByRole('menuitem', { name: 'Duplicate' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+
+    await act(async () => release({ status: 'saved', itemId: 7, history: { recorded: false } }));
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
+    await waitFor(() => expect(actions.restoreActivity).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the activity and says so when Rock refuses the delete', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.deleteActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    setup({ plan, actions });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('Could not delete "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
+    expect(titles()).toContain('MC1');
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(actions.refresh).not.toHaveBeenCalled();
+  });
+
+  it('puts an undone activity back at its old position when the one before it is gone', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.deleteActivity as jest.Mock).mockImplementationOnce(({ itemId }: { itemId: number }) =>
+      Promise.resolve({
+        status: 'saved',
+        itemId,
+        restore: { title: '', durationMinutes: 0, songItemId: null, attributeValues: {}, afterItemId: 999, position: 2 },
+        history: { recorded: false },
+      }),
+    );
+    setup({ plan, actions });
+    fireEvent.click(rowButton('Sermon'));
+    fireEvent.click(within(await openActivityMenu('Sermon')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()[2]).toBe('Sermon'));
+    expect(titles().filter((t) => t === 'Sermon')).toHaveLength(1);
+  });
+
+  it('replaces the rows from a reload but keeps expanded activities and the view', () => {
+    const plan = fixturePlan({ canEdit: false });
+    const { rerender } = setup({ plan });
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Audio' }));
+    const reloaded = { ...plan, activities: plan.activities.map((a) => (a.id === ACT.fastSongs ? { ...a, titleText: 'Opening Songs' } : a)) };
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={reloaded} />);
+    expect(rowButton('Opening Songs')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'View: Audio' })).toBeInTheDocument();
+    expect(rowButton('Opening Songs')).toHaveTextContent('Audio: Full band mix');
   });
 
   it('opens straight to the delete confirmation when asked (M39)', () => {
@@ -228,8 +323,7 @@ describe('team views', () => {
 
   it('keeps the first visible activity where it was when the view changes', () => {
     setup({ plan: fixturePlan({ canEdit: false }) });
-    const scrollBy = jest.fn();
-    window.scrollBy = scrollBy as unknown as typeof window.scrollBy;
+    const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
     const header = document.querySelector('header')!;
     jest.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(0, 60));
     // Before the switch, MC1 (the 7th row) is the first row below the header, 20px down.
@@ -330,7 +424,7 @@ describe('header and states', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
     expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
-    expect(screen.getByText('Saved')).toBeInTheDocument();
+    expect(screen.getByText('Saved').closest('[role="status"]')).toHaveTextContent(/^Saved · 9:46 AM$/);
   });
 
   it('shows "Updated" to viewers', () => {

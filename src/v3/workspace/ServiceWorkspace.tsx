@@ -78,6 +78,10 @@ interface UndoState {
   activity: PlanActivity;
 }
 
+function has(rows: readonly PlanActivity[], id: number): boolean {
+  return rows.some((row) => row.id === id);
+}
+
 function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   const next = new Set(set);
   if (next.has(key)) next.delete(key);
@@ -127,12 +131,15 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   );
   const [editingId, setEditingId] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
 
   const headerRef = useRef<HTMLElement>(null);
   const rowRefs = useRef(new Map<number, HTMLButtonElement>());
   const pendingAnchor = useRef<ReadingAnchor | null>(null);
   const pendingFocus = useRef<number | null>(null);
+  const emptyAddRef = useRef<HTMLButtonElement>(null);
+  const focusEmpty = useRef(false);
 
   // A reload from Rock replaces the local copy; expanded rows and the view are kept.
   useEffect(() => setRows(plan.activities), [plan.activities]);
@@ -151,11 +158,18 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   }, [viewId]);
 
   useEffect(() => {
+    if (focusEmpty.current && rows.length === 0) emptyAddRef.current?.focus();
+    focusEmpty.current = false;
     const id = pendingFocus.current;
     if (id === null) return;
     pendingFocus.current = null;
     rowRefs.current.get(id)?.focus();
   }, [rows]);
+
+  // A reload that no longer has the activity being confirmed closes the confirmation.
+  useEffect(() => {
+    setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
+  }, [plan.activities]);
 
   const view = teamView(viewId);
   const changeByItem = useMemo(() => {
@@ -182,7 +196,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
 
   /** Runs one structural write; a failure leaves the plan as it was and says so. */
   const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string) => {
-    if (!actions || busy) return null;
+    if (!actions || busyRef.current) return null;
+    busyRef.current = true;
     setBusy(true);
     try {
       const result = await work();
@@ -195,6 +210,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
       setToast({ message: `${failText} Nothing was changed.` });
       return null;
     } finally {
+      busyRef.current = false;
       setBusy(false);
     }
   };
@@ -208,7 +224,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => insertAfter(prev, afterItemId, blankActivity(plan, id)));
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
     if (renderEditor) setEditingId(id);
@@ -233,7 +249,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => insertAfter(prev, activity.id, { ...activity, id }));
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })));
     pendingFocus.current = id;
     actions?.refresh?.();
   };
@@ -246,10 +262,11 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
       `Could not delete "${label(activity)}".`,
     );
     if (!result || !('restore' in result)) return;
-    const neighbour = rows[index + 1] ?? rows[index - 1];
+    const neighbour = index < 0 ? undefined : (rows[index + 1] ?? rows[index - 1]);
     apply((prev) => prev.filter((row) => row.id !== activity.id));
     if (editingId === activity.id) setEditingId(null);
     pendingFocus.current = neighbour ? neighbour.id : null;
+    focusEmpty.current = !neighbour;
     setToast({
       message: `"${label(activity)}" deleted.`,
       undo: { snapshot: result.restore as ActivitySnapshot, activity },
@@ -258,15 +275,17 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   };
 
   const undo = async (state: UndoState) => {
-    setToast(null);
+    if (busyRef.current) return;
     const result = await write(
       () => actions!.restoreActivity({ snapshot: state.snapshot }),
       `Could not bring back "${label(state.activity)}".`,
     );
     if (!result || !('itemId' in result)) return;
+    setToast((current) => (current?.undo === state ? null : current));
     const id = result.itemId as number;
     const restored = { ...state.activity, id };
     apply((prev) => {
+      if (has(prev, id)) return prev;
       const after = state.snapshot.afterItemId;
       if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
       const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
@@ -305,6 +324,25 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
       Updated{props.savedAt ? ` ${props.savedAt}` : ''}
     </span>
   );
+
+  const toastEl = toast ? (
+    <Toast
+      action={
+        toast.undo ? (
+          <button
+            type="button"
+            className="v3-ws-toast-act"
+            disabled={busy}
+            onClick={() => toast.undo && void undo(toast.undo)}
+          >
+            Undo
+          </button>
+        ) : undefined
+      }
+    >
+      {toast.message}
+    </Toast>
+  ) : null;
 
   const header = (
     <header className="v3-svc-top v3-ws-top" ref={headerRef}>
@@ -345,6 +383,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             <p>{canEdit ? 'Add the first activity, or start again from a template.' : 'The planner has not added the service flow yet.'}</p>
             {canEdit ? (
               <Button
+                ref={emptyAddRef}
                 variant="primary"
                 icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
                 busy={busy}
@@ -356,7 +395,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
         </div>
-        {toast ? <Toast>{toast.message}</Toast> : null}
+        {toastEl}
       </div>
     );
   }
@@ -458,7 +497,6 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           <aside className="v3-svc-side v3-ws-editor" aria-label="Edit activity">
             {renderEditor(editing, () => {
               setEditingId(null);
-              pendingFocus.current = editing.id;
               rowRefs.current.get(editing.id)?.focus();
             })}
           </aside>
@@ -503,19 +541,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         ) : null}
       </Dialog>
 
-      {toast ? (
-        <Toast
-          action={
-            toast.undo ? (
-              <button type="button" className="v3-ws-toast-act" onClick={() => toast.undo && void undo(toast.undo)}>
-                Undo
-              </button>
-            ) : undefined
-          }
-        >
-          {toast.message}
-        </Toast>
-      ) : null}
+      {toastEl}
     </div>
   );
 }
