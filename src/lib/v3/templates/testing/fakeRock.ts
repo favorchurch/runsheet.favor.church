@@ -54,6 +54,9 @@ export class FakeRock {
   /** When set, attribute value writes for these channel ids are accepted but dropped. */
   dropValueWritesFor = new Set<number>();
   private nextId = 5000;
+  /** AttributeValue row id -> the attribute and channel it holds a value for. */
+  private valueRows = new Map<number, { attributeId: number; channelId: number }>();
+  private nextValueRowId = 90000;
 
   addChannel(name: string, id: number = this.nextId++, typeId = 13): number {
     this.channels.set(id, { Id: id, Name: name, ContentChannelTypeId: typeId });
@@ -99,6 +102,16 @@ export class FakeRock {
     const attribute = this.channelAttribute(key);
     const value = attribute ? this.values.get(attribute.Id)?.get(channelId) : undefined;
     return value ? value : null;
+  }
+
+  /** Stable row id for a value, issued on first read like Rock's AttributeValue ids. */
+  private valueRowId(attributeId: number, channelId: number): number {
+    for (const [id, row] of this.valueRows) {
+      if (row.attributeId === attributeId && row.channelId === channelId) return id;
+    }
+    const id = this.nextValueRowId++;
+    this.valueRows.set(id, { attributeId, channelId });
+    return id;
   }
 
   writes(): FakeRequest[] {
@@ -161,14 +174,24 @@ export class FakeRock {
       if (!this.attributes.some((a) => a.Id === id)) throw notFound(path);
       this.attributes = this.attributes.filter((a) => a.Id !== id);
       this.values.delete(id);
+      for (const [rowId, row] of this.valueRows) if (row.attributeId === id) this.valueRows.delete(rowId);
       return null;
     }
     if (method === 'GET' && path === '/AttributeValues') {
       const attributeId = Number(filter.match(/AttributeId eq (\d+)/)?.[1]);
+      const entityId = filter.match(/EntityId eq (\d+)/)?.[1];
       const nonEmpty = filter.includes("Value ne ''");
       return [...(this.values.get(attributeId) || new Map<number, string>()).entries()]
-        .filter(([, value]) => !nonEmpty || value !== '')
-        .map(([entityId], index) => ({ Id: index + 1, EntityId: entityId }));
+        .filter(([channelId, value]) => (!nonEmpty || value !== '') && (entityId === undefined || channelId === Number(entityId)))
+        .map(([channelId]) => ({ Id: this.valueRowId(attributeId, channelId), AttributeId: attributeId, EntityId: channelId }));
+    }
+    if (method === 'DELETE' && (m = path.match(/^\/AttributeValues\/(\d+)$/))) {
+      const rowId = Number(m[1]);
+      const row = this.valueRows.get(rowId);
+      if (!row) throw notFound(path);
+      this.values.get(row.attributeId)?.delete(row.channelId);
+      this.valueRows.delete(rowId);
+      return null;
     }
     if (method === 'GET' && path === '/ContentChannels') {
       let rows = [...this.channels.values()].sort((a, b) => a.Id - b.Id);
@@ -192,7 +215,11 @@ export class FakeRock {
       if (!this.channels.has(channelId)) throw notFound(path);
       const key = String(merged.attributeKey);
       if (!this.channelAttribute(key)) throw new Error(`Rock API error: 400 attribute ${key} does not exist`);
-      if (!this.dropValueWritesFor.has(channelId)) this.setValue(channelId, key, String(merged.attributeValue ?? ''));
+      // Rock rejects an empty or missing value here; clearing goes through DELETE /AttributeValues/{id}.
+      if (merged.attributeValue === undefined || merged.attributeValue === '') {
+        throw new Error('Rock API error: 400 attributeValue.String: A value is required but was not present in the request.');
+      }
+      if (!this.dropValueWritesFor.has(channelId)) this.setValue(channelId, key, String(merged.attributeValue));
       return null;
     }
     if ((m = path.match(/^\/ContentChannels\/(\d+)$/))) {

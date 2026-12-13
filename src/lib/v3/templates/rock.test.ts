@@ -6,6 +6,7 @@ import {
   getTemplateChannel,
   listTemplateChannels,
   readTemplateAttributes,
+  setTemplateAttribute,
 } from './rock';
 import { FakeRock } from './testing/fakeRock';
 
@@ -62,5 +63,47 @@ describe('template attribute storage', () => {
     expect(await getTemplateChannel(fake.client(), 999)).toBeNull();
     expect(await getTemplateChannel(fake.client(), 60)).toBeNull();
     expect(await getTemplateChannel(fake.client(), -1)).toBeNull();
+  });
+});
+
+describe('clearing a template attribute', () => {
+  let fake: FakeRock;
+  const TYPE = TEMPLATE_ATTRIBUTES.type.key;
+  beforeEach(() => {
+    fake = new FakeRock();
+    for (const a of TEMPLATE_ATTRIBUTE_LIST) fake.addAttribute(a.key, a.guid);
+    fake.addChannel('MNL // Runsheet Master Template', 10);
+  });
+
+  it('deletes the value row instead of posting an empty value', async () => {
+    fake.setValue(10, TYPE, 'sunday');
+
+    await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' });
+
+    expect(fake.valueOf(10, TYPE)).toBeNull();
+    expect(fake.writes().map((w) => w.method)).toEqual(['DELETE']);
+    expect(fake.writes()[0].path).toMatch(/^\/AttributeValues\/\d+$/);
+  });
+
+  it('is a no-op when the channel has no value row or the attribute is absent', async () => {
+    await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' });
+    expect(fake.writes()).toEqual([]);
+
+    fake.attributes = [];
+    await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' });
+    expect(fake.writes()).toEqual([]);
+  });
+
+  it('still posts a non-empty value to the attribute value endpoint', async () => {
+    await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: 'youth' });
+
+    expect(fake.writes().map((w) => [w.method, w.path])).toEqual([['POST', '/ContentChannels/AttributeValue/10']]);
+    expect(fake.valueOf(10, TYPE)).toBe('youth');
+  });
+
+  it('the fake rejects an empty attribute value on the endpoint, as Rock preview does', async () => {
+    await expect(
+      fake.client().post('/ContentChannels/AttributeValue/10', undefined, { attributeKey: TYPE, attributeValue: '' }),
+    ).rejects.toThrow('attributeValue.String: A value is required but was not present in the request.');
   });
 });
