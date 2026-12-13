@@ -72,6 +72,10 @@ const cellId = (row: number, col: number) => `${row}:${col}`;
 const HINT_MS = 4_000;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
 const CARET_GAP = 8;
+/** Room kept between the sticky Activity column and a focused cell. */
+const CELL_GAP = 12;
+/** Long enough for a text cell's editor to mount and take focus. */
+const CARET_SETTLE_MS = 50;
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -206,8 +210,19 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   // text cell's editor has mounted and taken focus.
   useEffect(() => {
     if (!focused) return;
-    const el = tableRef.current?.querySelector(`[data-cell="${cellId(focused.row, focused.col)}"]`);
-    if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    // After the editor's own focus scroll, which ignores the sticky column's margin.
+    const timer = window.setTimeout(() => {
+      const el = tableRef.current?.querySelector(`[data-cell="${cellId(focused.row, focused.col)}"]`);
+      if (!el || typeof el.scrollIntoView !== 'function') return;
+      el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+      // A cell wider than the room beside Activity shows its start, never hides it under Activity.
+      const sticky = heads.current.get(TITLE_FIELD_KEY);
+      const wrap = wrapRef.current;
+      if (!sticky || !wrap || el === sticky || el.classList.contains('v3-bk-sticky')) return;
+      const hidden = sticky.getBoundingClientRect().right + CELL_GAP - el.getBoundingClientRect().left;
+      if (hidden > 0) wrap.scrollLeft -= hidden;
+    }, CARET_SETTLE_MS);
+    return () => window.clearTimeout(timer);
   }, [focused, active]);
 
   /** A cell growing as it is typed in keeps its end above the keyboard. */

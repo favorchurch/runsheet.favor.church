@@ -349,6 +349,8 @@
   min-height: var(--cell);
   border: 0;
   border-radius: 0;
+  /* the cell's pending or failed tint shows through while it is open */
+  background: transparent;
   padding: var(--s2) var(--s3);
   font-size: var(--t-m);
   line-height: 1.4;
