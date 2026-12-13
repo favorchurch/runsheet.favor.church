@@ -11,12 +11,12 @@ export interface HomeService {
   title: string;
   /** "Main Auditorium · 13 activities, ends 10:46 AM" */
   meta?: string;
-  /** The person's role when they serve at this service. */
+  /** The person serves here: their role, or '' when the role is not known. */
   youServe?: string;
   /** "Changed 12 min ago" when there are changes the person has not seen. */
   changed?: string;
-  /** Key roles unfilled; planners only. */
-  unfilled?: number;
+  /** Key roles unfilled, as a count when known; planners only. */
+  unfilled?: number | boolean;
   /** "Grow" for a runsheet only that team may open. */
   teamOnly?: string;
   href: string;
@@ -29,5 +29,8 @@ export interface HomeChange {
   summary: string;
   href: string;
 }
+
+/** At most this many later services on Home; the rest are on Services. */
+export const LATER_LIMIT = 4;
 
 export type SectionData<T> = { state: 'ready'; items: T[] } | { state: 'error' };

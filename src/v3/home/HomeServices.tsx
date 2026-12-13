@@ -11,16 +11,14 @@ import Link from 'next/link';
 import { Dot, Tag } from '@/v3/ui';
 import { LoadError } from '@/v3/roster/LoadError';
 import { AssignmentDate } from '@/v3/roster/parts';
-import type { HomeChange, HomeService, SectionData } from './types';
+import { LATER_LIMIT, type HomeChange, type HomeService, type SectionData } from './types';
 
-/** At most this many later services on Home; the rest are on Services. */
-export const LATER_LIMIT = 4;
 
 function ServiceRow({ service: s, today }: { service: HomeService; today: string }) {
   const flags = [
-    s.youServe ? (
+    s.youServe !== undefined ? (
       <Tag key="serve" tone="quiet" icon={<UserIcon aria-hidden="true" className="v3-ic-s" />}>
-        You serve: {s.youServe}
+        {s.youServe ? `You serve: ${s.youServe}` : 'You serve'}
       </Tag>
     ) : null,
     s.changed ? (
@@ -31,7 +29,11 @@ function ServiceRow({ service: s, today }: { service: HomeService; today: string
     ) : null,
     s.unfilled ? (
       <Tag key="unf" tone="warn" icon={<ExclamationCircleIcon aria-hidden="true" className="v3-ic-s" />}>
-        {s.unfilled === 1 ? '1 key role unfilled' : `${s.unfilled} key roles unfilled`}
+        {s.unfilled === true
+          ? 'Key roles unfilled'
+          : s.unfilled === 1
+            ? '1 key role unfilled'
+            : `${s.unfilled} key roles unfilled`}
       </Tag>
     ) : null,
     s.teamOnly ? (
