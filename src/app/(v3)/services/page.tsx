@@ -1,5 +1,7 @@
 import '@/v3/services/services.css';
 import '@/v3/templates/templates.css';
+import { createBatch } from '@/server-actions/v3/batch/createBatch';
+import { getBatchOptions } from '@/server-actions/v3/batch/getBatchOptions';
 import { createService } from '@/server-actions/v3/services/createService';
 import { getScheduleChoices } from '@/server-actions/v3/services/getScheduleChoices';
 import {
@@ -21,7 +23,7 @@ export default async function ServicesPage() {
   return (
     <ServicesScreen
       data={data}
-      serviceActions={{ getScheduleChoices, createService }}
+      serviceActions={{ getScheduleChoices, createService, getBatchOptions, createBatch }}
       templateActions={{ createTemplate, updateTemplateSettings, duplicateTemplate, deleteTemplate }}
     />
   );
