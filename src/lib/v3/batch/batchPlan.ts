@@ -115,9 +115,12 @@ export function planBatchOptions(input: PlanInput): BatchOptions {
   const chosen = input.onDate.find((s) => s.id === input.scheduleId);
   if (!chosen || !row(input, chosen, input.date, chosen.time)) return none;
 
+  // The chosen schedule wins a same-title tie, so its row (and retry key) is always in the batch.
   const base = sessionBaseName(chosen.name);
-  const sessions = distinct(
-    input.onDate.filter((s) => sessionBaseName(s.name) === base).map((s) => row(input, s, input.date, s.time)),
+  const same = input.onDate.filter((s) => sessionBaseName(s.name) === base);
+  const order = (r: BatchRow) => same.findIndex((s) => s.id === r.scheduleId);
+  const sessions = distinct([chosen, ...same.filter((s) => s !== chosen)].map((s) => row(input, s, input.date, s.time))).sort(
+    (a, b) => order(a) - order(b),
   );
 
   // The chosen date counts as the first date, so the list must start on it.
