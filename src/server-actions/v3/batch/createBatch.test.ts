@@ -372,6 +372,13 @@ describe('getBatchOptions', () => {
     ]);
   });
 
+  it('drops the sessions of a course Rock just shortened, past a stale cached Grow list', async () => {
+    session.mockResolvedValue(growEditor as never);
+    extendGrowCourseUncached('2026-12-26');
+    const result = await getBatchOptions({ campus: 'MNL', type: 'grow', date: '2026-12-19', scheduleId: 70 });
+    expect(result.ok && result.options.course?.map((r) => r.date)).toEqual(['2026-12-19', '2026-12-26']);
+  });
+
   it('returns no options for a one-time session', async () => {
     asEditor();
     const result = await getBatchOptions({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 58 });
