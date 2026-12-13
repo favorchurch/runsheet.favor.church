@@ -5,6 +5,7 @@ import { shellFixtures } from '@/v3/shell/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
+import { editorFixtures } from '@/v3/editor/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -19,4 +20,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...workspaceFixtures,
   ...awarenessFixtures,
   ...historyFixtures,
+  ...editorFixtures,
 };

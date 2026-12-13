@@ -10,7 +10,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
-import { ActivityRow, Button, Dialog, Dot, Menu, Tag, Toast, type MenuItem } from '@/v3/ui';
+import { ActivityRow, Button, Dialog, Dot, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
@@ -37,6 +37,9 @@ import { ViewSelector } from './ViewSelector';
 export const NEW_ACTIVITY_TITLE = 'New activity';
 export const NEW_ACTIVITY_MINUTES = 5;
 const TOAST_MS = 10_000;
+
+// T11: editing layouts. Bulk edit replaces the timeline under the same header.
+export type WorkspaceLayout = 'timeline' | 'bulk';
 
 export interface ServiceWorkspaceProps {
   plan: ServicePlan;
@@ -80,6 +83,21 @@ export interface ServiceWorkspaceProps {
   /** The activity open in this person's editor (null when closed), announced to others. */
   onEditingChange?: (itemId: number | null) => void;
   // end T12
+
+  // T11: editor, save states and bulk edit. All optional: without them the workspace is as above.
+  /** Replaces the planner's header save chip (SPEC sync table). Viewers keep "Updated". */
+  sync?: ReactNode;
+  /** Save marks per activity row: Saving, Saved on this device, Not saved. */
+  rowSync?: Readonly<Record<number, RowSyncState>>;
+  /** `bulk` renders renderBulk in place of the timeline and context column. */
+  layout?: WorkspaceLayout;
+  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean }) => ReactNode;
+  /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
+  overlay?: (rows: PlanActivity[]) => PlanActivity[];
+  /** Told which activities the plan holds after every structural change or reload. */
+  onRowsChange?: (rows: readonly PlanActivity[]) => void;
+  /** Opens the editor on this activity at first render (fixtures and deep links). */
+  initialEditingId?: number;
 }
 
 interface UndoState {
@@ -138,7 +156,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(props.initialEditingId ?? null); // T11: initialEditingId
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
@@ -201,6 +219,11 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   useEffect(() => {
     setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
   }, [plan.activities]);
+
+  // T11: what is shown includes local values; structural writes keep working on `rows`.
+  const { overlay, onRowsChange } = props;
+  const shownRows = useMemo(() => (overlay ? overlay(rows) : rows), [overlay, rows]);
+  useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
 
   const view = teamView(viewId);
   const changeByItem = useMemo(() => {
@@ -326,8 +349,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
   };
 
-  const editing = editingId !== null && renderEditor ? rows.find((row) => row.id === editingId) : undefined;
-  const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const editing = editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = plan.preacherNotes;
   const roleProps = {
     roles: plan.keyRoles,
@@ -390,7 +413,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </p>
         </div>
         <div className="v3-svc-tools">
-          {syncChip}
+          {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
           {props.headerTools}
           {props.moreItems && props.moreItems.length > 0 ? (
             <Menu
@@ -431,6 +454,17 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     );
   }
 
+  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  if (props.layout === 'bulk' && props.renderBulk) {
+    return (
+      <div className="v3-ws v3-ws-bulk">
+        {header}
+        {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
+        {toastEl}
+      </div>
+    );
+  }
+
   return (
     <div className="v3-ws">
       {header}
@@ -449,7 +483,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
           <ul className="v3-ws-list" aria-label="Service flow">
-            {rows.map((activity, index) => {
+            {shownRows.map((activity, index) => {
               const activitySongs = songs?.[activity.id] ?? [];
               const line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
               const open = expanded.has(activity.id);
@@ -502,6 +536,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
                   onToggle={() => toggle(activity.id)}
                   quiet={!isRelevant(activity, view)}
                   flash={props.flash?.has(activity.id)}
+                  sync={props.rowSync?.[activity.id]}
                 >
                   <ActivityBody
                     activity={activity}

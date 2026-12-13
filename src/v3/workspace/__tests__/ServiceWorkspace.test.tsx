@@ -523,3 +523,55 @@ describe('change awareness (T12)', () => {
   });
 });
 // end T12
+
+// T11: editing props (sync, rowSync, layout, renderBulk, overlay, onRowsChange, initialEditingId).
+describe('editing props', () => {
+  it('lets the editing feature replace the planner save chip, while viewers keep Updated', () => {
+    setup({ sync: <span className="v3-sync">1 not saved · Retry</span> });
+    expect(document.querySelector('.v3-svc-tools')).toHaveTextContent('1 not saved · Retry');
+    expect(document.querySelector('.v3-svc-tools')).not.toHaveTextContent('Saved');
+  });
+
+  it('keeps Updated for viewers even when a chip is passed', () => {
+    setup({ plan: fixturePlan({ canEdit: false }), sync: <span>Saving</span>, savedAt: '9:46 AM' });
+    expect(document.querySelector('.v3-svc-tools')).toHaveTextContent('Updated 9:46 AM');
+    expect(document.querySelector('.v3-svc-tools')).not.toHaveTextContent('Saving');
+  });
+
+  it('marks rows with their save state', () => {
+    setup({ rowSync: { [ACT.sermon]: 'notSaved', [ACT.mc2]: 'saving' } });
+    expect(rowButton('Sermon')).toHaveTextContent('Not saved');
+    expect(rowButton('MC2')).toHaveTextContent('Saving');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent(/Saving|Not saved/);
+  });
+
+  it('shows rows through the overlay and keeps structural changes working underneath', async () => {
+    const overlay = (rows: ServicePlan['activities']) => rows.map((r) => (r.id === ACT.sermon ? { ...r, titleText: 'Message' } : r));
+    const onRowsChange = jest.fn();
+    setup({ overlay, onRowsChange });
+    expect(rowButton('Message')).toBeInTheDocument();
+    fireEvent.click(rowButton('Message'));
+    fireEvent.click(within(await openActivityMenu('Message')).getByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => expect(titles().indexOf('Message')).toBe(titles().indexOf('Just A Minute') - 1));
+    expect(onRowsChange.mock.calls.at(-1)?.[0].map((r: { id: number }) => r.id)).toContain(ACT.sermon);
+  });
+
+  it('renders bulk edit under the same header in place of the timeline, with Add activity', async () => {
+    const renderBulk = jest.fn((rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    ));
+    const { actions } = setup({ layout: 'bulk', renderBulk });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith(expect.objectContaining({ afterItemId: ACT.wrapUp })));
+    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+  });
+
+  it('opens the editor on the given activity', () => {
+    setup({ initialEditingId: ACT.sermon, renderEditor: (activity) => <p>Editing {activity.titleText}</p> });
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing Sermon');
+  });
+});
