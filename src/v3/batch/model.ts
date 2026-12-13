@@ -168,6 +168,25 @@ export interface RunRow extends BatchRow {
   state: RunRowState;
   /** The runsheet to open: the created one, or the one that already existed. */
   channelId: number | null;
+  /** false: created, but Rock kept its default content instead of the chosen template's activities. */
+  startApplied?: boolean;
+}
+
+/** Created rows whose template was not applied (only a template start can miss). */
+export const startMissed = (rows: RunRow[], fromTemplate: boolean) =>
+  fromTemplate ? rows.filter((r) => r.state === 'done' && r.startApplied === false).length : 0;
+
+/** The warning of a result where Rock created runsheets without the template's activities. */
+export function startNote(rows: RunRow[], fromTemplate: boolean): { title: string; body: string } | null {
+  const missed = startMissed(rows, fromTemplate);
+  if (missed === 0) return null;
+  return {
+    title: `The template was not applied to ${plural(missed, 'runsheet')}.`,
+    body:
+      missed === 1
+        ? "It has Rock's default content. Open it to add the starting activities."
+        : "They have Rock's default content. Open each one to add the starting activities.",
+  };
 }
 
 export const runCounts = (rows: RunRow[]) => ({
@@ -202,6 +221,18 @@ export function resultBody(rows: RunRow[], fromTemplate: boolean): { text: strin
   if (fail > 0) return null;
   const skipped = skip === 0 ? '' : `${skip} skipped because ${skip === 1 ? 'it already has' : 'they already have'} a runsheet.`;
   if (done === 0) return { text: '', muted: skipped };
-  const start = fromTemplate ? 'Each one starts from the template' : 'Each one starts empty';
+  const missed = startMissed(rows, fromTemplate);
+  if (missed > 0 && missed < done) {
+    const applied = done - missed;
+    return {
+      text: `${applied} ${applied === 1 ? 'starts' : 'start'} from the template and ${missed} with Rock's default content. All are visible to people with access.`,
+      muted: skipped,
+    };
+  }
+  const start = !fromTemplate
+    ? 'Each one starts empty'
+    : missed > 0
+      ? "Each one starts with Rock's default content, not the template,"
+      : 'Each one starts from the template';
   return { text: `${start} and is visible to people with access.`, muted: skipped };
 }

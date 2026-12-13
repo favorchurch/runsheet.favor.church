@@ -9,6 +9,7 @@ import {
   parseCount,
   previewSummary,
   resultBody,
+  startNote,
   resultTitle,
   rowText,
   serviceName,
@@ -97,6 +98,27 @@ describe('batch view model', () => {
     expect(parseCount('4', 8)).toBe(4);
     expect(parseCount(' 8 ', 8)).toBe(8);
     for (const bad of ['1', '9', '12', '', '4.5', '-3', 'four']) expect(parseCount(bad, 8)).toBeNull();
+  });
+
+  it('says when Rock created runsheets without the template', () => {
+    const all = [row({ state: 'done', startApplied: false }), row({ state: 'done', startApplied: false })];
+    expect(resultBody(all, true)).toEqual({ text: "Each one starts with Rock's default content, not the template, and is visible to people with access.", muted: '' });
+    expect(startNote(all, true)).toEqual({
+      title: 'The template was not applied to 2 runsheets.',
+      body: "They have Rock's default content. Open each one to add the starting activities.",
+    });
+    const mixed = [row({ state: 'done', startApplied: true }), row({ state: 'done', startApplied: false }), row({ state: 'skip' })];
+    expect(resultBody(mixed, true)).toEqual({
+      text: "1 starts from the template and 1 with Rock's default content. All are visible to people with access.",
+      muted: '1 skipped because it already has a runsheet.',
+    });
+    expect(startNote(mixed, true)?.title).toBe('The template was not applied to 1 runsheet.');
+    // A failed run still warns about the created rows without the template.
+    expect(startNote([row({ state: 'done', startApplied: false }), row({ state: 'fail' })], true)).not.toBeNull();
+    // An empty start has no template to miss.
+    expect(startNote(all, false)).toBeNull();
+    expect(resultBody(all, false)?.text).toBe('Each one starts empty and is visible to people with access.');
+    expect(startNote([row({ state: 'done', startApplied: true })], true)).toBeNull();
   });
 
   it('titles and explains each result', () => {
