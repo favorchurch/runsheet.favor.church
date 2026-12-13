@@ -30,6 +30,7 @@ import {
   type ServiceRowView,
 } from './model';
 import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
+import { knownRunsheets } from '@/v3/batch/model';
 import type { ServiceActions, ServicesPageData } from './types';
 
 export interface ServicesScreenProps {
@@ -73,6 +74,7 @@ export function ServicesScreen({
   );
   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
   const canCreate = data.canPlan && data.planning.length > 0;
+  const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
 
   const header = (
     <PageHeader
@@ -230,6 +232,7 @@ export function ServicesScreen({
             initialCampus={campus}
             actions={serviceActions}
             now={now}
+            knownRunsheets={known}
             {...sheetProps}
           />
           <TemplateFormDialog
