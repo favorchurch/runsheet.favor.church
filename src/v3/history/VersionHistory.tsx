@@ -32,6 +32,8 @@ export interface VersionHistoryProps {
 }
 
 const ROW_COLUMNS = { gridTemplateColumns: 'minmax(0, 1fr) auto' } as const;
+/** The versions sit in one card (D10, M40); the last row's rule is the card's edge. */
+const CARD = { border: '1px solid var(--rule)', borderRadius: 'var(--r2)', background: 'var(--surface)', overflow: 'hidden' } as const;
 
 function outcomeOf(total: number, saved: number, conflicts: number, failure: string | null, when: string): Outcome {
   if (failure) {
@@ -139,9 +141,9 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
     body = <p className="v3-muted">No saved changes yet.</p>;
   } else {
     body = (
-      <ul className="v3-rows" aria-label="Versions">
+      <ul className="v3-rows" aria-label="Versions" style={CARD}>
         {versions.map((version, index) => (
-          <li key={version.revision}>
+          <li key={version.revision} style={index === versions.length - 1 ? { borderBottom: 0 } : undefined}>
             <div className="v3-row" style={ROW_COLUMNS}>
               <span>
                 <span className="v3-row-m">
