@@ -1,11 +1,12 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { formatChannelDateSortKey } from '@/lib/runsheetDate';
 import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
-import type { RunsheetChannelOption } from '@/server-actions/rockGetAvailableRunsheetChannels';
+import { rockFindRunsheetChannelsByDate, type RunsheetChannelOption } from '@/server-actions/rockGetAvailableRunsheetChannels';
 
 export interface ExistingRunsheetLookupProps {
+  lookupDateScoped?: boolean;
   existingChannels?: readonly RunsheetChannelOption[];
   existingChannelsLoading?: boolean;
   existingChannelsFailed?: boolean;
@@ -14,6 +15,31 @@ export interface ExistingRunsheetLookupProps {
 
 export function normalizeRunsheetTitle(title: string): string {
   return title.split('//').map((part) => part.trim().replace(/\s+/g, ' ').toLowerCase()).join('//');
+}
+
+export function useExistingRunsheetLookup(date: string, campus: RunsheetCampusCode | null, props: ExistingRunsheetLookupProps) {
+  const enabled = Boolean(props.lookupDateScoped && props.onOpenExisting && date);
+  const key = `${campus || ''}:${date}`;
+  const [result, setResult] = useState<{ key: string; channels: RunsheetChannelOption[]; success: boolean }>();
+  useEffect(() => {
+    if (!enabled) return;
+    let cancelled = false;
+    setResult(undefined);
+    rockFindRunsheetChannelsByDate(date, campus)
+      .then((response) => { if (!cancelled) setResult({ key, ...response }); })
+      .catch(() => { if (!cancelled) setResult({ key, channels: [], success: false }); });
+    return () => { cancelled = true; };
+  }, [enabled, date, campus, key]);
+  if (!enabled) return {
+    channels: props.existingChannels || [],
+    loading: Boolean(props.existingChannelsLoading),
+    failed: Boolean(props.existingChannelsFailed),
+  };
+  return {
+    channels: result?.key === key ? result.channels : [],
+    loading: result?.key !== key,
+    failed: result?.key === key && !result.success,
+  };
 }
 
 interface ExistingRunsheetsSectionProps extends ExistingRunsheetLookupProps {

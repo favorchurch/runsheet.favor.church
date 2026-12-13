@@ -6,7 +6,7 @@ import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/se
 import { rockGetScheduleOptions, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
-import { ExistingRunsheetsSection, normalizeRunsheetTitle, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
+import { ExistingRunsheetsSection, normalizeRunsheetTitle, useExistingRunsheetLookup, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
 import { buildGrowRunsheetTitle, GROW_CONTENT_CHANNEL_CATEGORY_ID, GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
 import type { RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
 import toast from 'react-hot-toast';
@@ -131,6 +131,24 @@ export function titleCampusError(
     : 'You are not authorized to create runsheets for any campus.';
 }
 
+/** Confirmed campus-calendar time outranks a time fragment in a Rock name. */
+function buildScheduledTitle(schedule: ScheduleOption, date: string, categoryName?: string) {
+  const campus = extractRunsheetCampus(categoryName || '');
+  const confirmed = campus && !isSundayCategoryName(categoryName) && schedule.confirmedOccurrence?.date === date
+    ? schedule.confirmedOccurrence.time
+    : undefined;
+  if (schedule.categoryId === GROW_SCHEDULE_CATEGORY_ID) {
+    return buildGrowRunsheetTitle(schedule.name, date, confirmed || schedule.timeLabel);
+  }
+  const normal = generateRunsheetTitle(schedule.name, date, schedule.timeLabel, categoryName);
+  if (!confirmed || !campus) return normal;
+  const split = normal.lastIndexOf(' // ');
+  const withConfirmedTime = `${normal.slice(0, split)} // ${confirmed}`;
+  return extractRunsheetCampuses(withConfirmedTime).length === 0
+    ? `${campus} ${withConfirmedTime}`
+    : withConfirmedTime;
+}
+
 interface CreateRunsheetFormProps extends ExistingRunsheetLookupProps {
   runsheetCampuses?: string[];
   growOnly?: boolean;
@@ -150,9 +168,10 @@ export function CreateRunsheetForm({
   onCreated,
   onCancel,
   onSavingChange,
-  existingChannels = [],
-  existingChannelsLoading = false,
-  existingChannelsFailed = false,
+  lookupDateScoped,
+  existingChannels: pickerChannels = [],
+  existingChannelsLoading: pickerLoading = false,
+  existingChannelsFailed: pickerFailed = false,
   onOpenExisting,
 }: CreateRunsheetFormProps) {
   const [categories, setCategories] = useState<ContentChannelCategoryOption[]>([]);
@@ -285,19 +304,9 @@ export function CreateRunsheetForm({
   useEffect(() => {
     const selectedCategory = categories.find((c) => c.id === selectedCategoryId);
     const selectedSchedule = schedules.find((s) => s.name === session);
-    // Grow titles must match the Grow sync's format, or the sync would duplicate them.
-    if (selectedSchedule?.categoryId === GROW_SCHEDULE_CATEGORY_ID) {
-      setTitle(buildGrowRunsheetTitle(selectedSchedule.name, date, selectedSchedule.timeLabel));
-      return;
-    }
-    const autoTitle = generateRunsheetTitle(
-      session,
-      date,
-      selectedSchedule?.confirmedOccurrence?.date === date && !isSundayCategoryName(selectedCategory?.name)
-        ? selectedSchedule.confirmedOccurrence.time
-        : selectedSchedule?.timeLabel,
-      selectedCategory?.name
-    );
+    const autoTitle = selectedSchedule
+      ? buildScheduledTitle(selectedSchedule, date, selectedCategory?.name)
+      : generateRunsheetTitle(session, date, undefined, selectedCategory?.name);
     setTitle(autoTitle);
   }, [session, date, selectedCategoryId, categories, schedules, selectedSchedule]);
 
@@ -330,12 +339,21 @@ export function CreateRunsheetForm({
   // These are the same already-authorized channels as the Runsheet picker.
   // Opening one uses the ordinary view route; it does not create or link a Rock record.
   const isBatch = batchCreateDateWide || batchCreateUpcoming;
+  const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
+  const suggestionCampus = extractRunsheetCampus(selectedCategory?.name || '');
+  const eventLookup = lookupDateScoped && !growOnly && Boolean(selectedCategory) && !isSundayCategoryName(selectedCategory?.name);
+  const { channels: existingChannels, loading: existingChannelsLoading, failed: existingChannelsFailed } =
+    useExistingRunsheetLookup(date, suggestionCampus, {
+      lookupDateScoped: eventLookup,
+      existingChannels: pickerChannels,
+      existingChannelsLoading: pickerLoading,
+      existingChannelsFailed: pickerFailed,
+      onOpenExisting,
+    });
   const normalizedTitle = normalizeRunsheetTitle(title);
   const exactMatch = onOpenExisting && normalizedTitle
     ? existingChannels.find((channel) => normalizeRunsheetTitle(channel.name) === normalizedTitle)
     : undefined;
-  const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
-  const suggestionCampus = extractRunsheetCampus(selectedCategory?.name || '');
   const showRockSuggestions = !growOnly && suggestionCampus && !isSundayCategoryName(selectedCategory?.name);
   const rockSuggestions = showRockSuggestions && loadedScheduleKey === `${selectedCategoryId}:${date}`
     ? schedules.flatMap((schedule) => {
@@ -343,9 +361,7 @@ export function CreateRunsheetForm({
       if (!occurrence || occurrence.date !== date || !schedule.name.toLowerCase().includes(scheduleSearch.trim().toLowerCase())) return [];
       // The existing picker selects by name, so don't recommend ambiguous rows.
       if (schedules.some((other) => other.id !== schedule.id && other.name === schedule.name)) return [];
-      const suggestedTitle = schedule.categoryId === GROW_SCHEDULE_CATEGORY_ID
-        ? buildGrowRunsheetTitle(schedule.name, date, occurrence.time)
-        : generateRunsheetTitle(schedule.name, date, occurrence.time, selectedCategory?.name);
+      const suggestedTitle = buildScheduledTitle(schedule, date, selectedCategory?.name);
       if (extractRunsheetCampus(suggestedTitle) !== suggestionCampus) return [];
       const existing = existingChannels.find((channel) => normalizeRunsheetTitle(channel.name) === normalizeRunsheetTitle(suggestedTitle));
       return [{ schedule, occurrence, existing, suggestedTitle }];
@@ -359,7 +375,7 @@ export function CreateRunsheetForm({
     }
 
     // Keep this check in the submit handler too, not only on the button.
-    if (!isBatch && exactMatch) return;
+    if (!isBatch && (exactMatch || (eventLookup && existingChannelsLoading))) return;
 
     const finalTitle = title.trim();
 
@@ -520,14 +536,14 @@ export function CreateRunsheetForm({
       return;
     }
 
-    const res = await rockCreateServiceRunsheet(
-      finalTitle,
-      Number(selectedTypeId || 13),
-      Number(selectedCategoryId)
-    );
+    const typeId = Number(selectedTypeId || 13);
+    const categoryId = Number(selectedCategoryId);
+    const res = eventLookup
+      ? await rockCreateServiceRunsheet(finalTitle, typeId, categoryId, { skipIfExists: true })
+      : await rockCreateServiceRunsheet(finalTitle, typeId, categoryId);
 
     if (res.success && res.id) {
-      const successMsg = `Successfully created "${finalTitle}"!`;
+      const successMsg = res.skipped ? `Opened existing "${finalTitle}".` : `Successfully created "${finalTitle}"!`;
       setStatus({
         type: 'success',
         message: successMsg,
@@ -827,7 +843,7 @@ export function CreateRunsheetForm({
             </button>
             <button
               type="submit"
-              disabled={status.type === 'loading' || (!isBatch && !!exactMatch)}
+              disabled={status.type === 'loading' || (!isBatch && (!!exactMatch || (eventLookup && existingChannelsLoading)))}
               className="flex flex-1 items-center justify-center rounded-lg bg-blue-600 px-4 py-3 text-sm font-semibold text-white hover:bg-blue-700 focus:outline-none cursor-pointer disabled:opacity-50"
             >
               {status.type === 'loading'

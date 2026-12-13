@@ -5,7 +5,7 @@ import { ALL_CAMPUSES, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/
 import { MAX_ONE_OFF_SESSIONS, ONE_OFF_CAMPUS_CLOCK, planOneOffSessions } from '@/lib/oneOffRunsheet';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { CreateRunsheetForm } from './CreateRunsheetForm';
-import { ExistingRunsheetsSection, normalizeRunsheetTitle, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
+import { ExistingRunsheetsSection, normalizeRunsheetTitle, useExistingRunsheetLookup, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
 
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none';
 const linkClass = 'font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50';
@@ -30,9 +30,11 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
   const nextTimeId = useRef(1);
   const allowedCampus = campuses.includes(campus) ? campus : campuses[0];
 
+  const matched = useExistingRunsheetLookup(date, allowedCampus || null, lookup);
+
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (savingRef.current || !allowedCampus) return;
+    if (savingRef.current || !allowedCampus || (lookup.lookupDateScoped && matched.loading)) return;
 
     const planned = planOneOffSessions(name, allowedCampus, date, times.map((time) => time.value));
     if (!planned.sessions) {
@@ -49,7 +51,7 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
     try {
       for (const { title } of planned.sessions) {
         const normalized = normalizeRunsheetTitle(title);
-        const known = lookup.existingChannels?.find((channel) => normalizeRunsheetTitle(channel.name) === normalized);
+        const known = matched.channels.find((channel) => normalizeRunsheetTitle(channel.name) === normalized);
         if (known) {
           results.push({ title, id: known.id, status: 'existing' });
           continue;
@@ -148,7 +150,7 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
           </div>
         </fieldset>
 
-        {date && <ExistingRunsheetsSection {...lookup} date={date} campus={allowedCampus || null} disabled={saving} />}
+        {date && <ExistingRunsheetsSection {...lookup} existingChannels={matched.channels} existingChannelsLoading={matched.loading} existingChannelsFailed={matched.failed} date={date} campus={allowedCampus || null} disabled={saving} />}
         {error && <p role="alert" className="text-sm font-semibold text-rose-800">{error}</p>}
         {outcomes.length > 0 && (
           <section aria-label="Session results" aria-live="polite" className="space-y-2 rounded-lg bg-slate-50 p-3 text-sm">
@@ -184,7 +186,7 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
         )}
         <div className="flex gap-3">
           <button type="button" onClick={onCancel} disabled={saving} className="flex-1 rounded-lg border px-3 py-2 text-sm font-semibold text-slate-800">Cancel</button>
-          <button type="submit" disabled={saving || !allowedCampus} className="flex-1 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
+          <button type="submit" disabled={saving || !allowedCampus || (lookup.lookupDateScoped && matched.loading)} className="flex-1 rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">
             {saving ? 'Saving sessions…' : 'Create or reuse runsheets'}
           </button>
         </div>

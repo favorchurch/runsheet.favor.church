@@ -597,6 +597,7 @@ export function RunsheetManager({
               <CreateRunsheetPanel
                 runsheetCampuses={userCampuses}
                 growOnly={growOnly}
+                lookupDateScoped
                 existingChannels={availableChannels}
                 existingChannelsLoading={channelsLoading}
                 existingChannelsFailed={channelsQuery.isError}

@@ -12,6 +12,7 @@ jest.mock('@/auth0-hooks/server/getServerSession', () => ({ getServerSession: je
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn().mockResolvedValue({}) }));
 jest.mock('@/server-actions/getRockContentChannelOptions');
 jest.mock('@/server-actions/rockGetScheduleOptions');
+jest.mock('@/server-actions/rockGetAvailableRunsheetChannels');
 jest.mock('@/server-actions/rockCreateServiceRunsheet');
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 
@@ -28,6 +29,7 @@ import { planOneOffSessions } from '@/lib/oneOffRunsheet';
 import { matchRockSchedule } from '@/lib/rockServiceSchedule';
 import { getRunsheetKind } from '@/lib/runsheetKind';
 import { getRockContentChannelOptions } from '@/server-actions/getRockContentChannelOptions';
+import { rockFindRunsheetChannelsByDate } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetScheduleOptions } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 
@@ -200,6 +202,28 @@ describe('CreateRunsheetForm campus options', () => {
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2030-12-16' } });
     expect(box.queryByRole('button', { name: /4PM/ })).not.toBeInTheDocument();
     await box.findByText(/No confirmed matches shown/);
+  });
+
+  it('uses the authorized archive rather than the picker and honors the confirmed time for an unmarked Rock event', async () => {
+    const date = '2020-12-15';
+    const name = 'MNL Winter Program // December 15, 2020 // 4PM';
+    const onOpenExisting = jest.fn();
+    (rockFindRunsheetChannelsByDate as jest.Mock).mockResolvedValue({ success: true, channels: [{ id: 89, name, time: '4PM' }] });
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (category: number, day: string) => ({
+      success: true,
+      schedules: category === 590 && day === date ? [
+        { id: 6, name: 'Winter Program 11AM', categoryId: 481, timeLabel: '11AM', confirmedOccurrence: { date, time: '4PM' } },
+      ] : [],
+    }));
+    render(<CreateRunsheetForm runsheetCampuses={['MNL']} lookupDateScoped onOpenExisting={onOpenExisting} />);
+    fireEvent.change(await screen.findByLabelText('Category'), { target: { value: '590' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: date } });
+    await waitFor(() => expect(rockFindRunsheetChannelsByDate).toHaveBeenCalledWith(date, 'MNL'));
+    const box = within(screen.getByRole('region', { name: 'Rock event suggestions' }));
+    fireEvent.click(await box.findByRole('button', { name: 'Open runsheet for Winter Program 11AM · 4PM' }));
+    expect(onOpenExisting).toHaveBeenCalledWith(89);
+    expect(screen.getByLabelText('Runsheet Title')).toHaveValue(name);
+    expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
   });
 
   it('does not submit a duplicate of a visible runsheet even when search hides other matches', async () => {

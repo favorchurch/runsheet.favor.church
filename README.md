@@ -70,8 +70,8 @@ marker. It does not create an RSVP event or Rock Schedule, and it does not
 inherit a schedule's Rock roster by name.
 
 Under **Rock schedule**, choose the campus's event category and a date.
-Search the confirmed Rock sessions by name. Select a session to prepare its
-runsheet or open an existing match. Suggestions do not write to Rock schedules.
+Search confirmed Rock sessions by name, including completed sessions on that date. Select a session to prepare its
+runsheet or open an existing match, including archived runsheets you can edit. Suggestions do not write to Rock schedules.
 The Sunday picker is unchanged.
 
 ## Cell formatting

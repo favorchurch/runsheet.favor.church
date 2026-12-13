@@ -1,6 +1,6 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
+import { rockGetAvailableRunsheetChannels, rockFindRunsheetChannelsByDate } from '@/server-actions/rockGetAvailableRunsheetChannels';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
@@ -104,5 +104,41 @@ describe('rockGetAvailableRunsheetChannels campus scoping', () => {
         true,
       ),
     ).toEqual([]);
+  });
+});
+
+describe('archived date lookup', () => {
+  const date = '2020-10-04';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.mocked(rockGet).mockImplementation(async (_url, query) => {
+      const filter = (query as Record<string, string>)?.$filter || '';
+      if (filter.includes('Id lt 100')) return [
+        { Id: 10, Name: 'BNE Special // October 4, 2020 // 4PM' },
+        { Id: 9, Name: 'MNL Special // October 4, 2020 // 4PM' },
+      ];
+      if (filter.includes('Id lt 9')) return [];
+      return Array.from({ length: 200 }, (_, i) => ({
+        Id: 299 - i, Name: 'MNL New // October 4, 2099 // 10AM',
+      }));
+    });
+  });
+
+  it('finds an authorized archive beyond the latest 200 and excludes other campuses', async () => {
+    jest.mocked(getRockSession).mockResolvedValue({
+      rolesMap: { editor: ['editor-1'] },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+    } as any);
+    expect((await rockFindRunsheetChannelsByDate(date, 'MNL')).channels.map((channel) => channel.id)).toEqual([9]);
+    expect((await rockFindRunsheetChannelsByDate(date, 'BNE')).channels).toEqual([]);
+  });
+
+  it('never returns archives to a viewer without edit access', async () => {
+    jest.mocked(getRockSession).mockResolvedValue({
+      rolesMap: { viewer: ['viewer-1'] },
+      access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: [] },
+    } as any);
+    expect((await rockFindRunsheetChannelsByDate(date, null)).channels).toEqual([]);
   });
 });

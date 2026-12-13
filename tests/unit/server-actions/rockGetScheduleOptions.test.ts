@@ -399,6 +399,18 @@ describe('rockGetScheduleOptions - date filtering reads RDATE lists', () => {
     expect(sundayFallback.schedules.every((s) => !s.confirmedOccurrence)).toBe(true);
   });
 
+  it('finds a completed one-off on its past date but does not offer it on other dates', async () => {
+    const past = { Id: 477, Name: 'Winter Special', CategoryId: 481, iCalendarContent: ical('DTSTART:20261001T160000') };
+    mockRockGet.mockImplementation(async (url: string) => {
+      if (url === '/Categories') return SCHEDULE_CATEGORIES as any;
+      if (url === '/Categories/590') return { Id: 590, Name: 'MNL | ALL EVENTS' } as any;
+      if (url === '/Schedules') return [past] as any;
+      return null;
+    });
+    expect((await rockGetScheduleOptions(590, '2026-10-01')).schedules[0]?.confirmedOccurrence).toEqual({ date: '2026-10-01', time: '4PM' });
+    expect((await rockGetScheduleOptions(590, '2026-10-02')).schedules).toEqual([]);
+  });
+
   it('drops an RDATE course after its last date', async () => {
     const res = await rockGetScheduleOptions(590, '2026-10-27');
 
