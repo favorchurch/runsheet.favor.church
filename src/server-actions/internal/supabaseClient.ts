@@ -16,7 +16,7 @@ export type SupabaseServerClient =
  */
 export function getSupabaseServerClient(): SupabaseServerClient {
   const env = readSupabaseEnv();
-  if (!env.url || !env.serviceRoleKey) return { ok: false, reason: 'missing-env' };
+  if (!env.url || !env.serviceRoleKey || !env.prefix.trim()) return { ok: false, reason: 'missing-env' };
 
   const prefix = resolveSupabasePrefix(env.prefix);
   if (!prefix) return { ok: false, reason: 'invalid-prefix' };

@@ -235,9 +235,18 @@ export async function resolveEventSuggestion(input: ResolveEventSuggestionInput)
     const now = new Date().toISOString();
     // A pending row is claimed by moving it off pending. A stalled accept is
     // re-claimed by its old resolved_at, so only one retry takes it over.
+    // The claim clears stored runsheet ids: the create reports sessions that
+    // already exist, and an empty list lets a claim that dies mid-create be
+    // retaken once it counts as stalled.
     const retakeStalled = action === 'accept' && isStalledAccept(row, Date.now());
     const claimQuery = table()
-      .update({ status: targetStatus, resolved_by_person_id: personId, resolved_at: now, updated_at: now })
+      .update({
+        status: targetStatus,
+        resolved_by_person_id: personId,
+        resolved_at: now,
+        updated_at: now,
+        ...(action === 'accept' ? { created_runsheet_ids: [] } : {}),
+      })
       .eq('id', row.id)
       .eq('campus', row.campus);
     const claim = await (retakeStalled
