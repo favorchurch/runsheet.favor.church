@@ -104,6 +104,28 @@ describe('listServices access', () => {
   });
 });
 
+describe('listServices paging', () => {
+  const firstPage = Array.from({ length: 200 }, (_, i) => ({ Id: 5000 - i, Name: `BNE Sunday // December 20, 2026 // ${(i % 12) + 1}AM` }));
+  const filters = () => jest.mocked(rockGet).mock.calls.map(([, p]) => String((p as { $filter?: string }).$filter));
+
+  it('reads past the first page, fresh and keyed on the last Id, so older archived runsheets still list', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockImplementation((async (_url: string, params?: { $filter?: string }) =>
+      params?.$filter?.includes('Id lt 4801') ? [{ Id: 12, Name: 'MNL Crowne // March 1, 2026 // 9AM' }] : firstPage) as never);
+    expect(groups(await listServices({ archived: true }))).toEqual([['archived', [12]]]);
+    expect(filters()).toEqual(['ContentChannelTypeId eq 13', 'ContentChannelTypeId eq 13 and Id lt 4801']);
+    expect(jest.mocked(rockGet).mock.calls.every(([, , noCache]) => noCache === true)).toBe(true);
+  });
+
+  it('lists a runsheet once even when two pages both return it', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    const page = [...firstPage.slice(0, 199), { Id: 4801, Name: 'MNL Crowne // March 1, 2026 // 9AM' }];
+    jest.mocked(rockGet).mockImplementation((async (_url: string, params?: { $filter?: string }) =>
+      params?.$filter?.includes('Id lt') ? [{ Id: 4801, Name: 'MNL Crowne // March 1, 2026 // 9AM' }] : page) as never);
+    expect(groups(await listServices({ archived: true }))).toEqual([['archived', [4801]]]);
+  });
+});
+
 describe('listServices filters and flags', () => {
   it('filters by type, campus and search', async () => {
     session.mockResolvedValue(editorOf('MNL') as never);

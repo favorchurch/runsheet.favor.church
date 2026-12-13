@@ -2,7 +2,6 @@
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
-import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -28,6 +27,7 @@ import {
 import { canAddSchedules, creatableServiceTypes } from '@/lib/v3/services/servicePermissions';
 import { buildServiceTitle } from '@/lib/v3/services/serviceTitle';
 import type { RunsheetItemRow } from '@/types/Runsheet';
+import { claimLease, type Lease } from './createLease';
 import { loadScheduleChoices } from './scheduleChoices';
 
 export type { CreateServiceInput, CreateServiceFieldErrors };
@@ -49,6 +49,8 @@ export type CreateServiceResult =
   | { ok: false; code: 'validation'; fieldErrors: CreateServiceFieldErrors }
   /** The same service is being created by another request right now; nothing was written by this one. */
   | { ok: false; code: 'in_progress'; message: string }
+  /** The shared create lock could not be reached; nothing was written. */
+  | { ok: false; code: 'unavailable'; message: string }
   /** Not allowed; nothing was written. */
   | { ok: false; code: 'forbidden'; message: string }
   /** Rock refused the schedule; nothing was created. Keep the sheet and its entries. */
@@ -119,38 +121,6 @@ async function addRockSchedule(
   );
   if (Number.isNaN(id)) throw new Error('Rock returned no schedule id');
   return { id, created: true };
-}
-
-const CREATE_LOCK_TTL_SECONDS = 120;
-const memoryLocks = new Map<string, number>();
-
-/**
- * Claims the right to create one service (keyed by its title), so a double
- * submit cannot add two schedules or two runsheets. Redis when configured,
- * else this instance's memory.
- */
-async function claimCreate(key: string): Promise<boolean> {
-  if (isRedisEnabled()) {
-    try {
-      return (await redisCommand<string>(['SET', key, '1', 'NX', 'EX', CREATE_LOCK_TTL_SECONDS])) === 'OK';
-    } catch (error) {
-      console.warn('[v3/services] create lock unavailable, using memory', error instanceof Error ? error.message : error);
-    }
-  }
-  const now = Date.now();
-  if ((memoryLocks.get(key) ?? 0) > now) return false;
-  memoryLocks.set(key, now + CREATE_LOCK_TTL_SECONDS * 1000);
-  return true;
-}
-
-async function releaseCreate(key: string): Promise<void> {
-  memoryLocks.delete(key);
-  if (!isRedisEnabled()) return;
-  try {
-    await redisCommand(['DEL', key]);
-  } catch {
-    // The lock expires on its own.
-  }
 }
 
 /** Replaces a new runsheet's activities with the chosen start; false when Rock did not take them. */
@@ -249,14 +219,14 @@ export async function createService(input: CreateServiceInput): Promise<CreateSe
     const access = await assertRunsheetEditAccess(session, title);
     if (!access.allowed) return forbidden(access.error || CREATE_SERVICE_ERRORS.type);
 
-    const lockKey = `runsheet:v3:create-service:${title.toLowerCase()}`;
-    if (!(await claimCreate(lockKey))) {
-      return { ok: false, code: 'in_progress', message: CREATE_SERVICE_ERRORS.inProgress };
-    }
+    // One create per service at a time, so a double submit cannot add two schedules or runsheets.
+    const claim = await claimLease(`runsheet:v3:create-service:${title.toLowerCase()}`);
+    if (claim.status === 'busy') return { ok: false, code: 'in_progress', message: CREATE_SERVICE_ERRORS.inProgress };
+    if (claim.status === 'unavailable') return { ok: false, code: 'unavailable', message: CREATE_SERVICE_ERRORS.unavailable };
     try {
-      return await writeService(title, scheduleId, newSchedule, startRows);
+      return await writeService(claim.lease, title, scheduleId, newSchedule, startRows);
     } finally {
-      await releaseCreate(lockKey);
+      await claim.lease.release();
     }
   } catch (error) {
     console.error('[v3/services] create service failed', error instanceof Error ? error.message : error);
@@ -266,14 +236,17 @@ export async function createService(input: CreateServiceInput): Promise<CreateSe
 
 /** The Rock writes, in order: schedule (if new), runsheet, starting activities. */
 async function writeService(
+  lease: Lease,
   title: string,
   existingScheduleId: number | null,
   newSchedule: { name: string; rule: ScheduleRule; categoryId: number } | null,
   startRows: RunsheetItemRow[] | null,
 ): Promise<CreateServiceResult> {
+  const leaseLost = (): CreateServiceResult => ({ ok: false, code: 'in_progress', message: CREATE_SERVICE_ERRORS.inProgress });
   let scheduleId = existingScheduleId;
   let scheduleCreated = false;
   if (newSchedule) {
+    if (!(await lease.renew())) return leaseLost();
     try {
       const added = await addRockSchedule(newSchedule.name, newSchedule.rule, newSchedule.categoryId);
       scheduleId = added.id;
@@ -289,6 +262,11 @@ async function writeService(
       ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
       : { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
 
+  if (!(await lease.renew())) {
+    return newSchedule
+      ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
+      : leaseLost();
+  }
   let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
   try {
     created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
