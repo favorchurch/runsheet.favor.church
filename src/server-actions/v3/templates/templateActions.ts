@@ -20,7 +20,6 @@ import {
   FALSE_VALUE,
   buildTemplateChannelName,
   isTemplateChannelName,
-  planDefaultWrites,
   resolveDefaultTemplate,
   toTemplateRecord,
   validateTemplateName,
@@ -28,12 +27,12 @@ import {
   type TemplateRecord,
   type TemplateType,
 } from '@/lib/v3/templates/model';
+import { DefaultConflictError, clearDefault, readTemplateRecords, setSoleDefault } from '@/lib/v3/templates/defaults';
 import {
   applyAttributeWrites,
   createRunsheetChannel,
   ensureTemplateAttributes,
   getTemplateChannel,
-  listTemplateChannels,
 } from '@/lib/v3/templates/rock';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -129,18 +128,9 @@ async function loadRows(sourceId: number, source: TemplateCopySource): Promise<{
   return { rows: buildTemplateCopyRows(details.data.items, details.data.columns, source), details: details.data };
 }
 
-async function allTemplates(): Promise<TemplateRecord[]> {
-  return (await listTemplateChannels(rock)).flatMap((channel) => toTemplateRecord(channel) ?? []);
-}
-
 async function readRecord(id: number): Promise<TemplateRecord | null> {
   const channel = await getTemplateChannel(rock, id);
   return channel ? toTemplateRecord(channel) : null;
-}
-
-/** Makes `target` the only default of its campus and type, in one action. */
-async function makeDefault(target: { id: number; campus: RunsheetCampusCode; type: TemplateType }): Promise<void> {
-  await applyAttributeWrites(rock, planDefaultWrites(await allTemplates(), target));
 }
 
 async function createWithRows(input: {
@@ -173,7 +163,7 @@ async function createWithRows(input: {
     copyFailed = !saved.success;
   }
   // A template whose rows failed to copy is never made the default.
-  if (input.isDefault && !copyFailed) await makeDefault({ id, campus: input.campus, type: input.type });
+  if (input.isDefault && !copyFailed) await setSoleDefault(rock, { id, campus: input.campus, type: input.type });
 
   const template = await readRecord(id);
   if (!template) return invalid(FAILED);
@@ -192,7 +182,7 @@ export async function listTemplates(campus?: RunsheetCampusCode): Promise<
     const view = assertRunsheetViewAccess(session);
     if (!view.allowed) return deny(view.error);
 
-    const [records, growSchedules] = await Promise.all([allTemplates(), hasGrowRole(session) ? fetchGrowSchedules() : []]);
+    const [records, growSchedules] = await Promise.all([readTemplateRecords(rock), hasGrowRole(session) ? fetchGrowSchedules() : []]);
     const visible = records.filter(
       (t) => (campus === undefined || t.campus === campus) && canViewRunsheetChannel(session, t.channelName, growSchedules),
     );
@@ -253,6 +243,7 @@ export async function createTemplate(raw: CreateTemplateInput): Promise<Template
       copy,
     });
   } catch (error) {
+    if (error instanceof DefaultConflictError) return invalid(`${error.message} Reload and try again.`);
     console.error('[v3-templates] create failed', error instanceof Error ? error.message : error);
     return invalid(FAILED);
   }
@@ -298,14 +289,13 @@ export async function updateTemplateSettings(
     await applyAttributeWrites(rock, writes);
 
     const isDefault = input.isDefault ?? record.isDefault;
-    if (isDefault) await makeDefault({ id: record.id, campus: record.campus, type });
-    else if (record.isDefault) {
-      await applyAttributeWrites(rock, [{ channelId: record.id, key: TEMPLATE_ATTRIBUTES.isDefault.key, value: FALSE_VALUE }]);
-    }
+    if (isDefault) await setSoleDefault(rock, { id: record.id, campus: record.campus, type });
+    else if (record.isDefault) await clearDefault(rock, record.id, record);
 
     const template = await readRecord(record.id);
     return template ? { success: true, template } : invalid(FAILED);
   } catch (error) {
+    if (error instanceof DefaultConflictError) return invalid(`${error.message} Reload and try again.`);
     console.error('[v3-templates] settings failed', error instanceof Error ? error.message : error);
     return invalid(FAILED);
   }
@@ -372,11 +362,12 @@ export async function setDefaultTemplate(templateId: number): Promise<TemplateRe
     if (!record.migrated) {
       await applyAttributeWrites(rock, [{ channelId: record.id, key: TEMPLATE_ATTRIBUTES.type.key, value: record.type }]);
     }
-    await makeDefault(record);
+    await setSoleDefault(rock, record);
 
     const template = await readRecord(record.id);
     return template ? { success: true, template } : invalid(FAILED);
   } catch (error) {
+    if (error instanceof DefaultConflictError) return invalid(`${error.message} Reload and try again.`);
     console.error('[v3-templates] set default failed', error instanceof Error ? error.message : error);
     return invalid(FAILED);
   }
