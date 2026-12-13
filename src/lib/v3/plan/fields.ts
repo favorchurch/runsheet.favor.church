@@ -1,0 +1,89 @@
+import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn } from '@/constants/runsheetColumns';
+import { htmlToPlainText } from '@/lib/richText';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { findDisallowedMarkup } from './richTextGuard';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanColumn, type PlanFieldKind } from './types';
+
+/** Longest value saveField accepts (Rock memo attributes have no practical limit, the change log keeps 10k). */
+export const MAX_FIELD_VALUE_LENGTH = 50_000;
+/** A single activity cannot run longer than a day. */
+export const MAX_DURATION_MINUTES = 24 * 60;
+
+const FIELD_ALIASES: Record<string, string> = {
+  title: TITLE_FIELD_KEY,
+  duration: DURATION_FIELD_KEY,
+  songitemid: SONG_FIELD_KEY,
+};
+
+/** Accepts the canonical Rock key or its row-model alias (`title`, `duration`, `songItemId`). */
+export function canonicalFieldKey(field: string): string {
+  const trimmed = field.trim();
+  return FIELD_ALIASES[trimmed.toLowerCase()] ?? trimmed;
+}
+
+type ColumnLike = { key: string; fieldTypeId?: number; kind?: PlanColumn['kind'] };
+
+/**
+ * What kind of field a canonical key is on this runsheet, or null when it is not an editable
+ * activity field (unknown, hidden bookkeeping such as SIBLINGKEY, or restricted preacher notes).
+ */
+export function resolveFieldKind(key: string, columns: readonly ColumnLike[]): PlanFieldKind | null {
+  if (key === TITLE_FIELD_KEY) return 'title';
+  if (key === DURATION_FIELD_KEY) return 'duration';
+  if (key === SONG_FIELD_KEY) return 'song';
+  if (HIDDEN_ATTRIBUTE_KEYS.includes(key) || isRestrictedPreacherNoteField(key)) return null;
+
+  const column = columns.find((col) => col.key === key);
+  if (!column) return null;
+  if (column.kind) return column.kind;
+  return isPersonColumn(column) ? 'person' : 'richText';
+}
+
+/** The comparable form of a stored or submitted value. */
+export function normalizeFieldValue(kind: PlanFieldKind, value: string | null | undefined): string {
+  const raw = (value ?? '').trim();
+  if (kind === 'duration') {
+    const num = Number(raw || '0');
+    return Number.isFinite(num) && num > 0 ? String(num) : '0';
+  }
+  if (kind === 'song') {
+    const num = Number(raw);
+    return Number.isSafeInteger(num) && num > 0 ? String(num) : '';
+  }
+  return raw;
+}
+
+export function fieldValuesEqual(kind: PlanFieldKind, a: string | null | undefined, b: string | null | undefined): boolean {
+  return normalizeFieldValue(kind, a) === normalizeFieldValue(kind, b);
+}
+
+/** Why a submitted value cannot be written, or null when it can. */
+export function validateFieldValue(kind: PlanFieldKind, value: string): string | null {
+  if (value.length > MAX_FIELD_VALUE_LENGTH) return 'This value is too long.';
+
+  switch (kind) {
+    case 'duration': {
+      const trimmed = value.trim();
+      const num = Number(trimmed);
+      if (!trimmed || !Number.isFinite(num) || num < 0 || num > MAX_DURATION_MINUTES) {
+        return 'Duration must be a number of minutes between 0 and 1440.';
+      }
+      return null;
+    }
+    case 'song': {
+      const trimmed = value.trim();
+      if (!trimmed) return null;
+      const num = Number(trimmed);
+      return Number.isSafeInteger(num) && num > 0 ? null : 'Invalid song.';
+    }
+    case 'title': {
+      if (!htmlToPlainText(value).trim()) return 'Title is required.';
+      const markup = findDisallowedMarkup(value);
+      return markup ? `Rich text was not sanitised: ${markup}.` : null;
+    }
+    default: {
+      const markup = findDisallowedMarkup(value);
+      return markup ? `Rich text was not sanitised: ${markup}.` : null;
+    }
+  }
+}
