@@ -154,6 +154,7 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
     };
 
     expect(computeExitCode({ captures: [okRecord] })).toBe(0);
+    expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(0);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'error' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-reference' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, pageErrors: ['ReferenceError: x'] }] })).toBe(1);
@@ -193,6 +194,7 @@ function makeMockPage(opts: {
   screenshotPng?: Buffer;
   overflowX?: number;
   gotoError?: Error;
+  waitError?: Error;
   emitPageError?: string;
 }): { page: Page; listeners: Set<(err: Error) => void>; gotoMock: jest.Mock } {
   const listeners = new Set<(err: Error) => void>();
@@ -212,7 +214,9 @@ function makeMockPage(opts: {
       if (event === 'pageerror') listeners.delete(fn);
     }),
     goto: gotoMock,
-    waitForFunction: jest.fn(async () => undefined),
+    waitForFunction: jest.fn(async () => {
+      if (opts.waitError) throw opts.waitError;
+    }),
     evaluate: jest.fn(async () => opts.overflowX ?? 0),
     waitForTimeout: jest.fn(async () => undefined),
     addStyleTag: jest.fn(async () => undefined),
@@ -275,8 +279,16 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       const thrown = makeMockPage({ gotoError: new Error('net::ERR_CONNECTION_REFUSED'), emitPageError: 'boom' });
       const resErr = await captureTarget(thrown.page, target, opts);
       expect(resErr.status).toBe('error');
+      expect(resErr.httpStatus).toBeNull();
       expect(resErr.pageErrors).toEqual(['boom']);
       expect(thrown.listeners.size).toBe(0);
+
+      const waitErrMock = makeMockPage({ status: 200, waitError: new Error('Timeout 15000ms') });
+      const waitErr = await captureTarget(waitErrMock.page, target, opts);
+      expect(waitErr.status).toBe('error');
+      expect(waitErr.httpStatus).toBe(200);
+      expect(waitErr.error).toContain('Timeout');
+      expect(waitErrMock.listeners.size).toBe(0);
 
       const okMock = makeMockPage({ status: 200, screenshotPng: actPng, overflowX: 4 });
       const okRes = await captureTarget(okMock.page, target, opts);
@@ -375,6 +387,56 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       rmSync(tmp, { recursive: true, force: true });
     }
   });
+
+  it('runCapture skips rev5/rev6 dirs on --suite batch, skips launching browser when 0 targets match, and closes browser on context error', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'v3-visual-suite-'));
+    try {
+      const batchDir = join(tmp, 'batch');
+      const outDir = join(tmp, 'out');
+      mkdirSync(batchDir, { recursive: true });
+      const png = await solidPng(10, 10, [30, 40, 50]);
+      writeFileSync(join(batchDir, 'B01-create-for-options.png'), png);
+
+      const missingRev5 = join(tmp, 'missing-rev5');
+      const missingRev6 = join(tmp, 'missing-rev6');
+
+      const batchOpts = parseCaptureArgs(['--out-dir', outDir, '--suite', 'batch', '--only', 'B01'], tmp, {});
+      batchOpts.refs = { rev5: missingRev5, batch: batchDir, rev6: missingRev6 };
+
+      const browserCloseOk = jest.fn(async () => undefined);
+      const batchBrowser: BrowserLike = {
+        newContext: jest.fn(async () => ({
+          newPage: jest.fn(async () => ({ ...makeMockPage({ status: 200, screenshotPng: png }).page, close: jest.fn(async () => undefined) })),
+          clearCookies: jest.fn(async () => undefined),
+          close: jest.fn(async () => undefined),
+        })),
+        close: browserCloseOk,
+      };
+      const batchSummary = await runCapture(batchOpts, { launchBrowser: async () => batchBrowser });
+      expect(batchSummary.captures.map((c) => [c.id, c.status])).toEqual([['B01', 'ok']]);
+      expect(batchSummary.prototypeRev5VsRev6).toEqual([]);
+      expect(browserCloseOk).toHaveBeenCalledTimes(1);
+
+      const emptyOpts = parseCaptureArgs(['--out-dir', outDir, '--suite', 'batch', '--only', 'M01'], tmp, {});
+      emptyOpts.refs = { rev5: missingRev5, batch: batchDir, rev6: missingRev6 };
+      const launchNever = jest.fn(async () => batchBrowser);
+      const emptySummary = await runCapture(emptyOpts, { launchBrowser: launchNever });
+      expect(emptySummary.captures).toEqual([]);
+      expect(launchNever).not.toHaveBeenCalled();
+
+      const browserCloseOnErr = jest.fn(async () => undefined);
+      const failingBrowser: BrowserLike = {
+        newContext: jest.fn(async () => {
+          throw new Error('context launch failed');
+        }),
+        close: browserCloseOnErr,
+      };
+      await expect(runCapture(batchOpts, { launchBrowser: async () => failingBrowser })).rejects.toThrow('context launch failed');
+      expect(browserCloseOnErr).toHaveBeenCalledTimes(1);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('v3-visual image diff', () => {
@@ -463,6 +525,17 @@ describe('v3-visual image diff', () => {
     const mismatch = await comparePngBuffers(oddSize, ref, { threshold: 16 });
     expect(mismatch.metrics.sizeMismatch).toBe(true);
 
+    const transparent = await sharp({
+      create: { width: 10, height: 10, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
+    })
+      .png()
+      .toBuffer();
+    const opaqueBlack = await solidPng(10, 10, [0, 0, 0]);
+    const alphaDiff = await comparePngBuffers(transparent, opaqueBlack, { threshold: 16 });
+    expect(alphaDiff.metrics.diffRatio).toBe(1);
+    expect(alphaDiff.metrics.exactDiffPixels).toBe(100);
+    expect(alphaDiff.metrics.maxChannelDiff).toBe(255);
+
     await expect(comparePngBuffers(Buffer.alloc(0), ref)).rejects.toThrow();
     await expect(comparePngBuffers(ref, ref, { threshold: Number.NaN })).rejects.toThrow('Invalid threshold');
     await expect(comparePngBuffers(ref, ref, { threshold: -1 })).rejects.toThrow('Invalid threshold');
@@ -537,6 +610,13 @@ describe('v3-visual parity report formatter', () => {
     const skippedMd = generateRenderParityMarkdown({ ...summary, prototypeRev5VsRev6: [] });
     expect(skippedMd).toContain('comparison was skipped (`--skip-prototype-compare`)');
     expect(skippedMd).not.toContain('Compared all 0 revision 5 reference PNGs');
+
+    const noUnchangedMd = generateRenderParityMarkdown({
+      ...summary,
+      prototypeRev5VsRev6: [summary.prototypeRev5VsRev6[2]],
+    });
+    expect(noUnchangedMd).toContain('**Unchanged (≤ 0.50% pixel diff)**: 0 screens — Home');
+    expect(noUnchangedMd).not.toContain('0 screens (``)');
 
     expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.15 })).toContain('within minor font');
     expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.1501 })).toContain('Scroll or spacing variance');

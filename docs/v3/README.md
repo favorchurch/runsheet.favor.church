@@ -25,7 +25,7 @@ Runsheet Studio (`package.json` `2.0.0`) replaces the legacy single-page editor 
 
 ### Feature and Domain Modules
 
-- **UI & Design Tokens (`src/v3/`)**: `styles/tokens.css` (Green Room palette, spacing, radii, typography scales), `styles/fonts.ts` (`Favor Sans` 400/700 and `Favorvetica Bold` from `public/fonts/favor/`), `styles/v3.css`, `ui/` primitives, `shell/` navigation rail and mobile tab bar, `home/`, `roster/`, `services/`, `batch/`, `templates/`, `workspace/`, `editor/`, `bulk/`, `cell-bar/`, `live-edit/`, `runsheet-tab/`, `actions/`, `awareness/`, `history/`, `sync/`, `offline/`, and `fixtures/`.
+- **UI & Design Tokens (`src/v3/`)**: `styles/tokens.css` (Green Room palette, spacing, radii, typography scales), `styles/fonts.ts` (`Favor Sans` 400/700 and `Favorvetica Bold` from `public/fonts/favor/`), `styles/v3.css`, `ui/` primitives, `shell/` navigation rail and mobile tab bar, `signin/`, `home/`, `roster/`, `services/`, `batch/`, `templates/`, `workspace/`, `editor/`, `bulk/`, `cell-bar/`, `live-edit/`, `runsheet-tab/`, `actions/`, `awareness/`, `history/`, `sync/`, `offline/`, and `fixtures/`.
 - **Domain & Rock/Store Clients (`src/lib/v3/` & `src/server-actions/v3/`)**: `plan/`, `roster/`, `services/`, `batch/`, `schedule/`, `templates/`, and `store/`.
 - **V3 Store (`db/v3/001_v3_store.sql`)**: Five prefix-scoped tables (`<prefix>channel_revisions`, `<prefix>change_log`, `<prefix>version_snapshots`, `<prefix>seen_markers`, `<prefix>presence`) and the atomic `<prefix>append_changes` PL/pgSQL RPC. All tables enable RLS with no `anon` or `authenticated` policies (`service_role` only). Preacher Notes field values are redacted both in app code and inside `<prefix>append_changes`.
 

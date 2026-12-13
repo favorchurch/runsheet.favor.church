@@ -266,11 +266,12 @@ export async function captureTarget(
   const pageErrors: string[] = [];
   const onError = (err: Error) => pageErrors.push(err.message);
   page.on('pageerror', onError);
+  let httpStatus: number | null = null;
 
   try {
     const url = `${opts.baseUrl}/dev/v3/${encodeURIComponent(target.routeId)}`;
     const response = await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
-    const httpStatus = response?.status() ?? null;
+    httpStatus = response?.status() ?? null;
     if (!httpStatus || httpStatus >= 400) {
       return baseRecord(target, vpLabel, classifyHttpFailure(httpStatus, target.routeId), {
         httpStatus,
@@ -313,6 +314,7 @@ export async function captureTarget(
     });
   } catch (err) {
     return baseRecord(target, vpLabel, 'error', {
+      httpStatus,
       pageErrors,
       error: err instanceof Error ? err.message : String(err),
     });
@@ -389,54 +391,57 @@ export async function runCapture(
     return true;
   });
 
+  const shouldComparePrototypes = !opts.skipPrototypeCompare && opts.suite === 'all' && !opts.only;
   const requiredSuites = new Set<RenderSuite>(targets.filter((t) => t.routeId !== null).map((t) => t.suite));
-  if (!opts.skipPrototypeCompare) {
+  if (shouldComparePrototypes) {
     requiredSuites.add('rev5');
     requiredSuites.add('rev6');
   }
   assertReferenceDirsExist(opts.refs, [...requiredSuites]);
 
-  const browser = await (deps.launchBrowser ? deps.launchBrowser() : chromium.launch({ headless: true }));
-  const contexts = new Map<string, Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>>();
   const captures: RenderCaptureRecord[] = [];
+  if (targets.length > 0) {
+    const browser = await (deps.launchBrowser ? deps.launchBrowser() : chromium.launch({ headless: true }));
+    const contexts = new Map<string, Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>>();
 
-  try {
-    for (const target of targets) {
-      const key = viewportKey(target.viewport);
-      let context = contexts.get(key);
-      if (!context) {
-        context = await browser.newContext({
-          viewport: { width: target.viewport.width, height: target.viewport.height },
-          deviceScaleFactor: target.viewport.deviceScaleFactor,
-          hasTouch: target.viewport.hasTouch,
-          isMobile: target.viewport.hasTouch && Math.min(target.viewport.width, target.viewport.height) < 800,
-        });
-        contexts.set(key, context);
-      } else {
-        await context.clearCookies();
-      }
+    try {
+      for (const target of targets) {
+        const key = viewportKey(target.viewport);
+        let context = contexts.get(key);
+        if (!context) {
+          context = await browser.newContext({
+            viewport: { width: target.viewport.width, height: target.viewport.height },
+            deviceScaleFactor: target.viewport.deviceScaleFactor,
+            hasTouch: target.viewport.hasTouch,
+            isMobile: target.viewport.hasTouch && Math.min(target.viewport.width, target.viewport.height) < 800,
+          });
+          contexts.set(key, context);
+        } else {
+          await context.clearCookies();
+        }
 
-      const page = await context.newPage();
-      let record: RenderCaptureRecord;
-      try {
-        record = await captureTarget(page, target, opts);
-      } finally {
-        await page.close().catch(() => undefined);
+        const page = await context.newPage();
+        let record: RenderCaptureRecord;
+        try {
+          record = await captureTarget(page, target, opts);
+        } finally {
+          await page.close().catch(() => undefined);
+        }
+        captures.push(record);
+        const pct = record.diffRatio === null ? record.status : `${(record.diffRatio * 100).toFixed(2)}%`;
+        console.log(`[${target.suite}] ${target.id} (${record.viewport}) -> ${pct}`);
       }
-      captures.push(record);
-      const pct = record.diffRatio === null ? record.status : `${(record.diffRatio * 100).toFixed(2)}%`;
-      console.log(`[${target.suite}] ${target.id} (${record.viewport}) -> ${pct}`);
+    } finally {
+      await cleanupBrowserResources(contexts.values(), browser);
     }
-  } finally {
-    await cleanupBrowserResources(contexts.values(), browser);
   }
 
-  const prototypeRev5VsRev6 = opts.skipPrototypeCompare
-    ? []
-    : await comparePrototypes(
+  const prototypeRev5VsRev6 = shouldComparePrototypes
+    ? await comparePrototypes(
         allTargets.filter((t) => t.suite === 'rev5'),
         opts,
-      );
+      )
+    : [];
 
   const summary: VisualRunSummary = {
     generatedAt: new Date().toISOString(),

@@ -88,7 +88,8 @@ export async function comparePngBuffers(
     const dr = Math.abs(act.data[o] - ref.data[o]);
     const dg = Math.abs(act.data[o + 1] - ref.data[o + 1]);
     const db = Math.abs(act.data[o + 2] - ref.data[o + 2]);
-    const maxDelta = Math.max(dr, dg, db);
+    const da = Math.abs(act.data[o + 3] - ref.data[o + 3]);
+    const maxDelta = Math.max(dr, dg, db, da);
 
     sumAbsChannel += dr + dg + db;
     if (maxDelta > maxChannelDiff) maxChannelDiff = maxDelta;

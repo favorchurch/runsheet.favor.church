@@ -145,7 +145,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M21 | `/dev/v3/M21` | 390x844@2x | 15.40% | 16.47% | Slight font/spacing variance inside mobile activity editor. |
 | M22 | `/dev/v3/M22` | 390x844@2x | 18.38% | 19.00% | Slight font/spacing variance inside offline mobile activity editor. |
 | M23 | `/dev/v3/M23` | 390x844@2x | 35.19% | 44.40% | Fixture M23 does not open the More menu on initial render; underlying workspace matches. |
-| M24 | `/dev/v3/M24` | 390x844@2x | 30.36% | 50.53% | Intended rev6 workspace bar under 900 + fixture starts at top (ref scrolled to 700px). |
+| M24 | `/dev/v3/M24` | 390x844@2x | 31.42% | 50.77% | Intended rev6 workspace bar under 900 + fixture starts at top (ref scrolled to 700px). |
 | M25 | `/dev/v3/M25` | 390x844@2x | 32.68% | 32.80% | Intended rev6 workspace bar under 900 shifts reconnect strip and timeline down 52px. |
 | M26 | `/dev/v3/M26` | 390x844@2x | 23.93% | 23.11% | Reconcile sheet height/spacing + rev6 workspace bar behind scrim. |
 | M27 | `/dev/v3/M27` | 390x844@2x | 18.62% | 17.72% | Reconcile failed sheet height/spacing + rev6 workspace bar behind scrim. |
