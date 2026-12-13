@@ -263,6 +263,32 @@ describe('reconnect', () => {
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
   });
 
+  it('a discard confirmed while Try again is on its way stays discarded when the sync fails again', async () => {
+    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
+    srv.applyBatch.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await typeTitleOffline(store);
+    goOnline();
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
+
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Discard my changes' }));
+    let fail: (err: Error) => void = () => undefined;
+    srv.applyBatch.mockImplementationOnce(() => new Promise((_resolve, reject) => (fail = reject)));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(srv.applyBatch).toHaveBeenCalledTimes(2));
+    expect(within(sheet).getByRole('button', { name: 'Discard my changes' })).toBeDisabled();
+
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard offline changes?' })).getByRole('button', { name: 'Discard 1 change' }));
+    expect(await screen.findByText('Offline changes discarded.')).toBeInTheDocument();
+    await act(async () => {
+      fail(new TypeError('Failed to fetch'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect(await store.loadDraft(MARA, 2291)).toBeNull();
+    expect(screen.queryByText(/could not be synced/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Review' })).not.toBeInTheDocument();
+  });
+
   it('when edit access changed offline, sends nothing else and offers copy or discard', async () => {
     const refused = { status: 'failed' as const, reason: 'unauthorized' as const, error: 'No edit access.' };
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });

@@ -343,6 +343,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const prepare = server.prepare;
   /** Access that changed is tried once more per visit (on load), never in a loop. */
   const accessRetried = useRef(false);
+  /** Counts discards, so a sync that was on its way when the person discarded cannot bring the changes back. */
+  const discards = useRef(0);
   const settle = useCallback(
     (outcome: SyncOutcome, sent: OfflineDraft, asked: boolean) => {
       let kept = mergeLateChanges(outcome.draft, sent, draftSync.getDraft(), identityRef.current);
@@ -375,6 +377,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     async (step: 'sync' | 'apply', asked: boolean) => {
       const sent = draftRef.current;
       if (!sent || syncingRef.current) return;
+      const discardsAtStart = discards.current;
+      const discarded = () => discards.current !== discardsAtStart;
       syncingRef.current = true;
       setSyncing(true);
       try {
@@ -382,12 +386,15 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
           step === 'sync'
             ? await syncDraft(sent, server, prepare)
             : await applyDecisions(sent, server, prepare, (progress) => {
+                if (discarded()) return;
                 // Kept by the editor too, so a change typed meanwhile is recorded on top of it.
                 draftRef.current = progress;
                 draftSync.setDraft(progress);
                 void persist(progress);
               });
-        settle(outcome, sent, asked);
+        // Discarded meanwhile: what was discarded stays gone. Show what Rock holds now.
+        if (discarded()) server.actions.refresh?.();
+        else settle(outcome, sent, asked);
       } finally {
         syncingRef.current = false;
         setSyncing(false);
@@ -445,6 +452,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   };
 
   const discard = () => {
+    discards.current += 1;
     replaceDraft(null);
     setSheet(false);
     setToast('Offline changes discarded.');

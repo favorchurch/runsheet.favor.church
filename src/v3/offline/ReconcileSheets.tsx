@@ -274,7 +274,7 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
                   : 'Your changes are still on this device.'}
                 <span className="v3-off-btns">
                   <Button onClick={onCopy}>Copy my changes</Button>
-                  <Button variant="danger" onClick={() => setConfirming(true)}>
+                  <Button variant="danger" disabled={busy} onClick={() => setConfirming(true)}>
                     Discard my changes
                   </Button>
                 </span>

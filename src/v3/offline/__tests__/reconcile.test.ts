@@ -1,6 +1,7 @@
 import type { ApplyOfflineBatchResult, OfflineOp, OfflineOpResult, ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { createDraft, orderAfterMoves, recordField, recordMove } from '../draft';
+import { MAX_OFFLINE_OPS } from '@/server-actions/v3/plan/schemas';
 import { applyDecisions, countOthersChanges, movesToPlace, restoreSnapshot, syncDraft, type OfflineTransport } from '../reconcile';
 import type { DeletedConflictCard, OfflineDraft } from '../types';
 
@@ -64,6 +65,39 @@ function draftWith(...edits: Array<[number, string, string, string]>): OfflineDr
 }
 
 describe('syncDraft', () => {
+  /** A long offline session: more moves than one request takes (each one down, then back up). */
+  function manyMoves(count: number): OfflineDraft {
+    const draft = createDraft(MARA, base.channelId, base);
+    const moves = Array.from({ length: count }, (_, i) => ({
+      opId: `m${i}`,
+      itemId: order[0],
+      direction: i % 2 === 0 ? ('down' as const) : ('up' as const),
+      baseAfterItemId: i % 2 === 0 ? null : order[1],
+    }));
+    return { ...draft, moves };
+  }
+
+  it('sends a long offline session in requests the server accepts, in order, and syncs it all', async () => {
+    const t = transport();
+    const outcome = await syncDraft(manyMoves(MAX_OFFLINE_OPS + 10), t);
+    expect(t.batches.map((b) => b.length)).toEqual([MAX_OFFLINE_OPS, 10]);
+    expect(t.batches.flat().map((op) => op.opId)).toEqual(Array.from({ length: MAX_OFFLINE_OPS + 10 }, (_, i) => `m${i}`));
+    expect(outcome).toMatchObject({ kind: 'synced', draft: null });
+  });
+
+  it('keeps on the device only what a later request could not send', async () => {
+    const t = transport();
+    (t.applyBatch as jest.Mock).mockImplementationOnce(async (ops: OfflineOp[]) => {
+      t.batches.push(ops);
+      return { success: true, results: ops.map((op) => ({ opId: op.opId, result: saved(op) })) };
+    });
+    (t.applyBatch as jest.Mock).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    const outcome = await syncDraft(manyMoves(MAX_OFFLINE_OPS + 10), t);
+    expect(outcome.kind).toBe('failed');
+    expect(outcome.draft?.failedStage).toBe('sync');
+    expect(outcome.draft?.moves.map((m) => m.opId)).toEqual(Array.from({ length: 10 }, (_, i) => `m${MAX_OFFLINE_OPS + i}`));
+  });
+
   it('sends every offline change in one batch with the value it was made against, and clears when all sync', async () => {
     let draft = draftWith([ACT.sermon, 'LIGHTING', 'Preach look, haze off', 'Preach look'], [ACT.sermon, 'DURATION', '46', '45']);
     draft = recordMove(draft, ACT.mc2, 'down', order);

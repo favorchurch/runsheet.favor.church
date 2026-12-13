@@ -79,6 +79,38 @@ function refusedAtGate(res: ApplyOfflineBatchResult, opCount: number): boolean {
   );
 }
 
+/** Most ops one applyOfflineBatch takes (MAX_OFFLINE_OPS in src/server-actions/v3/plan/schemas.ts). */
+export const BATCH_LIMIT = 200;
+
+/**
+ * Sends the ops in order, at most BATCH_LIMIT per request, so a long offline session still goes out.
+ * A refusal at the gate or a network failure on the first request is reported as such. One on a
+ * later request stops there: the ops already sent keep their results and the rest come back
+ * without one, so they stay on the device for Try again.
+ */
+async function sendOps(transport: OfflineTransport, ops: OfflineOp[]): Promise<ApplyOfflineBatchResult | 'gate'> {
+  const results: OfflineOpResult[] = [];
+  let error: string | undefined;
+  for (let start = 0; start < ops.length; start += BATCH_LIMIT) {
+    const chunk = ops.slice(start, start + BATCH_LIMIT);
+    let res: ApplyOfflineBatchResult;
+    try {
+      res = await transport.applyBatch(chunk);
+    } catch (err) {
+      if (start === 0) throw err;
+      break;
+    }
+    if (refusedAtGate(res, chunk.length)) {
+      if (start === 0) return 'gate';
+      break;
+    }
+    results.push(...res.results);
+    if (!res.success) error = res.error ?? error;
+    if (res.results.length < chunk.length) break;
+  }
+  return { success: !error && results.length === ops.length, error, results };
+}
+
 function orderOf(plan: Pick<CachedServicePlan, 'activities'>): number[] {
   return plan.activities.map((a) => a.id);
 }
@@ -241,13 +273,13 @@ export async function syncDraft(
     return outcome('synced', null, { leftovers: invalid });
   }
 
-  let res: ApplyOfflineBatchResult;
+  let res: ApplyOfflineBatchResult | 'gate';
   try {
-    res = await transport.applyBatch(ops);
+    res = await sendOps(transport, ops);
   } catch {
     return outcome('failed', settle(draft, { status: 'failed', failedStage: 'sync' }));
   }
-  if (refusedAtGate(res, ops.length)) return outcome('access', settle(draft, { status: 'access', failedStage: undefined }));
+  if (res === 'gate') return outcome('access', settle(draft, { status: 'access', failedStage: undefined }));
   if (res.results.length === 0) return outcome('failed', settle(draft, { status: 'failed', failedStage: 'sync' }));
 
   const loaded = await transport.loadPlan().catch(() => null);
@@ -469,13 +501,13 @@ export async function applyDecisions(
   const keepCards: ConflictCard[] = [];
   const rejected: DraftField[] = [];
   if (ops.length > 0) {
-    let res: ApplyOfflineBatchResult;
+    let res: ApplyOfflineBatchResult | 'gate';
     try {
-      res = await transport.applyBatch(ops);
+      res = await sendOps(transport, ops);
     } catch {
       return failedApply(current, { ...review, applied: [...applied] });
     }
-    if (refusedAtGate(res, ops.length)) return outcome('access', settle(current, { status: 'access' }), { synced });
+    if (res === 'gate') return outcome('access', settle(current, { status: 'access' }), { synced });
     const byOp = new Map(res.results.map((r) => [r.opId, r.result]));
     const settled = new Set<string>();
     const failedCards = new Set<string>();
