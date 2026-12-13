@@ -137,30 +137,38 @@ export function ServicesSection({
   );
 }
 
-/** "Changed since you last looked": shown only when there is something unseen. */
-export function ChangesSection({ changes }: { changes: SectionData<HomeChange> }) {
-  if (changes.state !== 'ready' || changes.items.length === 0) return null;
+/**
+ * "Changed since you last looked": shown when there is something unseen, or when the changes could
+ * not all be read, so a failed read is never shown as "nothing changed".
+ */
+export function ChangesSection({ changes, onReload }: { changes: SectionData<HomeChange>; onReload?: () => void }) {
+  const failed = changes.state === 'error' || changes.incomplete;
+  const items = changes.state === 'ready' ? changes.items : [];
+  if (!failed && items.length === 0) return null;
   return (
     <section className="v3-asg-sec" aria-labelledby="home-changes">
       <div className="v3-sec-h">
         <h2 id="home-changes">Changed since you last looked</h2>
       </div>
-      <ul className="v3-rows v3-asg-rows">
-        {changes.items.map((c) => (
-          <li key={c.id}>
-            <Link className="v3-row v3-row-link" href={c.href}>
-              <span className="v3-home-chg-dot">
-                <Dot />
-              </span>
-              <span className="v3-asg-body">
-                <span className="v3-row-t">{c.title}</span>
-                <span className="v3-row-m">{c.summary}</span>
-              </span>
-              <ChevronRightIcon aria-hidden="true" className="v3-ic v3-row-chev" />
-            </Link>
-          </li>
-        ))}
-      </ul>
+      {failed ? <LoadError what={items.length ? 'Changes for some services' : 'Changes'} onRetry={onReload} /> : null}
+      {items.length ? (
+        <ul className="v3-rows v3-asg-rows">
+          {items.map((c) => (
+            <li key={c.id}>
+              <Link className="v3-row v3-row-link" href={c.href}>
+                <span className="v3-home-chg-dot">
+                  <Dot />
+                </span>
+                <span className="v3-asg-body">
+                  <span className="v3-row-t">{c.title}</span>
+                  <span className="v3-row-m">{c.summary}</span>
+                </span>
+                <ChevronRightIcon aria-hidden="true" className="v3-ic v3-row-chev" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </section>
   );
 }

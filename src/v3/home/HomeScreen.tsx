@@ -321,7 +321,7 @@ export function HomeScreen({
       onReload={onReload}
     />
   );
-  const changed = <ChangesSection changes={changes} />;
+  const changed = <ChangesSection changes={changes} onReload={onReload} />;
   const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
 
   return (

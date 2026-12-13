@@ -57,8 +57,9 @@ export function homeRows(rows: ServiceRow[], today: string): ServiceRow[] {
 /**
  * Home's services and changes. Services come from listServices for the home campus; unseen changes
  * come from the person's seen markers and the change log, read only for the services Home shows.
- * Each read re-checks view access. A store that is not configured means no changes section; a failed
- * read is that section's error, never the whole page's.
+ * Each read re-checks view access. A store that is not configured means no changes section. Failed
+ * awareness or change-log reads make the changes section an error when nothing loaded, or incomplete
+ * (the changes that did load, flagged) when some did; never the whole page's error.
  */
 export async function loadHomeSections(input: {
   campus: RunsheetCampusCode | null;
@@ -128,7 +129,11 @@ export async function loadHomeSections(input: {
 
   return {
     services: { state: 'ready', items: services },
-    changes: changesFailed && changes.length === 0 ? { state: 'error' } : { state: 'ready', items: changes },
+    changes: !changesFailed
+      ? { state: 'ready', items: changes }
+      : changes.length
+        ? { state: 'ready', items: changes, incomplete: true }
+        : { state: 'error' },
     canPlan: list.canPlan,
   };
 }

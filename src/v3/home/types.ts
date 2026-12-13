@@ -33,4 +33,5 @@ export interface HomeChange {
 /** At most this many later services on Home; the rest are on Services. */
 export const LATER_LIMIT = 4;
 
-export type SectionData<T> = { state: 'ready'; items: T[] } | { state: 'error' };
+/** `incomplete`: some reads failed, so `items` are only what did load and Home says so with Try again. */
+export type SectionData<T> = { state: 'ready'; items: T[]; incomplete?: true } | { state: 'error' };
