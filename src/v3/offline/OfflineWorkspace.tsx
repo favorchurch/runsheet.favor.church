@@ -27,6 +27,7 @@ import type { CachedServicePlan, ConflictChoice, OfflineDraft, OfflineIdentity }
 /** Bulk edit is offered at this width and up (SPEC section 4), as in the live editor. */
 const BULK_MIN_WIDTH = 900;
 const TOAST_MS = 8_000;
+const CACHE_PAUSE_MS = 1_000;
 const NO_HISTORY = { recorded: false, reason: 'unchanged' } as const;
 
 /** Server bindings: the live save path, the structural writes, and reconnect reconciliation. */
@@ -320,21 +321,30 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
 
   const cachePlan = props.cachePlan ?? true;
   const { title, time, sub, songs: baseSongs } = props;
+  // The first copy is written at once; later ones (each confirmed save) wait for typing to pause.
+  const cachedOnce = useRef(false);
   useEffect(() => {
     if (!cachePlan || !online) return;
-    void storePromise
-      .then((store) =>
-        store.savePlan(identityRef.current, {
-          channelId,
-          plan: basePlan,
-          title,
-          time,
-          sub,
-          songs: Object.fromEntries(Object.entries(baseSongs ?? {}).map(([id, list]) => [id, [...list]])),
-          confirmedAt,
-        }),
-      )
-      .catch(() => undefined);
+    const timer = window.setTimeout(
+      () => {
+        cachedOnce.current = true;
+        void storePromise
+          .then((store) =>
+            store.savePlan(identityRef.current, {
+              channelId,
+              plan: basePlan,
+              title,
+              time,
+              sub,
+              songs: Object.fromEntries(Object.entries(baseSongs ?? {}).map(([id, list]) => [id, [...list]])),
+              confirmedAt,
+            }),
+          )
+          .catch(() => undefined);
+      },
+      cachedOnce.current ? CACHE_PAUSE_MS : 0,
+    );
+    return () => window.clearTimeout(timer);
   }, [cachePlan, online, storePromise, channelId, basePlan, title, time, sub, baseSongs, confirmedAt]);
 
   // ---- reconnect -----------------------------------------------------------------------------

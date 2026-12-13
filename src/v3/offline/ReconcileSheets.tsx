@@ -285,7 +285,7 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
             {review && review.synced > 0 ? (
               <SummaryLine tone="ok" icon={<CheckCircleIcon aria-hidden="true" className="v3-ic-s" />}>
                 <strong>
-                  {review.synced} of your {plural(review.synced, 'changes synced.', 'changes synced.')}
+                  {review.synced} of your changes synced.
                 </strong>{' '}
                 {plural(review.synced, 'It did not touch anything others changed.', 'They did not touch anything others changed.')}
               </SummaryLine>

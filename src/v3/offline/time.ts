@@ -1,7 +1,9 @@
-/** "9:46 AM" in the viewer's clock. */
+import { formatSavedTime } from '@/v3/sync/SyncChip';
+
+/** "9:46 AM" in the viewer's clock, or '' for a time that cannot be read. */
 export function formatClockTime(iso: string): string {
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+  const ms = Date.parse(iso);
+  return Number.isNaN(ms) ? '' : formatSavedTime(ms);
 }
 
 /**
@@ -13,12 +15,6 @@ export function formatConfirmed(iso: string, now: Date = new Date()): string {
   if (Number.isNaN(date.getTime())) return '';
   const time = formatClockTime(iso);
   if (date.toDateString() === now.toDateString()) return time;
-  const day = date
-    .toLocaleDateString('en-GB', {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-    })
-    .replace(',', '');
+  const day = date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }).replace(',', '');
   return `${time}, ${day}`;
 }
