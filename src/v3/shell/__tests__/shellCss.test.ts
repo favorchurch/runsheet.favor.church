@@ -71,6 +71,9 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
   });
 
   it('sets Studio 2px under the wordmark in Favor Sans 400 at 15, in the muted nav colour', () => {
+    const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
+    expect(tokens).toMatch(/--t-m: 15px;/);
+    expect(tokens).toMatch(/--t-xl: 22px;/);
     const plain = stripComments(v3Css);
     const sub = rule(plain, '.v3-brand-sub');
     expect(sub).toMatch(/display: block/);
