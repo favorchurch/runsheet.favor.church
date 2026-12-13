@@ -53,6 +53,8 @@ export class FakeRock {
   beforeRequest: ((request: FakeRequest) => void) | null = null;
   /** When set, attribute value writes for these channel ids are accepted but dropped. */
   dropValueWritesFor = new Set<number>();
+  /** Yields to the event loop before each request so concurrent callers interleave. */
+  yieldBetweenRequests = false;
   private nextId = 5000;
   /** AttributeValue row id -> the attribute and channel it holds a value for. */
   private valueRows = new Map<number, { attributeId: number; channelId: number }>();
@@ -146,6 +148,7 @@ export class FakeRock {
     const [path, query] = rawPath.split('?');
     const merged: RockParams = { ...Object.fromEntries(new URLSearchParams(query || '')), ...params };
     const request: FakeRequest = { method, path, params: merged, body };
+    if (this.yieldBetweenRequests) await new Promise((resolve) => setTimeout(resolve, 0));
     this.requests.push(request);
     this.beforeRequest?.(request);
     const filter = String(merged.$filter || '');
