@@ -153,7 +153,7 @@ export function normalizeEventSuggestionInput(input: EventSuggestionInput): Vali
   const sessions = [...bySignature.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([, compact]) => compact);
 
   try {
-    buildEventSessionTitle({ campus, title, date: eventDate, time: sessions[0], venue: venue ?? undefined });
+    buildEventSessionTitle({ campus, title, date: eventDate, time: sessions[0] });
   } catch (err) {
     return fail(err instanceof Error ? err.message : 'Invalid event.');
   }
