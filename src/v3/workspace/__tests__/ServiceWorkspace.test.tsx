@@ -85,7 +85,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Fast Songs'));
     expect(screen.queryByRole('button', { name: /Add below|Add activity|^Edit$/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /More actions for/ })).not.toBeInTheDocument();
-    expect(screen.getByRole('status', { name: '' })).toBeDefined();
+    expect(rowButton('Fast Songs').closest('li')).toHaveTextContent('Electric guitar lead, full band');
   });
 
   it('renders no edit controls when the plan is editable but no actions are wired', () => {

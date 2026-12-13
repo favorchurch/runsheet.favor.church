@@ -1,14 +1,12 @@
 'use client';
 
 import {
-  ArrowLeftIcon,
   CheckIcon,
   EllipsisHorizontalIcon,
   PlusIcon,
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
-import Link from 'next/link';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
 import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem } from '@/v3/ui';
@@ -28,6 +26,7 @@ import {
   type TeamViewId,
 } from './model';
 import { PreacherNotesDisclosure, PreacherNotesSection } from './PreacherNotes';
+import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
 import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
@@ -77,6 +76,13 @@ export interface ServiceWorkspaceProps {
 interface UndoState {
   snapshot: ActivitySnapshot;
   activity: PlanActivity;
+}
+
+function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
 }
 
 function changeLine(change: WorkspaceChange): string {
@@ -168,21 +174,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     setViewId(next);
   };
 
-  const toggle = (id: number) =>
-    setExpanded((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-
-  const toggleDisclosure = (key: 'roles' | 'notes') =>
-    setDisclosures((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
+  const toggle = (id: number) => setExpanded((prev) => toggled(prev, id));
+  const toggleDisclosure = (key: 'roles' | 'notes') => setDisclosures((prev) => toggled(prev, key));
 
   const apply = (update: (prev: PlanActivity[]) => PlanActivity[]) =>
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
@@ -316,9 +309,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const header = (
     <header className="v3-svc-top v3-ws-top" ref={headerRef}>
       <div className="v3-svc-bar">
-        <Link href={props.backHref ?? '/services'} className="v3-btn v3-btn-icon" aria-label="Back to Services" title="Back to Services">
-          <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
-        </Link>
+        <BackLink href={props.backHref} />
         <div className="v3-svc-ttl">
           <h1>
             <span>{props.title}</span>

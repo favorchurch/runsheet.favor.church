@@ -257,6 +257,9 @@
   flex-wrap: wrap;
   gap: var(--s2);
 }
+.v3 .v3-ws-acts .v3-ws-more {
+  border-color: var(--ink);
+}
 .v3 .v3-ws-add {
   padding: var(--s3) var(--s5);
 }

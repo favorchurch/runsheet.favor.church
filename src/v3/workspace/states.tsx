@@ -8,7 +8,7 @@ import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
 const SKELETON_ROWS = 7;
 
-function BackLink({ href = '/services' }: { href?: string }) {
+export function BackLink({ href = '/services' }: { href?: string }) {
   return (
     <Link href={href} className="v3-btn v3-btn-icon" aria-label="Back to Services" title="Back to Services">
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />

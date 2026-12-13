@@ -125,6 +125,7 @@ export function ActivityBody({
           </Button>
           <Menu
             label={`More actions for ${title}`}
+            triggerClassName="v3-btn v3-btn-icon v3-ws-more"
             trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />}
             placement="start"
             items={[
