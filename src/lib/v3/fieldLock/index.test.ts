@@ -4,9 +4,38 @@ import { acquireFieldLock } from './index';
 
 jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(), redisCommand: jest.fn() }));
 
-afterEach(() => { jest.restoreAllMocks(); });
+afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 describe('field lock ownership', () => {
+  it.each([false, true])('keeps the lease past its original expiry with Redis enabled: %s', async (redis) => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(redis);
+    let holder = '';
+    let expires = 0;
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') {
+        if (holder && expires > Date.now()) return null;
+        holder = String(cmd[2]); expires = Date.now() + 60000;
+        return 'OK' as never;
+      }
+      if (holder === cmd[4] && expires > Date.now()) {
+        if (String(cmd[1]).includes('pexpire')) expires = Date.now() + Number(cmd[5]);
+        else holder = '';
+        return 1 as never;
+      }
+      return 0 as never;
+    });
+    const release = await acquireFieldLock(98, 1, 'AUDIO');
+    await jest.advanceTimersByTimeAsync(61000);
+    const contender = acquireFieldLock(98, 1, 'AUDIO');
+    await jest.advanceTimersByTimeAsync(2100);
+    expect(await contender).toBeNull();
+    await release!();
+    const next = await acquireFieldLock(98, 1, 'AUDIO');
+    expect(next).not.toBeNull();
+    await next!();
+  });
+
   it('does not release a newer in-process holder with a stale token', async () => {
     jest.mocked(isRedisEnabled).mockReturnValue(false);
     const now = jest.spyOn(Date, 'now').mockReturnValue(1000);

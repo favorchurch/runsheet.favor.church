@@ -126,6 +126,33 @@ describe('saveField concurrency', () => {
     } finally { unblock(); fakeRock.patch = originalPatch; }
   });
 
+  it('keeps a long-running save locked past the original lease', async () => {
+    jest.useFakeTimers();
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const writing = new Promise<void>((resolve) => { entered = resolve; });
+    const originalPatch = fakeRock.patch;
+    let first = true;
+    fakeRock.patch = async (url, body) => {
+      if (first && url.startsWith('/AttributeValues/')) { first = false; entered(); await waiting; }
+      await originalPatch(url, body);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' };
+      const saving = saveField(input);
+      await writing;
+      await jest.advanceTimersByTimeAsync(61000);
+      const second = saveField({ ...input, value: '<p>Second</p>' });
+      await jest.advanceTimersByTimeAsync(2100);
+      expect(await second).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      unblock();
+      expect(await saving).toMatchObject({ status: 'saved' });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+    } finally { unblock(); fakeRock.patch = originalPatch; jest.useRealTimers(); }
+  });
+
   it('releases the lock after a Rock write timeout without issuing another write', async () => {
     const originalPatch = fakeRock.patch;
     let attempts = 0;

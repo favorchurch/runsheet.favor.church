@@ -3,11 +3,13 @@ import 'server-only';
 import { randomUUID } from 'crypto';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 
-// Sized for three Rock calls at the shared client's 15-second request timeout.
+/** Redis SET NX coordinates instances; the in-process lock is only the fallback when Redis is not configured. */
 const TTL_SECONDS = 60;
+const RENEW_MS = 20000;
 const WAIT_MS = 2000;
 const RETRY_MS = 25;
 const locks = new Map<string, { token: string; expires: number }>();
+const RENEW = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
 export async function acquireFieldLock(channelId: number, itemId: number, field: string): Promise<(() => Promise<void>) | null> {
@@ -27,7 +29,17 @@ export async function acquireFieldLock(channelId: number, itemId: number, field:
       }
     }
     if (acquired) {
+      const timer = setInterval(() => {
+        if (redis) {
+          void redisCommand(['EVAL', RENEW, 1, key, token, TTL_SECONDS * 1000]);
+        } else {
+          const lock = locks.get(key);
+          if (lock?.token === token && lock.expires > Date.now()) lock.expires = Date.now() + TTL_SECONDS * 1000;
+        }
+      }, RENEW_MS);
+      timer.unref?.();
       return async () => {
+        clearInterval(timer);
         if (redis) await redisCommand(['EVAL', RELEASE, 1, key, token]);
         else if (locks.get(key)?.token === token) locks.delete(key);
       };
