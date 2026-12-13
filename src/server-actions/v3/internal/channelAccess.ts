@@ -1,0 +1,205 @@
+import 'server-only';
+
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import type { GrowSchedule } from '@/lib/growRunsheets';
+import { canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
+import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
+import type { V3StoreActor } from '@/lib/v3/store/types';
+import { rockGet } from '@/server-actions/internal/rockFetch';
+import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import {
+  assertRunsheetEditAccess,
+  assertRunsheetViewAccess,
+  isRockNotFound,
+} from '@/server-actions/runsheetAuthorization';
+
+const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
+const LOOKUP_ATTEMPTS = 2;
+
+const AUTH_REQUIRED_ERROR = 'Unauthorized: Authentication required.';
+const INVALID_CHANNEL_ERROR = 'Invalid channel id.';
+const NOT_FOUND_ERROR = 'This runsheet no longer exists. It may have been deleted already.';
+const LOOKUP_FAILED_ERROR = 'Could not verify your access to this runsheet right now. Please try again.';
+const INVALID_ACTOR_ERROR = 'Unauthorized: Could not identify your Rock person record.';
+
+type ResolvedSession = Awaited<ReturnType<typeof getRockSession>>;
+
+export type V3ChannelAccessResult =
+  | {
+      allowed: true;
+      session: ResolvedSession;
+      actor: V3StoreActor;
+      channelName: string;
+      canEdit: boolean;
+    }
+  | {
+      allowed: false;
+      error: string;
+      notFound?: boolean;
+    };
+
+type ChannelLookup =
+  | { status: 'found'; name: string }
+  | { status: 'missing' }
+  | { status: 'not-runsheet' };
+
+export const PG_INT4_MAX = 2_147_483_647;
+
+export function isValidChannelId(channelId: number): boolean {
+  return Number.isSafeInteger(channelId) && channelId > 0 && channelId <= PG_INT4_MAX;
+}
+
+/**
+ * Extracts a verified actor (`personId` and `displayName`) from the resolved Rock session.
+ * Returns `null` if the session has no valid positive person id.
+ */
+export function extractActorFromSession(session: ResolvedSession): V3StoreActor | null {
+  const rawPersonId = session.personId || session.contact?.id || 0;
+  if (!Number.isSafeInteger(rawPersonId) || rawPersonId <= 0) {
+    return null;
+  }
+
+  const contact = session.contact;
+  const fullName = contact?.fullName?.trim();
+  const combinedName = [contact?.nickName?.trim() || contact?.firstName?.trim(), contact?.lastName?.trim()]
+    .filter(Boolean)
+    .join(' ')
+    .trim();
+  const email = contact?.email?.trim();
+
+  const displayName = fullName || combinedName || email || `Person #${rawPersonId}`;
+  return {
+    personId: rawPersonId,
+    displayName,
+  };
+}
+
+async function resolveRunsheetChannelName(channelId: number): Promise<ChannelLookup> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, true)) as {
+        Name?: string;
+        ContentChannelTypeId?: number;
+      } | null;
+      if (!channel) return { status: 'missing' };
+      if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
+        return { status: 'not-runsheet' };
+      }
+      return typeof channel.Name === 'string' && channel.Name.trim()
+        ? { status: 'found', name: channel.Name.trim() }
+        : { status: 'not-runsheet' };
+    } catch (error) {
+      if (isRockNotFound(error)) return { status: 'missing' };
+      if (attempt >= LOOKUP_ATTEMPTS) throw error;
+    }
+  }
+}
+
+/**
+ * Verifies the caller is authenticated and has view access to the specific runsheet channel,
+ * passing through the existing `assertRunsheetViewAccess` gate and campus/Grow channel rules.
+ */
+export async function requireV3ChannelViewAccess(channelId: number): Promise<V3ChannelAccessResult> {
+  if (!isValidChannelId(channelId)) {
+    return { allowed: false, error: INVALID_CHANNEL_ERROR };
+  }
+
+  let session: ResolvedSession;
+  try {
+    session = await getRockSession();
+  } catch {
+    return { allowed: false, error: AUTH_REQUIRED_ERROR };
+  }
+
+  const viewDecision = assertRunsheetViewAccess(session);
+  if (!viewDecision.allowed) {
+    return { allowed: false, error: viewDecision.error ?? 'You do not have access to runsheets.' };
+  }
+
+  const actor = extractActorFromSession(session);
+  if (!actor) {
+    return { allowed: false, error: INVALID_ACTOR_ERROR };
+  }
+
+  try {
+    const [lookup, growSchedules] = (await Promise.all([
+      resolveRunsheetChannelName(channelId),
+      hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve<GrowSchedule[]>([]),
+    ])) as [ChannelLookup, GrowSchedule[]];
+
+    if (lookup.status !== 'found') {
+      console.warn('[v3-store-access] view denied as not found', { channelId, reason: lookup.status });
+      return { allowed: false, error: NOT_FOUND_ERROR, notFound: true };
+    }
+
+    const canView =
+      canViewRunsheetChannel(session, lookup.name, []) ||
+      (hasGrowRole(session) && canViewRunsheetChannel(session, lookup.name, growSchedules));
+
+    if (!canView) {
+      console.warn('[v3-store-access] view denied as not found', {
+        channelId,
+        reason: 'outside-view-scope',
+      });
+      return { allowed: false, error: NOT_FOUND_ERROR, notFound: true };
+    }
+
+    const canEdit =
+      canUserEditRunsheet(session) &&
+      (canEditRunsheetChannel(session, lookup.name, []) ||
+        (hasGrowRole(session) && canEditRunsheetChannel(session, lookup.name, growSchedules)));
+
+    return {
+      allowed: true,
+      session,
+      actor,
+      channelName: lookup.name,
+      canEdit,
+    };
+  } catch (error) {
+    console.warn(
+      '[v3-store-access] view access lookup failed',
+      error instanceof Error ? error.message : error,
+    );
+    return { allowed: false, error: LOOKUP_FAILED_ERROR };
+  }
+}
+
+/**
+ * Verifies the caller is authenticated and has edit access to the specific runsheet channel,
+ * delegating directly to the existing `assertRunsheetEditAccess` gate.
+ */
+export async function requireV3ChannelEditAccess(channelId: number): Promise<V3ChannelAccessResult> {
+  if (!isValidChannelId(channelId)) {
+    return { allowed: false, error: INVALID_CHANNEL_ERROR };
+  }
+
+  let session: ResolvedSession;
+  try {
+    session = await getRockSession();
+  } catch {
+    return { allowed: false, error: AUTH_REQUIRED_ERROR };
+  }
+
+  const editDecision = await assertRunsheetEditAccess(session, channelId);
+  if (!editDecision.allowed) {
+    return {
+      allowed: false,
+      error: editDecision.error ?? 'Unauthorized: Only runsheet editors can perform this action.',
+      notFound: editDecision.notFound,
+    };
+  }
+
+  const actor = extractActorFromSession(session);
+  if (!actor) {
+    return { allowed: false, error: INVALID_ACTOR_ERROR };
+  }
+
+  return {
+    allowed: true,
+    session,
+    actor,
+    channelName: editDecision.channelName ?? '',
+    canEdit: true,
+  };
+}
