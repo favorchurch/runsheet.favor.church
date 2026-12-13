@@ -142,17 +142,18 @@ export async function setTemplateAttribute(rock: TemplateRock, write: AttributeW
 async function clearTemplateAttribute(rock: TemplateRock, write: AttributeWrite): Promise<void> {
   const attribute = (await readTemplateAttributes(rock)).find((a) => a.key === write.key);
   if (attribute?.id == null) return;
-  const row = asArray<{ Id: number }>(
+  const rows = asArray<{ Id: number }>(
     await rock.get('/AttributeValues', {
       $filter: `AttributeId eq ${attribute.id} and EntityId eq ${write.channelId}`,
       $select: 'Id',
     }),
-  )[0];
-  if (!row) return;
-  try {
-    await rock.delete(`/AttributeValues/${row.Id}`);
-  } catch (error) {
-    if (!isRockNotFoundError(error)) throw error;
+  );
+  for (const row of rows) {
+    try {
+      await rock.delete(`/AttributeValues/${row.Id}`);
+    } catch (error) {
+      if (!isRockNotFoundError(error)) throw error;
+    }
   }
 }
 

@@ -110,6 +110,31 @@ describe('restore clears values by deleting their AttributeValue rows', () => {
     expect(lastReport().readBack).toEqual({ ok: true, diffs: [] });
   });
 
+  it('a value Rock loses out of band before the resume is not deleted again', async () => {
+    seedLegacy();
+    const original = fake.state();
+    const backup = await migrate();
+    expect(await runRestoreCli(['--env', 'preview', '--backup', backup], deps())).toBe(0);
+    const fullPlan = lastReport().plan.writes.length;
+
+    let mutations = 0;
+    fake.beforeRequest = (request) => {
+      if (request.method !== 'GET' && ++mutations === 2) throw new Error('Rock API error: 500 boom');
+    };
+    expect(await runRestoreCli(restoreArgs(backup), deps())).toBe(1);
+    // 10 DEFAULT still holds True; its row disappears before the resume.
+    fake.values.get(fake.attributes.find((a) => a.Key === DEFAULT)!.Id)!.delete(10);
+
+    fake.beforeRequest = null;
+    const from = fake.requests.length;
+    expect(await runRestoreCli(restoreArgs(backup), deps())).toBe(0);
+
+    expect(lastReport().plan.writes).toHaveLength(fullPlan - 2);
+    expect(writesFrom(from).filter((r) => r.method === 'DELETE' && r.path.startsWith('/AttributeValues/'))).toHaveLength(2);
+    expect(fake.state()).toEqual(original);
+    expect(lastReport().readBack).toEqual({ ok: true, diffs: [] });
+  });
+
   it('an empty stored value and a missing value row both count as no value', async () => {
     seedLegacy();
     const original = fake.state();

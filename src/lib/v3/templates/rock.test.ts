@@ -6,6 +6,7 @@ import {
   getTemplateChannel,
   listTemplateChannels,
   readTemplateAttributes,
+  applyAttributeWrites,
   setTemplateAttribute,
 } from './rock';
 import { FakeRock } from './testing/fakeRock';
@@ -69,29 +70,56 @@ describe('template attribute storage', () => {
 describe('clearing a template attribute', () => {
   let fake: FakeRock;
   const TYPE = TEMPLATE_ATTRIBUTES.type.key;
+  const DEFAULT = TEMPLATE_ATTRIBUTES.isDefault.key;
   beforeEach(() => {
     fake = new FakeRock();
     for (const a of TEMPLATE_ATTRIBUTE_LIST) fake.addAttribute(a.key, a.guid);
     fake.addChannel('MNL // Runsheet Master Template', 10);
   });
 
-  it('deletes the value row instead of posting an empty value', async () => {
+  it('deletes only this channel\'s value row instead of posting an empty value', async () => {
+    fake.setValue(20, TYPE, 'youth');
     fake.setValue(10, TYPE, 'sunday');
 
     await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' });
 
     expect(fake.valueOf(10, TYPE)).toBeNull();
+    expect(fake.valueOf(20, TYPE)).toBe('youth');
     expect(fake.writes().map((w) => w.method)).toEqual(['DELETE']);
     expect(fake.writes()[0].path).toMatch(/^\/AttributeValues\/\d+$/);
   });
 
-  it('is a no-op when the channel has no value row or the attribute is absent', async () => {
+  it('is a no-op when the channel has no value row', async () => {
     await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' });
     expect(fake.writes()).toEqual([]);
+  });
 
+  it('reads no value rows when the attribute is absent', async () => {
+    fake.setValue(10, TYPE, 'sunday');
     fake.attributes = [];
+
     await setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' });
+
+    expect(fake.requests.some((r) => r.path === '/AttributeValues')).toBe(false);
     expect(fake.writes()).toEqual([]);
+  });
+
+  it('treats a 404 on the row delete as already cleared', async () => {
+    fake.setValue(10, TYPE, 'sunday');
+    fake.beforeRequest = (request) => {
+      if (request.method === 'DELETE') throw new Error('Rock API error: 404 {"Message":"gone"}');
+    };
+
+    await expect(setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' })).resolves.toBeUndefined();
+  });
+
+  it('rethrows any other error from the row delete', async () => {
+    fake.setValue(10, TYPE, 'sunday');
+    fake.beforeRequest = (request) => {
+      if (request.method === 'DELETE') throw new Error('Rock API error: 500 boom');
+    };
+
+    await expect(setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' })).rejects.toThrow('500 boom');
   });
 
   it('still posts a non-empty value to the attribute value endpoint', async () => {
@@ -99,6 +127,19 @@ describe('clearing a template attribute', () => {
 
     expect(fake.writes().map((w) => [w.method, w.path])).toEqual([['POST', '/ContentChannels/AttributeValue/10']]);
     expect(fake.valueOf(10, TYPE)).toBe('youth');
+  });
+
+  it('applies a clear and a set in order: the clear is a delete, then the set posts', async () => {
+    fake.setValue(10, TYPE, 'sunday');
+
+    await applyAttributeWrites(fake.client(), [
+      { channelId: 10, key: TYPE, value: '' },
+      { channelId: 10, key: DEFAULT, value: 'True' },
+    ]);
+
+    expect(fake.writes().map((w) => w.method)).toEqual(['DELETE', 'POST']);
+    expect(fake.valueOf(10, TYPE)).toBeNull();
+    expect(fake.valueOf(10, DEFAULT)).toBe('True');
   });
 
   it('the fake rejects an empty attribute value on the endpoint, as Rock preview does', async () => {
