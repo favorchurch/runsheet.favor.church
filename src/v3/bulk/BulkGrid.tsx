@@ -9,8 +9,8 @@ import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, needsAttention, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
-import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
-import { minutesToStored, parseMinutes, titleToStored } from '@/v3/sync/values';
+import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
+import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 
@@ -327,24 +327,17 @@ function MinutesInput({
   onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const [draft, setDraft] = useMinutesDraft(minutes);
+  const box = useMinutesInput(minutes, onChange);
   return (
     <input
       ref={inputRef}
       aria-label={label}
       inputMode="numeric"
-      value={draft}
-      aria-invalid={parseMinutes(draft) === null || undefined}
+      value={box.draft}
+      aria-invalid={box.invalid || undefined}
       onFocus={onFocus}
-      onChange={(event) => {
-        setDraft(event.target.value);
-        onChange(minutesToStored(event.target.value));
-      }}
-      onBlur={() => {
-        // Leaving an invalid entry puts back the last good duration, on screen and in the save.
-        if (parseMinutes(draft) === null) onChange(String(minutes));
-        setDraft(String(minutes));
-      }}
+      onChange={(event) => box.type(event.target.value)}
+      onBlur={box.blur}
       onKeyDown={onKeyDown}
     />
   );

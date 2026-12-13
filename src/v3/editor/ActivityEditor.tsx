@@ -13,8 +13,8 @@ import {
 import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
-import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
-import { DURATION_INVALID, joinPeople, minutesToStored, parseMinutes, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
+import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
+import { DURATION_INVALID, joinPeople, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
 import { Button, IconButton } from '@/v3/ui';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { ConflictNote } from './ConflictNote';
@@ -244,14 +244,9 @@ function DurationField({
 }) {
   // The ripple counts from the duration the editor opened with.
   const [baseline] = useState(minutes);
-  const [draft, setDraft] = useMinutesDraft(minutes);
-  const typed = parseMinutes(draft);
+  const box = useMinutesInput(minutes, onChange);
   const effect = ripple(baseline);
-  const set = (next: number) => {
-    const clamped = Math.min(MAX_DURATION_MINUTES, Math.max(0, next));
-    setDraft(String(clamped));
-    onChange(String(clamped));
-  };
+  const set = (next: number) => box.type(String(Math.min(MAX_DURATION_MINUTES, Math.max(0, next))));
   const rippleId = `${id}-ripple`;
   const errorId = `${id}-err`;
   return (
@@ -267,24 +262,17 @@ function DurationField({
         <input
           id={id}
           inputMode="numeric"
-          value={draft}
-          aria-invalid={typed === null || undefined}
-          aria-describedby={typed === null ? `${errorId} ${rippleId}` : rippleId}
-          onChange={(event) => {
-            setDraft(event.target.value);
-            onChange(minutesToStored(event.target.value));
-          }}
-          onBlur={() => {
-            // Leaving an invalid entry puts back the last good duration, on screen and in the save.
-            if (typed === null) onChange(String(minutes));
-            setDraft(String(minutes));
-          }}
+          value={box.draft}
+          aria-invalid={box.invalid || undefined}
+          aria-describedby={box.invalid ? `${errorId} ${rippleId}` : rippleId}
+          onChange={(event) => box.type(event.target.value)}
+          onBlur={box.blur}
         />
         <button type="button" aria-label="One minute longer" disabled={minutes >= MAX_DURATION_MINUTES} onClick={() => set(minutes + 1)}>
           <PlusIcon aria-hidden="true" className="v3-ic" />
         </button>
       </div>
-      {typed === null ? (
+      {box.invalid ? (
         <p className="v3-err" id={errorId}>
           {DURATION_INVALID}
         </p>

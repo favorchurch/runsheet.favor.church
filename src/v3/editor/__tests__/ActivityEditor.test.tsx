@@ -129,6 +129,21 @@ describe('activity editor', () => {
     expect(save.mock.calls[0][0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '47' });
   });
 
+  it('closing with Escape while the duration is cleared saves the last valid duration', async () => {
+    const { save, release } = deferredSave();
+    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+    const input = within(editor()).getByLabelText('Duration in minutes');
+    fireEvent.change(input, { target: { value: '47' } });
+    fireEvent.change(input, { target: { value: '' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('region', { name: 'Edit activity' })).not.toBeInTheDocument();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(save.mock.calls[0][0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '47' });
+    await release();
+    expect(chip()).toHaveTextContent('Saved');
+    expect(row('Sermon')).toHaveTextContent('47 min');
+  });
+
   it('a duration cleared while its save is in flight never reads Saved', async () => {
     const { save, release } = deferredSave();
     render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);

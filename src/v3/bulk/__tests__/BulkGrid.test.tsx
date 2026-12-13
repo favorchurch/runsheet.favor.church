@@ -132,6 +132,16 @@ describe('bulk edit', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
   });
 
+  it('switching to Timeline while a minutes cell is cleared saves the last valid value', async () => {
+    const save = jest.fn(ok);
+    render(<Harness save={save} />);
+    fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
+    fireEvent.change(minutes('Sermon'), { target: { value: 'x' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
+    await waitFor(() => expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saved'));
+  });
+
   it('shows a title conflict under the cell, and Keep mine sends over their value on purpose', async () => {
     const save = jest
       .fn<Promise<SaveFieldResult>, [FieldSaveRequest]>()
