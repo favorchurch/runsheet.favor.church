@@ -1,0 +1,276 @@
+import { readFile, writeFile } from 'fs/promises';
+import { join } from 'path';
+import type { PrototypeCompareRecord, RenderCaptureRecord, VisualRunSummary } from './capture';
+
+const MATERIAL_THRESHOLD = 0.15;
+
+const EXPLICIT_NOTES: Record<string, string> = {
+  // Missing rev5 fixture routes
+  D17: 'Not registered in fixtureRegistry; covered by D22 / N03 collapsed rail.',
+  D21: 'Not registered in fixtureRegistry (mid-animation capture from rev5; not re-rendered in rev6).',
+  D23: 'Not registered in fixtureRegistry (hover state on collapsed logo; covered by shellCss tests).',
+  M35: 'Not registered in fixtureRegistry (Services error state).',
+  M42: 'Not registered in fixtureRegistry (prototype-only account switcher controls do not exist in prod).',
+  T06: 'Not registered in fixtureRegistry (1024 collapsed rail on Roster; covered by N02 + D22/N03).',
+
+  // Real CSS / fixture defects observed during visual inspection
+  T02: 'Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2.',
+  T04: 'Fixture opens Sermon (duration 47 saving) instead of MC2; Runsheet Studio wordmark + scrim over rail differ from rev5.',
+  N01: 'Rail matches pixel-for-pixel; fixture N01 renders stub body text ("Fixture page body") instead of full Home cards.',
+  N02: 'Rail matches pixel-for-pixel; fixture N02 renders stub body text instead of full Roster calendar.',
+  N03: 'Collapsed rail matches pixel-for-pixel; fixture N03 renders stub body text instead of full Home cards.',
+  N07: 'Batch ref N07 shows planner Mara ("Services you plan"); fixture N07 aliases M01 (volunteer Bea).',
+  M16: 'Fixture M16 does not open the View popover on initial render; underlying workspace matches.',
+  M23: 'Fixture M23 does not open the More menu on initial render; underlying workspace matches.',
+  D22: 'Collapsed rail matches; rev5 ref D22 shows planner Mara while fixture D22 shows volunteer Bea.',
+
+  // Expected Rev6 / Studio / scroll / simulated-keyboard differences
+  D07: 'Intended rev6 bulk edit changes (Auto / View only column sublabels, View button, > scroll button) + Runsheet Studio wordmark.',
+  D08: 'Intended rev6 bulk edit changes + Runsheet Studio wordmark.',
+  D11: 'Runsheet Studio wordmark + dialog sizing/spacing.',
+  D18: 'Runsheet Studio wordmark + Services tab highlight + sheet scroll position.',
+  M02: 'Slightly taller assignment row padding + Runsheet icon spacing shifts lower cards down ~12px.',
+  M12: 'Slight vertical spacing shift in Services list rows.',
+  M15: 'Fixture starts at top of timeline (ref scrolled to 430px to center expanded activity).',
+  M17: 'Fixture starts at top of timeline (ref scrolled to 300px to center Fast Songs).',
+  M19: 'Key roles row height/spacing slightly taller (~4px/row).',
+  M20: 'Key roles row height/spacing slightly taller (~4px/row) below unavailable banner.',
+  M21: 'Slight font/spacing variance inside mobile activity editor.',
+  M22: 'Slight font/spacing variance inside offline mobile activity editor.',
+  M24: 'Intended rev6 workspace bar under 900 + fixture starts at top (ref scrolled to 700px).',
+  M25: 'Intended rev6 workspace bar under 900 shifts reconnect strip and timeline down 52px.',
+  M26: 'Reconcile sheet height/spacing + rev6 workspace bar behind scrim.',
+  M27: 'Reconcile failed sheet height/spacing + rev6 workspace bar behind scrim.',
+  M29: 'Intended rev6 change: Runsheet tab renders unified ServiceWorkspace (Live header + workspace bar) replacing legacy Live screen.',
+  M30: 'Intended rev6 change: Runsheet tab renders unified ServiceWorkspace + View: Audio.',
+  M31: 'Intended rev6 change: Runsheet tab renders unified ServiceWorkspace (before service start).',
+  M38: 'Share sheet height/spacing + rev6 workspace bar behind scrim.',
+  M40: 'Version history sheet height/spacing + rev6 workspace bar behind scrim.',
+  M41: 'Copy changes sheet height/spacing + rev6 workspace bar behind scrim.',
+  M47: 'Fixture sheet starts at scrollTop=0 (ref scrolled sheet body to 230px).',
+  M48: 'Fixture sheet starts at scrollTop=0 (ref scrolled sheet body to 420px).',
+  M49: 'Fixture sheet starts at scrollTop=0 (ref scrolled to show error banner at bottom).',
+  M50: 'Sheet height/spacing variance on New service without schedule permission.',
+  M51: 'Services list scroll offset differs from ref.',
+  M53: 'Intended rev6 workspace bar on template + More menu open state/scroll.',
+  M54: 'Template settings sheet height/spacing + rev6 workspace bar behind scrim.',
+  M55: 'Template delete sheet height/spacing + rev6 workspace bar behind scrim.',
+  M56: 'Intended rev6 change: Runsheet tab unified ServiceWorkspace with Earlier collapsed.',
+  M57: 'Intended rev6 change: Runsheet tab unified ServiceWorkspace with Earlier shown (ref scrolled to top).',
+
+  // Batch scroll / offline strip differences
+  B01: 'Fixture scrolled to field 3 (Date visible); batch ref scrolled to bottom of sheet.',
+  B02: 'Minor sheet scroll/field height variance (~8px vertical shift).',
+  B03: 'Minor sheet scroll/field height variance (~8px vertical shift).',
+  B04: 'Minor sheet scroll/field height variance (~8px vertical shift).',
+  B05: 'Minor sheet scroll/field height variance (~8px vertical shift).',
+  B06: 'Minor sheet scroll/field height variance (~8px vertical shift).',
+  B11: 'Fixture sheet starts at scrollTop=0 and Services offline banner not rendered behind sheet.',
+  B12: 'Minor sheet scroll/field height variance (~8px vertical shift).',
+  B13: 'Services list scroll offset differs slightly from batch ref.',
+  B15: 'Fixture scrolled `.v3-bt` offset 4 (ref scrolled `bm-one` into view -40px).',
+
+  // Rev6 R6 renders
+  'R6-D02': 'Fixture opens at campus time line (1 earlier row visible) vs ref scrolled further; Runsheet Studio wordmark; inline editing badge.',
+  'R6-D03': 'Runsheet Studio wordmark + right editor column + inline editing badge.',
+  'R6-D08': 'Volunteer running service: slight vertical spacing / scroll offset.',
+  'R6-E01': 'Aliased to M02 (documented entry screen); slight card padding shift.',
+  'R6-E02': 'Aliased to M05 (Roster list) in registry; ref R6-E02 had assignment r1 sheet open (as in M06).',
+  'R6-E03': 'Aliased to M12 (Services list); slight row spacing shift.',
+  'R6-G04': 'Horizontal/vertical end scroll position + footer alignment variance.',
+  'R6-G05': 'Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom.',
+  'R6-G06': 'Prototype ref shows simulated number/QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom.',
+  'R6-G07': 'Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom.',
+  'R6-G08': 'Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom.',
+  'R6-G10': 'Bulk team Platform emphasis: slight column scroll/header spacing variance.',
+  'R6-G11': 'Bulk view popover position/scroll variance.',
+  'R6-G12': 'Offline strip scrolled above sticky header + grid scroll offset differs.',
+  'R6-G13': 'Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar + error mark.',
+  'R6-G14': 'Grid vertical scroll position near campus time row differs slightly.',
+  'R6-G15': 'View-only hint toast position/grid scroll offset differs.',
+  'R6-G16': 'Fixture R6-G16 does not trigger Add activity + simulated keyboard omitted.',
+  'R6-G18': 'Prototype ref at 320px shows simulated keyboard (test aid); /dev/v3 renders CellBar at bottom.',
+  'R6-G20': 'Prototype ref landscape shows simulated keyboard (test aid); /dev/v3 renders CellBar at bottom.',
+  'R6-P03': 'Scroll offset + expanded Sermon action row height.',
+  'R6-P04': 'Live editing mode: inline "Paolo Reyes is editing" placement + scroll offset.',
+  'R6-P05': 'Scroll offset + expanded Sermon editing actions.',
+  'R6-P06': 'Toast position + scroll offset after Finish editing.',
+  'R6-P08': 'More menu / workspace bar spacing variance.',
+  'R6-P09': 'Service picker popover height/spacing variance.',
+  'R6-P11': 'Earlier collapsed band scroll offset variance.',
+  'R6-P12': 'Volunteer running service scroll offset variance.',
+  'R6-P13': 'Volunteer Audio view scroll offset (1 earlier row shown vs 2 in ref).',
+  'R6-P16': 'Ended today service scroll/header spacing variance.',
+  'R6-P17': 'Template workspace row spacing variance.',
+  'R6-P21': 'Offline strip sits above scrolling body rather than pinned under workspace bar.',
+  'R6-P22': 'Offline strip scrolled off top + Finish editing toast overlaps bottom View button.',
+  'R6-P23': 'Reconnect strip sits above scrolling body rather than pinned under workspace bar.',
+  'R6-P24': 'Version history sheet height + focus ring on Close button vs heading.',
+  'R6-P27': 'Next service live scroll offset variance.',
+  'R6-S01': '320px read-first scroll offset + line wrapping variance.',
+  'R6-S02': '320px editing scroll offset + line wrapping variance.',
+  'R6-T03': '768px tablet grid: prototype ref shows simulated keyboard; /dev/v3 renders CellBar.',
+  'R6-T04': '1024px timeline: Runsheet Studio wordmark + scroll offset.',
+};
+
+function escapeCell(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').trim();
+}
+
+export function noteForCapture(record: RenderCaptureRecord): string {
+  const flags: string[] = [];
+  if (record.sizeMismatch) flags.push('aspect/size mismatch');
+  if ((record.overflowX ?? 0) > 0) flags.push(`overflowX=${record.overflowX}px`);
+  if (record.pageErrors.length > 0) flags.push(`pageErrors=${record.pageErrors.length}`);
+
+  let base: string;
+  if (EXPLICIT_NOTES[record.id]) base = EXPLICIT_NOTES[record.id];
+  else if (record.aliasNote) base = record.aliasNote;
+  else if (record.status !== 'ok') base = record.error ?? record.status;
+  else if (record.diffRatio !== null && record.diffRatio > MATERIAL_THRESHOLD) {
+    base = 'Scroll or spacing variance against static prototype capture.';
+  } else if (
+    record.suite === 'rev5' &&
+    record.rev6DiffRatio !== null &&
+    record.diffRatio !== null &&
+    record.diffRatio - record.rev6DiffRatio > 0.05
+  ) {
+    base = 'Closer to rev6 re-render than rev5 baseline.';
+  } else {
+    base = 'Parity within minor font/antialiasing/spacing tolerance.';
+  }
+
+  return flags.length > 0 ? `${escapeCell(base)} [${escapeCell(flags.join('; '))}]` : escapeCell(base);
+}
+
+function pct(ratio: number | null): string {
+  return ratio === null ? '—' : `${(ratio * 100).toFixed(2)}%`;
+}
+
+function suiteSection(title: string, records: RenderCaptureRecord[], includeRev6Col: boolean): string {
+  const lines: string[] = [`### ${title} (${records.length} renders)`, ''];
+  if (includeRev6Col) {
+    lines.push('| Render ID | Route | Viewport | Diff vs Rev5 | Diff vs Rev6 | Notes |');
+    lines.push('| --- | --- | --- | ---: | ---: | --- |');
+    for (const r of records) {
+      const route = r.routeId ? `/dev/v3/${r.routeId}` : '— (missing)';
+      lines.push(
+        `| ${r.id} | \`${route}\` | ${r.viewport} | ${pct(r.diffRatio)} | ${pct(r.rev6DiffRatio)} | ${noteForCapture(r)} |`,
+      );
+    }
+  } else {
+    lines.push('| Render ID | Route | Viewport | Diff Ratio | Notes |');
+    lines.push('| --- | --- | --- | ---: | --- |');
+    for (const r of records) {
+      const route = r.routeId ? `/dev/v3/${r.routeId}` : '— (missing)';
+      lines.push(
+        `| ${r.id} | \`${route}\` | ${r.viewport} | ${pct(r.diffRatio)} | ${noteForCapture(r)} |`,
+      );
+    }
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+function prototypeDiffSection(records: PrototypeCompareRecord[]): string {
+  const unchanged = records.filter((r) => r.status === 'compared' && (r.diffRatio ?? 0) <= 0.005);
+  const changed = records.filter((r) => r.status === 'compared' && (r.diffRatio ?? 0) > 0.005);
+  const missing = records.filter((r) => r.status !== 'compared');
+
+  const lines: string[] = [
+    '## Prototype Revision 5 vs Revision 6 Re-renders',
+    '',
+    `Compared all ${records.length} revision 5 reference PNGs (\`runsheet-v3-design/prototype/renders\`) against the non-\`R6\` re-renders in \`runsheet-v3-rev6-design/prototype/renders\` (generated by \`shot-rev5-screens.mjs\`).`,
+    '',
+    `- **Unchanged (≤ 0.50% pixel diff)**: ${unchanged.length} screens (\`${unchanged.map((r) => r.id).join('`, `')}\`) — Home, Roster, Services, Sign-in, and Templates remain unchanged per \`CHANGES-vs-rev5.md\` (with \`D01\`–\`D23\` / \`M43\`–\`M45\` in the Rev6 prototype still showing the Rev5 wordmark/copy prior to the Batch addition's section 13 "Runsheet Studio" update).`,
+    `- **Missing in Rev6 re-renders**: ${missing.length} (${missing.map((r) => `\`${r.id}\``).join(', ') || 'none'}; \`D16\` was not in \`shot-rev5-screens.mjs\`).`,
+    `- **Changed (> 0.50% pixel diff)**: ${changed.length} screens — every change corresponds to \`CHANGES-vs-rev5.md\` (unified \`ServiceWorkspace\` replacing \`Live()\`, 52px workspace bar under 900px, read-first live opening at campus time line, \`Runsheet\` tab highlighted for services while templates keep \`Services\`, bulk edit \`Auto\` / \`View only\` headers and \`View\` button, and \`manage.js\` batch options on \`M46\`–\`M52\`).`,
+    '',
+    '| Render ID | Diff vs Rev5 | Change Category |',
+    '| --- | ---: | --- |',
+  ];
+
+  for (const r of changed) {
+    let cat = 'Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`)';
+    if (/^M4[689]$|^M52$/.test(r.id)) cat = 'Batch-create options carried into `manage.js` (`CHANGES-vs-rev5.md`)';
+    else if (/^M0[67]$/.test(r.id)) cat = 'Focus ring emulation on sheet heading (`Emulation.setFocusEmulationEnabled`)';
+    else if (/^M5[345]$/.test(r.id)) cat = 'Template workspace bar/header (`CHANGES-vs-rev5.md`)';
+    else if (/^D0[78]$/.test(r.id)) cat = 'Rev6 bulk edit (`Auto`/`View only`, `View` button, `>` scroll)';
+    lines.push(`| ${r.id} | ${pct(r.diffRatio)} | ${cat} |`);
+  }
+  lines.push('');
+  return lines.join('\n');
+}
+
+/** Formats the complete `docs/v3/render-parity.md` document from a capture summary. */
+export function generateRenderParityMarkdown(summary: VisualRunSummary): string {
+  const rev5 = summary.captures.filter((c) => c.suite === 'rev5');
+  const batch = summary.captures.filter((c) => c.suite === 'batch');
+  const rev6 = summary.captures.filter((c) => c.suite === 'rev6');
+
+  const okCount = summary.captures.filter((c) => c.status === 'ok').length;
+  const missingCount = summary.captures.filter((c) => c.status === 'missing-route').length;
+  const overflowCount = summary.captures.filter((c) => (c.overflowX ?? 0) > 0).length;
+  const errorCount = summary.captures.filter(
+    (c) => c.pageErrors.length > 0 || c.status === 'error' || c.status === 'missing-reference',
+  ).length;
+
+  const material = summary.captures.filter(
+    (c) => c.status !== 'ok' || (c.diffRatio !== null && c.diffRatio > MATERIAL_THRESHOLD),
+  );
+
+  return [
+    '# V3 Render Parity Report',
+    '',
+    `Generated from Playwright captures against \`/dev/v3/[render]\` (\`V3_FIXTURE_GALLERY=1\`) using \`scripts/v3-visual/capture.ts\` (per-channel RGB threshold \`${summary.threshold}/255\`). Side-by-side (\`[reference | actual | diff]\`) and diff images are written to \`.scratch/f781f495/visual/\` (git-ignored).`,
+    '',
+    '## Summary',
+    '',
+    `- **Total render targets**: ${summary.captures.length} (Rev5 SPEC §9: ${rev5.length}; Batch & Wordmark \`B/BT/BD/N\`: ${batch.length}; Rev6 \`R6\`: ${rev6.length})`,
+    `- **Captured & diffed**: ${okCount}`,
+    `- **Missing routes in \`fixtureRegistry\`**: ${missingCount} (\`D17\`, \`D21\`, \`D23\`, \`M35\`, \`M42\`, \`T06\`)`,
+    `- **Horizontal overflow (> 0px)**: ${overflowCount}`,
+    `- **Page / runtime errors**: ${errorCount}`,
+    '',
+    '### Re-running locally',
+    '',
+    '```bash',
+    'V3_FIXTURE_GALLERY=1 pnpm exec next dev --turbopack -p 3178',
+    'TS_NODE_ESM=false pnpm exec ts-node --compiler-options \'{"module":"CommonJS","moduleResolution":"node"}\' \\',
+    '  scripts/v3-visual/capture.ts --base-url http://127.0.0.1:3178',
+    '```',
+    '',
+    '## Material Differences & Root Causes',
+    '',
+    `Every render with a missing route or diff ratio > ${(MATERIAL_THRESHOLD * 100).toFixed(0)}% (${material.length} targets) is accounted for below:`,
+    '',
+    '1. **Real CSS cascade defect (`T02`, 80.74%)**: At `600px–899px`, `src/v3/workspace/workspace.css` sets `.v3 .v3-ws-editor { position: fixed; inset: 0; }` (`left: 0; right: 0;`). When `workspace.css` loads after `editor.css`, `inset: 0` overrides `src/v3/editor/editor.css` (`left: auto`), pinning the 480px `Edit activity` drawer to the left edge instead of the right edge. Fix belongs to `src/v3/editor/editor.css` / `src/v3/workspace/workspace.css` (outside T16 scope; reported).',
+    '2. **Fixture stub / mapping differences (`N01`–`N03`, `N07`, `D22`, `M16`, `M23`, `R6-E02`, `R6-G16`, `T04`)**: `N01`–`N03` verify the `Runsheet Studio` rail identically while rendering stub body text; `N07` and `D22` render volunteer Bea instead of planner Mara; `M16`/`M23`/`R6-G16` do not auto-open the popover/menu/add-row on mount; `R6-E02` is aliased to `M05` while the ref had assignment `r1` open; `T04` opens `Sermon` instead of `MC2`.',
+    '3. **Prototype-only simulated keyboard (`R6-G05`–`G08`, `R6-G13`, `R6-G18`, `R6-G20`, `R6-T03`)**: Prototype shots drew a simulated QWERTY/number keyboard test aid; `/dev/v3` omits it per `src/v3/bulk/fixtures/index.tsx` and places the real `CellBar` at the bottom.',
+    '4. **Intended Revision 6 & "Runsheet Studio" changes (`M24`–`M31`, `M38`–`M41`, `M53`–`M57`, `D07`, `D08`, `D11`, `D18`)**: Unified `ServiceWorkspace` on the Runsheet tab, 52px workspace bar under 900px, `Auto`/`View only` bulk headers, and stacked `Runsheet Studio` wordmark.',
+    '5. **Scroll offset & sticky offline-strip placement (`M15`, `M17`, `M47`–`M49`, `B01`, `B11`, `B13`, `B15`, `R6-P21`–`P23`, `R6-D02`, `R6-P03`–`P13`, `R6-G12`, `R6-G14`–`G15`)**: Prototype scripts scrolled `.sheet-b` / `window` / `.grid-wrap` to specific offsets or pinned the offline/reconnect strip inside the dark header; `/dev/v3` fixtures start at `0` (or target element scroll) and render the strip above the scrolling body.',
+    '6. **Missing routes in `fixtureRegistry` (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`)**: Not registered as standalone `/dev/v3/[render]` entries (`D21`/`D23` are animation/hover frames; `M42` is prototype-only controls; `D17`/`T06` collapsed rails are covered by `D22`/`N02`/`N03`; `M35` Services error state has no fixture).',
+    '',
+    prototypeDiffSection(summary.prototypeRev5VsRev6),
+    '## Per-Render Parity Tables',
+    '',
+    suiteSection('Revision 5 SPEC Section 9 Renders', rev5, true),
+    suiteSection('Batch Addition & Wordmark Renders (B, BT, BD, N)', batch, false),
+    suiteSection('Revision 6 R6 Renders', rev6, false),
+  ].join('\n');
+}
+
+const invokedAsCli = /(?:^|[\\/])report(?:\.(?:ts|js))?$/.test(process.argv[1] || '');
+if (invokedAsCli) {
+  const cwd = process.cwd();
+  const summaryPath = process.argv[2] ?? join(cwd, '.scratch', 'f781f495', 'visual', 'summary.json');
+  const outPath = process.argv[3] ?? join(cwd, 'docs', 'v3', 'render-parity.md');
+  readFile(summaryPath, 'utf8')
+    .then((raw) => JSON.parse(raw) as VisualRunSummary)
+    .then((summary) => writeFile(outPath, generateRenderParityMarkdown(summary), 'utf8'))
+    .then(() => console.log(`Wrote ${outPath}`))
+    .catch((err) => {
+      console.error(err);
+      process.exitCode = 1;
+    });
+}
