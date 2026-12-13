@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { D16KeyboardFocusRing } from './gallery/D16';
 import { PrimitivesGallery } from './gallery/Primitives';
+import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 
@@ -15,4 +16,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   D16: D16KeyboardFocusRing,
   ...shellFixtures,
   ...workspaceFixtures,
+  ...actionFixtures,
 };

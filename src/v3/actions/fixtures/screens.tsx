@@ -1,0 +1,86 @@
+'use client';
+
+import { useMemo } from 'react';
+import { AppShell } from '@/v3/shell/AppShell';
+import '@/v3/shell/shell.css';
+import '@/v3/workspace/workspace.css';
+import '../actions.css';
+import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges } from '@/v3/workspace/fixtures/data';
+import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
+import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
+
+const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
+const JUN = { name: 'Jun Dela Cruz', initials: 'JD', campus: 'Manila', email: 'jun.delacruz@example.org' };
+const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
+const STEADFAST_REF: SongRef = { id: 's4', title: 'Steadfast', key: 'D', bpm: 68 };
+const noNavigation = () => undefined;
+
+function Screen({ canEdit = true, sheet, song }: { canEdit?: boolean; sheet?: ActionSheet; song?: SongRef }) {
+  const plan = useMemo(() => sourcePlan(canEdit), [canEdit]);
+  const api = useMemo(() => fixtureServiceApi(), []);
+  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  return (
+    <AppShell user={canEdit ? MARA : JUN} rosterCount={canEdit ? 1 : 3} current="services">
+      <ServiceActionsHost
+        plan={plan}
+        api={api}
+        time={HEADING.time}
+        savedAt="9:46 AM"
+        now={FIXTURE_NOW}
+        origin="https://runsheet.favor.church"
+        offline={false}
+        navigate={noNavigation}
+        initialSheet={sheet}
+        initialSong={song}
+      >
+        {({ moreItems, headerTools }) => (
+          <ServiceWorkspace
+            plan={plan}
+            {...HEADING}
+            savedAt="9:46 AM"
+            songs={FIXTURE_SONGS}
+            changes={fixtureChanges()}
+            actions={actions}
+            offline={false}
+            moreItems={moreItems}
+            headerTools={headerTools}
+            roleOptions={ROLE_OPTIONS}
+            initial={{ expanded: song ? [ACT.slowSongs] : [] }}
+          />
+        )}
+      </ServiceActionsHost>
+    </AppShell>
+  );
+}
+
+/** M37 "Song": the song detail sheet for Steadfast. */
+export function M37Song() {
+  return <Screen song={STEADFAST_REF} canEdit={false} />;
+}
+
+/** M38 "Share": link and QR with the sign-in note. */
+export function M38Share() {
+  return <Screen sheet="share" />;
+}
+
+/** M41 "Copy changes": three recent changes, two targets. */
+export function M41CopyChanges() {
+  return <Screen sheet="copy" />;
+}
+
+/** D11 "Compare": this plan against the 11:00 AM service. */
+export function D11Compare() {
+  return <Screen sheet="compare" />;
+}
+
+/** Export PDF, Duplicate and Delete service sheets, for the gallery. */
+export function ExportSheetScreen() {
+  return <Screen sheet="export" />;
+}
+export function DuplicateSheetScreen() {
+  return <Screen sheet="duplicate" />;
+}
+export function DeleteSheetScreen() {
+  return <Screen sheet="delete" />;
+}
