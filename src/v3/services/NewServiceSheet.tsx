@@ -301,8 +301,16 @@ function SheetBody({
     };
     switch (result.code) {
       case 'validation':
-        // Rock's list may have changed under the planner (a schedule gone): fetch it again.
-        if (result.fieldErrors.schedule) reloadChoices();
+        // Rock's list may have changed under the planner (a schedule gone): fetch it again. When
+        // Rock refuses the schedule it added for these entries (date, campus or type changed since),
+        // let it go so the planner can choose another or add one, instead of a retry loop.
+        if (result.fieldErrors.schedule) {
+          if (added && entries.schedule === added.value) {
+            setAdded(null);
+            update({ schedule: '' });
+          }
+          reloadChoices();
+        }
         setErrors(result.fieldErrors);
         setFocusField(firstErrorField(result.fieldErrors));
         break;
