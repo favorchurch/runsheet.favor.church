@@ -150,7 +150,7 @@ describe('CreateEventForm', () => {
 
     render(<CreateEventForm runsheetCampuses={['MNL']} onOpenExisting={onOpenExisting} />);
 
-    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-03' } });
+    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-01' } });
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
 
     await flushSearch();
@@ -164,8 +164,70 @@ describe('CreateEventForm', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /use details/i }));
     expect(screen.getByLabelText(/event title/i)).toHaveValue('MNL Prayer Night');
+    expect(screen.getByLabelText(/date/i)).toHaveValue('2026-04-03');
     expect(screen.getByLabelText(/venue/i)).toHaveValue('Crowne Plaza');
     expect(screen.getByLabelText(/session 1 time/i)).toHaveValue('7PM');
+  });
+
+  it('preserves a user-entered venue and deduplicates session times when Use details is clicked on a Rock match without a venue', async () => {
+    const rockNoVenueMatch: EventMatch = {
+      ...rockScheduleMatch,
+      key: 'rock:MNL:2026-04-03:worship night',
+      title: 'MNL Worship Night',
+      normalizedTitle: 'worship night',
+      venue: null,
+      sessions: [
+        { time: '9AM', normalizedTime: '9AM', timeSignature: '09:00:00', hasRunsheet: false, scheduleId: 91 },
+        { time: '9:00 AM', normalizedTime: '9AM', timeSignature: '09:00:00', hasRunsheet: false, scheduleId: 92 },
+        { time: '7PM', normalizedTime: '7PM', timeSignature: '19:00:00', hasRunsheet: false, scheduleId: 93 },
+      ],
+    };
+    mockSearchEvents.mockResolvedValue({ success: true, matches: [rockNoVenueMatch] });
+
+    render(<CreateEventForm runsheetCampuses={['MNL']} />);
+
+    fireEvent.change(screen.getByLabelText(/venue/i), { target: { value: 'Crowne Plaza' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Worship' } });
+
+    await flushSearch();
+    await screen.findByText('MNL Worship Night');
+
+    fireEvent.click(screen.getByRole('button', { name: /use details/i }));
+    expect(screen.getByLabelText(/venue/i)).toHaveValue('Crowne Plaza');
+    expect(screen.getByLabelText(/session 1 time/i)).toHaveValue('9AM');
+    expect(screen.getByLabelText(/session 2 time/i)).toHaveValue('7PM');
+    expect(screen.queryByLabelText(/session 3 time/i)).not.toBeInTheDocument();
+  });
+
+  it('ignores out-of-order stale search responses for the same campus', async () => {
+    let resolveFirst!: (val: Awaited<ReturnType<typeof rockSearchEvents>>) => void;
+    let resolveSecond!: (val: Awaited<ReturnType<typeof rockSearchEvents>>) => void;
+    mockSearchEvents
+      .mockImplementationOnce(() => new Promise((r) => { resolveFirst = r; }))
+      .mockImplementationOnce(() => new Promise((r) => { resolveSecond = r; }));
+
+    render(<CreateEventForm runsheetCampuses={['MNL']} />);
+
+    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-03' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Good Friday' } });
+    await flushSearch();
+
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Easter Night' } });
+    await flushSearch();
+
+    // First search resolves late with a match; it must be ignored while search 2 is still in-flight.
+    await act(async () => {
+      resolveFirst({ success: true, matches: [existingGoodFridayMatch] });
+    });
+    expect(screen.queryByText('MNL Good Friday')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create runsheet/i })).toBeDisabled();
+
+    // Second search resolves empty; now Create becomes enabled.
+    await act(async () => {
+      resolveSecond({ success: true, matches: [] });
+    });
+    expect(await screen.findByTestId('event-match-empty')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create runsheet/i })).toBeEnabled();
   });
 
   it('clears stale matches immediately when switching campus so cross-campus matches cannot be used', async () => {
@@ -204,6 +266,11 @@ describe('CreateEventForm', () => {
     expect(await screen.findByTestId('duplicate-event-notice')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create runsheet/i })).toBeDisabled();
 
+    // Typing a venue does not change channel identity or clear duplicate detection.
+    fireEvent.change(screen.getByLabelText(/venue/i), { target: { value: 'Crowne Plaza' } });
+    expect(screen.getByTestId('duplicate-event-notice')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /create runsheet/i })).toBeDisabled();
+
     fireEvent.click(screen.getByRole('button', { name: /exists · open/i }));
     expect(onOpenExisting).toHaveBeenCalledWith(501);
 
@@ -221,13 +288,13 @@ describe('CreateEventForm', () => {
       sessions: [
         {
           time: '9AM',
-          title: 'MNL Easter Conference - Main Hall // April 4, 2026 // 9AM',
+          title: 'MNL Easter Conference // April 4, 2026 // 9AM',
           status: 'created',
           id: 801,
         },
         {
           time: '2PM',
-          title: 'MNL Easter Conference - Main Hall // April 4, 2026 // 2PM',
+          title: 'MNL Easter Conference // April 4, 2026 // 2PM',
           status: 'created',
           id: 802,
         },
@@ -263,12 +330,12 @@ describe('CreateEventForm', () => {
 
     expect(onCreated).toHaveBeenCalledWith(
       801,
-      'MNL Easter Conference - Main Hall // April 4, 2026 // 9AM',
+      'MNL Easter Conference // April 4, 2026 // 9AM',
       undefined,
       undefined,
       [
-        { id: 801, name: 'MNL Easter Conference - Main Hall // April 4, 2026 // 9AM' },
-        { id: 802, name: 'MNL Easter Conference - Main Hall // April 4, 2026 // 2PM' },
+        { id: 801, name: 'MNL Easter Conference // April 4, 2026 // 9AM' },
+        { id: 802, name: 'MNL Easter Conference // April 4, 2026 // 2PM' },
       ],
     );
   });
@@ -324,6 +391,80 @@ describe('CreateEventForm', () => {
     expect(onCreated).not.toHaveBeenCalled();
   });
 
+  it('on partial failure, formats the alert, marks the created session as existing, and notifies onPartialCreated', async () => {
+    mockCreateEventRunsheets.mockResolvedValueOnce({
+      success: false,
+      sessions: [
+        { time: '9AM', title: 'MNL Good Friday // April 3, 2026 // 9AM', status: 'created', id: 811 },
+        { time: '11AM', title: 'MNL Good Friday // April 3, 2026 // 11AM', status: 'failed', error: 'Timeout' },
+      ],
+    });
+    const onCreated = jest.fn();
+    const onPartialCreated = jest.fn();
+    const onOpenExisting = jest.fn();
+
+    render(
+      <CreateEventForm
+        runsheetCampuses={['MNL']}
+        onCreated={onCreated}
+        onPartialCreated={onPartialCreated}
+        onOpenExisting={onOpenExisting}
+      />,
+    );
+
+    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-03' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Good Friday' } });
+    await flushSearch();
+    await waitFor(() => expect(screen.getByTestId('event-match-empty')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /add session/i }));
+    fireEvent.change(screen.getByLabelText(/session 2 time/i), { target: { value: '11AM' } });
+
+    fireEvent.click(screen.getByRole('button', { name: /create 2 runsheets/i }));
+
+    expect(await screen.findByText(/created 1 session, but failed: 11AM: Timeout/i)).toBeInTheDocument();
+    expect(onCreated).not.toHaveBeenCalled();
+    expect(onPartialCreated).toHaveBeenCalledWith([
+      { id: 811, name: 'MNL Good Friday // April 3, 2026 // 9AM' },
+    ]);
+
+    // The already-created 9AM session now shows "Exists · Open" and submit reflects only the remaining 1 session.
+    const existsBtn = screen.getByRole('button', { name: /exists · open/i });
+    fireEvent.click(existsBtn);
+    expect(onOpenExisting).toHaveBeenCalledWith(811);
+    expect(screen.getByRole('button', { name: /^create runsheet$/i })).toBeEnabled();
+  });
+
+  it('prevents duplicate submissions while a create request is already in-flight', async () => {
+    let resolveCreate!: (val: Awaited<ReturnType<typeof rockCreateEventRunsheets>>) => void;
+    mockCreateEventRunsheets.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveCreate = resolve;
+        }),
+    );
+
+    render(<CreateEventForm runsheetCampuses={['MNL']} onCreated={jest.fn()} />);
+
+    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-04' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer Night' } });
+    await flushSearch();
+    await waitFor(() => expect(screen.getByTestId('event-match-empty')).toBeInTheDocument());
+
+    const form = screen.getByRole('button', { name: /create runsheet/i }).closest('form')!;
+    fireEvent.submit(form);
+    fireEvent.submit(form);
+
+    expect(mockCreateEventRunsheets).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      resolveCreate({
+        success: true,
+        sessions: [{ time: '9AM', title: 'MNL Prayer Night // April 4, 2026 // 9AM', status: 'created', id: 912 }],
+      });
+    });
+  });
+
   it('does not invoke onCreated if the form unmounts before create resolves', async () => {
     let resolveCreate!: (val: Awaited<ReturnType<typeof rockCreateEventRunsheets>>) => void;
     mockCreateEventRunsheets.mockImplementationOnce(
@@ -355,19 +496,26 @@ describe('CreateEventForm', () => {
     expect(onCreated).not.toHaveBeenCalled();
   });
 
-  it('rejects cross-campus markers in the title and invalid session times before submit', () => {
+  it('rejects cross-campus markers in the title and invalid session times before submit', async () => {
     render(<CreateEventForm runsheetCampuses={['MNL']} />);
 
     fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-04' } });
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'BNE Youth Night' } });
+    await flushSearch();
+    await waitFor(() => expect(screen.getByTestId('event-match-empty')).toBeInTheDocument());
 
     expect(screen.getByRole('alert')).toHaveTextContent(/another campus marker/i);
     expect(screen.getByRole('button', { name: /create runsheet/i })).toBeDisabled();
 
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Youth Night' } });
-    fireEvent.change(screen.getByLabelText(/session 1 time/i), { target: { value: 'not-a-time' } });
+    await flushSearch();
+    await waitFor(() => expect(screen.getByTestId('event-match-empty')).toBeInTheDocument());
 
+    fireEvent.change(screen.getByLabelText(/session 1 time/i), { target: { value: 'not-a-time' } });
     expect(screen.getByText(/enter a valid time/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /create runsheet/i })).toBeDisabled();
+
+    fireEvent.change(screen.getByLabelText(/session 1 time/i), { target: { value: '7PM' } });
+    expect(screen.getByRole('button', { name: /create runsheet/i })).toBeEnabled();
   });
 });

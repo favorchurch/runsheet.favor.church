@@ -407,10 +407,21 @@ export function RunsheetLandingView({
     return [...sortRunsheetChannels(upcoming), ...sortRunsheetChannels(past, 'desc')];
   }, [channels, searchQuery, campusFilter, effectiveKind]);
 
-  // Group multi-session events together while preserving chronological order.
+  // Group multi-session special events together while preserving chronological order.
+  // Sunday and other scheduled service channels (youth, kids, grow) always render
+  // as separate cards.
   const landingItems = useMemo(() => {
+    const channelById = new Map<number, RunsheetChannelOption>();
+    const specialEventChannels: RunsheetChannelOption[] = [];
+    for (const channel of filteredChannels) {
+      channelById.set(channel.id, channel);
+      if (getRunsheetKind(channel.name) === 'other') {
+        specialEventChannels.push(channel);
+      }
+    }
+
     const channelToGroup = new Map<number, RunsheetEventGroup>();
-    for (const group of groupRunsheetEvents(filteredChannels)) {
+    for (const group of groupRunsheetEvents(specialEventChannels)) {
       if (group.sessions.length < 2) continue;
       for (const session of group.sessions) {
         channelToGroup.set(session.channelId, group);
@@ -421,10 +432,7 @@ export function RunsheetLandingView({
       | { type: 'single'; channel: RunsheetChannelOption }
       | { type: 'group'; group: RunsheetEventGroup; channels: RunsheetChannelOption[] }
     > = [];
-    const groupedEntries = new Map<
-      string,
-      { type: 'group'; group: RunsheetEventGroup; channels: RunsheetChannelOption[] }
-    >();
+    const emittedGroups = new Set<string>();
 
     for (const channel of filteredChannels) {
       const group = channelToGroup.get(channel.id);
@@ -432,14 +440,14 @@ export function RunsheetLandingView({
         items.push({ type: 'single', channel });
         continue;
       }
-      const existing = groupedEntries.get(group.key);
-      if (existing) {
-        existing.channels.push(channel);
-      } else {
-        const entry = { type: 'group' as const, group, channels: [channel] };
-        groupedEntries.set(group.key, entry);
-        items.push(entry);
-      }
+      if (emittedGroups.has(group.key)) continue;
+      emittedGroups.add(group.key);
+      // Populate sessions in chronological order from group.sessions even when
+      // archived/past channels are sorted descending in filteredChannels.
+      const orderedChannels = group.sessions
+        .map((s) => channelById.get(s.channelId))
+        .filter((c): c is RunsheetChannelOption => Boolean(c));
+      items.push({ type: 'group', group, channels: orderedChannels });
     }
 
     return items;
