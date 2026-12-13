@@ -15,6 +15,12 @@ const entry = (state: FieldEntry['state']) => ({ state }) as FieldEntry;
 const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
+/** jsdom has no PointerEvent: a pointer event of the given type, as a browser sends it. */
+const pointer = (target: Element, type: 'pointerdown' | 'pointerup', pointerType: string) => {
+  const event = new MouseEvent(type, { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'pointerType', { value: pointerType });
+  return fireEvent(target, event);
+};
 
 afterEach(() => {
   clearMedia();
@@ -65,6 +71,28 @@ describe('CellBar', () => {
       fireEvent.click(button);
       expect(onMove).toHaveBeenLastCalledWith(move);
     }
+  });
+
+  it('moves on a touch press when the browser sends no click (iOS Safari), and once when it sends one', () => {
+    const now = jest.spyOn(Date, 'now').mockReturnValue(10_000);
+    const onMove = jest.fn();
+    render(<CellBar column="Lighting" state="" activity="Fast Songs" bottom={0} onMove={onMove} />);
+    const next = within(bar()!).getByRole('button', { name: 'Next cell' });
+    expect(pointer(next, 'pointerdown', 'touch')).toBe(false);
+    pointer(next, 'pointerup', 'touch');
+    expect(onMove).toHaveBeenCalledTimes(1);
+    expect(onMove).toHaveBeenLastCalledWith('next');
+    // Android Chrome follows the touch with a click: the same press, not a second move.
+    now.mockReturnValue(10_100);
+    fireEvent.click(next);
+    expect(onMove).toHaveBeenCalledTimes(1);
+    // A mouse press moves on its click alone; a later click (keyboard Enter on the button) moves.
+    now.mockReturnValue(20_000);
+    pointer(next, 'pointerup', 'mouse');
+    expect(onMove).toHaveBeenCalledTimes(1);
+    fireEvent.click(next);
+    expect(onMove).toHaveBeenCalledTimes(2);
+    now.mockRestore();
   });
 });
 

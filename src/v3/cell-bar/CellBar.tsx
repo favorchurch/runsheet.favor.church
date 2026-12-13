@@ -1,7 +1,7 @@
 'use client';
 
 import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
-import { forwardRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
+import { forwardRef, useRef, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { cx } from '@/v3/ui';
 
 export type CellBarMove = 'prev' | 'next' | 'down' | 'done';
@@ -21,6 +21,8 @@ export interface CellBarProps {
 
 // The cell keeps focus (and the keyboard stays up) while a bar button is pressed.
 const keepFocus = (event: ReactPointerEvent | ReactMouseEvent) => event.preventDefault();
+/** A click this soon after a touch press is the same press: WebKit sends none once pointerdown is held. */
+const TOUCH_CLICK_MS = 800;
 
 /**
  * The 52px cell bar on top of the on-screen keyboard (SPEC 13.5): the column and its save state, the
@@ -28,8 +30,25 @@ const keepFocus = (event: ReactPointerEvent | ReactMouseEvent) => event.preventD
  * keyboard. Navigation only: the text is edited in the cell. Positioned from the visual viewport.
  */
 export const CellBar = forwardRef<HTMLDivElement, CellBarProps>(function CellBar({ column, state, stateTone, activity, bottom, onMove }, ref) {
+  // Holding pointerdown keeps the keyboard up, but then iOS Safari sends no click for a tap: a touch
+  // press moves on its release, and the click some browsers still send after it is skipped.
+  const touchedAt = useRef(-Infinity);
   const button = (move: CellBarMove, label: string, content: ReactNode, className?: string) => (
-    <button type="button" className={className} aria-label={label} onPointerDown={keepFocus} onMouseDown={keepFocus} onClick={() => onMove(move)}>
+    <button
+      type="button"
+      className={className}
+      aria-label={label}
+      onPointerDown={keepFocus}
+      onMouseDown={keepFocus}
+      onPointerUp={(event) => {
+        if (event.pointerType !== 'touch' && event.pointerType !== 'pen') return;
+        touchedAt.current = Date.now();
+        onMove(move);
+      }}
+      onClick={() => {
+        if (Date.now() - touchedAt.current >= TOUCH_CLICK_MS) onMove(move);
+      }}
+    >
       {content}
     </button>
   );
