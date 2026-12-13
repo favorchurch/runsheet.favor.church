@@ -43,11 +43,15 @@ export default async function RunsheetTabPage({ searchParams }: { searchParams: 
   const open = loaded.flatMap(({ service, result }) =>
     result?.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
   );
-  const chosen = chooseService(open, parseServiceParam(requested), now);
-  if (!chosen) {
-    const refused = loaded.every(({ result }) => result && !result.success && planLoadState(result) === 'no-access');
-    return refused ? <WorkspaceNoAccess /> : <RunsheetTabError />;
-  }
+  const refused = ({ result }: (typeof loaded)[number]) => result !== null && !result.success && planLoadState(result) === 'no-access';
+  const requestedId = parseServiceParam(requested);
+  // A requested service that could not be read is an error to retry, never a quiet switch to
+  // another service: the address keeps naming it. A refused one is not offered (C14).
+  const requestedRead = loaded.find(({ service }) => service.id === requestedId);
+  if (requestedRead && !requestedRead.result?.success && !refused(requestedRead)) return <RunsheetTabError />;
+
+  const chosen = chooseService(open, requestedId, now);
+  if (!chosen) return loaded.every(refused) ? <WorkspaceNoAccess /> : <RunsheetTabError />;
 
   const { plan } = chosen;
   const schedule = serviceSchedule(plan.name);

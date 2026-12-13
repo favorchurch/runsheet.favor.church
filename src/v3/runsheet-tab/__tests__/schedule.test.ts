@@ -149,6 +149,14 @@ describe('chooseService (R10)', () => {
       expect(chooseService([...disagreeing].reverse(), null, early)?.id).toBe(2);
     });
 
+    it('keeps the first row on a tie when none has started or all have ended', () => {
+      const tied = withWindows({ 1: { start: 480, end: 520 }, 2: { start: 480, end: 520 } });
+      for (const when of [at('2026-12-12T22:00:00Z'), TEN_FIFTEEN]) {
+        expect(chooseService(tied, null, when)?.id).toBe(1);
+        expect(chooseService([...tied].reverse(), null, when)?.id).toBe(2);
+      }
+    });
+
     it('still honors a request for one of today', () => {
       expect(chooseService(disagreeing, 2, TEN_FIFTEEN)?.id).toBe(2);
     });
