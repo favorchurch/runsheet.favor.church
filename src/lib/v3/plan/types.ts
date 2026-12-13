@@ -89,7 +89,8 @@ export interface RippleResult {
   deltaMinutes: number;
 }
 
-export type PlanFailureReason = 'unauthorized' | 'invalid' | 'not-found' | 'rejected' | 'rock-error';
+/** `conflict`: the runsheet changed since an offline structural op was made, so it was not applied. */
+export type PlanFailureReason = 'unauthorized' | 'invalid' | 'not-found' | 'rejected' | 'rock-error' | 'conflict';
 
 export interface PlanHistoryOutcome {
   recorded: boolean;
@@ -148,7 +149,14 @@ export type OfflineItemRef = number | string;
 export type OfflineOp =
   | { opId: string; kind: 'saveField'; itemId: OfflineItemRef; field: string; baseValue: string | null; value: string }
   | { opId: string; kind: 'add'; clientId?: string; afterItemId: OfflineItemRef | null; title: string; durationMinutes?: number }
-  | { opId: string; kind: 'move'; itemId: OfflineItemRef; direction: MoveDirection }
+  | {
+      opId: string;
+      kind: 'move';
+      itemId: OfflineItemRef;
+      direction: MoveDirection;
+      /** The activity directly above this one when the move was made (null: it was first). */
+      baseAfterItemId?: OfflineItemRef | null;
+    }
   | { opId: string; kind: 'duplicate'; clientId?: string; itemId: OfflineItemRef }
   | { opId: string; kind: 'delete'; itemId: OfflineItemRef };
 

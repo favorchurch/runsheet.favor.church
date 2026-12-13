@@ -4,6 +4,7 @@ import type { ApplyOfflineBatchResult, OfflineItemRef, OfflineOp, OfflineOpResul
 import {
   failure,
   gateEdit,
+  opMarker,
   runAddActivity,
   runDeleteActivity,
   runDuplicateActivity,
@@ -27,25 +28,34 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
     case 'add': {
       const afterItemId = op.afterItemId === null ? null : resolve(op.afterItemId);
       // An anchor that was never created appends at the end rather than dropping the activity.
-      const result = await runAddActivity(ctx, {
-        afterItemId: afterItemId ?? (op.afterItemId === null ? null : undefined),
-        title: op.title,
-        durationMinutes: op.durationMinutes,
-      });
+      const result = await runAddActivity(
+        ctx,
+        {
+          afterItemId: afterItemId ?? (op.afterItemId === null ? null : undefined),
+          title: op.title,
+          durationMinutes: op.durationMinutes,
+        },
+        opMarker(op.opId),
+      );
       if (result.status === 'saved' && op.clientId) created.set(op.clientId, result.itemId);
       return result;
     }
     case 'duplicate': {
       const itemId = resolve(op.itemId);
       if (itemId === null) return UNRESOLVED_REF;
-      const result = await runDuplicateActivity(ctx, { itemId });
+      const result = await runDuplicateActivity(ctx, { itemId }, opMarker(op.opId));
       if (result.status === 'saved' && op.clientId) created.set(op.clientId, result.itemId);
       return result;
     }
     case 'move': {
       const itemId = resolve(op.itemId);
       if (itemId === null) return UNRESOLVED_REF;
-      return runMoveActivity(ctx, { itemId, direction: op.direction });
+      let baseAfterItemId: number | null | undefined = undefined;
+      if (op.baseAfterItemId !== undefined) {
+        baseAfterItemId = op.baseAfterItemId === null ? null : resolve(op.baseAfterItemId);
+        if (baseAfterItemId === null && op.baseAfterItemId !== null) return UNRESOLVED_REF;
+      }
+      return runMoveActivity(ctx, { itemId, direction: op.direction, baseAfterItemId });
     }
     case 'delete': {
       const itemId = resolve(op.itemId);
@@ -59,6 +69,9 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
  * Replays edits made offline, in order, each with the base value it was made against, so a field
  * someone else changed meanwhile comes back as a conflict instead of being overwritten. Rows added
  * earlier in the batch can be referred to by their `clientId`. One failed op does not stop the rest.
+ * Replaying a batch whose response was lost is safe: field saves resolve as unchanged, rows created
+ * by add or duplicate are found by their op marker, and moves carrying `baseAfterItemId` are skipped
+ * as conflicts once the order no longer matches.
  */
 export async function applyOfflineBatch(input: { channelId: number; ops: OfflineOp[] }): Promise<ApplyOfflineBatchResult> {
   const parsed = ApplyOfflineBatchInputSchema.safeParse(input);

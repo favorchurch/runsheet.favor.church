@@ -31,7 +31,7 @@ import {
   type SaveFieldResult,
 } from '@/lib/v3/plan/types';
 import type { V3ChangeEntryInput, V3StoreActor } from '@/lib/v3/store/types';
-import { rockGet } from '@/server-actions/internal/rockFetch';
+import { rockGet, rockPatch } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
@@ -50,6 +50,11 @@ export const INVALID_ITEM_ERROR = 'One or more runsheet items are not part of th
 const DELETED_ITEM_ERROR = 'This activity was deleted.';
 const SAVE_FAILED_ERROR = 'Failed to save changes to Rock.';
 const NEW_ROW_CLIENT_ID = 'v3-new-activity';
+/**
+ * Rows created by an offline op carry this marker in Rock's free-text item `ForeignKey` (unused by
+ * the app for items), so a batch replayed after a lost response does not create them twice.
+ */
+const OP_MARKER_PREFIX = 'v3op:';
 /** How far back saveField looks in the change log to name the last editor of a field. */
 const LAST_EDITOR_LOOKBACK = 500;
 
@@ -71,7 +76,12 @@ interface RockItem {
   ContentChannelTypeId?: number;
   Title?: string | null;
   Order?: number | null;
+  ForeignKey?: string | null;
   AttributeValues?: Record<string, RockAttributeEntry>;
+}
+
+export function opMarker(opId: string): string {
+  return `${OP_MARKER_PREFIX}${opId}`;
 }
 
 export function failure(reason: PlanActionFailure['reason'], error: string): PlanActionFailure {
@@ -217,14 +227,25 @@ export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3Change
   }
 }
 
-/** Who last changed this field, from the V3 change log (Rock only knows the API user). */
-async function findLastEditor(channelId: number, itemId: number, key: string): Promise<LastEditor | null> {
+/**
+ * Who last changed this field, from the V3 change log (Rock only knows the API user). The newest
+ * entry counts only if it produced the value Rock holds now: an edit made outside V3 since then
+ * leaves the editor unknown rather than naming the wrong person.
+ */
+async function findLastEditor(
+  channelId: number,
+  itemId: number,
+  key: string,
+  kind: PlanFieldKind,
+  current: string[],
+): Promise<LastEditor | null> {
   const config = getV3StoreConfig();
   if (!config) return null;
   try {
     const entries = await fetchChannelChangeLog(config, channelId, { limit: LAST_EDITOR_LOOKBACK });
     const entry = entries.find((e) => e.itemId === itemId && e.fieldKey === key);
-    return entry ? { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt } : null;
+    if (!entry || !current.some((value) => fieldValuesEqual(kind, entry.afterValue, value))) return null;
+    return { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt };
   } catch (error) {
     log.warn('Could not read the V3 change log for a conflict:', error instanceof Error ? error.message : error);
     return null;
@@ -242,6 +263,14 @@ async function bulkWrite(
 ): Promise<{ ok: true; createdId?: number } | { ok: false; failure: PlanActionFailure }> {
   const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds);
   if (!result.success) {
+    // A new row Rock did create while another part of the save failed would be invisible to the
+    // caller (told the add failed) and duplicated on retry, so take it back out.
+    const orphan = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
+    if (orphan) {
+      await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan]).catch((error: unknown) => {
+        log.warn('Could not remove a row left by a failed save:', error instanceof Error ? error.message : error);
+      });
+    }
     return { ok: false, failure: failure('rock-error', result.error || SAVE_FAILED_ERROR) };
   }
 
@@ -276,10 +305,10 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   if (invalid) return failure('rejected', invalid);
 
   const current = storedValue(item, kind, key);
-  const baseMatches = current.candidates.some((candidate) => fieldValuesEqual(kind, input.baseValue, candidate));
-  if (!baseMatches) {
+  const matchesCurrent = (value: string | null) => current.candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
+  if (!matchesCurrent(input.baseValue)) {
     // Someone else already made this exact change: nothing to write and nothing to resolve.
-    if (fieldValuesEqual(kind, input.value, current.display)) {
+    if (matchesCurrent(input.value)) {
       return { status: 'saved', itemId: item.Id, field: key, value: current.display, history: { recorded: false, reason: 'unchanged' } };
     }
     return {
@@ -287,7 +316,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
       itemId: item.Id,
       field: key,
       theirs: current.display,
-      by: await findLastEditor(ctx.channelId, item.Id, key),
+      by: await findLastEditor(ctx.channelId, item.Id, key, kind, current.candidates),
     };
   }
 
@@ -328,6 +357,7 @@ async function insertRow(
   rows: RockItem[],
   index: number,
   draft: { title: string; durationMinutes: number; songItemId?: number | null; attributeValues?: Record<string, string> },
+  marker?: string,
 ): Promise<{ ok: true; itemId: number } | { ok: false; failure: PlanActionFailure }> {
   const sorted = sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0, row })));
   const { order, updates } = planInsertAt(sorted, index);
@@ -347,7 +377,19 @@ async function insertRow(
   const write = await bulkWrite(ctx, [...shifted, newRow]);
   if (!write.ok) return write;
   if (!write.createdId) return { ok: false, failure: failure('rock-error', SAVE_FAILED_ERROR) };
+  if (marker) {
+    // The row already exists, so a failed marker only costs replay protection, not the add.
+    await rockPatch(`/ContentChannelItems/${write.createdId}`, { ForeignKey: marker }).catch((error: unknown) => {
+      log.warn('Could not mark an offline-created row:', error instanceof Error ? error.message : error);
+    });
+  }
   return { ok: true, itemId: write.createdId };
+}
+
+/** The row an earlier run of the same offline op created, if any. */
+function replayedRow(rows: RockItem[], marker: string | undefined): ActivityActionResult | null {
+  const row = marker ? rows.find((r) => r.ForeignKey === marker) : undefined;
+  return row ? { status: 'saved', itemId: row.Id, history: { recorded: false, reason: 'unchanged' } } : null;
 }
 
 function positionOf(rows: RockItem[], itemId: number): number {
@@ -357,12 +399,15 @@ function positionOf(rows: RockItem[], itemId: number): number {
 export async function runAddActivity(
   ctx: PlanWriteContext,
   input: { afterItemId?: number | null; title: string; durationMinutes?: number },
+  marker?: string,
 ): Promise<ActivityActionResult> {
   const durationMinutes = input.durationMinutes ?? 0;
   const invalid = validateNewActivity(input.title, durationMinutes);
   if (invalid) return invalid;
 
   const rows = await readChannelRows(ctx.channelId);
+  const replayed = replayedRow(rows, marker);
+  if (replayed) return replayed;
   let index = rows.length;
   if (input.afterItemId === null) index = 0;
   else if (input.afterItemId !== undefined) {
@@ -371,7 +416,7 @@ export async function runAddActivity(
     if (anchor >= 0) index = anchor + 1;
   }
 
-  const inserted = await insertRow(ctx, rows, index, { title: input.title, durationMinutes });
+  const inserted = await insertRow(ctx, rows, index, { title: input.title, durationMinutes }, marker);
   if (!inserted.ok) return inserted.failure;
 
   const label = htmlToPlainText(input.title);
@@ -383,13 +428,23 @@ export async function runAddActivity(
 
 export async function runMoveActivity(
   ctx: PlanWriteContext,
-  input: { itemId: number; direction: MoveDirection },
+  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null },
 ): Promise<ActivityActionResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
   const rosterIds = new Set(rows.filter((row) => isRosterRow({ title: row.Title })).map((row) => row.Id));
+  if (input.baseAfterItemId !== undefined) {
+    // An offline move applies only to the order it was made against, so a replay (or a reorder by
+    // someone else) is reported instead of moving the activity again.
+    const activities = sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).filter((row) => !rosterIds.has(row.id));
+    const index = activities.findIndex((row) => row.id === input.itemId);
+    const above = index > 0 ? activities[index - 1].id : null;
+    if (above !== input.baseAfterItemId) {
+      return failure('conflict', 'The order changed since this move was made, so it was not applied.');
+    }
+  }
   const updates = planMove(
     rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 })),
     input.itemId,
@@ -431,15 +486,21 @@ function snapshotOf(item: RockItem, rows: RockItem[]): ActivitySnapshot {
   };
 }
 
-export async function runDuplicateActivity(ctx: PlanWriteContext, input: { itemId: number }): Promise<ActivityActionResult> {
+export async function runDuplicateActivity(
+  ctx: PlanWriteContext,
+  input: { itemId: number },
+  marker?: string,
+): Promise<ActivityActionResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
+  const replayed = replayedRow(rows, marker);
+  if (replayed) return replayed;
   const source = snapshotOf(owned, rows);
   // The copy is a new row, not a sibling of the original in other runsheets.
   const { SIBLINGKEY: _lineage, ...attributeValues } = source.attributeValues;
-  const inserted = await insertRow(ctx, rows, positionOf(rows, owned.Id) + 1, { ...source, attributeValues });
+  const inserted = await insertRow(ctx, rows, positionOf(rows, owned.Id) + 1, { ...source, attributeValues }, marker);
   if (!inserted.ok) return inserted.failure;
 
   const label = htmlToPlainText(source.title);

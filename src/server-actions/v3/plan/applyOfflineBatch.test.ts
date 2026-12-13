@@ -84,6 +84,44 @@ describe('applyOfflineBatch', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
+  it('is safe to replay after a lost response: no second row, no second move', async () => {
+    const batch = {
+      channelId: MNL_CHANNEL,
+      ops: [
+        { opId: 'op-add', kind: 'add' as const, clientId: 'tmp-1', afterItemId: 1, title: '<p>Prayer</p>' },
+        { opId: 'op-dup', kind: 'duplicate' as const, clientId: 'tmp-2', itemId: 3 },
+        { opId: 'op-move', kind: 'move' as const, itemId: 3, direction: 'up' as const, baseAfterItemId: 2 },
+        { opId: 'op-field', kind: 'saveField' as const, itemId: 'tmp-1', field: 'AUDIO', baseValue: '', value: '<p>Mic 2</p>' },
+      ],
+    };
+
+    const first = await applyOfflineBatch(batch);
+    expect(first.results.map((r) => r.result.status)).toEqual(['saved', 'saved', 'saved', 'saved']);
+    const afterFirst = fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title);
+    expect(afterFirst).toEqual(['Welcome', 'Prayer', 'Sermon', 'Worship', 'Sermon']);
+
+    const replay = await applyOfflineBatch(batch);
+
+    expect(fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title)).toEqual(afterFirst);
+    expect(replay.results[0].result).toEqual({
+      status: 'saved',
+      itemId: (first.results[0].result as { itemId: number }).itemId,
+      history: { recorded: false, reason: 'unchanged' },
+    });
+    expect(replay.results[1].result).toMatchObject({ status: 'saved', itemId: (first.results[1].result as { itemId: number }).itemId });
+    expect(replay.results[2].result).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(replay.results[3].result).toMatchObject({ status: 'saved', history: { recorded: false, reason: 'unchanged' } });
+  });
+
+  it('skips a move whose base order no longer holds', async () => {
+    const result = await applyOfflineBatch({
+      channelId: MNL_CHANNEL,
+      ops: [{ opId: 'm', kind: 'move', itemId: 3, direction: 'up', baseAfterItemId: 1 }],
+    });
+    expect(result.results[0].result).toMatchObject({ status: 'failed', reason: 'conflict' });
+    expect(fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Id)).toEqual([1, 2, 3]);
+  });
+
   it('rejects a malformed batch', async () => {
     const result = await applyOfflineBatch({ channelId: MNL_CHANNEL, ops: [] });
     expect(result).toEqual({ success: false, error: 'Invalid offline changes.', results: [] });

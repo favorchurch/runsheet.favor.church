@@ -78,6 +78,21 @@ describe('activity actions', () => {
     expect(fakeRock.value(newId, 'DURATION')).toBe('3');
   });
 
+  it('removes the new row again when moving later rows fails, so a retry cannot duplicate it', async () => {
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (url === '/ContentChannelItems/3') throw new Error('Rock API error: 500');
+      return originalPatch(url, body);
+    };
+    try {
+      const result = await addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Prayer</p>' });
+      expect(result).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(titles()).not.toContain('Prayer');
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
   it('adds at the end by default and at the top for a null anchor', async () => {
     await addActivity({ channelId: MNL_CHANNEL, title: '<p>Last</p>' });
     await addActivity({ channelId: MNL_CHANNEL, afterItemId: null, title: '<p>First</p>' });

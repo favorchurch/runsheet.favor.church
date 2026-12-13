@@ -140,6 +140,23 @@ describe('saveField concurrency', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
+  it('does not name a V3 editor whose change is no longer what Rock holds', async () => {
+    configureStore({
+      changeLog: [
+        {
+          id: 9, channel_id: MNL_CHANNEL, revision: 4, entry_index: 0, actor_person_id: 777, actor_display_name: 'Bea Other',
+          changed_at: '2026-08-16T00:59:00.000Z', item_id: 1, field_key: 'AUDIO', before_value: '<p>Mics on</p>', after_value: '<p>Bea wrote this</p>', summary: 'x',
+        },
+      ],
+    });
+    // Changed since by someone outside V3 (the classic editor writes no change log).
+    fakeRock.setValue(1, 'AUDIO', '<p>Classic editor text</p>');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+
+    expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Classic editor text</p>', by: null });
+  });
+
   it('returns a conflict with an unknown editor when the store is not configured', async () => {
     fakeRock.setValue(1, 'AUDIO', '<p>Theirs</p>');
     const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
@@ -162,6 +179,16 @@ describe('saveField concurrency', () => {
     fakeRock.setValue(1, 'AUDIO', '<p>Same</p>');
     const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Same</p>' });
     expect(result).toMatchObject({ status: 'saved', value: '<p>Same</p>', history: { recorded: false, reason: 'unchanged' } });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('treats the same person chosen by both editors as already saved, not a conflict', async () => {
+    const guid = '0b9c3f5e-0000-4000-8000-000000000001';
+    fakeRock.setValue(2, 'PLATFORM', guid, 'Jane Doe');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: guid });
+
+    expect(result).toMatchObject({ status: 'saved', value: 'Jane Doe', history: { recorded: false, reason: 'unchanged' } });
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 

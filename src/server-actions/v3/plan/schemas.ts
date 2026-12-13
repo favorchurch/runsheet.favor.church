@@ -52,7 +52,8 @@ export const RestoreActivityInputSchema = z.object({
   snapshot: ActivitySnapshotSchema,
 });
 
-const OpIdSchema = z.string().trim().min(1).max(100);
+/** Short enough to fit Rock's 100-character ForeignKey with the op marker prefix. */
+const OpIdSchema = z.string().trim().min(1).max(64);
 
 export const OfflineOpSchema = z.discriminatedUnion('kind', [
   z.object({ opId: OpIdSchema, kind: z.literal('saveField'), itemId: ItemRefSchema, field: FieldSchema, baseValue: BaseValueSchema, value: ValueSchema }),
@@ -64,7 +65,13 @@ export const OfflineOpSchema = z.discriminatedUnion('kind', [
     title: ValueSchema,
     durationMinutes: DurationSchema.optional(),
   }),
-  z.object({ opId: OpIdSchema, kind: z.literal('move'), itemId: ItemRefSchema, direction: DirectionSchema }),
+  z.object({
+    opId: OpIdSchema,
+    kind: z.literal('move'),
+    itemId: ItemRefSchema,
+    direction: DirectionSchema,
+    baseAfterItemId: ItemRefSchema.nullable().optional(),
+  }),
   z.object({ opId: OpIdSchema, kind: z.literal('duplicate'), clientId: ClientIdSchema.optional(), itemId: ItemRefSchema }),
   z.object({ opId: OpIdSchema, kind: z.literal('delete'), itemId: ItemRefSchema }),
 ]);
