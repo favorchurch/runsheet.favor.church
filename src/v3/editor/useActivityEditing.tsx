@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { SONG_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
 import { rowMarks, summarize, type FieldSaveTransport, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { applyLocalEdits, isLocalValueCurrent } from '@/v3/sync/overlay';
+import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
 import { SegmentedSwitch } from '@/v3/ui';
@@ -59,17 +59,18 @@ function useWide(): boolean {
 
 /** Songs per activity as shown: a song changed here is named before the plan reloads. */
 function shownSongs(
-  plan: Pick<ServicePlan, 'activities'>,
+  plan: Pick<ServicePlan, 'activities' | 'columns'>,
   base: Readonly<Record<number, readonly WorkspaceSong[]>>,
   snapshot: FieldSyncSnapshot,
   picked: Readonly<Record<string, WorkspaceSong>>,
 ): Record<number, WorkspaceSong[]> {
+  const detailKey = detailColumnKey(plan.columns);
   const songs: Record<number, WorkspaceSong[]> = {};
   for (const [id, list] of Object.entries(base)) songs[Number(id)] = [...list];
   for (const entry of snapshot.entries.values()) {
     if (entry.field !== SONG_FIELD_KEY) continue;
     const activity = plan.activities.find((a) => a.id === entry.itemId);
-    if (activity && !isLocalValueCurrent(entry, activity)) continue;
+    if (activity && !isLocalValueCurrent(entry, activity, detailKey)) continue;
     if (!entry.value) {
       songs[entry.itemId] = [];
       continue;
@@ -108,10 +109,10 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     if (!edits) return;
     for (const { itemId, field, value } of edits) {
       const activity = plan.activities.find((a) => a.id === itemId);
-      sync.edit(itemId, field, value, activity?.fields[field] ?? '');
+      sync.edit(itemId, field, value, activity ? storedValue(activity, field, detailColumnKey(plan.columns)) : '');
     }
     sync.flush();
-  }, [plan.activities, sync]);
+  }, [plan.activities, plan.columns, sync]);
 
   const { serviceStartMinutes, columns } = plan;
   const overlay = useCallback(

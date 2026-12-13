@@ -17,7 +17,7 @@ export interface RichTextEditorProps {
   id?: string;
   describedBy?: string;
   invalid?: boolean;
-  /** `always`: the bar sits above the text (Detail). `focus`: only while editing (team notes, grid cells). */
+  /** `always`: the bar sits above the text (Detail, an open grid cell). `focus`: only while editing (team notes). */
   toolbar?: 'always' | 'focus';
   autoFocus?: boolean;
   /** Keys the host handles first (grid movement). Return true when handled. */

@@ -9,7 +9,7 @@ import { DURATION_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePla
 import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, needsAttention, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { detailColumnKey, isLocalValueCurrent } from '@/v3/sync/overlay';
+import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { parseMinutes, titleToStored } from '@/v3/sync/values';
 import { Button, cx, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
@@ -81,11 +81,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   });
 
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
-  const valueOf = (activity: PlanActivity, key: string) => {
-    const entry = entryOf(activity, key);
-    return entry && isLocalValueCurrent(entry, activity) ? entry.value : (activity.fields[key] ?? '');
-  };
-  const edit = (activity: PlanActivity, key: string, value: string) => sync.edit(activity.id, key, value, activity.fields[key] ?? '');
+  const detailKey = detailColumnKey(plan.columns);
+  const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
+  const edit = (activity: PlanActivity, key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
 
   /** Moves to another cell; a rich cell opens its editor when it takes focus. */
   const go = (from: { row: number; col: number }, key: 'Tab' | 'ShiftTab' | 'Enter'): boolean => {
@@ -104,6 +102,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
 
   const onInputKey = (event: ReactKeyboardEvent, at: { row: number; col: number }) => {
     const key = event.key === 'Tab' ? (event.shiftKey ? 'ShiftTab' : 'Tab') : event.key === 'Enter' ? 'Enter' : null;
+    // Enter never adds a line to a title or a number, even on the last row.
+    if (key === 'Enter') event.preventDefault();
     if (key && go(at, key)) event.preventDefault();
   };
 
@@ -209,7 +209,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                         <RichTextEditor
                           label={`${column.label}, ${name}`}
                           value={value}
-                          toolbar="focus"
+                          toolbar="always"
                           autoFocus
                           onChange={(next) => edit(activity, column.key, next)}
                           onKeyDown={(event, editor) => onRichKey(event, editor, at)}
@@ -282,7 +282,7 @@ function TitleInput({
   onChange,
   onKeyDown,
 }: {
-  inputRef: (el: HTMLInputElement | null) => void;
+  inputRef: (el: HTMLTextAreaElement | null) => void;
   label: string;
   invalid: boolean;
   titleText: string;
@@ -296,15 +296,18 @@ function TitleInput({
     setDraft((current) => (htmlToPlainText(titleToStored(current)) === titleText ? current : titleText));
   }, [titleText]);
   return (
-    <input
+    <textarea
       ref={inputRef}
+      rows={1}
       aria-label={label}
       aria-invalid={invalid || undefined}
       value={draft}
       onFocus={onFocus}
       onChange={(event) => {
-        setDraft(event.target.value);
-        onChange(event.target.value);
+        // A title is one line: pasted line breaks become spaces.
+        const text = event.target.value.replace(/\s*\n\s*/g, ' ');
+        setDraft(text);
+        onChange(text);
       }}
       onKeyDown={onKeyDown}
     />

@@ -13,13 +13,33 @@ export function detailColumnKey(columns: readonly Pick<PlanColumn, 'key'>[]): st
 }
 
 /**
+ * The stored value of a field as the plan loaded it. Plans from getServicePlan carry every field in
+ * `fields`; an activity built on the client (a fresh add, fixtures) falls back to its own values.
+ */
+export function storedValue(activity: PlanActivity, key: string, detailKey: string | undefined): string {
+  if (Object.hasOwn(activity.fields, key)) return activity.fields[key];
+  if (key === TITLE_FIELD_KEY) return activity.title;
+  if (key === DURATION_FIELD_KEY) return String(activity.durationMinutes);
+  if (key === SONG_FIELD_KEY) return activity.songItemId === null ? '' : String(activity.songItemId);
+  if (key === detailKey) return activity.detail;
+  const cell = activity.people.find((c) => c.key === key);
+  if (cell) return cell.names.join(', ');
+  return activity.teamNotes.find((note) => note.key === key)?.value ?? '';
+}
+
+/**
  * Whether a local value still applies on top of the plan. Unsaved values always do. A confirmed
  * value does until the plan is reloaded with something newer for that field; from then on the
  * plan is the truth (it holds our value, or a later edit by someone else).
  */
-export function isLocalValueCurrent(entry: FieldEntry, activity: Pick<PlanActivity, 'fields'>): boolean {
+export function isLocalValueCurrent(entry: FieldEntry, loaded: PlanActivity, detailKey: string | undefined): boolean {
   if (entry.state !== 'saved') return true;
-  return (activity.fields[entry.field] ?? '') === entry.loaded;
+  return storedValue(loaded, entry.field, detailKey) === entry.loaded;
+}
+
+/** The value of a field as the person sees it: their local value while it applies, else the plan's. */
+export function shownValue(entry: FieldEntry | undefined, activity: PlanActivity, key: string, detailKey: string | undefined): string {
+  return entry && isLocalValueCurrent(entry, activity, detailKey) ? entry.value : storedValue(activity, key, detailKey);
 }
 
 function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string | undefined): PlanActivity {
@@ -64,7 +84,7 @@ export function applyLocalEdits(
   const next = rows.map((row) => {
     const local = byItem.get(row.id);
     if (!local) return row;
-    return local.reduce((activity, entry) => (isLocalValueCurrent(entry, row) ? applyField(activity, entry, detailKey) : activity), row);
+    return local.reduce((activity, entry) => (isLocalValueCurrent(entry, row, detailKey) ? applyField(activity, entry, detailKey) : activity), row);
   });
   return retime(next, plan.serviceStartMinutes);
 }

@@ -11,7 +11,7 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { detailColumnKey, isLocalValueCurrent } from '@/v3/sync/overlay';
+import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
 import { joinPeople, parseMinutes, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
 import { Button, IconButton } from '@/v3/ui';
@@ -55,11 +55,8 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
 
   const entryOf = (key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   /** The stored value now on screen: the local one while it applies, else the plan's. */
-  const valueOf = (key: string): string => {
-    const entry = entryOf(key);
-    return entry && isLocalValueCurrent(entry, activity) ? entry.value : (activity.fields[key] ?? '');
-  };
-  const edit = (key: string, value: string) => sync.edit(activity.id, key, value, activity.fields[key] ?? '');
+  const valueOf = (key: string): string => shownValue(entryOf(key), activity, key, detailKey);
+  const edit = (key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
   const status = (key: string) => <FieldStatus mark={fieldMark(entryOf(key))} />;
   const conflict = (key: string, label: string) => {
     const entry = entryOf(key);
@@ -211,10 +208,10 @@ function TitleField({
   const errorId = `${id}-err`;
   return (
     <div className="v3-field">
-      <label className="v3-lab" htmlFor={id}>
-        <span>Title</span>
+      <div className="v3-lab">
+        <label htmlFor={id}>Title</label>
         {status}
-      </label>
+      </div>
       <input
         id={id}
         className="v3-inp"

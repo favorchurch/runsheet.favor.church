@@ -19,8 +19,9 @@
 .v3 .v3-ed-h {
   gap: var(--s3);
 }
-.v3 .v3-ed-h h2:focus-visible {
-  outline-offset: 0;
+/* focus lands on the heading when the editor opens; the heading is not a control */
+.v3 .v3-ed-h h2:focus {
+  outline: none;
 }
 .v3 .v3-ed-b > .v3-field + .v3-note,
 .v3 .v3-ed-b .v3-field > .v3-note {

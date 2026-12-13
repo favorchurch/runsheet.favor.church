@@ -40,6 +40,11 @@ function useFormatState(editor: Editor | null): FormatState {
     }
     const read = () => {
       if (editor.isDestroyed) return;
+      // Pressed states describe the selection being edited; an unfocused field shows none.
+      if (!editor.isFocused) {
+        setState(EMPTY);
+        return;
+      }
       const style = editor.getAttributes('textStyle');
       setState({
         bold: editor.isActive('bold'),
@@ -56,9 +61,13 @@ function useFormatState(editor: Editor | null): FormatState {
     read();
     editor.on('transaction', read);
     editor.on('selectionUpdate', read);
+    editor.on('focus', read);
+    editor.on('blur', read);
     return () => {
       editor.off('transaction', read);
       editor.off('selectionUpdate', read);
+      editor.off('focus', read);
+      editor.off('blur', read);
     };
   }, [editor]);
   return state;
