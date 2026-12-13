@@ -420,16 +420,19 @@ export function findRestored(
   const skip = new Set([...idsWhenSent, ...claimed]);
   const title = htmlToPlainText(snapshot.title).trim();
   const order = orderOf(fresh);
-  const matches = fresh.activities.filter(
-    (a) => !skip.has(a.id) && a.durationMinutes === snapshot.durationMinutes && a.titleText.trim() === title,
-  );
-  if (matches.length <= 1) return matches[0]?.id ?? null;
-  // More than one could be it: only the one where the restore puts it (after afterItemId) is.
-  const placed = matches.find((a) => {
+  const placed = (a: CachedServicePlan['activities'][number]) => {
     const index = order.indexOf(a.id);
     return snapshot.afterItemId === null ? index === 0 : order[index - 1] === snapshot.afterItemId;
-  });
-  return placed ? placed.id : null;
+  };
+  const added = fresh.activities.filter((a) => !skip.has(a.id));
+  const sameTitle = (a: (typeof added)[number]) => a.titleText.trim() === title;
+  const sameMinutes = (a: (typeof added)[number]) => a.durationMinutes === snapshot.durationMinutes;
+  const matches = added.filter((a) => sameTitle(a) && sameMinutes(a));
+  if (matches.length === 1) return matches[0].id;
+  // More than one could be it: only the one where the restore puts it (after afterItemId) is.
+  if (matches.length > 1) return matches.find(placed)?.id ?? null;
+  // Someone changed its title or its minutes since: the one where the restore put it, with the other.
+  return added.find((a) => placed(a) && (sameTitle(a) || sameMinutes(a)))?.id ?? null;
 }
 
 function failedApply(draft: OfflineDraft, review: OfflineReview): SyncOutcome {

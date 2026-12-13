@@ -535,12 +535,22 @@ describe('applyDecisions', () => {
     expect(findRestored(snapshot, fresh, idsWhenSent)).toBeNull();
     expect(findRestored(snapshot, { activities: at(3001, ACT.mc2) }, idsWhenSent)).toBe(3001);
     expect(findRestored(snapshot, { activities: at(3001, ACT.mc2) }, idsWhenSent, [3001])).toBeNull();
-    expect(findRestored({ ...snapshot, durationMinutes: 9 }, { activities: at(3001, ACT.mc2) }, idsWhenSent)).toBeNull();
+    expect(findRestored({ ...snapshot, durationMinutes: 9 }, { activities: at(3001, ACT.sermon) }, idsWhenSent)).toBeNull();
     // Someone added one alike elsewhere too: the restore's is the one after MC2.
     const two = [...at(3001, ACT.mc2), { ...jam, id: 3002 }];
     expect(findRestored(snapshot, { activities: two }, idsWhenSent)).toBe(3001);
     const neither = [...fresh.activities, { ...jam, id: 3001 }, { ...jam, id: 3002 }];
     expect(findRestored(snapshot, { activities: neither }, idsWhenSent)).toBeNull();
+    // Someone changed its minutes, or its title, before Try again: still found where the restore put it.
+    const retimed = at(3001, ACT.mc2).map((a) => (a.id === 3001 ? { ...a, durationMinutes: 2 } : a));
+    expect(findRestored(snapshot, { activities: retimed }, idsWhenSent)).toBe(3001);
+    const renamed = at(3001, ACT.mc2).map((a) => (a.id === 3001 ? { ...a, title: 'JAM', titleText: 'JAM' } : a));
+    expect(findRestored(snapshot, { activities: renamed }, idsWhenSent)).toBe(3001);
+    // Elsewhere, or with both changed, it is not taken for the restore.
+    const elsewhere = at(3001, ACT.sermon).map((a) => (a.id === 3001 ? { ...a, durationMinutes: 2 } : a));
+    expect(findRestored(snapshot, { activities: elsewhere }, idsWhenSent)).toBeNull();
+    const bothChanged = at(3001, ACT.mc2).map((a) => (a.id === 3001 ? { ...a, title: 'Other', titleText: 'Other', durationMinutes: 7 } : a));
+    expect(findRestored(snapshot, { activities: bothChanged }, idsWhenSent)).toBeNull();
   });
 
   it('asks again when the field changed once more before the decision landed', async () => {
