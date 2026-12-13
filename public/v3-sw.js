@@ -37,6 +37,18 @@ function isStaticAsset(url) {
   return STATIC_FILES.has(url.pathname) || STATIC_PREFIXES.some((prefix) => url.pathname.startsWith(prefix));
 }
 
+/**
+ * The scripts and stylesheets the shell page loads: tags in the HTML, and the page chunks the React
+ * Server Components payload names. Without them the shell cannot start offline.
+ */
+function shellAssets(html) {
+  const urls = new Set();
+  const text = html.replace(/&amp;/g, '&');
+  for (const match of text.matchAll(/\/_next\/static\/[^"'\\\s<>]+/g)) urls.add(match[0]);
+  for (const match of text.matchAll(/["\\](static\/(?:chunks|css|media)\/[^"'\\\s<>]+)/g)) urls.add('/_next/' + match[1]);
+  return [...urls];
+}
+
 async function cacheShell(force) {
   const cache = await caches.open(SHELL_CACHE);
   if (!force) {
@@ -53,6 +65,14 @@ async function cacheShell(force) {
     if (!response.ok || response.redirected) return;
     const html = await response.text();
     if (!html.includes(SHELL_MARKER)) return;
+    const assets = shellAssets(html);
+    await Promise.all(
+      assets.map(async (url) => {
+        if (await cache.match(url)) return;
+        const asset = await fetch(url).catch(() => null);
+        if (asset && asset.ok) await cache.put(url, asset);
+      }),
+    );
     await cache.put(
       OFFLINE_URL,
       new Response(html, {
@@ -62,6 +82,9 @@ async function cacheShell(force) {
         },
       }),
     );
+    // Assets of an older build are no longer part of the shell.
+    const keep = new Set([OFFLINE_URL, ...assets].map((url) => new URL(url, self.location.origin).href));
+    for (const key of await cache.keys()) if (!keep.has(key.url)) await cache.delete(key);
   } catch (error) {
     // Offline or the server refused: keep whatever shell there is.
   }
@@ -74,9 +97,10 @@ async function trimStatic(cache) {
 }
 
 async function cacheFirst(request) {
-  const cache = await caches.open(STATIC_CACHE);
-  const cached = await cache.match(request);
+  // The shell's own assets are kept apart (never trimmed); either cache answers.
+  const cached = (await caches.match(request, { cacheName: SHELL_CACHE })) || (await caches.match(request, { cacheName: STATIC_CACHE }));
   if (cached) return cached;
+  const cache = await caches.open(STATIC_CACHE);
   const response = await fetch(request);
   if (response.ok && response.type === 'basic') {
     await cache.put(request, response.clone());

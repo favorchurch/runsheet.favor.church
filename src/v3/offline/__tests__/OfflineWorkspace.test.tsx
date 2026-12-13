@@ -16,7 +16,10 @@ const MARA = { personId: 4021, campus: 'MNL' };
 const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
 const PAOLO = { personId: 2, displayName: 'Paolo Reyes', changedAt: '' };
 type Reply = (op: OfflineOp) => OfflineOpResult['result'];
-const saved: Reply = (op) => (op.kind === 'saveField' ? { status: 'saved', itemId: 1, field: op.field, value: op.value, history: HISTORY } : { status: 'saved', itemId: 1, history: HISTORY });
+const saved: Reply = (op) =>
+  op.kind === 'saveField'
+    ? { status: 'saved', itemId: 1, field: op.field, value: op.value, history: HISTORY }
+    : { status: 'saved', itemId: 1, history: HISTORY };
 
 function server(plan: ServicePlan, reply: Reply = saved): OfflineServer & { applyBatch: jest.Mock; refresh: jest.Mock } {
   const refresh = jest.fn();
@@ -45,7 +48,14 @@ function setup({
   plan = fixturePlan({ canEdit: true }),
   editingId,
   moreItems,
-}: { offline: boolean; reply?: Reply; store?: OfflineStore; plan?: ServicePlan; editingId?: number; moreItems?: MenuItem[] }) {
+}: {
+  offline: boolean;
+  reply?: Reply;
+  store?: OfflineStore;
+  plan?: ServicePlan;
+  editingId?: number;
+  moreItems?: MenuItem[];
+}) {
   const srv = server(plan, reply);
   const props = {
     plan,
@@ -94,9 +104,15 @@ describe('offline editing', () => {
     const { store } = setup({ offline: true });
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Runsheet Huddle' }));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Runsheet Huddle' })).getByRole('menuitem', { name: 'Move down' }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'More actions for Runsheet Huddle' })).getByRole('menuitem', { name: 'Move down' }),
+    );
     await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
-    await waitFor(async () => expect((await store.loadDraft(MARA, 2291))?.moves).toEqual([expect.objectContaining({ itemId: 1, direction: 'down', baseAfterItemId: null })]));
+    await waitFor(async () =>
+      expect((await store.loadDraft(MARA, 2291))?.moves).toEqual([
+        expect.objectContaining({ itemId: 1, direction: 'down', baseAfterItemId: null }),
+      ]),
+    );
     expect(rowButton('Runsheet Huddle')).toHaveTextContent('8:15 AM');
   });
 
@@ -130,7 +146,15 @@ describe('reconnect', () => {
     goOnline();
     expect(await screen.findByText('Back online. 1 change synced.')).toBeInTheDocument();
     expect(srv.applyBatch).toHaveBeenCalledTimes(1);
-    expect(srv.applyBatch.mock.calls[0][0]).toEqual([expect.objectContaining({ kind: 'saveField', itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon part 3' })]);
+    expect(srv.applyBatch.mock.calls[0][0]).toEqual([
+      expect.objectContaining({
+        kind: 'saveField',
+        itemId: ACT.sermon,
+        field: 'ACTIVITYTITLE',
+        baseValue: 'Sermon',
+        value: 'Sermon part 3',
+      }),
+    ]);
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
     expect(srv.refresh).toHaveBeenCalled();
   });
@@ -161,11 +185,16 @@ describe('reconnect', () => {
     fireEvent.click(within(sheet).getByRole('radio', { name: /Your offline edit/ }));
     expect(within(sheet).getByText('1 of 1 decided')).toBeInTheDocument();
     expect(apply).toBeEnabled();
-    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({ success: true, results: ops.map((op) => ({ opId: op.opId, result: saved(op) })) }));
+    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({
+      success: true,
+      results: ops.map((op) => ({ opId: op.opId, result: saved(op) })),
+    }));
     fireEvent.click(apply);
 
     expect(await screen.findByText('Offline changes synced.')).toBeInTheDocument();
-    expect(srv.applyBatch.mock.calls[1][0]).toEqual([expect.objectContaining({ kind: 'saveField', baseValue: 'Message', value: 'Sermon part 3' })]);
+    expect(srv.applyBatch.mock.calls[1][0]).toEqual([
+      expect.objectContaining({ kind: 'saveField', baseValue: 'Message', value: 'Sermon part 3' }),
+    ]);
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
     expect(screen.queryByRole('dialog', { name: 'Review offline changes' })).not.toBeInTheDocument();
   });
@@ -175,7 +204,9 @@ describe('reconnect', () => {
     await typeTitleOffline(store);
     goOnline();
     fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Review offline changes' })).getByRole('radio', { name: /Your offline edit/ }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Review offline changes' })).getByRole('radio', { name: /Your offline edit/ }),
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Decide later' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByText(/1 needs your decision/)).toBeInTheDocument();
@@ -222,7 +253,9 @@ describe('reconnect', () => {
     await typeTitleOffline(store);
     goOnline();
     fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Review offline changes' })).getByRole('button', { name: 'Discard my changes' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Review offline changes' })).getByRole('button', { name: 'Discard my changes' }),
+    );
     const confirm = screen.getByRole('dialog', { name: 'Discard offline changes?' });
     expect(within(confirm).getByText('Your 1 offline change is removed from this device. Nothing was sent.')).toBeInTheDocument();
     fireEvent.click(within(confirm).getByRole('button', { name: 'Discard 1 change' }));
@@ -233,11 +266,17 @@ describe('reconnect', () => {
   it('when edit access changed offline, sends nothing else and offers copy or discard', async () => {
     const refused = { status: 'failed' as const, reason: 'unauthorized' as const, error: 'No edit access.' };
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
-    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({ success: false, error: 'No edit access.', results: ops.map((op) => ({ opId: op.opId, result: refused })) }));
+    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({
+      success: false,
+      error: 'No edit access.',
+      results: ops.map((op) => ({ opId: op.opId, result: refused })),
+    }));
     await typeTitleOffline(store);
     goOnline();
 
-    expect(await screen.findByText('Your edit access changed while you were offline. Your offline changes were not sent.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Your edit access changed while you were offline. Your offline changes were not sent.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Not sent/ })).toBeInTheDocument();
     expect(srv.loadPlan).not.toHaveBeenCalled();
     expect(srv.saveField).not.toHaveBeenCalled();
@@ -249,7 +288,9 @@ describe('reconnect', () => {
     expect(within(sheet).getByText(/Your 1 offline change was not sent, and the plan others see is unchanged\./)).toBeInTheDocument();
     expect(within(sheet).getByRole('button', { name: 'Copy my changes' })).toBeInTheDocument();
     fireEvent.click(within(sheet).getByRole('button', { name: 'Discard my changes' }));
-    fireEvent.click(within(screen.getByRole('dialog', { name: 'Discard offline changes?' })).getByRole('button', { name: 'Discard 1 change' }));
+    fireEvent.click(
+      within(screen.getByRole('dialog', { name: 'Discard offline changes?' })).getByRole('button', { name: 'Discard 1 change' }),
+    );
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
     expect(srv.applyBatch).toHaveBeenCalledTimes(1);
   });
@@ -267,10 +308,13 @@ describe('offline reading copy', () => {
     expect(await store.loadPlan({ ...MARA, campus: 'BNE' }, plan.channelId)).toBeNull();
   });
 
-  it('clears another person\'s copy before keeping this one', async () => {
+  it("clears another person's copy before keeping this one", async () => {
     const store = new OfflineStore(createMemoryArea());
     await store.ensureIdentity(777);
-    await store.savePlan({ personId: 777, campus: 'MNL' }, { channelId: 1, plan: fixturePlan({ canEdit: false, channelId: 1 }), title: 'X', sub: '', songs: {}, confirmedAt: '' });
+    await store.savePlan(
+      { personId: 777, campus: 'MNL' },
+      { channelId: 1, plan: fixturePlan({ canEdit: false, channelId: 1 }), title: 'X', sub: '', songs: {}, confirmedAt: '' },
+    );
     setup({ offline: false, store });
     await waitFor(async () => expect(await store.currentPersonId()).toBe(MARA.personId));
     expect(await store.listPlans(777)).toEqual([]);

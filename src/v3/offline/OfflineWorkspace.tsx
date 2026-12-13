@@ -15,7 +15,16 @@ import { SegmentedSwitch, Toast, type MenuItem, type RowSyncState } from '@/v3/u
 import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
-import { createDraft, describeDraft, draftPlan, isDraftEmpty, pendingCount, recordField } from './draft';
+import {
+  createDraft,
+  describeDraft,
+  draftPlan,
+  isDraftEmpty,
+  mergeLateChanges,
+  mergeStoredDraft,
+  pendingCount,
+  recordField,
+} from './draft';
 import { createDraftSync } from './draftSync';
 import { AccessChangedSheet, ReviewSheet } from './ReconcileSheets';
 import { applyDecisions, syncDraft, type OfflineTransport, type PrepareValue, type SyncOutcome } from './reconcile';
@@ -156,31 +165,6 @@ function needsConnection(what: string): Promise<PlanActionFailure> {
   });
 }
 
-/** Changes typed or moves made while a sync was on its way: kept, never lost to the sync's result. */
-function withLateChanges(
-  outcome: OfflineDraft | null,
-  sent: OfflineDraft,
-  current: OfflineDraft | null,
-  identity: OfflineIdentity,
-): OfflineDraft | null {
-  if (!current || current === sent) return outcome;
-  const late = current.fields.filter((field) => sent.fields.find((s) => s.key === field.key)?.value !== field.value);
-  const lateMoves = current.moves.slice(sent.moves.length);
-  if (late.length === 0 && lateMoves.length === 0) return outcome;
-  let next = outcome ?? createDraft(identity, sent.channelId, sent.base);
-  for (const field of late) {
-    const sentField = sent.fields.find((s) => s.key === field.key);
-    next = recordField(next, {
-      itemId: field.itemId,
-      field: field.field,
-      value: field.value,
-      loaded: sentField ? sentField.value : (field.base ?? ''),
-    });
-  }
-  next = { ...next, moves: [...next.moves, ...lateMoves] };
-  return next.status === 'failed' || next.status === 'access' ? next : { ...next, status: 'local' };
-}
-
 /**
  * The service workspace with offline reading, offline editing and reconnect reconciliation
  * (SPEC "Offline and reconciliation", M10, M22, M24 to M28).
@@ -235,7 +219,12 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
 
   const keep = useCallback(
     (next: OfflineDraft | null) => {
-      const value = next && next.status === 'local' && isDraftEmpty(next) ? null : next;
+      // A change made while a review waits (offline, or not sent yet) goes out on the next sync.
+      const pending =
+        next && next.status === 'review' && (next.fields.length > 0 || next.moves.length > 0)
+          ? { ...next, status: 'local' as const }
+          : next;
+      const value = pending && pending.status === 'local' && isDraftEmpty(pending) ? null : pending;
       draftRef.current = value;
       setDraftState(value);
       void persist(value);
@@ -276,17 +265,20 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       .catch(() => null)
       .then((stored) => {
         if (!live) return;
-        if (stored && !draftRef.current) {
-          draftRef.current = stored;
-          setDraftState(stored);
-          draftSync.setDraft(stored);
+        if (stored) {
+          // Typed before the device copy finished loading: kept on top of it, never instead of it.
+          const merged = mergeStoredDraft(stored, draftRef.current);
+          draftRef.current = merged;
+          setDraftState(merged);
+          draftSync.setDraft(merged);
+          if (merged !== stored) void persist(merged);
         }
         setLoaded(true);
       });
     return () => {
       live = false;
     };
-  }, [storePromise, channelId, draftSync, props.initialDraft]);
+  }, [storePromise, channelId, draftSync, persist, props.initialDraft]);
 
   // Changes made offline go through reconciliation first; a pending review lets new edits go live.
   const holding = draft !== null && draft.status !== 'review';
@@ -353,8 +345,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const accessRetried = useRef(false);
   const settle = useCallback(
     (outcome: SyncOutcome, sent: OfflineDraft, asked: boolean) => {
-      const next = withLateChanges(outcome.draft, sent, draftSync.getDraft(), identityRef.current);
-      let kept = next;
+      let kept = mergeLateChanges(outcome.draft, sent, draftSync.getDraft(), identityRef.current);
       for (const field of outcome.leftovers) {
         if (kept && kept.status !== 'review')
           kept = recordField(kept, {
@@ -365,6 +356,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
           });
         else liveSync.edit(field.itemId, field.field, field.value, field.base ?? '');
       }
+      // Refused for good: back to live editing, where the refusal shows as Not saved.
+      for (const field of outcome.rejected) liveSync.edit(field.itemId, field.field, field.value, field.base ?? '');
       replaceDraft(kept);
       if (outcome.kind === 'synced' || outcome.kind === 'review') server.actions.refresh?.();
       if (outcome.kind === 'access') accessRetried.current = true;
@@ -389,7 +382,9 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
           step === 'sync'
             ? await syncDraft(sent, server, prepare)
             : await applyDecisions(sent, server, prepare, (progress) => {
+                // Kept by the editor too, so a change typed meanwhile is recorded on top of it.
                 draftRef.current = progress;
+                draftSync.setDraft(progress);
                 void persist(progress);
               });
         settle(outcome, sent, asked);
@@ -398,7 +393,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         setSyncing(false);
       }
     },
-    [server, prepare, persist, settle],
+    [server, prepare, persist, settle, draftSync],
   );
 
   const status = draft?.status;
@@ -433,7 +428,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const tryAgain = () => {
     const current = draftRef.current;
     if (!current) return;
-    const step = current.status === 'failed' && current.failedStage === 'sync' ? 'sync' : 'apply';
+    // Changes still to send go first; decisions are applied once nothing else is waiting.
+    const step = current.fields.length > 0 || current.moves.length > 0 || current.failedStage === 'sync' ? 'sync' : 'apply';
     void run(step, true);
   };
 
@@ -450,7 +446,6 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
 
   const discard = () => {
     replaceDraft(null);
-    liveSync.retain(new Set());
     setSheet(false);
     setToast('Offline changes discarded.');
     server.actions.refresh?.();

@@ -8,10 +8,12 @@ import {
   type MoveDirection,
   type OfflineOp,
   type OfflineOpResult,
+  type PlanFailureReason,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { validateLocalField } from '@/v3/sync/values';
 import { activityTitle, fieldLabel, orderAfterMoves } from './draft';
+import { toCachedServicePlan } from './store';
 import type {
   CachedServicePlan,
   ConflictCard,
@@ -22,6 +24,7 @@ import type {
   MovedConflictCard,
   OfflineDraft,
   OfflineReview,
+  RestoreData,
 } from './types';
 
 /**
@@ -51,11 +54,20 @@ export interface SyncOutcome {
   synced: number;
   /** Fields that fail a client check (an empty title): never sent, handed back to live editing. */
   leftovers: DraftField[];
+  /**
+   * Fields Rock refused for good (the field can no longer be edited, the value is not accepted).
+   * Trying again cannot help, so they go back to live editing, where the refusal shows as Not saved.
+   */
+  rejected: DraftField[];
 }
 
 type Result = OfflineOpResult['result'];
 
+/** Refusals that sending again cannot change. A network or Rock error can. */
+const PERMANENT: ReadonlySet<PlanFailureReason> = new Set(['invalid', 'rejected', 'unauthorized']);
+
 const isInvalid = (f: DraftField) => validateLocalField(f.field, f.value) !== null;
+const isPermanent = (result: Result | undefined) => result?.status === 'failed' && PERMANENT.has(result.reason);
 
 /** The batch was refused before any op ran: edit access changed, or the runsheet is gone or hidden. */
 function refusedAtGate(res: ApplyOfflineBatchResult, opCount: number): boolean {
@@ -121,19 +133,41 @@ function fieldCard(field: DraftField, result: Extract<Result, { status: 'conflic
   };
 }
 
-function deletedCard(itemId: number, fields: DraftField[], base: CachedServicePlan): DeletedConflictCard {
-  const activity = base.activities.find((a) => a.id === itemId);
+/** How the activity was, from the plan the offline changes were made against. */
+function restoreData(itemId: number, base: CachedServicePlan): RestoreData | null {
+  const order = orderOf(base);
+  const index = order.indexOf(itemId);
+  const activity = base.activities[index];
+  if (!activity) return null;
+  const attributeValues: Record<string, string> = {};
+  for (const [key, value] of Object.entries(activity.fields)) {
+    if (key !== TITLE_FIELD_KEY && key !== DURATION_FIELD_KEY && key !== SONG_FIELD_KEY) attributeValues[key] = value;
+  }
   return {
-    id: `d-${fields[0].opId}`,
+    title: activity.fields[TITLE_FIELD_KEY] ?? activity.title,
+    durationMinutes: activity.durationMinutes,
+    songItemId: activity.songItemId,
+    attributeValues,
+    position: index,
+    afterIds: order.slice(0, index).reverse(),
+  };
+}
+
+function deletedCard(
+  itemId: number,
+  fields: Array<Pick<DraftField, 'opId' | 'field' | 'value'>>,
+  base: CachedServicePlan,
+): DeletedConflictCard | null {
+  const restore = restoreData(itemId, base);
+  if (!restore) return null;
+  return {
+    id: `d-${fields[0].opId}`.slice(0, 60),
     kind: 'deleted',
     itemId,
-    title: activityTitle(activity),
-    changes: fields.map((f) => ({
-      field: f.field,
-      label: fieldLabel(base, f.field),
-      value: f.value,
-    })),
-    durationMinutes: activity?.durationMinutes ?? 0,
+    title: activityTitle(base.activities.find((a) => a.id === itemId)),
+    changes: fields.map((f) => ({ field: f.field, label: fieldLabel(base, f.field), value: f.value })),
+    durationMinutes: restore.durationMinutes,
+    restore,
   };
 }
 
@@ -161,24 +195,21 @@ function movedCard(
 }
 
 function emptyReview(): OfflineReview {
-  return {
-    synced: 0,
-    others: 0,
-    othersBy: [],
-    cards: [],
-    decisions: {},
-    applied: [],
-  };
+  return { synced: 0, others: 0, othersBy: [], cards: [], decisions: {}, applied: [] };
 }
 
 function settle(draft: OfflineDraft, patch: Partial<OfflineDraft>): OfflineDraft {
   return { ...draft, ...patch, updatedAt: new Date().toISOString() };
 }
 
+function outcome(kind: SyncKind, draft: OfflineDraft | null, extra: Partial<SyncOutcome> = {}): SyncOutcome {
+  return { kind, draft, synced: 0, leftovers: [], rejected: [], ...extra };
+}
+
 /**
  * Sends everything made offline in one batch. Clean changes sync at once; conflicts become cards
  * (review); a refusal at the gate sends nothing (access); a network or Rock failure keeps every
- * change on the device (failed).
+ * change on the device (failed). Whatever stays is rebased on the plan Rock holds now.
  */
 export async function syncDraft(
   draft: OfflineDraft,
@@ -200,58 +231,32 @@ export async function syncDraft(
       }),
     ),
     ...draft.moves.map(
-      (m): OfflineOp => ({
-        opId: m.opId,
-        kind: 'move',
-        itemId: m.itemId,
-        direction: m.direction,
-        baseAfterItemId: m.baseAfterItemId,
-      }),
+      (m): OfflineOp => ({ opId: m.opId, kind: 'move', itemId: m.itemId, direction: m.direction, baseAfterItemId: m.baseAfterItemId }),
     ),
   ];
 
   if (ops.length === 0) {
     if (review.cards.length > 0)
-      return {
-        kind: 'review',
-        draft: settle(draft, { status: 'review', failedStage: undefined }),
-        synced: 0,
-        leftovers: [],
-      };
-    return { kind: 'synced', draft: null, synced: 0, leftovers: invalid };
+      return outcome('review', settle(draft, { status: 'review', failedStage: undefined, fields: [] }), { leftovers: invalid });
+    return outcome('synced', null, { leftovers: invalid });
   }
 
   let res: ApplyOfflineBatchResult;
   try {
     res = await transport.applyBatch(ops);
   } catch {
-    return {
-      kind: 'failed',
-      draft: settle(draft, { status: 'failed', failedStage: 'sync' }),
-      synced: 0,
-      leftovers: [],
-    };
+    return outcome('failed', settle(draft, { status: 'failed', failedStage: 'sync' }));
   }
-  if (refusedAtGate(res, ops.length))
-    return {
-      kind: 'access',
-      draft: settle(draft, { status: 'access', failedStage: undefined }),
-      synced: 0,
-      leftovers: [],
-    };
-  if (res.results.length === 0)
-    return {
-      kind: 'failed',
-      draft: settle(draft, { status: 'failed', failedStage: 'sync' }),
-      synced: 0,
-      leftovers: [],
-    };
+  if (refusedAtGate(res, ops.length)) return outcome('access', settle(draft, { status: 'access', failedStage: undefined }));
+  if (res.results.length === 0) return outcome('failed', settle(draft, { status: 'failed', failedStage: 'sync' }));
 
-  const fresh = await transport.loadPlan().catch(() => null);
+  const loaded = await transport.loadPlan().catch(() => null);
+  const fresh = loaded ? toCachedServicePlan(loaded) : null;
   const byOp = new Map(res.results.map((r) => [r.opId, r.result]));
   const cards: ConflictCard[] = [];
   const keepFields: DraftField[] = [];
   const keepMoves: DraftMove[] = [];
+  const rejected: DraftField[] = [];
   const deleted = new Map<number, DraftField[]>();
   let synced = 0;
 
@@ -261,6 +266,7 @@ export async function syncDraft(
     else if (result?.status === 'conflict') cards.push(fieldCard(field, result, draft.base));
     else if (result?.status === 'failed' && result.reason === 'not-found')
       deleted.set(field.itemId, [...(deleted.get(field.itemId) ?? []), field]);
+    else if (isPermanent(result)) rejected.push(field);
     else keepFields.push(field);
   }
 
@@ -272,13 +278,16 @@ export async function syncDraft(
     if (result?.status === 'saved') movedSaved.add(move.itemId);
     else if (result?.status === 'failed' && result.reason === 'conflict') {
       if (!movedConflicts.has(move.itemId)) movedConflicts.set(move.itemId, move.opId);
-    } else if (result?.status === 'failed' && result.reason === 'not-found') {
-      // Moved here, deleted by someone else: a move alone leaves nothing to keep.
+    } else if (result?.status === 'failed' && (result.reason === 'not-found' || PERMANENT.has(result.reason))) {
+      // Moved here, deleted or refused by Rock: a move alone leaves nothing to keep.
     } else keepMoves.push(move);
   }
   synced += [...movedSaved].filter((id) => !movedConflicts.has(id)).length;
   for (const [itemId, opId] of movedConflicts) cards.push(movedCard(itemId, opId, myOrder, fresh, draft.base));
-  for (const [itemId, fields] of deleted) cards.push(deletedCard(itemId, fields, draft.base));
+  for (const [itemId, fields] of deleted) {
+    const card = deletedCard(itemId, fields, draft.base);
+    if (card) cards.push(card);
+  }
 
   const mine = {
     fields: new Set(draft.fields.map((f) => `${f.itemId}|${f.field}`)),
@@ -290,35 +299,34 @@ export async function syncDraft(
     others: review.others + countOthersChanges(draft.base, fresh, mine),
     cards: [...review.cards, ...cards],
   };
+  // What stays is shown and counted against the plan Rock holds now.
+  const base = fresh ?? draft.base;
+
   if (keepFields.length > 0 || keepMoves.length > 0) {
-    return {
-      kind: 'failed',
-      draft: settle(draft, {
+    return outcome(
+      'failed',
+      settle(draft, {
         status: 'failed',
         failedStage: 'sync',
+        base,
         fields: [...keepFields, ...invalid],
         moves: keepMoves,
         review: nextReview,
       }),
-      synced,
-      leftovers: [],
-    };
+      {
+        synced,
+        rejected,
+      },
+    );
   }
   if (nextReview.cards.length > 0) {
-    return {
-      kind: 'review',
-      draft: settle(draft, {
-        status: 'review',
-        failedStage: undefined,
-        fields: [],
-        moves: [],
-        review: nextReview,
-      }),
+    return outcome('review', settle(draft, { status: 'review', failedStage: undefined, base, fields: [], moves: [], review: nextReview }), {
       synced,
       leftovers: invalid,
-    };
+      rejected,
+    });
   }
-  return { kind: 'synced', draft: null, synced, leftovers: invalid };
+  return outcome('synced', null, { synced, leftovers: invalid, rejected });
 }
 
 /** Move steps that put an activity directly after `afterItemId` (null: first) in `order`. */
@@ -338,16 +346,10 @@ export function movesToPlace(
     if (anchor < 0) return [];
     target = anchor + 1;
   }
-  const steps: Array<{
-    direction: MoveDirection;
-    baseAfterItemId: number | null;
-  }> = [];
+  const steps: Array<{ direction: MoveDirection; baseAfterItemId: number | null }> = [];
   while (index !== target) {
     const direction: MoveDirection = index > target ? 'up' : 'down';
-    steps.push({
-      direction,
-      baseAfterItemId: index > 0 ? current[index - 1] : null,
-    });
+    steps.push({ direction, baseAfterItemId: index > 0 ? current[index - 1] : null });
     const swap = direction === 'up' ? index - 1 : index + 1;
     [current[index], current[swap]] = [current[swap], current[index]];
     current = [...current];
@@ -357,21 +359,10 @@ export function movesToPlace(
 }
 
 /** Recreates an activity someone deleted, with this person's offline changes, where it was. */
-export function restoreSnapshot(
-  card: DeletedConflictCard,
-  base: CachedServicePlan,
-  fresh: Pick<CachedServicePlan, 'activities'>,
-): ActivitySnapshot {
-  const order = orderOf(base);
-  const index = order.indexOf(card.itemId);
-  const activity = base.activities[index];
-  const attributeValues: Record<string, string> = {};
-  let title = activity?.fields[TITLE_FIELD_KEY] ?? activity?.title ?? card.title;
-  let durationMinutes = activity?.durationMinutes ?? card.durationMinutes;
-  let songItemId = activity?.songItemId ?? null;
-  for (const [key, value] of Object.entries(activity?.fields ?? {})) {
-    if (key !== TITLE_FIELD_KEY && key !== DURATION_FIELD_KEY && key !== SONG_FIELD_KEY) attributeValues[key] = value;
-  }
+export function restoreSnapshot(card: DeletedConflictCard, fresh: Pick<CachedServicePlan, 'activities'>): ActivitySnapshot {
+  const { restore } = card;
+  const attributeValues: Record<string, string> = { ...restore.attributeValues };
+  let { title, durationMinutes, songItemId } = restore;
   for (const change of card.changes) {
     if (change.field === TITLE_FIELD_KEY) title = change.value;
     else if (change.field === DURATION_FIELD_KEY) durationMinutes = Number(change.value) || 0;
@@ -379,36 +370,19 @@ export function restoreSnapshot(
     else attributeValues[change.field] = change.value;
   }
   const freshIds = new Set(orderOf(fresh));
-  let afterItemId: number | null = null;
-  for (let i = index - 1; i >= 0; i -= 1) {
-    if (freshIds.has(order[i])) {
-      afterItemId = order[i];
-      break;
-    }
-  }
-  return {
-    title,
-    durationMinutes,
-    songItemId,
-    attributeValues,
-    afterItemId,
-    position: Math.max(0, index),
-  };
+  const afterItemId = restore.afterIds.find((id) => freshIds.has(id)) ?? null;
+  return { title, durationMinutes, songItemId, attributeValues, afterItemId, position: restore.position };
 }
 
 function failedApply(draft: OfflineDraft, review: OfflineReview): SyncOutcome {
-  return {
-    kind: 'failed',
-    draft: settle(draft, { status: 'failed', failedStage: 'apply', review }),
-    synced: 0,
-    leftovers: [],
-  };
+  return outcome('failed', settle(draft, { status: 'failed', failedStage: 'apply', review }));
 }
 
 /**
  * Applies the person's decisions: their side of a field is written over the other person's,
  * a deleted activity comes back with their change, a moved one goes where they put it. "Theirs"
- * needs nothing sent. Any failure keeps every choice and change on the device.
+ * needs nothing sent. Any failure keeps every choice and change on the device. Changes typed
+ * while the review waited stay on the device as offline changes to send next (status local).
  * `onProgress` persists a step that reached Rock (a restore) before the next one runs.
  */
 export async function applyDecisions(
@@ -418,17 +392,11 @@ export async function applyDecisions(
   onProgress?: (draft: OfflineDraft) => Promise<void> | void,
 ): Promise<SyncOutcome> {
   const review = draft.review ?? emptyReview();
-  if (review.cards.some((card) => !review.decisions[card.id])) {
-    return {
-      kind: draft.status === 'failed' ? 'failed' : 'review',
-      draft,
-      synced: 0,
-      leftovers: [],
-    };
-  }
+  if (review.cards.some((card) => !review.decisions[card.id])) return outcome(draft.status === 'failed' ? 'failed' : 'review', draft);
 
-  const fresh = await transport.loadPlan().catch(() => null);
-  if (!fresh) return failedApply(draft, review);
+  const loaded = await transport.loadPlan().catch(() => null);
+  if (!loaded) return failedApply(draft, review);
+  const fresh = toCachedServicePlan(loaded);
 
   const mineCards = review.cards.filter((card) => review.decisions[card.id] === 'mine');
   const applied = new Set(review.applied);
@@ -441,18 +409,12 @@ export async function applyDecisions(
     if (card.kind !== 'deleted' || applied.has(card.id)) continue;
     let result: ActivityActionResult;
     try {
-      result = await transport.restore(restoreSnapshot(card, draft.base, fresh));
+      result = await transport.restore(restoreSnapshot(card, fresh));
     } catch {
       return failedApply(current, { ...review, applied: [...applied] });
     }
     if (result.status === 'failed') {
-      if (result.reason === 'unauthorized')
-        return {
-          kind: 'access',
-          draft: settle(current, { status: 'access' }),
-          synced,
-          leftovers: [],
-        };
+      if (result.reason === 'unauthorized') return outcome('access', settle(current, { status: 'access' }), { synced });
       return failedApply(current, { ...review, applied: [...applied] });
     }
     applied.add(card.id);
@@ -463,14 +425,22 @@ export async function applyDecisions(
   }
 
   // A restore changed the order: read it again so moves are worked out against what Rock holds.
-  const latest = restored.size > 0 ? ((await transport.loadPlan().catch(() => null)) ?? fresh) : fresh;
+  const reloaded = restored.size > 0 ? await transport.loadPlan().catch(() => null) : null;
+  const latest = reloaded ? toCachedServicePlan(reloaded) : fresh;
   const freshOrder = orderOf(latest);
   const freshIds = new Set(freshOrder);
   const ops: OfflineOp[] = [];
   const opCard = new Map<string, ConflictCard>();
+  const newCards: ConflictCard[] = [];
+  const pendingCards = new Set<string>();
   for (const card of mineCards) {
     if (card.kind === 'field') {
-      if (!freshIds.has(card.itemId)) continue;
+      if (!freshIds.has(card.itemId)) {
+        // Deleted since the card was made: ask again, as edited here and deleted by someone else.
+        const again = deletedCard(card.itemId, [{ opId: card.id, field: card.field, value: card.mine }], draft.base);
+        if (again) newCards.push({ ...again, by: undefined });
+        continue;
+      }
       const opId = `${card.id}-a`.slice(0, 64);
       ops.push({
         opId,
@@ -481,19 +451,23 @@ export async function applyDecisions(
         value: prepare(card.field, card.mine),
       });
       opCard.set(opId, card);
+      pendingCards.add(card.id);
     } else if (card.kind === 'moved') {
       // After the nearest activity above it in this person's order that Rock still has.
       const anchor = card.afterIds.map((id) => restored.get(id) ?? id).find((id) => freshIds.has(id)) ?? null;
-      movesToPlace(freshOrder, card.itemId, anchor).forEach((step, i) => {
+      const steps = movesToPlace(freshOrder, card.itemId, anchor);
+      if (steps.length === 0) synced += 1;
+      steps.forEach((step, i) => {
         const opId = `${card.id}-${i}`.slice(0, 64);
         ops.push({ opId, kind: 'move', itemId: card.itemId, ...step });
         opCard.set(opId, card);
+        pendingCards.add(card.id);
       });
     }
   }
 
   const keepCards: ConflictCard[] = [];
-  const newCards: ConflictCard[] = [];
+  const rejected: DraftField[] = [];
   if (ops.length > 0) {
     let res: ApplyOfflineBatchResult;
     try {
@@ -501,78 +475,69 @@ export async function applyDecisions(
     } catch {
       return failedApply(current, { ...review, applied: [...applied] });
     }
-    if (refusedAtGate(res, ops.length))
-      return {
-        kind: 'access',
-        draft: settle(current, { status: 'access' }),
-        synced,
-        leftovers: [],
-      };
+    if (refusedAtGate(res, ops.length)) return outcome('access', settle(current, { status: 'access' }), { synced });
     const byOp = new Map(res.results.map((r) => [r.opId, r.result]));
-    const done = new Set<string>();
+    const settled = new Set<string>();
     const failedCards = new Set<string>();
     for (const op of ops) {
       const card = opCard.get(op.opId)!;
       const result = byOp.get(op.opId);
-      if (result?.status === 'saved') continue;
+      if (result?.status === 'saved' || settled.has(card.id)) continue;
+      settled.add(card.id);
       if (result?.status === 'conflict' && card.kind === 'field') {
         newCards.push({
           ...card,
           id: `${card.id}r`.slice(0, 60),
           theirs: result.theirs,
-          by: result.by
-            ? {
-                name: result.by.displayName,
-                at: result.by.changedAt || undefined,
-              }
-            : undefined,
+          by: result.by ? { name: result.by.displayName, at: result.by.changedAt || undefined } : undefined,
         });
-        done.add(card.id);
       } else if (result?.status === 'failed' && result.reason === 'conflict' && card.kind === 'moved') {
-        // Someone moved it again meanwhile: ask again. Later steps of the same card are skipped as conflicts too.
-        if (!done.has(card.id)) newCards.push({ ...card, id: `${card.id}r`.slice(0, 60) });
-        done.add(card.id);
+        // Someone moved it again meanwhile: ask again. Later steps of the same card fail the same way.
+        newCards.push({
+          ...card,
+          id: `${card.id}r`.slice(0, 60),
+          theirsOrder: around(freshOrder, card.itemId, (id) => activityTitle(latest.activities.find((a) => a.id === id))),
+        });
       } else if (result?.status === 'failed' && result.reason === 'not-found') {
-        done.add(card.id);
-      } else {
-        failedCards.add(card.id);
-      }
+        // Gone since: nothing left to apply it to.
+      } else if (isPermanent(result)) {
+        if (card.kind === 'field')
+          rejected.push({
+            opId: card.id,
+            key: `${card.itemId}|${card.field}`,
+            itemId: card.itemId,
+            field: card.field,
+            base: card.theirs,
+            value: card.mine,
+          });
+      } else failedCards.add(card.id);
     }
-    for (const card of mineCards) if (failedCards.has(card.id) && !done.has(card.id)) keepCards.push(card);
-    synced += mineCards.filter((card) => card.kind !== 'deleted' && !done.has(card.id) && !failedCards.has(card.id)).length;
+    for (const card of mineCards) if (failedCards.has(card.id)) keepCards.push(card);
+    synced += [...pendingCards].filter((id) => !settled.has(id)).length;
   }
 
   if (keepCards.length > 0) {
     const decisions = Object.fromEntries(keepCards.map((card) => [card.id, review.decisions[card.id]]));
-    return failedApply(current, {
-      ...review,
-      cards: [...keepCards, ...newCards],
-      decisions,
-      applied: [...applied],
-    });
+    return { ...failedApply(current, { ...review, cards: [...keepCards, ...newCards], decisions, applied: [...applied] }), rejected };
   }
   if (newCards.length > 0) {
-    return {
-      kind: 'review',
-      draft: settle(current, {
+    return outcome(
+      'review',
+      settle(current, {
         status: 'review',
         failedStage: undefined,
-        review: {
-          ...review,
-          synced: review.synced + synced,
-          cards: newCards,
-          decisions: {},
-          applied: [],
-        },
+        base: latest,
+        review: { ...review, synced: review.synced + synced, cards: newCards, decisions: {}, applied: [] },
       }),
-      synced,
-      leftovers: [],
-    };
+      { synced, rejected },
+    );
   }
-  return {
-    kind: 'synced',
-    draft: null,
-    synced,
-    leftovers: current.fields.filter(isInvalid),
-  };
+  // Changes typed while the review waited are still to send: they stay as offline changes.
+  if (current.fields.length > 0 || current.moves.length > 0) {
+    return outcome('synced', settle(current, { status: 'local', failedStage: undefined, base: latest, review: undefined }), {
+      synced,
+      rejected,
+    });
+  }
+  return outcome('synced', null, { synced, rejected });
 }

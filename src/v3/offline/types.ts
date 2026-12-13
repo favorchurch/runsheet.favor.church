@@ -70,12 +70,25 @@ export interface FieldConflictCard extends ConflictCardBase {
   theirs: string;
 }
 
+/** What is needed to bring a deleted activity back, kept on the card since the plan moves on. */
+export interface RestoreData {
+  title: string;
+  durationMinutes: number;
+  songItemId: number | null;
+  attributeValues: Record<string, string>;
+  /** Zero-based position it had. */
+  position: number;
+  /** The activities above it, nearest first. */
+  afterIds: number[];
+}
+
 /** This person changed an activity offline that someone else deleted. */
 export interface DeletedConflictCard extends ConflictCardBase {
   kind: 'deleted';
   /** The changes made offline, as label and stored value. */
   changes: Array<{ field: string; label: string; value: string }>;
   durationMinutes: number;
+  restore: RestoreData;
 }
 
 /** This person and someone else both moved an activity. */

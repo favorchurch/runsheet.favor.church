@@ -135,6 +135,14 @@ export function reviewState(decisions: OfflineReview['decisions'] = {}): Offline
           },
         ],
         durationMinutes: 1,
+        restore: {
+          title: 'Just A Minute',
+          durationMinutes: 1,
+          songItemId: null,
+          attributeValues: { AUDIO: 'Video playback' },
+          position: 9,
+          afterIds: [ACT.mc2, ACT.slowSongs],
+        },
         by: { name: 'Paolo Reyes', at: AT(54) },
       },
       {

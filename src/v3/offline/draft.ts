@@ -113,6 +113,68 @@ export function isDraftEmpty(draft: OfflineDraft): boolean {
   return draft.fields.length === 0 && draft.moves.length === 0 && !draft.review?.cards.length;
 }
 
+/**
+ * Changes made while a sync was on its way are kept on top of what the sync left, never lost to it:
+ * fields typed since (sent with the value the sync sent as their base), fields typed back to where
+ * they started (sent back to that value), moves made since, and moves undone since (sent in reverse).
+ * Anything left over makes the draft local again so it goes out on the next sync.
+ */
+export function mergeLateChanges(
+  outcome: OfflineDraft | null,
+  sent: OfflineDraft,
+  current: OfflineDraft | null,
+  identity: OfflineIdentity,
+): OfflineDraft | null {
+  if (!current || current === sent) return outcome;
+  const currentKeys = new Set(current.fields.map((f) => f.key));
+  const late = current.fields.filter((field) => sent.fields.find((s) => s.key === field.key)?.value !== field.value);
+  const reverted = sent.fields.filter((field) => !currentKeys.has(field.key));
+  const sentMoves = new Set(sent.moves.map((m) => m.opId));
+  const currentMoves = new Set(current.moves.map((m) => m.opId));
+  const lateMoves = current.moves.filter((m) => !sentMoves.has(m.opId));
+  const undone = sent.moves.filter((m) => !currentMoves.has(m.opId));
+  if (late.length === 0 && reverted.length === 0 && lateMoves.length === 0 && undone.length === 0) return outcome;
+
+  let next = outcome ?? createDraft(identity, sent.channelId, sent.base);
+  for (const field of late) {
+    const sentField = sent.fields.find((s) => s.key === field.key);
+    next = recordField(next, {
+      itemId: field.itemId,
+      field: field.field,
+      value: field.value,
+      loaded: sentField ? sentField.value : (field.base ?? ''),
+    });
+  }
+  for (const field of reverted) {
+    // The sync sent the typed value; the person had gone back to the start, so that goes out next.
+    next = recordField(next, { itemId: field.itemId, field: field.field, value: field.base ?? '', loaded: field.value });
+  }
+  const reverse = [...undone].reverse().map((move) => {
+    const after = orderAfterMoves(
+      sent.base.activities.map((a) => a.id),
+      sent.moves,
+    );
+    const index = after.indexOf(move.itemId);
+    return {
+      opId: newOpId(),
+      itemId: move.itemId,
+      direction: move.direction === 'up' ? ('down' as const) : ('up' as const),
+      baseAfterItemId: index > 0 ? after[index - 1] : null,
+    };
+  });
+  next = { ...next, moves: [...next.moves, ...reverse, ...lateMoves] };
+  return next.status === 'failed' || next.status === 'access' ? next : { ...next, status: 'local' };
+}
+
+/** A draft loaded from the device, with changes typed before it finished loading laid on top. */
+export function mergeStoredDraft(stored: OfflineDraft, typed: OfflineDraft | null): OfflineDraft {
+  if (!typed || typed === stored) return stored;
+  let next = stored;
+  for (const field of typed.fields)
+    next = recordField(next, { itemId: field.itemId, field: field.field, value: field.value, loaded: field.base ?? '' });
+  return { ...next, moves: [...next.moves, ...typed.moves] };
+}
+
 /** "Lighting", "Detail", "Title": the name a person knows a field by. */
 export function fieldLabel(plan: Pick<CachedServicePlan, 'columns'>, field: string): string {
   if (field === TITLE_FIELD_KEY) return 'Title';

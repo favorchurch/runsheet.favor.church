@@ -46,7 +46,12 @@ describe('offline store', () => {
     const store = new OfflineStore(area);
     await store.ensureIdentity(MARA.personId);
     const plan = entitledPlan();
-    const draft = recordField(createDraft(MARA, plan.channelId, plan as never), { itemId: 1, field: 'DESCRIPTION', value: 'x', loaded: '' });
+    const draft = recordField(createDraft(MARA, plan.channelId, plan as never), {
+      itemId: 1,
+      field: 'DESCRIPTION',
+      value: 'x',
+      loaded: '',
+    });
     await store.saveDraft({ ...draft, fields: [...draft.fields, { ...draft.fields[0], key: '1|PREACHERNOTES', field: 'PREACHERNOTES' }] });
     const raw = JSON.stringify(await area.get('drafts', offlineKey(MARA, plan.channelId)));
     expect(raw).not.toContain('rooted-3.pdf');
@@ -59,7 +64,9 @@ describe('offline store', () => {
     await store.ensureIdentity(MARA.personId);
     const plan = fixturePlan({ canEdit: true });
     await store.savePlan(MARA, entry(plan));
-    await store.saveDraft(recordField(createDraft(MARA, plan.channelId, plan), { itemId: 1, field: 'DESCRIPTION', value: 'x', loaded: '' }));
+    await store.saveDraft(
+      recordField(createDraft(MARA, plan.channelId, plan), { itemId: 1, field: 'DESCRIPTION', value: 'x', loaded: '' }),
+    );
 
     expect(await store.ensureIdentity(MARA.personId)).toBe(false);
     expect(await store.loadPlan(MARA, plan.channelId)).not.toBeNull();
@@ -99,7 +106,7 @@ describe('offline store', () => {
     expect(await store.listPlans(MARA.personId)).toEqual([]);
   });
 
-  it('lists plans newest confirmation first, only the person\'s own', async () => {
+  it("lists plans newest confirmation first, only the person's own", async () => {
     const store = new OfflineStore(createMemoryArea());
     await store.ensureIdentity(MARA.personId);
     const older = fixturePlan({ canEdit: true, channelId: 11 });

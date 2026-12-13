@@ -1,6 +1,17 @@
 import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { createDraft, describeDraft, draftPlan, isDraftEmpty, orderAfterMoves, pendingCount, recordField, recordMove } from '../draft';
+import {
+  createDraft,
+  describeDraft,
+  draftPlan,
+  isDraftEmpty,
+  mergeLateChanges,
+  mergeStoredDraft,
+  orderAfterMoves,
+  pendingCount,
+  recordField,
+  recordMove,
+} from '../draft';
 import { createDraftSync } from '../draftSync';
 
 const MARA = { personId: 4021, campus: 'MNL' };
@@ -63,7 +74,12 @@ describe('offline draft', () => {
   });
 
   it('describes the changes as plain text for Copy my changes', () => {
-    let draft = recordField(fresh(), { itemId: ACT.sermon, field: 'LIGHTING', value: '<p>Preach look, <strong>haze off</strong></p>', loaded: '' });
+    let draft = recordField(fresh(), {
+      itemId: ACT.sermon,
+      field: 'LIGHTING',
+      value: '<p>Preach look, <strong>haze off</strong></p>',
+      loaded: '',
+    });
     draft = recordField(draft, { itemId: ACT.sermon, field: DURATION_FIELD_KEY, value: '46', loaded: '45' });
     draft = recordMove(draft, ACT.mc2, 'down', order);
     const text = describeDraft(draft, 'Sunday Service');
@@ -73,6 +89,48 @@ describe('offline draft', () => {
       '- Sermon · Duration: 46 min',
       '- MC2: moved, now after Just A Minute',
     ]);
+  });
+});
+
+describe('changes made while a sync was on its way', () => {
+  it('sends a field typed back to where it started back to that value', () => {
+    const sent = recordField(fresh(), { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'X', loaded: 'Sermon' });
+    const current = recordField(sent, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon', loaded: 'X' });
+    expect(current.fields).toEqual([]);
+    const merged = mergeLateChanges(null, sent, current, MARA);
+    expect(merged?.status).toBe('local');
+    expect(merged?.fields).toEqual([expect.objectContaining({ field: 'ACTIVITYTITLE', base: 'X', value: 'Sermon' })]);
+  });
+
+  it('keeps a move undone and a new move made meanwhile, even when the count of moves is the same', () => {
+    const sent = recordMove(fresh(), ACT.mc2, 'down', order);
+    let current = recordMove(sent, ACT.mc2, 'up', orderAfterMoves(order, sent.moves));
+    current = recordMove(current, ACT.fastSongs, 'down', order);
+    expect(current.moves).toHaveLength(sent.moves.length);
+    const merged = mergeLateChanges(null, sent, current, MARA)!;
+    expect(merged.moves).toEqual([
+      expect.objectContaining({ itemId: ACT.mc2, direction: 'up', baseAfterItemId: ACT.justAMinute }),
+      expect.objectContaining({ itemId: ACT.fastSongs, direction: 'down' }),
+    ]);
+  });
+
+  it('keeps a field typed after the send, based on the value that was sent', () => {
+    const sent = recordField(fresh(), { itemId: ACT.sermon, field: 'LIGHTING', value: 'a', loaded: '' });
+    const current = recordField(sent, { itemId: ACT.sermon, field: 'LIGHTING', value: 'ab', loaded: 'a' });
+    const merged = mergeLateChanges(null, sent, current, MARA)!;
+    expect(merged.fields).toEqual([expect.objectContaining({ base: 'a', value: 'ab' })]);
+    expect(mergeLateChanges(null, sent, sent, MARA)).toBeNull();
+  });
+
+  it('lays changes typed before the device copy loaded on top of it', () => {
+    const stored = recordField(fresh(), { itemId: ACT.sermon, field: 'LIGHTING', value: 'stored', loaded: 'base' });
+    const typed = recordField(fresh(), { itemId: ACT.mc2, field: 'AUDIO', value: 'typed', loaded: '' });
+    const merged = mergeStoredDraft(stored, typed);
+    expect(merged.fields.map((f) => [f.field, f.value])).toEqual([
+      ['LIGHTING', 'stored'],
+      ['AUDIO', 'typed'],
+    ]);
+    expect(mergeStoredDraft(stored, null)).toBe(stored);
   });
 });
 
