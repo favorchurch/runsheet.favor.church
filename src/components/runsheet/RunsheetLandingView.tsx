@@ -11,6 +11,7 @@ import {
   HiXMark,
   HiDocumentText,
   HiLockClosed,
+  HiLightBulb,
 } from 'react-icons/hi2';
 import type { RunsheetChannelOption } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import type { RunsheetDetails } from '@/types/Runsheet';
@@ -35,6 +36,8 @@ import {
   type RunsheetKindPreference,
 } from '@/lib/userPreferences';
 
+import { EventSuggestionsPanel } from './EventSuggestionsPanel';
+import { SuggestEventForm } from './SuggestEventButton';
 import {
   CampusSwitcher,
   getCampusSwitcherPreference,
@@ -64,6 +67,12 @@ export interface RunsheetLandingViewProps {
   homeCampus?: RunsheetCampusCode | null;
   /** Stable signed-in identity used to isolate session-only campus preferences. */
   preferenceOwner?: string | null;
+  /** Campuses this viewer may suggest events for. Empty hides the suggest controls. */
+  suggestCampuses?: RunsheetCampusCode[];
+  /** Campuses this editor may review event suggestions for. Empty hides the review panel. */
+  reviewCampuses?: RunsheetCampusCode[];
+  /** An editor accepted a suggestion: open the first created session. */
+  onSuggestionAccepted?: (channelId: number) => void;
 }
 
 function getCampusBadgeStyle(campus: string | null) {
@@ -308,6 +317,9 @@ export function RunsheetLandingView({
   runsheetCampuses,
   homeCampus = null,
   preferenceOwner = null,
+  suggestCampuses = [],
+  reviewCampuses = [],
+  onSuggestionAccepted,
 }: RunsheetLandingViewProps) {
   const queryClient = useQueryClient();
   const [searchQuery, setSearchQuery] = useState('');
@@ -318,6 +330,7 @@ export function RunsheetLandingView({
     setSelectedCampus(getCampusSwitcherPreference(preferenceOwner) ?? homeCampus ?? ALL_CAMPUSES);
   }, [preferenceOwner, homeCampus]);
   const [templateMenuOpen, setTemplateMenuOpen] = useState(false);
+  const [suggestOpen, setSuggestOpen] = useState(false);
   const [selectedKind, setSelectedKind] = useState<RunsheetKindPreference>('all');
   useEffect(() => setSelectedKind(getRunsheetKindPreference()), []);
 
@@ -334,6 +347,12 @@ export function RunsheetLandingView({
   const campusFilter = showCampusSwitcher
     ? selectedCampus
     : runsheetCampuses?.length === 1 ? runsheetCampuses[0] : 'ALL';
+
+  // Editors review suggestions for the campus in view, limited to campuses they may edit.
+  const panelCampuses = useMemo(
+    () => (campusFilter === 'ALL' ? reviewCampuses : reviewCampuses.filter((c) => c === campusFilter)),
+    [reviewCampuses, campusFilter],
+  );
 
   // Preload top 5 active runsheets under the effective campus/kind filter
   useEffect(() => {
@@ -479,6 +498,10 @@ export function RunsheetLandingView({
         )}
       </div>
 
+      {panelCampuses.length > 0 && (
+        <EventSuggestionsPanel campuses={panelCampuses} onAccepted={onSuggestionAccepted} />
+      )}
+
       {/* Filter & Controls Bar */}
       <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-xl border border-slate-200/80 bg-white shadow-xs">
         {/* Search input */}
@@ -548,6 +571,27 @@ export function RunsheetLandingView({
           </label>
         )}
       </div>
+
+      {suggestCampuses.length > 0 && (
+        <div className="space-y-2">
+          <button
+            type="button"
+            aria-expanded={suggestOpen}
+            onClick={() => setSuggestOpen((open) => !open)}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-1.5 text-xs sm:text-sm font-semibold text-slate-700 shadow-xs hover:bg-slate-50 cursor-pointer"
+          >
+            <HiLightBulb className="h-4 w-4 text-amber-500" />
+            <span>{suggestOpen ? 'Hide event suggestions' : "Can't find an event? Suggest one"}</span>
+          </button>
+          {suggestOpen && (
+            <SuggestEventForm
+              campuses={suggestCampuses}
+              homeCampus={homeCampus}
+              onOpenSession={onSelectChannel}
+            />
+          )}
+        </div>
+      )}
 
       {/* Grid of Runsheet Cards */}
       {hasNoAccess ? (

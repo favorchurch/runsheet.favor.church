@@ -35,6 +35,11 @@ jest.mock('@/server-actions/rockSearchEvents', () => ({
 jest.mock('@/server-actions/rockCreateEventRunsheets', () => ({
   rockCreateEventRunsheets: jest.fn().mockResolvedValue({ success: true, sessions: [] }),
 }));
+jest.mock('@/server-actions/eventSuggestions', () => ({
+  suggestEvent: jest.fn(),
+  listEventSuggestions: jest.fn().mockResolvedValue({ success: true, suggestions: [] }),
+  resolveEventSuggestion: jest.fn(),
+}));
 jest.mock('react-hot-toast', () => ({
   __esModule: true,
   default: { success: jest.fn(), error: jest.fn() },

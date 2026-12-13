@@ -19,6 +19,8 @@ export interface EventMatchListProps {
   error?: string | null;
   onOpenSession: (channelId: number, channelName?: string) => void;
   onUseMatch?: (match: EventMatch) => void;
+  /** Extra action for a Rock event that still has sessions without a runsheet (e.g. a viewer's suggest button). */
+  renderSuggest?: (match: EventMatch) => React.ReactNode;
 }
 
 export function EventMatchList({
@@ -28,6 +30,7 @@ export function EventMatchList({
   error,
   onOpenSession,
   onUseMatch,
+  renderSuggest,
 }: EventMatchListProps) {
   if (!isLoading && !error && !hasSearched) {
     return null;
@@ -125,6 +128,7 @@ export function EventMatchList({
                       <span>Use details</span>
                     </button>
                   )}
+                  {renderSuggest && match.source === 'rock' && hasUncreatedSession && renderSuggest(match)}
                 </div>
 
                 {match.sessions.length > 0 && (

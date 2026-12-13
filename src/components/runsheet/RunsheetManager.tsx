@@ -9,7 +9,12 @@ import { HiArrowsRightLeft } from 'react-icons/hi2';
 import toast from 'react-hot-toast';
 import { ALL_CAMPUSES, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { canUserEditRunsheet, hasFullEditorRole } from '@/lib/permissions';
-import { canEditRunsheetTitle, runsheetEditCampuses, runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
+import {
+  canEditRunsheetTitle,
+  runsheetEditCampuses,
+  runsheetHomeCampus,
+  runsheetViewCampusScope,
+} from '@/lib/runsheetChannelAccess';
 import { parseStartTimeFromRunsheetName } from '@/lib/runsheetTime';
 import { extractChannelTime, sortRunsheetChannels } from '@/lib/runsheetDate';
 import { isGrowRunsheetTitle } from '@/lib/runsheetKind';
@@ -26,7 +31,7 @@ import {
   useRunsheetDetails,
 } from './runsheetQueries';
 import { CreateRunsheetForm } from './CreateRunsheetForm';
-import { CreateEventForm } from './CreateEventForm';
+import { CreateEventForm, allowedEventCampuses } from './CreateEventForm';
 import { RunsheetTableEditor } from './RunsheetTableEditorDiff';
 import { RunsheetCompareView } from './RunsheetCompareView';
 import { RunsheetTableSkeleton } from './RunsheetTableSkeleton';
@@ -102,6 +107,9 @@ export function RunsheetManager({
   const templateCampuses: RunsheetCampusCode[] = userCampuses.includes(ALL_CAMPUSES)
     ? RUNSHEET_CAMPUS_CODES
     : RUNSHEET_CAMPUS_CODES.filter((code) => userCampuses.includes(code));
+  // Editors review suggestions for campuses they edit; everyone else may suggest for campuses they view.
+  const reviewCampuses: RunsheetCampusCode[] = growOnly ? [] : templateCampuses;
+  const suggestCampuses: RunsheetCampusCode[] = growOnly ? allowedEventCampuses(runsheetViewCampusScope(user)) : [];
   const channelsQuery = useAvailableRunsheetChannels(showArchived, accessScope);
   const detailsQuery = useRunsheetDetails(selectedChannelId, accessScope);
 
@@ -355,6 +363,11 @@ export function RunsheetManager({
     }
   };
 
+  const handleSuggestionAccepted = (channelId: number) => {
+    queryClient.invalidateQueries(runsheetQueryKeys.channelsRoot);
+    handleSelectChannel(channelId);
+  };
+
   const handleRunsheetCreated = (
     newChannelId: number,
     title: string,
@@ -514,6 +527,9 @@ export function RunsheetManager({
           runsheetCampuses={user?.access?.runsheetCampuses ?? []}
           homeCampus={runsheetHomeCampus(user)}
           preferenceOwner={user?.sub ?? (user?.contact?.id != null ? `rock:${user.contact.id}` : null)}
+          reviewCampuses={reviewCampuses}
+          suggestCampuses={suggestCampuses}
+          onSuggestionAccepted={handleSuggestionAccepted}
         />
       ) : (
         <>
