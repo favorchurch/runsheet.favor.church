@@ -71,7 +71,7 @@ describe('(v3) layout gate', () => {
 
   it.each([
     ['failed', 'We could not check your access'],
-    ['ineligible', 'This account has no Runsheet access'],
+    ['ineligible', 'This account has no Runsheet Studio access'],
   ] as const)('renders the %s sign-in state in place of the page', async (state, heading) => {
     requestTo('/roster');
     mockGate.mockResolvedValueOnce({ state, email: 'x@example.test' });
