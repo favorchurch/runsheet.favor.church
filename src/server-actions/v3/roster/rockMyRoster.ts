@@ -1,0 +1,298 @@
+import 'server-only';
+
+import { isMasterTemplateName } from '@/lib/runsheetTemplate';
+import { ROCK_CAMPUS_CODES } from '@/lib/rosterAccess';
+import { canViewRunsheetChannel, type ChannelAccessSession } from '@/lib/runsheetChannelAccess';
+import { scheduleStartTime } from '@/lib/scheduleOccurrences';
+import {
+  addIsoDays,
+  assignmentSlotKey,
+  assignmentStatus,
+  campusTimeZone,
+  channelSlotKey,
+  clockTime,
+  compareAssignments,
+  declineReasonsFor,
+  icalEndTime,
+  isoDatePart,
+  parseIdList,
+  pickRunsheet,
+  type DeclineReasonOption,
+  type MyAssignment,
+} from '@/lib/v3/roster/rosterModel';
+import { rockGet } from '@/server-actions/internal/rockFetch';
+import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+
+/**
+ * Rock DefinedType "Group Schedule Decline Reason"
+ * (Guid 70C9F9C4-20CC-43DD-888D-9243853A0E52), Id 76 on production, read
+ * 2026-12-13. Preview is restored from production, so the Id matches there.
+ */
+export const DECLINE_REASON_DEFINED_TYPE_ID = 76;
+const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
+
+/**
+ * Rock's OData rejects expression trees over 100 nodes, so id lists are read
+ * in chunks (as in internal/rockRosterQueries).
+ */
+const OR_CHUNK_SIZE = 10;
+const orFilter = (property: string, ids: number[]) => ids.map((id) => `${property} eq ${id}`).join(' or ');
+
+async function readChunked(
+  path: string,
+  ids: number[],
+  select: string,
+  options: { extraFilter?: string; noCache?: boolean } = {},
+): Promise<any[]> {
+  const unique = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0);
+  if (unique.length === 0) return [];
+  const batches: number[][] = [];
+  for (let i = 0; i < unique.length; i += OR_CHUNK_SIZE) batches.push(unique.slice(i, i + OR_CHUNK_SIZE));
+  const pages = await Promise.all(
+    batches.map(
+      (batch) =>
+        rockGet(
+          path,
+          {
+            $filter: options.extraFilter ? `(${orFilter('Id', batch)}) and ${options.extraFilter}` : orFilter('Id', batch),
+            $select: select,
+            $top: 500,
+          },
+          options.noCache,
+        ) as Promise<any[] | null>,
+    ),
+  );
+  return pages.flatMap((page) => page || []);
+}
+
+const ATTENDANCE_SELECT =
+  'Id,OccurrenceId,PersonAliasId,RSVP,RequestedToAttend,ScheduledToAttend,DeclineReasonValueId,StartDateTime';
+
+export interface AttendanceRow {
+  Id: number;
+  OccurrenceId: number;
+  PersonAliasId: number;
+  RSVP: unknown;
+  RequestedToAttend?: boolean;
+  ScheduledToAttend?: boolean;
+  DeclineReasonValueId?: number | null;
+  StartDateTime?: string;
+}
+
+/**
+ * Every PersonAlias of the signed-in person. Read uncached: a merge moves
+ * aliases between people, and these ids decide whose attendances may be read
+ * and answered.
+ */
+export async function fetchAliasIds(personId: number): Promise<number[]> {
+  if (!Number.isInteger(personId) || personId <= 0) return [];
+  const rows = ((await rockGet(
+    '/PersonAlias',
+    { $filter: `PersonId eq ${personId}`, $select: 'Id,PersonId', $top: 100 },
+    true,
+  )) || []) as Array<{ Id: number; PersonId: number }>;
+  // Re-checked in memory so a malformed reply can never widen the set.
+  return rows.filter((r) => Number(r.PersonId) === personId).map((r) => Number(r.Id)).filter((id) => id > 0);
+}
+
+/**
+ * Scheduler attendances for the given aliases whose start falls in the window.
+ * The window is padded one day each side because Rock overwrites StartDateTime
+ * with the check-in time; the occurrence date decides membership afterwards.
+ */
+export async function fetchAttendanceRows(aliasIds: number[], from: string, to: string): Promise<AttendanceRow[]> {
+  if (aliasIds.length === 0) return [];
+  const window = [
+    '(ScheduledToAttend eq true or RequestedToAttend eq true)',
+    `StartDateTime ge datetime'${addIsoDays(from, -1)}T00:00:00'`,
+    `StartDateTime lt datetime'${addIsoDays(to, 2)}T00:00:00'`,
+  ].join(' and ');
+  const batches: number[][] = [];
+  for (let i = 0; i < aliasIds.length; i += OR_CHUNK_SIZE) batches.push(aliasIds.slice(i, i + OR_CHUNK_SIZE));
+  const pages = await Promise.all(
+    batches.map(
+      (batch) =>
+        rockGet(
+          '/Attendances',
+          { $filter: `(${orFilter('PersonAliasId', batch)}) and ${window}`, $select: ATTENDANCE_SELECT, $top: 500 },
+          true,
+        ) as Promise<AttendanceRow[] | null>,
+    ),
+  );
+  const allowed = new Set(aliasIds);
+  return pages.flatMap((page) => page || []).filter((row) => allowed.has(Number(row.PersonAliasId)));
+}
+
+/** One attendance, uncached, or null when Rock has no such row. */
+export async function fetchAttendanceRow(attendanceId: number): Promise<AttendanceRow | null> {
+  const rows = (await rockGet(
+    '/Attendances',
+    { $filter: `Id eq ${attendanceId}`, $select: ATTENDANCE_SELECT, $top: 1 },
+    true,
+  )) as AttendanceRow[] | null;
+  const row = (rows || [])[0];
+  return row && Number(row.Id) === attendanceId ? row : null;
+}
+
+async function fetchDeclineReasons(): Promise<DeclineReasonOption[]> {
+  const rows = ((await rockGet('/DefinedValues', {
+    $filter: `DefinedTypeId eq ${DECLINE_REASON_DEFINED_TYPE_ID} and IsActive eq true`,
+    $select: 'Id,Value,Order',
+    $orderby: 'Order asc',
+    $top: 100,
+  })) || []) as Array<{ Id: number; Value: string; Order?: number }>;
+  return rows
+    .sort((a, b) => (a.Order ?? 0) - (b.Order ?? 0))
+    .map((r) => ({ id: Number(r.Id), label: String(r.Value || '').trim() }))
+    .filter((r) => r.id > 0 && r.label);
+}
+
+/** An assignment before the runsheet link is resolved, plus what linking needs. */
+export interface HydratedAssignment {
+  assignment: MyAssignment;
+  scheduleId: number | null;
+  /** `HH:MM:SS` start for the roster key. */
+  startSignature: string | null;
+}
+
+/**
+ * Turns attendance rows into assignments: occurrence date, schedule times,
+ * team, role, venue, campus and the team's decline-reason rule. Rows that are
+ * no longer assignments, or whose occurrence date is outside `[from, to]`
+ * when a window is given, are dropped.
+ */
+export async function hydrateAssignments(
+  rows: AttendanceRow[],
+  window?: { from: string; to: string },
+): Promise<HydratedAssignment[]> {
+  const live = rows.filter((row) => assignmentStatus(row) !== null);
+  if (live.length === 0) return [];
+
+  const occurrences = await readChunked(
+    '/AttendanceOccurrences',
+    live.map((r) => Number(r.OccurrenceId)),
+    'Id,GroupId,LocationId,ScheduleId,OccurrenceDate,DeclineReasonValueIds',
+    { noCache: true },
+  );
+  const occurrenceById = new Map<number, any>(occurrences.map((o) => [Number(o.Id), o]));
+
+  const [groups, locations, schedules, reasons] = await Promise.all([
+    readChunked('/Groups', occurrences.map((o) => Number(o.GroupId)), 'Id,Name,GroupTypeId,CampusId'),
+    readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'),
+    readChunked('/Schedules', occurrences.map((o) => Number(o.ScheduleId)), 'Id,Name,iCalendarContent,WeeklyTimeOfDay'),
+    fetchDeclineReasons(),
+  ]);
+  const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
+  const locationById = new Map<number, any>(locations.map((l) => [Number(l.Id), l]));
+  const scheduleById = new Map<number, any>(schedules.map((s) => [Number(s.Id), s]));
+
+  const [groupTypes, parents] = await Promise.all([
+    readChunked('/GroupTypes', groups.map((g) => Number(g.GroupTypeId)), 'Id,RequiresReasonIfDeclineSchedule'),
+    readChunked('/Locations', locations.map((l) => Number(l.ParentLocationId)), 'Id,Name'),
+  ]);
+  const requiresReasonByType = new Map<number, boolean>(
+    groupTypes.map((t) => [Number(t.Id), t.RequiresReasonIfDeclineSchedule === true]),
+  );
+  const parentNameById = new Map<number, string>(parents.map((p) => [Number(p.Id), String(p.Name || '')]));
+
+  const out: HydratedAssignment[] = [];
+  for (const row of live) {
+    const status = assignmentStatus(row)!;
+    const occurrence = occurrenceById.get(Number(row.OccurrenceId));
+    const date = isoDatePart(occurrence?.OccurrenceDate) ?? isoDatePart(row.StartDateTime);
+    if (!date) continue;
+    if (window && (date < window.from || date > window.to)) continue;
+
+    const group = groupById.get(Number(occurrence?.GroupId));
+    const location = locationById.get(Number(occurrence?.LocationId));
+    const scheduleId = occurrence?.ScheduleId != null ? Number(occurrence.ScheduleId) : null;
+    const schedule = scheduleId !== null ? scheduleById.get(scheduleId) : undefined;
+    // The schedule's own clock is the campus-local service time. The
+    // attendance StartDateTime is only a fallback: check-in overwrites it.
+    const startSignature =
+      scheduleStartTime(schedule?.iCalendarContent, schedule?.WeeklyTimeOfDay) ??
+      (/T(\d{2}:\d{2}:\d{2})/.exec(String(row.StartDateTime || ''))?.[1] || null);
+    const campus = group?.CampusId != null ? ROCK_CAMPUS_CODES[Number(group.CampusId)] ?? null : null;
+    const parentId = location?.ParentLocationId != null ? Number(location.ParentLocationId) : null;
+
+    out.push({
+      scheduleId,
+      startSignature,
+      assignment: {
+        attendanceId: Number(row.Id),
+        date,
+        startTime: clockTime(startSignature),
+        endTime: icalEndTime(schedule?.iCalendarContent),
+        callTime: null,
+        campus,
+        timeZone: campusTimeZone(campus),
+        service: String(schedule?.Name || '').trim(),
+        role: String(location?.Name || '').trim(),
+        team: String(group?.Name || '').trim(),
+        place: (parentId !== null && parentNameById.get(parentId)?.trim()) || null,
+        status,
+        requiresDeclineReason: requiresReasonByType.get(Number(group?.GroupTypeId)) === true,
+        declineReasons: declineReasonsFor(reasons, parseIdList(occurrence?.DeclineReasonValueIds)),
+        declineReasonId:
+          status === 'declined' && row.DeclineReasonValueId != null ? Number(row.DeclineReasonValueId) : null,
+        runsheet: null,
+      },
+    });
+  }
+  return out;
+}
+
+/**
+ * Attaches a runsheet only when one exists for the assignment's slot AND the
+ * caller passes the same per-channel view gate the runsheet itself uses.
+ * Channels the caller may not view are dropped before matching, so nothing
+ * about them (title or id) can reach the result.
+ */
+export async function attachRunsheets(
+  session: ChannelAccessSession,
+  hydrated: HydratedAssignment[],
+): Promise<MyAssignment[]> {
+  if (hydrated.length === 0) return [];
+  const [channels, growSchedules, kidsScheduleIds] = await Promise.all([
+    rockGet('/ContentChannels', {
+      $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`,
+      $select: 'Id,Name,ContentChannelTypeId',
+      $orderby: 'Id desc',
+      $top: 500,
+    }) as Promise<Array<{ Id: number; Name: string; ContentChannelTypeId?: number }> | null>,
+    fetchGrowSchedules(),
+    fetchKidsScheduleIds(),
+  ]);
+  const growScheduleIds = new Set(growSchedules.map((s) => s.id));
+
+  const viewableBySlot = new Map<string, { channelId: number; title: string }[]>();
+  for (const channel of channels || []) {
+    const title = typeof channel?.Name === 'string' ? channel.Name : '';
+    if (!title || channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) continue;
+    if (isMasterTemplateName(title)) continue;
+    if (!canViewRunsheetChannel(session, title, growSchedules)) continue;
+    const key = channelSlotKey(title, growSchedules);
+    if (!key) continue;
+    const list = viewableBySlot.get(key) ?? [];
+    list.push({ channelId: Number(channel.Id), title });
+    viewableBySlot.set(key, list);
+  }
+
+  return hydrated.map(({ assignment, scheduleId, startSignature }) => {
+    const key = assignmentSlotKey({
+      campus: assignment.campus,
+      date: assignment.date,
+      startTime: startSignature,
+      scheduleId,
+      growScheduleIds,
+      kidsScheduleIds,
+    });
+    const runsheet = key ? pickRunsheet(viewableBySlot.get(key) ?? [], assignment.service) : null;
+    return { ...assignment, runsheet };
+  });
+}
+
+export function sortAssignments(assignments: MyAssignment[]): MyAssignment[] {
+  return [...assignments].sort(compareAssignments);
+}

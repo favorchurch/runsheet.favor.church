@@ -1,0 +1,319 @@
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { rockGet, rockPut } from '@/server-actions/internal/rockFetch';
+import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
+
+jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
+jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPut: jest.fn() }));
+jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
+jest.mock('@/server-actions/internal/rockKidsSchedules', () => ({ fetchKidsScheduleIds: jest.fn() }));
+
+const mockSession = jest.mocked(getRockSession);
+const mockGet = jest.mocked(rockGet);
+const mockPut = jest.mocked(rockPut);
+
+const ME = 100;
+const OTHER = 200;
+const ICAL = (start: string, end: string) =>
+  `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTEND:20260816T${end}\r\nDTSTART:20260816T${start}\r\nRRULE:FREQ=WEEKLY;BYDAY=SU\r\nEND:VEVENT\r\nEND:VCALENDAR`;
+
+/** A small in-memory Rock that answers the OData reads the actions make. */
+let db: Record<string, any[]>;
+
+function seed() {
+  db = {
+    PersonAlias: [
+      { Id: 1001, PersonId: ME },
+      { Id: 1002, PersonId: ME }, // merged-in alias
+      { Id: 2001, PersonId: OTHER },
+    ],
+    Attendances: [
+      // MNL 11:30 service, waiting on me, team asks for a reason.
+      { Id: 501, OccurrenceId: 901, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-04T11:30:00' },
+      // MNL 5:30 service on my second alias, confirmed; a runsheet exists I may not view.
+      { Id: 502, OccurrenceId: 902, PersonAliasId: 1002, RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: '2099-01-04T17:30:00' },
+      // BNE 9AM, declined, reason optional.
+      { Id: 503, OccurrenceId: 903, PersonAliasId: 1001, RSVP: 0, RequestedToAttend: true, ScheduledToAttend: false, DeclineReasonValueId: 729, StartDateTime: '2099-01-11T09:00:00' },
+      // Removed by the scheduler: not an assignment any more.
+      { Id: 504, OccurrenceId: 903, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: false, ScheduledToAttend: false, StartDateTime: '2099-01-11T09:00:00' },
+      // Someone else's request.
+      { Id: 601, OccurrenceId: 901, PersonAliasId: 2001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-04T11:30:00' },
+      // Mine, but in the past.
+      { Id: 505, OccurrenceId: 904, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2000-01-02T11:30:00' },
+    ],
+    AttendanceOccurrences: [
+      { Id: 901, GroupId: 19095, LocationId: 498, ScheduleId: 557, OccurrenceDate: '2099-01-04T00:00:00', DeclineReasonValueIds: '728,729' },
+      { Id: 902, GroupId: 19109, LocationId: 661, ScheduleId: 558, OccurrenceDate: '2099-01-04T00:00:00', DeclineReasonValueIds: null },
+      { Id: 903, GroupId: 30001, LocationId: 700, ScheduleId: 600, OccurrenceDate: '2099-01-11T00:00:00', DeclineReasonValueIds: '' },
+      { Id: 904, GroupId: 19095, LocationId: 498, ScheduleId: 557, OccurrenceDate: '2000-01-02T00:00:00', DeclineReasonValueIds: null },
+    ],
+    Groups: [
+      { Id: 19095, Name: 'MNL Worship Team', GroupTypeId: 99, CampusId: 1 },
+      { Id: 19109, Name: 'MNL Production', GroupTypeId: 23, CampusId: 1 },
+      { Id: 30001, Name: 'BNE Audio', GroupTypeId: 23, CampusId: 2 },
+    ],
+    GroupTypes: [
+      { Id: 23, RequiresReasonIfDeclineSchedule: false },
+      { Id: 99, RequiresReasonIfDeclineSchedule: true },
+    ],
+    Locations: [
+      { Id: 498, Name: 'Off-Stage Director', ParentLocationId: 496 },
+      { Id: 661, Name: 'Service Producer', ParentLocationId: null },
+      { Id: 700, Name: 'FOH Engineer', ParentLocationId: 496 },
+      { Id: 496, Name: 'Main Auditorium', ParentLocationId: null },
+    ],
+    Schedules: [
+      { Id: 557, Name: 'MNL Crowne 11:30AM', iCalendarContent: ICAL('113000', '133000') },
+      { Id: 558, Name: 'MNL Crowne 5:30PM', iCalendarContent: ICAL('173000', '193000') },
+      // A Brisbane schedule: 9AM Brisbane time, never shifted to Manila.
+      { Id: 600, Name: 'BNE Sunday 9AM', iCalendarContent: ICAL('090000', '103000') },
+    ],
+    DefinedValues: [
+      { Id: 728, Value: 'Family Emergency', Order: 0 },
+      { Id: 729, Value: 'Have to Work', Order: 1 },
+      { Id: 730, Value: 'On Vacation / Out of Town', Order: 2 },
+    ],
+    ContentChannels: [
+      { Id: 7001, Name: 'MNL Crowne // January 4, 2099 // 11:30AM', ContentChannelTypeId: 13 },
+      { Id: 7002, Name: 'MNL Crowne // January 4, 2099 // 5:30PM', ContentChannelTypeId: 13 },
+    ],
+  };
+}
+
+function idsIn(filter: string, prop: string): number[] {
+  return [...filter.matchAll(new RegExp(`\\b${prop} eq (\\d+)`, 'g'))].map((m) => Number(m[1]));
+}
+
+function fakeGet(url: string, params?: any): Promise<any> {
+  const table = url.replace(/^\//, '');
+  const filter: string = params?.$filter || '';
+  let rows = db[table] || [];
+  if (table === 'PersonAlias') rows = rows.filter((r) => idsIn(filter, 'PersonId').includes(r.PersonId));
+  else if (table === 'Attendances' && /PersonAliasId eq/.test(filter)) {
+    const aliases = idsIn(filter, 'PersonAliasId');
+    rows = rows.filter((r) => aliases.includes(r.PersonAliasId) && (r.RequestedToAttend || r.ScheduledToAttend));
+  } else if (idsIn(filter, 'Id').length) rows = rows.filter((r) => idsIn(filter, 'Id').includes(r.Id));
+  return Promise.resolve(JSON.parse(JSON.stringify(rows)));
+}
+
+function fakePut(url: string, params?: any): Promise<any> {
+  const row = db.Attendances.find((a) => a.Id === params.attendanceId);
+  if (url.endsWith('ScheduledPersonConfirm')) Object.assign(row, { RSVP: 1, ScheduledToAttend: true, DeclineReasonValueId: null });
+  if (url.endsWith('ScheduledPersonDecline')) Object.assign(row, { RSVP: 0, ScheduledToAttend: false, DeclineReasonValueId: params.declineReasonValueId ?? null });
+  return Promise.resolve(null);
+}
+
+/** A rostered volunteer whose roster access covers only the 11:30 service. */
+const SESSION = {
+  personId: ME,
+  personIds: [ME, OTHER],
+  contact: { id: ME, campusId: 1 },
+  rolesMap: { rosteredViewer: ['MNL:2099-01-04:11:30:00'] },
+  access: { campusIds: [1], runsheetCampuses: ['MNL'] },
+} as any;
+
+const statusOf = (id: number) => {
+  const row = db.Attendances.find((a) => a.Id === id);
+  return { RSVP: row.RSVP, DeclineReasonValueId: row.DeclineReasonValueId ?? null };
+};
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  seed();
+  mockSession.mockResolvedValue(SESSION);
+  mockGet.mockImplementation(fakeGet as any);
+  mockPut.mockImplementation(fakePut as any);
+  jest.mocked(fetchGrowSchedules).mockResolvedValue([]);
+  jest.mocked(fetchKidsScheduleIds).mockResolvedValue(new Set());
+});
+
+describe('getMyAssignments', () => {
+  it("returns the signed-in person's assignments across all their aliases and teams, and nobody else's", async () => {
+    const res = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(res.success).toBe(true);
+    expect(res.assignments.map((a) => a.attendanceId)).toEqual([501, 502, 503]);
+    expect(res.assignments.map((a) => a.status)).toEqual(['needs-response', 'confirmed', 'declined']);
+  });
+
+  it('reads aliases of the resolved person only, never household ids', async () => {
+    await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    const aliasCalls = mockGet.mock.calls.filter(([url]) => url === '/PersonAlias');
+    expect(aliasCalls.map(([, p]) => (p as any).$filter)).toEqual([`PersonId eq ${ME}`]);
+  });
+
+  it('gives campus-local times straight from the schedule, Brisbane included', async () => {
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    const [mnl, , bne] = assignments;
+    expect(mnl).toMatchObject({ date: '2099-01-04', startTime: '11:30', endTime: '13:30', campus: 'MNL', timeZone: 'Asia/Manila' });
+    expect(bne).toMatchObject({ date: '2099-01-11', startTime: '09:00', endTime: '10:30', campus: 'BNE', timeZone: 'Australia/Brisbane' });
+  });
+
+  it('describes role, team, place and the decline-reason rule', async () => {
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(assignments[0]).toMatchObject({
+      service: 'MNL Crowne 11:30AM',
+      role: 'Off-Stage Director',
+      team: 'MNL Worship Team',
+      place: 'Main Auditorium',
+      requiresDeclineReason: true,
+      declineReasons: [{ id: 728, label: 'Family Emergency' }, { id: 729, label: 'Have to Work' }],
+    });
+    expect(assignments[1]).toMatchObject({ requiresDeclineReason: false, place: null });
+    expect(assignments[1].declineReasons).toHaveLength(3);
+    expect(assignments[2]).toMatchObject({ declineReasonId: 729 });
+  });
+
+  it('links a viewable runsheet and says nothing about one the person may not view', async () => {
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(assignments[0].runsheet).toEqual({ channelId: 7001, title: 'MNL Crowne // January 4, 2099 // 11:30AM' });
+    // 5:30PM has a runsheet in Rock, but this volunteer's access does not cover it.
+    expect(assignments[1].runsheet).toBeNull();
+    const json = JSON.stringify(assignments);
+    expect(json).not.toContain('7002');
+    expect(json).not.toContain('5:30PM //');
+    expect(json).not.toContain('January 4, 2099 // 5:30PM');
+  });
+
+  it('links the 5:30PM runsheet once the person may view it', async () => {
+    mockSession.mockResolvedValue({ ...SESSION, rolesMap: { rosteredViewer: ['MNL:2099-01-04:11:30:00', 'MNL:2099-01-04:17:30:00'] } });
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(assignments[1].runsheet).toEqual({ channelId: 7002, title: 'MNL Crowne // January 4, 2099 // 5:30PM' });
+  });
+
+  it('keeps to the requested window by occurrence date', async () => {
+    const { assignments } = await getMyAssignments({ from: '2099-01-05', to: '2099-01-31' });
+    expect(assignments.map((a) => a.attendanceId)).toEqual([503]);
+  });
+
+  it('rejects a bad window without calling Rock', async () => {
+    const res = await getMyAssignments({ from: '2099-02-01', to: '2099-01-01' });
+    expect(res.success).toBe(false);
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('fails soft when Rock is down', async () => {
+    mockGet.mockRejectedValue(new Error('Rock API error: 500'));
+    const res = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(res).toMatchObject({ success: false, assignments: [] });
+    expect(res.error).not.toContain('500');
+  });
+
+  it('asks a signed-out caller to sign in', async () => {
+    mockSession.mockRejectedValue(new Error('FORBIDDEN'));
+    expect(await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' })).toMatchObject({ success: false, error: 'Sign in to see your roster.' });
+  });
+});
+
+describe('respondToAssignment', () => {
+  it('accepts through Rock ScheduledPersonConfirm and returns the status read back', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(mockPut).toHaveBeenCalledWith('/Attendances/ScheduledPersonConfirm', { attendanceId: 501 });
+    expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
+  });
+
+  it("refuses another person's attendance id without touching Rock, the same as a missing one", async () => {
+    const other = await respondToAssignment({ attendanceId: 601, response: 'accept' });
+    const missing = await respondToAssignment({ attendanceId: 999, response: 'accept' });
+    expect(other).toEqual({ success: false, status: null, declineReasonId: null, error: 'This assignment was not found.' });
+    expect(missing).toEqual(other);
+    expect(mockPut).not.toHaveBeenCalled();
+    expect(statusOf(601).RSVP).toBe(3);
+  });
+
+  it('rejects a decline without a reason when the team requires one, server-side', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'decline' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+    expect(res.error).toMatch(/reason/);
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('declines with a required reason through ScheduledPersonDecline', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 728 });
+    expect(mockPut).toHaveBeenCalledWith('/Attendances/ScheduledPersonDecline', { attendanceId: 501, declineReasonValueId: 728 });
+    expect(res).toEqual({ success: true, status: 'declined', declineReasonId: 728 });
+  });
+
+  it('rejects a reason this occurrence does not offer', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 730 });
+    expect(res.success).toBe(false);
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('cancels a confirmed assignment ("I can no longer serve") without a reason when none is required', async () => {
+    const res = await respondToAssignment({ attendanceId: 502, response: 'cancel' });
+    expect(mockPut).toHaveBeenCalledWith('/Attendances/ScheduledPersonDecline', { attendanceId: 502, declineReasonValueId: undefined });
+    expect(res).toEqual({ success: true, status: 'declined', declineReasonId: null });
+  });
+
+  it('accepts instead after declining', async () => {
+    const res = await respondToAssignment({ attendanceId: 503, response: 'accept' });
+    expect(mockPut).toHaveBeenCalledWith('/Attendances/ScheduledPersonConfirm', { attendanceId: 503 });
+    expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
+  });
+
+  it('refuses a response that does not fit the current status', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'cancel' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('keeps the previous status when Rock rejects the write', async () => {
+    mockPut.mockRejectedValue(new Error('Rock API error: 500 boom'));
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+    expect(res.error).toMatch(/did not accept/);
+    expect(statusOf(501).RSVP).toBe(3);
+  });
+
+  it('never assumes success: a write Rock did not apply reports what Rock holds', async () => {
+    mockPut.mockResolvedValue(null); // 204, but nothing changed
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+  });
+
+  it('keeps the previous status when both the write and the read-back fail', async () => {
+    mockPut.mockRejectedValue(new Error('Rock API error: 503'));
+    let attendanceReads = 0;
+    mockGet.mockImplementation(((url: string, params?: any) => {
+      if (url === '/Attendances' && ++attendanceReads > 1) return Promise.reject(new Error('Rock API error: 503'));
+      return fakeGet(url, params);
+    }) as any);
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+  });
+
+  it('refuses a past service', async () => {
+    const res = await respondToAssignment({ attendanceId: 505, response: 'accept' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('rejects malformed input before reading the session', async () => {
+    const res = await respondToAssignment({ attendanceId: -1, response: 'accept' });
+    expect(res.success).toBe(false);
+    expect(mockSession).not.toHaveBeenCalled();
+    expect(await respondToAssignment({ attendanceId: 501, response: 'maybe' as any })).toMatchObject({ success: false });
+  });
+
+  it('refuses a session with no Rock person', async () => {
+    mockSession.mockResolvedValue({ ...SESSION, contact: { id: 0 } });
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res).toMatchObject({ success: false, status: null });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+});
+
+describe('getRosterCounts', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('counts upcoming assignments still needing a response, leaving out declines and past services', async () => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }).setSystemTime(new Date('2098-12-20T00:00:00Z'));
+    const res = await getRosterCounts();
+    expect(res).toEqual({ success: true, counts: { needsResponse: 1, upcoming: 2 } });
+  });
+});
