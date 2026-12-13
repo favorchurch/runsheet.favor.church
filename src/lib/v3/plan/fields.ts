@@ -39,6 +39,27 @@ export function resolveFieldKind(key: string, columns: readonly ColumnLike[]): P
   return isPersonColumn(column) ? 'person' : 'richText';
 }
 
+const TAG_ALIASES: Record<string, string> = { b: 'strong', i: 'em', strike: 's', del: 's' };
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#160': ' ' };
+
+/**
+ * Rich text in a form that ignores how the markup is encoded but keeps what it renders: tag-name
+ * case and synonyms (b/strong, i/em, strike/del/s), attribute quoting, entity spelling and runs of
+ * whitespace. Two values equal here look the same, so neither can silently replace a real edit.
+ */
+function canonicalRichText(html: string): string {
+  return html
+    .replace(/&(#?\w+);/g, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
+    .replace(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g, (_m, close: string, name: string, attrs: string) => {
+      const tag = name.toLowerCase();
+      const normalizedAttrs = attrs.replace(/\s*=\s*'([^']*)'/g, '="$1"').replace(/\s+/g, ' ').replace(/\s*\/?\s*$/, '');
+      return `<${close}${TAG_ALIASES[tag] ?? tag}${normalizedAttrs}>`;
+    })
+    .replace(/>\s+</g, '><')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /** The comparable form of a stored or submitted value. */
 export function normalizeFieldValue(kind: PlanFieldKind, value: string | null | undefined): string {
   const raw = (value ?? '').trim();
@@ -50,7 +71,7 @@ export function normalizeFieldValue(kind: PlanFieldKind, value: string | null | 
     const num = Number(raw);
     return Number.isSafeInteger(num) && num > 0 ? String(num) : '';
   }
-  return raw;
+  return kind === 'title' || kind === 'richText' ? canonicalRichText(raw) : raw;
 }
 
 export function fieldValuesEqual(kind: PlanFieldKind, a: string | null | undefined, b: string | null | undefined): boolean {
