@@ -23,7 +23,7 @@ const RELEASE_SCRIPT =
 const memory = new Map<string, { token: string; until: number }>();
 
 export interface Lease {
-  /** True while this request still holds the lease; extends it. Check before each write. */
+  /** True only when Redis (or memory) confirms this request still holds the lease; extends it. Check before each write. */
   renew(): Promise<boolean>;
   /** Stops renewing and deletes the lease if it is still ours. */
   release(): Promise<void>;
@@ -35,15 +35,25 @@ function newToken(): string {
   return globalThis.crypto.randomUUID();
 }
 
-async function renewOnce(key: string, token: string): Promise<boolean> {
+/** 'lost' is certain (gone or someone else's); 'unknown' means Redis did not answer. */
+type RenewResult = 'ok' | 'lost' | 'unknown';
+
+async function renewOnce(key: string, token: string): Promise<RenewResult> {
   if (isRedisEnabled()) {
-    return Number(await redisCommand<number>(['EVAL', RENEW_SCRIPT, 1, key, token, LEASE_TTL_MS])) === 1;
+    const result = await redisCommand<number>(['EVAL', RENEW_SCRIPT, 1, key, token, LEASE_TTL_MS]).catch(() => null);
+    if (result === null) return 'unknown';
+    return Number(result) === 1 ? 'ok' : 'lost';
   }
   const entry = memory.get(key);
-  if (!entry || entry.token !== token || entry.until <= Date.now()) return false;
+  if (!entry || entry.token !== token || entry.until <= Date.now()) return 'lost';
   entry.until = Date.now() + LEASE_TTL_MS;
-  return true;
+  return 'ok';
 }
+
+/** A fresh instance's Redis client connects lazily, so a null answer gets a few short retries. */
+const CLAIM_ATTEMPTS = 3;
+const CLAIM_RETRY_MS = 150;
+const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function releaseOnce(key: string, token: string): Promise<void> {
   if (isRedisEnabled()) {
@@ -56,11 +66,12 @@ async function releaseOnce(key: string, token: string): Promise<void> {
 export async function claimLease(key: string): Promise<LeaseClaim> {
   const token = newToken();
   if (isRedisEnabled()) {
-    const set = await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS]);
-    if (set !== 'OK') {
+    for (let attempt = 1; ; attempt++) {
+      if ((await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS])) === 'OK') break;
       // SET NX answers null both when the key is held and when Redis is down; EXISTS tells them apart.
-      const exists = await redisCommand<number>(['EXISTS', key]);
-      return Number(exists) === 1 ? { status: 'busy' } : { status: 'unavailable' };
+      if (Number(await redisCommand<number>(['EXISTS', key])) === 1) return { status: 'busy' };
+      if (attempt >= CLAIM_ATTEMPTS) return { status: 'unavailable' };
+      await pause(CLAIM_RETRY_MS);
     }
   } else {
     const held = memory.get(key);
@@ -68,15 +79,14 @@ export async function claimLease(key: string): Promise<LeaseClaim> {
     memory.set(key, { token, until: Date.now() + LEASE_TTL_MS });
   }
 
+  // Only a certain loss is final; a missed answer is retried on the next tick.
   let lost = false;
   const timer = setInterval(() => {
     renewOnce(key, token)
-      .then((ok) => {
-        if (!ok) lost = true;
+      .then((result) => {
+        if (result === 'lost') lost = true;
       })
-      .catch(() => {
-        lost = true;
-      });
+      .catch(() => undefined);
   }, RENEW_EVERY_MS);
   (timer as { unref?: () => void }).unref?.();
 
@@ -85,9 +95,10 @@ export async function claimLease(key: string): Promise<LeaseClaim> {
     lease: {
       async renew() {
         if (lost) return false;
-        const ok = await renewOnce(key, token).catch(() => false);
-        if (!ok) lost = true;
-        return ok;
+        // Before a write only a confirmed renewal counts; an unanswered one fails closed for this write.
+        const result = await renewOnce(key, token).catch((): RenewResult => 'unknown');
+        if (result === 'lost') lost = true;
+        return result === 'ok';
       },
       async release() {
         clearInterval(timer);

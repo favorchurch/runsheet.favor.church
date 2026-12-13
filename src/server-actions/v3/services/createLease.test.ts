@@ -56,16 +56,44 @@ describe('claimLease with Redis', () => {
     expect(await claimLease('k')).toEqual({ status: 'unavailable' });
   });
 
-  it('reports a lease it can no longer renew as lost', async () => {
+  it('fails a write while Redis is silent, but keeps the lease once Redis answers again', async () => {
     const claim = await claimLease('k');
     if (claim.status !== 'held') throw new Error('expected a lease');
     expect(await claim.lease.renew()).toBe(true);
     redis.state.down = true;
     expect(await claim.lease.renew()).toBe(false);
     redis.state.down = false;
-    // Once lost, it stays lost even if Redis comes back.
+    expect(await claim.lease.renew()).toBe(true);
+    await claim.lease.release();
+  });
+
+  it('stays lost once another request holds the key, even if it frees it later', async () => {
+    const claim = await claimLease('k');
+    if (claim.status !== 'held') throw new Error('expected a lease');
+    redis.state.store.set('k', 'other');
+    expect(await claim.lease.renew()).toBe(false);
+    redis.state.store.delete('k');
     expect(await claim.lease.renew()).toBe(false);
     await claim.lease.release();
+  });
+
+  it('does not give up after one missed background renewal', async () => {
+    jest.useFakeTimers();
+    const claim = await claimLease('k');
+    if (claim.status !== 'held') throw new Error('expected a lease');
+    redis.state.down = true;
+    await jest.advanceTimersByTimeAsync(LEASE_TTL_MS / 3 + 1);
+    redis.state.down = false;
+    expect(await claim.lease.renew()).toBe(true);
+    await claim.lease.release();
+  });
+
+  it('retries a claim while the Redis client is still connecting', async () => {
+    redis.state.down = true;
+    setTimeout(() => {
+      redis.state.down = false;
+    }, 50);
+    expect((await claimLease('k')).status).toBe('held');
   });
 
   it('renews on its own while the holder works', async () => {
