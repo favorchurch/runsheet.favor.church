@@ -95,6 +95,15 @@ describe('v3-visual render manifest and directory resolution', () => {
 
       expect(() => assertReferenceDirsExist(resolved, ['rev5'])).not.toThrow();
       expect(() => assertReferenceDirsExist(resolved, ['batch'])).toThrow(/Reference directory for suite "batch" does not exist/);
+
+      const missingDefaults = {
+        rev5: join(tmp, 'no-default-rev5'),
+        batch: join(tmp, 'no-default-batch'),
+        rev6: join(tmp, 'no-default-rev6'),
+      };
+      const localOnly = resolveReferenceDirs(tmp, {}, missingDefaults);
+      expect(localOnly.batch).toBe(join(tmp, '.scratch', 'runsheet-v3-batch-design', 'prototype', 'renders'));
+      expect(localOnly.rev6).toBe(join(tmp, '.scratch', 'runsheet-v3-rev6-design', 'prototype', 'renders'));
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -102,22 +111,40 @@ describe('v3-visual render manifest and directory resolution', () => {
 });
 
 describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
-  it('parses valid CLI flags including inline --flag=value', () => {
+  it('parses valid CLI flags including inline --flag=value and directory overrides', () => {
     const opts = parseCaptureArgs(
-      ['--base-url', 'http://127.0.0.1:4100/', '--suite=batch', '--only', 'B01, N01', '--threshold', '10', '--skip-prototype-compare'],
+      [
+        '--base-url',
+        'http://127.0.0.1:4100/',
+        '--suite=batch',
+        '--only',
+        'B01, N01',
+        '--threshold',
+        '0',
+        '--rev5-dir',
+        '/custom/rev5',
+        '--batch-dir=/custom/batch',
+        '--rev6-dir',
+        '/custom/rev6',
+        '--skip-prototype-compare',
+      ],
       '/tmp/work',
       {},
     );
     expect(opts.baseUrl).toBe('http://127.0.0.1:4100');
     expect(opts.suite).toBe('batch');
     expect([...(opts.only ?? [])]).toEqual(['B01', 'N01']);
-    expect(opts.threshold).toBe(10);
+    expect(opts.threshold).toBe(0);
+    expect(opts.refs).toEqual({ rev5: '/custom/rev5', batch: '/custom/batch', rev6: '/custom/rev6' });
     expect(opts.skipPrototypeCompare).toBe(true);
     expect(opts.outDir).toBe('/tmp/work/.scratch/f781f495/visual');
+    expect(parseCaptureArgs(['--threshold', '255'], '/tmp/work', {}).threshold).toBe(255);
   });
 
   it('rejects unknown flags, invalid URLs, unknown --only ids, missing values, invalid --suite, and bad --threshold', () => {
     expect(() => parseCaptureArgs(['--unknown'])).toThrow(/Unknown argument/);
+    expect(() => parseCaptureArgs(['--base-url='])).toThrow(/requires a non-empty value/);
+    expect(() => parseCaptureArgs(['--base-url', '--suite', 'batch'])).toThrow(/requires a value/);
     expect(() => parseCaptureArgs(['--base-url', '/'])).toThrow(/Invalid --base-url/);
     expect(() => parseCaptureArgs(['--base-url', 'ftp://localhost:3000'])).toThrow(/Invalid --base-url protocol/);
     expect(() => parseCaptureArgs(['--only', 'M01,M999'])).toThrow(/Unknown render id\(s\) in --only: M999/);
@@ -290,20 +317,38 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       expect(waitErr.error).toContain('Timeout');
       expect(waitErrMock.listeners.size).toBe(0);
 
-      const okMock = makeMockPage({ status: 200, screenshotPng: actPng, overflowX: 4 });
+      const okMock = makeMockPage({ status: 200, screenshotPng: actPng, overflowX: 4, emitPageError: 'hydration warn' });
       const okRes = await captureTarget(okMock.page, target, opts);
+      expect(okMock.gotoMock).toHaveBeenCalledWith('http://127.0.0.1:3100/dev/v3/M01', {
+        waitUntil: 'networkidle',
+        timeout: 30000,
+      });
+      expect((okMock.page.addStyleTag as jest.Mock)).toHaveBeenCalledWith({
+        content: 'nextjs-portal { display: none !important; }',
+      });
       expect(okRes.status).toBe('ok');
       expect(okRes.diffRatio).toBe(0);
       expect(okRes.rev6DiffRatio).toBe(1);
       expect(okRes.overflowX).toBe(4);
+      expect(okRes.pageErrors).toEqual(['hydration warn']);
       expect(okMock.listeners.size).toBe(0);
       expect(existsSync(join(outDir, 'actual', 'M01.png'))).toBe(true);
       expect(existsSync(join(outDir, 'diff', 'M01.png'))).toBe(true);
       expect(existsSync(join(outDir, 'side-by-side', 'M01.png'))).toBe(true);
 
+      const noRev6Target: RenderTarget = { ...target, id: 'D16', refFile: 'D16-missing.png', routeId: 'D16' };
+      writeFileSync(join(refs.rev5, 'D16-missing.png'), refPng);
+      const noRev6Res = await captureTarget(makeMockPage({ status: 200, screenshotPng: actPng }).page, noRev6Target, opts);
+      expect(noRev6Res.status).toBe('ok');
+      expect(noRev6Res.rev6DiffRatio).toBeNull();
+
+      mkdirSync(join(outDir, 'rev5-vs-rev6', 'diff'), { recursive: true });
+      mkdirSync(join(outDir, 'rev5-vs-rev6', 'side-by-side'), { recursive: true });
+      writeFileSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D01.png'), Buffer.from('stale'));
+      writeFileSync(join(outDir, 'rev5-vs-rev6', 'side-by-side', 'D01.png'), Buffer.from('stale'));
+
       writeFileSync(join(refs.rev5, 'D01-home.png'), refPng);
       writeFileSync(join(refs.rev6, 'D01-home.png'), refPng);
-      writeFileSync(join(refs.rev5, 'D16-missing.png'), refPng);
       const protoResults = await comparePrototypes(
         [
           { ...target, id: 'D01', refFile: 'D01-home.png' },
@@ -318,6 +363,7 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
         ['D16', 'missing-rev6', null],
       ]);
       expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D01.png'))).toBe(false);
+      expect(existsSync(join(outDir, 'rev5-vs-rev6', 'side-by-side', 'D01.png'))).toBe(false);
       expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'M01.png'))).toBe(true);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
@@ -423,6 +469,25 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       const emptySummary = await runCapture(emptyOpts, { launchBrowser: launchNever });
       expect(emptySummary.captures).toEqual([]);
       expect(launchNever).not.toHaveBeenCalled();
+
+      const missingOnlyOpts = parseCaptureArgs(['--out-dir', outDir, '--only', 'D17'], tmp, {});
+      missingOnlyOpts.refs = { rev5: missingRev5, batch: batchDir, rev6: missingRev6 };
+      const missingSummary = await runCapture(missingOnlyOpts, { launchBrowser: launchNever });
+      expect(missingSummary.captures.map((c) => [c.id, c.status])).toEqual([['D17', 'missing-route']]);
+      expect(launchNever).not.toHaveBeenCalled();
+
+      const fullAllDirRev5 = join(tmp, 'full-rev5');
+      const fullAllDirRev6 = join(tmp, 'full-rev6');
+      mkdirSync(fullAllDirRev5, { recursive: true });
+      mkdirSync(fullAllDirRev6, { recursive: true });
+      writeFileSync(join(fullAllDirRev5, 'D01-home-planner-who-serves.png'), png);
+      writeFileSync(join(fullAllDirRev6, 'D01-home-planner-who-serves.png'), png);
+      const fullAllOpts = parseCaptureArgs(['--out-dir', outDir], tmp, {});
+      fullAllOpts.refs = { rev5: fullAllDirRev5, batch: batchDir, rev6: fullAllDirRev6 };
+      const fullAllSummary = await runCapture(fullAllOpts, { launchBrowser: async () => batchBrowser });
+      expect(fullAllSummary.prototypeRev5VsRev6).toHaveLength(88);
+      expect(fullAllSummary.prototypeRev5VsRev6.find((r) => r.id === 'D01')?.status).toBe('compared');
+      expect(fullAllSummary.prototypeRev5VsRev6.find((r) => r.id === 'D16')?.status).toBe('missing-rev6');
 
       const browserCloseOnErr = jest.fn(async () => undefined);
       const failingBrowser: BrowserLike = {
@@ -539,6 +604,7 @@ describe('v3-visual image diff', () => {
     await expect(comparePngBuffers(Buffer.alloc(0), ref)).rejects.toThrow();
     await expect(comparePngBuffers(ref, ref, { threshold: Number.NaN })).rejects.toThrow('Invalid threshold');
     await expect(comparePngBuffers(ref, ref, { threshold: -1 })).rejects.toThrow('Invalid threshold');
+    await expect(comparePngBuffers(ref, ref, { threshold: 256 })).rejects.toThrow('Invalid threshold');
   });
 });
 
@@ -620,6 +686,10 @@ describe('v3-visual parity report formatter', () => {
 
     expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.15 })).toContain('within minor font');
     expect(noteForCapture({ ...base, id: 'UNKNOWN-1', suite: 'batch', diffRatio: 0.1501 })).toContain('Scroll or spacing variance');
+    expect(noteForCapture({ ...base, id: 'T02', suite: 'rev5', diffRatio: 0.05 })).toContain('within minor font');
+    expect(noteForCapture({ ...base, id: 'R6-E04', suite: 'rev6', aliasNote: 'Aliased', diffRatio: 0.2 })).toContain(
+      'Aliased; scroll or spacing variance above 15%.',
+    );
     expect(noteForCapture({ ...base, id: 'UNKNOWN-2', suite: 'rev5', diffRatio: 0.1, rev6DiffRatio: 0.05 })).toContain(
       'within minor font',
     );

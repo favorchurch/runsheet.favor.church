@@ -48,13 +48,15 @@ const SUITE_SCRATCH_SUBDIRS: Record<RenderSuite, string> = {
 export function resolveReferenceDirs(
   cwd: string = process.cwd(),
   env: Record<string, string | undefined> = process.env,
+  defaultDirs: ReferenceDirs = DEFAULT_REFERENCE_DIRS,
 ): ReferenceDirs {
   const resolveSuite = (suite: RenderSuite, envKey: string): string => {
     const override = env[envKey]?.trim();
     if (override) return override;
     const repoLocal = join(cwd, SUITE_SCRATCH_SUBDIRS[suite]);
     if (existsSync(repoLocal)) return repoLocal;
-    return DEFAULT_REFERENCE_DIRS[suite];
+    if (existsSync(defaultDirs[suite])) return defaultDirs[suite];
+    return repoLocal;
   };
 
   return {

@@ -8,7 +8,7 @@
  *     scripts/v3-visual/capture.ts --base-url http://127.0.0.1:3100
  */
 import { existsSync } from 'fs';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { comparePngBuffers, type DiffMetrics } from './diff';
@@ -354,6 +354,11 @@ export async function comparePrototypes(
     if (metrics.diffRatio > 0) {
       await writeFile(join(outDiffDir, `${target.id}.png`), diff.diffPng);
       await writeFile(join(outSbsDir, `${target.id}.png`), diff.sideBySidePng);
+    } else {
+      await Promise.all([
+        rm(join(outDiffDir, `${target.id}.png`), { force: true }),
+        rm(join(outSbsDir, `${target.id}.png`), { force: true }),
+      ]);
     }
 
     results.push({
@@ -400,12 +405,23 @@ export async function runCapture(
   assertReferenceDirsExist(opts.refs, [...requiredSuites]);
 
   const captures: RenderCaptureRecord[] = [];
-  if (targets.length > 0) {
+  const runnableTargets = targets.filter((t) => t.routeId !== null);
+  if (runnableTargets.length === 0) {
+    for (const target of targets) {
+      const vpLabel = `${target.viewport.width}x${target.viewport.height}@${target.viewport.deviceScaleFactor}x`;
+      captures.push(baseRecord(target, vpLabel, 'missing-route', { aliasNote: 'Not registered in fixtureRegistry' }));
+    }
+  } else {
     const browser = await (deps.launchBrowser ? deps.launchBrowser() : chromium.launch({ headless: true }));
     const contexts = new Map<string, Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>>();
 
     try {
       for (const target of targets) {
+        if (!target.routeId) {
+          const vpLabel = `${target.viewport.width}x${target.viewport.height}@${target.viewport.deviceScaleFactor}x`;
+          captures.push(baseRecord(target, vpLabel, 'missing-route', { aliasNote: 'Not registered in fixtureRegistry' }));
+          continue;
+        }
         const key = viewportKey(target.viewport);
         let context = contexts.get(key);
         if (!context) {
@@ -455,21 +471,22 @@ export async function runCapture(
   return summary;
 }
 
+async function main(): Promise<void> {
+  const opts = parseCaptureArgs(process.argv.slice(2));
+  const summary = await runCapture(opts);
+  const ok = summary.captures.filter((c) => c.status === 'ok').length;
+  const missing = summary.captures.filter((c) => c.status === 'missing-route').length;
+  const errors = summary.captures.filter(
+    (c) => c.status === 'error' || c.status === 'missing-reference' || c.pageErrors.length > 0,
+  ).length;
+  console.log(`Done: ${ok} ok, ${missing} missing-route, ${errors} errors. Summary: ${join(opts.outDir, 'summary.json')}`);
+  process.exitCode = computeExitCode(summary);
+}
+
 const invokedAsCli = /(?:^|[\\/])capture(?:\.(?:ts|js))?$/.test(process.argv[1] || '');
 if (invokedAsCli) {
-  const opts = parseCaptureArgs(process.argv.slice(2));
-  runCapture(opts)
-    .then((summary) => {
-      const ok = summary.captures.filter((c) => c.status === 'ok').length;
-      const missing = summary.captures.filter((c) => c.status === 'missing-route').length;
-      const errors = summary.captures.filter(
-        (c) => c.status === 'error' || c.status === 'missing-reference' || c.pageErrors.length > 0,
-      ).length;
-      console.log(`Done: ${ok} ok, ${missing} missing-route, ${errors} errors. Summary: ${join(opts.outDir, 'summary.json')}`);
-      process.exitCode = computeExitCode(summary);
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exitCode = 1;
-    });
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }

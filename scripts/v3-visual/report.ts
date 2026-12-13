@@ -1,5 +1,5 @@
-import { readFile, writeFile } from 'fs/promises';
-import { join } from 'path';
+import { mkdir, readFile, writeFile } from 'fs/promises';
+import { dirname, join } from 'path';
 import type { PrototypeCompareRecord, RenderCaptureRecord, VisualRunSummary } from './capture';
 
 const MATERIAL_THRESHOLD = 0.15;
@@ -123,13 +123,22 @@ export function noteForCapture(record: RenderCaptureRecord): string {
   if ((record.overflowX ?? 0) > 0) flags.push(`overflowX=${record.overflowX}px`);
   if (record.pageErrors.length > 0) flags.push(`pageErrors=${record.pageErrors.length}`);
 
+  const isMaterial = record.diffRatio !== null && record.diffRatio > MATERIAL_THRESHOLD;
   let base: string;
-  if (record.status === 'error' || record.status === 'missing-reference') base = record.error ?? record.status;
-  else if (EXPLICIT_NOTES[record.id]) base = EXPLICIT_NOTES[record.id];
-  else if (record.aliasNote) base = record.aliasNote;
-  else if (record.status !== 'ok') base = record.error ?? record.status;
-  else if (record.diffRatio !== null && record.diffRatio > MATERIAL_THRESHOLD) {
-    base = 'Scroll or spacing variance against static prototype capture.';
+  if (record.status === 'error' || record.status === 'missing-reference') {
+    base = record.error ?? record.status;
+  } else if (record.status === 'missing-route') {
+    base = EXPLICIT_NOTES[record.id] ?? record.error ?? record.status;
+  } else if (isMaterial && EXPLICIT_NOTES[record.id]) {
+    base = EXPLICIT_NOTES[record.id];
+  } else if (isMaterial) {
+    base = record.aliasNote
+      ? `${record.aliasNote}; scroll or spacing variance above ${(MATERIAL_THRESHOLD * 100).toFixed(0)}%.`
+      : 'Scroll or spacing variance against static prototype capture.';
+  } else if (record.aliasNote) {
+    base = record.aliasNote;
+  } else if (record.status !== 'ok') {
+    base = record.error ?? record.status;
   } else if (
     record.suite === 'rev5' &&
     record.rev6DiffRatio !== null &&
@@ -183,8 +192,8 @@ function prototypeDiffSection(records: PrototypeCompareRecord[]): string {
     ].join('\n');
   }
 
-  const unchanged = records.filter((r) => r.status === 'compared' && (r.diffRatio ?? 0) <= 0.005);
-  const changed = records.filter((r) => r.status === 'compared' && (r.diffRatio ?? 0) > 0.005);
+  const unchanged = records.filter((r) => r.status === 'compared' && r.diffRatio !== null && r.diffRatio <= 0.005);
+  const changed = records.filter((r) => r.status === 'compared' && r.diffRatio !== null && r.diffRatio > 0.005);
   const missing = records.filter((r) => r.status !== 'compared');
   const hasD16 = missing.some((r) => r.id === 'D16');
 
@@ -330,7 +339,10 @@ if (invokedAsCli) {
   const outPath = process.argv[3] ?? join(cwd, 'docs', 'v3', 'render-parity.md');
   readFile(summaryPath, 'utf8')
     .then((raw) => JSON.parse(raw) as VisualRunSummary)
-    .then((summary) => writeFile(outPath, generateRenderParityMarkdown(summary), 'utf8'))
+    .then(async (summary) => {
+      await mkdir(dirname(outPath), { recursive: true });
+      return writeFile(outPath, generateRenderParityMarkdown(summary), 'utf8');
+    })
     .then(() => console.log(`Wrote ${outPath}`))
     .catch((err) => {
       console.error(err);
