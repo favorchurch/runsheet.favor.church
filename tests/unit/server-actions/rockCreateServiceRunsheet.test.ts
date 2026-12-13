@@ -160,6 +160,58 @@ describe('rockCreateServiceRunsheet skipIfExists option', () => {
     expect(mockSave).toHaveBeenCalledTimes(1);
   });
 
+  it('lets only one concurrent standalone save persist and seed the same session', async () => {
+    const title = 'MNL Winter Workshop [One-off event] // December 13, 2030 // 4PM';
+    let release!: () => void;
+    const bothRead = new Promise<void>((done) => { release = done; });
+    let initialReads = 0;
+    const records = new Map<string, { Id: number; Name: string; Guid: string; ContentChannelTypeId: number }>();
+    mockSave.mockResolvedValue({ success: true });
+    mockGet.mockImplementation(async (_route, params) => {
+      if ((params as Record<string, unknown>)?.$select === 'Id') {
+        if (++initialReads === 2) release();
+        await bothRead;
+        return [];
+      }
+      return [...records.values()];
+    });
+    mockPost.mockImplementation(async (_route, body) => {
+      const row = body as { Name: string; Guid: string; ContentChannelTypeId: number };
+      // Simulate the Rock unique index: two equal GUIDs cannot both insert.
+      if (records.has(row.Guid)) throw new Error('synthetic unique index conflict');
+      records.set(row.Guid, { Id: 201, Name: row.Name, Guid: row.Guid, ContentChannelTypeId: row.ContentChannelTypeId });
+      return 201;
+    });
+
+    const results = await Promise.all([
+      rockCreateServiceRunsheet(title, 13, undefined, { skipIfExists: true }),
+      rockCreateServiceRunsheet(title, 13),
+    ]);
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    expect(records.size).toBe(1);
+    expect([...records.keys()][0]).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(results).toEqual(expect.arrayContaining([
+      { success: true, id: 201 },
+      { success: true, id: 201, skipped: true },
+    ]));
+  });
+
+  it('does not claim reuse after a failed POST when the found UUID is unrelated', async () => {
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const title = 'MNL Winter Workshop [One-off event] // December 13, 2030 // 4PM';
+      mockGet.mockResolvedValueOnce([]).mockResolvedValueOnce([
+        { Id: 301, Name: title, Guid: '00000000-0000-0000-0000-000000000001', ContentChannelTypeId: 13 },
+      ]);
+      mockPost.mockRejectedValueOnce(new Error('synthetic ambiguous network failure'));
+      expect(await rockCreateServiceRunsheet(title, 13)).toEqual({ success: false, error: 'Failed to create runsheet.' });
+      expect(mockSave).not.toHaveBeenCalled();
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
   it('does not make a lookup GET when options are not provided or skipIfExists is false', async () => {
     const resNoOptions = await rockCreateServiceRunsheet(TITLE, 13);
     expect(resNoOptions.success).toBe(true);

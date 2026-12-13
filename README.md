@@ -63,7 +63,10 @@ public/                    Static assets served at /
 A campus editor can choose **Create New Runsheet → One-off event**, pick the
 campus and date, then add one or more campus-local session times. Existing
 runsheets for that campus and date can be opened directly. A repeated save
-uses the existing exact-title check to reuse previously created sessions.
+uses the existing exact-title check to reuse older sessions. Concurrent app
+saves of the same canonical standalone title share a stable Rock channel GUID;
+Rock's unique GUID index admits one insert. Scheduled-service and external
+Rock writes are not covered by that standalone guarantee.
 
 Each saved session is a normal runsheet with a **[One-off event]** title
 marker. It does not create an RSVP event or Rock Schedule, and it does not

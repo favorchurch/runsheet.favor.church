@@ -1,5 +1,6 @@
 'use server';
 
+import { createHash } from 'node:crypto';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -14,6 +15,24 @@ import { rockGetRosterAssignments, type RockRosterAssignmentsResult } from '@/se
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
 
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
+
+/**
+ * Stable UUIDv8 for a standalone session. Rock's ContentChannel inherits
+ * Entity.Guid's unique database index, so concurrent REST inserts for the
+ * same canonical title cannot both commit. Keep the domain/version stable.
+ */
+function standaloneSessionGuid(title: string): string {
+  const canonical = canonicalSessionTitle(title);
+  const bytes = createHash('sha256').update('favor-runsheet:standalone-session:v1\0').update(canonical).digest();
+  bytes[6] = (bytes[6] & 0x0f) | 0x80;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = bytes.subarray(0, 16).toString('hex');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function canonicalSessionTitle(title: string): string {
+  return title.normalize('NFC').split('//').map((part) => part.trim().replace(/\s+/g, ' ').toLowerCase()).join('//');
+}
 
 /** The campus template's rows as unsaved items, or [] if it can't be used. */
 async function loadCampusTemplateItems(title: string): Promise<RunsheetItemRow[]> {
@@ -75,36 +94,55 @@ export async function rockCreateServiceRunsheet(
       return { success: false, error: 'Invalid runsheet content channel type.' };
     }
 
-    if (options?.skipIfExists) {
-      const escapedTitle = title.replace(/'/g, "''");
-      const existing = (await rockGet(
-        '/ContentChannels',
-        {
-          $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${escapedTitle}'`,
-          $select: 'Id',
-          $top: 1,
-        },
-        true,
-      )) as Array<{ Id: number }> | null;
+    const standalone = isStandaloneOneOffRunsheet(title);
+    const guid = standalone ? standaloneSessionGuid(title) : undefined;
+    const escapedTitle = title.replace(/'/g, "''");
+    const titleFilter = `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${escapedTitle}'`;
 
-      if (existing && existing.length > 0) {
-        return { success: true, id: existing[0].Id, skipped: true };
+    // Reuse older channels that predate deterministic UUIDs.
+    if (standalone || options?.skipIfExists) {
+      const existing = await rockGet('/ContentChannels', {
+        $filter: titleFilter,
+        $select: 'Id',
+        $top: 1,
+      }, true) as Array<{ Id: number }> | null;
+      const existingId = existing?.[0]?.Id;
+      if (existingId && Number.isSafeInteger(existingId)) {
+        return { success: true, id: existingId, skipped: true };
       }
     }
 
-    // 1. Create the Content Channel in Rock RMS using the selected ContentChannelTypeId
-    const result = await rockPost('/ContentChannels', {
-      Name: title,
-      ContentChannelTypeId: RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
-      RequiresApproval: false,
-      IsIndexEnabled: true,
-      EnablePersonalization: true,
-      IsStructuredContent: true,
-      // Without this, Rock's own admin grid ignores our `Order` field and
-      // falls back to sorting items by StartDateTime descending — showing
-      // the runsheet bottom-to-top.
-      ItemsManuallyOrdered: true,
-    });
+    let result;
+    try {
+      result = await rockPost('/ContentChannels', {
+        Name: title,
+        ...(guid && { Guid: guid }),
+        ContentChannelTypeId: RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
+        RequiresApproval: false,
+        IsIndexEnabled: true,
+        EnablePersonalization: true,
+        IsStructuredContent: true,
+        ItemsManuallyOrdered: true,
+      });
+    } catch (error) {
+      // Rock may reject a concurrent insert as an ordinary server error, or
+      // the HTTP reply may be lost after commit. Only recover an exact winner
+      // with this UUID, type, authorized title, and a real positive ID.
+      if (guid) {
+        const rows = await rockGet('/ContentChannels', {
+          $filter: titleFilter,
+          $select: 'Id,Guid,Name,ContentChannelTypeId',
+          $top: 25,
+        }, true) as Array<{ Id: number; Guid: string; Name: string; ContentChannelTypeId: number }> | null;
+        const winner = rows?.find((row) =>
+          row.Guid?.toLowerCase() === guid && row.ContentChannelTypeId === RUNSHEET_CONTENT_CHANNEL_TYPE_ID &&
+          Number.isSafeInteger(row.Id) && row.Id > 0 && typeof row.Name === 'string' &&
+          canonicalSessionTitle(row.Name) === canonicalSessionTitle(title),
+        );
+        if (winner) return { success: true, id: winner.Id, skipped: true };
+      }
+      throw error;
+    }
 
     // Rock RMS POST returns either the integer ID directly (e.g. 21) or an object { Id: 21 }
     const channelId: number = typeof result === 'number' ? result : (result?.Id || result?.id || Number(result));
@@ -127,7 +165,6 @@ export async function rockCreateServiceRunsheet(
     }
     if (preparedItems.length === 0) preparedItems = buildDefaultTemplateItems();
 
-    const standalone = isStandaloneOneOffRunsheet(title);
     let setupUnconfirmed = false;
     try {
       const templateWrite = await rockBulkSaveRunsheetItems(channelId, preparedItems, []);
