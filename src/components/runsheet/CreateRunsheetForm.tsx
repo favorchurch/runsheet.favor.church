@@ -132,15 +132,15 @@ export function titleCampusError(
 }
 
 /** Confirmed campus-calendar time outranks a time fragment in a Rock name. */
-function buildScheduledTitle(schedule: ScheduleOption, date: string, categoryName?: string) {
+function buildScheduledTitle(schedule: ScheduleOption, date: string, categoryName?: string, batchTime?: string) {
   const campus = extractRunsheetCampus(categoryName || '');
-  const confirmed = campus && !isSundayCategoryName(categoryName) && schedule.confirmedOccurrence?.date === date
-    ? schedule.confirmedOccurrence.time
+  const confirmed = campus && !isSundayCategoryName(categoryName)
+    ? batchTime || (schedule.confirmedOccurrence?.date === date ? schedule.confirmedOccurrence.time : undefined)
     : undefined;
   if (schedule.categoryId === GROW_SCHEDULE_CATEGORY_ID) {
-    return buildGrowRunsheetTitle(schedule.name, date, confirmed || schedule.timeLabel);
+    return buildGrowRunsheetTitle(schedule.name, date, confirmed || batchTime || schedule.timeLabel);
   }
-  const normal = generateRunsheetTitle(schedule.name, date, schedule.timeLabel, categoryName);
+  const normal = generateRunsheetTitle(schedule.name, date, batchTime || schedule.timeLabel, categoryName);
   if (!confirmed || !campus) return normal;
   const split = normal.lastIndexOf(' // ');
   const withConfirmedTime = `${normal.slice(0, split)} // ${confirmed}`;
@@ -208,7 +208,7 @@ export function CreateRunsheetForm({
     if (!selectedSchedule) return [];
     const base = sessionBaseName(selectedSchedule.name).toLowerCase();
     return schedules.filter(
-      (s) => sessionBaseName(s.name).toLowerCase() === base && s.upcomingOccurrences?.some((o) => o.date === date)
+      (s) => sessionBaseName(s.name).toLowerCase() === base && (s.confirmedOccurrence?.date === date || s.upcomingOccurrences?.some((o) => o.date === date))
     );
   }, [schedules, selectedSchedule, date]);
 
@@ -400,31 +400,23 @@ export function CreateRunsheetForm({
 
       if (batchCreateDateWide) {
         itemsToCreate = dateSchedules.map((s) => {
-          const occ = s.upcomingOccurrences?.find((o) => o.date === date);
-          const timeLabel = occ?.time || s.timeLabel;
-          if (s.categoryId === GROW_SCHEDULE_CATEGORY_ID) {
-            return buildGrowRunsheetTitle(s.name, date, timeLabel);
-          }
-          return generateRunsheetTitle(s.name, date, timeLabel, selectedCategory?.name);
+          const occurrence = s.confirmedOccurrence?.date === date
+            ? s.confirmedOccurrence
+            : s.upcomingOccurrences?.find((o) => o.date === date);
+          return buildScheduledTitle(s, date, selectedCategory?.name, occurrence?.time);
         });
       } else if (batchCreateUpcoming) {
         if (isGrowSchedule) {
           const occurrences = selectedSchedule?.upcomingOccurrences || [];
-          itemsToCreate = occurrences.map((occ) => {
-            return buildGrowRunsheetTitle(selectedSchedule!.name, occ.date, occ.time);
-          });
+          itemsToCreate = occurrences.map((occ) =>
+            buildScheduledTitle(selectedSchedule!, occ.date, selectedCategory?.name, occ.time),
+          );
         } else {
           const occurrences = nonGrowUpcomingOccurrences;
           const count = Math.min(Math.max(1, upcomingCount), occurrences.length);
-          const targetOccurrences = occurrences.slice(0, count);
-          itemsToCreate = targetOccurrences.map((occ) => {
-            return generateRunsheetTitle(
-              selectedSchedule!.name,
-              occ.date,
-              occ.time || selectedSchedule!.timeLabel,
-              selectedCategory?.name
-            );
-          });
+          itemsToCreate = occurrences.slice(0, count).map((occ) =>
+            buildScheduledTitle(selectedSchedule!, occ.date, selectedCategory?.name, occ.time),
+          );
         }
       }
 

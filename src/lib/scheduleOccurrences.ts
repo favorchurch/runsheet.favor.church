@@ -39,6 +39,7 @@ function dayOfWeek(isoDate: string): number {
 
 function readLines(ical: string, name: string): string[] {
   return ical
+    .replace(/\r?\n[ \t]/g, '')
     .split(/\r?\n/)
     .filter((line) => line.toUpperCase().startsWith(`${name}:`) || line.toUpperCase().startsWith(`${name};`))
     .map((line) => line.slice(line.indexOf(':') + 1).trim());
@@ -136,9 +137,23 @@ export function expandIcalOccurrences(
   const rrule = readLines(ical, 'RRULE')[0];
   if (rrule) all.push(...expandRrule(rrule, start, lastDate));
 
+  const excludedDates = new Set<string>();
+  const excludedTimes = new Set<string>();
+  for (const line of readLines(ical, 'EXDATE')) {
+    for (const raw of line.split(',')) {
+      const value = raw.trim();
+      if (!/^\d{8}(?:T\d{6}Z?)?$/.test(value)) continue;
+      const stamp = parseStamp(value);
+      if (!stamp) continue;
+      if (value.length === 8) excludedDates.add(stamp.date);
+      else excludedTimes.add(`${stamp.date}:${stamp.time}`);
+    }
+  }
+
   const byDate = new Map<string, ScheduleOccurrence>();
   for (const occ of all) {
     if (occ.date < fromDate || (endFromEffective && occ.date > endFromEffective)) continue;
+    if (excludedDates.has(occ.date) || excludedTimes.has(`${occ.date}:${occ.time}`)) continue;
     if (!byDate.has(occ.date)) byDate.set(occ.date, occ);
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(0, limit);

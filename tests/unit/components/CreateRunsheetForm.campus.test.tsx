@@ -226,6 +226,32 @@ describe('CreateRunsheetForm campus options', () => {
     expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['date-wide', /Create runsheets for all 2 sessions on this date/, ['December 15, 2030 // 2PM', 'December 15, 2030 // 4PM']],
+    ['upcoming', /Also create runsheets for upcoming sessions/, ['December 15, 2030 // 2PM', 'December 22, 2030 // 3PM']],
+  ])('uses confirmed campus and time in the %s event batch', async (_mode, checkbox, targets) => {
+    const date = '2030-12-15';
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (category: number, day: string) => ({
+      success: true,
+      schedules: category === 590 && day === date ? [
+        { id: 6, name: 'Winter Program 11AM', categoryId: 481, timeLabel: '11AM',
+          confirmedOccurrence: { date, time: '2PM' },
+          upcomingOccurrences: [{ date, time: '2PM' }, { date: '2030-12-22', time: '3PM' }] },
+        { id: 7, name: 'Winter Program 12PM', categoryId: 481, timeLabel: '12PM',
+          confirmedOccurrence: { date, time: '4PM' }, upcomingOccurrences: [{ date, time: '4PM' }] },
+      ] : [],
+    }));
+    jest.mocked(rockCreateServiceRunsheet).mockResolvedValue({ success: true, id: 91 });
+    render(<CreateRunsheetForm runsheetCampuses={['MNL']} />);
+    fireEvent.change(await screen.findByLabelText('Category'), { target: { value: '590' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: date } });
+    fireEvent.click(await screen.findByLabelText(checkbox));
+    fireEvent.click(screen.getByRole('button', { name: /Create All \(2\) Runsheets/ }));
+    await waitFor(() => expect(rockCreateServiceRunsheet).toHaveBeenCalledTimes(2));
+    expect(jest.mocked(rockCreateServiceRunsheet).mock.calls.map(([title]) => title))
+      .toEqual(targets.map((target) => `MNL Winter Program // ${target}`));
+  });
+
   it('does not submit a duplicate of a visible runsheet even when search hides other matches', async () => {
     const onOpenExisting = jest.fn();
     const existingName = 'MNL Winter Program // December 15, 2030 // 11AM';
@@ -271,7 +297,7 @@ describe('CreateRunsheetForm campus options', () => {
     await waitFor(() => expect(screen.getAllByRole('combobox')[1]).not.toBeDisabled());
   });
 
-  async function fillOneOffPanel(callbacks: { onOpenExisting?: (id: number) => void; onOneOffSessionsCreated?: () => void } = {}) {
+  async function fillOneOffPanel(callbacks: { onOpenExisting?: (id: number) => void; onOneOffSessionsCreated?: () => void; existingChannels?: Array<{ id: number; name: string; time: string }> } = {}) {
     render(<CreateRunsheetPanel runsheetCampuses={['MNL']} {...callbacks} />);
     expect(screen.getByRole('button', { name: 'Rock schedule' })).toHaveAttribute('aria-pressed', 'true');
     fireEvent.click(screen.getByRole('button', { name: 'One-off event' }));
@@ -315,6 +341,20 @@ describe('CreateRunsheetForm campus options', () => {
     expect(onOneOffSessionsCreated).toHaveBeenCalledTimes(2);
     fireEvent.click(within(results).getByRole('button', { name: `Open ${secondTitle}` }));
     expect(onOpenExisting).toHaveBeenCalledWith(102);
+  });
+
+  it('does not report a stale picker ID as reused if the channel was deleted', async () => {
+    const onOpenExisting = jest.fn();
+    await fillOneOffPanel({ onOpenExisting, existingChannels: [{ id: 40, name: firstTitle, time: '11AM' }] });
+    fireEvent.change(screen.getByLabelText('Session 2 start time'), { target: { value: '16:00' } });
+    jest.mocked(rockCreateServiceRunsheet).mockResolvedValueOnce({ success: true, id: 101 })
+      .mockResolvedValueOnce({ success: true, id: 102 });
+    fireEvent.click(screen.getByRole('button', { name: 'Create or reuse runsheets' }));
+    const results = await screen.findByRole('region', { name: 'Session results' });
+    expect(rockCreateServiceRunsheet).toHaveBeenNthCalledWith(1, firstTitle, 13, undefined, { skipIfExists: true });
+    fireEvent.click(within(results).getByRole('button', { name: `Open ${firstTitle}` }));
+    expect(onOpenExisting).toHaveBeenCalledWith(101);
+    expect(onOpenExisting).not.toHaveBeenCalledWith(40);
   });
 
   it('opens a persisted session without treating unconfirmed setup as a clean save', async () => {

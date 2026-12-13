@@ -411,6 +411,23 @@ describe('rockGetScheduleOptions - date filtering reads RDATE lists', () => {
     expect((await rockGetScheduleOptions(590, '2026-10-02')).schedules).toEqual([]);
   });
 
+  it('does not confirm a recurring date excluded by Rock', async () => {
+    const excluded = {
+      Id: 477, Name: 'MNL Winter Special', CategoryId: 481,
+      iCalendarContent: ical('DTSTART:20261006T160000\r\nRRULE:FREQ=WEEKLY;COUNT=4\r\nEXDATE:20261013T160000'),
+    };
+    mockRockGet.mockImplementation(async (url: string) => {
+      if (url === '/Categories') return SCHEDULE_CATEGORIES as any;
+      if (url === '/Categories/590') return { Id: 590, Name: 'MNL | ALL EVENTS' } as any;
+      if (url === '/Schedules') return [excluded] as any;
+      return null;
+    });
+    const canceled = (await rockGetScheduleOptions(590, '2026-10-13')).schedules[0];
+    expect(canceled?.confirmedOccurrence).toBeUndefined();
+    expect(canceled?.upcomingOccurrences?.map((occ) => occ.date)).not.toContain('2026-10-13');
+    expect((await rockGetScheduleOptions(590, '2026-10-20')).schedules[0]?.confirmedOccurrence?.time).toBe('4PM');
+  });
+
   it('drops an RDATE course after its last date', async () => {
     const res = await rockGetScheduleOptions(590, '2026-10-27');
 

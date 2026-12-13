@@ -5,7 +5,7 @@ import { ALL_CAMPUSES, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/
 import { MAX_ONE_OFF_SESSIONS, ONE_OFF_CAMPUS_CLOCK, planOneOffSessions } from '@/lib/oneOffRunsheet';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { CreateRunsheetForm } from './CreateRunsheetForm';
-import { ExistingRunsheetsSection, normalizeRunsheetTitle, useExistingRunsheetLookup, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
+import { ExistingRunsheetsSection, useExistingRunsheetLookup, type ExistingRunsheetLookupProps } from './ExistingRunsheetsSection';
 
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none';
 const linkClass = 'font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50';
@@ -50,13 +50,6 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
     const results: Outcome[] = [];
     try {
       for (const { title } of planned.sessions) {
-        const normalized = normalizeRunsheetTitle(title);
-        const known = matched.channels.find((channel) => normalizeRunsheetTitle(channel.name) === normalized);
-        if (known) {
-          results.push({ title, id: known.id, status: 'existing' });
-          continue;
-        }
-
         try {
           // Use the same authorized creator as scheduled runsheets. This creates
           // only a Runsheet ContentChannel, not a Schedule or an external event.
