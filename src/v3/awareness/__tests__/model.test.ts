@@ -1,0 +1,167 @@
+import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import {
+  FLASH_MS,
+  POLL_HIDDEN_MS,
+  POLL_MAX_MS,
+  POLL_VISIBLE_MS,
+  editingByItem,
+  flashIds,
+  initials,
+  landedMessage,
+  mergeEntries,
+  otherPeople,
+  pollDelay,
+  relativeTime,
+  remoteEntries,
+  toWorkspaceChanges,
+} from '../model';
+
+const NOW = Date.parse('2026-12-13T01:46:00.000Z');
+const activities = fixturePlan({ canEdit: true }).activities;
+
+let id = 0;
+function entry(over: Partial<V3ChangeLogEntry>): V3ChangeLogEntry {
+  id += 1;
+  return {
+    id,
+    channelId: 2291,
+    revision: 1,
+    entryIndex: 0,
+    actorPersonId: 2,
+    actorDisplayName: 'Paolo Reyes',
+    changedAt: new Date(NOW - 12 * 60_000).toISOString(),
+    itemId: ACT.mc2,
+    fieldKey: 'DESCRIPTION',
+    beforeValue: null,
+    afterValue: null,
+    summary: 'Detail updated',
+    ...over,
+  };
+}
+
+function person(personId: number, displayName: string, editingItemId: number | null = null): V3PresenceEntry {
+  return {
+    channelId: 2291,
+    personId,
+    displayName,
+    mode: editingItemId === null ? 'viewing' : 'editing',
+    editingItemId,
+    lastHeartbeatAt: '',
+    expiresAt: '',
+  };
+}
+
+describe('poll cadence', () => {
+  it('polls every 5 s while visible and once a minute while hidden', () => {
+    expect(POLL_VISIBLE_MS).toBe(5_000);
+    expect(pollDelay(true, 0)).toBe(5_000);
+    expect(pollDelay(false, 0)).toBe(POLL_HIDDEN_MS);
+    expect(POLL_HIDDEN_MS).toBeGreaterThan(POLL_VISIBLE_MS);
+  });
+
+  it('doubles after failures up to a minute', () => {
+    expect(pollDelay(true, 1)).toBe(10_000);
+    expect(pollDelay(true, 2)).toBe(20_000);
+    expect(pollDelay(true, 10)).toBe(POLL_MAX_MS);
+    expect(pollDelay(false, 3)).toBe(POLL_HIDDEN_MS);
+  });
+
+  it('tints for 1.6 s', () => {
+    expect(FLASH_MS).toBe(1_600);
+  });
+});
+
+describe('labels', () => {
+  it('writes relative times', () => {
+    expect(relativeTime(new Date(NOW - 10_000).toISOString(), NOW)).toBe('just now');
+    expect(relativeTime(new Date(NOW - 12 * 60_000).toISOString(), NOW)).toBe('12 min ago');
+    expect(relativeTime(new Date(NOW - 3 * 3_600_000).toISOString(), NOW)).toBe('3 h ago');
+    expect(relativeTime(new Date(NOW - 50 * 3_600_000).toISOString(), NOW)).toBe('2 d ago');
+    expect(relativeTime('not a date', NOW)).toBe('');
+  });
+
+  it('makes initials from names', () => {
+    expect(initials('Paolo Reyes')).toBe('PR');
+    expect(initials('Tess Navarro-Villaseñor')).toBe('TN');
+    expect(initials('Ptr. Noel Aquino')).toBe('PA');
+    expect(initials('hannah')).toBe('HA');
+    expect(initials('  ')).toBe('?');
+  });
+});
+
+describe('remote changes', () => {
+  it('keeps only changes by someone else, and none while self is unknown', () => {
+    const mine = entry({ actorPersonId: 1 });
+    const theirs = entry({ actorPersonId: 2 });
+    expect(remoteEntries([mine, theirs], 1)).toEqual([theirs]);
+    expect(remoteEntries([mine, theirs], null)).toEqual([]);
+  });
+
+  it('merges without duplicates, newest first', () => {
+    const a = entry({ revision: 1 });
+    const b = entry({ revision: 3 });
+    const c = entry({ revision: 2 });
+    expect(mergeEntries([a, b], [b, c]).map((e) => e.revision)).toEqual([3, 2, 1]);
+  });
+
+  it('shows one change per activity (its newest), with who and when, and a bar count', () => {
+    const onMarkSeen = jest.fn();
+    const changes = toWorkspaceChanges(
+      [
+        entry({ revision: 1, summary: 'Older detail', changedAt: new Date(NOW - 40 * 60_000).toISOString() }),
+        entry({ revision: 3, summary: 'Detail updated' }),
+        entry({ revision: 2, itemId: ACT.sermon, summary: 'Duration 42 min to 45 min', actorDisplayName: 'Hannah Lim' }),
+        entry({ revision: 4, itemId: 99_999, summary: 'Deleted activity "Old"' }),
+        entry({ revision: 5, itemId: null, fieldKey: 'activity', summary: 'Service time changed' }),
+      ],
+      activities,
+      NOW,
+      onMarkSeen,
+    );
+    expect(changes?.items).toEqual([
+      { title: 'Runsheet', text: 'Service time changed', when: '12 min ago', by: 'Paolo Reyes' },
+      { title: 'Runsheet', text: 'Deleted activity "Old"', when: '12 min ago', by: 'Paolo Reyes' },
+      { itemId: ACT.mc2, title: 'MC2', text: 'Detail updated', when: '12 min ago', by: 'Paolo Reyes' },
+      { itemId: ACT.sermon, title: 'Sermon', text: 'Duration 42 min to 45 min', when: '12 min ago', by: 'Hannah Lim' },
+    ]);
+    expect(changes?.latest).toBe('12 min ago');
+    expect(changes?.onMarkSeen).toBe(onMarkSeen);
+    expect(toWorkspaceChanges([], activities, NOW)).toBeUndefined();
+  });
+});
+
+describe('landed changes', () => {
+  it('names who changed what', () => {
+    expect(landedMessage([entry({})], activities)).toBe('Paolo Reyes changed MC2.');
+    expect(landedMessage([entry({ revision: 2 }), entry({ itemId: ACT.sermon })], activities)).toBe('Paolo Reyes changed MC2 and Sermon.');
+    expect(
+      landedMessage(
+        [entry({ revision: 3 }), entry({ revision: 2, itemId: ACT.sermon }), entry({ revision: 1, itemId: ACT.wrapUp, actorDisplayName: 'Hannah Lim' })],
+        activities,
+      ),
+    ).toBe('Paolo Reyes and Hannah Lim changed MC2 and 2 more.');
+    expect(landedMessage([entry({ itemId: null })], activities)).toBe('Paolo Reyes changed the runsheet.');
+    expect(landedMessage([], activities)).toBeNull();
+  });
+
+  it('tints only activities still in the plan', () => {
+    expect(Array.from(flashIds([entry({}), entry({ itemId: 99_999 }), entry({ itemId: null })], activities))).toEqual([ACT.mc2]);
+  });
+});
+
+describe('presence', () => {
+  const people = [person(1, 'Mara Santos', ACT.mc2), person(2, 'Paolo Reyes'), person(3, 'Hannah Lim', ACT.slowSongs), person(4, 'Liza Ramos', ACT.slowSongs)];
+
+  it('lists everyone else once', () => {
+    expect(otherPeople([...people, person(2, 'Paolo Reyes', ACT.sermon)], 1).map((p) => [p.personId, p.mode])).toEqual([
+      [2, 'editing'],
+      [3, 'editing'],
+      [4, 'editing'],
+    ]);
+  });
+
+  it('maps the activities others are editing, never your own', () => {
+    expect(editingByItem(people, 1)).toEqual({ [ACT.slowSongs]: 'Hannah Lim and Liza Ramos' });
+  });
+});

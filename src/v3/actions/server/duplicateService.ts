@@ -1,0 +1,67 @@
+'use server';
+
+import { z } from 'zod';
+import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { parseStartTimeFromRunsheetName } from '@/lib/runsheetTime';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { rockDuplicateServiceRunsheet } from '@/server-actions/rockDuplicateServiceRunsheet';
+import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
+import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
+import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
+import type { DuplicateServiceInput, DuplicateServiceResult } from '../types';
+
+const InputSchema = z.object({
+  channelId: z.number().int().positive().max(2_147_483_647),
+  name: z.string().trim().min(1).max(200),
+});
+
+const DUPLICATE_FAILED = 'Could not duplicate this service right now.';
+
+/**
+ * Copies a service into a new runsheet. The caller must be able to view the source; the existing
+ * duplicate action then requires edit access for the new name's campus before it writes anything.
+ * Roster rows are left out (the new service gets its own roster from Rock), and so are the
+ * restricted preacher notes and the cross-service sibling key, so a copy never carries them over.
+ */
+export async function duplicateService(input: DuplicateServiceInput): Promise<DuplicateServiceResult> {
+  const parsed = InputSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Enter a date and a start time for the new service.' };
+  const { channelId, name } = parsed.data;
+
+  const access = await requireV3ChannelViewAccess(channelId);
+  if (!access.allowed) return { success: false, error: access.error };
+
+  try {
+    const existing = await rockGetAvailableRunsheetChannels(true);
+    if (!existing.success) return { success: false, error: DUPLICATE_FAILED };
+    if (existing.channels.some((channel) => channel.name.trim().toLowerCase() === name.toLowerCase())) {
+      return { success: false, error: 'A service with this name already exists. Choose another date or time.' };
+    }
+
+    const source = await rockGetRunsheetDetails(channelId);
+    if (!source.success || !source.data) return { success: false, error: source.error || DUPLICATE_FAILED };
+
+    const items = source.data.items.map((item) => ({
+      ...item,
+      attributeValues: {
+        ...Object.fromEntries(Object.entries(item.attributeValues ?? {}).filter(([key]) => !isRestrictedPreacherNoteField(key))),
+        [SIBLINGKEY_ATTRIBUTE_KEY]: '',
+      },
+    }));
+    const created = await rockDuplicateServiceRunsheet(
+      name,
+      13,
+      undefined,
+      items,
+      source.data.columns,
+      source.data.subtitle,
+      parseStartTimeFromRunsheetName(name),
+      source.data.columnMetadata,
+    );
+    if (!created.success || !created.id) return { success: false, error: created.error || DUPLICATE_FAILED };
+    return { success: true, channelId: created.id };
+  } catch (error) {
+    console.error('[v3-actions] duplicate failed:', error instanceof Error ? error.message : error);
+    return { success: false, error: DUPLICATE_FAILED };
+  }
+}

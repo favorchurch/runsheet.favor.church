@@ -1,0 +1,168 @@
+'use client';
+
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  DocumentDuplicateIcon,
+  EllipsisHorizontalIcon,
+  MusicalNoteIcon,
+  PencilSquareIcon,
+  PlusIcon,
+  TrashIcon,
+} from '@heroicons/react/24/outline';
+import { RichTextContent } from '@/components/runsheet/RichTextContent';
+import { htmlToPlainText } from '@/lib/richText';
+import type { PlanActivity } from '@/lib/v3/plan/types';
+import { Button, cx, Menu } from '@/v3/ui';
+import type { TeamView } from './model';
+import type { WorkspaceChange, WorkspaceSong } from './types';
+
+export interface ActivityEditControls {
+  /** Present only when an editor is available. */
+  onEdit?: () => void;
+  onAddBelow: () => void;
+  onMove: (direction: 'up' | 'down') => void;
+  onDuplicate: () => void;
+  onDelete: () => void;
+  isFirst: boolean;
+  isLast: boolean;
+  /** A structural change is in flight: the controls wait for it. */
+  busy: boolean;
+}
+
+/**
+ * Expanded activity (SPEC "Service workspace"): detail as rich text, songs with key and BPM, team
+ * notes as a fact list (the selected team's row tinted, the others muted), then the planner controls.
+ * `edit` is passed only for people who may edit: nobody else gets the controls rendered.
+ */
+export function ActivityBody({
+  activity,
+  view,
+  songs,
+  change,
+  edit,
+}: {
+  activity: PlanActivity;
+  view: TeamView;
+  songs: readonly WorkspaceSong[];
+  change?: WorkspaceChange;
+  edit?: ActivityEditControls;
+}) {
+  const notes = activity.teamNotes.filter((note) => htmlToPlainText(note.value).trim() !== '');
+  const hasDetail = htmlToPlainText(activity.detail || '').trim() !== '';
+  const viewKey = view.columnKey?.toUpperCase();
+  const title = activity.titleText || 'Untitled activity';
+
+  return (
+    <>
+      {change ? (
+        <p className="v3-small v3-ws-chg-note">
+          Changed {change.when}
+          {change.by ? ` by ${change.by}` : ''}: {change.text}.
+        </p>
+      ) : null}
+      {hasDetail ? (
+        <div>
+          <div className="v3-ws-lab">Detail</div>
+          <RichTextContent value={activity.detail} className="v3-ws-prose" />
+        </div>
+      ) : null}
+      {songs.length > 0 ? (
+        <div>
+          <div className="v3-ws-lab">Songs</div>
+          <ul className="v3-ws-songs">
+            {songs.map((song) => (
+              <li key={song.id}>
+                <span className="v3-ws-song">
+                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                  <span className="v3-ws-trunc">{song.title}</span>
+                </span>
+                {song.key || song.bpm ? (
+                  <span className="v3-ws-meta">
+                    {[song.key ? `Key ${song.key}` : '', song.bpm ? `${song.bpm} BPM` : ''].filter(Boolean).join(' · ')}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {notes.length > 0 ? (
+        <div>
+          <div className="v3-ws-lab">Team notes</div>
+          <dl className="v3-ws-team">
+            {notes.map((note) => {
+              const hit = viewKey !== undefined && note.key.toUpperCase() === viewKey;
+              const dim = view.id !== 'all' && !hit;
+              return (
+                <div key={note.key} className={cx(hit && 'v3-ws-hit', dim && 'v3-ws-dim')}>
+                  <dt>{note.label}</dt>
+                  <dd>
+                    <RichTextContent value={note.value} />
+                  </dd>
+                </div>
+              );
+            })}
+          </dl>
+        </div>
+      ) : null}
+      {!hasDetail && songs.length === 0 && notes.length === 0 ? (
+        <p className="v3-muted">No details for this activity yet.</p>
+      ) : null}
+      {edit ? (
+        <div className="v3-ws-acts">
+          {edit.onEdit ? (
+            <Button icon={<PencilSquareIcon aria-hidden="true" className="v3-ic" />} onClick={edit.onEdit}>
+              Edit
+            </Button>
+          ) : null}
+          <Button
+            icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+            disabled={edit.busy}
+            onClick={edit.onAddBelow}
+          >
+            Add below
+          </Button>
+          <Menu
+            label={`More actions for ${title}`}
+            triggerClassName="v3-btn v3-btn-icon v3-ws-more"
+            trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />}
+            placement="start"
+            items={[
+              {
+                id: 'up',
+                label: 'Move up',
+                icon: <ArrowUpIcon aria-hidden="true" className="v3-ic" />,
+                disabled: edit.isFirst || edit.busy,
+                onSelect: () => edit.onMove('up'),
+              },
+              {
+                id: 'down',
+                label: 'Move down',
+                icon: <ArrowDownIcon aria-hidden="true" className="v3-ic" />,
+                disabled: edit.isLast || edit.busy,
+                onSelect: () => edit.onMove('down'),
+              },
+              {
+                id: 'duplicate',
+                label: 'Duplicate',
+                icon: <DocumentDuplicateIcon aria-hidden="true" className="v3-ic" />,
+                disabled: edit.busy,
+                onSelect: edit.onDuplicate,
+              },
+              {
+                id: 'delete',
+                label: 'Delete',
+                icon: <TrashIcon aria-hidden="true" className="v3-ic" />,
+                danger: true,
+                separatorBefore: true,
+                disabled: edit.busy,
+                onSelect: edit.onDelete,
+              },
+            ]}
+          />
+        </div>
+      ) : null}
+    </>
+  );
+}

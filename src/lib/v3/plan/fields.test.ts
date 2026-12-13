@@ -1,0 +1,70 @@
+import { describe, expect, it } from '@jest/globals';
+import type { PlanFieldKind } from './types';
+import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from './fields';
+
+const columns = [
+  { key: 'PLATFORM', fieldTypeId: 18 },
+  { key: 'AUDIO', fieldTypeId: 1 },
+  { key: 'SIBLINGKEY', fieldTypeId: 1 },
+  { key: 'PreacherNotes', fieldTypeId: 1 },
+];
+
+describe('canonicalFieldKey', () => {
+  it.each([
+    ['title', 'ACTIVITYTITLE'],
+    ['duration', 'DURATION'],
+    ['songItemId', 'SONGITEMID'],
+    [' AUDIO ', 'AUDIO'],
+  ])('%s -> %s', (field, key) => expect(canonicalFieldKey(field)).toBe(key));
+});
+
+describe('resolveFieldKind', () => {
+  it.each([
+    ['ACTIVITYTITLE', 'title'],
+    ['DURATION', 'duration'],
+    ['SONGITEMID', 'song'],
+    ['PLATFORM', 'person'],
+    ['AUDIO', 'richText'],
+    ['SIBLINGKEY', null],
+    ['PreacherNotes', null],
+    ['MISSING', null],
+  ])('%s is %s', (key, kind) => expect(resolveFieldKind(key, columns)).toBe(kind));
+
+  it('uses a plan column kind when given', () => {
+    expect(resolveFieldKind('HOST', [{ key: 'HOST', kind: 'person' }])).toBe('person');
+  });
+});
+
+describe('fieldValuesEqual', () => {
+  it.each([
+    ['duration', '20', '20.0', true],
+    ['duration', '', '0', true],
+    ['duration', '5', '6', false],
+    ['song', '', 'abc', true],
+    ['song', '12', '12', true],
+    ['richText', '<p>a</p> ', '<p>a</p>', true],
+    ['richText', null, '', true],
+    ['richText', '<p>a</p>', '<p>b</p>', false],
+  ] as Array<[PlanFieldKind, string | null, string, boolean]>)('%s %j vs %j -> %s', (kind, a, b, equal) => expect(fieldValuesEqual(kind, a, b)).toBe(equal));
+});
+
+describe('validateFieldValue', () => {
+  it.each([
+    ['duration', '15', null],
+    ['duration', '1440', null],
+    ['duration', '1441', 'Duration must be a number of minutes between 0 and 1440.'],
+    ['duration', 'abc', 'Duration must be a number of minutes between 0 and 1440.'],
+    ['duration', '', 'Duration must be a number of minutes between 0 and 1440.'],
+    ['song', '', null],
+    ['song', '42', null],
+    ['song', '4.2', 'Invalid song.'],
+    ['title', '<p>Hi</p>', null],
+    ['title', '<p></p>', 'Title is required.'],
+    ['richText', '<p><strong>ok</strong></p>', null],
+  ] as Array<[PlanFieldKind, string, string | null]>)('%s %j', (kind, value, error) => expect(validateFieldValue(kind, value)).toBe(error));
+
+  it('rejects unsanitised markup', () => {
+    expect(validateFieldValue('richText', '<script>x</script>')).toMatch(/not sanitised/);
+    expect(validateFieldValue('title', '<p onclick="x">Hi</p>')).toMatch(/not sanitised/);
+  });
+});
