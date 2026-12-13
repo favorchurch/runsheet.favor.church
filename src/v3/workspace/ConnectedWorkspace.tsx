@@ -105,6 +105,7 @@ export function ConnectedWorkspace({
     client: awarenessClient,
     onRemoteChange: router.refresh,
     editingItemId,
+    loadedAt: plan.loadedAt,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
