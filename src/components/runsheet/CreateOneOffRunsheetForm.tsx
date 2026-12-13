@@ -9,7 +9,7 @@ import { ExistingRunsheetsSection, normalizeRunsheetTitle, type ExistingRunsheet
 
 const inputClass = 'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none';
 const linkClass = 'font-semibold text-blue-800 underline underline-offset-2 disabled:opacity-50';
-type Outcome = { title: string; id?: number; status: 'created' | 'existing' | 'failed' };
+type Outcome = { title: string; id?: number; status: 'created' | 'setup-unconfirmed' | 'existing' | 'failed' };
 
 interface OneOffProps extends ExistingRunsheetLookupProps {
   campuses: RunsheetCampusCode[];
@@ -60,7 +60,11 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
           // only a Runsheet ContentChannel, not a Schedule or an external event.
           const saved = await rockCreateServiceRunsheet(title, 13, undefined, { skipIfExists: true });
           results.push(saved.success && saved.id
-            ? { title, id: saved.id, status: saved.skipped ? 'existing' : 'created' }
+            ? {
+              title,
+              id: saved.id,
+              status: saved.skipped ? 'existing' : saved.setupUnconfirmed ? 'setup-unconfirmed' : 'created',
+            }
             : { title, status: 'failed' });
         } catch {
           // A retry checks the canonical title even if an earlier response was lost.
@@ -72,7 +76,7 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
       setSaving(false);
       savingRef.current = false;
       onSavingChange(false);
-      if (results.some(({ status }) => status === 'created')) onSessionsCreated?.();
+      if (results.some(({ status }) => status === 'created' || status === 'setup-unconfirmed')) onSessionsCreated?.();
     }
   }
 
@@ -151,11 +155,18 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
             {outcomes.some(({ status }) => status === 'failed') && (
               <p className="font-semibold text-rose-800">Some sessions could not be saved. Retry to reuse sessions whose titles already exist.</p>
             )}
+            {outcomes.some(({ status }) => status === 'setup-unconfirmed' || status === 'existing') && (
+              <p className="text-slate-600">
+                Open sessions with unconfirmed setup to check their contents. Retrying will not overwrite an existing runsheet.
+              </p>
+            )}
             <ul className="space-y-2">
               {outcomes.map(({ title, id, status }) => (
                 <li key={title}>
                   <span className="font-semibold text-slate-800">
-                    {status === 'created' ? 'Created: ' : status === 'existing' ? 'Already exists: ' : 'Could not save: '}
+                    {status === 'created' ? 'Created: ' :
+                      status === 'setup-unconfirmed' ? 'Created, setup unconfirmed: ' :
+                        status === 'existing' ? 'Already exists (setup not checked): ' : 'Could not save: '}
                   </span>
                   {id && lookup.onOpenExisting ? (
                     <button
@@ -182,9 +193,12 @@ function CreateOneOffRunsheetForm({ campuses, onCancel, onSavingChange, onSessio
   );
 }
 
-type PanelProps = ComponentProps<typeof CreateRunsheetForm> & { onOneOffSessionsCreated?: () => void };
+type PanelProps = ComponentProps<typeof CreateRunsheetForm> & {
+  onOneOffSessionsCreated?: () => void;
+  onOneOffSavingChange?: (saving: boolean) => void;
+};
 
-export function CreateRunsheetPanel({ onOneOffSessionsCreated, ...props }: PanelProps) {
+export function CreateRunsheetPanel({ onOneOffSessionsCreated, onOneOffSavingChange, ...props }: PanelProps) {
   const campuses = props.runsheetCampuses?.includes(ALL_CAMPUSES)
     ? RUNSHEET_CAMPUS_CODES
     : RUNSHEET_CAMPUS_CODES.filter((code) => props.runsheetCampuses?.includes(code));
@@ -202,7 +216,15 @@ export function CreateRunsheetPanel({ onOneOffSessionsCreated, ...props }: Panel
         </div>
       )}
       {oneOff && canCreateOneOff
-        ? <CreateOneOffRunsheetForm {...props} campuses={campuses} onSavingChange={setSaving} onSessionsCreated={onOneOffSessionsCreated} />
+        ? <CreateOneOffRunsheetForm
+          {...props}
+          campuses={campuses}
+          onSavingChange={(inProgress) => {
+            setSaving(inProgress);
+            onOneOffSavingChange?.(inProgress);
+          }}
+          onSessionsCreated={onOneOffSessionsCreated}
+        />
         : <CreateRunsheetForm {...props} onSavingChange={setSaving} />}
     </>
   );

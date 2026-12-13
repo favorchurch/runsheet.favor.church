@@ -7,6 +7,7 @@ import { growOccurrenceKey, matchGrowRunsheet, type GrowSchedule } from './growR
 import { GROW_EDITOR_ROLE, GROW_VIEWER_ROLE, ROSTERED_VIEWER_ROLE } from './permissions';
 import { ROCK_CAMPUS_CODES, channelRosterKey } from './rosterAccess';
 import { getRunsheetKind, isGrowRunsheetTitle } from './runsheetKind';
+import { isStandaloneOneOffRunsheet } from './oneOffRunsheet';
 
 export type ChannelAccessSession = {
   rolesMap?: AuthRolesMap;
@@ -90,6 +91,10 @@ export function canViewRunsheetChannel(
     return true;
   }
 
+  // A standalone one-off has no canonical roster occurrence. Only the
+  // blanket campus check above can authorize viewing it.
+  if (isStandaloneOneOffRunsheet(channelName)) return false;
+
   const match = matchGrowRunsheet(channelName, growSchedules);
   if (match) {
     if (has(session, GROW_EDITOR_ROLE)) return true;
@@ -112,7 +117,8 @@ export function canEditRunsheetChannel(
   if (has(session, 'editor') && canAccessRunsheetChannel(runsheetEditCampuses(session), channelName)) {
     return true;
   }
-  return has(session, GROW_EDITOR_ROLE) && matchGrowRunsheet(channelName, growSchedules) !== null;
+  return !isStandaloneOneOffRunsheet(channelName) &&
+    has(session, GROW_EDITOR_ROLE) && matchGrowRunsheet(channelName, growSchedules) !== null;
 }
 
 /**
@@ -126,5 +132,6 @@ export function canEditRunsheetTitle(session: ChannelAccessSession, channelName:
   if (has(session, 'editor') && canAccessRunsheetChannel(runsheetEditCampuses(session), channelName)) {
     return true;
   }
-  return has(session, GROW_EDITOR_ROLE) && isGrowRunsheetTitle(channelName);
+  return !isStandaloneOneOffRunsheet(channelName) &&
+    has(session, GROW_EDITOR_ROLE) && isGrowRunsheetTitle(channelName);
 }

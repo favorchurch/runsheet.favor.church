@@ -2,6 +2,7 @@ import { extractChannelDate, extractChannelTitleDisplay, formatChannelDateSortKe
 import { extractRunsheetCampuses, type RunsheetCampusCode } from './runsheetCampus';
 
 export const MAX_ONE_OFF_SESSIONS = 20;
+const MAX_ROCK_RUNSHEET_NAME_LENGTH = 100;
 const ONE_OFF_TITLE_MARKER = ' [One-off event]';
 
 export function isStandaloneOneOffRunsheet(channelName: string): boolean {
@@ -46,12 +47,16 @@ export function planOneOffSessions(
 
   const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric' }).format(localDate);
   const nameWithCampus = markers.length ? eventName : `${campus} ${eventName}`;
-  return {
-    sessions: [...times].sort().map((time) => {
-      const [hour, minute] = time.split(':');
-      const hours = Number(hour);
-      const label = `${hours % 12 || 12}${minute === '00' ? '' : `:${minute}`}${hours < 12 ? 'AM' : 'PM'}`;
-      return { time, title: `${nameWithCampus}${ONE_OFF_TITLE_MARKER} // ${dateLabel} // ${label}` };
-    }),
-  };
+  const sessions = [...times].sort().map((time) => {
+    const [hour, minute] = time.split(':');
+    const hours = Number(hour);
+    const label = `${hours % 12 || 12}${minute === '00' ? '' : `:${minute}`}${hours < 12 ? 'AM' : 'PM'}`;
+    return { time, title: `${nameWithCampus}${ONE_OFF_TITLE_MARKER} // ${dateLabel} // ${label}` };
+  });
+  const longestTitle = Math.max(...sessions.map(({ title }) => title.length));
+  if (longestTitle > MAX_ROCK_RUNSHEET_NAME_LENGTH) {
+    const allowedNameLength = eventName.length - (longestTitle - MAX_ROCK_RUNSHEET_NAME_LENGTH);
+    return { error: `Shorten the event name to ${allowedNameLength} characters or fewer for these sessions.` };
+  }
+  return { sessions };
 }

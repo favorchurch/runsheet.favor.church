@@ -250,7 +250,7 @@ describe('CreateRunsheetForm campus options', () => {
 
     fireEvent.click(submit);
     const results = await screen.findByRole('region', { name: 'Session results' });
-    expect(within(results).getByText('Already exists:')).toBeInTheDocument();
+    expect(within(results).getByText('Already exists (setup not checked):')).toBeInTheDocument();
     expect(within(results).getByText('Created:')).toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(4);
     expect(create).toHaveBeenNthCalledWith(3, firstTitle, 13, undefined, { skipIfExists: true });
@@ -258,6 +258,35 @@ describe('CreateRunsheetForm campus options', () => {
     expect(onOneOffSessionsCreated).toHaveBeenCalledTimes(2);
     fireEvent.click(within(results).getByRole('button', { name: `Open ${secondTitle}` }));
     expect(onOpenExisting).toHaveBeenCalledWith(102);
+  });
+
+  it('opens a persisted session without treating unconfirmed setup as a clean save', async () => {
+    const onOpenExisting = jest.fn();
+    jest.mocked(rockCreateServiceRunsheet)
+      .mockResolvedValueOnce({ success: true, id: 101, setupUnconfirmed: true })
+      .mockResolvedValueOnce({ success: true, id: 102, skipped: true });
+
+    await fillOneOffPanel({ onOpenExisting });
+    fireEvent.change(screen.getByLabelText('Session 2 start time'), { target: { value: '16:00' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create or reuse runsheets' }));
+
+    const results = await screen.findByRole('region', { name: 'Session results' });
+    expect(within(results).getByText('Created, setup unconfirmed:')).toBeInTheDocument();
+    expect(within(results).getByText('Already exists (setup not checked):')).toBeInTheDocument();
+    expect(within(results).queryByText('Created:')).not.toBeInTheDocument();
+    fireEvent.click(within(results).getByRole('button', { name: `Open ${firstTitle}` }));
+    expect(onOpenExisting).toHaveBeenCalledWith(101);
+  });
+
+  it('validates the entire generated Rock title against the 100-character limit', () => {
+    const seed = planOneOffSessions('A', 'MNL', '2030-12-13', ['11:00', '16:45']).sessions!;
+    const overhead = Math.max(...seed.map(({ title }) => title.length)) - 1;
+    const maxName = 'A'.repeat(100 - overhead);
+    const atLimit = planOneOffSessions(maxName, 'MNL', '2030-12-13', ['11:00', '16:45']).sessions!;
+    expect(Math.max(...atLimit.map(({ title }) => title.length))).toBe(100);
+    expect(atLimit[1].title).toContain(maxName);
+    expect(planOneOffSessions(maxName + 'A', 'MNL', '2030-12-13', ['11:00', '16:45']).error)
+      .toBe(`Shorten the event name to ${maxName.length} characters or fewer for these sessions.`);
   });
 
   it('rejects duplicate times without calling the Rock creator', async () => {

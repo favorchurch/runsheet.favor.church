@@ -4,6 +4,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { extractRunsheetCampus, extractRunsheetCampuses } from '@/lib/runsheetCampus';
+import { isStandaloneOneOffRunsheet } from '@/lib/oneOffRunsheet';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { rockEnsureRunsheetTemplate } from '@/server-actions/rockEnsureRunsheetTemplate';
 import { buildDefaultTemplateItems } from '@/lib/runsheetTemplate';
@@ -55,6 +56,8 @@ export async function rockCreateServiceRunsheet(
   rosterData?: RockRosterAssignmentsResult;
   error?: string;
   skipped?: boolean;
+  /** A new one-off channel was saved, but its initial template write was not confirmed. */
+  setupUnconfirmed?: true;
 }> {
   try {
     const session = await getRockSession();
@@ -124,10 +127,20 @@ export async function rockCreateServiceRunsheet(
     }
     if (preparedItems.length === 0) preparedItems = buildDefaultTemplateItems();
 
+    const standalone = isStandaloneOneOffRunsheet(title);
+    let setupUnconfirmed = false;
     try {
-      await rockBulkSaveRunsheetItems(channelId, preparedItems, []);
+      const templateWrite = await rockBulkSaveRunsheetItems(channelId, preparedItems, []);
+      setupUnconfirmed = standalone && templateWrite?.success !== true;
     } catch (templateErr) {
       console.warn('Could not populate initial template items:', templateErr);
+      setupUnconfirmed = standalone;
+    }
+
+    // The channel already exists. Report its receipt without an automatic
+    // retry of template writes, which could duplicate or overwrite rows.
+    if (standalone) {
+      return { success: true, id: channelId, ...(setupUnconfirmed && { setupUnconfirmed: true as const }) };
     }
 
     // 4. Fetch the full, genuine runsheet details (real columns, real item IDs,

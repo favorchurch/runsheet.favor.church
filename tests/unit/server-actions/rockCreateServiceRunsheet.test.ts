@@ -127,6 +127,39 @@ describe('rockCreateServiceRunsheet skipIfExists option', () => {
     expect(mockPost).toHaveBeenCalledWith('/ContentChannels', expect.objectContaining({ Name: TITLE }));
   });
 
+  it('keeps a saved one-off channel openable when the template save returns a failure', async () => {
+    mockGet.mockResolvedValue([]);
+    mockSave.mockResolvedValue({ success: false, error: 'Illustrative template failure' });
+    const oneOffTitle = 'MNL Winter Workshop [One-off event] // December 13, 2030 // 11AM';
+
+    const result = await rockCreateServiceRunsheet(oneOffTitle, 13, undefined, { skipIfExists: true });
+
+    expect(result).toEqual({ success: true, id: 200, setupUnconfirmed: true });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledTimes(1);
+
+    mockPost.mockClear();
+    mockSave.mockClear();
+    mockGet.mockResolvedValue([{ Id: 200 }]);
+    const retry = await rockCreateServiceRunsheet(oneOffTitle, 13, undefined, { skipIfExists: true });
+
+    expect(retry).toEqual({ success: true, id: 200, skipped: true });
+    expect(mockPost).not.toHaveBeenCalled();
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('returns a clean one-off receipt after its template save succeeds', async () => {
+    mockGet.mockResolvedValue([]);
+    mockSave.mockResolvedValue({ success: true });
+    const oneOffTitle = 'MNL Winter Workshop [One-off event] // December 13, 2030 // 4PM';
+
+    const result = await rockCreateServiceRunsheet(oneOffTitle, 13, undefined, { skipIfExists: true });
+
+    expect(result).toEqual({ success: true, id: 200 });
+    expect(mockPost).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenCalledTimes(1);
+  });
+
   it('does not make a lookup GET when options are not provided or skipIfExists is false', async () => {
     const resNoOptions = await rockCreateServiceRunsheet(TITLE, 13);
     expect(resNoOptions.success).toBe(true);
