@@ -9,7 +9,6 @@ const rail = () => import('./N');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
-  M01: dynamic(() => shell().then((m) => m.M01HomeVolunteer)),
   D22: dynamic(() => shell().then((m) => m.D22SidebarCollapsed)),
   M43: dynamic(() => signin().then((m) => m.SignInSignedOut)),
   D15: dynamic(() => signin().then((m) => m.SignInSignedOut)),

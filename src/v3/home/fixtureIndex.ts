@@ -6,7 +6,7 @@ import type { ComponentType } from 'react';
 const home = () => import('./fixtures');
 const roster = () => import('@/v3/roster/fixtures');
 
-/** Home and Roster renders (SPEC section 9) for /dev/v3/[render]. M01 replaces the shell's stand-in Home. */
+/** Home and Roster renders (SPEC section 9) for /dev/v3/[render]. */
 export const homeRosterFixtures: Record<string, ComponentType> = {
   M01: dynamic(() => home().then((m) => m.HomeVolunteer)),
   D02: dynamic(() => home().then((m) => m.HomeVolunteer)),

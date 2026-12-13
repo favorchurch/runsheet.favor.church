@@ -5,6 +5,7 @@ import { batchFixtures } from '@/v3/batch/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { editorFixtures } from '@/v3/editor/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
+import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { liveEditFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
@@ -21,6 +22,7 @@ const modules: Record<string, Record<string, unknown>> = {
   bulkFixtures,
   editorFixtures,
   historyFixtures,
+  homeRosterFixtures,
   liveEditFixtures,
   offlineFixtures,
   runsheetTabFixtures,
