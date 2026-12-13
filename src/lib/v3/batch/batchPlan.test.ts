@@ -49,6 +49,16 @@ describe('planBatchOptions: All sessions on this date', () => {
     expect(planBatchOptions({ ...base, onDate, occurrences: [] }).sessions).toBeNull();
   });
 
+  it('keeps the chosen schedule when another schedule has the same session title', () => {
+    const onDate = [
+      { id: 59, name: 'MNL Crowne', time: '9AM' },
+      { id: 55, name: 'MNL Crowne 9AM', time: '9AM' },
+      { id: 56, name: 'MNL Crowne 11AM', time: '11AM' },
+    ];
+    const { sessions } = planBatchOptions({ ...base, onDate, occurrences: [] });
+    expect(sessions?.map((r) => r.key)).toEqual(['55:2026-12-20', '56:2026-12-20']);
+  });
+
   it('offers nothing when the chosen schedule is not on the date', () => {
     expect(planBatchOptions({ ...base, scheduleId: 99, occurrences: sundays(['2026-12-20', '2026-12-27']) })).toEqual({
       sessions: null,
