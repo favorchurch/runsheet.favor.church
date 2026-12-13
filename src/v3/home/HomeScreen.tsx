@@ -125,16 +125,18 @@ function NextCard({
           <>
             <Button
               variant="primary"
-              busy={sending}
+              busy={sending && ui.response === 'accept'}
               busyLabel="Sending to Rock"
-              disabled={offline}
+              disabled={offline || (sending && ui.response !== 'accept')}
               aria-describedby={offlineId}
               onClick={() => actions.accept(a.attendanceId)}
             >
               Accept
             </Button>
             <Button
-              disabled={offline || sending}
+              busy={sending && ui.response !== 'accept'}
+              busyLabel="Sending to Rock"
+              disabled={offline || (sending && ui.response === 'accept')}
               aria-describedby={offlineId}
               onClick={() => actions.askDecline(a.attendanceId)}
             >
@@ -195,7 +197,7 @@ function ServingSection({
   onReload?: () => void;
   className?: string;
 }) {
-  const serving = homeServing(responses.assignments, today);
+  const serving = homeServing(responses.assignments, today, (id) => responses.ui[id]?.phase === 'failed');
   const cardOfflineId = useId();
   const listOfflineId = useId();
   const rowProps = {
@@ -297,7 +299,7 @@ export function HomeScreen({
   const actions = useAssignmentActions(responses, initial.sheet ?? null);
   const sub = campusName ? `${longDate(today)} · ${campusName}` : longDate(today);
 
-  const serving = homeServing(responses.assignments, today);
+  const serving = homeServing(responses.assignments, today, (id) => responses.ui[id]?.phase === 'failed');
   const servingSection = (className?: string) => (
     <ServingSection
       roster={roster}

@@ -126,6 +126,19 @@ describe('Next assignment card', () => {
     expect(within(card).getByText('Sending to Rock')).toBeInTheDocument();
   });
 
+  it('a decline in flight shows Sending to Rock on Decline, not on Accept', () => {
+    const [, youth] = volunteerAssignments();
+    renderHome({
+      roster: { state: 'ready', assignments: [youth] },
+      initial: { ui: { [youth.attendanceId]: { phase: 'sending', response: 'decline', reasonValueId: null } } },
+    });
+    const card = screen.getByRole('article', { name: 'Your next assignment' });
+    const accept = within(card).getByRole('button', { name: 'Accept' });
+    expect(accept).not.toHaveAttribute('aria-busy');
+    expect(accept).toBeDisabled();
+    expect(within(card).getByRole('button', { name: 'Sending to Rock' })).toHaveAttribute('aria-busy', 'true');
+  });
+
   it('Details opens the detail sheet', () => {
     renderHome();
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
@@ -153,6 +166,17 @@ describe('Needs your response', () => {
     await act(async () => finish({ success: true, status: 'confirmed', declineReasonId: null }));
     // Confirmed, it leaves Needs your response.
     expect(screen.getByRole('heading', { name: 'Needs your response (2)' })).toBeInTheDocument();
+  });
+
+  it('a failed accept that Rock read back as declined stays on Home with Try again', async () => {
+    const respond = jest.fn(async (): Promise<RespondToAssignmentResult> => ({ success: false, status: 'declined', declineReasonId: null, error: 'Rock did not confirm your response.' }));
+    renderHome({ respond });
+    const list = screen.getByRole('heading', { name: 'Needs your response (3)' }).nextElementSibling as HTMLElement;
+    await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
+    expect(screen.getByRole('heading', { name: 'Needs your response (3)' })).toBeInTheDocument();
+    expect(within(list).getByText('Response not sent')).toBeInTheDocument();
+    await act(async () => fireEvent.click(within(list).getByRole('button', { name: 'Try again' })));
+    expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
   });
 
   it('offline disables Accept and Decline with the reason (M10)', () => {

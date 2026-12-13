@@ -131,14 +131,22 @@ export interface HomeServing {
   total: number;
 }
 
-/** Splits the person's upcoming assignments (already in date order) for the Home serving section. */
-export function homeServing(assignments: MyAssignment[], today: string): HomeServing {
+/**
+ * Splits the person's upcoming assignments (already in date order) for the Home serving section.
+ * A declined assignment whose response Rock did not take (`failed`) stays under Needs your response
+ * with its Try again, so a failed accept that read back declined does not vanish from Home.
+ */
+export function homeServing(
+  assignments: MyAssignment[],
+  today: string,
+  failed: (attendanceId: number) => boolean = () => false,
+): HomeServing {
   const list = upcoming(assignments, today);
   const next = list.find((a) => a.status !== 'declined') ?? null;
   const others = list.filter((a) => a !== next);
   return {
     next,
-    needsResponse: others.filter((a) => a.status === 'needs-response'),
+    needsResponse: others.filter((a) => a.status === 'needs-response' || (a.status === 'declined' && failed(a.attendanceId))),
     comingUp: others.filter((a) => a.status === 'confirmed'),
     total: list.length,
   };
