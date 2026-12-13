@@ -505,16 +505,32 @@ describe('applyDecisions', () => {
       expect(outcome.kind).toBe('synced');
     });
 
-    it('forgets a restore Rock answered as failed: it added nothing to keep the card on mine for', async () => {
+    const answerAdd = (result: OfflineOpResult['result']) => async (ops: OfflineOp[]) => ({
+      success: false,
+      results: ops.map((op) => ({ opId: op.opId, result })),
+    });
+
+    it('asks the card again when Rock refuses the activity for good: it added nothing and Try again cannot help', async () => {
       const draft = decide(await review(conflicts), 'mine');
+      const card = draft.review!.cards.find((c) => c.kind === 'deleted')!;
       const t = transport(saved, fresh);
-      (t.applyBatch as jest.Mock).mockImplementationOnce(async (ops: OfflineOp[]) => ({
-        success: false,
-        results: ops.map((op) => ({ opId: op.opId, result: { status: 'failed', reason: 'rock-error', error: 'Rock is busy.' } })),
-      }));
+      (t.applyBatch as jest.Mock).mockImplementationOnce(answerAdd({ status: 'failed', reason: 'rejected', error: 'Title is required.' }));
+      const outcome = await applyDecisions(draft, t);
+      expect(outcome.kind).toBe('review');
+      expect(outcome.draft?.status).toBe('review');
+      expect(outcome.draft?.review?.restoring).toEqual([]);
+      expect(outcome.draft?.review?.decisions[card.id]).toBeUndefined();
+      expect(t.applyBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the card on mine after a Rock error: the row may be there, unmarked', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const card = draft.review!.cards.find((c) => c.kind === 'deleted')!;
+      const t = transport(saved, fresh);
+      (t.applyBatch as jest.Mock).mockImplementationOnce(answerAdd({ status: 'failed', reason: 'rock-error', error: 'Rock is busy.' }));
       const failed = await applyDecisions(draft, t);
       expect(failed.kind).toBe('failed');
-      expect(failed.draft?.review?.restoring).toEqual([]);
+      expect(failed.draft?.review?.restoring).toEqual([card.id]);
       expect(failed.draft?.review?.applied).toEqual([]);
     });
 
@@ -589,7 +605,7 @@ describe('applyDecisions', () => {
       const t = transport(saved, fresh);
       (t.applyBatch as jest.Mock).mockImplementationOnce(async () => ({ success: false, error: 'Invalid offline changes.', results: [] }));
       const failed = await applyDecisions(draft, t);
-      expect(failed.kind).toBe('failed');
+      expect(failed.kind).toBe('review');
       expect(failed.draft?.review?.restoring).toEqual([]);
     });
 
@@ -648,6 +664,30 @@ describe('applyDecisions', () => {
     const fresh = { ...base, activities: base.activities.filter((a) => a.id !== above && a.id !== ACT.wrapUp) };
     expect(restoreSnapshot(second, fresh).afterItemId).not.toBe(3001);
     expect(restoreSnapshot(second, fresh, new Map([[above, 3001]])).afterItemId).toBe(3001);
+  });
+
+  it('does not anchor on an activity brought back earlier that was deleted since', async () => {
+    let draft = draftWith([ACT.justAMinute, 'AUDIO', 'A', 'Video playback'], [ACT.wrapUp, 'AUDIO', 'B', '']);
+    const gone: Reply = () => ({ status: 'failed', reason: 'not-found', error: 'gone' });
+    draft = decide((await syncDraft(draft, transport(gone, base))).draft!, 'mine');
+    const second = draft.review!.cards.find((c) => c.kind === 'deleted' && c.itemId === ACT.wrapUp) as DeletedConflictCard;
+    const above = second.restore.afterIds[0];
+    const first = draft.review!.cards.find((c) => c.kind === 'deleted' && c.itemId !== ACT.wrapUp)!;
+    // The first came back as 3001 in an earlier run; someone deleted 3001 since.
+    const earlier = { ...draft, review: { ...draft.review!, applied: [first.id], restoredIds: { [above]: 3001 } } };
+    const fresh = { ...base, activities: base.activities.filter((a) => a.id !== above && a.id !== ACT.wrapUp) };
+    const t = transport(saved, fresh);
+    await applyDecisions(earlier, t);
+    const add = t.batches[0][0] as Extract<OfflineOp, { kind: 'add' }>;
+    expect(add.kind).toBe('add');
+    expect(add.afterItemId).not.toBe(3001);
+    expect(add.afterItemId).toBe(second.restore.afterIds.find((id) => fresh.activities.some((a) => a.id === id)) ?? null);
+  });
+
+  it('restoreOps sends a field the person emptied, so a column default does not stay', () => {
+    const snapshot = { title: 'X', durationMinutes: 1, songItemId: null, attributeValues: { AUDIO: '', LIGHTING: '' }, afterItemId: null, position: 0 };
+    const ops = restoreOps('d-c', snapshot, (_f, v) => v, new Set(['AUDIO']));
+    expect(ops.slice(1)).toEqual([expect.objectContaining({ kind: 'saveField', field: 'AUDIO', value: '' })]);
   });
 
   it('restoreOps uses the same ids every time for one card, sends rich text prepared, and its fields on the new row', () => {

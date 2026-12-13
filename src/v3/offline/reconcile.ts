@@ -415,10 +415,16 @@ export function restoreSnapshot(
  * or a closed tab finds that row instead of adding a second one, and its field saves resolve as
  * unchanged. Every send of one card uses the same ids.
  */
-export function restoreOps(cardId: string, snapshot: ActivitySnapshot, prepare: PrepareValue): OfflineOp[] {
+export function restoreOps(
+  cardId: string,
+  snapshot: ActivitySnapshot,
+  prepare: PrepareValue,
+  /** Fields the person changed offline: sent even when emptied, so a column default does not stay. */
+  changed: ReadonlySet<string> = new Set(),
+): OfflineOp[] {
   const clientId = `${cardId}-r`.slice(0, 64);
   const fields: Array<[string, string]> = Object.entries(snapshot.attributeValues).filter(
-    ([field, value]) => field !== TITLE_FIELD_KEY && field !== DURATION_FIELD_KEY && field !== SONG_FIELD_KEY && value !== '',
+    ([field, value]) => field !== TITLE_FIELD_KEY && field !== DURATION_FIELD_KEY && field !== SONG_FIELD_KEY && (value !== '' || changed.has(field)),
   );
   if (snapshot.songItemId) fields.push([SONG_FIELD_KEY, String(snapshot.songItemId)]);
   return [
@@ -473,7 +479,13 @@ export async function applyDecisions(
   const applied = new Set(review.applied);
   const restoring = new Set(review.restoring);
   /** Activities brought back, old id to new id (this run and earlier ones), so a move can still sit after them. */
-  const restored = new Map<number, number>(Object.entries(review.restoredIds ?? {}).map(([id, to]) => [Number(id), to]));
+  const freshHeld = new Set(orderOf(fresh));
+  // Brought back in an earlier run and still in Rock (one deleted since is no anchor any more).
+  const restored = new Map<number, number>(
+    Object.entries(review.restoredIds ?? {})
+      .map(([id, to]): [number, number] => [Number(id), to])
+      .filter(([, to]) => freshHeld.has(to)),
+  );
   let restoredNow = false;
   const progress = (): OfflineReview => ({
     ...review,
@@ -487,7 +499,7 @@ export async function applyDecisions(
 
   for (const card of mineCards) {
     if (card.kind !== 'deleted' || applied.has(card.id)) continue;
-    const ops = restoreOps(card.id, restoreSnapshot(card, fresh, restored), prepare);
+    const ops = restoreOps(card.id, restoreSnapshot(card, fresh, restored), prepare, new Set(card.changes.map((c) => c.field)));
     if (!restoring.has(card.id)) {
       // Kept on the device before it goes out: from here the card stays "mine" (see OfflineReview).
       restoring.add(card.id);
@@ -505,8 +517,16 @@ export async function applyDecisions(
     const byOp = new Map(res.results.map((r) => [r.opId, r.result]));
     const added = byOp.get(ops[0].opId);
     if (added?.status !== 'saved') {
-      // Rock answered that it added nothing (or refused the batch): no row to keep the card on "mine" for.
-      if (!added || added.status === 'failed') restoring.delete(card.id);
+      // Refused for good (the batch, or the activity as it was): nothing was added and Try again cannot
+      // help, so the card is asked again. A Rock error may still have left a row: it stays on "mine".
+      if (!added || isPermanent(added) || (added.status === 'failed' && added.reason === 'not-found')) {
+        restoring.delete(card.id);
+        const { [card.id]: _dropped, ...decisions } = review.decisions;
+        void _dropped;
+        return outcome('review', settle(current, { status: 'review', failedStage: undefined, review: { ...progress(), decisions } }), {
+          synced,
+        });
+      }
       return failedApply(current, progress());
     }
     const itemId = added.itemId;
