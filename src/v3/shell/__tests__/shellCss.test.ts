@@ -74,13 +74,12 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
     expect(tokens).toMatch(/--t-m: 15px;/);
     expect(tokens).toMatch(/--t-xl: 22px;/);
-    const plain = stripComments(v3Css);
-    const sub = rule(plain, '.v3-brand-sub');
+    const sub = rule(shellCss, '.v3 .v3-brand-sub');
     expect(sub).toMatch(/display: block/);
     expect(sub).toMatch(/margin-top: 2px/);
     expect(sub).toMatch(/font: 400 var\(--t-m\) \/ 1 var\(--f-ui\)/);
     expect(sub).toMatch(/color: var\(--nav-muted\)/);
-    expect(rule(plain, '.v3-brand-word')).toMatch(/font: 700 var\(--t-xl\) \/ 1 var\(--f-display\)/);
+    expect(rule(stripComments(v3Css), '.v3-brand-word')).toMatch(/font: 700 var\(--t-xl\) \/ 1 var\(--f-display\)/);
   });
 
   it('relies on the V3 reduced-motion rule to stop every transition', () => {

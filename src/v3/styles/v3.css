@@ -97,13 +97,6 @@
   font: 700 var(--t-xl) / 1 var(--f-display);
   letter-spacing: -0.01em;
 }
-.v3-brand-sub {
-  display: block;
-  margin-top: 2px;
-  font: 400 var(--t-m) / 1 var(--f-ui);
-  letter-spacing: 0;
-  color: var(--nav-muted);
-}
 @media (min-width: 600px) {
   .v3-page-title {
     font-size: var(--t-3xl);
