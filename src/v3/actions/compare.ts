@@ -46,19 +46,22 @@ export function comparePlans(here: ServicePlan, there: ServicePlan): PlanCompari
       differenceCount += 1;
       continue;
     }
-    const mine = planFieldValues(here, pair.here);
+    const mine = new Map(planFieldValues(here, pair.here).map((field) => [field.key, field]));
     const theirs = new Map(planFieldValues(there, pair.there).map((field) => [field.key, field]));
     const fields: FieldDifference[] = [];
-    for (const field of mine) {
-      const other = theirs.get(field.key);
-      const before = other?.text ?? '';
-      if (before === field.text) continue;
+    // This plan's fields in its order, then those only the other service has: a column the other
+    // service filled in and this plan lacks is a difference too.
+    for (const key of new Set([...mine.keys(), ...theirs.keys()])) {
+      const field = (mine.get(key) ?? theirs.get(key))!;
+      const before = theirs.get(key)?.text ?? '';
+      const after = mine.get(key)?.text ?? '';
+      if (before === after) continue;
       // Short values (a duration, a name) read best whole; only free text is compared word by word.
       const parts: DiffPart[] =
         field.kind === 'richText'
-          ? wordDiff(before, field.text)
-          : [...(before ? [{ kind: 'del' as const, text: before }] : []), ...(field.text ? [{ kind: 'ins' as const, text: field.text }] : [])];
-      fields.push({ key: field.key, label: field.label, before, after: field.text, parts });
+          ? wordDiff(before, after)
+          : [...(before ? [{ kind: 'del' as const, text: before }] : []), ...(after ? [{ kind: 'ins' as const, text: after }] : [])];
+      fields.push({ key, label: field.label, before, after, parts });
     }
     if (fields.length === 0) {
       sameCount += 1;
