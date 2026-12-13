@@ -88,6 +88,26 @@ describe('planRestore', () => {
     expect(writes).toEqual([{ channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '55', value: '42' }]);
   });
 
+  it('uses a change saved after the plan loaded as the base, since this tab does not reload after its own edits', () => {
+    const withFields = {
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, fields: { DURATION: '42' } } : a)),
+    };
+    const after = new Date(Date.parse(plan.loadedAt) + 60_000).toISOString();
+    const { writes } = planRestore([entry(3, { beforeValue: '42', afterValue: '45', changedAt: after })], 2, withFields);
+    expect(writes).toEqual([{ channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '42' }]);
+  });
+
+  it('leaves a field alone when the newer value it would be based on may have been cut short', () => {
+    const withFields = {
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, fields: { DESCRIPTION: 'old' } } : a)),
+    };
+    const after = new Date(Date.parse(plan.loadedAt) + 60_000).toISOString();
+    const log = [entry(3, { fieldKey: 'DESCRIPTION', beforeValue: 'old', afterValue: 'x'.repeat(10_000), changedAt: after })];
+    expect(planRestore(log, 2, withFields)).toEqual({ writes: [], skipped: 1 });
+  });
+
   it('skips structural changes, preacher notes, unknown fields and activities that are gone', () => {
     const log = [
       entry(6, { itemId: ACT.mc2, fieldKey: 'order', summary: 'Moved' }),

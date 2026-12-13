@@ -20,7 +20,7 @@ type Outcome = { tone: 'ok' | 'warn' | 'bad'; text: string };
 export interface VersionHistoryProps {
   open: boolean;
   onClose: () => void;
-  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'canEdit'>;
+  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'canEdit' | 'loadedAt'>;
   client: HistoryClient;
   /** History needs a connection: offline it says so instead of loading. */
   offline?: boolean;

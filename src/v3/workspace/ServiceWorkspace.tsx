@@ -212,7 +212,10 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   }, [rows]);
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
-  useEffect(() => onEditingChange.current?.(editingId), [editingId]);
+  // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
+  const bulk = props.layout === 'bulk' && props.renderBulk !== undefined;
+  const announcedId = !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
   // end T12
 
   // A reload that no longer has the activity being confirmed closes the confirmation.
@@ -459,6 +462,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws v3-ws-bulk">
         {header}
+        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+        {changes ? <ChangeBar changes={changes} /> : null}
         {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
         {toastEl}
       </div>

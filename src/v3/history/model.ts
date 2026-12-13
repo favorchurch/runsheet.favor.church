@@ -72,17 +72,20 @@ export interface RestorePlan {
  * What restoring `revision` writes: for every field changed after it, the value it had then (the
  * "before" of its first later change). Written with the current value as `baseValue`, so a
  * restore never overwrites an edit made since the history was read, and saved as a new version.
+ * The current value is the plan's, unless the log holds a change saved after the plan loaded (an
+ * edit made in this tab, which does not reload the plan): then it is that change's value.
  */
 export function planRestore(
   entries: readonly V3ChangeLogEntry[],
   revision: number,
-  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities'>,
+  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'loadedAt'>,
 ): RestorePlan {
+  const loadedAt = Date.parse(plan.loadedAt);
   const later = entries
     .filter((e) => e.revision > revision)
     .sort((a, b) => a.revision - b.revision || a.entryIndex - b.entryIndex);
   const targets = new Map<string, { itemId: number; field: string; value: string } | null>();
-  const latest = new Map<string, string | null>();
+  const latest = new Map<string, V3ChangeLogEntry>();
   let skipped = 0;
   for (const entry of later) {
     const field = canonicalFieldKey(entry.fieldKey);
@@ -96,7 +99,7 @@ export function planRestore(
       const value = entry.beforeValue ?? '';
       targets.set(key, value.length >= STORED_VALUE_MAX ? null : { itemId: entry.itemId, field, value });
     }
-    latest.set(key, entry.afterValue);
+    latest.set(key, entry);
   }
 
   const writes: SaveFieldInput[] = [];
@@ -111,7 +114,14 @@ export function planRestore(
       skipped += 1;
       continue;
     }
-    const current = Object.hasOwn(activity.fields, target.field) ? activity.fields[target.field] : (latest.get(key) ?? null);
+    const newest = latest.get(key);
+    const planIsCurrent = Object.hasOwn(activity.fields, target.field) && !(newest && Date.parse(newest.changedAt) > loadedAt);
+    const current = planIsCurrent ? activity.fields[target.field] : (newest?.afterValue ?? null);
+    // A newer value the store may have cut short is no safe base: leave the field as it is.
+    if (!planIsCurrent && (current ?? '').length >= STORED_VALUE_MAX) {
+      skipped += 1;
+      continue;
+    }
     if (fieldValuesEqual(kind, current, target.value)) continue;
     writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value: target.value });
   }

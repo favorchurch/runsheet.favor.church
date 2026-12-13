@@ -131,6 +131,22 @@ describe('Restore', () => {
     expect(confirm).toHaveTextContent('3 fields go back');
   });
 
+  it('offers nothing to restore when the runsheet already matches the version', async () => {
+    const list = [
+      { ...HISTORY_ENTRIES[0], id: 901, revision: 2, itemId: ACT.sermon, fieldKey: 'DURATION', beforeValue: '42', afterValue: '45', changedAt: '2026-12-12T22:00:00.000Z' },
+      { ...HISTORY_ENTRIES[0], id: 902, revision: 3, itemId: ACT.sermon, fieldKey: 'DURATION', beforeValue: '45', afterValue: '42', changedAt: '2026-12-12T23:00:00.000Z' },
+      { ...HISTORY_ENTRIES[0], id: 903, revision: 1, itemId: ACT.sermon, fieldKey: 'DURATION', beforeValue: null, afterValue: '42', changedAt: '2026-12-12T21:00:00.000Z' },
+    ];
+    const c = client({ listChanges: jest.fn(async () => ({ success: true, available: true, currentRevision: 3, entries: list })) });
+    setup({ client: c });
+    await waitFor(() => expect(versions()).toHaveLength(3));
+    fireEvent.click(within(versions()[2]).getByRole('button'));
+    const confirm = screen.getByRole('dialog', { name: 'Restore this version?' });
+    expect(confirm).toHaveTextContent('The runsheet already matches this version. There is nothing to restore.');
+    expect(within(confirm).getByRole('button', { name: 'Restore version' })).toBeDisabled();
+    expect(c.saveField).not.toHaveBeenCalled();
+  });
+
   it('reports a field someone changed meanwhile instead of overwriting it', async () => {
     const saveField = jest
       .fn()

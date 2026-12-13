@@ -486,6 +486,30 @@ describe('change awareness (T12)', () => {
     expect(onEditingChange).toHaveBeenLastCalledWith(null);
   });
 
+  it('announces no editing in bulk edit, where the editor is hidden', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = () => <p>Editor</p>;
+    setup({ renderEditor, onEditingChange, initialEditingId: ACT.mc2, layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    expect(onEditingChange).not.toHaveBeenCalledWith(ACT.mc2);
+  });
+
+  it('stops announcing an activity a reload removed', () => {
+    const onEditingChange = jest.fn();
+    const plan = fixturePlan({ canEdit: true });
+    const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, renderEditor: () => <p>Editor</p>, onEditingChange, initialEditingId: ACT.mc2 };
+    const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: plan.activities.filter((a) => a.id !== ACT.mc2) }} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps the unseen-change bar above the bulk grid', () => {
+    setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(screen.getByText('Grid')).toBeInTheDocument();
+    expect(screen.getByText(/changes? since you last opened/)).toBeInTheDocument();
+  });
+
   describe('reading position', () => {
     const ROW = 100;
     beforeEach(() => {
