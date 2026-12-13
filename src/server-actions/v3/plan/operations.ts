@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import {
@@ -294,6 +295,16 @@ async function bulkWrite(
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
+  const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
+  if (!release) return failure('rock-error', 'This field is being saved. Please try again.');
+  try {
+    return await saveFieldLocked(ctx, input, key);
+  } finally {
+    await release();
+  }
+}
+
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string): Promise<SaveFieldResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
   const item = owned;
