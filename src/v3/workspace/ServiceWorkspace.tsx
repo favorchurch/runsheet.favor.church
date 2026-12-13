@@ -3,13 +3,14 @@
 import {
   CheckIcon,
   EllipsisHorizontalIcon,
+  PencilIcon,
   PlusIcon,
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
-import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem } from '@/v3/ui';
+import { ActivityRow, Button, Dialog, Dot, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
@@ -36,6 +37,9 @@ import { ViewSelector } from './ViewSelector';
 export const NEW_ACTIVITY_TITLE = 'New activity';
 export const NEW_ACTIVITY_MINUTES = 5;
 const TOAST_MS = 10_000;
+
+// T11: editing layouts. Bulk edit replaces the timeline under the same header.
+export type WorkspaceLayout = 'timeline' | 'bulk';
 
 export interface ServiceWorkspaceProps {
   plan: ServicePlan;
@@ -71,6 +75,29 @@ export interface ServiceWorkspaceProps {
     disclosures?: Array<'roles' | 'notes'>;
     confirmDelete?: number;
   };
+  // T12: change awareness (src/v3/awareness). Optional; without them the timeline is unchanged.
+  /** Activities to tint once (1.6 s) because someone else's change just landed on them. */
+  flash?: ReadonlySet<number>;
+  /** Activity id -> who else has it open in the editor, shown as "<name> is editing". */
+  editing?: Readonly<Record<number, string>>;
+  /** The activity open in this person's editor (null when closed), announced to others. */
+  onEditingChange?: (itemId: number | null) => void;
+  // end T12
+
+  // T11: editor, save states and bulk edit. All optional: without them the workspace is as above.
+  /** Replaces the planner's header save chip (SPEC sync table). Viewers keep "Updated". */
+  sync?: ReactNode;
+  /** Save marks per activity row: Saving, Saved on this device, Not saved. */
+  rowSync?: Readonly<Record<number, RowSyncState>>;
+  /** `bulk` renders renderBulk in place of the timeline and context column. */
+  layout?: WorkspaceLayout;
+  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean }) => ReactNode;
+  /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
+  overlay?: (rows: PlanActivity[]) => PlanActivity[];
+  /** Told which activities the plan holds after every structural change or reload. */
+  onRowsChange?: (rows: readonly PlanActivity[]) => void;
+  /** Opens the editor on this activity at first render (fixtures and deep links). */
+  initialEditingId?: number;
 }
 
 interface UndoState {
@@ -129,7 +156,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
-  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editingId, setEditingId] = useState<number | null>(props.initialEditingId ?? null); // T11: initialEditingId
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
@@ -166,10 +193,40 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     rowRefs.current.get(id)?.focus();
   }, [rows]);
 
+  // T12: with change awareness on, a reload from Rock (a remote change) keeps the reader where
+  // they were. The anchor is read while the old rows are still on screen, then applied once the
+  // new rows render, so rows above that grew or shrank do not move the one being read.
+  const awareness = props.flash !== undefined;
+  const reloadAnchor = useRef<ReadingAnchor | null>(null);
+  useLayoutEffect(() => {
+    if (!awareness) return;
+    const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
+      .filter((row) => row.el)
+      .sort((a, b) => a.el!.getBoundingClientRect().top - b.el!.getBoundingClientRect().top);
+    reloadAnchor.current = captureReadingAnchor(onScreen, headerRef.current?.getBoundingClientRect().bottom ?? 0);
+  }, [plan.activities, awareness]);
+  useLayoutEffect(() => {
+    const anchor = reloadAnchor.current;
+    reloadAnchor.current = null;
+    if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+  }, [rows]);
+  const onEditingChange = useRef(props.onEditingChange);
+  onEditingChange.current = props.onEditingChange;
+  // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
+  const bulk = props.layout === 'bulk' && props.renderBulk !== undefined;
+  const announcedId = !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
+  // end T12
+
   // A reload that no longer has the activity being confirmed closes the confirmation.
   useEffect(() => {
     setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
   }, [plan.activities]);
+
+  // T11: what is shown includes local values; structural writes keep working on `rows`.
+  const { overlay, onRowsChange } = props;
+  const shownRows = useMemo(() => (overlay ? overlay(rows) : rows), [overlay, rows]);
+  useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
 
   const view = teamView(viewId);
   const changeByItem = useMemo(() => {
@@ -295,8 +352,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
   };
 
-  const editing = editingId !== null && renderEditor ? rows.find((row) => row.id === editingId) : undefined;
-  const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const editing = editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = plan.preacherNotes;
   const roleProps = {
     roles: plan.keyRoles,
@@ -359,7 +416,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </p>
         </div>
         <div className="v3-svc-tools">
-          {syncChip}
+          {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
           {props.headerTools}
           {props.moreItems && props.moreItems.length > 0 ? (
             <Menu
@@ -400,6 +457,19 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     );
   }
 
+  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  if (props.layout === 'bulk' && props.renderBulk) {
+    return (
+      <div className="v3-ws v3-ws-bulk">
+        {header}
+        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+        {changes ? <ChangeBar changes={changes} /> : null}
+        {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
+        {toastEl}
+      </div>
+    );
+  }
+
   return (
     <div className="v3-ws">
       {header}
@@ -418,13 +488,25 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
           <ul className="v3-ws-list" aria-label="Service flow">
-            {rows.map((activity, index) => {
+            {shownRows.map((activity, index) => {
               const activitySongs = songs?.[activity.id] ?? [];
               const line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
               const open = expanded.has(activity.id);
               const change = changeByItem.get(activity.id);
               const names = peopleNames(activity);
-              const title = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+              const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+              // T12: "<name> is editing" beside the title of an activity someone else has open.
+              const editor = props.editing?.[activity.id];
+              const title = editor ? (
+                <>
+                  {plainTitle}{' '}
+                  <Tag tone="quiet" icon={<PencilIcon aria-hidden="true" className="v3-ic-s" />}>
+                    {editor} is editing
+                  </Tag>
+                </>
+              ) : (
+                plainTitle
+              );
               return (
                 <ActivityRow
                   key={activity.id}
@@ -458,6 +540,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
                   expanded={open}
                   onToggle={() => toggle(activity.id)}
                   quiet={!isRelevant(activity, view)}
+                  flash={props.flash?.has(activity.id)}
+                  sync={props.rowSync?.[activity.id]}
                 >
                   <ActivityBody
                     activity={activity}

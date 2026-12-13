@@ -446,3 +446,156 @@ describe('header and states', () => {
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
   });
 });
+
+
+// T12: change awareness props (flash, editing) and the reading position on a remote reload.
+describe('change awareness (T12)', () => {
+  const rowOf = (title: string) => rowButton(title).closest('li') as HTMLElement;
+
+  it('tints only the rows in flash, keeping the change dot', () => {
+    setup({ changes: fixtureChanges(), flash: new Set([ACT.mc2]) });
+    expect(rowOf('MC2')).toHaveClass('v3-flash');
+    expect(rowOf('Sermon')).not.toHaveClass('v3-flash');
+    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
+  });
+
+  it('tints nothing without the prop', () => {
+    setup({ changes: fixtureChanges() });
+    expect(flow().querySelector('.v3-flash')).toBeNull();
+  });
+
+  it('shows who is editing an activity', () => {
+    setup({ editing: { [ACT.slowSongs]: 'Hannah Lim' } });
+    expect(rowButton('Slow Songs')).toHaveTextContent('Hannah Lim is editing');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent('is editing');
+  });
+
+  it('reports the activity open in the editor, and null once it closes', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = (_activity: unknown, close: () => void) => (
+      <button type="button" onClick={close}>
+        Close editor
+      </button>
+    );
+    setup({ renderEditor, onEditingChange });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    fireEvent.click(rowButton('MC2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('announces no editing in bulk edit, where the editor is hidden', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = () => <p>Editor</p>;
+    setup({ renderEditor, onEditingChange, initialEditingId: ACT.mc2, layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    expect(onEditingChange).not.toHaveBeenCalledWith(ACT.mc2);
+  });
+
+  it('stops announcing an activity a reload removed', () => {
+    const onEditingChange = jest.fn();
+    const plan = fixturePlan({ canEdit: true });
+    const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, renderEditor: () => <p>Editor</p>, onEditingChange, initialEditingId: ACT.mc2 };
+    const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: plan.activities.filter((a) => a.id !== ACT.mc2) }} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps the unseen-change bar above the bulk grid', () => {
+    setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(screen.getByText('Grid')).toBeInTheDocument();
+    expect(screen.getByText(/changes? since you last opened/)).toBeInTheDocument();
+  });
+
+  describe('reading position', () => {
+    const ROW = 100;
+    beforeEach(() => {
+      // Each activity is 100px tall; MC2 (index 8) starts at the top of the viewport.
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const rect = (top: number, height: number) =>
+          ({ x: 0, y: top, top, left: 0, right: 800, width: 800, height, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+        if (this.tagName !== 'LI' || !this.classList.contains('v3-act')) return rect(0, 0);
+        const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
+        return rect((index - 8) * ROW, ROW);
+      });
+    });
+
+    function reload(withAwareness: boolean) {
+      const plan = fixturePlan({ canEdit: true });
+      const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, ...(withAwareness ? { flash: new Set<number>() } : {}) };
+      const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+      scrollBy.mockClear();
+      const added = { ...plan.activities[0], id: 500, title: 'Prayer', titleText: 'Prayer' };
+      rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: [added, ...plan.activities] }} />);
+      return scrollBy;
+    }
+
+    it('keeps the activity being read in place when a remote reload adds rows above it', () => {
+      const scrollBy = reload(true);
+      expect(titles()[0]).toBe('Prayer');
+      expect(scrollBy).toHaveBeenCalledWith(0, ROW);
+    });
+
+    it('leaves scrolling alone without change awareness', () => {
+      const scrollBy = reload(false);
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+  });
+});
+// end T12
+
+// T11: editing props (sync, rowSync, layout, renderBulk, overlay, onRowsChange, initialEditingId).
+describe('editing props', () => {
+  it('lets the editing feature replace the planner save chip, while viewers keep Updated', () => {
+    setup({ sync: <span className="v3-sync">1 not saved · Retry</span> });
+    expect(document.querySelector('.v3-svc-tools')).toHaveTextContent('1 not saved · Retry');
+    expect(document.querySelector('.v3-svc-tools')).not.toHaveTextContent('Saved');
+  });
+
+  it('keeps Updated for viewers even when a chip is passed', () => {
+    setup({ plan: fixturePlan({ canEdit: false }), sync: <span>Saving</span>, savedAt: '9:46 AM' });
+    expect(document.querySelector('.v3-svc-tools')).toHaveTextContent('Updated 9:46 AM');
+    expect(document.querySelector('.v3-svc-tools')).not.toHaveTextContent('Saving');
+  });
+
+  it('marks rows with their save state', () => {
+    setup({ rowSync: { [ACT.sermon]: 'notSaved', [ACT.mc2]: 'saving' } });
+    expect(rowButton('Sermon')).toHaveTextContent('Not saved');
+    expect(rowButton('MC2')).toHaveTextContent('Saving');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent(/Saving|Not saved/);
+  });
+
+  it('shows rows through the overlay and keeps structural changes working underneath', async () => {
+    const overlay = (rows: ServicePlan['activities']) => rows.map((r) => (r.id === ACT.sermon ? { ...r, titleText: 'Message' } : r));
+    const onRowsChange = jest.fn();
+    setup({ overlay, onRowsChange });
+    expect(rowButton('Message')).toBeInTheDocument();
+    fireEvent.click(rowButton('Message'));
+    fireEvent.click(within(await openActivityMenu('Message')).getByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => expect(titles().indexOf('Message')).toBe(titles().indexOf('Just A Minute') - 1));
+    expect(onRowsChange.mock.calls.at(-1)?.[0].map((r: { id: number }) => r.id)).toContain(ACT.sermon);
+  });
+
+  it('renders bulk edit under the same header in place of the timeline, with Add activity', async () => {
+    const renderBulk = jest.fn((rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    ));
+    const { actions } = setup({ layout: 'bulk', renderBulk });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith(expect.objectContaining({ afterItemId: ACT.wrapUp })));
+    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+  });
+
+  it('opens the editor on the given activity', () => {
+    setup({ initialEditingId: ACT.sermon, renderEditor: (activity) => <p>Editing {activity.titleText}</p> });
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing Sermon');
+  });
+});

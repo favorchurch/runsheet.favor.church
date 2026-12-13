@@ -1,0 +1,246 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { PlanActivity } from '@/lib/v3/plan/types';
+import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
+import type { WorkspaceChanges } from '@/v3/workspace/types';
+import {
+  FLASH_MS,
+  LANDED_TOAST_MS,
+  editingByItem,
+  flashIds,
+  landedMessage,
+  mergeEntries,
+  otherPeople,
+  pollDelay,
+  remoteEntries,
+  toWorkspaceChanges,
+} from './model';
+import type { AwarenessClient } from './types';
+
+export interface ServiceUpdatesOptions {
+  channelId: number;
+  /** The plan's activities as shown now: names the changed activities and finds rows to tint. */
+  activities: readonly PlanActivity[];
+  client: AwarenessClient;
+  /** Someone else's change landed: reload the plan (expanded rows and the view are kept). */
+  onRemoteChange?: () => void;
+  /** The activity this person has open in the editor, announced to others as "is editing". */
+  editingItemId?: number | null;
+  /** How long the landed-change toast stays (fixtures may hold it). */
+  toastMs?: number;
+  /** Fixtures: poll this often instead of the visible/hidden cadence. */
+  pollMs?: number;
+}
+
+export interface ServiceUpdates {
+  /** False until the store answers, and when it is not configured. */
+  available: boolean;
+  /** Unseen changes by others, for the change bar, dots and Recent changes. */
+  changes?: WorkspaceChanges;
+  /** Activities to tint now because a change just landed on them. */
+  flash: ReadonlySet<number>;
+  /** Activity id -> who else is editing it. */
+  editing: Readonly<Record<number, string>>;
+  /** Everyone else on this service now. */
+  others: V3PresenceEntry[];
+  /** "Paolo Reyes changed MC2." while it shows. */
+  toast: string | null;
+  markSeen(): void;
+}
+
+const NO_IDS: ReadonlySet<number> = new Set();
+
+function isVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState !== 'hidden';
+}
+
+/**
+ * Change awareness for an open service (SPEC "Change awareness", "Collaboration"): a presence
+ * heartbeat and a change-log poll every 5 s while the page is visible, once a minute while hidden,
+ * backing off on failures. Changes by others since the last visit are marks until "Mark as seen"
+ * or leaving the service, which moves the seen marker. A change that lands while open tints its
+ * row once, shows a toast and asks for a reload. No modal and no notifications.
+ */
+export function useServiceUpdates({
+  channelId,
+  activities,
+  client,
+  onRemoteChange,
+  editingItemId = null,
+  toastMs = LANDED_TOAST_MS,
+  pollMs,
+}: ServiceUpdatesOptions): ServiceUpdates {
+  const [available, setAvailable] = useState(false);
+  const [unseen, setUnseen] = useState<V3ChangeLogEntry[]>([]);
+  const [presence, setPresence] = useState<V3PresenceEntry[]>([]);
+  const [selfId, setSelfId] = useState<number | null>(null);
+  const [flash, setFlash] = useState<ReadonlySet<number>>(NO_IDS);
+  // A new object per landing, so a repeat of the same words still restarts the timer.
+  const [toast, setToast] = useState<{ text: string } | null>(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const revision = useRef(0);
+  const started = useRef(false);
+  const activitiesRef = useRef(activities);
+  activitiesRef.current = activities;
+  const onRemoteChangeRef = useRef(onRemoteChange);
+  onRemoteChangeRef.current = onRemoteChange;
+  const editingRef = useRef(editingItemId);
+  editingRef.current = editingItemId;
+
+  useEffect(() => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let flashTimer: ReturnType<typeof setTimeout> | undefined;
+    let failures = 0;
+    let inFlight = false;
+    let self: number | null = null;
+    started.current = false;
+    revision.current = 0;
+    setAvailable(false);
+    setUnseen([]);
+    setPresence([]);
+    setFlash(NO_IDS);
+    setToast(null);
+
+    const heartbeat = async () => {
+      const editing = editingRef.current;
+      const result = await client.heartbeat({ channelId, mode: editing === null ? 'viewing' : 'editing', editingItemId: editing });
+      if (!cancelled && result.success && result.available) {
+        if (result.entry) {
+          self = result.entry.personId;
+          setSelfId(self);
+        }
+        setPresence(result.activeUsers ?? []);
+      }
+      return result;
+    };
+
+    const landed = (remote: V3ChangeLogEntry[]) => {
+      const rows = activitiesRef.current;
+      setUnseen((prev) => mergeEntries(prev, remote));
+      const ids = flashIds(remote, rows);
+      if (ids.size > 0) {
+        setFlash(ids);
+        clearTimeout(flashTimer);
+        flashTimer = setTimeout(() => setFlash(NO_IDS), FLASH_MS);
+      }
+      const text = landedMessage(remote, rows);
+      setToast(text === null ? null : { text });
+      onRemoteChangeRef.current?.();
+    };
+
+    /** First visit: who am I, where was I, and what changed since. */
+    const start = async (): Promise<boolean> => {
+      const beat = await heartbeat();
+      if (cancelled) return false;
+      if (beat.success && !beat.available) return false;
+      if (!beat.success) throw new Error(beat.error);
+      const result = await client.getAwareness(channelId);
+      if (cancelled) return false;
+      if (result.success && !result.available) return false;
+      if (!result.success || !result.awareness) throw new Error(result.error);
+      const { currentRevision, seenMarker } = result.awareness;
+      if (!seenMarker) {
+        // Never opened before: everything is new to them, so nothing is marked.
+        revision.current = currentRevision;
+        void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
+      } else if (currentRevision > seenMarker.lastSeenRevision) {
+        const log = await client.getChanges(channelId, seenMarker.lastSeenRevision);
+        if (cancelled) return false;
+        if (!log.success) throw new Error(log.error);
+        const entries = log.entries ?? [];
+        revision.current = Math.max(currentRevision, ...entries.map((e) => e.revision));
+        setUnseen(mergeEntries([], remoteEntries(entries, self)));
+      } else {
+        revision.current = currentRevision;
+      }
+      started.current = true;
+      setAvailable(true);
+      return true;
+    };
+
+    const poll = async () => {
+      const [, log] = await Promise.all([heartbeat(), client.getChanges(channelId, revision.current)]);
+      if (cancelled) return;
+      if (!log.success) throw new Error(log.error);
+      const fresh = (log.entries ?? []).filter((e) => e.revision > revision.current);
+      if (fresh.length === 0) return;
+      revision.current = Math.max(revision.current, ...fresh.map((e) => e.revision));
+      const remote = remoteEntries(fresh, self);
+      if (remote.length > 0) landed(remote);
+    };
+
+    const schedule = () => {
+      clearTimeout(timer);
+      if (!cancelled) timer = setTimeout(() => void tick(), pollMs ?? pollDelay(isVisible(), failures));
+    };
+
+    const tick = async () => {
+      if (cancelled || inFlight) return;
+      inFlight = true;
+      try {
+        if (started.current) {
+          await poll();
+        } else if (!(await start())) {
+          return; // the store is not configured (or we left): nothing to poll
+        }
+        failures = 0;
+        if (!cancelled) setNowMs(Date.now());
+      } catch {
+        failures += 1;
+      } finally {
+        inFlight = false;
+      }
+      schedule();
+    };
+
+    const onVisibility = () => {
+      if (!isVisible() || cancelled) return;
+      clearTimeout(timer);
+      void tick();
+    };
+
+    let left = false;
+    const leave = () => {
+      if (left) return;
+      left = true;
+      if (started.current) void client.markSeen({ channelId, revision: revision.current }).catch(() => undefined);
+      void client.leave(channelId).catch(() => undefined);
+    };
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pagehide', leave);
+    void tick();
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+      clearTimeout(flashTimer);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pagehide', leave);
+      leave();
+    };
+  }, [channelId, client, pollMs]);
+
+  useEffect(() => {
+    if (toast === null || !Number.isFinite(toastMs)) return;
+    const timer = setTimeout(() => setToast(null), toastMs);
+    return () => clearTimeout(timer);
+  }, [toast, toastMs]);
+
+  const markSeen = useCallback(() => {
+    setUnseen([]);
+    if (started.current) void client.markSeen({ channelId, revision: revision.current }).catch(() => undefined);
+  }, [channelId, client]);
+
+  const changes = useMemo(
+    () => toWorkspaceChanges(unseen, activities, nowMs, markSeen),
+    [unseen, activities, nowMs, markSeen],
+  );
+  const editing = useMemo(() => editingByItem(presence, selfId), [presence, selfId]);
+  const others = useMemo(() => otherPeople(presence, selfId), [presence, selfId]);
+
+  return { available, changes, flash, editing, others, toast: toast?.text ?? null, markSeen };
+}
