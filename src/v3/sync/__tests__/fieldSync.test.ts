@@ -154,6 +154,73 @@ describe('createFieldSync', () => {
     expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2, retryable: 0 });
   });
 
+  it('an invalid value cancels the queued save and remembers the last valid one until it is valid again', () => {
+    const { sync, save } = setup();
+    sync.edit(11, 'DURATION', '47', '45');
+    sync.edit(11, 'DURATION', '', '45');
+    sync.edit(11, 'DURATION', 'ab', '45');
+    jest.advanceTimersByTime(2000);
+    expect(save).not.toHaveBeenCalled();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'invalid', value: 'ab', lastValid: '47' });
+
+    sync.edit(11, 'DURATION', '48', '45');
+    expect(sync.getSnapshot().entries.get(KEY)?.lastValid).toBeUndefined();
+    jest.advanceTimersByTime(500);
+    expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '48' });
+  });
+
+  it('a save confirmed after the field went invalid does not read Saved', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '47', '45');
+    jest.advanceTimersByTime(500);
+    sync.edit(11, 'DURATION', '', '45');
+    calls[0].resolve(saved(calls[0].request));
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'invalid', base: '47', lastValid: '47' });
+    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 1, retryable: 0 });
+
+    // Back to the confirmed value: nothing more to send.
+    sync.edit(11, 'DURATION', '47', '45');
+    jest.advanceTimersByTime(2000);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(summarize(sync.getSnapshot()).kind).toBe('saved');
+  });
+
+  it('a save that fails or cannot reach the server after the field went invalid leaves it invalid, with nothing to Retry', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '47', '45');
+    sync.edit(12, 'DURATION', '30', '25');
+    jest.advanceTimersByTime(500);
+    sync.edit(11, 'DURATION', '', '45');
+    sync.edit(12, 'DURATION', 'x', '25');
+    calls[0].reject(new Error('network'));
+    calls[1].resolve({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'invalid', value: '', lastValid: '47' });
+    expect(sync.getSnapshot().entries.get(fieldKey(12, 'DURATION'))).toMatchObject({ state: 'invalid', value: 'x', lastValid: '30' });
+    expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2, retryable: 0 });
+
+    sync.retry();
+    sync.setOnline(false);
+    sync.setOnline(true);
+    jest.advanceTimersByTime(2000);
+    expect(save).toHaveBeenCalledTimes(2);
+  });
+
+  it('a reply that lands offline after the field went invalid is not sent on reconnect', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '47', '45');
+    jest.advanceTimersByTime(500);
+    sync.edit(11, 'DURATION', 'ab', '45');
+    sync.setOnline(false);
+    calls[0].reject(new Error('offline'));
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)?.state).toBe('invalid');
+    sync.setOnline(true);
+    jest.advanceTimersByTime(2000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
   it('typing back to the confirmed value needs no save; nothing is recorded for an untouched field', () => {
     const { sync, save } = setup();
     sync.edit(11, 'DURATION', '45', '45');
