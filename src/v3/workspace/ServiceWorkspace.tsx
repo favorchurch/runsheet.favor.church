@@ -3,13 +3,14 @@
 import {
   CheckIcon,
   EllipsisHorizontalIcon,
+  PencilIcon,
   PlusIcon,
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
-import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem } from '@/v3/ui';
+import { ActivityRow, Button, Dialog, Dot, Menu, Tag, Toast, type MenuItem } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
@@ -71,6 +72,12 @@ export interface ServiceWorkspaceProps {
     disclosures?: Array<'roles' | 'notes'>;
     confirmDelete?: number;
   };
+  // T12: change awareness (src/v3/awareness). Optional; without them the timeline is unchanged.
+  /** Activities to tint once (1.6 s) because someone else's change just landed on them. */
+  flash?: ReadonlySet<number>;
+  /** Activity id -> who else has it open in the editor, shown as "<name> is editing". */
+  editing?: Readonly<Record<number, string>>;
+  // end T12
 }
 
 interface UndoState {
@@ -165,6 +172,25 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     pendingFocus.current = null;
     rowRefs.current.get(id)?.focus();
   }, [rows]);
+
+  // T12: with change awareness on, a reload from Rock (a remote change) keeps the reader where
+  // they were. The anchor is read while the old rows are still on screen, then applied once the
+  // new rows render, so rows above that grew or shrank do not move the one being read.
+  const awareness = props.flash !== undefined;
+  const reloadAnchor = useRef<ReadingAnchor | null>(null);
+  useLayoutEffect(() => {
+    if (!awareness) return;
+    const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
+      .filter((row) => row.el)
+      .sort((a, b) => a.el!.getBoundingClientRect().top - b.el!.getBoundingClientRect().top);
+    reloadAnchor.current = captureReadingAnchor(onScreen, headerRef.current?.getBoundingClientRect().bottom ?? 0);
+  }, [plan.activities, awareness]);
+  useLayoutEffect(() => {
+    const anchor = reloadAnchor.current;
+    reloadAnchor.current = null;
+    if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+  }, [rows]);
+  // end T12
 
   // A reload that no longer has the activity being confirmed closes the confirmation.
   useEffect(() => {
@@ -424,7 +450,19 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
               const open = expanded.has(activity.id);
               const change = changeByItem.get(activity.id);
               const names = peopleNames(activity);
-              const title = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+              const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+              // T12: "<name> is editing" beside the title of an activity someone else has open.
+              const editor = props.editing?.[activity.id];
+              const title = editor ? (
+                <>
+                  {plainTitle}{' '}
+                  <Tag tone="quiet" icon={<PencilIcon aria-hidden="true" className="v3-ic-s" />}>
+                    {editor} is editing
+                  </Tag>
+                </>
+              ) : (
+                plainTitle
+              );
               return (
                 <ActivityRow
                   key={activity.id}
@@ -458,6 +496,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
                   expanded={open}
                   onToggle={() => toggle(activity.id)}
                   quiet={!isRelevant(activity, view)}
+                  flash={props.flash?.has(activity.id)}
                 >
                   <ActivityBody
                     activity={activity}

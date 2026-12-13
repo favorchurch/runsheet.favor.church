@@ -1,0 +1,112 @@
+import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { HISTORY_ENTRIES, HISTORY_NOW, HISTORY_TIME_ZONE } from '../fixtures/data';
+import { formatVersionTime, groupVersions, planRestore } from '../model';
+
+const plan = fixturePlan({ canEdit: true });
+
+let id = 100;
+function entry(revision: number, over: Partial<V3ChangeLogEntry>): V3ChangeLogEntry {
+  id += 1;
+  return {
+    id,
+    channelId: plan.channelId,
+    revision,
+    entryIndex: 0,
+    actorPersonId: 5,
+    actorDisplayName: 'Paolo Reyes',
+    changedAt: '2026-12-12T23:00:00.000Z',
+    itemId: ACT.sermon,
+    fieldKey: 'DURATION',
+    beforeValue: null,
+    afterValue: null,
+    summary: 'Changed',
+    ...over,
+  };
+}
+
+describe('groupVersions', () => {
+  it('lists one version per save, newest first, with time, person and summary', () => {
+    expect(groupVersions(HISTORY_ENTRIES).map((v) => [v.revision, v.by, v.summary])).toEqual([
+      [5, 'Paolo Reyes', 'Sermon: duration 42 to 45 min. Later activities moved 3 min later.'],
+      [4, 'Mara Santos', 'MC2: detail updated. Added "Next steps: Grow Class starts 10 January".'],
+      [3, 'Hannah Lim', 'Slow Songs: replaced "Still Waters" with "Even Here". Key C.'],
+      [2, 'Mara Santos', 'Moved Just A Minute before Sermon.'],
+      [1, 'Mara Santos', 'Created from template "Sunday Service".'],
+    ]);
+  });
+
+  it('joins the changes of one save in order, as sentences, without repeats', () => {
+    const versions = groupVersions([
+      entry(7, { entryIndex: 1, summary: 'Updated Lighting on "MC2"' }),
+      entry(7, { entryIndex: 0, summary: 'Duration 42 min to 45 min', changedAt: '2026-12-12T22:00:00.000Z' }),
+      entry(7, { entryIndex: 2, summary: 'Updated Lighting on "MC2"' }),
+    ]);
+    expect(versions).toEqual([
+      { revision: 7, at: '2026-12-12T22:00:00.000Z', by: 'Paolo Reyes', summary: 'Duration 42 min to 45 min. Updated Lighting on "MC2"' },
+    ]);
+  });
+
+  it('is empty for an empty log', () => {
+    expect(groupVersions([])).toEqual([]);
+  });
+});
+
+describe('formatVersionTime', () => {
+  it('says Today for this day and the weekday and date otherwise, in the given zone', () => {
+    expect(formatVersionTime('2026-12-12T23:48:00.000Z', HISTORY_NOW, HISTORY_TIME_ZONE)).toBe('Today 7:48 AM');
+    expect(formatVersionTime('2026-12-12T13:14:00.000Z', HISTORY_NOW, HISTORY_TIME_ZONE)).toBe('Sat 12 Dec 9:14 PM');
+    expect(formatVersionTime('2026-12-10T10:40:00.000Z', HISTORY_NOW, HISTORY_TIME_ZONE)).toBe('Thu 10 Dec 6:40 PM');
+    expect(formatVersionTime('2025-12-10T10:40:00.000Z', HISTORY_NOW, HISTORY_TIME_ZONE)).toBe('Wed 10 Dec 2025 6:40 PM');
+    expect(formatVersionTime('nope', HISTORY_NOW, HISTORY_TIME_ZONE)).toBe('');
+  });
+});
+
+describe('planRestore', () => {
+  it('writes back the value each later-changed field had at that version, against the current value', () => {
+    const log = [
+      entry(4, { fieldKey: 'DURATION', beforeValue: '45', afterValue: '50' }),
+      entry(3, { fieldKey: 'DURATION', beforeValue: '42', afterValue: '45' }),
+      entry(3, { entryIndex: 1, itemId: ACT.mc2, fieldKey: 'LIGHTING', beforeValue: 'House to 50%', afterValue: 'House to 40%' }),
+      entry(2, { fieldKey: 'DURATION', beforeValue: '40', afterValue: '42' }),
+    ];
+    expect(planRestore(log, 2, plan)).toEqual({
+      writes: [
+        { channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '50', value: '42' },
+        { channelId: plan.channelId, itemId: ACT.mc2, field: 'LIGHTING', baseValue: 'House to 40%', value: 'House to 50%' },
+      ],
+      skipped: 0,
+    });
+  });
+
+  it('uses the loaded value as the base when the plan has it', () => {
+    const withFields = {
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, fields: { DURATION: '55' } } : a)),
+    };
+    const { writes } = planRestore([entry(3, { beforeValue: '42', afterValue: '45' })], 2, withFields);
+    expect(writes).toEqual([{ channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '55', value: '42' }]);
+  });
+
+  it('skips structural changes, preacher notes, unknown fields and activities that are gone', () => {
+    const log = [
+      entry(6, { itemId: ACT.mc2, fieldKey: 'order', summary: 'Moved' }),
+      entry(5, { itemId: null, fieldKey: 'activity', summary: 'Created' }),
+      entry(4, { itemId: ACT.sermon, fieldKey: 'PreacherNotes', beforeValue: null, afterValue: null }),
+      entry(3, { itemId: 99_999, fieldKey: 'DURATION', beforeValue: '1', afterValue: '2' }),
+      entry(2, { itemId: ACT.sermon, fieldKey: 'NOT_A_COLUMN', beforeValue: 'a', afterValue: 'b' }),
+    ];
+    expect(planRestore(log, 1, plan)).toEqual({ writes: [], skipped: 5 });
+  });
+
+  it('writes nothing for fields already back where they were, or for the newest version', () => {
+    const log = [entry(3, { beforeValue: '45', afterValue: '42' }), entry(2, { beforeValue: '42', afterValue: '45' })];
+    expect(planRestore(log, 1, plan).writes).toEqual([]);
+    expect(planRestore(log, 3, plan)).toEqual({ writes: [], skipped: 0 });
+  });
+
+  it('restores an empty field as empty', () => {
+    const { writes } = planRestore([entry(2, { itemId: ACT.mc2, fieldKey: 'LIGHTING', beforeValue: null, afterValue: 'Haze' })], 1, plan);
+    expect(writes).toEqual([{ channelId: plan.channelId, itemId: ACT.mc2, field: 'LIGHTING', baseValue: 'Haze', value: '' }]);
+  });
+});

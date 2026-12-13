@@ -1,0 +1,157 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { SaveFieldInput, SaveFieldResult } from '@/lib/v3/plan/types';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { HISTORY_ENTRIES, HISTORY_NOW, HISTORY_TIME_ZONE } from '../fixtures/data';
+import type { HistoryClient } from '../types';
+import { VersionHistory, type VersionHistoryProps } from '../VersionHistory';
+
+const plan = fixturePlan({ canEdit: true });
+
+function client(over: Partial<HistoryClient> = {}) {
+  return {
+    listChanges: jest.fn(async () => ({ success: true, available: true, currentRevision: 5, entries: HISTORY_ENTRIES })),
+    saveField: jest.fn(
+      async (input: SaveFieldInput): Promise<SaveFieldResult> => ({
+        status: 'saved',
+        itemId: input.itemId,
+        field: input.field,
+        value: input.value,
+        history: { recorded: true, revision: 6 },
+      }),
+    ),
+    ...over,
+  };
+}
+
+function setup(props: Partial<VersionHistoryProps> = {}) {
+  const c = props.client ?? client();
+  const onRestored = jest.fn();
+  const onClose = jest.fn();
+  render(
+    <VersionHistory
+      open
+      onClose={onClose}
+      plan={plan}
+      client={c}
+      onRestored={onRestored}
+      now={HISTORY_NOW}
+      timeZone={HISTORY_TIME_ZONE}
+      {...props}
+    />,
+  );
+  return { client: c as ReturnType<typeof client>, onRestored, onClose };
+}
+
+const versions = () => within(screen.getByRole('list', { name: 'Versions' })).getAllByRole('listitem');
+
+describe('the list', () => {
+  it('lists every saved version with time, person and summary; the newest is Current', async () => {
+    setup();
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    const [current, second, , , first] = versions();
+    expect(current).toHaveTextContent('Today 7:48 AM · Paolo Reyes');
+    expect(current).toHaveTextContent('Sermon: duration 42 to 45 min. Later activities moved 3 min later.');
+    expect(current).toHaveTextContent('Current');
+    expect(within(current).queryByRole('button')).not.toBeInTheDocument();
+    expect(second).toHaveTextContent('Today 7:31 AM · Mara Santos');
+    expect(within(second).getByRole('button', { name: 'Restore the version from Today 7:31 AM' })).toBeInTheDocument();
+    expect(first).toHaveTextContent('Thu 10 Dec 6:40 PM · Mara Santos');
+    expect(screen.getByText(/Restoring adds a new version on top. Nothing is erased./)).toBeInTheDocument();
+  });
+
+  it('gives viewers the list without Restore', async () => {
+    setup({ plan: fixturePlan({ canEdit: false }) });
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    expect(screen.queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument();
+  });
+
+  it('says history needs a connection when offline, without loading', () => {
+    const { client: c } = setup({ offline: true });
+    expect(screen.getByText(/Version history needs a connection/)).toBeInTheDocument();
+    expect(c.listChanges).not.toHaveBeenCalled();
+  });
+
+  it('says when the store is not configured', async () => {
+    setup({ client: client({ listChanges: jest.fn(async () => ({ success: true, available: false })) }) });
+    expect(await screen.findByText(/not available for this runsheet yet/)).toBeInTheDocument();
+  });
+
+  it('offers Try again when loading fails', async () => {
+    const listChanges = jest
+      .fn()
+      .mockResolvedValueOnce({ success: false, available: true, error: 'x' })
+      .mockResolvedValueOnce({ success: true, available: true, entries: HISTORY_ENTRIES });
+    setup({ client: client({ listChanges }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(versions()).toHaveLength(5));
+  });
+});
+
+describe('Restore', () => {
+  it('asks first, then saves the older values as a new version on top', async () => {
+    const { client: c, onRestored } = setup();
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
+
+    const confirm = screen.getByRole('dialog', { name: 'Restore this version?' });
+    expect(confirm).toHaveTextContent('Sat 12 Dec 9:14 PM · Hannah Lim');
+    expect(confirm).toHaveTextContent('2 fields go back to how they were.');
+    expect(c.saveField).not.toHaveBeenCalled();
+
+    fireEvent.click(within(confirm).getByRole('button', { name: 'Restore version' }));
+    await screen.findByText('Restored the version from Sat 12 Dec 9:14 PM. It is saved as a new version on top.');
+    expect(c.saveField.mock.calls.map(([input]) => input)).toEqual([
+      { channelId: plan.channelId, itemId: ACT.mc2, field: 'DESCRIPTION', baseValue: HISTORY_ENTRIES[1].afterValue, value: HISTORY_ENTRIES[1].beforeValue },
+      { channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '42' },
+    ]);
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    expect(c.listChanges).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('dialog', { name: 'Restore this version?' })).not.toBeInTheDocument();
+  });
+
+  it('Cancel writes nothing', async () => {
+    const { client: c } = setup();
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Today 7:31 AM' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Restore this version?' })).getByRole('button', { name: 'Cancel' }));
+    expect(c.saveField).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog', { name: 'Restore this version?' })).not.toBeInTheDocument();
+  });
+
+  it('says what it leaves alone, and that there is nothing to restore when only structure changed', async () => {
+    setup();
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Thu 10 Dec 6:40 PM' }));
+    const confirm = screen.getByRole('dialog', { name: 'Restore this version?' });
+    expect(confirm).toHaveTextContent('Added, moved or deleted activities stay as they are now.');
+    expect(confirm).toHaveTextContent('3 fields go back');
+  });
+
+  it('reports a field someone changed meanwhile instead of overwriting it', async () => {
+    const saveField = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 'conflict', itemId: ACT.mc2, field: 'DESCRIPTION', theirs: 'x', by: null })
+      .mockResolvedValueOnce({ status: 'saved', itemId: ACT.sermon, field: 'DURATION', value: '42', history: { recorded: true } });
+    const { onRestored } = setup({ client: client({ saveField }) });
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
+    await screen.findByText('Restored 1 of 2 fields. 1 changed again while restoring and were left as they are.');
+    expect(onRestored).toHaveBeenCalled();
+  });
+
+  it('stops at a failure and says nothing else changed', async () => {
+    const saveField = jest.fn().mockResolvedValue({ status: 'failed', reason: 'unauthorized', error: 'You no longer have edit access.' });
+    const { onRestored } = setup({ client: client({ saveField }) });
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
+    await screen.findByText('Restore stopped: You no longer have edit access. 0 of 2 fields were restored. Nothing else changed.');
+    expect(saveField).toHaveBeenCalledTimes(1);
+    expect(onRestored).not.toHaveBeenCalled();
+  });
+});

@@ -446,3 +446,64 @@ describe('header and states', () => {
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
   });
 });
+
+
+// T12: change awareness props (flash, editing) and the reading position on a remote reload.
+describe('change awareness (T12)', () => {
+  const rowOf = (title: string) => rowButton(title).closest('li') as HTMLElement;
+
+  it('tints only the rows in flash, keeping the change dot', () => {
+    setup({ changes: fixtureChanges(), flash: new Set([ACT.mc2]) });
+    expect(rowOf('MC2')).toHaveClass('v3-flash');
+    expect(rowOf('Sermon')).not.toHaveClass('v3-flash');
+    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
+  });
+
+  it('tints nothing without the prop', () => {
+    setup({ changes: fixtureChanges() });
+    expect(flow().querySelector('.v3-flash')).toBeNull();
+  });
+
+  it('shows who is editing an activity', () => {
+    setup({ editing: { [ACT.slowSongs]: 'Hannah Lim' } });
+    expect(rowButton('Slow Songs')).toHaveTextContent('Hannah Lim is editing');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent('is editing');
+  });
+
+  describe('reading position', () => {
+    const ROW = 100;
+    beforeEach(() => {
+      // Each activity is 100px tall; MC2 (index 8) starts at the top of the viewport.
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const rect = (top: number, height: number) =>
+          ({ x: 0, y: top, top, left: 0, right: 800, width: 800, height, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+        if (this.tagName !== 'LI' || !this.classList.contains('v3-act')) return rect(0, 0);
+        const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
+        return rect((index - 8) * ROW, ROW);
+      });
+    });
+
+    function reload(withAwareness: boolean) {
+      const plan = fixturePlan({ canEdit: true });
+      const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, ...(withAwareness ? { flash: new Set<number>() } : {}) };
+      const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+      scrollBy.mockClear();
+      const added = { ...plan.activities[0], id: 500, title: 'Prayer', titleText: 'Prayer' };
+      rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: [added, ...plan.activities] }} />);
+      return scrollBy;
+    }
+
+    it('keeps the activity being read in place when a remote reload adds rows above it', () => {
+      const scrollBy = reload(true);
+      expect(titles()[0]).toBe('Prayer');
+      expect(scrollBy).toHaveBeenCalledWith(0, ROW);
+    });
+
+    it('leaves scrolling alone without change awareness', () => {
+      const scrollBy = reload(false);
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+  });
+});
+// end T12
