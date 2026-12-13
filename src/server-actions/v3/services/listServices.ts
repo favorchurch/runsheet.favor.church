@@ -80,8 +80,9 @@ export async function listServices(input: ListServicesInput = {}): Promise<ListS
       rows.push(row);
     }
 
+    const planning = plannerCampuses(session);
     const campuses = RUNSHEET_CAMPUS_CODES.filter(
-      (code) => rows.some((row) => row.campus === code) || plannerCampuses(session).includes(code),
+      (code) => planning.includes(code) || rows.some((row) => row.campus === code),
     );
 
     const unseen = new Set(input.unseenChannelIds || []);
@@ -93,7 +94,9 @@ export async function listServices(input: ListServicesInput = {}): Promise<ListS
     const visible = rows.filter((row) => matchesServiceFilter(row, filter));
     for (const row of visible) row.flags.changed = unseen.has(row.id);
 
-    const toCheck = groupServices(visible)
+    // Groups hold the row objects, so flags set below show in them.
+    const grouped = groupServices(visible);
+    const toCheck = grouped
       .filter((group) => group.key === 'today' || group.key === 'week')
       .flatMap((group) => group.services)
       .filter((row) => row.canEdit)
@@ -109,7 +112,7 @@ export async function listServices(input: ListServicesInput = {}): Promise<ListS
       }),
     );
 
-    return { ok: true, groups: groupServices(visible), campuses, canPlan: plannerCampuses(session).length > 0 };
+    return { ok: true, groups: grouped, campuses, canPlan: planning.length > 0 };
   } catch (error) {
     console.error('[v3/services] list failed', error instanceof Error ? error.message : error);
     return { ok: false, error: 'Could not load services from Rock. Try again.' };

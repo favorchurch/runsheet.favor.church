@@ -65,8 +65,10 @@ const fieldError = (fieldErrors: CreateServiceFieldErrors): CreateServiceResult 
 });
 const forbidden = (message: string): CreateServiceResult => ({ ok: false, code: 'forbidden', message });
 
+/** Rock answers a POST with the new id, either bare or as { Id }. */
 const toId = (result: unknown): number => {
-  const id = typeof result === 'number' ? result : Number((result as { Id?: number; id?: number } | null)?.Id ?? (result as { id?: number } | null)?.id);
+  const raw = result && typeof result === 'object' ? (result as { Id?: unknown; id?: unknown }).Id ?? (result as { id?: unknown }).id : result;
+  const id = Number(raw);
   return Number.isSafeInteger(id) && id > 0 ? id : NaN;
 };
 
