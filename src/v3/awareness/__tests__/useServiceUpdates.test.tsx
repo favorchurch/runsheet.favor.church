@@ -163,6 +163,65 @@ describe('opening a service', () => {
     expect(onRemoteChange).toHaveBeenCalledTimes(1);
   });
 
+  it('does not land your own save made between reading awareness and the log', async () => {
+    const s = store({ lastSeen: 1 });
+    const client = fakeClient(s);
+    const read = client.getAwareness.getMockImplementation()!;
+    client.getAwareness.mockImplementationOnce(async (channelId: number) => {
+      const result = await read(channelId);
+      land(s, entry(3, ME, ACT.mc2));
+      return result;
+    });
+    s.current = 2;
+    const onRemoteChange = jest.fn();
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client, onRemoteChange }));
+    await flush();
+    expect(onRemoteChange).not.toHaveBeenCalled();
+    expect(hook.result.current.flash.size).toBe(0);
+    expect(hook.result.current.toast).toBeNull();
+    await advance(POLL_VISIBLE_MS);
+    expect(client.getChanges).toHaveBeenLastCalledWith(7, 3);
+  });
+
+  describe('a change saved after the plan on screen was read', () => {
+    const LOADED = '2026-12-13T01:00:00.000Z';
+    const before = '2026-12-13T00:30:00.000Z';
+    const after = '2026-12-13T01:10:00.000Z';
+
+    it('lands (reload, tint, toast) while older changes stay marks', async () => {
+      const s = store({ lastSeen: 1 });
+      land(s, { ...entry(2, PAOLO, ACT.sermon, 'Before the plan'), changedAt: before });
+      land(s, { ...entry(3, PAOLO, ACT.mc2), changedAt: after });
+      const { onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
+      await flush();
+      expect(onRemoteChange).toHaveBeenCalledTimes(1);
+      expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
+      expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+      expect(hook.result.current.changes?.items.map((c) => c.itemId).sort()).toEqual([ACT.mc2, ACT.sermon].sort());
+    });
+
+    it('lands on a first ever visit too, marking nothing older', async () => {
+      const s = store({ lastSeen: null });
+      land(s, { ...entry(2, PAOLO, ACT.sermon, 'Before the plan'), changedAt: before });
+      land(s, { ...entry(3, PAOLO, ACT.mc2), changedAt: after });
+      const { client, onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
+      await flush();
+      expect(client.markSeen).toHaveBeenCalledWith({ channelId: 7, revision: 3 });
+      expect(onRemoteChange).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.changes?.items.map((c) => c.itemId)).toEqual([ACT.mc2]);
+    });
+
+    it('only marks when nothing was saved after the plan', async () => {
+      const s = store({ lastSeen: 1 });
+      land(s, { ...entry(2, PAOLO, ACT.sermon), changedAt: before });
+      const { onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
+      await flush();
+      expect(onRemoteChange).not.toHaveBeenCalled();
+      expect(hook.result.current.toast).toBeNull();
+      expect(hook.result.current.changes?.items).toHaveLength(1);
+    });
+  });
+
   it('marks nothing on a first ever visit and records it as seen', async () => {
     const s = store({ lastSeen: null });
     land(s, entry(4, PAOLO, ACT.mc2));

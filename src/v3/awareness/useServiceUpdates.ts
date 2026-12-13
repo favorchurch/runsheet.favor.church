@@ -31,6 +31,8 @@ export interface ServiceUpdatesOptions {
   toastMs?: number;
   /** Fixtures: poll this often instead of the visible/hidden cadence. */
   pollMs?: number;
+  /** When the shown plan was read (ISO). Changes saved after it land on opening: the plan lacks them. */
+  loadedAt?: string;
 }
 
 export interface ServiceUpdates {
@@ -70,6 +72,7 @@ export function useServiceUpdates({
   editingItemId = null,
   toastMs = LANDED_TOAST_MS,
   pollMs,
+  loadedAt,
 }: ServiceUpdatesOptions): ServiceUpdates {
   const [available, setAvailable] = useState(false);
   const [unseen, setUnseen] = useState<V3ChangeLogEntry[]>([]);
@@ -88,6 +91,8 @@ export function useServiceUpdates({
   onRemoteChangeRef.current = onRemoteChange;
   const editingRef = useRef(editingItemId);
   editingRef.current = editingItemId;
+  const loadedAtRef = useRef(loadedAt);
+  loadedAtRef.current = loadedAt;
 
   useEffect(() => {
     let cancelled = false;
@@ -142,19 +147,31 @@ export function useServiceUpdates({
       if (result.success && !result.available) return false;
       if (!result.success || !result.awareness) throw new Error(result.error);
       const { currentRevision, seenMarker } = result.awareness;
+      // Saved after the awareness read, or after the plan on screen was read: the plan may lack it,
+      // so it lands like a poll's change (reload, tint, toast) instead of only being marked.
+      const loadedMs = Date.parse(loadedAtRef.current ?? '');
+      const isNewer = (e: V3ChangeLogEntry) => e.revision > currentRevision || Date.parse(e.changedAt) > loadedMs;
       if (!seenMarker) {
         // Never opened before: everything is new to them, so nothing is marked.
         revision.current = currentRevision;
         void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
+        if (Number.isFinite(loadedMs) && currentRevision > 0) {
+          const log = await client.getChanges(channelId, 0);
+          if (cancelled) return false;
+          if (!log.success) throw new Error(log.error);
+          const entries = log.entries ?? [];
+          revision.current = Math.max(currentRevision, ...entries.map((e) => e.revision));
+          const arrived = remoteEntries(entries.filter(isNewer), self);
+          if (arrived.length > 0) landed(arrived);
+        }
       } else if (currentRevision > seenMarker.lastSeenRevision) {
         const log = await client.getChanges(channelId, seenMarker.lastSeenRevision);
         if (cancelled) return false;
         if (!log.success) throw new Error(log.error);
         const entries = log.entries ?? [];
         revision.current = Math.max(currentRevision, ...entries.map((e) => e.revision));
-        setUnseen(mergeEntries([], remoteEntries(entries.filter((e) => e.revision <= currentRevision), self)));
-        // Saved after the awareness read: the plan may predate it, so it lands like a poll's change.
-        const arrived = remoteEntries(entries.filter((e) => e.revision > currentRevision), self);
+        setUnseen(mergeEntries([], remoteEntries(entries.filter((e) => !isNewer(e)), self)));
+        const arrived = remoteEntries(entries.filter(isNewer), self);
         if (arrived.length > 0) landed(arrived);
       } else {
         revision.current = currentRevision;
