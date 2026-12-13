@@ -191,6 +191,25 @@ describe('saveField concurrency', () => {
     } finally { unblock(); fakeRock.patch = originalPatch; }
   });
 
+  it('times out a delayed Redis claim and releases a late successful lease without writing', async () => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let finish!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { finish = resolve; });
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => cmd[0] === 'SET' ? await pending as never : 1 as never);
+    try {
+      const save = saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' });
+      await jest.advanceTimersByTimeAsync(2100);
+      expect(await save).toMatchObject({ status: 'failed', reason: 'rock-error', error: expect.stringMatching(/try again/i) });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      const set = jest.mocked(redisCommand).mock.calls.find(([cmd]) => cmd[0] === 'SET')![0];
+      finish('OK');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, set[1], set[2]]);
+      expect(fakeRock.dataWrites()).toEqual([]);
+    } finally { jest.useRealTimers(); }
+  });
+
   it('returns a try-again error without writing when the lock is unavailable', async () => {
     jest.mocked(isRedisEnabled).mockReturnValue(true);
     jest.mocked(redisCommand).mockResolvedValue(null);

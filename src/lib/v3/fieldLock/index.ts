@@ -12,6 +12,27 @@ const locks = new Map<string, { token: string; expires: number }>();
 const RENEW = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
 
+async function claimRedis(key: string, token: string, deadline: number): Promise<boolean> {
+  let expired = false;
+  let timeout: ReturnType<typeof setTimeout>;
+  const command = redisCommand<string>(['SET', key, token, 'NX', 'EX', TTL_SECONDS]).then(async (result) => {
+    if (result !== 'OK') return false;
+    if (expired || Date.now() >= deadline) {
+      await redisCommand(['EVAL', RELEASE, 1, key, token]);
+      return false;
+    }
+    return true;
+  });
+  const limit = new Promise<false>((resolve) => {
+    timeout = setTimeout(() => { expired = true; resolve(false); }, Math.max(0, deadline - Date.now()));
+  });
+  try {
+    return await Promise.race([command, limit]);
+  } finally {
+    clearTimeout(timeout!);
+  }
+}
+
 export async function acquireFieldLock(channelId: number, itemId: number, field: string): Promise<(() => Promise<void>) | null> {
   const key = `runsheet:v3:field:${channelId}:${itemId}:${field}`;
   const token = randomUUID();
@@ -20,7 +41,7 @@ export async function acquireFieldLock(channelId: number, itemId: number, field:
   do {
     let acquired = false;
     if (redis) {
-      acquired = (await redisCommand<string>(['SET', key, token, 'NX', 'EX', TTL_SECONDS])) === 'OK';
+      acquired = await claimRedis(key, token, deadline);
     } else {
       const now = Date.now();
       if ((locks.get(key)?.expires ?? 0) <= now) {
