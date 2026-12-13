@@ -77,7 +77,10 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           <div className="v3-brand-row">
             <span className="v3-brand">
               <RunsheetIcon onDark decorative />
-              <span className="v3-brand-word v3-lbl">Runsheet</span>
+              <span className="v3-brand-word v3-lbl">
+                Runsheet{' '}
+                <span className="v3-brand-sub">Studio</span>
+              </span>
             </span>
             <button
               type="button"
