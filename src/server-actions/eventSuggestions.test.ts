@@ -339,7 +339,7 @@ describe('resolveEventSuggestion', () => {
 });
 
 describe('store configuration', () => {
-  it.each(['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY'])('without %s every action reports suggestions unavailable', async (name) => {
+  it.each(['SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY', 'SUPABASE_PREFIX'])('without %s every action reports suggestions unavailable', async (name) => {
     delete process.env[name];
 
     mockSession.mockResolvedValue(mnlViewer);
@@ -361,12 +361,13 @@ describe('store configuration', () => {
     expect(mockCreateClient).not.toHaveBeenCalled();
   });
 
-  it('defaults to the runsheet_ prefix', async () => {
-    delete process.env.SUPABASE_PREFIX;
+  it('fails closed on a blank prefix instead of defaulting to runsheet_', async () => {
+    process.env.SUPABASE_PREFIX = '   ';
     mockSession.mockResolvedValue(mnlViewer);
 
-    expect((await suggestEvent(leadersNight)).success).toBe(true);
-    expect(db.rows('runsheet_event_suggestions')).toHaveLength(1);
+    expect(await suggestEvent(leadersNight)).toEqual({ success: false, error: UNAVAILABLE });
+    expect(mockCreateClient).not.toHaveBeenCalled();
+    expect(db.rows('runsheet_event_suggestions')).toHaveLength(0);
   });
 });
 
@@ -500,6 +501,63 @@ describe('accept races and recovery', () => {
 
     expect(result).toMatchObject({ success: true, suggestion: { status: 'accepted', resolvedByPersonId: 21, createdRunsheetIds: [501, 502] } });
     expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('retakes a re-accept that died mid-create after an earlier partial accept', async () => {
+    const pending = await seedPending();
+    // An earlier accept made one session, failed the other and reopened the row.
+    rows()[0].created_runsheet_ids = [501];
+    mockSession.mockResolvedValue(mnlEditor);
+    mockCreate.mockImplementationOnce(async () => {
+      throw new Error('function timeout');
+    });
+
+    expect((await resolveEventSuggestion({ id: pending.id, action: 'accept' })).success).toBe(false);
+    expect(rows()[0]).toMatchObject({ status: 'accepted', created_runsheet_ids: [] });
+
+    rows()[0].resolved_at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    createdOk([501, 502]);
+    const result = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
+
+    expect(result).toMatchObject({ success: true, suggestion: { status: 'accepted', createdRunsheetIds: [501, 502] } });
+    expect(result.alreadyResolved).toBeUndefined();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('lets only one of several concurrent retries retake a stalled accept', async () => {
+    const pending = await seedPending();
+    Object.assign(rows()[0], {
+      status: 'accepted',
+      resolved_by_person_id: 99,
+      resolved_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    });
+    mockSession.mockResolvedValue(mnlEditor);
+    createdOk([501]);
+
+    const results = await Promise.all(
+      [1, 2, 3].map(() => resolveEventSuggestion({ id: pending.id, action: 'accept' })),
+    );
+
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+    expect(results.filter((r) => r.success && !r.alreadyResolved)).toHaveLength(1);
+    expect(rows()[0]).toMatchObject({ status: 'accepted', created_runsheet_ids: [501] });
+  });
+
+  it('never retakes an old accept that stored its runsheets', async () => {
+    const pending = await seedPending();
+    Object.assign(rows()[0], {
+      status: 'accepted',
+      resolved_by_person_id: 99,
+      created_runsheet_ids: [501],
+      resolved_at: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+    });
+    mockSession.mockResolvedValue(mnlEditor);
+
+    const result = await resolveEventSuggestion({ id: pending.id, action: 'accept' });
+
+    expect(result).toMatchObject({ success: true, alreadyResolved: true });
+    expect(mockCreate).not.toHaveBeenCalled();
+    expect(rows()[0]).toMatchObject({ resolved_by_person_id: 99, created_runsheet_ids: [501] });
   });
 
   it('does not retake an accept that may still be running', async () => {

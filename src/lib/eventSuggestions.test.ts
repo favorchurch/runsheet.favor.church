@@ -7,6 +7,8 @@ import {
   isSuggestionId,
   normalizeEventSuggestionInput,
   resolveSupabasePrefix,
+  isStalledAccept,
+  STALLED_ACCEPT_MS,
   toEventSuggestion,
   type EventSuggestionInput,
 } from './eventSuggestions';
@@ -14,10 +16,27 @@ import {
 const ROOT = path.resolve(__dirname, '..', '..');
 const base: EventSuggestionInput = { campus: 'MNL', title: 'Leaders Night', date: '2026-12-20', sessionTimes: ['7PM'] };
 
+describe('isStalledAccept', () => {
+  const now = Date.parse('2026-12-13T12:00:00Z');
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+
+  it.each([
+    ['accepted, no ids, old', { status: 'accepted', created_runsheet_ids: [], resolved_at: ago(STALLED_ACCEPT_MS) }, true],
+    ['accepted, ids stored, old', { status: 'accepted', created_runsheet_ids: [501], resolved_at: ago(STALLED_ACCEPT_MS * 6) }, false],
+    ['accepted, no ids, recent', { status: 'accepted', created_runsheet_ids: [], resolved_at: ago(STALLED_ACCEPT_MS - 1000) }, false],
+    ['accepted, no resolved_at', { status: 'accepted', created_runsheet_ids: [], resolved_at: null }, false],
+    ['pending', { status: 'pending', created_runsheet_ids: [], resolved_at: ago(STALLED_ACCEPT_MS * 6) }, false],
+    ['dismissed', { status: 'dismissed', created_runsheet_ids: [], resolved_at: ago(STALLED_ACCEPT_MS * 6) }, false],
+  ] as Array<[string, Record<string, unknown>, boolean]>)('%s -> %p', (_label, row, expected) => {
+    expect(isStalledAccept(row as any, now)).toBe(expected);
+  });
+});
+
 describe('resolveSupabasePrefix', () => {
-  it('defaults to runsheet_ when unset or blank', () => {
-    expect(resolveSupabasePrefix(undefined)).toBe('runsheet_');
-    expect(resolveSupabasePrefix('  ')).toBe('runsheet_');
+  it('has no default: unset or blank is refused', () => {
+    expect(resolveSupabasePrefix(undefined)).toBeNull();
+    expect(resolveSupabasePrefix('')).toBeNull();
+    expect(resolveSupabasePrefix('  ')).toBeNull();
   });
 
   it('accepts runsheet_ prefixes of lowercase letters, digits and underscores', () => {

@@ -11,7 +11,6 @@ import {
   parseCampusLocalIsoDate,
 } from './runsheetEvents';
 
-export const DEFAULT_SUPABASE_PREFIX = 'runsheet_';
 /** Safe Postgres identifier prefix; every table this app owns starts with it. */
 export const SUPABASE_PREFIX_PATTERN = /^runsheet_[a-z0-9_]*$/;
 /** Keeps `<prefix>event_suggestions_pending_dedupe_key` within Postgres's 63-byte limit. */
@@ -87,9 +86,14 @@ export interface NormalizedEventSuggestion {
 
 export type Validated<T> = { ok: true; value: T } | { ok: false; error: string };
 
-/** The configured prefix, or null when it is not a safe identifier prefix. */
+/**
+ * The configured prefix, or null when it is unset or not a safe identifier
+ * prefix. There is no default: an unset prefix must not silently point a
+ * preview deployment at the production table.
+ */
 export function resolveSupabasePrefix(raw: string | undefined): string | null {
-  const prefix = (raw ?? '').trim() || DEFAULT_SUPABASE_PREFIX;
+  const prefix = (raw ?? '').trim();
+  if (!prefix) return null;
   return prefix.length <= MAX_SUPABASE_PREFIX_LENGTH && SUPABASE_PREFIX_PATTERN.test(prefix) ? prefix : null;
 }
 
