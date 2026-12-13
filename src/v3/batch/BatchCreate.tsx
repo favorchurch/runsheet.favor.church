@@ -191,7 +191,7 @@ const TAGS: Record<RowTag, { icon: ReactNode; text: string; tone: string }> = {
   fail: { icon: <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />, text: 'Not created', tone: 'v3-tag-bad' },
   skip: { icon: <DocumentTextIcon aria-hidden="true" className="v3-ic-s" />, text: 'Has a runsheet', tone: 'v3-tag-quiet' },
   skipped: { icon: <DocumentTextIcon aria-hidden="true" className="v3-ic-s" />, text: 'Skipped', tone: 'v3-tag-quiet' },
-  bare: { icon: <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />, text: 'Created without template', tone: 'v3-tag-warn' },
+  bare: { icon: <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />, text: 'Created with default content', tone: 'v3-tag-warn' },
 };
 
 function BatchListRow({
@@ -320,7 +320,7 @@ export function BatchRunBody({
           const state: RowTag =
             !running && row.state === 'skip'
               ? 'skipped'
-              : run.fromTemplate && row.state === 'done' && row.startApplied === false
+              : row.state === 'done' && row.startApplied === false
                 ? 'bare'
                 : row.state;
           return (
