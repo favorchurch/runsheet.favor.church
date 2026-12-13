@@ -22,6 +22,8 @@ import {
   partitionRunsheetChannelsByRecency,
   sortRunsheetChannels,
 } from '@/lib/runsheetDate';
+import { groupRunsheetEvents, type RunsheetEventGroup } from '@/lib/runsheetEvents';
+import { formatWordyDate } from '@/lib/growRunsheets';
 import {
   prefetchRunsheetDetails,
   runsheetQueryKeys,
@@ -175,6 +177,98 @@ function RunsheetCard({ channel, accessScope, onSelect, onPrefetch }: RunsheetCa
   );
 }
 
+interface RunsheetEventGroupCardProps {
+  group: RunsheetEventGroup;
+  channels: RunsheetChannelOption[];
+  accessScope: string;
+  onSelect: (id: number) => void;
+  onPrefetch: (id: number) => void;
+}
+
+function RunsheetEventGroupCard({
+  group,
+  channels,
+  accessScope,
+  onSelect,
+  onPrefetch,
+}: RunsheetEventGroupCardProps) {
+  const queryClient = useQueryClient();
+  const campusStyle = getCampusBadgeStyle(group.campus);
+  const dateDisplay = formatChannelDateDisplay(channels[0]?.name || '') || formatWordyDate(group.date);
+
+  return (
+    <div
+      data-testid={`runsheet-event-group-${group.key}`}
+      className="flex flex-col justify-between w-full min-h-[170px] p-5 rounded-2xl border border-slate-200/90 bg-white text-left shadow-xs space-y-3"
+    >
+      <div>
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-center gap-2 flex-wrap min-w-0">
+            <h3 className="text-lg sm:text-xl font-extrabold tracking-tight text-slate-900 break-words">
+              {group.title}
+            </h3>
+            <span
+              className={`inline-flex items-center rounded-lg border px-2.5 py-0.5 text-xs font-bold tracking-wide uppercase shrink-0 ${campusStyle.className}`}
+            >
+              {campusStyle.label}
+            </span>
+          </div>
+          <span className="inline-flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2 py-0.5 text-xs font-semibold text-slate-600 shrink-0">
+            {channels.length} sessions
+          </span>
+        </div>
+
+        {dateDisplay && (
+          <p className="mt-1.5 flex items-center gap-1.5 text-xs font-medium text-slate-500">
+            <HiCalendarDays className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+            <span>{dateDisplay}</span>
+          </p>
+        )}
+      </div>
+
+      <div className="pt-2 border-t border-slate-100 space-y-1.5">
+        {channels.map((channel) => {
+          const timeDisplay = channel.time || extractChannelTime(channel.name) || channel.name;
+          const cachedDetails = queryClient.getQueryData<{ success: boolean; data?: RunsheetDetails }>(
+            runsheetQueryKeys.details(channel.id, accessScope),
+          );
+          const itemCount = cachedDetails?.data?.items?.length;
+
+          return (
+            <button
+              key={channel.id}
+              type="button"
+              onClick={() => onSelect(channel.id)}
+              onMouseEnter={() => onPrefetch(channel.id)}
+              onFocus={() => onPrefetch(channel.id)}
+              data-testid={`runsheet-card-${channel.id}`}
+              data-channel-id={channel.id}
+              aria-label={`Select runsheet ${channel.name}`}
+              className="group flex w-full items-center justify-between gap-2 rounded-xl border border-slate-200/80 bg-slate-50/70 px-3 py-2 text-left transition-all hover:border-blue-400 hover:bg-blue-50/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 cursor-pointer"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span className="text-sm font-bold text-slate-900 group-hover:text-blue-700">
+                  {timeDisplay}
+                </span>
+                {itemCount !== undefined && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-slate-500">
+                    <HiDocumentText className="h-3 w-3 text-blue-500" />
+                    <span>{itemCount}</span>
+                  </span>
+                )}
+              </div>
+              <span className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 group-hover:text-blue-700 shrink-0">
+                <span>Open</span>
+                <HiArrowRight className="h-3.5 w-3.5 group-hover:translate-x-0.5 transition-transform" />
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 function RunsheetCardSkeleton() {
   return (
     <div className="flex flex-col justify-between w-full min-h-[160px] p-5 rounded-2xl border border-slate-200 bg-white shadow-xs animate-pulse">
@@ -293,6 +387,44 @@ export function RunsheetLandingView({
     const { upcoming, past } = partitionRunsheetChannelsByRecency(matches);
     return [...sortRunsheetChannels(upcoming), ...sortRunsheetChannels(past, 'desc')];
   }, [channels, searchQuery, campusFilter, effectiveKind]);
+
+  // Group multi-session events together while preserving chronological order.
+  const landingItems = useMemo(() => {
+    const channelToGroup = new Map<number, RunsheetEventGroup>();
+    for (const group of groupRunsheetEvents(filteredChannels)) {
+      if (group.sessions.length < 2) continue;
+      for (const session of group.sessions) {
+        channelToGroup.set(session.channelId, group);
+      }
+    }
+
+    const items: Array<
+      | { type: 'single'; channel: RunsheetChannelOption }
+      | { type: 'group'; group: RunsheetEventGroup; channels: RunsheetChannelOption[] }
+    > = [];
+    const groupedEntries = new Map<
+      string,
+      { type: 'group'; group: RunsheetEventGroup; channels: RunsheetChannelOption[] }
+    >();
+
+    for (const channel of filteredChannels) {
+      const group = channelToGroup.get(channel.id);
+      if (!group) {
+        items.push({ type: 'single', channel });
+        continue;
+      }
+      const existing = groupedEntries.get(group.key);
+      if (existing) {
+        existing.channels.push(channel);
+      } else {
+        const entry = { type: 'group' as const, group, channels: [channel] };
+        groupedEntries.set(group.key, entry);
+        items.push(entry);
+      }
+    }
+
+    return items;
+  }, [filteredChannels]);
 
   return (
     <div className="w-full max-w-6xl mx-auto py-3 sm:py-5 px-1 space-y-3.5 sm:space-y-4">
@@ -479,15 +611,26 @@ export function RunsheetLandingView({
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 xl:gap-5">
-          {filteredChannels.map((channel) => (
-            <RunsheetCard
-              key={channel.id}
-              channel={channel}
-              accessScope={accessScope}
-              onSelect={onSelectChannel}
-              onPrefetch={handlePrefetch}
-            />
-          ))}
+          {landingItems.map((item) =>
+            item.type === 'group' ? (
+              <RunsheetEventGroupCard
+                key={item.group.key}
+                group={item.group}
+                channels={item.channels}
+                accessScope={accessScope}
+                onSelect={onSelectChannel}
+                onPrefetch={handlePrefetch}
+              />
+            ) : (
+              <RunsheetCard
+                key={item.channel.id}
+                channel={item.channel}
+                accessScope={accessScope}
+                onSelect={onSelectChannel}
+                onPrefetch={handlePrefetch}
+              />
+            ),
+          )}
 
           {/* Quick Create Card if Editor */}
           {canEdit && onCreateNew && (
