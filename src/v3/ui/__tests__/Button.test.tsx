@@ -32,6 +32,23 @@ describe('Button states', () => {
     expect(onClick).not.toHaveBeenCalled();
   });
 
+  it('busy submit buttons block form submission but stay focusable', () => {
+    const onSubmit = jest.fn((event: { preventDefault: () => void }) => event.preventDefault());
+    render(
+      <form onSubmit={onSubmit}>
+        <Button type="submit" busy busyLabel="Saving">
+          Save
+        </Button>
+      </form>,
+    );
+    const button = screen.getByRole('button', { name: 'Saving' });
+    expect(button).toBeEnabled();
+    button.focus();
+    expect(button).toHaveFocus();
+    fireEvent.click(button);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
   it('icon buttons carry an accessible name', () => {
     render(<IconButton label="Close" icon={<svg />} />);
     expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument();

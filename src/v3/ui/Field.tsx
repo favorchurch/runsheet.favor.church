@@ -2,7 +2,9 @@
 
 import { ExclamationCircleIcon, MinusIcon, PlusIcon } from '@heroicons/react/24/outline';
 import {
+  useEffect,
   useId,
+  useState,
   type InputHTMLAttributes,
   type ReactNode,
   type SelectHTMLAttributes,
@@ -20,8 +22,9 @@ interface FieldFrameProps {
   className?: string;
 }
 
-function useFieldIds(error: ReactNode, describedBy?: string) {
-  const id = useId();
+function useFieldIds(error: ReactNode, describedBy?: string, ownId?: string) {
+  const generated = useId();
+  const id = ownId ?? generated;
   const errorId = `${id}-err`;
   return {
     id,
@@ -60,12 +63,12 @@ function Frame({
 export type TextFieldProps = FieldFrameProps & Omit<InputHTMLAttributes<HTMLInputElement>, 'className'>;
 
 export function TextField({ label, hint, error, status, className, ...input }: TextFieldProps) {
-  const ids = useFieldIds(error, input['aria-describedby']);
+  const ids = useFieldIds(error, input['aria-describedby'], input.id);
   return (
     <Frame {...ids} label={label} hint={hint} error={error} status={status} className={className}>
       <input
         {...input}
-        id={input.id ?? ids.id}
+        id={ids.id}
         className="v3-inp"
         aria-invalid={error ? true : undefined}
         aria-describedby={ids.describedBy}
@@ -77,12 +80,12 @@ export function TextField({ label, hint, error, status, className, ...input }: T
 export type TextAreaProps = FieldFrameProps & Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'className'>;
 
 export function TextArea({ label, hint, error, status, className, ...input }: TextAreaProps) {
-  const ids = useFieldIds(error, input['aria-describedby']);
+  const ids = useFieldIds(error, input['aria-describedby'], input.id);
   return (
     <Frame {...ids} label={label} hint={hint} error={error} status={status} className={className}>
       <textarea
         {...input}
-        id={input.id ?? ids.id}
+        id={ids.id}
         className="v3-inp"
         aria-invalid={error ? true : undefined}
         aria-describedby={ids.describedBy}
@@ -95,12 +98,12 @@ export type SelectProps = FieldFrameProps &
   Omit<SelectHTMLAttributes<HTMLSelectElement>, 'className'> & { children: ReactNode };
 
 export function Select({ label, hint, error, status, className, children, ...input }: SelectProps) {
-  const ids = useFieldIds(error, input['aria-describedby']);
+  const ids = useFieldIds(error, input['aria-describedby'], input.id);
   return (
     <Frame {...ids} label={label} hint={hint} error={error} status={status} className={className}>
       <select
         {...input}
-        id={input.id ?? ids.id}
+        id={ids.id}
         className="v3-inp"
         aria-invalid={error ? true : undefined}
         aria-describedby={ids.describedBy}
@@ -128,6 +131,14 @@ export function Stepper({
   unit?: string;
 }) {
   const id = useId();
+  // Typing is free-form; the value is parsed and clamped on blur or Enter.
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    const next = /^\d+$/.test(draft.trim()) ? Math.max(min, Number(draft.trim())) : value;
+    setDraft(String(next));
+    if (next !== value) onChange(next);
+  };
   return (
     <div className="v3-field">
       <label className="v3-lab" htmlFor={id}>
@@ -137,7 +148,7 @@ export function Stepper({
         <button
           type="button"
           aria-label={`Decrease ${label.toLowerCase()}`}
-          disabled={value - step < min}
+          disabled={value <= min}
           onClick={() => onChange(Math.max(min, value - step))}
         >
           <MinusIcon aria-hidden="true" className="v3-ic" />
@@ -146,10 +157,11 @@ export function Stepper({
           id={id}
           inputMode="numeric"
           aria-describedby={`${id}-unit`}
-          value={String(value)}
-          onChange={(event) => {
-            const next = Number.parseInt(event.target.value, 10);
-            if (Number.isFinite(next) && next >= min) onChange(next);
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') commit();
           }}
         />
         <button type="button" aria-label={`Increase ${label.toLowerCase()}`} onClick={() => onChange(value + step)}>

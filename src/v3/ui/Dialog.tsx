@@ -6,6 +6,9 @@ import { IconButton } from './Button';
 import { cx } from './cx';
 import { getTabbable } from './focus';
 
+/** Open dialogs, innermost last. Only the innermost one handles Escape and traps Tab. */
+const openStack: object[] = [];
+
 export interface DialogProps {
   open: boolean;
   onClose: () => void;
@@ -49,6 +52,8 @@ export function Dialog({
 
   useEffect(() => {
     if (!open) return;
+    const token = {};
+    openStack.push(token);
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
     if (panel) {
@@ -57,9 +62,13 @@ export function Dialog({
       target.focus();
     }
 
+    // Bubble phase on document: widgets inside the dialog (a Menu) see Escape first and mark it
+    // handled with preventDefault, so one Escape closes only the innermost layer.
     const onKeyDown = (event: KeyboardEvent) => {
+      if (openStack[openStack.length - 1] !== token) return;
       if (event.key === 'Escape') {
-        event.stopPropagation();
+        if (event.defaultPrevented) return;
+        event.preventDefault();
         onCloseRef.current();
         return;
       }
@@ -82,10 +91,11 @@ export function Dialog({
         first.focus();
       }
     };
-    document.addEventListener('keydown', onKeyDown, true);
+    document.addEventListener('keydown', onKeyDown);
 
     return () => {
-      document.removeEventListener('keydown', onKeyDown, true);
+      document.removeEventListener('keydown', onKeyDown);
+      openStack.splice(openStack.indexOf(token), 1);
       const back = returnFocusTarget.current?.current ?? opener;
       if (back && back.isConnected) back.focus();
     };

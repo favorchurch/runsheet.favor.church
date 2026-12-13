@@ -75,6 +75,7 @@ export function Menu({
   }, [open]);
 
   const openAt = (index: number) => {
+    if (items.length === 0) return;
     setActive(index);
     setOpen(true);
   };
@@ -100,7 +101,7 @@ export function Menu({
   };
 
   const onMenuKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    const count = items.length;
+    const count = Math.max(items.length, 1);
     switch (event.key) {
       case 'ArrowDown':
         event.preventDefault();
@@ -145,6 +146,7 @@ export function Menu({
         className={triggerClassName ?? 'v3-btn v3-btn-icon'}
         aria-haspopup="menu"
         aria-expanded={open}
+        disabled={items.length === 0}
         aria-controls={open ? menuId : undefined}
         aria-label={label}
         onClick={() => (open ? close(false) : openAt(startIndex()))}

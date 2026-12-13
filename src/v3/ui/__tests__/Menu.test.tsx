@@ -115,4 +115,22 @@ describe('Menu keyboard movement', () => {
     expect(band).toHaveAttribute('aria-checked', 'true');
     expect(screen.getByRole('menuitemradio', { name: 'All' })).toHaveAttribute('aria-checked', 'false');
   });
+
+  it('does not open with no items, so the keyboard is never trapped', () => {
+    const trigger = setup([]);
+    expect(trigger).toBeDisabled();
+    fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    fireEvent.keyDown(trigger, { key: 'ArrowUp' });
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('a trigger click while open closes it', () => {
+    const trigger = setup(items());
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menu')).toBeInTheDocument();
+    fireEvent.click(trigger);
+    expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+  });
 });
