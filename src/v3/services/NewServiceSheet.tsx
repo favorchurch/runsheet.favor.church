@@ -216,7 +216,8 @@ function SheetBody({
 
   const options = planning.find((p) => p.campus === form.campus) ?? planning[0];
   const key = choicesKey(form.campus, form.type, form.date);
-  const current: ChoicesState | undefined = withAdded(isIsoDate(form.date) ? choices[key] : undefined, added?.key === key ? added.fallback : null);
+  const loaded: ChoicesState | undefined = isIsoDate(form.date) ? choices[key] : undefined;
+  const current = withAdded(loaded, added?.key === key ? added.fallback : null);
   const mayAdd = current?.status === 'ready' ? current.canAddSchedule : Boolean(options.canAddSchedules[form.type]);
   const timeZone = current?.status === 'ready' ? current.timeZone : options.timeZone;
   const isNew = form.schedule === NEW_SCHEDULE;
@@ -551,19 +552,19 @@ function SheetBody({
             <span className="v3-hint">From Rock · {typeLabel}</span>
           </legend>
           {!isIsoDate(form.date) ? <p className="v3-ns-line v3-muted">Choose a date to see its Rock schedules.</p> : null}
-          {current?.status === 'loading' ? (
+          {loaded?.status === 'loading' ? (
             <p className="v3-ns-line v3-muted" role="status">
               <Spinner />
               Loading schedules from Rock
             </p>
           ) : null}
-          {current?.status === 'offline' ? (
+          {loaded?.status === 'offline' ? (
             <p className="v3-ns-line v3-muted">Rock schedules need a connection to load.</p>
           ) : null}
-          {current?.status === 'error' ? (
+          {loaded?.status === 'error' ? (
             <div className="v3-ns-line">
               <Note tone="bad">
-                <span>{current.message}</span>
+                <span>{loaded.message}</span>
               </Note>
               <Button
                 onClick={() => {
