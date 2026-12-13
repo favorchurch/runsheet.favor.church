@@ -247,6 +247,31 @@ describe('reconnect', () => {
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
   });
 
+  it('lets Try again send what failed while a conflict card is still undecided', async () => {
+    const mixed: Reply = (op) =>
+      op.kind === 'saveField' && op.field === 'ACTIVITYTITLE'
+        ? { status: 'conflict', itemId: ACT.sermon, field: 'ACTIVITYTITLE', theirs: 'Message', by: PAOLO }
+        : { status: 'failed', reason: 'rock-error', error: 'Rock is busy.' };
+    const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon, reply: mixed });
+    await typeTitleOffline(store);
+    fireEvent.change(within(editor()).getByLabelText('Duration in minutes'), { target: { value: '50' } });
+    await waitFor(async () => expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(2));
+    goOnline();
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
+    expect(within(sheet).getByText('0 of 1 decided')).toBeInTheDocument();
+    const tryAgain = within(sheet).getByRole('button', { name: 'Try again' });
+    expect(tryAgain).toBeEnabled();
+    srv.applyBatch.mockImplementation(async (ops: OfflineOp[]) => ({
+      success: true,
+      results: ops.map((op) => ({ opId: op.opId, result: saved(op) })),
+    }));
+    fireEvent.click(tryAgain);
+    await waitFor(() => expect(srv.applyBatch).toHaveBeenCalledTimes(2));
+    expect(srv.applyBatch.mock.calls[1][0]).toEqual([expect.objectContaining({ kind: 'saveField', field: 'DURATION', value: '50' })]);
+  });
+
   it('Discard removes the changes only after confirming', async () => {
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
     srv.applyBatch.mockRejectedValue(new TypeError('Failed to fetch'));

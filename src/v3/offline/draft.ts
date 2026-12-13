@@ -149,18 +149,17 @@ export function mergeLateChanges(
     // The sync sent the typed value; the person had gone back to the start, so that goes out next.
     next = recordField(next, { itemId: field.itemId, field: field.field, value: field.base ?? '', loaded: field.value });
   }
+  // Each reverse move is sent against the order the reverse moves before it leave.
+  let after = orderAfterMoves(
+    sent.base.activities.map((a) => a.id),
+    sent.moves,
+  );
   const reverse = [...undone].reverse().map((move) => {
-    const after = orderAfterMoves(
-      sent.base.activities.map((a) => a.id),
-      sent.moves,
-    );
     const index = after.indexOf(move.itemId);
-    return {
-      opId: newOpId(),
-      itemId: move.itemId,
-      direction: move.direction === 'up' ? ('down' as const) : ('up' as const),
-      baseAfterItemId: index > 0 ? after[index - 1] : null,
-    };
+    const direction = move.direction === 'up' ? ('down' as const) : ('up' as const);
+    const step = { opId: newOpId(), itemId: move.itemId, direction, baseAfterItemId: index > 0 ? after[index - 1] : null };
+    after = orderAfterMoves(after, [step]);
+    return step;
   });
   next = { ...next, moves: [...next.moves, ...reverse, ...lateMoves] };
   return next.status === 'failed' || next.status === 'access' ? next : { ...next, status: 'local' };

@@ -114,6 +114,22 @@ describe('changes made while a sync was on its way', () => {
     ]);
   });
 
+  it('undoes two sent moves of the same activity, each against the order the one before leaves', () => {
+    const [p, x, a] = order;
+    let sent = recordMove(fresh(), a, 'up', order);
+    sent = recordMove(sent, a, 'up', orderAfterMoves(order, sent.moves));
+    expect(orderAfterMoves(order, sent.moves).slice(0, 3)).toEqual([a, p, x]);
+    let current = recordMove(sent, a, 'down', orderAfterMoves(order, sent.moves));
+    current = recordMove(current, a, 'down', orderAfterMoves(order, current.moves));
+    expect(current.moves).toEqual([]);
+    const merged = mergeLateChanges(null, sent, current, MARA)!;
+    expect(merged.moves).toEqual([
+      expect.objectContaining({ itemId: a, direction: 'down', baseAfterItemId: null }),
+      expect.objectContaining({ itemId: a, direction: 'down', baseAfterItemId: p }),
+    ]);
+    expect(orderAfterMoves(orderAfterMoves(order, sent.moves), merged.moves)).toEqual(order);
+  });
+
   it('keeps a field typed after the send, based on the value that was sent', () => {
     const sent = recordField(fresh(), { itemId: ACT.sermon, field: 'LIGHTING', value: 'a', loaded: '' });
     const current = recordField(sent, { itemId: ACT.sermon, field: 'LIGHTING', value: 'ab', loaded: 'a' });

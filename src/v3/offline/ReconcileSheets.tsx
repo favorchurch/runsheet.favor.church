@@ -240,6 +240,8 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
   const failed = draft.status === 'failed';
   const unsent = draft.fields.length + new Set(draft.moves.map((m) => m.itemId)).size;
   const ready = decided === cards.length;
+  // Try again first sends what is still waiting, which needs no decisions (only applying them does).
+  const retrySends = unsent > 0 || draft.failedStage === 'sync';
   const pending = pendingCount(draft);
   const others = review?.others ?? 0;
   const othersBy = review?.othersBy ?? [];
@@ -252,7 +254,7 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
         </span>
       ) : null}
       <Button onClick={onClose}>Decide later</Button>
-      <Button variant="primary" disabled={!ready && !busy} busy={busy} busyLabel="Syncing" onClick={onApply}>
+      <Button variant="primary" disabled={!ready && !busy && !(failed && retrySends)} busy={busy} busyLabel="Syncing" onClick={onApply}>
         {failed ? 'Try again' : 'Apply and sync'}
       </Button>
     </>
