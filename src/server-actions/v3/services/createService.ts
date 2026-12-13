@@ -2,6 +2,7 @@
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -46,6 +47,8 @@ export type CreateServiceResult =
     }
   /** Fix the fields; nothing was written. */
   | { ok: false; code: 'validation'; fieldErrors: CreateServiceFieldErrors }
+  /** The same service is being created by another request right now; nothing was written by this one. */
+  | { ok: false; code: 'in_progress'; message: string }
   /** Not allowed; nothing was written. */
   | { ok: false; code: 'forbidden'; message: string }
   /** Rock refused the schedule; nothing was created. Keep the sheet and its entries. */
@@ -92,7 +95,11 @@ function templateRows(items: RunsheetItemRow[]): RunsheetItemRow[] {
  * Sign-Up Group, Location or workflow (F2). A schedule with the same name and
  * timing already in that category is reused, so a retry never adds a second.
  */
-async function addRockSchedule(name: string, rule: ScheduleRule, categoryId: number): Promise<number> {
+async function addRockSchedule(
+  name: string,
+  rule: ScheduleRule,
+  categoryId: number,
+): Promise<{ id: number; created: boolean }> {
   const iCalendarContent = buildScheduleICal(rule);
   const escaped = name.replace(/'/g, "''");
   const existing = ((await rockGet(
@@ -105,13 +112,45 @@ async function addRockSchedule(name: string, rule: ScheduleRule, categoryId: num
   )) || []) as Array<{ Id: number; iCalendarContent?: string }>;
   const wanted = icalTimingLines(iCalendarContent).join('\n');
   const same = existing.find((s) => icalTimingLines(s.iCalendarContent || '').join('\n') === wanted);
-  if (same && toId(same.Id)) return toId(same.Id);
+  if (same && toId(same.Id)) return { id: toId(same.Id), created: false };
 
   const id = toId(
     await rockPost('/Schedules', { Name: name, IsActive: true, iCalendarContent, CategoryId: categoryId }),
   );
   if (Number.isNaN(id)) throw new Error('Rock returned no schedule id');
-  return id;
+  return { id, created: true };
+}
+
+const CREATE_LOCK_TTL_SECONDS = 120;
+const memoryLocks = new Map<string, number>();
+
+/**
+ * Claims the right to create one service (keyed by its title), so a double
+ * submit cannot add two schedules or two runsheets. Redis when configured,
+ * else this instance's memory.
+ */
+async function claimCreate(key: string): Promise<boolean> {
+  if (isRedisEnabled()) {
+    try {
+      return (await redisCommand<string>(['SET', key, '1', 'NX', 'EX', CREATE_LOCK_TTL_SECONDS])) === 'OK';
+    } catch (error) {
+      console.warn('[v3/services] create lock unavailable, using memory', error instanceof Error ? error.message : error);
+    }
+  }
+  const now = Date.now();
+  if ((memoryLocks.get(key) ?? 0) > now) return false;
+  memoryLocks.set(key, now + CREATE_LOCK_TTL_SECONDS * 1000);
+  return true;
+}
+
+async function releaseCreate(key: string): Promise<void> {
+  memoryLocks.delete(key);
+  if (!isRedisEnabled()) return;
+  try {
+    await redisCommand(['DEL', key]);
+  } catch {
+    // The lock expires on its own.
+  }
 }
 
 /** Replaces a new runsheet's activities with the chosen start; false when Rock did not take them. */
@@ -210,37 +249,59 @@ export async function createService(input: CreateServiceInput): Promise<CreateSe
     const access = await assertRunsheetEditAccess(session, title);
     if (!access.allowed) return forbidden(access.error || CREATE_SERVICE_ERRORS.type);
 
-    if (newSchedule) {
-      try {
-        scheduleId = await addRockSchedule(newSchedule.name, newSchedule.rule, newSchedule.categoryId);
-      } catch (error) {
-        console.error('[v3/services] Rock refused the schedule', error instanceof Error ? error.message : error);
-        return { ok: false, code: 'schedule_rejected', message: CREATE_SERVICE_ERRORS.scheduleRejected };
-      }
+    const lockKey = `runsheet:v3:create-service:${title.toLowerCase()}`;
+    if (!(await claimCreate(lockKey))) {
+      return { ok: false, code: 'in_progress', message: CREATE_SERVICE_ERRORS.inProgress };
     }
-
-    const runsheetFailed = (): CreateServiceResult =>
-      newSchedule
-        ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
-        : { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
-
-    let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
     try {
-      created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
-    } catch (error) {
-      console.error('[v3/services] runsheet create threw', error instanceof Error ? error.message : error);
-      return runsheetFailed();
+      return await writeService(title, scheduleId, newSchedule, startRows);
+    } finally {
+      await releaseCreate(lockKey);
     }
-    if (!created.success || !created.id) return runsheetFailed();
-
-    const base = { ok: true as const, channelId: created.id, title, scheduleId: scheduleId!, scheduleCreated: Boolean(newSchedule) };
-    if (created.skipped) return { ...base, existed: true, startApplied: false };
-
-    // rockCreateServiceRunsheet starts from the campus default; swap in the chosen start.
-    const startApplied = startRows ? await replaceActivities(created.id, created.data?.items, startRows) : true;
-    return { ...base, existed: false, startApplied };
   } catch (error) {
     console.error('[v3/services] create service failed', error instanceof Error ? error.message : error);
     return { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
   }
+}
+
+/** The Rock writes, in order: schedule (if new), runsheet, starting activities. */
+async function writeService(
+  title: string,
+  existingScheduleId: number | null,
+  newSchedule: { name: string; rule: ScheduleRule; categoryId: number } | null,
+  startRows: RunsheetItemRow[] | null,
+): Promise<CreateServiceResult> {
+  let scheduleId = existingScheduleId;
+  let scheduleCreated = false;
+  if (newSchedule) {
+    try {
+      const added = await addRockSchedule(newSchedule.name, newSchedule.rule, newSchedule.categoryId);
+      scheduleId = added.id;
+      scheduleCreated = added.created;
+    } catch (error) {
+      console.error('[v3/services] Rock refused the schedule', error instanceof Error ? error.message : error);
+      return { ok: false, code: 'schedule_rejected', message: CREATE_SERVICE_ERRORS.scheduleRejected };
+    }
+  }
+
+  const runsheetFailed = (): CreateServiceResult =>
+    newSchedule
+      ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
+      : { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
+
+  let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
+  try {
+    created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
+  } catch (error) {
+    console.error('[v3/services] runsheet create threw', error instanceof Error ? error.message : error);
+    return runsheetFailed();
+  }
+  if (!created.success || !created.id) return runsheetFailed();
+
+  const base = { ok: true as const, channelId: created.id, title, scheduleId: scheduleId!, scheduleCreated };
+  if (created.skipped) return { ...base, existed: true, startApplied: false };
+
+  // rockCreateServiceRunsheet starts from the campus default; swap in the chosen start.
+  const startApplied = startRows ? await replaceActivities(created.id, created.data?.items, startRows) : true;
+  return { ...base, existed: false, startApplied };
 }

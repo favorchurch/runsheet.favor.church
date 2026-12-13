@@ -3,6 +3,7 @@ import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
@@ -15,6 +16,7 @@ import { CATEGORY_TREE, SUNDAY_9AM } from './testRock';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn() }));
+jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(), redisCommand: jest.fn() }));
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/server-actions/rockCreateServiceRunsheet', () => ({ rockCreateServiceRunsheet: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
@@ -103,11 +105,54 @@ describe('createService with a new schedule', () => {
     expect(create).toHaveBeenCalledWith('BNE Friday Night Youth // December 18, 2026 // 7PM', 13, undefined, { skipIfExists: true });
   });
 
-  it('reuses a schedule with the same name and timing instead of adding another', async () => {
+  it('reuses a schedule with the same name and timing in the same folder instead of adding another', async () => {
     asEditor();
     sameNamed = [{ Id: 444, iCalendarContent: onceIcal.replace(/\r\n/g, '\n') }];
+    const result = await createService({
+      campus: 'MNL',
+      type: 'events',
+      date: '2026-12-24',
+      newSchedule: { ...once, name: "Pastor's Carols" },
+    });
+    expect(result).toMatchObject({ ok: true, scheduleId: 444, scheduleCreated: false });
+    expect(post).not.toHaveBeenCalled();
+    const lookup = get.mock.calls.find(([url, params]) => url === '/Schedules' && String(params?.$filter).includes('Name eq'));
+    expect(lookup?.[1]?.$filter).toBe("CategoryId eq 305 and IsActive eq true and Name eq 'Pastor''s Carols'");
+  });
+
+  it('adds a new schedule when the same-named one runs at another time', async () => {
+    asEditor();
+    sameNamed = [{ Id: 444, iCalendarContent: onceIcal.replace('T180000', 'T170000') }];
     const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
-    expect(result).toMatchObject({ ok: true, scheduleId: 444, scheduleCreated: true });
+    expect(result).toMatchObject({ ok: true, scheduleId: 901, scheduleCreated: true });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('lets only one of two simultaneous submits write to Rock', async () => {
+    asEditor();
+    const request = { campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once };
+    const results = await Promise.all([createService(request), createService(request)]);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(results.map((r) => (r.ok ? 'ok' : r.code)).sort()).toEqual(['in_progress', 'ok']);
+    // The claim is released afterwards, so a later retry goes through.
+    expect(await createService(request)).toMatchObject({ ok: true });
+  });
+
+  it('uses Redis for the claim when it is configured', async () => {
+    asEditor();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockResolvedValue(null as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toMatchObject({ ok: false, code: 'in_progress' });
+    expect(jest.mocked(redisCommand).mock.calls[0][0]).toEqual([
+      'SET',
+      'runsheet:v3:create-service:mnl christmas eve candlelight // december 24, 2026 // 6pm',
+      '1',
+      'NX',
+      'EX',
+      120,
+    ]);
     expect(post).not.toHaveBeenCalled();
   });
 

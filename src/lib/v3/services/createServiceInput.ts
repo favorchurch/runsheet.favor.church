@@ -67,7 +67,8 @@ export const CREATE_SERVICE_ERRORS = {
   scheduleRejected: 'Rock did not accept the schedule, so nothing was created. Check the details and try again.',
   runsheetFailed: 'The runsheet could not be created in Rock. Try again.',
   runsheetFailedAfterSchedule:
-    'The schedule was added to Rock, but the runsheet could not be created. Choose the schedule and try again.',
+    'The schedule was added to Rock, but the runsheet could not be created. Try again; the schedule will not be added twice.',
+  inProgress: 'This service is already being created. Wait a moment, then check Services.',
 } as const;
 
 const isId = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;

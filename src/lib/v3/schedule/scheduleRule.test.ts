@@ -102,6 +102,21 @@ describe('validateScheduleRule', () => {
     expect(validateScheduleRule('2026-12-24', input)).toEqual({ ok: false, errors });
   });
 
+  it('refuses an unknown repeat value instead of treating it as one time', () => {
+    expect(validateScheduleRule('2026-12-24', { ...ok, repeats: 'Weekly' as never, days: ['FR'] })).toEqual({
+      ok: false,
+      errors: { repeats: SCHEDULE_MESSAGES.repeats },
+    });
+    expect(validateScheduleRule('2026-12-24', { ...ok, repeats: undefined })).toEqual({ ok: true, name: ok.name, rule: once });
+  });
+
+  it('needs the days as a list, not a string that happens to contain a code', () => {
+    expect(validateScheduleRule('2026-12-24', { ...ok, repeats: 'weekly', days: 'SUN' as never })).toEqual({
+      ok: false,
+      errors: { days: SCHEDULE_MESSAGES.days },
+    });
+  });
+
   it('reports every failing field at once', () => {
     const result = validateScheduleRule('2026-12-24', { repeats: 'weekly', days: [] });
     expect(result).toEqual({

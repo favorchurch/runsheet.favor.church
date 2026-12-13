@@ -35,6 +35,7 @@ export interface NewScheduleInput {
 /** Field errors keyed by the form field they sit under. Wording follows SPEC section 6. */
 export interface ScheduleFieldErrors {
   name?: string;
+  repeats?: string;
   time?: string;
   days?: string;
   lastDate?: string;
@@ -43,6 +44,7 @@ export interface ScheduleFieldErrors {
 
 export const SCHEDULE_MESSAGES = {
   name: 'Enter a schedule name.',
+  repeats: 'Choose One time or Weekly.',
   timeMissing: 'Enter a start and an end time.',
   timeOrder: 'End time must be after start time.',
   days: 'Choose at least one day.',
@@ -99,10 +101,13 @@ export function validateScheduleRule(
   // HH:mm strings compare in clock order. A service past midnight is refused, as in RSVP.
   else if (endTime <= startTime) errors.time = SCHEDULE_MESSAGES.timeOrder;
 
+  // A missing value is the form's default, One time; anything else unknown is refused, not guessed.
+  if (input.repeats != null && input.repeats !== 'once' && input.repeats !== 'weekly') {
+    errors.repeats = SCHEDULE_MESSAGES.repeats;
+  }
   const weekly = input.repeats === 'weekly';
-  const days = weekly
-    ? WEEKDAYS.filter((d) => (input.days || []).includes(d))
-    : [];
+  const chosen: readonly unknown[] = Array.isArray(input.days) ? input.days : [];
+  const days = weekly ? WEEKDAYS.filter((d) => chosen.includes(d)) : [];
   if (weekly && days.length === 0) errors.days = SCHEDULE_MESSAGES.days;
 
   const lastDate = weekly && input.lastDate ? input.lastDate : undefined;
