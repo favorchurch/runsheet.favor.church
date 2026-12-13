@@ -28,11 +28,12 @@ function Results({ outcomes, now }: { outcomes: CopyOutcome[]; now: Date }) {
             </Note>
           );
         }
-        const clean = outcome.failed.length === 0 && outcome.skipped.length === 0;
+        const clean = outcome.failed.length === 0 && outcome.skipped.length === 0 && outcome.replaced.length === 0;
         return (
           <Note key={outcome.target.channelId} tone={clean ? 'ok' : 'warn'}>
             <b>{name}.</b> {outcome.copied === 1 ? '1 change copied.' : `${outcome.copied} changes copied.`}
             {outcome.alreadyThere > 0 ? ` ${outcome.alreadyThere} already matched.` : ''}
+            {outcome.replaced.length > 0 ? ` Replaced this service's own version: ${outcome.replaced.join('; ')}.` : ''}
             {outcome.skipped.length > 0 ? ` Not copied, no matching activity: ${outcome.skipped.join('; ')}.` : ''}
             {outcome.failed.map((failure) => ` ${failure.summary}: ${failure.error}`).join('')}
           </Note>

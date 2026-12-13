@@ -55,6 +55,10 @@ export function laterPlan(channelId: number, name: string): ServicePlan {
   }));
 }
 
+function mc2Detail(): string {
+  return sourcePlan().activities.find((a) => a.id === ACT.mc2)!.detail;
+}
+
 export const SERVICES: ServiceOption[] = [
   { channelId: SOURCE_ID, name: 'MNL Sunday Service // December 13, 2026 // 9AM', time: '9AM' },
   { channelId: 2292, name: 'MNL Sunday Service // December 13, 2026 // 11AM', time: '11AM' },
@@ -82,7 +86,7 @@ function entry(id: number, itemId: number, fieldKey: string, beforeValue: string
 /** The recent changes of the 9:00 AM plan, oldest first. */
 export const CHANGE_LOG: V3ChangeLogEntry[] = [
   entry(1, ACT.sermon, 'DURATION', '42', '45'),
-  entry(2, ACT.mc2, 'DESCRIPTION', '<p>Pray out of worship</p>', '<p>Pray out of worship</p>' + NEXT_STEPS),
+  entry(2, ACT.mc2, 'DESCRIPTION', mc2Detail().replace(NEXT_STEPS, ''), mc2Detail()),
   entry(3, MC1_ID, 'PLATFORM', 'Migs Fernandez', 'Liza Ramos'),
 ];
 

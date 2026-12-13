@@ -38,6 +38,8 @@ export function DuplicateSheet({
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The server never answered, so the copy may exist. */
+  const [uncertain, setUncertain] = useState(false);
 
   const name = duplicateName(sourceName, date, time);
   const dateError = touched && !duplicateName(sourceName, date, '12:00') ? 'Choose a date.' : undefined;
@@ -48,12 +50,14 @@ export function DuplicateSheet({
     if (busy || !name) return;
     setBusy(true);
     setError(null);
+    setUncertain(false);
     try {
       const result = await api.duplicateService({ channelId, name });
       if (result.success) onDuplicated(result.channelId);
       else setError(result.error);
     } catch {
-      setError('Could not duplicate this service right now.');
+      setUncertain(true);
+      setError('Could not confirm the duplicate. Check Services before trying again, it may have been created.');
     } finally {
       setBusy(false);
     }
@@ -82,7 +86,7 @@ export function DuplicateSheet({
       {error ? (
         <div role="alert" className="v3-act-gap">
           <Note tone="bad">
-            <b>{error}</b> Nothing was created. Your entries are still here.
+            <b>{error}</b> {uncertain ? '' : 'Nothing was created. '}Your entries are still here.
           </Note>
         </div>
       ) : null}

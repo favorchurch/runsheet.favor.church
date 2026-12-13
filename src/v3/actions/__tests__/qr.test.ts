@@ -201,6 +201,35 @@ describe('encodeQr', () => {
     expect(modules[size - 8][8]).toBe(true);
   });
 
+  it.each([2, 3, 4, 5, 6])('draws the alignment pattern of version %i at its fixed place', (version) => {
+    const bytes = { 2: 20, 3: 40, 4: 60, 5: 80, 6: 100 }[version as 2 | 3 | 4 | 5 | 6];
+    const { modules, size, version: got } = encodeQr('x'.repeat(bytes), 'M');
+    expect(got).toBe(version);
+    const centre = size - 7;
+    for (let dy = -2; dy <= 2; dy += 1) {
+      for (let dx = -2; dx <= 2; dx += 1) {
+        expect(modules[centre + dy][centre + dx]).toBe(Math.max(Math.abs(dx), Math.abs(dy)) !== 1);
+      }
+    }
+  });
+
+  it('writes valid version information, twice, from version 7', () => {
+    const { modules, size, version } = encodeQr('x'.repeat(120), 'M');
+    expect(version).toBe(7);
+    for (const transpose of [false, true]) {
+      let bits = 0;
+      for (let i = 0; i < 18; i += 1) {
+        const a = size - 11 + (i % 3);
+        const b = Math.floor(i / 3);
+        if ((transpose ? modules[a][b] : modules[b][a]) === true) bits |= 1 << i;
+      }
+      expect(bits >>> 12).toBe(version);
+      let rem = bits >>> 12;
+      for (let i = 0; i < 12; i += 1) rem = (rem << 1) ^ ((rem >>> 11) * 0x1f25);
+      expect(rem & 0xfff).toBe(bits & 0xfff);
+    }
+  });
+
   it('picks the smallest version that fits and grows with the text', () => {
     expect(encodeQr('a', 'M').version).toBe(1);
     expect(encodeQr('x'.repeat(14), 'M').version).toBe(1);

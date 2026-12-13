@@ -124,8 +124,9 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   const canEdit = plan.canEdit;
   const open = (next: ActionSheet) => () => setSheet(next);
   const close = () => setSheet(null);
-  const done = (message: string) => {
-    setSheet(null);
+  /** A sheet that finishes after it was closed, or after another sheet opened, must not close that one. */
+  const done = (finished: ActionSheet) => (message: string) => {
+    setSheet((current) => (current === finished ? null : current));
     setToast(message);
   };
 
@@ -168,7 +169,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
 
       {sheet === 'share' ? <ShareSheet url={serviceShareUrl(plan.channelId, props.origin ?? APP_URL)} onClose={close} /> : null}
       {sheet === 'export' ? (
-        <ExportSheet channelId={plan.channelId} initialView={props.view ?? 'all'} savedAt={props.savedAt} api={api} onClose={close} onDone={done} />
+        <ExportSheet channelId={plan.channelId} initialView={props.view ?? 'all'} savedAt={props.savedAt} api={api} onClose={close} onDone={done('export')} />
       ) : null}
       {canEdit && sheet === 'duplicate' ? (
         <DuplicateSheet
@@ -186,7 +187,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
       {canEdit && sheet === 'compare' ? (
         <CompareSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onCopyChanges={() => setSheet('copy')} />
       ) : null}
-      {canEdit && sheet === 'copy' ? <CopyChangesSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done} /> : null}
+      {canEdit && sheet === 'copy' ? <CopyChangesSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
       {canEdit && sheet === 'delete' ? (
         <DeleteServiceSheet
           channelId={plan.channelId}

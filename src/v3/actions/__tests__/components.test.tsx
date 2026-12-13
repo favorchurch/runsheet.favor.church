@@ -122,6 +122,19 @@ describe('CompareSheet (D11)', () => {
     expect(loadPlan).toHaveBeenCalledWith(2293);
   });
 
+  it('drops a slow answer for a service that is no longer picked', async () => {
+    let releaseFirst: (value: { success: true; plan: ReturnType<typeof laterPlan> }) => void = () => undefined;
+    const first = new Promise<{ success: true; plan: ReturnType<typeof laterPlan> }>((resolve) => (releaseFirst = resolve));
+    const loadPlan = jest.fn((id: number) => (id === 2292 ? first : Promise.resolve({ success: true as const, plan: { ...sourcePlan(), channelId: id } })));
+    render(<CompareSheet plan={sourcePlan()} api={api({ loadPlan })} now={FIXTURE_NOW} onClose={() => undefined} />);
+    await screen.findByText('Comparing');
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2293' } });
+    expect(await screen.findByText('0 differences.')).toBeInTheDocument();
+    await act(async () => releaseFirst({ success: true, plan: laterPlan(2292, SERVICES[1].name) }));
+    expect(screen.getByText('0 differences.')).toBeInTheDocument();
+    expect(screen.queryByText('3 differences.')).not.toBeInTheDocument();
+  });
+
   it('shows an error with Try again when the other service cannot be read', async () => {
     const loadPlan = jest.fn().mockResolvedValueOnce({ success: false, error: 'No access' }).mockResolvedValue({ success: true, plan: laterPlan(2292, SERVICES[1].name) });
     render(<CompareSheet plan={sourcePlan()} api={api({ loadPlan })} now={FIXTURE_NOW} onClose={() => undefined} />);
@@ -213,6 +226,14 @@ describe('CopyChangesSheet (M41)', () => {
     expect(await screen.findByText(/Change history is not available right now/)).toBeInTheDocument();
   });
 
+  it("says when it replaced a service's own version", async () => {
+    const own = laterPlan(2292, SERVICES[1].name);
+    const diverged = { ...own, activities: own.activities.map((a) => (a.id === 11 ? { ...a, durationMinutes: 50, fields: { ...a.fields, DURATION: '50' } } : a)) };
+    setup({ loadPlan: async (id) => ({ success: true, plan: id === 2292 ? diverged : laterPlan(id, SERVICES[2].name) }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy 2 changes' }));
+    expect(await screen.findByText(/Replaced this service's own version: Sermon: duration 45 min/)).toBeInTheDocument();
+  });
+
   it('shows an error with Try again when services cannot be listed', async () => {
     const listServices = jest.fn().mockResolvedValueOnce({ success: false, error: 'x' }).mockResolvedValue({ success: true, services: SERVICES });
     setup({ listServices });
@@ -248,6 +269,15 @@ describe('DuplicateSheet', () => {
     expect(screen.getByText('Choose a date.')).toBeInTheDocument();
     expect(screen.getByText('Choose a start time.')).toBeInTheDocument();
     expect(duplicateService).not.toHaveBeenCalled();
+  });
+
+  it('does not claim nothing was created when the server never answered', async () => {
+    const duplicateService = jest.fn().mockRejectedValue(new Error('network'));
+    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={() => undefined} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('it may have been created');
+    expect(alert).not.toHaveTextContent('Nothing was created');
   });
 
   it('shows the server error and keeps the entries', async () => {
@@ -436,6 +466,25 @@ describe('ServiceActionsHost', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Delete service' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/services'));
     expect(deleteService).toHaveBeenCalledWith(2291);
+  });
+
+  it('a copy that finishes after its sheet was closed does not close the sheet now open', async () => {
+    let release: (value: unknown) => void = () => undefined;
+    const slow = new Promise((resolve) => (release = resolve));
+    const saveField = jest.fn(async (input) => {
+      await slow;
+      return { status: 'saved' as const, itemId: input.itemId, field: input.field, value: input.value, history: { recorded: true } };
+    });
+    renderHost({ initialSheet: 'copy', api: api({ saveField }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy 2 changes' }));
+    await waitFor(() => expect(saveField).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete service' }));
+    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toBeInTheDocument();
+    await act(async () => release(undefined));
+    await screen.findByText(/changes copied to 2 services\./);
+    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toBeInTheDocument();
   });
 
   it('opens the new service after duplicating', async () => {

@@ -33,7 +33,8 @@ export async function duplicateService(input: DuplicateServiceInput): Promise<Du
 
   try {
     const existing = await rockGetAvailableRunsheetChannels(true);
-    if (existing.success && existing.channels.some((channel) => channel.name.trim().toLowerCase() === name.toLowerCase())) {
+    if (!existing.success) return { success: false, error: DUPLICATE_FAILED };
+    if (existing.channels.some((channel) => channel.name.trim().toLowerCase() === name.toLowerCase())) {
       return { success: false, error: 'A service with this name already exists. Choose another date or time.' };
     }
 

@@ -68,8 +68,12 @@ export function buildCopyCandidates(plan: ServicePlan, entries: readonly V3Chang
   const seenTitles = new Map<string, number>();
   for (const activity of plan.activities) {
     const fields = planFieldValues(plan, activity);
-    // Occurrence counts activities by their title now; a renamed one is counted by its old title below.
-    const titleKey = matchTitle(activity);
+    // Other services still have the title this activity had before a rename, so that is what it is
+    // matched by, for the rename and for every other field edited on it.
+    const titleId = `${activity.id}:${TITLE_FIELD_KEY}`;
+    const titleField = fields.find((f) => f.key === TITLE_FIELD_KEY)!;
+    const renamedFrom = firstBefore.has(titleId) && !sameValue(titleField, firstBefore.get(titleId)!) ? plainText(firstBefore.get(titleId)!).toLowerCase() : null;
+    const titleKey = renamedFrom ?? matchTitle(activity);
     const occurrenceNow = seenTitles.get(titleKey) ?? 0;
     seenTitles.set(titleKey, occurrenceNow + 1);
     for (const field of fields) {
@@ -78,12 +82,11 @@ export function buildCopyCandidates(plan: ServicePlan, entries: readonly V3Chang
       if (!resolveFieldKind(field.key, plan.columns)) continue;
       const before = firstBefore.get(id)!;
       if (sameValue(field, before)) continue;
-      const renamed = field.key === TITLE_FIELD_KEY;
-      const beforeTitle = renamed ? plainText(before) : '';
+      const beforeTitle = field.key === TITLE_FIELD_KEY ? plainText(before) : '';
       out.push({
         id,
         itemId: activity.id,
-        matchTitle: renamed ? beforeTitle.toLowerCase() : titleKey,
+        matchTitle: titleKey,
         occurrence: occurrenceNow,
         fieldKey: field.key,
         fieldKind: field.kind,
@@ -148,6 +151,8 @@ export interface CopyOutcome {
   alreadyThere: number;
   /** Not copied because the service has no matching activity or field. */
   skipped: string[];
+  /** Saved over this service's own, different value: the person should know. */
+  replaced: string[];
   /** Tried and not saved, with the reason. */
   failed: Array<{ summary: string; error: string }>;
   /** The service could not be read, so nothing was tried. */
@@ -169,7 +174,7 @@ export async function copyChanges(
   const prepare = input.prepare ?? prepareSaveFieldInput;
   const outcomes: CopyOutcome[] = [];
   for (const target of input.targets) {
-    const outcome: CopyOutcome = { target, copied: 0, alreadyThere: 0, skipped: [], failed: [] };
+    const outcome: CopyOutcome = { target, copied: 0, alreadyThere: 0, skipped: [], replaced: [], failed: [] };
     outcomes.push(outcome);
     let plan: ServicePlan;
     try {
@@ -193,7 +198,7 @@ export async function copyChanges(
       if (reason === 'already') outcome.alreadyThere += 1;
       else outcome.skipped.push(candidate.summary);
     }
-    for (const write of work.writes) {
+    for (const [index, write] of work.writes.entries()) {
       const summary = write.candidate.summary;
       try {
         const payload: SaveFieldInput = prepare(plan, {
@@ -204,11 +209,17 @@ export async function copyChanges(
           value: write.candidate.after,
         });
         const result = await api.saveField(payload);
-        if (result.status === 'saved') outcome.copied += 1;
-        else if (result.status === 'conflict') outcome.failed.push({ summary, error: 'Someone changed it while you were copying. Nothing was overwritten.' });
+        if (result.status === 'saved') {
+          outcome.copied += 1;
+          if (write.replacesOwn) outcome.replaced.push(summary);
+        } else if (result.status === 'conflict') outcome.failed.push({ summary, error: 'Someone changed it while you were copying. Nothing was overwritten.' });
         else {
           outcome.failed.push({ summary, error: result.error });
-          if (result.reason === 'unauthorized' || result.reason === 'not-found') break;
+          if (result.reason === 'unauthorized') {
+            // Edit access is gone for the whole service: say so for what was never tried.
+            for (const rest of work.writes.slice(index + 1)) outcome.failed.push({ summary: rest.candidate.summary, error: 'Not attempted.' });
+            break;
+          }
         }
       } catch {
         outcome.failed.push({ summary, error: 'It could not be saved.' });
@@ -226,5 +237,5 @@ export function copySummary(outcomes: readonly CopyOutcome[]): string {
 }
 
 export function copyHadProblems(outcomes: readonly CopyOutcome[]): boolean {
-  return outcomes.some((o) => o.error || o.failed.length > 0 || o.skipped.length > 0);
+  return outcomes.some((o) => o.error || o.failed.length > 0 || o.skipped.length > 0 || o.replaced.length > 0);
 }

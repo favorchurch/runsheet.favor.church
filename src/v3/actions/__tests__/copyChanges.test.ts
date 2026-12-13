@@ -40,6 +40,40 @@ describe('buildCopyCandidates (M41)', () => {
   });
 });
 
+describe('renamed activities', () => {
+  const twoSongs = (plan: ServicePlan, secondTitle: string): ServicePlan => {
+    const sermon = plan.activities.find((a) => a.id === ACT.sermon)!;
+    const mk = (id: number, title: string, duration: number) => ({ ...sermon, id, title, titleText: title, durationMinutes: duration, fields: { ...sermon.fields, ACTIVITYTITLE: title, DURATION: String(duration) } });
+    return { ...plan, activities: [mk(101, 'Song', 5), mk(102, secondTitle, 6)] };
+  };
+  const entry = (id: number, itemId: number, fieldKey: string, beforeValue: string, afterValue: string) => ({ ...CHANGE_LOG[0], id, revision: id, itemId, fieldKey, beforeValue, afterValue });
+
+  it('matches a renamed second activity by its old title and position, not the first with that title', () => {
+    const here = twoSongs(sourcePlan(), 'Worship');
+    const rename = buildCopyCandidates(here, [entry(1, 102, 'ACTIVITYTITLE', 'Song', 'Worship')]);
+    expect(rename).toHaveLength(1);
+    expect(rename[0]).toMatchObject({ matchTitle: 'song', occurrence: 1, summary: 'Song: title "Worship"' });
+    const target = twoSongs(laterPlan(2292, SERVICES[1].name), 'Song');
+    const plan = planCopyToTarget(rename, target);
+    expect(plan.writes.map((w) => w.targetItemId)).toEqual([102]);
+  });
+
+  it('matches other fields of a renamed activity by the old title too', () => {
+    const here = twoSongs(sourcePlan(), 'Worship');
+    const found = buildCopyCandidates(here, [entry(1, 102, 'ACTIVITYTITLE', 'Song', 'Worship'), entry(2, 102, 'DURATION', '4', '6')]);
+    expect(found.map((c) => [c.fieldKey, c.matchTitle, c.occurrence])).toEqual([
+      ['ACTIVITYTITLE', 'song', 1],
+      ['DURATION', 'song', 1],
+    ]);
+    const target = twoSongs(laterPlan(2292, SERVICES[1].name), 'Song');
+    const longer = { ...target, activities: target.activities.map((a) => (a.id === 102 ? { ...a, durationMinutes: 9, fields: { ...a.fields, DURATION: '9' } } : a)) };
+    expect(planCopyToTarget(found, longer).writes.map((w) => [w.targetItemId, w.candidate.fieldKey])).toEqual([
+      [102, 'ACTIVITYTITLE'],
+      [102, 'DURATION'],
+    ]);
+  });
+});
+
 describe('planCopyToTarget', () => {
   const target = laterPlan(2292, SERVICES[1].name);
 
@@ -118,11 +152,45 @@ describe('copyChanges', () => {
     expect(outcome.failed).toEqual([{ summary: 'Sermon: duration 45 min', error: expect.stringContaining('Nothing was overwritten') }]);
   });
 
-  it('stops a target after an authorization failure and survives a thrown save', async () => {
+  it('stops a target after an authorization failure and reports what was never tried', async () => {
     const denied = fakeApi([{ status: 'failed', reason: 'unauthorized', error: 'Not allowed' }]);
     const [stopped] = await copyChanges(denied.api, { candidates, targets: [SERVICES[1]], prepare: identity });
     expect(denied.calls).toHaveLength(1);
-    expect(stopped.failed).toEqual([{ summary: 'Sermon: duration 45 min', error: 'Not allowed' }]);
+    expect(stopped.copied).toBe(0);
+    expect(stopped.failed).toEqual([
+      { summary: 'Sermon: duration 45 min', error: 'Not allowed' },
+      { summary: 'MC2: detail', error: 'Not attempted.' },
+      { summary: 'MC1: people (Liza Ramos)', error: 'Not attempted.' },
+    ]);
+  });
+
+  it('carries on after one activity was deleted (not-found) and reports it', async () => {
+    const gone = fakeApi([{ status: 'failed', reason: 'not-found', error: 'This activity was deleted.' }]);
+    const [outcome] = await copyChanges(gone.api, { candidates, targets: [SERVICES[1]], prepare: identity });
+    expect(gone.calls).toHaveLength(3);
+    expect(outcome.copied).toBe(2);
+    expect(outcome.failed).toEqual([{ summary: 'Sermon: duration 45 min', error: 'This activity was deleted.' }]);
+  });
+
+  it('writes one at a time and in order', async () => {
+    let inFlight = 0;
+    let most = 0;
+    const base = fakeApi();
+    const api = {
+      ...base.api,
+      saveField: jest.fn(async (input: SaveFieldInput) => {
+        inFlight += 1;
+        most = Math.max(most, inFlight);
+        await new Promise((r) => setTimeout(r, 1));
+        inFlight -= 1;
+        return { status: 'saved' as const, itemId: input.itemId, field: input.field, value: input.value, history: { recorded: true } };
+      }),
+    };
+    await copyChanges(api, { candidates, targets: [SERVICES[1], SERVICES[2]].map((s) => ({ ...s, channelId: s.channelId === 2293 ? 2292 : s.channelId })), prepare: identity });
+    expect(most).toBe(1);
+  });
+
+  it('survives a thrown save', async () => {
 
     const thrown = fakeApi([new Error('boom')]);
     const [after] = await copyChanges(thrown.api, { candidates, targets: [SERVICES[1]], prepare: identity });
@@ -135,6 +203,17 @@ describe('copyChanges', () => {
     const [outcome] = await copyChanges(api, { candidates, targets: [SERVICES[1]], prepare: identity });
     expect(outcome.error).toBe('You cannot edit this service.');
     expect(api.saveField).not.toHaveBeenCalled();
+  });
+
+  it('reports a target whose own version was replaced, and treats that as worth reviewing', async () => {
+    const { api } = fakeApi();
+    const own = laterPlan(2292, SERVICES[1].name);
+    const diverged = { ...own, activities: own.activities.map((a) => (a.id === ACT.sermon ? { ...a, durationMinutes: 50, fields: { ...a.fields, DURATION: '50' } } : a)) };
+    const [outcome] = await copyChanges({ ...api, loadPlan: async () => ({ success: true as const, plan: diverged }) }, { candidates, targets: [SERVICES[1]], prepare: identity });
+    expect(outcome.replaced).toEqual(['Sermon: duration 45 min']);
+    expect(copyHadProblems([outcome])).toBe(true);
+    const [clean] = await copyChanges(api, { candidates, targets: [SERVICES[1]], prepare: identity });
+    expect(clean.replaced).toEqual([]);
   });
 
   it('counts values the target already has', async () => {
