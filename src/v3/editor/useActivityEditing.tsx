@@ -45,6 +45,7 @@ export type ActivityEditingProps = Pick<
   | 'renderEditor'
   | 'songs'
   | 'pending'
+  | 'flushSaves'
 >;
 
 /** Bulk edit is offered at this width and up until it works on every width (revision 6, T22). */
@@ -69,15 +70,19 @@ function useWide(): boolean {
 /** T21: what Finish editing reports as still on its way (SPEC 13.4). Nothing here is ever dropped. */
 export function pendingWork(snapshot: FieldSyncSnapshot): PendingWork {
   const summary = summarize(snapshot);
-  let count = 0;
-  for (const entry of snapshot.entries.values()) if (entry.state !== 'saved') count += 1;
   switch (summary.kind) {
     case 'saved':
       return { kind: 'saved' };
     case 'offline':
       return { kind: 'offline', count: summary.waiting };
+    case 'saving': {
+      // Nothing failed or waits for a decision (those win the summary), so every unsaved field is on its way.
+      let count = 0;
+      for (const entry of snapshot.entries.values()) if (entry.state !== 'saved') count += 1;
+      return { kind: 'saving', count };
+    }
     default:
-      return { kind: summary.kind, count };
+      return { kind: summary.kind, count: summary.count };
   }
 }
 
@@ -180,6 +185,8 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     layout: wide ? mode : 'timeline',
     onLayoutChange: wide ? setMode : undefined,
     pending: pendingWork(snapshot),
+    // T21: sends values still in their typing pause before the workspace changes service.
+    flushSaves: () => sync.flush(),
     initialEditingId: initial?.editingId,
     renderEditor,
     renderBulk: (rows, controls) => (

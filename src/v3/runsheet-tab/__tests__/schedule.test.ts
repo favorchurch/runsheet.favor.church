@@ -100,6 +100,10 @@ describe('chooseService (R10)', () => {
     expect(chooseService(today, null, at('2026-12-13T03:20:00Z'))?.id).toBe(2); // 11:20 AM: 9:00 has ended
   });
 
+  it('opens the one that started last when two run at once', () => {
+    expect(chooseService(today, null, at('2026-12-13T02:30:00Z'))?.id).toBe(2); // 10:30 AM: both running
+  });
+
   it('opens the next one today when none is running, else the last one', () => {
     expect(chooseService(today, null, at('2026-12-12T23:15:00Z'))?.id).toBe(1); // 7:15 AM
     expect(chooseService(today, null, at('2026-12-13T05:00:00Z'))?.id).toBe(2); // 1:00 PM, both ended

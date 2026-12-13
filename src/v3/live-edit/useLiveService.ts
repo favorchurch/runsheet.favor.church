@@ -24,7 +24,7 @@ export function useLiveService({
   serviceId,
   canEdit,
   schedule,
-  window,
+  window: span,
   clock,
   frozenClock = false,
   onNewDay,
@@ -43,7 +43,7 @@ export function useLiveService({
   const dated = schedule.dateKey !== null;
   const ticking = useCampusClock({ initial: dated ? clock : NO_CLOCK, timeZone: schedule.timeZone, frozen: frozenClock || !dated, onNewDay });
   const now = dated ? ticking : null;
-  const phase = servicePhase(schedule.dateKey, window, now);
+  const phase = servicePhase(schedule.dateKey, span, now);
   const visit = useEditVisit({ serviceId, canEdit, phase, initialEditing });
   return { ...visit, schedule, clock: now, phase };
 }

@@ -90,6 +90,8 @@ export interface ServiceWorkspaceProps {
   onLayoutChange?: (layout: WorkspaceLayout) => void;
   /** Work still on its way to Rock, for the Finish editing toast. */
   pending?: PendingWork;
+  /** Sends values still waiting out their typing pause (before another service replaces this one). */
+  flushSaves?: () => void;
   // end T21
   /** Time of the last confirmed save, e.g. "9:46 AM". */
   savedAt?: string;
@@ -367,6 +369,13 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     setAnnouncement(EDITING_OFF);
   };
 
+  // Another service replaces this one: what was typed is sent first, never left in its typing pause.
+  const pickService = (id: number) => {
+    if (id === plan.channelId) return;
+    props.flushSaves?.();
+    props.onPickService?.(id);
+  };
+
   const toggle = (id: number) => setExpanded((prev) => toggled(prev, id));
   const toggleDisclosure = (key: 'roles' | 'notes') => setDisclosures((prev) => toggled(prev, key));
 
@@ -556,14 +565,13 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     </>
   );
   const tab = props.entry === 'tab';
-  const clockNow = clock;
   const choices =
     tab && props.services && props.onPickService
       ? props.services.map((service) => ({
           id: service.id,
           title: service.title,
           time: service.time,
-          phase: service.id === plan.channelId ? phase : servicePhase(live?.schedule.dateKey ?? null, service.window, clockNow),
+          phase: service.id === plan.channelId ? phase : servicePhase(live?.schedule.dateKey ?? null, service.window, clock),
         }))
       : null;
 
@@ -595,7 +603,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         <div className="v3-svc-ttl">
           <h1>
             {choices && campusName ? (
-              <ServicePicker services={choices} selectedId={plan.channelId} campusName={campusName} onPick={props.onPickService!}>
+              <ServicePicker services={choices} selectedId={plan.channelId} campusName={campusName} onPick={pickService}>
                 {titleText}
               </ServicePicker>
             ) : (

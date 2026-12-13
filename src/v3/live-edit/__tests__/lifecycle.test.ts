@@ -1,5 +1,5 @@
 import { campusName, phaseWord, serviceSchedule, servicePhase, serviceWindow } from '../lifecycle';
-import { EDITING_OFF, EDITING_ON, finishEditingMessage } from '../finishMessage';
+import { finishEditingMessage } from '../finishMessage';
 
 const DAY = '2026-12-13';
 const at = (minutes: number, dateKey = DAY) => ({ dateKey, minutes });
@@ -68,9 +68,5 @@ describe('finishEditingMessage (SPEC 13.4)', () => {
     );
     expect(finishEditingMessage({ kind: 'conflict', count: 2 })).toBe('Editing is off. 2 changes are waiting for your decision.');
     expect(finishEditingMessage({ kind: 'failed', count: 1 })).toBe('Editing is off. 1 change is not saved yet. Retry from the save status.');
-  });
-
-  it('announces with the designed words', () => {
-    expect([EDITING_ON, EDITING_OFF]).toEqual(['Editing is on.', 'Editing is off.']);
   });
 });

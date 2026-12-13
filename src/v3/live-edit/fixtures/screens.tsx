@@ -206,12 +206,12 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     offline,
     initial: { editingId: options.editorOpen, edits: options.queue ? QUEUE.slice(0, options.queue) : undefined },
   });
-  const window = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan]);
+  const span = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan]);
   const live = useLiveService({
     serviceId: service.id,
     canEdit,
     schedule: service.schedule,
-    window,
+    window: span,
     clock,
     frozenClock: true,
     initialEditing: options.editing,

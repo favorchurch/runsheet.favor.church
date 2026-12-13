@@ -2,7 +2,7 @@
 
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -108,13 +108,18 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
 
   // T21: lifecycle by campus time and the edit visit. A new campus day sends the tab looking for
   // that day's service; a link keeps its service and only its phase moves on.
-  const window = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan.activities, plan.serviceStartMinutes]);
-  const onNewDay = useCallback(() => router.refresh(), [router]);
+  const span = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan.activities, plan.serviceStartMinutes]);
+  const flushRef = useRef<(() => void) | undefined>(undefined);
+  const onNewDay = useCallback(() => {
+    flushRef.current?.();
+    // The new day's service is chosen afresh: the pinned one is not today's any more.
+    router.replace('/runsheet', { scroll: false });
+  }, [router]);
   const live = useLiveService({
     serviceId: channelId,
     canEdit: plan.canEdit,
     schedule,
-    window,
+    window: span,
     clock,
     onNewDay: entry === 'tab' ? onNewDay : undefined,
   });
@@ -133,6 +138,16 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     },
     [channelId, router],
   );
+  // The tab keeps the service it opened: a reload after a change (router.refresh) must not move a
+  // planner to another service when the clock passes a planned end. The address names it, without
+  // a navigation.
+  useEffect(() => {
+    if (entry !== 'tab') return;
+    const query = new URLSearchParams(window.location.search);
+    if (query.get('service') === String(channelId)) return;
+    query.set('service', String(channelId));
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}`);
+  }, [entry, channelId]);
 
   // T11: field saves go through saveField with rich text sanitised in the browser first.
   const { columns } = plan;
@@ -144,6 +159,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     [channelId, columns],
   );
   const editing = useActivityEditing({ plan, save, songs, savedAt, services: EDITOR_SERVICES });
+  flushRef.current = editing.flushSaves;
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   const [editingItemId, setEditingItemId] = useState<number | null>(null);

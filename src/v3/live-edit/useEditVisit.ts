@@ -7,6 +7,8 @@ interface Visit {
   serviceId: number;
   phase: ServicePhase;
   on: boolean;
+  /** This visit has already seen the service running: it can only be read first, never started. */
+  seenRunning: boolean;
 }
 
 export interface EditVisit {
@@ -37,16 +39,18 @@ export function useEditVisit({
   /** Fixtures only: start with editing on. Ignored for someone who cannot edit. */
   initialEditing?: boolean;
 }): EditVisit {
-  const [visit, setVisit] = useState<Visit>(() => ({ serviceId, phase, on: canEdit && initialEditing }));
+  const [visit, setVisit] = useState<Visit>(() => ({ serviceId, phase, on: canEdit && initialEditing, seenRunning: phase === 'running' }));
 
   // Adjusted while rendering, so a new service or a service that just started never paints a frame
   // with the wrong controls.
   let current = visit;
   if (visit.serviceId !== serviceId) {
-    current = { serviceId, phase, on: false };
+    current = { serviceId, phase, on: false, seenRunning: phase === 'running' };
   } else if (visit.phase !== phase) {
-    const started = phase === 'running' && visit.phase !== 'running' && visit.phase !== 'template';
-    current = { serviceId, phase, on: visit.on || started };
+    // Only a start seen during this visit keeps editing on; a clock that wobbles back across the
+    // start (a device a minute behind the server) never turns editing on by itself.
+    const started = phase === 'running' && !visit.seenRunning && visit.phase === 'upcoming';
+    current = { serviceId, phase, on: visit.on || started, seenRunning: visit.seenRunning || phase === 'running' };
   }
   if (current !== visit) setVisit(current);
 
@@ -56,7 +60,7 @@ export function useEditVisit({
     editing,
     setEditing: (on) => {
       if (!canEdit) return;
-      setVisit((prev) => ({ ...(prev.serviceId === serviceId ? prev : { serviceId, phase }), on }));
+      setVisit((prev) => ({ ...(prev.serviceId === serviceId ? prev : { serviceId, phase, seenRunning: phase === 'running' }), on }));
     },
   };
 }

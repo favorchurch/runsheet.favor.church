@@ -64,6 +64,7 @@ const pickerButton = () => screen.getByRole('button', { name: /Choose another se
 
 beforeEach(() => {
   jest.clearAllMocks();
+  window.history.replaceState(null, '', '/runsheet');
   // A running service opens at its campus time line; jsdom does not scroll.
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.useFakeTimers({ now: SUNDAY_947 });
@@ -95,6 +96,16 @@ describe('/runsheet', () => {
     expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Live · 9:00 AM · Sun 13 Dec · Manila · Main Auditorium');
     expect(screen.getByRole('button', { name: /^Earlier/ })).toHaveTextContent('10 activities, 8:00 AM to 9:44 AM');
     expect(screen.queryByRole('button', { name: /add activity/i })).not.toBeInTheDocument();
+  });
+
+  it('names the service it opened in the address, so a reload after the planned end keeps it open', async () => {
+    await open();
+    expect(window.location.pathname + window.location.search).toBe('/runsheet?service=2291');
+    // A reload once the 9:00 AM service has ended still opens it, because the address names it.
+    jest.setSystemTime(new Date('2026-12-13T03:20:00Z'));
+    await open({ service: new URLSearchParams(window.location.search).get('service')! });
+    expect(screen.getAllByRole('heading', { level: 1 }).at(-1)).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it('reads first for a planner on the running service: Edit, and no edit controls until then', async () => {
