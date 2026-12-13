@@ -5,7 +5,7 @@ import { Menu } from '@/v3/ui';
 import type { TabService } from './schedule';
 
 /** The label a service has in the picker: its start time, or its name when the name has none. */
-export function serviceLabel(service: Pick<TabService, 'time' | 'title'>): string {
+function serviceLabel(service: Pick<TabService, 'time' | 'title'>): string {
   return service.time ?? service.title;
 }
 

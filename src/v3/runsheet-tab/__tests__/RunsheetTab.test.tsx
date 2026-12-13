@@ -97,12 +97,37 @@ describe('while a service is in progress (9:47 AM)', () => {
     expect(within(open).getByText('Key G · 128 BPM')).toBeInTheDocument();
   });
 
-  it('highlights no current activity and marks nothing done', () => {
+  it('highlights no current activity: the activity in progress renders exactly as it does before it starts', () => {
+    // At 9:47 the Sermon (9:44 to 10:29) is in progress. At 9:30 it has not started.
+    const inProgress = setup({ clock: at(9, 47) });
+    const duringHtml = rowButton('Sermon').closest('li')!.outerHTML;
+    const laterHtml = rowButton('Wrap-up and Announcements').closest('li')!.outerHTML;
+    inProgress.unmount();
+    setup({ clock: at(9, 30) });
+    expect(rowButton('Sermon').closest('li')!.outerHTML).toBe(duringHtml);
+    expect(rowButton('Wrap-up and Announcements').closest('li')!.outerHTML).toBe(laterHtml);
+    expect(duringHtml).not.toMatch(/aria-current|data-current|now|live|done/i);
+  });
+
+  it('marks nothing done: no check marks, no done or progress wording, no controls beyond the rows', () => {
     const { container } = setup();
-    expect(container.querySelector('[aria-current]')).toBeNull();
-    expect(container.querySelector('[data-current], [data-done], .v3-act-now, .v3-act-done')).toBeNull();
+    expect(container.querySelector('[aria-current], [aria-checked], [aria-selected], [aria-busy]')).toBeNull();
     expect(screen.queryByText(/\b(done|completed|in progress|now playing|live)\b/i)).not.toBeInTheDocument();
     expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('li.v3-act button')).toHaveLength(13);
+  });
+
+  it('counts an activity as elapsed only from the minute its planned end arrives', () => {
+    // Just A Minute runs 9:43 to 9:44.
+    const before = setup({ clock: at(9, 43) });
+    expect(earlierButton()).toHaveTextContent('Earlier · 9 activities, 8:00 AM to 9:43 AM');
+    expect(rowButton('Just A Minute').closest('li')).not.toHaveClass('v3-act-past');
+    expect(rowButton('Just A Minute').closest('li')).not.toHaveClass('v3-act-quiet');
+    before.unmount();
+    setup({ clock: at(9, 44) });
+    expect(earlierButton()).toHaveTextContent('Earlier · 10 activities, 8:00 AM to 9:44 AM');
+    expect(rowButton('Just A Minute').closest('li')).toHaveClass('v3-act-past');
+    expect(rowButton('Sermon').closest('li')).not.toHaveClass('v3-act-past');
   });
 
   it('offers no add, reorder, duplicate, delete or edit controls', () => {
@@ -150,6 +175,22 @@ describe('Hide and Show', () => {
     fireEvent.click(screen.getByRole('button', { name: 'View: Audio' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Lighting' }));
     expect(titles()).toHaveLength(13);
+  });
+});
+
+describe('Hide and Show while the clock moves', () => {
+  it('keeps the band hidden as more activities elapse, and counts them in the header', () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T01:47:10Z') });
+    setup({ frozenClock: false });
+    fireEvent.click(earlierButton());
+    expect(titles()).toHaveLength(3);
+    act(() => {
+      jest.setSystemTime(new Date('2026-12-13T02:30:30Z'));
+      jest.advanceTimersByTime(20_000);
+    });
+    expect(earlierButton()).toHaveAttribute('aria-expanded', 'false');
+    expect(earlierButton()).toHaveTextContent('Earlier · 11 activities, 8:00 AM to 10:29 AM');
+    expect(titles()).toEqual(['Ministry Time and Salvation Altar Call', 'Wrap-up and Announcements']);
   });
 });
 
