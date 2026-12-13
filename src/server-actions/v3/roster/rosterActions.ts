@@ -5,6 +5,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
 import {
   addIsoDays,
+  alreadyAnswered,
   assignmentStatus,
   campusToday,
   canRespond,
@@ -160,6 +161,16 @@ export async function respondToAssignment(input: {
     if (assignment.date < campusToday(assignment.campus)) {
       return refuse('This service has already happened, so the response can no longer change.');
     }
+    if (
+      alreadyAnswered({
+        response,
+        status: assignment.status,
+        reasonValueId,
+        currentReasonId: assignment.declineReasonId,
+      })
+    ) {
+      return { success: true, ...before };
+    }
     if (!canRespond(response, assignment.status)) {
       return refuse('This assignment has already changed. Refresh to see where it stands.');
     }
@@ -202,7 +213,7 @@ export async function respondToAssignment(input: {
       success: false,
       ...before,
       error: writeFailed
-        ? 'Rock did not accept your response. Nothing changed.'
+        ? 'Rock did not accept your response. Refresh to see where it stands.'
         : 'Could not confirm your response with Rock. Refresh to see where it stands.',
     };
   }

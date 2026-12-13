@@ -93,7 +93,7 @@ function fakeGet(url: string, params?: any): Promise<any> {
   if (table === 'PersonAlias') rows = rows.filter((r) => idsIn(filter, 'PersonId').includes(r.PersonId));
   else if (table === 'Attendances' && /PersonAliasId eq/.test(filter)) {
     const aliases = idsIn(filter, 'PersonAliasId');
-    rows = rows.filter((r) => aliases.includes(r.PersonAliasId) && (r.RequestedToAttend || r.ScheduledToAttend));
+    rows = rows.filter((r) => aliases.includes(r.PersonAliasId));
   } else if (idsIn(filter, 'Id').length) rows = rows.filter((r) => idsIn(filter, 'Id').includes(r.Id));
   return Promise.resolve(JSON.parse(JSON.stringify(rows)));
 }
@@ -254,6 +254,43 @@ describe('respondToAssignment', () => {
     expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
   });
 
+  it('cancels an assignment that was scheduled without a request, reading the decline back', async () => {
+    Object.assign(db.Attendances.find((r) => r.Id === 502), { RequestedToAttend: false, ScheduledToAttend: true });
+    const res = await respondToAssignment({ attendanceId: 502, response: 'cancel' });
+    expect(res).toEqual({ success: true, status: 'declined', declineReasonId: null });
+    // The declined row stays visible in the list.
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(assignments.find((a) => a.attendanceId === 502)?.status).toBe('declined');
+  });
+
+  it('treats a retry of a response Rock already holds as done, without writing again', async () => {
+    const res = await respondToAssignment({ attendanceId: 502, response: 'accept' });
+    expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
+    const declined = await respondToAssignment({ attendanceId: 503, response: 'decline', reasonValueId: 729 });
+    expect(declined).toEqual({ success: true, status: 'declined', declineReasonId: 729 });
+    expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  it('reports success from the read-back when Rock applied a write that timed out', async () => {
+    mockPut.mockImplementation((async (url: string, params?: any) => {
+      await fakePut(url, params);
+      throw new Error('The operation was aborted due to timeout');
+    }) as any);
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
+  });
+
+  it('says it could not confirm when the write went through but the read-back failed', async () => {
+    let attendanceReads = 0;
+    mockGet.mockImplementation(((url: string, params?: any) => {
+      if (url === '/Attendances' && ++attendanceReads > 1) return Promise.reject(new Error('Rock API error: 503'));
+      return fakeGet(url, params);
+    }) as any);
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+    expect(res.error).toMatch(/Could not confirm/);
+  });
+
   it('refuses a response that does not fit the current status', async () => {
     const res = await respondToAssignment({ attendanceId: 501, response: 'cancel' });
     expect(res).toMatchObject({ success: false, status: 'needs-response' });
@@ -312,8 +349,20 @@ describe('getRosterCounts', () => {
   });
 
   it('counts upcoming assignments still needing a response, leaving out declines and past services', async () => {
-    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }).setSystemTime(new Date('2098-12-20T00:00:00Z'));
+    // 2099-01-03 23:30 in Manila is already 2099-01-04 01:30 in Brisbane.
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate', 'queueMicrotask'] }).setSystemTime(new Date('2099-01-03T15:30:00Z'));
+    db.AttendanceOccurrences.push(
+      { Id: 905, GroupId: 30001, LocationId: 700, ScheduleId: 600, OccurrenceDate: '2099-01-03T00:00:00', DeclineReasonValueIds: null },
+      { Id: 906, GroupId: 19109, LocationId: 661, ScheduleId: 558, OccurrenceDate: '2099-01-03T00:00:00', DeclineReasonValueIds: null },
+    );
+    db.Attendances.push(
+      // Brisbane, dated its yesterday: over.
+      { Id: 506, OccurrenceId: 905, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-03T09:00:00' },
+      // Manila, dated its today: still upcoming.
+      { Id: 507, OccurrenceId: 906, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-03T17:30:00' },
+    );
     const res = await getRosterCounts();
-    expect(res).toEqual({ success: true, counts: { needsResponse: 1, upcoming: 2 } });
+    // 501 and 507 need a response; 502 is confirmed; 503 is declined; 505 and 506 are past.
+    expect(res).toEqual({ success: true, counts: { needsResponse: 2, upcoming: 3 } });
   });
 });

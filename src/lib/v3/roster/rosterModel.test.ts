@@ -39,6 +39,10 @@ describe('assignmentStatus', () => {
     expect(assignmentStatus({ RSVP: 'No', RequestedToAttend: true })).toBe('declined');
   });
 
+  it('reads a decline as declined even after Rock clears both flags', () => {
+    expect(assignmentStatus({ RSVP: 0, RequestedToAttend: false, ScheduledToAttend: false })).toBe('declined');
+  });
+
   it('drops rows Rock has unscheduled (both flags false)', () => {
     expect(assignmentStatus({ RSVP: 3, RequestedToAttend: false, ScheduledToAttend: false })).toBeNull();
     expect(assignmentStatus({ RSVP: 1 })).toBeNull();

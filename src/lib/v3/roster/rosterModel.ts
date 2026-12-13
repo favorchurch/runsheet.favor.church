@@ -122,14 +122,28 @@ export interface AttendanceFlags {
 /**
  * The person's status on one Group Scheduler attendance, or null when the row
  * is no longer an assignment (Rock's ScheduledPersonRemove keeps the row with
- * both flags false). Only Rock's RSVP decides confirmed and declined.
+ * both flags false and RSVP Unknown). Only Rock's RSVP decides confirmed and
+ * declined. A decline counts whatever the flags say: ScheduledPersonDecline
+ * clears ScheduledToAttend, so a row scheduled without a request reads back
+ * with both flags false and RSVP No.
  */
 export function assignmentStatus(row: AttendanceFlags): AssignmentStatus | null {
-  if (row.RequestedToAttend !== true && row.ScheduledToAttend !== true) return null;
   const rsvp = rsvpCode(row.RSVP);
-  if (rsvp === RSVP_YES) return 'confirmed';
   if (rsvp === RSVP_NO) return 'declined';
-  return 'needs-response';
+  if (row.RequestedToAttend !== true && row.ScheduledToAttend !== true) return null;
+  return rsvp === RSVP_YES ? 'confirmed' : 'needs-response';
+}
+
+/** The response is already in place, so a retry or double tap needs no write. */
+export function alreadyAnswered(input: {
+  response: RosterResponse;
+  status: AssignmentStatus;
+  reasonValueId: number | null;
+  currentReasonId: number | null;
+}): boolean {
+  if (input.status !== expectedStatus(input.response)) return false;
+  if (!isDeclineResponse(input.response)) return true;
+  return input.reasonValueId === null || input.reasonValueId === input.currentReasonId;
 }
 
 /** The status each response moves to, and the statuses it may start from. */

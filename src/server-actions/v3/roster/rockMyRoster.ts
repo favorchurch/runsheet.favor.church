@@ -99,13 +99,15 @@ export async function fetchAliasIds(personId: number): Promise<number[]> {
 }
 
 /**
- * Scheduler attendances for the given aliases whose start falls in the window.
- * The window is padded one day each side because Rock overwrites StartDateTime
+ * Attendances for the given aliases whose start falls in the window. The
+ * window is padded one day each side because Rock overwrites StartDateTime
  * with the check-in time; the occurrence date decides membership afterwards.
+ * The scheduler flags are not filtered here: a decline can clear both of
+ * them, and RSVP cannot be filtered over OData, so `assignmentStatus` sorts
+ * assignments from plain check-ins in memory.
  */
 export async function fetchAttendanceRows(aliasIds: number[], from: string, to: string): Promise<AttendanceRow[]> {
   const window = [
-    '(ScheduledToAttend eq true or RequestedToAttend eq true)',
     `StartDateTime ge datetime'${addIsoDays(from, -1)}T00:00:00'`,
     `StartDateTime lt datetime'${addIsoDays(to, 2)}T00:00:00'`,
   ].join(' and ');
