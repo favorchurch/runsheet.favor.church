@@ -115,6 +115,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   const pendingFocus = useRef<At | null>(null);
   /** Escape hands focus back to the cell without opening its editor again. */
   const keepClosed = useRef(false);
+  /** A move into a text cell is under way: focus is nowhere until its editor mounts and takes it. */
+  const moving = useRef(false);
   const touch = useTouchKeyboard();
   const keyboard = touch && focused !== null;
   const inset = useKeyboardInset(keyboard);
@@ -236,11 +238,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
 
   const onFocusIn = (event: ReactFocusEvent) => {
     const at = parseCell(event.target as Element);
-    if (at) setFocused((prev) => (prev && prev.row === at.row && prev.col === at.col ? prev : at));
+    if (!at) return;
+    moving.current = false;
+    setFocused((prev) => (prev && prev.row === at.row && prev.col === at.col ? prev : at));
   };
   const onFocusOut = () => {
     // Focus may move between a cell's view and its editor; decide once it has landed.
+    // A move into a text cell keeps the cell bar (and the keyboard) up while its editor mounts.
     window.setTimeout(() => {
+      if (moving.current) return;
       const el = document.activeElement;
       if (!el || !tableRef.current?.contains(el) || !parseCell(el)) setFocused(null);
     }, 0);
@@ -258,6 +264,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
     if (!target) return false;
     // A text cell opens its editor, which takes focus as it mounts; inputs take it at once.
     const rich = columns[target.col].kind === 'rich';
+    moving.current = rich;
     setActive(rich ? target : null);
     if (!rich) cells.current.get(cellId(target.row, target.col))?.focus();
     return true;
@@ -286,12 +293,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   };
 
   const onBarMove = (move: CellBarMove) => {
-    if (!focused) return;
+    // A text cell being opened is where the person is, even before its editor has taken focus.
+    const from = active ?? focused;
+    if (!from) return;
     if (move === 'done') {
+      moving.current = false;
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    go(focused, move === 'prev' ? 'ShiftTab' : move === 'next' ? 'Tab' : 'Enter');
+    go(from, move === 'prev' ? 'ShiftTab' : move === 'next' ? 'Tab' : 'Enter');
   };
 
   const register = (row: number, col: number) => (el: HTMLElement | null) => {

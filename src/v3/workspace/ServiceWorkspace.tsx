@@ -327,8 +327,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   }, []);
 
   const view = teamView(viewId);
+  const campusName = live?.schedule.campusName ?? props.campus;
   // T22: what the bulk grid needs from this visit.
-  const gridNow = running && elapsed > 0 && clock ? gridTimeLine(clock.minutes, live?.schedule.campusName ?? props.campus ?? '') : null;
+  const gridNow = running && elapsed > 0 && clock ? gridTimeLine(clock.minutes, campusName ?? '') : null;
   const gridContext = useMemo<BulkGridContextValue>(
     () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
     [viewId, gridNow, elapsed, offline],
@@ -494,7 +495,6 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = plan.preacherNotes;
-  const campusName = live?.schedule.campusName ?? props.campus;
   const roleProps = {
     roles: plan.keyRoles,
     // T21: key roles are plain text while reading a running service.
