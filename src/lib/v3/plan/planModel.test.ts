@@ -1,0 +1,97 @@
+import { describe, expect, it } from '@jest/globals';
+import type { RunsheetDetails } from '@/types/Runsheet';
+import { toServicePlanExport } from './exportPayload';
+import { buildServicePlan, type PlanRosterSource } from './planModel';
+import type { KeyRoleState } from './types';
+
+const details: RunsheetDetails = {
+  channelId: 42,
+  name: 'MNL Service // August 16, 2026 // 10AM',
+  subtitle: 'Sunday',
+  startTime: '8:30:00 AM',
+  contentChannelTypeId: 13,
+  columns: [
+    { id: 1, key: 'ACTIVITYTITLE', name: 'Activity' },
+    { id: 2, key: 'PLATFORM', name: 'Anchor / Preacher', fieldTypeId: 18 },
+    { id: 3, key: 'DESCRIPTION', name: 'Detail' },
+    { id: 4, key: 'AUDIO', name: 'Audio' },
+  ],
+  items: [
+    { id: 11, title: '<p>Sermon</p>', order: 3, duration: 30, attributeValues: { ACTIVITYTITLE: '<p>Sermon</p>', PLATFORM: 'Pastor P', DESCRIPTION: '<p>d</p>', AUDIO: '' } },
+    { id: 10, title: '<p>Welcome</p>', order: 1, duration: 10, songItemId: 7, attributeValues: { ACTIVITYTITLE: '<p>Welcome</p>', PLATFORM: 'A, B (guest)', AUDIO: '<p>mics</p>' } },
+    { id: 12, title: 'Roster: Service Director', order: 9, duration: 0, attributeValues: { PLATFORM: 'Stored Director' } },
+  ],
+};
+
+const notes = [{ name: 'Notes.pdf', path: 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000aa' }];
+const linkedRoster: PlanRosterSource = {
+  success: true,
+  rockManaged: true,
+  linked: true,
+  roles: [{ roleTitle: 'Roster: Music Director', people: [{ name: 'Mo Music' }] }],
+};
+
+describe('buildServicePlan', () => {
+  const plan = buildServicePlan({ details, canEdit: true, preacherNotes: notes, roster: linkedRoster, now: new Date('2026-08-16T00:00:00Z') });
+
+  it('orders activities, drops Roster rows and computes planned times from the stored start', () => {
+    expect(plan.serviceStart).toBe('8:30:00 AM');
+    expect(plan.activities.map((a) => [a.id, a.plannedStartMinutes, a.plannedEndMinutes])).toEqual([
+      [10, 510, 520],
+      [11, 520, 550],
+    ]);
+    expect(plan.plannedEndMinutes).toBe(550);
+  });
+
+  it('splits people, detail and team notes and keeps base values for saveField', () => {
+    expect(plan.activities[0]).toMatchObject({
+      titleText: 'Welcome',
+      songItemId: 7,
+      people: [{ key: 'PLATFORM', label: 'Anchor / Preacher', names: ['A', 'B'] }],
+      teamNotes: [{ key: 'AUDIO', label: 'Audio', value: '<p>mics</p>' }],
+      fields: { ACTIVITYTITLE: '<p>Welcome</p>', DURATION: '10', SONGITEMID: '7', PLATFORM: 'A, B (guest)', DESCRIPTION: '', AUDIO: '<p>mics</p>' },
+    });
+    expect(plan.activities[1].detail).toBe('<p>d</p>');
+    expect(plan.columns.map((c) => c.key)).toEqual(['PLATFORM', 'DESCRIPTION', 'AUDIO']);
+  });
+
+  it('derives the start from the runsheet title when none is stored', () => {
+    const derived = buildServicePlan({ details: { ...details, startTime: '' }, canEdit: false, roster: null });
+    expect(derived.serviceStartMinutes).toBe(9 * 60);
+  });
+
+  it.each([
+    ['linked role from Rock', linkedRoster, 'Music Director', 'linked', 'Mo Music'],
+    ['role Rock does not schedule', linkedRoster, 'Service Director', 'not-linked', 'Stored Director'],
+    ['campus Rock does not roster', { ...linkedRoster, rockManaged: false, linked: false, roles: [] }, 'Service Director', 'not-linked', 'Stored Director'],
+    ['roster read failed', { ...linkedRoster, success: false }, 'Music Director', 'unavailable', ''],
+    ['roster not asked', null, 'Service Director', 'unavailable', 'Stored Director'],
+  ] as Array<[string, PlanRosterSource | null, string, KeyRoleState, string]>)('key role: %s', (_label, roster, role, state, value) => {
+    const built = buildServicePlan({ details, canEdit: false, roster });
+    expect(built.keyRoles.find((r) => r.role === role)).toEqual({ role, state, value });
+  });
+
+  it('attaches preacher notes only when the caller is entitled', () => {
+    expect(plan.preacherNotes).toEqual(notes);
+    const viewerPlan = buildServicePlan({ details, canEdit: false, preacherNotes: notes, roster: null });
+    expect('preacherNotes' in viewerPlan).toBe(false);
+  });
+});
+
+describe('toServicePlanExport', () => {
+  it('never includes preacher notes or the caller\'s edit flag', () => {
+    const plan = buildServicePlan({ details, canEdit: true, preacherNotes: notes, roster: linkedRoster });
+    const exported = toServicePlanExport(plan);
+    expect('preacherNotes' in exported).toBe(false);
+    expect('canEdit' in exported).toBe(false);
+    expect(JSON.stringify(exported)).not.toContain('Notes.pdf');
+    expect(exported.activities).toEqual(plan.activities);
+  });
+
+  it('does not share nested objects with the plan', () => {
+    const plan = buildServicePlan({ details, canEdit: false, roster: null });
+    const exported = toServicePlanExport(plan);
+    exported.activities[0].fields.AUDIO = 'changed';
+    expect(plan.activities[0].fields.AUDIO).toBe('<p>mics</p>');
+  });
+});

@@ -8,6 +8,7 @@ import { getTabbable } from '@/v3/ui';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
 import { RAIL_COOKIE } from '../railPreference';
+import { useShellDestination } from '../ShellContext';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 const mockPathname = jest.mocked(usePathname);
@@ -47,10 +48,39 @@ describe('AppShell navigation', () => {
     }
   });
 
+  it('keeps Services current for a template, which is not a service, until the template closes', () => {
+    mockPathname.mockReturnValue('/services/900');
+    function Template({ id }: { id: 'services' | undefined }) {
+      useShellDestination(id);
+      return <p>Template</p>;
+    }
+    const current = () =>
+      screen.getAllByRole('navigation', { name: 'Main' }).map((nav) =>
+        within(nav)
+          .getAllByRole('link')
+          .filter((link) => link.getAttribute('aria-current') === 'page')
+          .map((link) => link.textContent),
+      );
+    const { rerender } = render(
+      <AppShell user={USER}>
+        <Template id="services" />
+      </AppShell>,
+    );
+    expect(current()).toEqual([['Services'], ['Services']]);
+    rerender(
+      <AppShell user={USER}>
+        <Template id={undefined} />
+      </AppShell>,
+    );
+    expect(current()).toEqual([['Runsheet'], ['Runsheet']]);
+  });
+
   it.each([
     ['/', 'Home'],
     ['/roster', 'Roster'],
-    ['/services/42', 'Services'],
+    // Revision 6 (SPEC 13.1): an open service highlights the Runsheet tab, whichever entry was used.
+    ['/services/42', 'Runsheet'],
+    ['/services', 'Services'],
     ['/runsheet', 'Runsheet'],
   ])('marks only the destination for %p as the current page', (path, label) => {
     mockPathname.mockReturnValue(path);
@@ -158,6 +188,15 @@ describe('AppShell rail collapse (SPEC section 5)', () => {
       const link = within(rail).getByRole('link', { name: label });
       expect(link).toHaveAttribute('title', label);
     }
+  });
+});
+
+describe('product name (SPEC section 13)', () => {
+  it('names the product Runsheet Studio on the rail, with Studio on its own line under Runsheet', () => {
+    const { container } = renderShell();
+    const word = container.querySelector('.v3-rail .v3-brand-word');
+    expect(word).toHaveTextContent(/^Runsheet Studio$/);
+    expect(word?.querySelector('.v3-brand-sub')).toHaveTextContent(/^Studio$/);
   });
 });
 

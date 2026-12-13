@@ -1,12 +1,15 @@
 'use client';
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
+import type { DestinationId } from './destinations';
 import type { ShellUser } from './shellUser';
 
 export interface ShellContextValue {
   user: ShellUser;
   /** Opens the Account sheet. Focus returns to whatever opened it. */
   openAccount: () => void;
+  /** A page that knows better than its path which destination is current (a template). Null clears it. */
+  setDestination?: (id: DestinationId | null) => void;
 }
 
 export const ShellContext = createContext<ShellContextValue | null>(null);
@@ -14,4 +17,17 @@ export const ShellContext = createContext<ShellContextValue | null>(null);
 /** Shell state for page headers inside AppShell. Null outside the shell (sign-in, fixtures). */
 export function useShell(): ShellContextValue | null {
   return useContext(ShellContext);
+}
+
+/**
+ * Marks a destination current while the calling page is open, over the one its path gives (SPEC
+ * 13.1: a template's workspace keeps Services highlighted). Undefined leaves the path's choice.
+ */
+export function useShellDestination(id: DestinationId | undefined): void {
+  const setDestination = useShell()?.setDestination;
+  useEffect(() => {
+    if (!setDestination || id === undefined) return;
+    setDestination(id);
+    return () => setDestination(null);
+  }, [setDestination, id]);
 }

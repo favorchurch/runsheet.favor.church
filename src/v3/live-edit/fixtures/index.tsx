@@ -1,0 +1,62 @@
+import dynamic from 'next/dynamic';
+import type { ComponentType } from 'react';
+import { ACT } from '@/v3/workspace/fixtures/data';
+import type { R6Options } from './screens';
+
+// Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
+// is imported by tests that never render them.
+const screens = () => import('./screens');
+
+const screen = (options: R6Options): ComponentType =>
+  dynamic(() => screens().then((m) => ({ default: () => <m.R6Screen {...options} /> })));
+
+/**
+ * Revision 6 renders (SPEC 13.10) that do not need the bulk grid, for /dev/v3/[render]. The grid
+ * renders (R6-G*, D04 to D07, D10, D12, T02, T03, T05) belong to bulk edit on every width. E01 to
+ * E04 are the Home, Roster and Services screens and the batch result sheet the entries start from.
+ */
+export const liveEditFixtures: Record<string, ComponentType> = {
+  'R6-P01': screen({ entry: 'tab' }),
+  'R6-P02': screen({ entry: 'tab', top: true }),
+  'R6-P03': screen({ entry: 'tab', expanded: [ACT.sermon] }),
+  'R6-P04': screen({ entry: 'tab', editing: true }),
+  'R6-P05': screen({ entry: 'tab', editing: true, expanded: [ACT.sermon] }),
+  'R6-P06': screen({ entry: 'tab', finish: true }),
+  'R6-P07': screen({ entry: 'tab', open: 'more' }),
+  'R6-P08': screen({ entry: 'tab', editing: true, open: 'more' }),
+  'R6-P09': screen({ entry: 'tab', open: 'picker' }),
+  'R6-P10': screen({ entry: 'tab', service: 'sun11' }),
+  'R6-P11': screen({ entry: 'tab', hideEarlier: true }),
+  'R6-P12': screen({ entry: 'tab', role: 'volunteer' }),
+  'R6-P13': screen({ role: 'volunteer', service: 'sun9', view: 'audio' }),
+  'R6-P14': screen({ service: 'sun9b' }),
+  'R6-P15': screen({ service: 'old6' }),
+  'R6-P16': screen({ service: 'sun9', clock: 'after' }),
+  'R6-P17': screen({ service: 't1' }),
+  'R6-P20': screen({ entry: 'tab', role: 'brisbane', disclosures: ['roles'], top: true }),
+  'R6-P21': screen({ entry: 'tab', offline: true, queue: 3 }),
+  'R6-P22': screen({ entry: 'tab', offline: true, queue: 3, editing: true, finish: true }),
+  'R6-P23': screen({ entry: 'tab', conflict: true, queue: 3 }),
+  'R6-P24': screen({ entry: 'tab', history: true }),
+  'R6-P25': screen({ entry: 'tab', editing: true, disclosures: ['roles'], top: true }),
+  'R6-P26': screen({ entry: 'tab', view: 'lighting' }),
+  'R6-P27': screen({ entry: 'tab', clock: 'after' }),
+  'R6-P28': screen({ entry: 'tab', clock: 'before' }),
+  'R6-S01': screen({ entry: 'tab' }),
+  'R6-S02': screen({ entry: 'tab', editing: true }),
+  'R6-T01': screen({ entry: 'tab' }),
+  'R6-T04': screen({ entry: 'tab', editing: true }),
+  'R6-T06': screen({ entry: 'tab' }),
+  'R6-D01': screen({ entry: 'tab' }),
+  'R6-D02': screen({ entry: 'tab', editing: true, expanded: [ACT.sermon] }),
+  'R6-D03': screen({ entry: 'tab', editing: true, editorOpen: ACT.sermon }),
+  'R6-D08': screen({ entry: 'tab', role: 'volunteer' }),
+  'R6-D09': screen({ service: 'old6' }),
+  'R6-D11': screen({ entry: 'tab', open: 'picker' }),
+  'R6-D13': screen({ entry: 'tab', focusEdit: true }),
+  'R6-D14': screen({ entry: 'tab', finish: true }),
+  'R6-D15': screen({ service: 'sun9b', expanded: [ACT.mc2] }),
+  'R6-E05': screen({ service: 'sun27' }),
+  'R6-P18': dynamic(() => screens().then((m) => m.R6NoServiceToday)),
+  'R6-P19': dynamic(() => screens().then((m) => m.R6Loading)),
+};

@@ -1,0 +1,72 @@
+import { parseTimeToMinutes } from '@/lib/runsheetTime';
+import type { ServiceSchedule } from '@/v3/live-edit/lifecycle';
+import { formatClock } from './model';
+
+export interface ServiceHeading {
+  title: string;
+  time?: string;
+  sub: string;
+}
+
+const TIME_SEGMENT = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i;
+
+/**
+ * Splits a runsheet name in the `{prefix} // {date} // {time}` shape (generateRunsheetTitle) into the
+ * service header's title, start time and sub line. Other names are shown as they are.
+ */
+export function serviceHeading(name: string, subtitle = ''): ServiceHeading {
+  const segments = name.split('//').map((part) => part.trim()).filter(Boolean);
+  const description = subtitle.trim();
+  if (segments.length >= 2 && TIME_SEGMENT.test(segments[segments.length - 1])) {
+    const time = formatClock(parseTimeToMinutes(segments[segments.length - 1]));
+    const middle = segments.slice(1, -1);
+    return {
+      title: segments[0],
+      time,
+      sub: [...middle, description].filter(Boolean).join(' · '),
+    };
+  }
+  return { title: name.trim() || 'Runsheet', sub: description };
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** "Sun 20 Dec" from YYYY-MM-DD. */
+export function formatServiceDate(dateKey: string): string {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
+}
+
+export interface WorkspaceHeading extends ServiceHeading {
+  /** "Sun 13 Dec", for a dated service. */
+  date?: string;
+}
+
+/**
+ * T21: the workspace header of a dated service reads time, date, campus and venue (SPEC 13.2), the
+ * same from Services and the Runsheet tab. Other runsheets keep the heading split from their name.
+ */
+export function workspaceHeading(name: string, subtitle: string, schedule: ServiceSchedule): WorkspaceHeading {
+  const heading = serviceHeading(name, subtitle);
+  if (!schedule.dateKey) return schedule.template ? { ...heading, sub: '' } : heading;
+  return {
+    title: heading.title,
+    time: heading.time,
+    date: formatServiceDate(schedule.dateKey),
+    sub: [schedule.campusName, subtitle.trim()].filter(Boolean).join(' · '),
+  };
+}
+
+export type PlanLoadState = 'no-access' | 'error';
+
+/**
+ * How a failed plan load reads to the person: No access when the server refused or hid the
+ * runsheet (outside their campus, Kids or Grow team, or gone), otherwise a retryable error.
+ */
+export function planLoadState(result: { error: string; notFound?: boolean }): PlanLoadState {
+  if (result.notFound) return 'no-access';
+  if (/^Unauthorized\b|do not have access|Invalid channel id/i.test(result.error)) return 'no-access';
+  return 'error';
+}

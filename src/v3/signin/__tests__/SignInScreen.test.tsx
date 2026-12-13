@@ -104,7 +104,8 @@ describe('SignInScreen', () => {
 
   it('no access: explains why and offers a different email, with no retry', () => {
     render(<SignInScreen state="ineligible" email="jun@example.test" />);
-    expect(screen.getByRole('heading', { level: 1, name: 'This account has no Runsheet access' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'This account has no Runsheet Studio access' })).toBeInTheDocument();
+    expect(screen.getByText(/^Runsheet Studio is for people on a Favor Church ministry team\./)).toBeInTheDocument();
     expect(screen.getByText('jun@example.test')).toBeInTheDocument();
     expect(screen.getByText(/ask your team leader/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Sign in with a different email' })).toHaveAttribute(

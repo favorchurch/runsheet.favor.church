@@ -1,0 +1,140 @@
+import { describe, expect, it } from '@jest/globals';
+import { PREACHER_NOTES_ATTRIBUTE_GUID, PREACHER_NOTES_ATTRIBUTE_KEY } from '@/lib/preacherNotes';
+import {
+  buildChangeSummary,
+  isRestrictedPreacherNoteField,
+  PREACHER_NOTES_CHANGE_SUMMARY,
+  sanitizeChangeEntry,
+  sanitizeSnapshotForStorage,
+} from './redaction';
+
+describe('V3 store preacher-note redaction and summaries', () => {
+  it('recognizes all preacher-note field key variants and attribute GUID', () => {
+    expect(isRestrictedPreacherNoteField(PREACHER_NOTES_ATTRIBUTE_KEY)).toBe(true);
+    expect(isRestrictedPreacherNoteField(PREACHER_NOTES_ATTRIBUTE_GUID)).toBe(true);
+    expect(isRestrictedPreacherNoteField('preacher_notes')).toBe(true);
+    expect(isRestrictedPreacherNoteField('preacher-notes')).toBe(true);
+    expect(isRestrictedPreacherNoteField('Preacher Notes')).toBe(true);
+    expect(isRestrictedPreacherNoteField('PREACHER_NOTE_FILE')).toBe(true);
+
+    expect(isRestrictedPreacherNoteField('Title')).toBe(false);
+    expect(isRestrictedPreacherNoteField('Notes')).toBe(false);
+    expect(isRestrictedPreacherNoteField('Preacher')).toBe(false);
+    expect(isRestrictedPreacherNoteField('')).toBe(false);
+    expect(isRestrictedPreacherNoteField(null)).toBe(false);
+  });
+
+  it('redacts beforeValue, afterValue, and custom summary for restricted preacher-note fields', () => {
+    const sanitized = sanitizeChangeEntry({
+      itemId: null,
+      fieldKey: 'PreacherNotes',
+      beforeValue: JSON.stringify([{ name: 'Secret Sermon.pdf', path: 'BinaryFile/abc-123' }]),
+      afterValue: JSON.stringify([{ name: 'Updated Sermon.pdf', path: 'BinaryFile/def-456' }]),
+      summary: 'Uploaded Updated Sermon.pdf to BinaryFile/def-456',
+    });
+
+    expect(sanitized).toEqual({
+      itemId: null,
+      fieldKey: 'PreacherNotes',
+      beforeValue: null,
+      afterValue: null,
+      summary: PREACHER_NOTES_CHANGE_SUMMARY,
+    });
+    expect(sanitized.summary).toBe('Preacher notes changed');
+  });
+
+  it('preserves values and builds human summaries for non-restricted fields', () => {
+    const created = sanitizeChangeEntry({
+      itemId: 101,
+      fieldKey: 'Title',
+      beforeValue: null,
+      afterValue: 'Opening Worship',
+    });
+    expect(created).toEqual({
+      itemId: 101,
+      fieldKey: 'Title',
+      beforeValue: null,
+      afterValue: 'Opening Worship',
+      summary: 'Set Title to "Opening Worship"',
+    });
+
+    const cleared = sanitizeChangeEntry({
+      itemId: 101,
+      fieldKey: 'WorshipLeader',
+      beforeValue: 'Jane Doe',
+      afterValue: '',
+      itemLabel: 'Opening Worship',
+    });
+    expect(cleared.summary).toBe('Cleared Worship Leader on "Opening Worship"');
+
+    const updated = buildChangeSummary({
+      fieldKey: 'Duration',
+      beforeValue: '5',
+      afterValue: '8',
+    });
+    expect(updated).toBe('Updated Duration');
+
+    const explicit = buildChangeSummary({
+      fieldKey: 'Duration',
+      beforeValue: '5',
+      afterValue: '8',
+      summary: 'Extended worship to 8 minutes',
+    });
+    expect(explicit).toBe('Extended worship to 8 minutes');
+  });
+
+  it('recursively strips restricted preacher-note keys from version snapshots', () => {
+    const rawSnapshot = {
+      title: 'MNL Service // Oct 11, 2026 // 10AM',
+      PreacherNotes: [{ name: 'Confidential.pdf', path: 'BinaryFile/11111111-1111-1111-1111-111111111111' }],
+      items: [
+        {
+          id: 50,
+          title: 'Message',
+          preacher_notes: 'do not persist',
+          attributes: [
+            { key: 'Speaker', value: 'Pastor Rico' },
+            { key: 'PreacherNotes', value: 'secret-guid' },
+          ],
+        },
+      ],
+    };
+
+    const clean = sanitizeSnapshotForStorage(rawSnapshot);
+    expect(clean).toEqual({
+      title: 'MNL Service // Oct 11, 2026 // 10AM',
+      items: [
+        {
+          id: 50,
+          title: 'Message',
+          attributes: [{ key: 'Speaker', value: 'Pastor Rico' }],
+        },
+      ],
+    });
+    expect(JSON.stringify(clean)).not.toContain('Confidential');
+    expect(JSON.stringify(clean)).not.toContain('secret-guid');
+    expect(JSON.stringify(clean)).not.toContain('do not persist');
+  });
+
+  it('strips restricted entries matched by fieldKey, attributeKey, guid, or attributeGuid even when key is present, and preserves Date values and circular objects safely', () => {
+    const circular: Record<string, unknown> = {
+      updatedAt: new Date('2026-10-11T00:00:00.000Z'),
+      attributes: [
+        { key: 'attr-1', fieldKey: 'PreacherNotes', value: 'Secret1.pdf' },
+        { guid: PREACHER_NOTES_ATTRIBUTE_GUID, value: 'Secret2.pdf' },
+        { attributeKey: 'preacher_notes', value: 'Secret3.pdf' },
+        { attributeGuid: PREACHER_NOTES_ATTRIBUTE_GUID, value: 'Secret4.pdf' },
+        { key: 'Speaker', value: 'Pastor Rico' },
+      ],
+    };
+    circular.self = circular;
+
+    const clean = sanitizeSnapshotForStorage(circular);
+    expect(clean).toEqual({
+      updatedAt: '2026-10-11T00:00:00.000Z',
+      attributes: [{ key: 'Speaker', value: 'Pastor Rico' }],
+      self: null,
+    });
+    expect(JSON.stringify(clean)).not.toContain('Secret');
+  });
+});

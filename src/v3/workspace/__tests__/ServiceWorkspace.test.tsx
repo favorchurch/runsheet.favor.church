@@ -1,0 +1,601 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
+import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+import type { WorkspaceActions } from '../types';
+
+afterEach(() => {
+  jest.restoreAllMocks();
+});
+
+const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
+
+function setup(props: Partial<ServiceWorkspaceProps> & { plan?: ServicePlan } = {}) {
+  const plan = props.plan ?? fixturePlan({ canEdit: true });
+  const actions = 'actions' in props ? props.actions : plan.canEdit ? spyActions(plan) : undefined;
+  const utils = render(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} {...props} plan={plan} actions={actions} />);
+  return { ...utils, plan, actions };
+}
+
+function spyActions(plan: ServicePlan): WorkspaceActions {
+  const base = fixtureActions(plan);
+  return {
+    addActivity: jest.fn(base.addActivity),
+    moveActivity: jest.fn(base.moveActivity),
+    duplicateActivity: jest.fn(base.duplicateActivity),
+    deleteActivity: jest.fn(base.deleteActivity),
+    restoreActivity: jest.fn(base.restoreActivity),
+    refresh: jest.fn(),
+  };
+}
+
+const flow = () => screen.getByRole('list', { name: 'Service flow' });
+const rowButton = (title: string) =>
+  within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M \\d+ min ${title}`) });
+const titles = () => Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent);
+
+async function openActivityMenu(title: string) {
+  fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
+  return screen.getByRole('menu', { name: `More actions for ${title}` });
+}
+
+describe('timeline content', () => {
+  it('shows start, duration, title, people and one line under each collapsed activity', () => {
+    setup();
+    const huddle = rowButton('Runsheet Huddle');
+    expect(huddle).toHaveTextContent('8:00 AM');
+    expect(huddle).toHaveTextContent('10 min');
+    expect(huddle).toHaveTextContent('Mara Santos');
+    expect(huddle).toHaveTextContent('Service Producer walks the full flow');
+    expect(rowButton('Fast Songs')).toHaveTextContent('9:00 AM15 minFast SongsAna Lopez, Carlo MendozaMorning Mercies · Higher Than the Hills · Alive in Us');
+    expect(screen.getByText('Planned end 10:46 AM')).toBeInTheDocument();
+  });
+
+  it('expands several activities at once with aria-expanded, showing songs and team notes', () => {
+    setup();
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(rowButton('MC1'));
+    expect(rowButton('Fast Songs')).toHaveAttribute('aria-expanded', 'true');
+    expect(rowButton('MC1')).toHaveAttribute('aria-expanded', 'true');
+    expect(rowButton('Doors Open')).toHaveAttribute('aria-expanded', 'false');
+    const fast = rowButton('Fast Songs').closest('li')!;
+    expect(within(fast).getByText('Key G · 128 BPM')).toBeInTheDocument();
+    expect(within(fast).getByText('Main instrument').closest('div')).toHaveTextContent('Electric guitar lead, full band');
+    fireEvent.click(rowButton('Fast Songs'));
+    expect(rowButton('Fast Songs')).toHaveAttribute('aria-expanded', 'false');
+    expect(rowButton('MC1')).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('marks changed activities and counts unseen changes', () => {
+    const onMarkSeen = jest.fn();
+    setup({ changes: fixtureChanges(onMarkSeen) });
+    expect(screen.getByText('4 changes since you last opened. Latest 12 min ago.')).toBeInTheDocument();
+    expect(rowButton('MC2')).toHaveTextContent('Changed 29 min ago: Detail updated');
+    expect(rowButton('Ministry Time and Salvation Altar Call')).toHaveTextContent('Starts 10:29 AM, was 10:26 AM');
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as seen' }));
+    expect(onMarkSeen).toHaveBeenCalled();
+    const side = screen.getByRole('complementary', { name: 'Service context' });
+    expect(within(side).getByRole('region', { name: 'Recent changes' })).toHaveTextContent('SermonDuration 42 min to 45 min · Paolo Reyes, 12 min ago');
+  });
+});
+
+describe('planner controls', () => {
+  it('renders no edit controls for viewers and volunteers', () => {
+    setup({ plan: fixturePlan({ canEdit: false }) });
+    fireEvent.click(rowButton('Fast Songs'));
+    expect(screen.queryByRole('button', { name: /Add below|Add activity|^Edit$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /More actions for/ })).not.toBeInTheDocument();
+    expect(rowButton('Fast Songs').closest('li')).toHaveTextContent('Electric guitar lead, full band');
+  });
+
+  it('renders no edit controls when the plan is editable but no actions are wired', () => {
+    setup({ actions: undefined });
+    fireEvent.click(rowButton('Fast Songs'));
+    expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
+  });
+
+  it('offers Edit only with an editor, plus Add below and Move up, Move down, Duplicate, Delete', async () => {
+    const renderEditor = jest.fn((activity, close) => (
+      <button type="button" onClick={close}>
+        Close editor for {activity.titleText}
+      </button>
+    ));
+    setup({ renderEditor });
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    const menu = await openActivityMenu('Runsheet Huddle');
+    const items = within(menu).getAllByRole('menuitem');
+    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Duplicate', 'Delete']);
+    expect(items[0]).toHaveAttribute('aria-disabled', 'true');
+    expect(items[1]).not.toHaveAttribute('aria-disabled');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Add below' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Close editor for Runsheet Huddle');
+    expect(screen.queryByRole('complementary', { name: 'Service context' })).not.toBeInTheDocument();
+  });
+
+  it('hides Edit when there is no editor to open', () => {
+    setup();
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    expect(screen.getByRole('button', { name: 'Add below' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('disables Move down on the last activity', async () => {
+    setup();
+    fireEvent.click(rowButton('Wrap-up and Announcements'));
+    const menu = await openActivityMenu('Wrap-up and Announcements');
+    expect(within(menu).getByRole('menuitem', { name: 'Move down' })).toHaveAttribute('aria-disabled', 'true');
+  });
+
+  it('moves an activity down and re-times the plan', async () => {
+    const { actions } = setup();
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Move down' }));
+    await waitFor(() => expect(actions!.moveActivity).toHaveBeenCalledWith({ itemId: 1, direction: 'down' }));
+    await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
+    expect(rowButton('All-In Huddle')).toHaveTextContent('8:00 AM');
+    expect(rowButton('Runsheet Huddle')).toHaveTextContent('8:15 AM');
+    expect(actions!.refresh).toHaveBeenCalled();
+  });
+
+  it('leaves the plan as it was and says so when a move fails', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    setup({ plan, actions });
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Move down' }));
+    expect(await screen.findByText('Could not move "Runsheet Huddle". Failed to save changes to Rock.')).toBeInTheDocument();
+    expect(titles().slice(0, 2)).toEqual(['Runsheet Huddle', 'All-In Huddle']);
+    expect(actions.refresh).not.toHaveBeenCalled();
+  });
+
+  it('duplicates directly below and adds a new activity below', async () => {
+    const { actions } = setup();
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Duplicate' }));
+    await waitFor(() => expect(titles().filter((t) => t === 'MC1')).toHaveLength(2));
+    expect(actions!.duplicateActivity).toHaveBeenCalledWith({ itemId: 7 });
+    const mc1 = titles().indexOf('MC1');
+    expect(titles()[mc1 + 1]).toBe('MC1');
+
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(within(rowButton('Fast Songs').closest('li')!).getByRole('button', { name: 'Add below' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: ACT.fastSongs, title: 'New activity', durationMinutes: 5 }));
+    await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') + 1]).toBe('New activity'));
+  });
+
+  it('confirms a delete, then offers Undo that brings the activity back in place', async () => {
+    const { actions } = setup();
+    fireEvent.click(rowButton('Just A Minute'));
+    fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
+    const dialog = screen.getByRole('dialog', { name: 'Delete this activity?' });
+    expect(dialog).toHaveTextContent('Just A Minute, 1 min. Activities after it move 1 min earlier.');
+    expect(actions!.deleteActivity).not.toHaveBeenCalled();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(titles()).toContain('Just A Minute');
+
+    fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await waitFor(() => expect(titles()).not.toContain('Just A Minute'));
+    expect(actions!.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.justAMinute });
+    expect(rowButton('Sermon')).toHaveTextContent('9:43 AM');
+    expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
+    expect(rowButton('Sermon')).toHaveFocus();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()).toContain('Just A Minute'));
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: ACT.mc2, position: 9 }) });
+    expect(titles().indexOf('Just A Minute')).toBe(titles().indexOf('MC2') + 1);
+    expect(rowButton('Sermon')).toHaveTextContent('9:44 AM');
+  });
+
+  it('keeps Undo when the last activity is deleted, and focuses Add activity', async () => {
+    const full = fixturePlan({ canEdit: true });
+    const plan = { ...full, activities: full.activities.slice(0, 1) };
+    const { actions } = setup({ plan });
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add activity' })).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()).toEqual(['Runsheet Huddle']));
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: null, position: 0 }) });
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('holds Undo while another change is saving instead of dropping it', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    setup({ plan, actions });
+    fireEvent.click(rowButton('Just A Minute'));
+    fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+
+    let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
+    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => expect(undo).toBeDisabled());
+    fireEvent.click(undo);
+    expect(actions.restoreActivity).not.toHaveBeenCalled();
+    expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
+    // Other planner controls wait too.
+    const menu = await openActivityMenu('MC1');
+    expect(within(menu).getByRole('menuitem', { name: 'Duplicate' })).toHaveAttribute('aria-disabled', 'true');
+    fireEvent.keyDown(menu, { key: 'Escape' });
+
+    await act(async () => release({ status: 'saved', itemId: 7, history: { recorded: false } }));
+    await waitFor(() => expect(undo).toBeEnabled());
+    fireEvent.click(undo);
+    await waitFor(() => expect(actions.restoreActivity).toHaveBeenCalledTimes(1));
+  });
+
+  it('keeps the activity and says so when Rock refuses the delete', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.deleteActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    setup({ plan, actions });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    expect(await screen.findByText('Could not delete "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
+    expect(titles()).toContain('MC1');
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(actions.refresh).not.toHaveBeenCalled();
+  });
+
+  it('puts an undone activity back at its old position when the one before it is gone', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.deleteActivity as jest.Mock).mockImplementationOnce(({ itemId }: { itemId: number }) =>
+      Promise.resolve({
+        status: 'saved',
+        itemId,
+        restore: { title: '', durationMinutes: 0, songItemId: null, attributeValues: {}, afterItemId: 999, position: 2 },
+        history: { recorded: false },
+      }),
+    );
+    setup({ plan, actions });
+    fireEvent.click(rowButton('Sermon'));
+    fireEvent.click(within(await openActivityMenu('Sermon')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()[2]).toBe('Sermon'));
+    expect(titles().filter((t) => t === 'Sermon')).toHaveLength(1);
+  });
+
+  it('replaces the rows from a reload but keeps expanded activities and the view', () => {
+    const plan = fixturePlan({ canEdit: false });
+    const { rerender } = setup({ plan });
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Audio' }));
+    const reloaded = { ...plan, activities: plan.activities.map((a) => (a.id === ACT.fastSongs ? { ...a, titleText: 'Opening Songs' } : a)) };
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={reloaded} />);
+    expect(rowButton('Opening Songs')).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('button', { name: 'View: Audio' })).toBeInTheDocument();
+    expect(rowButton('Opening Songs')).toHaveTextContent('Audio: Full band mix');
+  });
+
+  it('opens straight to the delete confirmation when asked (M39)', () => {
+    setup({ initial: { confirmDelete: ACT.justAMinute } });
+    expect(screen.getByRole('dialog', { name: 'Delete this activity?' })).toBeInTheDocument();
+  });
+});
+
+describe('team views', () => {
+  function rect(top: number, height = 60) {
+    return { top, bottom: top + height, left: 0, right: 0, width: 0, height, x: 0, y: top, toJSON: () => ({}) } as DOMRect;
+  }
+
+  it('mutes activities with nothing for the team, never hides or reorders, keeps expanded ones open', async () => {
+    setup({ plan: fixturePlan({ canEdit: false }) });
+    fireEvent.click(rowButton('Fast Songs'));
+    const before = titles();
+    const viewButton = screen.getByRole('button', { name: 'View: All' });
+    fireEvent.click(viewButton);
+    const menu = screen.getByRole('menu', { name: 'View: All' });
+    expect(within(menu).getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual(['All', 'Platform', 'Band', 'Screens', 'Broadcast', 'Lighting', 'Audio']);
+    expect(menu).toHaveTextContent('Other teams stay in place, shown lighter.');
+    fireEvent.click(within(menu).getByRole('menuitemradio', { name: 'Lighting' }));
+
+    const button = screen.getByRole('button', { name: 'View: Lighting' });
+    expect(button).toHaveFocus();
+    expect(titles()).toEqual(before);
+    expect(rowButton('Runsheet Huddle').closest('li')).toHaveClass('v3-act-quiet');
+    expect(rowButton('Doors Open').closest('li')).not.toHaveClass('v3-act-quiet');
+    expect(rowButton('Doors Open')).toHaveTextContent('Lighting: Warm wash, house 80%');
+    expect(rowButton('Fast Songs')).toHaveAttribute('aria-expanded', 'true');
+    const fast = rowButton('Fast Songs').closest('li')!;
+    expect(within(fast).getByText('Lighting', { selector: 'dt' }).parentElement).toHaveClass('v3-ws-hit');
+    expect(within(fast).getByText('Audio', { selector: 'dt' }).parentElement).toHaveClass('v3-ws-dim');
+  });
+
+  it('keeps the first visible activity where it was when the view changes', () => {
+    setup({ plan: fixturePlan({ canEdit: false }) });
+    const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+    const header = document.querySelector('header')!;
+    jest.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(0, 60));
+    // Before the switch, MC1 (the 7th row) is the first row below the header, 20px down.
+    const lis = Array.from(flow().children) as HTMLElement[];
+    let top = -380;
+    lis.forEach((li) => {
+      const at = top;
+      jest.spyOn(li, 'getBoundingClientRect').mockImplementation(() => rect(at));
+      top += 64;
+    });
+    const mc1 = rowButton('MC1').closest('li')!;
+    const mc1Top = lis.indexOf(mc1) * 64 - 380;
+    expect(mc1Top).toBe(4);
+    // After the switch quiet rows are shorter, so MC1 sits 30px higher until scrolled back.
+    fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
+    jest
+      .spyOn(mc1, 'getBoundingClientRect')
+      .mockImplementationOnce(() => rect(mc1Top))
+      .mockImplementation(() => rect(mc1Top - 30));
+    act(() => {
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Broadcast' }));
+    });
+    expect(scrollBy).toHaveBeenCalledWith(0, -30);
+  });
+});
+
+describe('key roles', () => {
+  const side = () => screen.getByRole('complementary', { name: 'Service context' });
+
+  it('shows Rock-linked roles with pickers for editors online', () => {
+    const onChangeRole = jest.fn();
+    setup({ roleOptions: ROLE_OPTIONS, onChangeRole });
+    const roles = within(side()).getByRole('region', { name: 'Key roles' });
+    expect(roles).toHaveTextContent('Key roles 8 of 10 filled');
+    expect(roles).toHaveTextContent('From Rock roster');
+    fireEvent.click(within(roles).getByRole('button', { name: 'Security Lead: Unfilled. Change' }));
+    const menu = screen.getByRole('menu', { name: 'Security Lead: Unfilled. Change' });
+    expect(menu).toHaveTextContent('Members of this role in Rock. Saved to the Rock roster.');
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Liza Ramos' }));
+    expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos');
+  });
+
+  it('does not let roles change offline, and says why', () => {
+    setup({ roleOptions: ROLE_OPTIONS, onChangeRole: jest.fn(), offline: true });
+    const roles = within(side()).getByRole('region', { name: 'Key roles' });
+    expect(within(roles).queryByRole('button')).not.toBeInTheDocument();
+    expect(roles).toHaveTextContent('Roles cannot be changed offline. Rock has to confirm roster changes.');
+    expect(screen.getAllByText('Offline')[0]).toBeInTheDocument();
+  });
+
+  it('shows last saved names and a warning when the Rock roster is unavailable, with no editing', () => {
+    setup({ plan: fixturePlan({ canEdit: true, roles: 'unavailable' }), roleOptions: ROLE_OPTIONS, onChangeRole: jest.fn() });
+    const roles = within(side()).getByRole('region', { name: 'Key roles' });
+    expect(roles).toHaveTextContent('Rock roster unavailable');
+    expect(roles).toHaveTextContent('The Rock roster could not be read. These names were last saved on the runsheet and may be out of date. Roles can be changed again when Rock responds.');
+    expect(within(roles).queryByRole('button')).not.toBeInTheDocument();
+    expect(roles).toHaveTextContent('Paolo Reyes');
+  });
+
+  it('explains names typed on the runsheet when roles are not linked', () => {
+    setup({ plan: fixturePlan({ canEdit: false, roles: 'not-linked' }), campus: 'Brisbane' });
+    const roles = within(side()).getByRole('region', { name: 'Key roles' });
+    expect(roles).toHaveTextContent('Not linked to Rock');
+    expect(roles).toHaveTextContent('Brisbane roles are not linked to the Rock roster yet.');
+  });
+
+  it('is a disclosure above the timeline below 1180, with aria-expanded', () => {
+    setup();
+    const disclosure = screen.getByRole('button', { name: /^Key roles/ });
+    expect(disclosure).toHaveAttribute('aria-expanded', 'false');
+    expect(disclosure).toHaveTextContent('Key roles8 of 10 filled');
+    fireEvent.click(disclosure);
+    expect(disclosure).toHaveAttribute('aria-expanded', 'true');
+    expect(disclosure.closest('.v3-ws-disc')).toHaveTextContent('Service Director');
+  });
+});
+
+describe('preacher notes', () => {
+  it('shows restricted notes to entitled people in the context column and as a disclosure', () => {
+    setup();
+    const notes = within(screen.getByRole('complementary', { name: 'Service context' })).getByRole('region', { name: 'Preacher notes' });
+    expect(notes).toHaveTextContent('Preacher notes Restricted');
+    const link = within(notes).getByRole('link', { name: 'Rooted-part-3-deep-water-notes.pdf' });
+    expect(link).toHaveAttribute('href', '/api/runsheet-notes/file?channelId=2291&path=fixture%2Frooted-3.pdf&download=1');
+    expect(screen.getByRole('button', { name: /^Preacher notes/ })).toHaveTextContent('1 file · Restricted');
+  });
+
+  it('leaves preacher notes out entirely for everyone else', () => {
+    setup({ plan: fixturePlan({ canEdit: false }) });
+    expect(screen.queryByText(/Preacher notes/)).not.toBeInTheDocument();
+    expect(screen.queryByText('Restricted')).not.toBeInTheDocument();
+  });
+});
+
+describe('header and states', () => {
+  it('puts the service title in the one h1 and shows the save state', () => {
+    setup({ savedAt: '9:46 AM' });
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
+    expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
+    expect(screen.getByText('Saved').closest('[role="status"]')).toHaveTextContent(/^Saved · 9:46 AM$/);
+  });
+
+  it('shows "Updated" to viewers', () => {
+    setup({ plan: fixturePlan({ canEdit: false }), savedAt: '9:46 AM' });
+    expect(screen.getByText('Updated 9:46 AM')).toBeInTheDocument();
+  });
+
+  it('shows the empty runsheet with Add activity for planners only', async () => {
+    const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }) });
+    expect(screen.getByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
+    await waitFor(() => expect(titles()).toEqual(['New activity']));
+  });
+
+  it('tells viewers an empty runsheet has no flow yet, with no Add activity', () => {
+    setup({ plan: fixturePlan({ canEdit: false, empty: true }) });
+    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+  });
+});
+
+
+// T12: change awareness props (flash, editing) and the reading position on a remote reload.
+describe('change awareness (T12)', () => {
+  const rowOf = (title: string) => rowButton(title).closest('li') as HTMLElement;
+
+  it('tints only the rows in flash, keeping the change dot', () => {
+    setup({ changes: fixtureChanges(), flash: new Set([ACT.mc2]) });
+    expect(rowOf('MC2')).toHaveClass('v3-flash');
+    expect(rowOf('Sermon')).not.toHaveClass('v3-flash');
+    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
+  });
+
+  it('tints nothing without the prop', () => {
+    setup({ changes: fixtureChanges() });
+    expect(flow().querySelector('.v3-flash')).toBeNull();
+  });
+
+  it('shows who is editing an activity', () => {
+    setup({ editing: { [ACT.slowSongs]: 'Hannah Lim' } });
+    expect(rowButton('Slow Songs')).toHaveTextContent('Hannah Lim is editing');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent('is editing');
+  });
+
+  it('reports the activity open in the editor, and null once it closes', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = (_activity: unknown, close: () => void) => (
+      <button type="button" onClick={close}>
+        Close editor
+      </button>
+    );
+    setup({ renderEditor, onEditingChange });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    fireEvent.click(rowButton('MC2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('announces no editing in bulk edit, where the editor is hidden', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = () => <p>Editor</p>;
+    setup({ renderEditor, onEditingChange, initialEditingId: ACT.mc2, layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    expect(onEditingChange).not.toHaveBeenCalledWith(ACT.mc2);
+  });
+
+  it('stops announcing an activity a reload removed', () => {
+    const onEditingChange = jest.fn();
+    const plan = fixturePlan({ canEdit: true });
+    const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, renderEditor: () => <p>Editor</p>, onEditingChange, initialEditingId: ACT.mc2 };
+    const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: plan.activities.filter((a) => a.id !== ACT.mc2) }} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps the unseen-change bar above the bulk grid', () => {
+    setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(screen.getByText('Grid')).toBeInTheDocument();
+    expect(screen.getByText(/changes? since you last opened/)).toBeInTheDocument();
+  });
+
+  describe('reading position', () => {
+    const ROW = 100;
+    beforeEach(() => {
+      // Each activity is 100px tall; MC2 (index 8) starts at the top of the viewport.
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const rect = (top: number, height: number) =>
+          ({ x: 0, y: top, top, left: 0, right: 800, width: 800, height, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+        if (this.tagName !== 'LI' || !this.classList.contains('v3-act')) return rect(0, 0);
+        const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
+        return rect((index - 8) * ROW, ROW);
+      });
+    });
+
+    function reload(withAwareness: boolean) {
+      const plan = fixturePlan({ canEdit: true });
+      const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, ...(withAwareness ? { flash: new Set<number>() } : {}) };
+      const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+      scrollBy.mockClear();
+      const added = { ...plan.activities[0], id: 500, title: 'Prayer', titleText: 'Prayer' };
+      rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: [added, ...plan.activities] }} />);
+      return scrollBy;
+    }
+
+    it('keeps the activity being read in place when a remote reload adds rows above it', () => {
+      const scrollBy = reload(true);
+      expect(titles()[0]).toBe('Prayer');
+      expect(scrollBy).toHaveBeenCalledWith(0, ROW);
+    });
+
+    it('leaves scrolling alone without change awareness', () => {
+      const scrollBy = reload(false);
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+  });
+});
+// end T12
+
+// T11: editing props (sync, rowSync, layout, renderBulk, overlay, onRowsChange, initialEditingId).
+describe('editing props', () => {
+  it('lets the editing feature replace the planner save chip, while viewers keep Updated', () => {
+    setup({ sync: <span className="v3-sync">1 not saved · Retry</span> });
+    expect(document.querySelector('.v3-svc-tools')).toHaveTextContent('1 not saved · Retry');
+    expect(document.querySelector('.v3-svc-tools')).not.toHaveTextContent('Saved');
+  });
+
+  it('keeps Updated for viewers even when a chip is passed', () => {
+    setup({ plan: fixturePlan({ canEdit: false }), sync: <span>Saving</span>, savedAt: '9:46 AM' });
+    expect(document.querySelector('.v3-svc-tools')).toHaveTextContent('Updated 9:46 AM');
+    expect(document.querySelector('.v3-svc-tools')).not.toHaveTextContent('Saving');
+  });
+
+  it('marks rows with their save state', () => {
+    setup({ rowSync: { [ACT.sermon]: 'notSaved', [ACT.mc2]: 'saving' } });
+    expect(rowButton('Sermon')).toHaveTextContent('Not saved');
+    expect(rowButton('MC2')).toHaveTextContent('Saving');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent(/Saving|Not saved/);
+  });
+
+  it('shows rows through the overlay and keeps structural changes working underneath', async () => {
+    const overlay = (rows: ServicePlan['activities']) => rows.map((r) => (r.id === ACT.sermon ? { ...r, titleText: 'Message' } : r));
+    const onRowsChange = jest.fn();
+    setup({ overlay, onRowsChange });
+    expect(rowButton('Message')).toBeInTheDocument();
+    fireEvent.click(rowButton('Message'));
+    fireEvent.click(within(await openActivityMenu('Message')).getByRole('menuitem', { name: 'Move up' }));
+    await waitFor(() => expect(titles().indexOf('Message')).toBe(titles().indexOf('Just A Minute') - 1));
+    expect(onRowsChange.mock.calls.at(-1)?.[0].map((r: { id: number }) => r.id)).toContain(ACT.sermon);
+  });
+
+  it('renders bulk edit under the same header in place of the timeline, with Add activity', async () => {
+    const renderBulk = jest.fn((rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    ));
+    const { actions } = setup({ layout: 'bulk', renderBulk });
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith(expect.objectContaining({ afterItemId: ACT.wrapUp })));
+    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+  });
+
+  it('opens the editor on the given activity', () => {
+    setup({ initialEditingId: ACT.sermon, renderEditor: (activity) => <p>Editing {activity.titleText}</p> });
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing Sermon');
+  });
+});

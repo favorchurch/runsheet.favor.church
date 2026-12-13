@@ -70,6 +70,18 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     expect(wide).toMatch(/:has\(\.v3-rail-tog:focus-visible\) \.v3-brand-mark/);
   });
 
+  it('sets Studio 2px under the wordmark in Favor Sans 400 at 15, in the muted nav colour', () => {
+    const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
+    expect(tokens).toMatch(/--t-m: 15px;/);
+    expect(tokens).toMatch(/--t-xl: 22px;/);
+    const sub = rule(stripComments(v3Css), '.v3-brand-sub');
+    expect(sub).toMatch(/display: block/);
+    expect(sub).toMatch(/margin-top: 2px/);
+    expect(sub).toMatch(/font: 400 var\(--t-m\) \/ 1 var\(--f-ui\)/);
+    expect(sub).toMatch(/color: var\(--nav-muted\)/);
+    expect(rule(stripComments(v3Css), '.v3-brand-word')).toMatch(/font: 700 var\(--t-xl\) \/ 1 var\(--f-display\)/);
+  });
+
   it('relies on the V3 reduced-motion rule to stop every transition', () => {
     expect(v3Css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition: none !important/);
     expect(shellCss).not.toMatch(/!important/);

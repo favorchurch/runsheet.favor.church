@@ -1,0 +1,26 @@
+import dynamic from 'next/dynamic';
+import type { ComponentType } from 'react';
+
+// Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
+// is imported by tests that never render them.
+const screens = () => import('./screens');
+
+/** Service workspace renders (SPEC section 9) for /dev/v3/[render]. */
+export const workspaceFixtures: Record<string, ComponentType> = {
+  M14: dynamic(() => screens().then((m) => m.M14Timeline)),
+  M15: dynamic(() => screens().then((m) => m.M15ActivityExpanded)),
+  M16: dynamic(() => screens().then((m) => m.M16ViewPopover)),
+  M17: dynamic(() => screens().then((m) => m.M17ViewLighting)),
+  M18: dynamic(() => screens().then((m) => m.M18RolesLinked)),
+  M19: dynamic(() => screens().then((m) => m.M19RolesNotLinked)),
+  M20: dynamic(() => screens().then((m) => m.M20RolesUnavailable)),
+  M23: dynamic(() => screens().then((m) => m.M23MoreMenu)),
+  M33: dynamic(() => screens().then((m) => m.M33Loading)),
+  M34: dynamic(() => screens().then((m) => m.M34EmptyRunsheet)),
+  M36: dynamic(() => screens().then((m) => m.M36NoAccess)),
+  M39: dynamic(() => screens().then((m) => m.M39DeleteActivity)),
+  D05: dynamic(() => screens().then((m) => m.D05Timeline)),
+  D13: dynamic(() => screens().then((m) => m.D13ViewOnlyBroadcast)),
+  T03: dynamic(() => screens().then((m) => m.M14Timeline)),
+  S02: dynamic(() => screens().then((m) => m.M14Timeline)),
+};
