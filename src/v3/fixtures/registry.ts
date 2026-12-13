@@ -1,9 +1,14 @@
 import type { ComponentType } from 'react';
 import { D16KeyboardFocusRing } from './gallery/D16';
 import { PrimitivesGallery } from './gallery/Primitives';
+import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
+import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
+import { awarenessFixtures } from '@/v3/awareness/fixtures';
+import { historyFixtures } from '@/v3/history/fixtures';
 import { editorFixtures } from '@/v3/editor/fixtures';
+import { liveEditFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 
 /**
@@ -17,6 +22,11 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   D16: D16KeyboardFocusRing,
   ...shellFixtures,
   ...workspaceFixtures,
+  ...actionFixtures,
+  ...awarenessFixtures,
+  ...historyFixtures,
   ...editorFixtures,
+  ...runsheetTabFixtures,
+  ...liveEditFixtures,
   ...offlineFixtures,
 };

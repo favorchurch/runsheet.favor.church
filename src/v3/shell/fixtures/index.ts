@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 // registry is imported by tests that never render them.
 const shell = () => import('./M01');
 const signin = () => import('@/v3/signin/fixtures');
+const rail = () => import('./N');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
@@ -16,4 +17,11 @@ export const shellFixtures: Record<string, ComponentType> = {
   M45: dynamic(() => signin().then((m) => m.SignInNoAccess)),
   'signin-opening': dynamic(() => signin().then((m) => m.SignInOpening)),
   'signin-offline': dynamic(() => signin().then((m) => m.SignInOffline)),
+  N01: dynamic(() => rail().then((m) => m.N01RailHome)),
+  N02: dynamic(() => rail().then((m) => m.N02RailRoster)),
+  N03: dynamic(() => rail().then((m) => m.N03RailCollapsed)),
+  N04: dynamic(() => signin().then((m) => m.SignInNoAccess)),
+  N05: dynamic(() => signin().then((m) => m.SignInSignedOut)),
+  N06: dynamic(() => signin().then((m) => m.SignInNoAccess)),
+  N07: dynamic(() => shell().then((m) => m.M01HomeVolunteer)),
 };

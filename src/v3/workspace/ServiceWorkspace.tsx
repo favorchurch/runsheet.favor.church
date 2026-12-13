@@ -2,14 +2,26 @@
 
 import {
   CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
   EllipsisHorizontalIcon,
+  PencilIcon,
   PlusIcon,
+  SignalIcon,
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
-import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
+import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
+import { ServicePicker } from '@/v3/live-edit/ServicePicker';
+import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
+import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { useViewportFlags } from '@/v3/live-edit/useViewport';
+import { WorkspaceBar, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
+import { ActivityRow, Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
@@ -36,9 +48,19 @@ import { ViewSelector } from './ViewSelector';
 export const NEW_ACTIVITY_TITLE = 'New activity';
 export const NEW_ACTIVITY_MINUTES = 5;
 const TOAST_MS = 10_000;
+/** A running service opens with this much of the last earlier activity above the campus time line. */
+const ONE_EARLIER_ROW = 56;
 
 // T11: editing layouts. Bulk edit replaces the timeline under the same header.
 export type WorkspaceLayout = 'timeline' | 'bulk';
+
+/** Another service of today, for the Runsheet tab's title picker. */
+export interface TodayChoice {
+  id: number;
+  title: string;
+  time?: string;
+  window: ServiceWindow;
+}
 
 export interface ServiceWorkspaceProps {
   plan: ServicePlan;
@@ -50,6 +72,27 @@ export interface ServiceWorkspaceProps {
   sub: string;
   campus?: string;
   backHref?: string;
+  // T21 (revision 6): one workspace per service, read-first while live.
+  /** How the workspace was opened: the Runsheet tab has no Back and its title is the picker. Default link. */
+  entry?: 'tab' | 'link';
+  /** Lifecycle and the edit visit (src/v3/live-edit). Without it the service shows no live marks. */
+  live?: LiveService;
+  /** "Sun 13 Dec": joins the sub line, left out while running under 600 and from 900 to 1179. */
+  date?: string;
+  /** Today's services on the campus (tab entry). The title becomes a picker when there are two or more. */
+  services?: readonly TodayChoice[];
+  onPickService?: (id: number) => void;
+  /** This service was just chosen in the picker: start at its top (or its time line) with focus on the picker. */
+  picked?: boolean;
+  /** Other editors' initials, in the workspace bar (planners only). */
+  presence?: ReactNode;
+  /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
+  onLayoutChange?: (layout: WorkspaceLayout) => void;
+  /** Work still on its way to Rock, for the Finish editing toast. */
+  pending?: PendingWork;
+  /** Sends values still waiting out their typing pause (before another service replaces this one). */
+  flushSaves?: () => void;
+  // end T21
   /** Time of the last confirmed save, e.g. "9:46 AM". */
   savedAt?: string;
   /** Songs per activity id, with key and BPM when Rock has them. */
@@ -73,7 +116,17 @@ export interface ServiceWorkspaceProps {
     view?: TeamViewId;
     disclosures?: Array<'roles' | 'notes'>;
     confirmDelete?: number;
+    /** T21: the Earlier band starts folded. */
+    hideEarlier?: boolean;
   };
+  // T12: change awareness (src/v3/awareness). Optional; without them the timeline is unchanged.
+  /** Activities to tint once (1.6 s) because someone else's change just landed on them. */
+  flash?: ReadonlySet<number>;
+  /** Activity id -> who else has it open in the editor, shown as "<name> is editing". */
+  editing?: Readonly<Record<number, string>>;
+  /** The activity open in this person's editor (null when closed), announced to others. */
+  onEditingChange?: (itemId: number | null) => void;
+  // end T12
 
   // T11: editor, save states and bulk edit. All optional: without them the workspace is as above.
   /** Replaces the planner's header save chip (SPEC sync table). Viewers keep "Updated". */
@@ -129,21 +182,31 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
 }
 
 /**
- * The service workspace (SPEC "Service workspace", "Views"): sticky service header, the timeline
- * with collapsed and expanded activities, the floating team view selector, key roles and restricted
- * preacher notes (a 400 context column at 1180 and up, disclosures below), and the planner controls.
- * Controls a person cannot use are not rendered: viewers and volunteers get no edit controls.
+ * The service workspace (SPEC "Service workspace", "Views", revision 6 section 13): sticky service
+ * header, the timeline with collapsed and expanded activities, the floating team view selector, key
+ * roles and restricted preacher notes (a 400 context column at 1180 and up, disclosures below), and
+ * the planner controls. A service link and the Runsheet tab render this same workspace; only the
+ * entry differs. A running service shows the Earlier band and the campus time line, and a planner
+ * reads it first: no edit controls until Edit is tapped (13.4). Controls a person cannot use are
+ * not rendered: viewers and volunteers get no edit controls and no workspace bar.
  */
 export function ServiceWorkspace(props: ServiceWorkspaceProps) {
-  const { plan, actions, changes, songs, renderEditor, initial } = props;
+  const { plan, actions, changes, songs, renderEditor, initial, live } = props;
   const online = useOnline();
   const offline = props.offline ?? !online;
-  const canEdit = plan.canEdit && Boolean(actions);
+  // T21: a planner is someone who may edit this runsheet; while reading a running service they
+  // still get no edit control until Edit is tapped.
+  const planner = plan.canEdit && Boolean(actions);
+  const phase = live?.phase ?? 'upcoming';
+  const running = phase === 'running';
+  const readFirst = planner && Boolean(live?.readFirst);
+  const canEdit = planner && !readFirst;
 
   const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(initial?.expanded ?? []));
   const [viewId, setViewId] = useState<TeamViewId>(initial?.view ?? 'all');
   const [disclosures, setDisclosures] = useState(() => new Set(initial?.disclosures ?? []));
+  const [hideEarlier, setHideEarlier] = useState(initial?.hideEarlier ?? false);
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
@@ -151,6 +214,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const viewport = useViewportFlags();
 
   const headerRef = useRef<HTMLElement>(null);
   const rowRefs = useRef(new Map<number, HTMLButtonElement>());
@@ -158,6 +223,11 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const pendingFocus = useRef<number | null>(null);
   const emptyAddRef = useRef<HTMLButtonElement>(null);
   const focusEmpty = useRef(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const focusToggle = useRef(false);
+  const nowRef = useRef<HTMLLIElement>(null);
+  const earlierRef = useRef<HTMLLIElement>(null);
+  const timelineY = useRef(0);
 
   // A reload from Rock replaces the local copy; expanded rows and the view are kept.
   useEffect(() => setRows(plan.activities), [plan.activities]);
@@ -168,12 +238,16 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
+  // A view change, Edit or Finish editing keeps the activity being read where it was (13.2).
   useLayoutEffect(() => {
     const anchor = pendingAnchor.current;
     pendingAnchor.current = null;
-    if (!anchor) return;
-    restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
-  }, [viewId]);
+    if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+    if (focusToggle.current) {
+      focusToggle.current = false;
+      toggleRef.current?.focus();
+    }
+  });
 
   useEffect(() => {
     if (focusEmpty.current && rows.length === 0) emptyAddRef.current?.focus();
@@ -183,6 +257,34 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     pendingFocus.current = null;
     rowRefs.current.get(id)?.focus();
   }, [rows]);
+
+  // T12: with change awareness on, a reload from Rock (a remote change) keeps the reader where
+  // they were. The anchor is read while the old rows are still on screen, then applied once the
+  // new rows render, so rows above that grew or shrank do not move the one being read.
+  const awareness = props.flash !== undefined;
+  const reloadAnchor = useRef<ReadingAnchor | null>(null);
+  useLayoutEffect(() => {
+    if (!awareness) return;
+    const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
+      .filter((row) => row.el)
+      .sort((a, b) => a.el!.getBoundingClientRect().top - b.el!.getBoundingClientRect().top);
+    reloadAnchor.current = captureReadingAnchor(onScreen, headerRef.current?.getBoundingClientRect().bottom ?? 0);
+  }, [plan.activities, awareness]);
+  useLayoutEffect(() => {
+    const anchor = reloadAnchor.current;
+    reloadAnchor.current = null;
+    if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+  }, [rows]);
+  const onEditingChange = useRef(props.onEditingChange);
+  onEditingChange.current = props.onEditingChange;
+  // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
+  // layout or open activity was asked for.
+  const editorAllowed = plan.canEdit && !readFirst;
+  const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
+  const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
+  // end T12
 
   // A reload that no longer has the activity being confirmed closes the confirmation.
   useEffect(() => {
@@ -194,6 +296,34 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const shownRows = useMemo(() => (overlay ? overlay(rows) : rows), [overlay, rows]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
 
+  // T21: the Earlier band and the campus time line of a running service (13.2), by planned times.
+  const clock = live?.clock ?? null;
+  const elapsed = running ? elapsedCount(shownRows, live?.schedule.dateKey ?? null, clock) : 0;
+  const earlier = shownRows.slice(0, elapsed);
+
+  // Leaving Bulk edit returns to where the timeline was read.
+  const wasBulk = useRef(bulk);
+  useLayoutEffect(() => {
+    if (wasBulk.current && !bulk) window.scrollTo(0, timelineY.current);
+    wasBulk.current = bulk;
+  }, [bulk]);
+
+  // A running service opens at the campus time line, with one earlier activity in view (to the
+  // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
+  const picked = props.picked;
+  useLayoutEffect(() => {
+    const line = hideEarlier ? earlierRef.current : nowRef.current;
+    if (line) {
+      const header = headerRef.current?.offsetHeight ?? 0;
+      window.scrollTo(0, Math.max(0, line.getBoundingClientRect().top + window.scrollY - header - (hideEarlier ? 0 : ONE_EARLIER_ROW)));
+    } else if (picked) {
+      window.scrollTo(0, 0);
+    }
+    if (picked) headerRef.current?.querySelector<HTMLElement>('.v3-ws-pick')?.focus();
+    // Once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const view = teamView(viewId);
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
@@ -201,14 +331,49 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     return map;
   }, [changes]);
 
+  const captureAnchor = () =>
+    captureReadingAnchor(
+      rows.map((row) => ({ id: row.id, el: rowRefs.current.get(row.id)?.closest('li') })),
+      headerRef.current?.getBoundingClientRect().bottom ?? 0,
+    );
+
   const changeView = (next: TeamViewId) => {
     if (next === viewId) return;
-    const topEdge = headerRef.current?.getBoundingClientRect().bottom ?? 0;
-    pendingAnchor.current = captureReadingAnchor(
-      rows.map((row) => ({ id: row.id, el: rowRefs.current.get(row.id)?.closest('li') })),
-      topEdge,
-    );
+    pendingAnchor.current = captureAnchor();
     setViewId(next);
+  };
+
+  const changeLayout = (next: WorkspaceLayout) => {
+    if (next === 'bulk' && !bulk) timelineY.current = window.scrollY;
+    props.onLayoutChange?.(next);
+  };
+
+  // T21: Edit is one tap with no dialog; the timeline keeps its shape and the reader's place, and
+  // focus stays on the same spot, now Finish editing.
+  const startEditing = () => {
+    pendingAnchor.current = captureAnchor();
+    focusToggle.current = true;
+    live?.setEditing(true);
+    setAnnouncement(EDITING_ON);
+  };
+
+  // Finish editing returns to reading and discards nothing: unsaved work keeps saving and the toast
+  // says where it is. Bulk edit returns to the timeline.
+  const finishEditing = () => {
+    if (!bulk) pendingAnchor.current = captureAnchor();
+    focusToggle.current = true;
+    live?.setEditing(false);
+    setEditingId(null);
+    if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
+    setToast({ message: finishEditingMessage(props.pending) });
+    setAnnouncement(EDITING_OFF);
+  };
+
+  // Another service replaces this one: what was typed is sent first, never left in its typing pause.
+  const pickService = (id: number) => {
+    if (id === plan.channelId) return;
+    props.flushSaves?.();
+    props.onPickService?.(id);
   };
 
   const toggle = (id: number) => setExpanded((prev) => toggled(prev, id));
@@ -318,14 +483,16 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
   };
 
-  const editing = editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = plan.preacherNotes;
+  const campusName = live?.schedule.campusName ?? props.campus;
   const roleProps = {
     roles: plan.keyRoles,
-    canEdit: plan.canEdit,
+    // T21: key roles are plain text while reading a running service.
+    canEdit: plan.canEdit && !readFirst,
     offline,
-    campus: props.campus,
+    campus: campusName,
     onChangeRole: props.onChangeRole,
     roleOptions: props.roleOptions,
   };
@@ -367,22 +534,87 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     </Toast>
   ) : null;
 
+  // T21: the sub line leads with Live or Ended (a word, never colour alone). While running the
+  // date steps aside under 600 and from 900 to 1179 so campus and venue stay visible (13.2).
+  const word = phaseWord(phase);
+  const template = phase === 'template' && Boolean(live?.schedule.template);
+  const trail = (more: boolean) => (more ? ' · ' : '');
+  const sub = template ? (
+    <>Template · {campusName}. New services start from this.</>
+  ) : (
+    <>
+      {word === 'Live' ? (
+        <span className="v3-ws-live">
+          <SignalIcon aria-hidden="true" className="v3-ic-s" />
+          Live
+        </span>
+      ) : word === 'Ended' ? (
+        <span className="v3-ws-ended">Ended</span>
+      ) : null}
+      {word ? trail(Boolean(props.time || props.date || props.sub)) : null}
+      {props.time ? <span className="v3-ws-narrow">{props.time}{trail(Boolean(props.date || props.sub))}</span> : null}
+      {props.date ? <span className={running ? 'v3-ws-date-live' : undefined}>{props.date}{trail(Boolean(props.sub))}</span> : null}
+      {props.sub}
+    </>
+  );
+
+  const titleText = (
+    <>
+      <span>{props.title}</span>
+      {props.time ? <span className="v3-ws-wide"> · {props.time}</span> : null}
+    </>
+  );
+  const tab = props.entry === 'tab';
+  const choices =
+    tab && props.services && props.onPickService
+      ? props.services.map((service) => ({
+          id: service.id,
+          title: service.title,
+          time: service.time,
+          phase: service.id === plan.channelId ? phase : servicePhase(live?.schedule.dateKey ?? null, service.window, clock),
+        }))
+      : null;
+
+  // T21: the workspace bar (13.3). Planners only; never for volunteers or view-only people.
+  const barState: WorkspaceBarState | null = !planner ? null : readFirst ? 'read' : running && live?.editing ? 'live-edit' : 'edit';
+  const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
+  const bar =
+    barState && (barState !== 'edit' || layoutSwitch || props.presence) ? (
+      <WorkspaceBar
+        state={barState}
+        presence={props.presence}
+        layout={bulk ? 'bulk' : 'timeline'}
+        onLayoutChange={layoutSwitch}
+        onEdit={startEditing}
+        onFinish={finishEditing}
+        toggleRef={toggleRef}
+      />
+    ) : null;
+
   const header = (
-    <header className="v3-svc-top v3-ws-top" ref={headerRef}>
-      <div className="v3-svc-bar">
-        <BackLink href={props.backHref} />
+    <header
+      className="v3-svc-top v3-ws-top"
+      ref={headerRef}
+      data-tiny={viewport.tiny || undefined}
+      data-landscape={viewport.landscape || undefined}
+    >
+      <div className={tab ? 'v3-svc-bar v3-ws-tab' : 'v3-svc-bar'}>
+        {tab ? null : <BackLink href={props.backHref} />}
         <div className="v3-svc-ttl">
           <h1>
-            <span>{props.title}</span>
-            {props.time ? <span className="v3-ws-wide"> · {props.time}</span> : null}
+            {choices && campusName ? (
+              <ServicePicker services={choices} selectedId={plan.channelId} campusName={campusName} onPick={pickService}>
+                {titleText}
+              </ServicePicker>
+            ) : (
+              titleText
+            )}
           </h1>
-          <p className="v3-svc-sub v3-ws-sub">
-            {props.time ? <span className="v3-ws-narrow">{props.time} · </span> : null}
-            {props.sub}
-          </p>
+          <p className="v3-svc-sub v3-ws-sub">{sub}</p>
         </div>
         <div className="v3-svc-tools">
           {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
+          {bar}
           {props.headerTools}
           {props.moreItems && props.moreItems.length > 0 ? (
             <Menu
@@ -393,6 +625,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           ) : null}
         </div>
       </div>
+      {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
     </header>
   );
 
@@ -403,7 +636,13 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         <div className="v3-ws-page">
           <div className="v3-ws-empty">
             <p className="v3-ws-empty-t">This runsheet has no activities yet.</p>
-            <p>{canEdit ? 'Add the first activity, or start again from a template.' : 'The planner has not added the service flow yet.'}</p>
+            <p>
+              {canEdit
+                ? 'Add the first activity, or start again from a template.'
+                : readFirst
+                  ? 'Turn on Edit to add the first activity.'
+                  : 'The planner has not added the service flow yet.'}
+            </p>
             {canEdit ? (
               <Button
                 ref={emptyAddRef}
@@ -424,18 +663,123 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   }
 
   // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
-  if (props.layout === 'bulk' && props.renderBulk) {
+  if (bulk && props.renderBulk) {
     return (
-      <div className="v3-ws v3-ws-bulk">
+      <div className="v3-ws v3-ws-bulk" data-phase={phase}>
         {header}
+        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+        {changes ? <ChangeBar changes={changes} /> : null}
         {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
         {toastEl}
       </div>
     );
   }
 
+  const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
+    const activitySongs = songs?.[activity.id] ?? [];
+    let line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
+    // Elapsed activities go quiet but keep the team's note and the songs: only the detail preview is dropped.
+    if (past && line?.kind === 'detail') line = null;
+    const open = expanded.has(activity.id);
+    const change = changeByItem.get(activity.id);
+    const names = peopleNames(activity);
+    const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+    // T12: "<name> is editing" beside the title of an activity someone else has open.
+    const editor = props.editing?.[activity.id];
+    const title = editor ? (
+      <>
+        {plainTitle}{' '}
+        <Tag tone="quiet" icon={<PencilIcon aria-hidden="true" className="v3-ic-s" />}>
+          {editor} is editing
+        </Tag>
+      </>
+    ) : (
+      plainTitle
+    );
+    return (
+      <ActivityRow
+        key={activity.id}
+        ref={(el) => {
+          if (el) rowRefs.current.set(activity.id, el);
+          else rowRefs.current.delete(activity.id);
+        }}
+        start={formatClock(activity.plannedStartMinutes)}
+        duration={formatDuration(activity.durationMinutes)}
+        title={
+          open && change ? (
+            <span className="v3-ws-ttl">
+              <Dot />
+              {title}
+            </span>
+          ) : (
+            title
+          )
+        }
+        people={names.length > 0 ? names.join(', ') : undefined}
+        sub={
+          line?.kind === 'team' ? (
+            <span className="v3-ws-lens">
+              <b>{line.label}:</b> {line.text}
+            </span>
+          ) : (
+            line?.text
+          )
+        }
+        change={!open && change ? changeLine(change) : undefined}
+        expanded={open}
+        onToggle={() => toggle(activity.id)}
+        past={past}
+        quiet={past || !isRelevant(activity, view)}
+        flash={props.flash?.has(activity.id)}
+        sync={props.rowSync?.[activity.id]}
+      >
+        <ActivityBody
+          activity={activity}
+          view={view}
+          songs={activitySongs}
+          change={change}
+          edit={
+            canEdit
+              ? {
+                  onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
+                  onAddBelow: () => void addAfter(activity.id),
+                  onMove: (direction) => void move(activity, direction),
+                  onDuplicate: () => void duplicate(activity),
+                  onDelete: () => setConfirmDelete(activity),
+                  isFirst: index === 0,
+                  isLast: index === rows.length - 1,
+                  busy,
+                }
+              : undefined
+          }
+        />
+      </ActivityRow>
+    );
+  };
+
+  const earlierHeader =
+    elapsed > 0 ? (
+      <li className="v3-ws-earlier" ref={earlierRef}>
+        <button type="button" aria-expanded={!hideEarlier} onClick={() => setHideEarlier((hidden) => !hidden)}>
+          {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
+          <span>
+            <b>Earlier</b> · {earlierSummary(earlier)}
+          </span>
+          <span className="v3-ws-tog">{hideEarlier ? 'Show' : 'Hide'}</span>
+        </button>
+      </li>
+    ) : null;
+
+  const nowLine =
+    elapsed > 0 && clock ? (
+      <li className="v3-ws-now" ref={nowRef}>
+        <ClockIcon aria-hidden="true" className="v3-ic-s" />
+        <span>{campusTimeLine(clock.minutes, campusName ?? '')}</span>
+      </li>
+    ) : null;
+
   return (
-    <div className="v3-ws">
+    <div className="v3-ws" data-phase={phase}>
       {header}
       <div className="v3-svc-body v3-ws-body">
         <section className="v3-tl v3-ws-tl" aria-label="Timeline">
@@ -452,71 +796,10 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
           <ul className="v3-ws-list" aria-label="Service flow">
-            {shownRows.map((activity, index) => {
-              const activitySongs = songs?.[activity.id] ?? [];
-              const line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
-              const open = expanded.has(activity.id);
-              const change = changeByItem.get(activity.id);
-              const names = peopleNames(activity);
-              const title = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
-              return (
-                <ActivityRow
-                  key={activity.id}
-                  ref={(el) => {
-                    if (el) rowRefs.current.set(activity.id, el);
-                    else rowRefs.current.delete(activity.id);
-                  }}
-                  start={formatClock(activity.plannedStartMinutes)}
-                  duration={formatDuration(activity.durationMinutes)}
-                  title={
-                    open && change ? (
-                      <span className="v3-ws-ttl">
-                        <Dot />
-                        {title}
-                      </span>
-                    ) : (
-                      title
-                    )
-                  }
-                  people={names.length > 0 ? names.join(', ') : undefined}
-                  sub={
-                    line?.kind === 'team' ? (
-                      <span className="v3-ws-lens">
-                        <b>{line.label}:</b> {line.text}
-                      </span>
-                    ) : (
-                      line?.text
-                    )
-                  }
-                  change={!open && change ? changeLine(change) : undefined}
-                  expanded={open}
-                  onToggle={() => toggle(activity.id)}
-                  quiet={!isRelevant(activity, view)}
-                  sync={props.rowSync?.[activity.id]}
-                >
-                  <ActivityBody
-                    activity={activity}
-                    view={view}
-                    songs={activitySongs}
-                    change={change}
-                    edit={
-                      canEdit
-                        ? {
-                            onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
-                            onAddBelow: () => void addAfter(activity.id),
-                            onMove: (direction) => void move(activity, direction),
-                            onDuplicate: () => void duplicate(activity),
-                            onDelete: () => setConfirmDelete(activity),
-                            isFirst: index === 0,
-                            isLast: index === rows.length - 1,
-                            busy,
-                          }
-                        : undefined
-                    }
-                  />
-                </ActivityRow>
-              );
-            })}
+            {earlierHeader}
+            {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}
+            {nowLine}
+            {shownRows.slice(elapsed).map((activity, index) => renderRow(activity, elapsed + index, false))}
           </ul>
           {canEdit ? (
             <div className="v3-ws-add">

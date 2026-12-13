@@ -56,7 +56,8 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
  */
 export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current }: AppShellProps) {
   const pathname = usePathname();
-  const active = current === undefined ? destinationFor(pathname) : current;
+  const [override, setOverride] = useState<DestinationId | null>(null);
+  const active = current === undefined ? (override ?? destinationFor(pathname)) : current;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -66,7 +67,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true) }), [user]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride }), [user]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -77,7 +78,10 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           <div className="v3-brand-row">
             <span className="v3-brand">
               <RunsheetIcon onDark decorative />
-              <span className="v3-brand-word v3-lbl">Runsheet</span>
+              <span className="v3-brand-word v3-lbl">
+                Runsheet{' '}
+                <span className="v3-brand-sub">Studio</span>
+              </span>
             </span>
             <button
               type="button"
