@@ -12,7 +12,10 @@ import { loadWorkspaceSongs } from '../loadSongs';
 import { WorkspaceError } from '../states';
 
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
+jest.mock('@/v3/actions/actions.css', () => ({}));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
+// The service actions bind server actions that need a Node runtime; their sheets are not opened here.
+jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({
   addActivity: jest.fn(),
   moveActivity: jest.fn(),
@@ -24,8 +27,8 @@ jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn() }));
 jest.mock('../loadSongs', () => ({ loadWorkspaceSongs: jest.fn() }));
 const mockRefresh = jest.fn();
 jest.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: mockRefresh }),
   usePathname: () => '/services/42',
+  useRouter: () => ({ refresh: mockRefresh, push: jest.fn(), replace: jest.fn() }),
 }));
 
 const mockPlan = jest.mocked(getServicePlan);
@@ -38,6 +41,8 @@ async function open(channelId: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // A running service opens at its campus time line; jsdom does not scroll.
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   mockUser.mockResolvedValue({} as never);
   mockSongs.mockResolvedValue({});
 });
@@ -75,16 +80,33 @@ describe('/services/[channelId]', () => {
   });
 
   it('renders the workspace read-only for a viewer, with the heading split from the runsheet name', async () => {
-    const plan = { ...fixturePlan({ canEdit: false }), channelId: 42, name: 'Sunday Service // Sun 13 Dec // 9AM' };
+    const plan = { ...fixturePlan({ canEdit: false }), channelId: 42, name: 'Sunday Service // December 20, 2026 // 9AM' };
     mockPlan.mockResolvedValueOnce({ success: true, plan });
     await open('42');
     expect(mockSongs).toHaveBeenCalledWith(plan);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
-    expect(screen.getByText('Sun 13 Dec · Main Auditorium')).toBeInTheDocument();
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('9:00 AM · Sun 20 Dec · Manila · Main Auditorium');
+    expect(document.querySelector('.v3-wsbar')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /Fast Songs/ }));
     expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
     expect(screen.queryByText('Preacher notes')).not.toBeInTheDocument();
+  });
+
+  it('J18: a running service opened from Services is the same workspace, with Back, read first', async () => {
+    jest.useFakeTimers({ now: new Date('2026-12-13T01:47:00Z') }); // 9:47 AM Manila
+    try {
+      const plan = { ...fixturePlan({ canEdit: true }), channelId: 42, name: 'MNL Sunday Service // December 13, 2026 // 9AM' };
+      mockPlan.mockResolvedValueOnce({ success: true, plan });
+      await open('42');
+      expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
+      expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /^Earlier/ })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('gives editors the planner controls, bound to this channel', async () => {

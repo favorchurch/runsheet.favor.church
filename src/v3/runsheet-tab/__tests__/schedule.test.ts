@@ -1,10 +1,8 @@
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import {
-  campusTimeLine,
   chooseService,
   describeService,
-  earlierSummary,
-  elapsedCount,
   formatServiceDate,
   nextService,
   parseServiceParam,
@@ -81,8 +79,11 @@ describe('nextService', () => {
   });
 });
 
-describe('chooseService', () => {
-  const today = servicesToday(CHANNELS, SUNDAY_947, 'MNL');
+describe('chooseService (R10)', () => {
+  // 9:00 runs 8:00 to 10:46, 11:00 runs 10:00 to 12:46 (first activity start to planned end).
+  const windows: Record<number, { start: number; end: number }> = { 1: { start: 480, end: 646 }, 2: { start: 600, end: 766 } };
+  const today = servicesToday(CHANNELS, SUNDAY_947, 'MNL').map((s) => ({ ...s, window: windows[s.id] }));
+  const at = (iso: string) => new Date(iso);
 
   it('opens the one asked for when it is one of today', () => {
     expect(chooseService(today, 2, SUNDAY_947)?.id).toBe(2);
@@ -93,9 +94,15 @@ describe('chooseService', () => {
     expect(chooseService(today, 999, SUNDAY_947)?.id).toBe(1);
   });
 
-  it('defaults to the latest service that has started, else the first', () => {
-    expect(chooseService(today, null, new Date('2026-12-13T03:30:00Z'))?.id).toBe(2); // 11:30 AM
-    expect(chooseService(today, null, new Date('2026-12-12T23:00:00Z'))?.id).toBe(1); // 7:00 AM
+  it('opens the service running now, by its first activity and planned end, not its name', () => {
+    expect(chooseService(today, null, at('2026-12-13T00:10:00Z'))?.id).toBe(1); // 8:10 AM, before the 9:00 start time
+    expect(chooseService(today, null, SUNDAY_947)?.id).toBe(1);
+    expect(chooseService(today, null, at('2026-12-13T03:20:00Z'))?.id).toBe(2); // 11:20 AM: 9:00 has ended
+  });
+
+  it('opens the next one today when none is running, else the last one', () => {
+    expect(chooseService(today, null, at('2026-12-12T23:15:00Z'))?.id).toBe(1); // 7:15 AM
+    expect(chooseService(today, null, at('2026-12-13T05:00:00Z'))?.id).toBe(2); // 1:00 PM, both ended
   });
 
   it('is null when there is no service today', () => {

@@ -1,6 +1,5 @@
 'use client';
 
-import { ListBulletIcon, TableCellsIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { SONG_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
@@ -8,15 +7,12 @@ import { rowMarks, summarize, type FieldSaveTransport, type FieldSyncSnapshot } 
 import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
-import { SegmentedSwitch } from '@/v3/ui';
+import type { PendingWork } from '@/v3/live-edit/finishMessage';
 import type { ServiceWorkspaceProps, WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
 import { ActivityEditor } from './ActivityEditor';
 import type { EditorServices } from './types';
-
-/** Bulk edit is offered at this width and up (SPEC section 4). */
-export const BULK_MIN_WIDTH = 900;
 
 export interface UseActivityEditingOptions {
   plan: ServicePlan;
@@ -38,8 +34,21 @@ export interface UseActivityEditingOptions {
 
 export type ActivityEditingProps = Pick<
   ServiceWorkspaceProps,
-  'sync' | 'rowSync' | 'layout' | 'renderBulk' | 'overlay' | 'onRowsChange' | 'initialEditingId' | 'renderEditor' | 'headerTools' | 'songs'
+  | 'sync'
+  | 'rowSync'
+  | 'layout'
+  | 'onLayoutChange'
+  | 'renderBulk'
+  | 'overlay'
+  | 'onRowsChange'
+  | 'initialEditingId'
+  | 'renderEditor'
+  | 'songs'
+  | 'pending'
 >;
+
+/** Bulk edit is offered at this width and up until it works on every width (revision 6, T22). */
+export const BULK_MIN_WIDTH = 900;
 
 function subscribeResize(onChange: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
@@ -55,6 +64,21 @@ function useWide(): boolean {
     () => typeof window.matchMedia !== 'function' || window.matchMedia(`(min-width: ${BULK_MIN_WIDTH}px)`).matches,
     () => false,
   );
+}
+
+/** T21: what Finish editing reports as still on its way (SPEC 13.4). Nothing here is ever dropped. */
+export function pendingWork(snapshot: FieldSyncSnapshot): PendingWork {
+  const summary = summarize(snapshot);
+  let count = 0;
+  for (const entry of snapshot.entries.values()) if (entry.state !== 'saved') count += 1;
+  switch (summary.kind) {
+    case 'saved':
+      return { kind: 'saved' };
+    case 'offline':
+      return { kind: 'offline', count: summary.waiting };
+    default:
+      return { kind: summary.kind, count };
+  }
 }
 
 /** Songs per activity as shown: a song changed here is named before the plan reloads. */
@@ -84,8 +108,8 @@ function shownSongs(
 /**
  * Everything the service workspace needs for editing (SPEC "Editing", "Sync states"): one save engine
  * shared by the activity editor and the bulk grid, the header save chip, row marks, the local values
- * laid over the timeline, and the Timeline / Bulk edit switch at 900 and up. Returns nothing for
- * people who cannot edit, so their workspace is unchanged.
+ * laid over the timeline, and the layout the workspace bar's Timeline / Bulk edit switch shows
+ * (revision 6: every width). Returns nothing for people who cannot edit, so their workspace is unchanged.
  */
 export function useActivityEditing(options: UseActivityEditingOptions): ActivityEditingProps {
   const { plan, services, initial } = options;
@@ -151,24 +175,15 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     overlay,
     onRowsChange,
     songs,
+    // The grid is offered at 900 and up for now: under 900 the bar shows no switch rather than a
+    // switch that does nothing. Bulk edit on every width (SPEC 13.5) lifts this.
     layout: wide ? mode : 'timeline',
+    onLayoutChange: wide ? setMode : undefined,
+    pending: pendingWork(snapshot),
     initialEditingId: initial?.editingId,
     renderEditor,
     renderBulk: (rows, controls) => (
       <BulkGrid rows={rows} plan={plan} snapshot={snapshot} sync={sync} onAddActivity={controls.addActivity} busy={controls.busy} />
-    ),
-    headerTools: (
-      <div className="v3-ed-switch">
-        <SegmentedSwitch<WorkspaceLayout>
-          label="Workspace layout"
-          value={mode}
-          onChange={setMode}
-          options={[
-            { value: 'timeline', label: 'Timeline', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
-            { value: 'bulk', label: 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
-          ]}
-        />
-      </div>
     ),
   };
 }

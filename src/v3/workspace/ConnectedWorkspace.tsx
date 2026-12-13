@@ -3,6 +3,7 @@
 import { ClockIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import {
@@ -12,10 +13,15 @@ import {
   moveActivity,
   restoreActivity,
 } from '@/server-actions/v3/plan/activities';
+import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
+import { connectServiceActions } from '@/v3/actions/connected';
 import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
+import { useLiveService } from '@/v3/live-edit/useLiveService';
+import { useShell, useShellDestination } from '@/v3/shell/ShellContext';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
-import { ServiceWorkspace } from './ServiceWorkspace';
+import { ServiceWorkspace, type TodayChoice } from './ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
@@ -50,24 +56,38 @@ const EDITOR_SERVICES: EditorServices = {
   },
 };
 
-/**
- * The service workspace on a real runsheet: binds the V3 plan actions (each one authorizes the
- * caller on the server) to this channel and reloads the plan from Rock after a structural change.
- */
-export function ConnectedWorkspace({
-  plan,
-  title,
-  time,
-  sub,
-  songs,
-}: {
+// T21: the service just chosen in the Runsheet tab's picker. The tab remounts the workspace for the
+// new service (nothing of the old one's edit visit or save queue carries over), so the choice is
+// handed across the remount here: the new workspace starts at its top with focus on the picker.
+let pickedService: number | null = null;
+
+export interface ConnectedWorkspaceProps {
   plan: ServicePlan;
   title: string;
   time?: string;
+  /** "Sun 13 Dec". */
+  date?: string;
   sub: string;
   songs: Record<number, WorkspaceSong[]>;
-}) {
+  /** T21: when and where the service runs, read from its runsheet name. */
+  schedule: ServiceSchedule;
+  /** The campus clock as the server read it. */
+  clock: CampusClock;
+  /** The Runsheet tab (no Back, title picker) or a link from Services, Home, Roster or a share. */
+  entry?: 'tab' | 'link';
+  /** Today's services on the campus, for the tab's picker. */
+  services?: readonly TodayChoice[];
+}
+
+/**
+ * The service workspace on a real runsheet: binds the V3 plan actions (each one authorizes the
+ * caller on the server) to this channel and reloads the plan from Rock after a structural change.
+ * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
+ * a running service reads first and turns editing on for this visit only (13.4).
+ */
+export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', services }: ConnectedWorkspaceProps) {
   const router = useRouter();
+  const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
   const channelId = plan.channelId;
 
@@ -84,6 +104,34 @@ export function ConnectedWorkspace({
           }
         : undefined,
     [plan.canEdit, channelId, router],
+  );
+
+  // T21: lifecycle by campus time and the edit visit. A new campus day sends the tab looking for
+  // that day's service; a link keeps its service and only its phase moves on.
+  const window = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan.activities, plan.serviceStartMinutes]);
+  const onNewDay = useCallback(() => router.refresh(), [router]);
+  const live = useLiveService({
+    serviceId: channelId,
+    canEdit: plan.canEdit,
+    schedule,
+    window,
+    clock,
+    onNewDay: entry === 'tab' ? onNewDay : undefined,
+  });
+  // A template is not a service: it keeps Services highlighted.
+  useShellDestination(live.phase === 'template' ? 'services' : undefined);
+  const [picked] = useState(() => {
+    const was = pickedService === channelId;
+    pickedService = null;
+    return was;
+  });
+  const onPickService = useCallback(
+    (id: number) => {
+      if (id === channelId) return;
+      pickedService = id;
+      router.replace(`/runsheet?service=${id}`, { scroll: false });
+    },
+    [channelId, router],
   );
 
   // T11: field saves go through saveField with rich text sanitised in the browser first.
@@ -107,40 +155,68 @@ export function ConnectedWorkspace({
     editingItemId,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
-  const moreItems = useMemo<MenuItem[]>(
+  const historyItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
     [],
   );
   // end T12
 
+  // T21: Share, Export PDF and the rest of the service actions (each server action authorizes
+  // the caller); while reading a running service the menu keeps only what does not edit.
+  const api = useMemo(() => connectServiceActions(), []);
+  const navigate = useCallback((href: string) => router.push(href), [router]);
+
   return (
     <>
-      <ServiceWorkspace
+      <ServiceActionsHost
         plan={plan}
-        title={title}
+        api={api}
         time={time}
-        sub={sub}
-        songs={songs}
-        actions={actions}
         savedAt={savedAt}
-        {...editing}
-        // T12: presence sits beside T11's layout switch in the header.
-        headerTools={
-          <>
-            <PresenceAvatars people={awareness.others} />
-            {editing.headerTools}
-          </>
-        }
-        changes={awareness.changes}
-        flash={awareness.flash}
-        editing={awareness.editing}
-        onEditingChange={setEditingItemId}
-        moreItems={moreItems}
-        // end T12
-      />
+        // Version history is a planner's tool; viewers get Share and Export PDF (J9).
+        extraItems={plan.canEdit ? historyItems : undefined}
+        readFirst={live.readFirst}
+        onAccount={entry === 'tab' ? shell?.openAccount : undefined}
+        navigate={navigate}
+      >
+        {(parts) => (
+          <ServiceWorkspace
+            plan={plan}
+            title={title}
+            time={time}
+            date={date}
+            sub={sub}
+            songs={songs}
+            actions={actions}
+            savedAt={savedAt}
+            {...editing}
+            entry={entry}
+            live={live}
+            services={services}
+            onPickService={onPickService}
+            picked={picked}
+            // T12: presence sits in the workspace bar beside the Timeline / Bulk edit switch.
+            presence={<PresenceAvatars people={awareness.others} />}
+            headerTools={parts.headerTools}
+            changes={awareness.changes}
+            flash={awareness.flash}
+            editing={awareness.editing}
+            onEditingChange={setEditingItemId}
+            moreItems={parts.moreItems}
+            // end T12
+          />
+        )}
+      </ServiceActionsHost>
       {/* T12 */}
       {awareness.toast ? <Toast>{awareness.toast}</Toast> : null}
-      <VersionHistory open={historyOpen} onClose={() => setHistoryOpen(false)} plan={plan} client={historyClient} onRestored={router.refresh} />
+      <VersionHistory
+        open={historyOpen}
+        onClose={() => setHistoryOpen(false)}
+        plan={plan}
+        client={historyClient}
+        onRestored={router.refresh}
+        readFirst={live.readFirst}
+      />
       {/* end T12 */}
     </>
   );

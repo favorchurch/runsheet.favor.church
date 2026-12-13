@@ -1,14 +1,15 @@
 import '@/v3/workspace/workspace.css';
-import '@/v3/runsheet-tab/runsheet-tab.css';
+import '@/v3/actions/actions.css';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
-import { ConnectedRunsheetTab } from '@/v3/runsheet-tab/ConnectedRunsheetTab';
+import { serviceSchedule, serviceWindow } from '@/v3/live-edit/lifecycle';
 import { chooseService, nextService, parseServiceParam, servicesToday } from '@/v3/runsheet-tab/schedule';
 import { NoServiceToday, RunsheetTabError } from '@/v3/runsheet-tab/states';
 import { requireV3User } from '@/v3/signin/gate';
-import { planLoadState } from '@/v3/workspace/heading';
+import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
+import { planLoadState, workspaceHeading } from '@/v3/workspace/heading';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import { WorkspaceNoAccess } from '@/v3/workspace/states';
 
@@ -16,9 +17,12 @@ import { WorkspaceNoAccess } from '@/v3/workspace/states';
 export const dynamic = 'force-dynamic';
 
 /**
- * The Runsheet tab: today's service for the person's campus, read first. The channel list already
- * holds only runsheets this person may view, and getServicePlan enforces access again for the one
- * opened, so a service the person cannot see never reaches the picker or the page.
+ * The Runsheet tab: today's service for the person's campus in the same workspace a service link
+ * opens, without Back (SPEC 13.1). It opens the service running now, else the next one today, else
+ * the last one (R10), so every one of today's plans is read: their planned spans decide which is
+ * running and mark the picker's options Live or Ended. The channel list already holds only
+ * runsheets this person may view, and getServicePlan enforces access again for each, so a service
+ * the person cannot open never reaches the picker or the page.
  */
 export default async function RunsheetTabPage({ searchParams }: { searchParams: Promise<{ service?: string | string[] }> }) {
   const user = await requireV3User('/runsheet');
@@ -30,21 +34,32 @@ export default async function RunsheetTabPage({ searchParams }: { searchParams: 
   const now = new Date();
   const campus = runsheetHomeCampus(user);
   const today = servicesToday(list.channels, now, campus);
-  const service = chooseService(today, parseServiceParam(requested), now);
-  if (!service) return <NoServiceToday next={nextService(list.channels, now, campus)} />;
+  if (today.length === 0) return <NoServiceToday next={nextService(list.channels, now, campus)} />;
 
-  const result = await getServicePlan(service.id);
-  if (!result.success) return planLoadState(result) === 'no-access' ? <WorkspaceNoAccess /> : <RunsheetTabError />;
+  const loaded = await Promise.all(today.map(async (service) => ({ service, result: await getServicePlan(service.id) })));
+  const open = loaded.flatMap(({ service, result }) =>
+    result.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
+  );
+  const chosen = chooseService(open, parseServiceParam(requested), now);
+  if (!chosen) {
+    const refused = loaded.every(({ result }) => !result.success && planLoadState(result) === 'no-access');
+    return refused ? <WorkspaceNoAccess /> : <RunsheetTabError />;
+  }
 
-  const { plan } = result;
+  const { plan } = chosen;
+  const schedule = serviceSchedule(plan.name);
   const songs = await loadWorkspaceSongs(plan);
   return (
-    <ConnectedRunsheetTab
+    <ConnectedWorkspace
+      // A new service is a new visit: its edit visit and save queue start fresh.
+      key={plan.channelId}
       plan={plan}
-      service={service}
-      clock={readCampusClock(now, service.timeZone)}
-      choices={today}
+      {...workspaceHeading(plan.name, plan.subtitle, schedule)}
       songs={songs}
+      schedule={schedule}
+      clock={readCampusClock(now, schedule.timeZone)}
+      entry="tab"
+      services={open.map(({ id, title, time, window }) => ({ id, title, time, window }))}
     />
   );
 }
