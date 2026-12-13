@@ -141,7 +141,12 @@ function RosterBody({
             assignments={assignments}
             selected={filter.day}
             onSelect={(day) => setFilter((f) => ({ ...f, day }))}
-            onMonth={(delta) => setMonth((m) => addMonths(m, delta))}
+            onMonth={(delta) => {
+              const next = addMonths(month, delta);
+              setMonth(next);
+              // A tapped day in another month would filter the list with nothing pressed in view.
+              setFilter((f) => (f.day && monthOf(f.day) !== next ? { ...f, day: null } : f));
+            }}
             canPrev={month > first}
             canNext={month < last}
           />

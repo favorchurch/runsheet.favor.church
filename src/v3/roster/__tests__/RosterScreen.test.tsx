@@ -243,6 +243,71 @@ describe('Responding (M06-M10)', () => {
   });
 });
 
+describe('Offline in the sheets (M10)', () => {
+  it('the decline confirmation cannot send while offline, and says why', () => {
+    const { respond } = renderRoster({
+      online: false,
+      initial: { sheet: { kind: 'decline', id: 102, response: 'decline', from: 'row' } },
+    });
+    const dialog = screen.getByRole('dialog', { name: 'Decline this assignment?' });
+    const decline = within(dialog).getByRole('button', { name: 'Decline' });
+    expect(decline).toBeDisabled();
+    expect(decline).toHaveAccessibleDescription(OFFLINE_REASON);
+    fireEvent.click(decline);
+    expect(respond).not.toHaveBeenCalled();
+  });
+
+  it('the detail sheet footer and Try again are disabled with the reason', () => {
+    const { respond } = renderRoster({
+      online: false,
+      initial: {
+        sheet: { kind: 'detail', id: 102 },
+        ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: 'x' } },
+      },
+    });
+    const dialog = screen.getByRole('dialog', { name: 'Favor Youth Night' });
+    for (const name of ['Decline', 'Accept', 'Try again']) {
+      const button = within(dialog).getByRole('button', { name });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAccessibleDescription(OFFLINE_REASON);
+      fireEvent.click(button);
+    }
+    expect(respond).not.toHaveBeenCalled();
+  });
+});
+
+describe('What a failed response shows', () => {
+  it('a failed "I can no longer serve" keeps Confirmed and retries the cancel', async () => {
+    const { respond, calls } = renderRoster();
+    fireEvent.click(within(row('Kids Church · 9:00 AM')).getByRole('button', { name: /Kids Church/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'I can no longer serve' }));
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Decline this assignment?' })).getByRole('button', { name: 'Decline' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null }));
+    const dialog = screen.getByRole('dialog', { name: 'Kids Church' });
+    expect(within(dialog).getByText('Confirmed')).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('shows your earlier answer');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(respond).toHaveBeenLastCalledWith({ attendanceId: 106, response: 'cancel', reasonValueId: null });
+  });
+
+  it('a failed accept shows the status Rock read back, never the one asked for', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'declined', declineReasonId: null }));
+    expect(within(row(YOUTH)).getByText('Declined')).toBeInTheDocument();
+    expect(within(row(YOUTH)).queryByText('Confirmed')).toBeNull();
+    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+  });
+
+  it('paging to another month clears a tapped day from the other month', () => {
+    renderRoster();
+    fireEvent.click(calDay(/^Friday 18 December/));
+    fireEvent.click(screen.getByRole('button', { name: 'Next month' }));
+    expect(screen.queryByRole('button', { name: /clear day/ })).toBeNull();
+    expect(screen.getAllByText(/·/, { selector: '.v3-row-t' })).toHaveLength(7);
+  });
+});
+
 describe('Detail sheet runsheet link', () => {
   it('links the runsheet when one exists and may be viewed (M06)', () => {
     renderRoster();

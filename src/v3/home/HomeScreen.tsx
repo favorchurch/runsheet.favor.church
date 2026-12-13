@@ -81,6 +81,9 @@ function NextCard({
   const ui = responses.ui[a.attendanceId];
   const sending = ui?.phase === 'sending';
   const needs = a.status === 'needs-response';
+  // Accept and Decline while a response is needed or one of them is in flight; a cancel in flight
+  // ("I can no longer serve") keeps the confirmed layout, with the tag reading Sending to Rock.
+  const responding = needs || (sending && ui.response !== 'cancel');
   const call = clockLabel(a.callTime);
   const place = placeLabel(a);
   const offline = Boolean(offlineId);
@@ -116,9 +119,9 @@ function NextCard({
           onRetry={() => actions.retry(a.attendanceId)}
         />
       ) : null}
-      {offlineId && (needs || sending) ? <OfflineReason id={offlineId} className="v3-asg-gap-s" /> : null}
+      {offlineId && responding ? <OfflineReason id={offlineId} className="v3-asg-gap-s" /> : null}
       <div className="v3-btns v3-next-btns">
-        {needs || sending ? (
+        {responding ? (
           <>
             <Button
               variant="primary"

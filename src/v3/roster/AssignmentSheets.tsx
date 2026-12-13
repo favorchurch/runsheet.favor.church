@@ -85,6 +85,7 @@ export function AssignmentSheets({
           // A new decline starts with an empty reason.
           key={`${sheet.id}-${sheet.response}`}
           assignment={assignment}
+          offline={offline}
           initialError={Boolean(sheet.showError)}
           onKeep={() => setSheet(sheet.from === 'detail' ? { kind: 'detail', id: sheet.id } : null)}
           onClose={close}
@@ -218,12 +219,14 @@ function DetailSheet({
 
 function DeclineSheet({
   assignment: a,
+  offline,
   initialError,
   onKeep,
   onClose,
   onConfirm,
 }: {
   assignment: MyAssignment;
+  offline: boolean;
   initialError: boolean;
   onKeep: () => void;
   onClose: () => void;
@@ -234,8 +237,10 @@ function DeclineSheet({
   const needsReason = a.requiresDeclineReason;
   const missing = needsReason && reason === '';
   const time = clockLabel(a.startTime);
+  const offlineId = useId();
 
   const confirm = () => {
+    if (offline) return;
     if (missing) {
       setShowError(true);
       return;
@@ -252,7 +257,12 @@ function DeclineSheet({
       footer={
         <>
           <Button onClick={onKeep}>Keep assignment</Button>
-          <Button variant="danger" onClick={confirm}>
+          <Button
+            variant="danger"
+            disabled={offline}
+            aria-describedby={offline ? offlineId : undefined}
+            onClick={confirm}
+          >
             Decline
           </Button>
         </>
@@ -266,6 +276,7 @@ function DeclineSheet({
         Your team leader is told through Rock so they can find someone else. You can accept again later if the
         spot is still open.
       </p>
+      {offline ? <OfflineReason id={offlineId} className="v3-asg-gap" /> : null}
       {needsReason ? (
         <Select
           className="v3-asg-gap"

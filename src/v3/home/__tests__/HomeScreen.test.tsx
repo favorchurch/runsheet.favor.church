@@ -118,6 +118,14 @@ describe('Next assignment card', () => {
     expect(within(card).getByRole('button', { name: 'Details' })).toBeInTheDocument();
   });
 
+  it('a cancel in flight keeps the confirmed layout and does not read as an accept', () => {
+    renderHome({ initial: { ui: { 101: { phase: 'sending', response: 'cancel', reasonValueId: null } } } });
+    const card = screen.getByRole('article', { name: 'Your next assignment' });
+    expect(within(card).getByRole('link', { name: 'Open runsheet' })).toBeInTheDocument();
+    expect(within(card).queryByRole('button', { name: /^(Accept|Decline|Sending to Rock)$/ })).toBeNull();
+    expect(within(card).getByText('Sending to Rock')).toBeInTheDocument();
+  });
+
   it('Details opens the detail sheet', () => {
     renderHome();
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
