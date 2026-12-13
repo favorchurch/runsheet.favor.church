@@ -355,18 +355,11 @@ export function RunsheetManager({
     }
   };
 
-  const handleRunsheetCreated = (
-    newChannelId: number,
-    title: string,
-    createdData?: RunsheetDetails,
-    rosterData?: RockRosterAssignmentsResult,
-    additionalChannels?: Array<{ id: number; name: string }>,
-  ) => {
+  const insertChannelsIntoCache = (channelsToAdd: Array<{ id: number; name: string }>) => {
     const insertedMap = new Map<number, RunsheetChannelOption>();
-    insertedMap.set(newChannelId, { id: newChannelId, name: title, time: extractChannelTime(title) });
-    for (const extra of additionalChannels || []) {
-      if (!insertedMap.has(extra.id)) {
-        insertedMap.set(extra.id, { id: extra.id, name: extra.name, time: extractChannelTime(extra.name) });
+    for (const ch of channelsToAdd) {
+      if (!insertedMap.has(ch.id)) {
+        insertedMap.set(ch.id, { id: ch.id, name: ch.name, time: extractChannelTime(ch.name) });
       }
     }
     const insertedChannels = [...insertedMap.values()];
@@ -378,6 +371,16 @@ export function RunsheetManager({
       ],
     }));
     queryClient.invalidateQueries(runsheetQueryKeys.channelsRoot);
+  };
+
+  const handleRunsheetCreated = (
+    newChannelId: number,
+    title: string,
+    createdData?: RunsheetDetails,
+    rosterData?: RockRosterAssignmentsResult,
+    additionalChannels?: Array<{ id: number; name: string }>,
+  ) => {
+    insertChannelsIntoCache([{ id: newChannelId, name: title }, ...(additionalChannels || [])]);
     setShowCreateForm(false);
     setCreateMode('service');
     setIsEditorDirty(false);
@@ -608,50 +611,53 @@ export function RunsheetManager({
 
           {canEdit && showCreateForm && (
             <div className="mx-auto max-w-lg space-y-3">
-              <div
-                role="group"
-                aria-label="Create runsheet type"
-                className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/90 p-1"
-              >
-                <button
-                  type="button"
-                  aria-pressed={createMode === 'service'}
-                  onClick={() => setCreateMode('service')}
-                  className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                    createMode === 'service'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
+              {!growOnly && userCampuses.length > 0 && (
+                <div
+                  role="group"
+                  aria-label="Create runsheet type"
+                  className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-100/90 p-1"
                 >
-                  Sunday/scheduled service
-                </button>
-                <button
-                  type="button"
-                  aria-pressed={createMode === 'event'}
-                  onClick={() => setCreateMode('event')}
-                  className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
-                    createMode === 'event'
-                      ? 'bg-white text-slate-900 shadow-xs'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  Special event
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    aria-pressed={createMode === 'service'}
+                    onClick={() => setCreateMode('service')}
+                    className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                      createMode === 'service'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Sunday/scheduled service
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={createMode === 'event'}
+                    onClick={() => setCreateMode('event')}
+                    className={`rounded-lg px-3 py-2 text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
+                      createMode === 'event'
+                        ? 'bg-white text-slate-900 shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Special event
+                  </button>
+                </div>
+              )}
 
-              {createMode === 'service' ? (
-                <CreateRunsheetForm
-                  runsheetCampuses={userCampuses}
-                  growOnly={growOnly}
-                  onCreated={handleRunsheetCreated}
-                  onCancel={handleToggleCreateForm}
-                />
-              ) : (
+              {createMode === 'event' && !growOnly && userCampuses.length > 0 ? (
                 <CreateEventForm
                   runsheetCampuses={userCampuses}
                   homeCampus={runsheetHomeCampus(user)}
                   onCreated={handleRunsheetCreated}
+                  onPartialCreated={insertChannelsIntoCache}
                   onOpenExisting={handleSelectChannel}
+                  onCancel={handleToggleCreateForm}
+                />
+              ) : (
+                <CreateRunsheetForm
+                  runsheetCampuses={userCampuses}
+                  growOnly={growOnly}
+                  onCreated={handleRunsheetCreated}
                   onCancel={handleToggleCreateForm}
                 />
               )}

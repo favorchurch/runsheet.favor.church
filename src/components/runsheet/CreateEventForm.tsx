@@ -44,7 +44,6 @@ type ExistingSessionRecord =
       title: string;
       date: string;
       time: string;
-      venue?: string;
     };
 
 function collectExistingSessionRecords(matches: EventMatch[]): ExistingSessionRecord[] {
@@ -65,7 +64,6 @@ function collectExistingSessionRecords(matches: EventMatch[]): ExistingSessionRe
               title: match.title,
               date: match.date,
               time,
-              venue: match.venue ?? undefined,
             },
       );
     }
@@ -83,6 +81,7 @@ export interface CreateEventFormProps {
     rosterData?: RockRosterAssignmentsResult,
     additionalChannels?: Array<{ id: number; name: string }>,
   ) => void;
+  onPartialCreated?: (channels: Array<{ id: number; name: string }>) => void;
   onOpenExisting?: (channelId: number) => void;
   onCancel?: () => void;
 }
@@ -91,6 +90,7 @@ export function CreateEventForm({
   runsheetCampuses,
   homeCampus = null,
   onCreated,
+  onPartialCreated,
   onOpenExisting,
   onCancel,
 }: CreateEventFormProps) {
@@ -109,6 +109,9 @@ export function CreateEventForm({
 
   const [dateTouched, setDateTouched] = useState(false);
   const [matches, setMatches] = useState<EventMatch[]>([]);
+  const [locallyCreatedRecords, setLocallyCreatedRecords] = useState<
+    Array<{ id: number; name: string; time?: string }>
+  >([]);
   const [isSearching, setIsSearching] = useState(false);
   const [hasSearched, setHasSearched] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
@@ -185,17 +188,26 @@ export function CreateEventForm({
       }
     }, SEARCH_DEBOUNCE_MS);
 
-    return () => clearTimeout(timer);
+    return () => {
+      clearTimeout(timer);
+      searchRequestIdRef.current += 1;
+    };
   }, [campus, title, date, dateTouched]);
 
   const campusMatches = useMemo(
     () => (campus ? matches.filter((m) => m.campus === campus) : []),
     [matches, campus],
   );
-  const existingRecords = useMemo(
-    () => collectExistingSessionRecords(campusMatches),
-    [campusMatches],
-  );
+  const existingRecords = useMemo(() => {
+    const records = collectExistingSessionRecords(campusMatches);
+    const seenIds = new Set(records.map((r) => r.id));
+    for (const created of locallyCreatedRecords) {
+      if (seenIds.has(created.id)) continue;
+      seenIds.add(created.id);
+      records.push(created);
+    }
+    return records;
+  }, [campusMatches, locallyCreatedRecords]);
 
   const sessionChecks = useMemo(() => {
     return sessionTimes.map((rawTime) => {
@@ -205,21 +217,18 @@ export function CreateEventForm({
         return {
           rawTime,
           parsed,
-          previewTitle: null as string | null,
           titleError: null as string | null,
           duplicateId: null as number | null,
         };
       }
 
-      let previewTitle: string | null = null;
       let titleError: string | null = null;
       try {
-        previewTitle = buildEventSessionTitle({
+        buildEventSessionTitle({
           campus,
           title,
           date,
           time: trimmed,
-          venue: venue.trim() || undefined,
         });
       } catch (err) {
         titleError = err instanceof Error ? err.message : 'Invalid event details.';
@@ -233,14 +242,13 @@ export function CreateEventForm({
               title,
               date,
               time: trimmed,
-              venue: venue.trim() || undefined,
             },
             existingRecords,
           );
 
-      return { rawTime, parsed, previewTitle, titleError, duplicateId: duplicate?.id ?? null };
+      return { rawTime, parsed, titleError, duplicateId: duplicate?.id ?? null };
     });
-  }, [sessionTimes, campus, title, date, venue, existingRecords]);
+  }, [sessionTimes, campus, title, date, existingRecords]);
 
   const firstTitleError = sessionChecks.find((c) => c.titleError)?.titleError ?? null;
   const hasInvalidTime = sessionChecks.some((c) => !c.parsed);
@@ -284,10 +292,18 @@ export function CreateEventForm({
     setTitle(match.title);
     setDate(match.date);
     setDateTouched(true);
-    setVenue(match.venue ?? '');
-    const matchTimes = match.sessions
-      .map((s) => s.normalizedTime || s.time)
-      .filter((t) => Boolean(normalizeSessionTime(t)));
+    if (match.venue?.trim()) {
+      setVenue(match.venue.trim());
+    }
+    const seenSignatures = new Set<string>();
+    const matchTimes: string[] = [];
+    for (const session of match.sessions) {
+      const raw = session.normalizedTime || session.time;
+      const parsed = normalizeSessionTime(raw);
+      if (!parsed || seenSignatures.has(parsed.signature)) continue;
+      seenSignatures.add(parsed.signature);
+      matchTimes.push(raw);
+    }
     if (matchTimes.length > 0) {
       setSessionTimes(matchTimes.slice(0, MAX_SESSIONS));
     }
@@ -344,6 +360,21 @@ export function CreateEventForm({
           );
         }
         return;
+      }
+
+      if (resolvedSessions.length > 0) {
+        const persisted = resolvedSessions.map((s) => ({
+          id: s.id!,
+          name: s.title,
+          time: s.time,
+        }));
+        setLocallyCreatedRecords((prev) => {
+          const seen = new Set(prev.map((r) => r.id));
+          return [...prev, ...persisted.filter((p) => !seen.has(p.id))];
+        });
+        if (createdSessions.length > 0) {
+          onPartialCreated?.(createdSessions.map((s) => ({ id: s.id!, name: s.title })));
+        }
       }
 
       const failureDetail =
@@ -412,7 +443,11 @@ export function CreateEventForm({
               disabled={campuses.length === 0 || status.type === 'loading'}
               value={campus}
               onChange={(e) => {
-                setCampus(e.target.value as RunsheetCampusCode);
+                const nextCampus = e.target.value as RunsheetCampusCode;
+                setCampus(nextCampus);
+                if (!dateTouched) {
+                  setDate(getCampusTodayIso(nextCampus));
+                }
                 setMatches([]);
                 setHasSearched(false);
               }}

@@ -124,11 +124,11 @@ describe('Create mode switcher and grouped home list', () => {
         { time: '11:30AM', title: 'MNL Good Friday // April 3, 2099 // 11:30AM', status: 'created' as const, id: 802 },
       ];
       mockCreateEventRunsheets.mockResolvedValueOnce({ success: true, sessions: createdSessions });
-      // After creation, channels refetch returns the newly created sessions.
-      mockGetChannels.mockResolvedValue({
-        success: true,
-        channels: createdSessions.map((s) => ({ id: s.id, name: s.title, time: s.time })),
-      });
+      // Initial fetch returns empty; keep post-invalidation refetches pending so Home
+      // proves handleRunsheetCreated optimistically inserted all additionalChannels into cache.
+      mockGetChannels
+        .mockResolvedValueOnce({ success: true, channels: [] })
+        .mockImplementation(() => new Promise(() => {}));
 
       wrapWithQuery(<RunsheetManager user={editorUser} initialShowCreate={true} />);
 
@@ -207,6 +207,9 @@ describe('Create mode switcher and grouped home list', () => {
       fireEvent.click(openBtn);
 
       await waitFor(() => expect(mockGetDetails).toHaveBeenCalledWith(501));
+      expect(await screen.findByTestId('runsheet-editor')).toHaveAttribute('data-channel-id', '501');
+      expect(screen.queryByRole('heading', { name: /create special event/i })).not.toBeInTheDocument();
+      expect(mockPush).toHaveBeenCalledWith('/501', { scroll: false });
     } finally {
       jest.useRealTimers();
     }
@@ -255,5 +258,75 @@ describe('Create mode switcher and grouped home list', () => {
     const singleCard = screen.getByTestId('runsheet-card-903');
     fireEvent.click(singleCard);
     expect(onSelectChannel).toHaveBeenNthCalledWith(3, 903);
+  });
+
+  it('never groups Sunday or scheduled service channels into an N sessions card, even with the same name and date', () => {
+    const onSelectChannel = jest.fn();
+    wrapWithQuery(
+      <RunsheetLandingView
+        channels={[
+          // Sunday services (April 5, 2099 is a Sunday)
+          { id: 1001, name: 'MNL Crowne // April 5, 2099 // 9AM', time: '9AM' },
+          { id: 1002, name: 'MNL Crowne // April 5, 2099 // 11:30AM', time: '11:30AM' },
+          // Scheduled Kids, Youth, and Grow channels with same name and date
+          { id: 1003, name: 'MNL Crowne - Kids // April 5, 2099 // 9AM', time: '9AM' },
+          { id: 1004, name: 'MNL Crowne - Kids // April 5, 2099 // 11:30AM', time: '11:30AM' },
+          { id: 1005, name: 'MNL Youth // April 3, 2099 // 5PM', time: '5PM' },
+          { id: 1006, name: 'MNL Youth // April 3, 2099 // 7PM', time: '7PM' },
+          { id: 1007, name: 'MNL Grow - Bible Essentials // April 7, 2099 // 7PM', time: '7PM' },
+          { id: 1008, name: 'MNL Grow - Bible Essentials // April 7, 2099 // 8:30PM', time: '8:30PM' },
+          // Multi-session special event on a non-Sunday (April 3, 2099 is Friday)
+          { id: 1009, name: 'MNL Good Friday // April 3, 2099 // 9AM', time: '9AM' },
+          { id: 1010, name: 'MNL Good Friday // April 3, 2099 // 11:30AM', time: '11:30AM' },
+        ]}
+        isLoading={false}
+        canEdit={true}
+        showArchived={false}
+        onSelectChannel={onSelectChannel}
+        runsheetCampuses={['MNL']}
+      />,
+    );
+
+    // Sunday and scheduled service channels never collapse into a group card.
+    expect(screen.queryByTestId('runsheet-event-group-MNL:2099-04-05:crowne')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('runsheet-event-group-MNL:2099-04-05:crowne kids')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('runsheet-event-group-MNL:2099-04-03:youth')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('runsheet-event-group-MNL:2099-04-07:grow bible essentials')).not.toBeInTheDocument();
+
+    // Only the special-event group renders an "N sessions" badge.
+    expect(screen.getAllByText(/\d+ sessions/i)).toHaveLength(1);
+    const eventGroupCard = screen.getByTestId('runsheet-event-group-MNL:2099-04-03:good friday');
+    expect(within(eventGroupCard).getByText('2 sessions')).toBeInTheDocument();
+
+    // Both same-name Sunday service channels render as separate clickable cards.
+    const sunday9am = screen.getByTestId('runsheet-card-1001');
+    const sunday1130am = screen.getByTestId('runsheet-card-1002');
+    expect(sunday9am.closest('[data-testid^="runsheet-event-group-"]')).toBeNull();
+    expect(sunday1130am.closest('[data-testid^="runsheet-event-group-"]')).toBeNull();
+
+    fireEvent.click(sunday9am);
+    fireEvent.click(sunday1130am);
+    expect(onSelectChannel).toHaveBeenNthCalledWith(1, 1001);
+    expect(onSelectChannel).toHaveBeenNthCalledWith(2, 1002);
+  });
+
+  it('orders sessions chronologically inside a grouped card even for archived past special events', () => {
+    wrapWithQuery(
+      <RunsheetLandingView
+        channels={[
+          { id: 2002, name: 'MNL Good Friday // April 3, 2025 // 7PM', time: '7PM' },
+          { id: 2001, name: 'MNL Good Friday // April 3, 2025 // 9AM', time: '9AM' },
+        ]}
+        isLoading={false}
+        canEdit={true}
+        showArchived={true}
+        onSelectChannel={jest.fn()}
+        runsheetCampuses={['MNL']}
+      />,
+    );
+
+    const groupCard = screen.getByTestId('runsheet-event-group-MNL:2025-04-03:good friday');
+    const sessionButtons = within(groupCard).getAllByRole('button');
+    expect(sessionButtons.map((b) => b.getAttribute('data-channel-id'))).toEqual(['2001', '2002']);
   });
 });
