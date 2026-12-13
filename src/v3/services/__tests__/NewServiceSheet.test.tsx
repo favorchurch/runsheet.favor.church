@@ -283,6 +283,57 @@ describe('New service sheet', () => {
     expect(onCreated).toHaveBeenCalledWith('/services/88');
   });
 
+  describe('after the runsheet fails behind an added schedule', () => {
+    const entries = { ...SUNDAY, type: 'events' as const, date: '2026-12-31', schedule: 'new', name: 'New Year Eve Thanksgiving', startTime: '21:00', endTime: '23:30' };
+    const failedThenOk = () =>
+      jest
+        .fn()
+        .mockResolvedValueOnce({ ok: false, code: 'runsheet_failed', message: 'The schedule was added to Rock, but the runsheet could not be created.', scheduleId: 600 })
+        .mockResolvedValue({ ok: true, channelId: 88, title: 't', scheduleId: 600, scheduleCreated: false, existed: false, startApplied: true });
+    const scheduleCreates = (createService: jest.Mock) => createService.mock.calls.filter(([input]) => 'newSchedule' in input).length;
+
+    it('keeps that schedule through an edited date, so the retry creates exactly one schedule', async () => {
+      const getScheduleChoices = jest.fn().mockResolvedValue({ ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' });
+      const createService = failedThenOk();
+      const { onCreated } = setup({ actions: { getScheduleChoices, createService }, initialForm: entries });
+      await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.');
+      await act(async () => fireEvent.click(primary()));
+      expect(screen.getByRole('alert')).toHaveTextContent('The runsheet was not created.');
+
+      fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-30' } });
+      await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-30' }));
+      const kept = await screen.findByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ });
+      await waitFor(() => expect(kept).toBeChecked());
+      expect(screen.getByRole('radio', { name: /New schedule/ })).toBeDisabled();
+      expect(primary()).toHaveTextContent('Create runsheet');
+
+      await act(async () => fireEvent.click(primary()));
+      expect(createService).toHaveBeenCalledTimes(2);
+      expect(createService).toHaveBeenLastCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-30', templateId: 901, scheduleId: 600 });
+      expect(scheduleCreates(createService)).toBe(1);
+      expect(onCreated).toHaveBeenCalledWith('/services/88');
+    });
+
+    it('keeps that schedule when the reload fails, so the retry creates exactly one schedule', async () => {
+      const getScheduleChoices = jest
+        .fn()
+        .mockResolvedValueOnce({ ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' })
+        .mockResolvedValue({ ok: false, error: 'Could not load schedules from Rock. Try again.' });
+      const createService = failedThenOk();
+      setup({ actions: { getScheduleChoices, createService }, initialForm: entries });
+      await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.');
+      await act(async () => fireEvent.click(primary()));
+      await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
+      await screen.findByRole('button', { name: 'Try again' });
+      expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeChecked();
+
+      await act(async () => fireEvent.click(primary()));
+      expect(createService).toHaveBeenCalledTimes(2);
+      expect(createService).toHaveBeenLastCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-31', templateId: 901, scheduleId: 600 });
+      expect(scheduleCreates(createService)).toBe(1);
+    });
+  });
+
   it('reloads the list when the server says the chosen schedule is gone', async () => {
     const base = fixtureServiceActions();
     const getScheduleChoices = jest.fn(base.getScheduleChoices);

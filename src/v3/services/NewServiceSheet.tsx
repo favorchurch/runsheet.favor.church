@@ -4,7 +4,7 @@ import { ExclamationCircleIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { campusToday } from '@/lib/v3/schedule/campusTime';
-import { WEEKDAYS, isIsoDate, type Weekday } from '@/lib/v3/schedule/scheduleRule';
+import { WEEKDAYS, isIsoDate, scheduleTimeLabel, type Weekday } from '@/lib/v3/schedule/scheduleRule';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import type { CreateServiceFieldErrors } from '@/lib/v3/services/createServiceInput';
@@ -164,6 +164,9 @@ function SheetBody({
   const [choices, setChoices] = useState<Record<string, ChoicesState>>(initialChoices ?? {});
   const [reload, setReload] = useState(0);
   const [focusField, setFocusField] = useState<ErrorField | null>(null);
+  // The schedule Rock added before the runsheet failed. It stays chosen through edits and a failed
+  // reload, so a retry uses it and the sheet never adds a second schedule.
+  const [added, setAdded] = useState<{ value: string; label: string } | null>(null);
   const choicesRef = useRef(choices);
   choicesRef.current = choices;
   const alertRef = useRef<HTMLDivElement>(null);
@@ -205,10 +208,10 @@ function SheetBody({
   useEffect(() => {
     if (form.schedule === NEW_SCHEDULE && !mayAdd) setForm((f) => ({ ...f, schedule: '' }));
     // Only once Rock's list for these entries is loaded and lacks it; never while it is loading.
-    if (form.schedule.startsWith('s:') && current?.status === 'ready') {
+    if (form.schedule.startsWith('s:') && form.schedule !== added?.value && current?.status === 'ready') {
       if (!current.choices.some((c) => scheduleValue(c.id) === form.schedule)) setForm((f) => ({ ...f, schedule: '' }));
     }
-  }, [current, form.schedule, mayAdd]);
+  }, [current, form.schedule, mayAdd, added]);
 
   useEffect(() => {
     if (!focusField) return;
@@ -264,6 +267,7 @@ function SheetBody({
     // still loading or failed) counts as none chosen, whatever the effect timing.
     const stale =
       form.schedule.startsWith('s:') &&
+      form.schedule !== added?.value &&
       !(current?.status === 'ready' && current.choices.some((c) => scheduleValue(c.id) === form.schedule));
     const entries = stale ? { ...form, schedule: '' } : form;
     const found = validateNewService(entries, mayAdd);
@@ -306,11 +310,14 @@ function SheetBody({
         setAlert(ROCK_REJECTED_ALERT);
         break;
       case 'runsheet_failed':
-        // The schedule was added to Rock before the runsheet failed: reload the list and choose
-        // it, so a retry uses it instead of adding another (even if the entries were edited).
+        // The schedule was added to Rock before the runsheet failed: keep it chosen, so a retry
+        // uses it instead of adding another (even if the entries are edited or the reload fails).
         if (result.scheduleId) {
+          const value = scheduleValue(result.scheduleId);
+          setAdded({ value, label: scheduleChoiceLabel({ name: entries.name, time: entries.startTime ? scheduleTimeLabel({ startTime: entries.startTime }) : '' }),
+          });
           reloadChoices();
-          update({ schedule: scheduleValue(result.scheduleId) });
+          update({ schedule: value });
         }
         setAlert({ title: 'The runsheet was not created.', body: result.message });
         break;
@@ -329,6 +336,8 @@ function SheetBody({
   const radioName = `${uid}-schedule`;
   const scheduleDescribedBy = errors.schedule ? errId('schedule') : undefined;
   const readyChoices = current?.status === 'ready' ? current.choices : [];
+  const pinned = added && !readyChoices.some((c) => scheduleValue(c.id) === added.value) ? added : null;
+  const radioCount = readyChoices.length + (pinned ? 1 : 0);
   const next = isNew ? nextDatesPreview(form) : [];
   const campusTemplates = templates.filter((t) => t.campus === form.campus);
 
@@ -426,8 +435,8 @@ function SheetBody({
           className="v3-field v3-ns-sched"
           aria-describedby={scheduleDescribedBy}
           // Focus target for a schedule error when no radio is offered.
-          id={readyChoices.length === 0 && !mayAdd ? fid('schedule') : undefined}
-          tabIndex={readyChoices.length === 0 && !mayAdd ? -1 : undefined}
+          id={radioCount === 0 && !mayAdd ? fid('schedule') : undefined}
+          tabIndex={radioCount === 0 && !mayAdd ? -1 : undefined}
         >
           <legend className="v3-lab">
             <span>Schedule</span>
@@ -458,10 +467,21 @@ function SheetBody({
               </Button>
             </div>
           ) : null}
+          {pinned ? (
+            <Pick
+              id={fid('schedule')}
+              name={radioName}
+              checked={form.schedule === pinned.value}
+              onChange={() => update({ schedule: pinned.value })}
+              describedBy={scheduleDescribedBy}
+              label={pinned.label}
+              hint="Added to Rock just now."
+            />
+          ) : null}
           {readyChoices.map((choice, index) => (
             <Pick
               key={choice.id}
-              id={index === 0 ? fid('schedule') : undefined}
+              id={index === 0 && !pinned ? fid('schedule') : undefined}
               name={radioName}
               checked={form.schedule === scheduleValue(choice.id)}
               onChange={() => update({ schedule: scheduleValue(choice.id) })}
@@ -469,21 +489,21 @@ function SheetBody({
               label={scheduleChoiceLabel(choice)}
             />
           ))}
-          {current?.status === 'ready' && readyChoices.length === 0 ? (
+          {current?.status === 'ready' && radioCount === 0 ? (
             <p className="v3-ns-none">
               No schedule in Rock for {campusName} on {formatShortDate(form.date)} under {typeLabel}.
             </p>
           ) : null}
           {mayAdd ? (
             <Pick
-              id={readyChoices.length === 0 ? fid('schedule') : undefined}
+              id={radioCount === 0 ? fid('schedule') : undefined}
               name={radioName}
               checked={isNew}
-              disabled={!online}
+              disabled={!online || Boolean(added)}
               onChange={() => update({ schedule: NEW_SCHEDULE })}
               describedBy={scheduleDescribedBy}
               label="New schedule"
-              hint={online ? 'Not in Rock yet. Add it here.' : 'Needs a connection.'}
+              hint={added ? 'Its schedule is already in Rock. Choose it above.' : online ? 'Not in Rock yet. Add it here.' : 'Needs a connection.'}
             />
           ) : (
             <p className="v3-small v3-muted v3-ns-perm">{NO_SCHEDULE_PERMISSION}</p>
