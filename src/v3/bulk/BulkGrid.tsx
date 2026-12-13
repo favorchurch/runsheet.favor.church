@@ -68,6 +68,8 @@ export function nextCell(
 }
 
 type At = { row: number; col: number };
+/** A cell by activity, so it stays the same cell when a reload moves its row. */
+type CellRef = { id: number; col: number };
 const cellId = (row: number, col: number) => `${row}:${col}`;
 const HINT_MS = 4_000;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
@@ -109,9 +111,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   const tableRef = useRef<HTMLTableElement>(null);
   const thumbRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState<At | null>(null);
+  /** The text cell open for typing, by activity id. */
+  const [active, setActive] = useState<CellRef | null>(null);
   const [focused, setFocused] = useState<At | null>(null);
-  const [hint, setHint] = useState<string | null>(null);
+  const [hint, setHint] = useState<{ text: string; at: number } | null>(null);
   const pendingFocus = useRef<At | null>(null);
   /** Escape hands focus back to the cell without opening its editor again. */
   const keepClosed = useRef(false);
@@ -127,6 +130,20 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
     pendingFocus.current = null;
     cells.current.get(cellId(target.row, target.col))?.focus();
   });
+
+  // A reload can move or remove the focused row: read the focused cell again from the page.
+  useLayoutEffect(() => {
+    if (active && !rows.some((row) => row.id === active.id)) {
+      moving.current = false;
+      setActive(null);
+    }
+    if (moving.current) return;
+    const el = document.activeElement;
+    const at = el && tableRef.current?.contains(el) ? parseCell(el) : null;
+    setFocused((prev) => (prev?.row === at?.row && prev?.col === at?.col ? prev : at));
+    // Only a new set of rows can move a cell.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
 
   useEffect(() => {
     if (!hint) return;
@@ -265,7 +282,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
     // A text cell opens its editor, which takes focus as it mounts; inputs take it at once.
     const rich = columns[target.col].kind === 'rich';
     moving.current = rich;
-    setActive(rich ? target : null);
+    setActive(rich ? { id: rows[target.row].id, col: target.col } : null);
     if (!rich) cells.current.get(cellId(target.row, target.col))?.focus();
     return true;
   };
@@ -294,7 +311,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
 
   const onBarMove = (move: CellBarMove) => {
     // A text cell being opened is where the person is, even before its editor has taken focus.
-    const from = active ?? focused;
+    const opening = active ? rows.findIndex((row) => row.id === active.id) : -1;
+    const from = opening >= 0 ? { row: opening, col: active!.col } : focused;
     if (!from) return;
     if (move === 'done') {
       moving.current = false;
@@ -364,7 +382,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
           key={column.key}
           className={cx('v3-bk-ro', column.kind === 'people' && 'v3-bk-ppl', tone)}
           data-start={column.kind === 'start' ? activity.id : undefined}
-          onClick={() => setHint(column.kind === 'start' ? VIEW_ONLY_HINT.start : VIEW_ONLY_HINT.people)}
+          onClick={() => setHint({ text: column.kind === 'start' ? VIEW_ONLY_HINT.start : VIEW_ONLY_HINT.people, at: Date.now() })}
         >
           {column.kind === 'start' ? (
             formatClock(activity.plannedStartMinutes)
@@ -436,7 +454,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
         </td>
       );
     }
-    const isActive = active?.row === rowIndex && active.col === colIndex;
+    const isActive = active?.id === activity.id && active.col === colIndex;
     const value = valueOf(activity, column.key);
     return (
       <td
@@ -446,7 +464,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
         onClick={focusCell(at)}
         onBlur={(event) => {
           if (!isActive || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-          setActive((current) => (current && current.row === rowIndex && current.col === colIndex ? null : current));
+          setActive((current) => (current && current.id === activity.id && current.col === colIndex ? null : current));
         }}
       >
         {isActive ? (
@@ -472,7 +490,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
             className="v3-bk-view"
             onFocus={() => {
               if (keepClosed.current) keepClosed.current = false;
-              else setActive(at);
+              else setActive({ id: activity.id, col: colIndex });
             }}
           >
             <RichTextContent value={value} />
@@ -484,6 +502,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   };
 
   const nowRow = (rowIndex: number) =>
+    // Before the first upcoming row; after the last row once every row is past.
     now && now.before === rowIndex && rowIndex > 0 ? (
       <tr className="v3-bk-now">
         <td colSpan={table.length}>
@@ -535,6 +554,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
                   <tr>{table.map((column) => renderCell(activity, rowIndex, column))}</tr>
                 </Fragment>
               ))}
+              {nowRow(rows.length)}
             </tbody>
           </table>
           <div className="v3-bk-foot">
@@ -564,7 +584,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
           onMove={onBarMove}
         />
       ) : null}
-      {hint ? <Toast>{hint}</Toast> : null}
+      {hint ? <Toast>{hint.text}</Toast> : null}
     </div>
   );
 }

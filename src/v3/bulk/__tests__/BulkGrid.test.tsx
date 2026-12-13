@@ -9,6 +9,11 @@ import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
+
+const FIXTURE = fixturePlan({ canEdit: true });
+/** A reload from Rock: an activity added at the top, or one removed. */
+const withNewFirst = () => ({ ...FIXTURE, activities: [{ ...FIXTURE.activities[0], id: 99, titleText: 'Prayer', title: 'Prayer' }, ...FIXTURE.activities] });
+const without = (id: number) => ({ ...FIXTURE, activities: FIXTURE.activities.filter((a) => a.id !== id) });
 import { gridColumns, nextCell } from '../BulkGrid';
 
 jest.mock('@/v3/editor/styles', () => ({}));
@@ -176,6 +181,45 @@ describe('C8 cells', () => {
   });
 });
 
+describe('a reload while a cell has focus', () => {
+  const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
+
+  it('keeps the cell bar and the row mark on the same activity when a row is added above', () => {
+    mockMedia({ touch: true });
+    const view = render(<Harness plan={FIXTURE} />);
+    act(() => minutes('MC2').focus());
+    expect(bar()).toHaveTextContent('MC2');
+    view.rerender(<Harness plan={withNewFirst()} />);
+    expect(minutes('MC2')).toHaveFocus();
+    expect(bar()).toHaveTextContent('MC2');
+    expect(bar()).not.toHaveTextContent('Slow Songs');
+    expect(minutes('MC2').closest('tr')!.querySelector('th')).toHaveClass('v3-bk-rowf');
+    fireEvent.click(screen.getByRole('button', { name: 'Same column, next activity' }));
+    expect(minutes('Just A Minute')).toHaveFocus();
+  });
+
+  it('drops the cell bar and lets the tab bar back when the focused row is removed', () => {
+    mockMedia({ touch: true });
+    const view = render(<Harness plan={FIXTURE} />);
+    act(() => minutes('MC2').focus());
+    expect(frame()).toHaveAttribute('data-kb');
+    view.rerender(<Harness plan={without(9)} />);
+    expect(bar()).toBeNull();
+    expect(frame()).not.toHaveAttribute('data-kb');
+  });
+
+  it('closes an open text cell whose activity a reload removed, instead of opening another activity', async () => {
+    const view = render(<Harness plan={FIXTURE} />);
+    act(() => within(grid()).getByRole('textbox', { name: 'Detail, MC2' }).focus());
+    await waitFor(() => expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true'));
+    view.rerender(<Harness plan={withNewFirst()} />);
+    expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true');
+    expect(within(grid()).getByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable');
+    view.rerender(<Harness plan={without(9)} />);
+    expect(grid().querySelector('[contenteditable="true"]')).toBeNull();
+  });
+});
+
 describe('C10 saving', () => {
   it('marks a cell on its way as pending, and the header says Saving, never Saved', async () => {
     render(<Harness save={never} />);
@@ -296,6 +340,15 @@ describe('C12 running service', () => {
     expect(title(1).closest('tr')!.querySelectorAll('.v3-muted, .v3-bk-dim')).toHaveLength(0);
     fireEvent.change(title(1), { target: { value: 'Huddle' } });
     expect(title(1)).toHaveValue('Huddle');
+  });
+
+  it('puts the time row after the last row once every row is past', () => {
+    // Shortened here while the service runs (the plan Rock holds still ends at 10:46 AM).
+    const edits = [11, 12, 13].map((itemId) => ({ itemId, field: 'DURATION', value: '1' }));
+    render(<Harness schedule={MANILA} editing save={never} initial={{ layout: 'bulk', edits }} />);
+    const now = grid().querySelector('tr.v3-bk-now')!;
+    expect(now.previousElementSibling).toContainElement(title(13));
+    expect(now.nextElementSibling).toBeNull();
   });
 
   it('shows no time row on an upcoming service', () => {
