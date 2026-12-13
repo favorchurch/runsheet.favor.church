@@ -198,7 +198,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | B04 | `/dev/v3/B04` | 390x844@2x | 15.05% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B05 | `/dev/v3/B05` | 390x844@2x | 15.71% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B06 | `/dev/v3/B06` | 390x844@2x | 15.83% | Minor sheet scroll/field height variance (~8px vertical shift). |
-| B07 | `/dev/v3/B07` | 390x844@2x | 9.36% | Parity within minor font/antialiasing/spacing tolerance. |
+| B07 | `/dev/v3/B07` | 390x844@2x | 9.35% | Parity within minor font/antialiasing/spacing tolerance. |
 | B08 | `/dev/v3/B08` | 390x844@2x | 9.56% | Parity within minor font/antialiasing/spacing tolerance. |
 | B09 | `/dev/v3/B09` | 390x844@2x | 9.44% | Parity within minor font/antialiasing/spacing tolerance. |
 | B10 | `/dev/v3/B10` | 390x844@2x | 11.08% | Parity within minor font/antialiasing/spacing tolerance. |
