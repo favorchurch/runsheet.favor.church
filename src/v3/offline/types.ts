@@ -112,6 +112,12 @@ export interface OfflineReview {
   decisions: Record<string, ConflictChoice>;
   /** Cards whose "mine" side already reached Rock (a restored activity), so Try again skips them. */
   applied: string[];
+  /**
+   * Restores sent whose answer has not been recorded yet: card id to the activity ids Rock held when
+   * it was sent. Saved before the restore goes out, so Try again first looks for the activity it may
+   * have created (the answer lost, or the tab closed) instead of creating it twice.
+   */
+  restoring?: Record<string, number[]>;
 }
 
 /**

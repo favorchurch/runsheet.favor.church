@@ -390,7 +390,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
                 // Kept by the editor too, so a change typed meanwhile is recorded on top of it.
                 draftRef.current = progress;
                 draftSync.setDraft(progress);
-                void persist(progress);
+                // Awaited: a restore goes out only once the device knows it was sent.
+                return persist(progress).then(() => undefined);
               });
         // Discarded meanwhile: what was discarded stays gone. Show what Rock holds now.
         if (discarded()) server.actions.refresh?.();
