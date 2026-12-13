@@ -150,9 +150,12 @@ describe('rockCreateEventRunsheets', () => {
   });
 
   afterEach(() => {
-    // No path may ever write Rock schedules, event items or RSVP records.
-    expect(writeUrls().filter((url) => FORBIDDEN_WRITE.test(url))).toEqual([]);
-    jest.restoreAllMocks();
+    try {
+      // No path may ever write Rock schedules, event items or RSVP records.
+      expect(writeUrls().filter((url) => FORBIDDEN_WRITE.test(url))).toEqual([]);
+    } finally {
+      jest.restoreAllMocks();
+    }
   });
 
   it('rejects a viewer before any Rock read or write', async () => {
@@ -326,6 +329,58 @@ describe('rockCreateEventRunsheets', () => {
     expect(result.sessions.map((s) => s.status)).toEqual(['existing', 'created']);
     expect(mockDetails).toHaveBeenCalledWith(firstId);
     expect(mockDuplicate).toHaveBeenCalledTimes(1);
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
+
+  it('with copyFromFirst, reports a session another request created since the scan instead of duplicating it', async () => {
+    let racedId = 0;
+    mockDetails.mockImplementation((async (channelId: number) => {
+      // An overlapping retry creates the 9PM session after this request's
+      // pre-scan but before its copy step.
+      if (!racedId) racedId = seedChannel(TITLE_9PM);
+      return {
+        success: true,
+        data: { channelId, name: '', contentChannelTypeId: 13, columns: [], items: [{ id: 9, title: 'Host', order: 1 }] },
+      };
+    }) as any);
+
+    const result = await rockCreateEventRunsheets({ ...EVENT, copyFromFirst: true });
+
+    expect(result.sessions[1]).toEqual(expect.objectContaining({ status: 'existing', id: racedId }));
+    expect(mockDuplicate).not.toHaveBeenCalled();
+    expect(channelNames().filter((n) => n === TITLE_9PM)).toHaveLength(1);
+  });
+
+  it('with copyFromFirst, falls back to the campus template when the first session cannot be read', async () => {
+    mockDetails.mockResolvedValue({ success: false, error: 'x' } as any);
+
+    const result = await rockCreateEventRunsheets({ ...EVENT, copyFromFirst: true });
+
+    expect(result.sessions.map((s) => s.status)).toEqual(['created', 'created']);
+    expect(mockDuplicate).not.toHaveBeenCalled();
+    expect(mockCreate).toHaveBeenCalledTimes(2);
+  });
+
+  it('reports a failed session without hiding the ones already created', async () => {
+    mockCreate.mockImplementationOnce(jest.requireActual<typeof import('./rockCreateServiceRunsheet')>('./rockCreateServiceRunsheet').rockCreateServiceRunsheet);
+    mockCreate.mockResolvedValueOnce({ success: false, error: 'Failed to create runsheet.' });
+
+    const result = await rockCreateEventRunsheets(EVENT);
+
+    expect(result.success).toBe(false);
+    expect(result.sessions.map((s) => s.status)).toEqual(['created', 'failed']);
+    expect(channels.get(result.sessions[0].id!)?.Name).toBe(TITLE_7PM);
+  });
+
+  it('rejects a campus outside the edit scope even if every title gate allowed it', async () => {
+    mockSession.mockResolvedValue(BNE_EDITOR);
+    mockEditGate.mockResolvedValue({ allowed: true, channelName: 'x' });
+
+    const result = await rockCreateEventRunsheets(EVENT);
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/campus/i);
+    expect(writeUrls()).toEqual([]);
     expect(mockCreate).not.toHaveBeenCalled();
   });
 

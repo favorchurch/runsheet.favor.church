@@ -47,6 +47,20 @@ const MAX_SESSIONS = 12;
 const RECENT_CHANNEL_SCAN = 200;
 const CAMPUS_DENIAL = 'You are not authorized for this runsheet campus.';
 
+/** The runsheet already holding this exact title, read fresh, or null. */
+async function findChannelByExactName(title: string): Promise<ExistingChannel | null> {
+  const rows = (await rockGet(
+    '/ContentChannels',
+    {
+      $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${title.replace(/'/g, "''")}'`,
+      $select: 'Id,Name',
+      $top: 1,
+    },
+    true,
+  )) as Array<{ Id: number; Name: string }> | null;
+  return rows?.[0] ? { id: Number(rows[0].Id), name: rows[0].Name } : null;
+}
+
 interface ExistingChannel {
   id: number;
   name: string;
@@ -154,6 +168,16 @@ export async function rockCreateEventRunsheets(
       }
       const copying = Boolean(sourceId && source);
 
+      // The duplicate path has no skipIfExists of its own: re-read the exact
+      // title right before creating, so an overlapping retry that created it
+      // since the scan above is reported instead of duplicated.
+      const raced = copying ? await findChannelByExactName(title) : null;
+      if (raced) {
+        existing.push(raced);
+        results.push({ time, title, status: 'existing', id: raced.id });
+        continue;
+      }
+
       const created = copying && source
         ? await rockDuplicateServiceRunsheet(
             title,
@@ -176,8 +200,8 @@ export async function rockCreateEventRunsheets(
       if (!skipped && venue && !copying) {
         // The template path has no subtitle parameter; the venue goes into
         // the existing Description field through the shared save path.
-        const saved = await rockBulkSaveRunsheetItems(created.id, [], [], undefined, venue);
-        if (!saved.success) console.warn('Could not store event venue on runsheet', created.id);
+        const saved = await rockBulkSaveRunsheetItems(created.id, [], [], undefined, venue).catch(() => null);
+        if (!saved?.success) console.warn('Could not store event venue on runsheet', created.id);
       }
 
       existing.push({ id: created.id, name: title });

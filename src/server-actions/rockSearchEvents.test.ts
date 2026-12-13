@@ -73,10 +73,13 @@ describe('rockSearchEvents', () => {
   });
 
   afterEach(() => {
-    // Search is read-only.
-    for (const w of writes) expect(w).not.toHaveBeenCalled();
-    jest.useRealTimers();
-    jest.restoreAllMocks();
+    try {
+      // Search is read-only.
+      for (const w of writes) expect(w).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+      jest.restoreAllMocks();
+    }
   });
 
   it('lets a viewer search their campus: Runsheet events first, then Rock occurrences', async () => {
@@ -105,6 +108,26 @@ describe('rockSearchEvents', () => {
     expect(channelIds).not.toContain(503);
     expect(channelIds).not.toContain(504);
     expect(result.matches.every((m) => m.campus === 'MNL')).toBe(true);
+  });
+
+  it('lists only the Runsheet channels the existing view filters allow (rostered-only viewer)', async () => {
+    const inner = mockGet.getMockImplementation()!;
+    mockGet.mockImplementation((async (url: string, params?: Record<string, unknown>) =>
+      url === '/ContentChannels'
+        ? [...CHANNELS, { Id: 505, Name: 'MNL Prayer Night // December 20, 2026 // 9PM' }]
+        : inner(url, params as any)) as any);
+    mockSession.mockResolvedValue({
+      rolesMap: { rosteredViewer: ['MNL:2026-12-20:19:00:00'] },
+      access: { runsheetCampuses: ['MNL'] },
+    } as any);
+
+    const result = await rockSearchEvents({ campus: 'MNL', query: 'night', date: '2026-12-20' });
+
+    expect(result.success).toBe(true);
+    const runsheetIds = result.matches
+      .filter((m) => m.source === 'runsheet')
+      .flatMap((m) => m.sessions.map((x) => x.channelId));
+    expect(runsheetIds).toEqual([501]);
   });
 
   it('reads Rock schedules only under the campus event root, Grow Courses excluded', async () => {
