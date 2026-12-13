@@ -111,6 +111,7 @@ describe('clearing a template attribute', () => {
     };
 
     await expect(setTemplateAttribute(fake.client(), { channelId: 10, key: TYPE, value: '' })).resolves.toBeUndefined();
+    expect(fake.requests.filter((r) => r.method === 'DELETE')).toHaveLength(1);
   });
 
   it('rethrows any other error from the row delete', async () => {

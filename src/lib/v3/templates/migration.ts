@@ -313,7 +313,7 @@ export function validateBackup(raw: unknown, target: { env: RockEnv; rockHost: s
         }
         for (const [key, value] of Object.entries(channel.values)) {
           if (!TEMPLATE_ATTRIBUTE_KEYS.includes(key)) problems.push(`${at}.values.${key} is not a template attribute`);
-          else if (value !== null && typeof value !== 'string') problems.push(`${at}.values.${key} must be a string or null`);
+          else if (value !== null && (typeof value !== 'string' || value.trim() === '')) problems.push(`${at}.values.${key} must be a non-blank string or null (use null for no value)`);
         }
       }
     });
