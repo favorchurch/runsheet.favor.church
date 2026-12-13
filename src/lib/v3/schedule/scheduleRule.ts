@@ -173,6 +173,8 @@ export function buildScheduleICal(rule: ScheduleRule): string {
   ];
   if (rule.kind === 'weekly') {
     const parts = ['FREQ=WEEKLY'];
+    // Exactly RSVP's format (requirement). Under RFC 5545 this UNTIL excludes a later-in-the-day
+    // occurrence on the last date; both apps are to change together in runsheet.favor.church#171.
     if (rule.lastDate) parts.push(`UNTIL=${compactDate(rule.lastDate)}T000000`);
     parts.push(`BYDAY=${rule.days.join(',')}`);
     lines.push(`RRULE:${parts.join(';')}`);
