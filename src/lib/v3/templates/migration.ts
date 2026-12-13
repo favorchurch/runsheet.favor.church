@@ -140,8 +140,12 @@ export function buildBackup(
 /**
  * For each campus: the oldest channel with the exact legacy master Name (the
  * one `rockEnsureRunsheetTemplate` returns) becomes the default Sunday
- * template, and any other Sunday default of that campus is cleared. Values
- * already correct produce no write, so a second run plans nothing.
+ * template, and any other Sunday default of that campus is cleared.
+ *
+ * A campus whose master already has a template type is migrated and gets no
+ * writes, so a re-run never undoes a default or type chosen in the app since.
+ * The type is therefore written last: a run that stops part way leaves the
+ * master untyped and the next run finishes the campus.
  */
 export function planMigration(snapshot: Snapshot): MigrationPlan {
   const writes: PlannedWrite[] = [];
@@ -153,6 +157,10 @@ export function planMigration(snapshot: Snapshot): MigrationPlan {
     const master = snapshot.channels.find((c) => isLegacyMasterChannelName(c.Name, campus));
     if (!master) {
       campuses.push({ campus, masterId: null, status: 'no-master' });
+      continue;
+    }
+    if (toTemplateRecord(master)?.migrated) {
+      campuses.push({ campus, masterId: master.Id, status: 'already-migrated' });
       continue;
     }
     const before = writes.length;
@@ -168,8 +176,8 @@ export function planMigration(snapshot: Snapshot): MigrationPlan {
         add(channel, defaultKey, FALSE_VALUE);
       }
     }
-    add(master, typeKey, 'sunday');
     add(master, defaultKey, TRUE_VALUE);
+    add(master, typeKey, 'sunday');
 
     campuses.push({ campus, masterId: master.Id, status: writes.length > before ? 'migrate' : 'already-migrated' });
   }
@@ -190,7 +198,7 @@ export function verifyMigration(plan: MigrationPlan, snapshot: Snapshot): Diff[]
     }
   }
   for (const campusPlan of plan.campuses) {
-    if (campusPlan.masterId === null) continue;
+    if (campusPlan.status !== 'migrate' || campusPlan.masterId === null) continue;
     const master = snapshot.channels.find((c) => c.Id === campusPlan.masterId);
     const expect = (channel: TemplateChannel | undefined, channelId: number, key: string, expected: string) => {
       const actual = channel ? readTemplateAttribute(channel, key) : null;
@@ -299,6 +307,10 @@ export function validateBackup(raw: unknown, target: { env: RockEnv; rockHost: s
       if (!isRecord(channel.values)) {
         problems.push(`${at}.values is not an object`);
       } else {
+        // A missing key would restore as empty and wipe that value in Rock.
+        for (const key of TEMPLATE_ATTRIBUTE_KEYS) {
+          if (!(key in channel.values)) problems.push(`${at}.values.${key} is missing (use null for no value)`);
+        }
         for (const [key, value] of Object.entries(channel.values)) {
           if (!TEMPLATE_ATTRIBUTE_KEYS.includes(key)) problems.push(`${at}.values.${key} is not a template attribute`);
           else if (value !== null && typeof value !== 'string') problems.push(`${at}.values.${key} must be a string or null`);
@@ -313,8 +325,8 @@ export function validateBackup(raw: unknown, target: { env: RockEnv; rockHost: s
 
 export interface RestorePlan {
   writes: PlannedWrite[];
-  /** Attributes the migration created; removed when no channel still holds a value. */
-  dropAttributes: TemplateAttributeState[];
+  /** Attributes the backup did not have; removed when no channel still holds a value. */
+  dropAttributes: string[];
   /** Backup attributes that existed then but are gone now and must be recreated. */
   recreateAttributes: string[];
 }
@@ -336,7 +348,10 @@ export function planRestore(backup: TemplateBackup, snapshot: Snapshot): Restore
   for (const entry of backup.channels) {
     const live = byId.get(entry.channelId);
     if (!live) {
-      problems.push(`channel ${entry.channelId} (${entry.name}) is not a template channel in Rock any more`);
+      problems.push(
+        `channel ${entry.channelId} (${entry.name}) is not a template channel in Rock any more; ` +
+          'remove its entry from a copy of the backup to restore the rest',
+      );
       continue;
     }
     if (extractRunsheetCampus(live.Name) !== entry.campus) {
@@ -352,10 +367,7 @@ export function planRestore(backup: TemplateBackup, snapshot: Snapshot): Restore
   if (problems.length) throw new BackupValidationError(problems);
 
   const liveAttribute = (key: string) => snapshot.attributes.find((a) => a.key === key);
-  const dropAttributes = backup.attributes
-    .filter((a) => !a.existed)
-    .map((a) => liveAttribute(a.key))
-    .filter((a): a is TemplateAttributeState => Boolean(a && a.id !== null));
+  const dropAttributes = backup.attributes.filter((a) => !a.existed).map((a) => a.key);
   const recreateAttributes = backup.attributes
     .filter((a) => a.existed && liveAttribute(a.key)?.id === null)
     .map((a) => a.key);
@@ -411,9 +423,11 @@ export async function runRestore(rock: TemplateRock, backup: TemplateBackup, opt
 
   // An attribute the migration created is removed only when no channel holds
   // a value for it any more (templates created in the app since keep theirs).
+  // Read fresh: recreating one attribute above creates any other missing one.
+  const live = plan.dropAttributes.length ? await readTemplateAttributes(rock) : [];
   const keptAttributes: string[] = [];
-  for (const attribute of plan.dropAttributes) {
-    if (attribute.id === null) continue;
+  for (const attribute of live) {
+    if (attribute.id === null || !plan.dropAttributes.includes(attribute.key)) continue;
     if (await attributeHasValues(rock, attribute.id)) keptAttributes.push(attribute.key);
     else await rock.delete(`/Attributes/${attribute.id}`);
   }

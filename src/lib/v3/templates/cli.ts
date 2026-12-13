@@ -162,11 +162,13 @@ export function createRockHttpClient(
   };
 }
 
-function backupWriter(deps: CliDeps, dir: string) {
+function backupWriter(deps: CliDeps, dir: string, written: string[]) {
   return async (backup: TemplateBackup) => {
     const stamp = backup.createdAt.replace(/[:.]/g, '-');
     const path = `${dir.replace(/\/+$/, '')}/${backup.purpose}-${backup.env}-${stamp}.json`;
     await deps.writeFile(path, `${JSON.stringify(backup, null, 2)}\n`);
+    written.push(path);
+    deps.log(`Backup (${backup.purpose}) written to ${path}`);
     return path;
   };
 }
@@ -203,12 +205,13 @@ async function runCli(
   }
 
   const rock = createRockHttpClient(target, deps.fetch, { allowWrites: args.apply });
+  const backups: string[] = [];
   const options = {
     apply: args.apply,
     env: target.env,
     rockHost: target.host,
     now: deps.now,
-    writeBackup: backupWriter(deps, args.backupDir || deps.defaultBackupDir),
+    writeBackup: backupWriter(deps, args.backupDir || deps.defaultBackupDir, backups),
   };
   deps.log(
     args.apply
@@ -241,6 +244,12 @@ async function runCli(
       return EXIT_REFUSED;
     }
     deps.log(`Failed after ${rock.writeCount()} Rock write(s): ${error instanceof Error ? error.message : String(error)}`);
+    if (backups.length && rock.writeCount() > 0) {
+      deps.log(
+        `Rollback: restore from ${backups[0]}. If you re-run first, keep using this backup: ` +
+          'a later backup records the partly changed state.',
+      );
+    }
     return EXIT_FAILED;
   }
 }

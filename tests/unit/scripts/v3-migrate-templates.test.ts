@@ -186,6 +186,51 @@ describe('v3-migrate-templates', () => {
     expect(report.plan.campuses.map((c: any) => c.status)).toEqual(['already-migrated', 'already-migrated', 'no-master']);
   });
 
+  it('does not undo a default chosen in the app when run again', async () => {
+    seedLegacy();
+    await runMigrateCli(['--env', 'preview', '--apply'], deps());
+    // In the app: a new MNL Sunday template becomes the default, and the BNE master becomes a youth template.
+    const chosen = fake.addChannel('MNL // Christmas // Runsheet Master Template', 40);
+    fake.setValue(chosen, TYPE, 'sunday');
+    fake.setValue(10, DEFAULT, 'False');
+    fake.setValue(chosen, DEFAULT, 'True');
+    fake.setValue(20, TYPE, 'youth');
+    const writesBefore = fake.writes().length;
+
+    expect(await runMigrateCli(['--env', 'preview', '--apply'], deps())).toBe(0);
+
+    expect(fake.writes()).toHaveLength(writesBefore);
+    expect(fake.valueOf(chosen, DEFAULT)).toBe('True');
+    expect(fake.valueOf(10, DEFAULT)).toBe('False');
+    expect(fake.valueOf(20, TYPE)).toBe('youth');
+    expect(lastReport().readBack).toEqual({ ok: true, diffs: [] });
+  });
+
+  it('after a failure part way, names the backup to restore, finishes on re-run, and that backup restores the original', async () => {
+    seedLegacy();
+    const original = fake.state();
+    fake.beforeRequest = (request) => {
+      if (request.path === '/ContentChannels/AttributeValue/20' && request.params?.attributeKey === DEFAULT) {
+        throw new Error('Rock API error: 500 boom');
+      }
+    };
+
+    expect(await runMigrateCli(['--env', 'preview', '--apply'], deps())).toBe(1);
+    const [firstBackup] = backupPaths('pre-migration-');
+    expect(logs).toContain(`Backup (pre-migration) written to ${firstBackup}`);
+    expect(logs.some((line) => line.startsWith(`Rollback: restore from ${firstBackup}.`))).toBe(true);
+    expect(fake.valueOf(10, TYPE)).toBe('sunday');
+    expect(fake.valueOf(20, TYPE)).toBeNull();
+
+    fake.beforeRequest = null;
+    expect(await runMigrateCli(['--env', 'preview', '--apply'], deps())).toBe(0);
+    expect(fake.valueOf(20, TYPE)).toBe('sunday');
+    expect(fake.valueOf(20, DEFAULT)).toBe('True');
+
+    expect(await runRestoreCli(['--env', 'preview', '--backup', firstBackup, '--apply'], deps())).toBe(0);
+    expect(fake.state()).toEqual(original);
+  });
+
   it('exits 1 when the read-back does not match', async () => {
     seedLegacy();
     fake.dropValueWritesFor.add(20);
@@ -311,6 +356,21 @@ describe('v3-restore-templates', () => {
     expect(fake.attributes.map((a) => a.Key)).toEqual([TYPE]);
   });
 
+  it('recreates only what the backup had and drops attributes it did not have', async () => {
+    fake.addAttribute(TYPE, TEMPLATE_ATTRIBUTES.type.guid);
+    seedLegacy();
+    const original = fake.state();
+    const backup = await migrate();
+    // All three attributes were deleted in Rock since.
+    fake.attributes = [];
+    fake.values.clear();
+
+    expect(await runRestoreCli(['--env', 'preview', '--backup', backup, '--apply'], deps())).toBe(0);
+
+    expect(fake.state()).toEqual(original);
+    expect(lastReport().readBack).toEqual({ ok: true, diffs: [] });
+  });
+
   it('requires --backup', async () => {
     expect(await runRestoreCli(['--env', 'preview', '--apply'], deps())).toBe(2);
     expect(fake.requests).toEqual([]);
@@ -326,6 +386,11 @@ describe('v3-restore-templates', () => {
     ['a duplicate channel id', (b) => b.channels.push({ ...b.channels[0] })],
     ['a channel id that is not a template in Rock', (b) => (b.channels[0].channelId = 30)],
     ['a foreign attribute value', (b) => (b.channels[0].values.Other = 'x')],
+    ['a missing attribute value key', (b) => delete b.channels[0].values[TYPE]],
+    ['empty values', (b) => (b.channels[0].values = {})],
+    ['a non-string attribute value', (b) => (b.channels[0].values[TYPE] = 5)],
+    ['a non-boolean existed', (b) => (b.attributes[0].existed = 'yes')],
+    ['no channels array', (b) => delete b.channels],
     ['another environment', (b) => (b.env = 'prod')],
     ['another host', (b) => (b.rockHost = 'rock.favor.church')],
     ['another kind', (b) => (b.kind = 'something-else')],

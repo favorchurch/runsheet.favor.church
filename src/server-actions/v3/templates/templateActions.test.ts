@@ -273,8 +273,14 @@ describe('create, duplicate and delete', () => {
   });
 
   it('refuses a template as a service source and a service as a template source', async () => {
-    expect((await createTemplate({ name: 'X', campus: 'MNL', type: 'sunday', startFrom: { kind: 'service', channelId: mnlYouth } })).success).toBe(false);
-    expect((await createTemplate({ name: 'X', campus: 'MNL', type: 'sunday', startFrom: { kind: 'template', templateId: mnlService } })).success).toBe(false);
+    expect(await createTemplate({ name: 'X', campus: 'MNL', type: 'sunday', startFrom: { kind: 'service', channelId: mnlYouth } })).toEqual({
+      success: false,
+      error: 'The source is not a service.',
+    });
+    expect(await createTemplate({ name: 'X', campus: 'MNL', type: 'sunday', startFrom: { kind: 'template', templateId: mnlService } })).toEqual({
+      success: false,
+      error: 'This runsheet is not a template.',
+    });
     expect(fake.writes()).toEqual([]);
   });
 
