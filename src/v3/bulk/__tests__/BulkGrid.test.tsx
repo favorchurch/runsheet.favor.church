@@ -5,6 +5,8 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
+import type { SaveFieldResult } from '@/lib/v3/plan/types';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
 

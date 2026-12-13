@@ -117,15 +117,6 @@ export function chooseService<T extends TodayService>(today: readonly T[], reque
   return best(today, true) ?? today[today.length - 1];
 }
 
-/** "Sun 20 Dec" from YYYY-MM-DD. */
-export function formatServiceDate(dateKey: string): string {
-  const [year, month, day] = dateKey.split('-').map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][date.getUTCDay()];
-  const monthName = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][date.getUTCMonth()];
-  return `${weekday} ${date.getUTCDate()} ${monthName}`;
-}
-
 /** "Sunday Service, Sun 20 Dec, 9:00 AM". */
 export function describeService(service: Pick<TabService, 'title' | 'dateKey' | 'time'>): string {
   return [service.title, formatServiceDate(service.dateKey), service.time].filter(Boolean).join(', ');
