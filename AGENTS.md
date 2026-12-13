@@ -15,3 +15,15 @@ This is the one canonical testing section for agents. Details (tiers, Jest env s
 - **CI:** the only GitHub workflow is `.github/workflows/secret-scan.yml`, so there is no CI test gate today. Vercel builds on every push. Actions permissions are `allowed_actions: local_only` (checked with `gh api repos/favorchurch/runsheet.favor.church/actions/permissions`), which allows only actions defined in repositories owned by this org or enterprise. `secret-scan.yml` uses the external `actions/checkout@v4`, so it cannot run today: every run ends in `startup_failure` (`gh run list --workflow secret-scan.yml`). Fixing that belongs to rock-steward#157.
 - **Receipts:** if a PR has a GitHub Actions test run, inspect that run. Otherwise quote the local command output with its exit code in the PR or issue.
 - **Ownership:** [rock-steward#157](https://github.com/favorchurch/rock-steward/issues/157) owns CI cadence, caching, runner and action permissions, required-check semantics and rollout. Do not add a second testing section here or in CLAUDE.md.
+
+<!-- favor-review-policy:start -->
+## Recommended PR review
+
+Favor Review (`/review`) is an optional, recommended code review service available to Favor Church contributors and agents. Use it when beneficial to improve code quality and identify potential issues.
+
+Favor Review is not a merge gate. Neither requesting a review, receiving a completed review, nor obtaining an approval verdict is required to merge. Review verdicts are advisory.
+
+Exercise engineering judgment, address genuine issues, and comply with existing repository safeguards and merge authorization.
+
+To use it, post `/review` as the first line of a PR comment (`gh pr comment <n> --body "/review"`). Personal, local, subagent and other review mechanisms remain valid. Pending reviews, service failures and exhausted subscriptions do not by themselves block a merge. If someone explicitly asks for a particular review workflow for a task, follow that request for that task only.
+<!-- favor-review-policy:end -->

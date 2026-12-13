@@ -53,11 +53,35 @@ export function parseChannelOccurrence(
   };
 }
 
-/** Splits `MNL Podium 5:30PM` into `{ prefix: 'MNL Podium', timeSignature: '17:30:00' }`. */
-function parseScheduleName(name: string): { prefix: string; timeSignature: string } {
-  const m = name.trim().match(/^(.*?)[\s|-]+(\d{1,2}(?::\d{2})?\s*(?:AM|PM))$/i);
-  if (!m) return { prefix: name.trim(), timeSignature: '' };
-  return { prefix: m[1].trim(), timeSignature: parseTimeToSortSignature(m[2].trim()) };
+const DATE_SUFFIX = /\s*\((\d{4}-\d{2}-\d{2})\)\s*$/;
+
+/**
+ * One-off and shifted services carry their date in parentheses, e.g. the
+ * schedule `MNL Metrotent 10AM (2026-12-06)` and the runsheet title
+ * `MNL Metrotent (2026-12-06) // December 6, 2026 // 10AM`. The two put the
+ * date in different places, so it is peeled off both sides and compared as a
+ * date instead of being left in the text that has to match.
+ */
+function splitDateSuffix(value: string): { text: string; date: string | null } {
+  const m = value.match(DATE_SUFFIX);
+  if (!m) return { text: value.trim(), date: null };
+  return { text: value.slice(0, m.index).trim(), date: m[1] };
+}
+
+/**
+ * Splits `MNL Podium 5:30PM` into `{ prefix: 'MNL Podium', timeSignature: '17:30:00' }`.
+ * `date` is the `(YYYY-MM-DD)` suffix of a one-off schedule, or null.
+ */
+function parseScheduleName(name: string): {
+  prefix: string;
+  timeSignature: string;
+  date: string | null;
+  baseName: string;
+} {
+  const { text, date } = splitDateSuffix(name);
+  const m = text.match(/^(.*?)[\s|-]+(\d{1,2}(?::\d{2})?\s*(?:AM|PM))$/i);
+  if (!m) return { prefix: text, timeSignature: '', date, baseName: text };
+  return { prefix: m[1].trim(), timeSignature: parseTimeToSortSignature(m[2].trim()), date, baseName: text };
 }
 
 export function matchRockSchedule(
@@ -67,8 +91,15 @@ export function matchRockSchedule(
   const channel = parseChannelOccurrence(channelName);
   if (!channel) return null;
 
-  const channelPrefix = normalize(channel.prefix);
-  const parsed = services.map((s) => ({ service: s, ...parseScheduleName(s.name) }));
+  const { text: channelPrefixText, date: channelDate } = splitDateSuffix(channel.prefix);
+  // A date in the title that disagrees with the title's own date is a typo we
+  // cannot resolve safely.
+  if (channelDate && channelDate !== channel.isoDate) return null;
+  const channelPrefix = normalize(channelPrefixText);
+  // A dated schedule belongs to that one date only.
+  const parsed = services
+    .map((s) => ({ service: s, ...parseScheduleName(s.name) }))
+    .filter((p) => !p.date || p.date === channel.isoDate);
 
   let matches = channel.timeSignature
     ? parsed.filter(
@@ -79,7 +110,7 @@ export function matchRockSchedule(
   if (matches.length === 0) {
     // Time-less schedules such as `MNL Family Night`, whose whole name is the
     // channel's own prefix.
-    matches = parsed.filter((p) => !p.timeSignature && normalize(p.service.name) === channelPrefix);
+    matches = parsed.filter((p) => !p.timeSignature && normalize(p.baseName) === channelPrefix);
   }
 
   if (matches.length !== 1) return null;

@@ -89,7 +89,13 @@ const YOUTH_MANILA_SCHEDULES = [
 ];
 
 describe('rockGetScheduleOptions - Sunday services schedule resolution', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   beforeEach(() => {
+    // Pin the clock: fixtures end in Dec 2026 and the action drops schedules with no future occurrence.
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-01T10:00:00+08:00'));
     jest.clearAllMocks();
     mockGetRockSession.mockResolvedValue({
       // Global: these cases cover tree resolution, including the top-level
@@ -272,7 +278,13 @@ describe('rockGetScheduleOptions - Kids and ALL EVENTS categories', () => {
     return filters;
   }
 
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   beforeEach(() => {
+    // Pin the clock: fixtures end in Dec 2026 and the action drops schedules with no future occurrence.
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-01T10:00:00+08:00'));
     jest.clearAllMocks();
     mockGetRockSession.mockResolvedValue(editor);
   });
