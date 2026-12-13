@@ -1,17 +1,17 @@
+import type { Metadata } from 'next';
 import { UserProvider } from '@auth0/nextjs-auth0/client';
 import { ReactQueryProvider } from '@/components/providers/ReactQueryProvider';
 import './globals.css';
 
-export const metadata = {
-  title: 'Favor Runsheet Platform',
-  description: 'Favor Church Service Runsheet Application',
-  icons: {
-    icon: '/favicon.png',
-    shortcut: '/favicon.png',
-    apple: '/favicon.png',
+// Favicon and app icon come from the file conventions src/app/icon.svg and src/app/apple-icon.png.
+export const metadata: Metadata = {
+  title: {
+    default: 'Runsheet Studio',
+    template: '%s · Runsheet Studio',
   },
+  description: 'Service plans and serving schedules for Favor Church.',
+  applicationName: 'Runsheet Studio',
 };
-
 
 export default function RootLayout({
   children,
