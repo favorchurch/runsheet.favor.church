@@ -38,6 +38,7 @@ export interface ScheduleOption {
   categoryId: number;
   timeLabel: string;
   nextDate?: string;
+  confirmedOccurrence?: ScheduleOccurrenceOption;
   upcomingOccurrences?: ScheduleOccurrenceOption[];
 }
 
@@ -262,6 +263,11 @@ export async function rockGetScheduleOptions(
         : [];
       const next = occurrences[0];
       const onDate = dateStr ? occurrences.find((o) => o.date === dateStr) : undefined;
+      // A suggestion requires a real occurrence, not the picker's weekday fallback.
+      const confirmed = dateStr && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) &&
+        s.iCalendarContent && (!s.EffectiveStartDate || s.EffectiveStartDate.slice(0, 10) <= dateStr)
+        ? expandIcalOccurrences(s.iCalendarContent, dateStr, s.EffectiveEndDate, 1)[0]
+        : undefined;
       return {
         id: s.Id,
         name: s.Name,
@@ -270,6 +276,7 @@ export async function rockGetScheduleOptions(
         // carry none.
         timeLabel: onDate?.time || next?.time || formatScheduleTime(s.Name),
         nextDate: next?.date,
+        ...(confirmed && confirmed.date === dateStr ? { confirmedOccurrence: confirmed } : {}),
         upcomingOccurrences: occurrences.map((o) => ({ date: o.date, time: o.time })),
       };
     });

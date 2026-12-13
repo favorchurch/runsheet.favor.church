@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { isSundayCategoryName } from '@/lib/scheduleCategoryTree';
 import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/server-actions/getRockContentChannelOptions';
 import { rockGetScheduleOptions, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
@@ -158,6 +159,8 @@ export function CreateRunsheetForm({
   const [schedules, setSchedules] = useState<ScheduleOption[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
+  const [loadedScheduleKey, setLoadedScheduleKey] = useState('');
+  const [scheduleSearch, setScheduleSearch] = useState('');
 
   const [selectedTypeId, setSelectedTypeId] = useState<number>(13);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | ''>('');
@@ -237,6 +240,7 @@ export function CreateRunsheetForm({
   useEffect(() => {
     if (!selectedCategoryId) return;
     let cancelled = false;
+    setLoadedScheduleKey('');
 
     async function loadSchedules() {
       setLoadingSchedules(true);
@@ -245,6 +249,7 @@ export function CreateRunsheetForm({
         if (cancelled) return;
         if (res.success && res.schedules) {
           setSchedules(res.schedules);
+          setLoadedScheduleKey(`${selectedCategoryId}:${date}`);
           setSession((prevSession) => {
             const exists = res.schedules.some((s) => s.name === prevSession);
             if (exists) return prevSession;
@@ -288,7 +293,9 @@ export function CreateRunsheetForm({
     const autoTitle = generateRunsheetTitle(
       session,
       date,
-      selectedSchedule?.timeLabel,
+      selectedSchedule?.confirmedOccurrence?.date === date && !isSundayCategoryName(selectedCategory?.name)
+        ? selectedSchedule.confirmedOccurrence.time
+        : selectedSchedule?.timeLabel,
       selectedCategory?.name
     );
     setTitle(autoTitle);
@@ -329,6 +336,21 @@ export function CreateRunsheetForm({
     : undefined;
   const selectedCategory = categories.find((category) => category.id === selectedCategoryId);
   const suggestionCampus = extractRunsheetCampus(selectedCategory?.name || '');
+  const showRockSuggestions = !growOnly && suggestionCampus && !isSundayCategoryName(selectedCategory?.name);
+  const rockSuggestions = showRockSuggestions && loadedScheduleKey === `${selectedCategoryId}:${date}`
+    ? schedules.flatMap((schedule) => {
+      const occurrence = schedule.confirmedOccurrence;
+      if (!occurrence || occurrence.date !== date || !schedule.name.toLowerCase().includes(scheduleSearch.trim().toLowerCase())) return [];
+      // The existing picker selects by name, so don't recommend ambiguous rows.
+      if (schedules.some((other) => other.id !== schedule.id && other.name === schedule.name)) return [];
+      const suggestedTitle = schedule.categoryId === GROW_SCHEDULE_CATEGORY_ID
+        ? buildGrowRunsheetTitle(schedule.name, date, occurrence.time)
+        : generateRunsheetTitle(schedule.name, date, occurrence.time, selectedCategory?.name);
+      if (extractRunsheetCampus(suggestedTitle) !== suggestionCampus) return [];
+      const existing = existingChannels.find((channel) => normalizeRunsheetTitle(channel.name) === normalizeRunsheetTitle(suggestedTitle));
+      return [{ schedule, occurrence, existing, suggestedTitle }];
+    })
+    : [];
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedCategoryId) {
@@ -619,6 +641,49 @@ export function CreateRunsheetForm({
             </select>
           </div>
 
+          {showRockSuggestions && (
+            <section aria-label="Rock event suggestions" className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+              <label className="block text-sm font-semibold text-slate-800">
+                Find scheduled events in Rock for this date
+                <input
+                  type="search"
+                  className="mt-1 w-full rounded-md border border-slate-300 px-3 py-2 text-sm"
+                  value={scheduleSearch}
+                  onChange={(event) => setScheduleSearch(event.target.value)}
+                  onKeyDown={(event) => { if (event.key === 'Enter') event.preventDefault(); }}
+                />
+              </label>
+              {loadingSchedules ? (
+                <p role="status" className="mt-2 text-xs">Loading Rock events…</p>
+              ) : rockSuggestions.length ? (
+                <ul className="mt-2 max-h-44 space-y-2 overflow-y-auto">
+                  {rockSuggestions.map(({ schedule, occurrence, existing, suggestedTitle }) => (
+                    <li key={schedule.id}>
+                      <button
+                        type="button"
+                        disabled={status.type === 'loading'}
+                        className="text-left text-sm font-semibold text-blue-800 underline disabled:opacity-50"
+                        onClick={() => {
+                          if (existing && onOpenExisting) {
+                            onOpenExisting(existing.id);
+                          } else {
+                            userEditedDateRef.current = true;
+                            setSession(schedule.name);
+                            setTitle(suggestedTitle);
+                          }
+                        }}
+                      >
+                        {existing && onOpenExisting ? 'Open runsheet for' : 'Select'} {schedule.name} · {occurrence.time}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="mt-2 text-xs">No confirmed matches shown. Choose another date or create a one-off event.</p>
+              )}
+            </section>
+          )}
+
           {/* Date-wide batch creation */}
           {dateSchedules.length >= 2 && (
             <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -724,11 +789,12 @@ export function CreateRunsheetForm({
           )}
 
           <div>
-            <label className="mb-1 block text-sm font-semibold text-slate-700">
+            <label htmlFor="runsheet-title" className="mb-1 block text-sm font-semibold text-slate-700">
               Runsheet Title
             </label>
             <input
               type="text"
+              id="runsheet-title"
               required
               className="w-full rounded-lg border border-red-300 bg-red-50 p-3 text-sm font-bold text-red-900 focus:border-red-500 focus:bg-white focus:outline-none focus:ring-2 focus:ring-red-200"
               value={title}

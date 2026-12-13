@@ -387,6 +387,18 @@ describe('rockGetScheduleOptions - date filtering reads RDATE lists', () => {
     ]);
   });
 
+  it('marks only independently confirmed occurrences on the requested date', async () => {
+    const onDate = await rockGetScheduleOptions(590, '2026-10-06');
+    expect(onDate.schedules.map((s) => s.confirmedOccurrence)).toEqual([
+      { date: '2026-10-06', time: '9AM' },
+      { date: '2026-10-06', time: '7PM' },
+      { date: '2026-10-06', time: '7PM' },
+    ]);
+    const sundayFallback = await rockGetScheduleOptions(590, '2026-10-11');
+    expect(sundayFallback.schedules.length).toBeGreaterThan(0);
+    expect(sundayFallback.schedules.every((s) => !s.confirmedOccurrence)).toBe(true);
+  });
+
   it('drops an RDATE course after its last date', async () => {
     const res = await rockGetScheduleOptions(590, '2026-10-27');
 

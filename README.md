@@ -69,6 +69,11 @@ Each saved session is a normal runsheet with a **[One-off event]** title
 marker. It does not create an RSVP event or Rock Schedule, and it does not
 inherit a schedule's Rock roster by name.
 
+Under **Rock schedule**, choose the campus's event category and a date.
+Search the confirmed Rock sessions by name. Select a session to prepare its
+runsheet or open an existing match. Suggestions do not write to Rock schedules.
+The Sunday picker is unchanged.
+
 ## Cell formatting
 
 Text cells are rich text. Click a cell to edit it and use the formatting bar

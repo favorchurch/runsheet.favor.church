@@ -169,6 +169,39 @@ describe('CreateRunsheetForm campus options', () => {
     await waitFor(() => expect(screen.getAllByRole('combobox')[1]).not.toBeDisabled());
   });
 
+  it('suggests confirmed Rock sessions for the selected campus and date without writing', async () => {
+    const date = '2030-12-15';
+    const onOpenExisting = jest.fn();
+    const name = 'MNL Winter Program // December 15, 2030 // 11AM';
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (category: number, day: string) => ({
+      success: true,
+      schedules: category === 590 && day === date ? [
+        { id: 5, name: 'MNL Winter Program 11AM', categoryId: 481, timeLabel: '11AM', confirmedOccurrence: { date, time: '11AM' } },
+        { id: 6, name: 'MNL Winter Program 4PM', categoryId: 481, timeLabel: '4PM', confirmedOccurrence: { date, time: '4PM' } },
+        { id: 7, name: 'BNE Winter Program', categoryId: 481, timeLabel: '9AM', confirmedOccurrence: { date, time: '9AM' } },
+        { id: 8, name: 'MNL Other Day', categoryId: 481, timeLabel: '2PM' },
+      ] : [],
+    }));
+    render(<CreateRunsheetForm runsheetCampuses={['ALL']} existingChannels={[{ id: 101, name, time: '11AM' }]} onOpenExisting={onOpenExisting} />);
+    expect(screen.queryByRole('region', { name: 'Rock event suggestions' })).not.toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText('Category'), { target: { value: '590' } });
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: date } });
+
+    const box = within(screen.getByRole('region', { name: 'Rock event suggestions' }));
+    fireEvent.click(await box.findByRole('button', { name: 'Open runsheet for MNL Winter Program 11AM · 11AM' }));
+    expect(onOpenExisting).toHaveBeenCalledWith(101);
+    expect(box.queryByRole('button', { name: /BNE|Other Day/ })).not.toBeInTheDocument();
+    const search = box.getByRole('searchbox');
+    fireEvent.change(search, { target: { value: '4PM' } });
+    expect(box.queryByRole('button', { name: /11AM/ })).not.toBeInTheDocument();
+    fireEvent.click(box.getByRole('button', { name: /Select.*4PM/ }));
+    expect(screen.getByLabelText('Runsheet Title')).toHaveValue('MNL Winter Program // December 15, 2030 // 4PM');
+    expect(rockCreateServiceRunsheet).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2030-12-16' } });
+    expect(box.queryByRole('button', { name: /4PM/ })).not.toBeInTheDocument();
+    await box.findByText(/No confirmed matches shown/);
+  });
+
   it('does not submit a duplicate of a visible runsheet even when search hides other matches', async () => {
     const onOpenExisting = jest.fn();
     const existingName = 'MNL Winter Program // December 15, 2030 // 11AM';
