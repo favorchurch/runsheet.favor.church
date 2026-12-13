@@ -1,14 +1,14 @@
 import fs from 'fs';
 import path from 'path';
 import { describe, expect, it } from '@jest/globals';
-import { buildV3StoreNames, DEFAULT_V3_STORE_TABLE_PREFIX } from './config';
+import { buildV3StoreNames, PRODUCTION_V3_STORE_TABLE_PREFIX } from './config';
 import { buildV3StoreDdl } from './ddl';
 
 describe('V3 store DDL', () => {
   it('keeps db/v3/001_v3_store.sql in exact sync with buildV3StoreDdl()', () => {
     const sqlPath = path.resolve(process.cwd(), 'db/v3/001_v3_store.sql');
     const diskSql = fs.readFileSync(sqlPath, 'utf8');
-    expect(diskSql).toBe(buildV3StoreDdl(DEFAULT_V3_STORE_TABLE_PREFIX));
+    expect(diskSql).toBe(buildV3StoreDdl(PRODUCTION_V3_STORE_TABLE_PREFIX));
   });
 
   it('is idempotent and uses only the configured prefix for every object', () => {

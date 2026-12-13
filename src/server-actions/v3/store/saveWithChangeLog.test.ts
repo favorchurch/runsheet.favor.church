@@ -176,6 +176,7 @@ describe('v3SaveRunsheetWithHistory', () => {
   it('does not touch the V3 store when the Rock save fails', async () => {
     process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
     process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
+    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
 
     mockBulkSave.mockResolvedValue({
       success: false,
@@ -199,6 +200,7 @@ describe('v3SaveRunsheetWithHistory', () => {
   it('keeps the Rock save successful if the V3 store returns an HTTP error', async () => {
     process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
     process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
+    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
 
     mockBulkSave.mockResolvedValue({
       success: true,
@@ -249,6 +251,7 @@ describe('v3SaveRunsheetWithHistory', () => {
   it('skips store write when changes is empty', async () => {
     process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
     process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
+    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
 
     mockBulkSave.mockResolvedValue({
       success: true,

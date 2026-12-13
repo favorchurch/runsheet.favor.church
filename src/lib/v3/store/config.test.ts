@@ -1,16 +1,81 @@
-import { describe, expect, it } from '@jest/globals';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import {
   buildV3StoreNames,
-  DEFAULT_V3_STORE_TABLE_PREFIX,
   normalizeTablePrefix,
   parseV3StoreConfig,
+  PRODUCTION_V3_STORE_TABLE_PREFIX,
+  resetV3StoreConfigWarningsForTests,
 } from './config';
 
+const BASE_ENV = {
+  RUNSHEET_V3_STORE_URL: 'https://v3.supabase.co',
+  RUNSHEET_V3_STORE_SERVICE_ROLE_KEY: 'svc-key',
+};
+
 describe('V3 store config & table prefix', () => {
-  it('defaults to runsheet_v3_ when prefix is omitted or blank', () => {
-    expect(normalizeTablePrefix()).toBe(DEFAULT_V3_STORE_TABLE_PREFIX);
-    expect(normalizeTablePrefix('')).toBe(DEFAULT_V3_STORE_TABLE_PREFIX);
-    expect(normalizeTablePrefix('   ')).toBe(DEFAULT_V3_STORE_TABLE_PREFIX);
+  let warnSpy: ReturnType<typeof jest.spyOn>;
+
+  beforeEach(() => {
+    resetV3StoreConfigWarningsForTests();
+    warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    warnSpy.mockRestore();
+  });
+
+  it('has no default prefix: normalizeTablePrefix throws when omitted or blank', () => {
+    expect(() => normalizeTablePrefix()).toThrow(/prefix is required/);
+    expect(() => normalizeTablePrefix('')).toThrow(/prefix is required/);
+    expect(() => normalizeTablePrefix('   ')).toThrow(/prefix is required/);
+    expect(() => buildV3StoreNames()).toThrow(/prefix is required/);
+  });
+
+  it('returns null and warns once when RUNSHEET_V3_STORE_TABLE_PREFIX is unset', () => {
+    expect(parseV3StoreConfig({ ...BASE_ENV })).toBeNull();
+    expect(parseV3StoreConfig({ ...BASE_ENV, VERCEL_ENV: 'production' })).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(String(warnSpy.mock.calls[0]?.[1])).toMatch(/RUNSHEET_V3_STORE_TABLE_PREFIX is unset or empty/);
+  });
+
+  it('returns null and warns when RUNSHEET_V3_STORE_TABLE_PREFIX is empty or whitespace', () => {
+    expect(parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: '' })).toBeNull();
+    expect(parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: '   ' })).toBeNull();
+    expect(
+      parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: '', VERCEL_ENV: 'production' }),
+    ).toBeNull();
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['preview'], ['development'], [undefined]])(
+    'refuses the production prefix when VERCEL_ENV is %s',
+    (vercelEnv) => {
+      for (const prefix of ['runsheet_v3_', 'runsheet_v3', '  runsheet_v3_  ']) {
+        expect(
+          parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: prefix, VERCEL_ENV: vercelEnv }),
+        ).toBeNull();
+      }
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+      expect(String(warnSpy.mock.calls[0]?.[1])).toMatch(/refused outside VERCEL_ENV=production/);
+    },
+  );
+
+  it('accepts the production prefix only when VERCEL_ENV is production', () => {
+    expect(
+      parseV3StoreConfig({
+        ...BASE_ENV,
+        RUNSHEET_V3_STORE_TABLE_PREFIX: PRODUCTION_V3_STORE_TABLE_PREFIX,
+        VERCEL_ENV: 'production',
+      }),
+    ).toEqual({ url: 'https://v3.supabase.co', serviceRoleKey: 'svc-key', tablePrefix: 'runsheet_v3_' });
+    expect(warnSpy).not.toHaveBeenCalled();
+  });
+
+  it('accepts a non-production prefix on preview without warning', () => {
+    expect(
+      parseV3StoreConfig({ ...BASE_ENV, RUNSHEET_V3_STORE_TABLE_PREFIX: 'preview_v3', VERCEL_ENV: 'preview' }),
+    ).toEqual({ url: 'https://v3.supabase.co', serviceRoleKey: 'svc-key', tablePrefix: 'preview_v3_' });
+    expect(warnSpy).not.toHaveBeenCalled();
   });
 
   it('appends trailing underscore when missing and accepts valid lowercase prefixes', () => {
@@ -76,6 +141,7 @@ describe('V3 store config & table prefix', () => {
   it('falls back to SUPABASE_* when primary env vars are whitespace-only', () => {
     expect(
       parseV3StoreConfig({
+        RUNSHEET_V3_STORE_TABLE_PREFIX: 'stage_v3',
         RUNSHEET_V3_STORE_URL: '   ',
         SUPABASE_URL: 'https://fallback.supabase.co',
         RUNSHEET_V3_STORE_SERVICE_ROLE_KEY: '   ',
@@ -84,7 +150,7 @@ describe('V3 store config & table prefix', () => {
     ).toEqual({
       url: 'https://fallback.supabase.co',
       serviceRoleKey: 'svc-fallback',
-      tablePrefix: 'runsheet_v3_',
+      tablePrefix: 'stage_v3_',
     });
   });
 
@@ -105,11 +171,12 @@ describe('V3 store config & table prefix', () => {
       parseV3StoreConfig({
         SUPABASE_URL: 'https://fallback.supabase.co/',
         SUPABASE_SERVICE_ROLE_KEY: 'svc-key-2',
+        RUNSHEET_V3_STORE_TABLE_PREFIX: 'stage_v3_',
       }),
     ).toEqual({
       url: 'https://fallback.supabase.co',
       serviceRoleKey: 'svc-key-2',
-      tablePrefix: 'runsheet_v3_',
+      tablePrefix: 'stage_v3_',
     });
   });
 });
