@@ -43,10 +43,10 @@ async function readChunked(
   path: string,
   ids: number[],
   select: string,
-  options: { extraFilter?: string; noCache?: boolean } = {},
+  options: { property?: string; extraFilter?: string; noCache?: boolean } = {},
 ): Promise<any[]> {
   const unique = [...new Set(ids)].filter((id) => Number.isInteger(id) && id > 0);
-  if (unique.length === 0) return [];
+  const property = options.property ?? 'Id';
   const batches: number[][] = [];
   for (let i = 0; i < unique.length; i += OR_CHUNK_SIZE) batches.push(unique.slice(i, i + OR_CHUNK_SIZE));
   const pages = await Promise.all(
@@ -55,7 +55,9 @@ async function readChunked(
         rockGet(
           path,
           {
-            $filter: options.extraFilter ? `(${orFilter('Id', batch)}) and ${options.extraFilter}` : orFilter('Id', batch),
+            $filter: options.extraFilter
+              ? `(${orFilter(property, batch)}) and ${options.extraFilter}`
+              : orFilter(property, batch),
             $select: select,
             $top: 500,
           },
@@ -102,26 +104,18 @@ export async function fetchAliasIds(personId: number): Promise<number[]> {
  * with the check-in time; the occurrence date decides membership afterwards.
  */
 export async function fetchAttendanceRows(aliasIds: number[], from: string, to: string): Promise<AttendanceRow[]> {
-  if (aliasIds.length === 0) return [];
   const window = [
     '(ScheduledToAttend eq true or RequestedToAttend eq true)',
     `StartDateTime ge datetime'${addIsoDays(from, -1)}T00:00:00'`,
     `StartDateTime lt datetime'${addIsoDays(to, 2)}T00:00:00'`,
   ].join(' and ');
-  const batches: number[][] = [];
-  for (let i = 0; i < aliasIds.length; i += OR_CHUNK_SIZE) batches.push(aliasIds.slice(i, i + OR_CHUNK_SIZE));
-  const pages = await Promise.all(
-    batches.map(
-      (batch) =>
-        rockGet(
-          '/Attendances',
-          { $filter: `(${orFilter('PersonAliasId', batch)}) and ${window}`, $select: ATTENDANCE_SELECT, $top: 500 },
-          true,
-        ) as Promise<AttendanceRow[] | null>,
-    ),
-  );
+  const rows = (await readChunked('/Attendances', aliasIds, ATTENDANCE_SELECT, {
+    property: 'PersonAliasId',
+    extraFilter: window,
+    noCache: true,
+  })) as AttendanceRow[];
   const allowed = new Set(aliasIds);
-  return pages.flatMap((page) => page || []).filter((row) => allowed.has(Number(row.PersonAliasId)));
+  return rows.filter((row) => allowed.has(Number(row.PersonAliasId)));
 }
 
 /** One attendance, uncached, or null when Rock has no such row. */
