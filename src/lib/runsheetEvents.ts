@@ -18,7 +18,6 @@ import {
 import {
   extractChannelTime,
   extractChannelTitleDisplay,
-  parseTimeToSortSignature,
 } from './runsheetDate';
 import { readCampusClock } from './runsheetLiveProgress';
 
@@ -71,6 +70,7 @@ export interface BuildEventSessionTitleInput {
   title: string;
   date: string | Date;
   time: string;
+  /** Ignored when building channel titles; kept for caller compatibility. */
   venue?: string;
 }
 
@@ -143,6 +143,7 @@ export interface SessionTargetInput {
   title: string;
   date: string | Date;
   time: string;
+  /** Ignored in duplicate identity; kept for caller compatibility. */
   venue?: string;
 }
 
@@ -153,11 +154,17 @@ export type SessionDescriptor =
 
 /** Returns the IANA timezone for a campus code. */
 export function getCampusTimeZone(campus: RunsheetCampusCode): string {
+  if (!isCampusCode(campus)) {
+    throw new Error(`Invalid campus "${campus}". Expected one of: ${RUNSHEET_CAMPUS_CODES.join(', ')}.`);
+  }
   return CAMPUS_TIME_ZONES[campus];
 }
 
 /** Returns today's `YYYY-MM-DD` date in the given campus's local timezone. */
 export function getCampusTodayIso(campus: RunsheetCampusCode, now: Date = new Date()): string {
+  if (!(now instanceof Date) || Number.isNaN(now.getTime())) {
+    throw new Error('Invalid reference date.');
+  }
   return readCampusClock(now, getCampusTimeZone(campus)).dateKey;
 }
 
@@ -190,12 +197,15 @@ export function parseCampusLocalIsoDate(
   campus: RunsheetCampusCode,
   referenceDate: Date = new Date(),
 ): string | null {
+  if (!isCampusCode(campus)) return null;
+
   if (input instanceof Date) {
     if (Number.isNaN(input.getTime())) return null;
     return readCampusClock(input, getCampusTimeZone(campus)).dateKey;
   }
 
-  const trimmed = (input || '').trim();
+  if (typeof input !== 'string') return null;
+  const trimmed = input.trim();
   if (!trimmed) return null;
 
   const instantMatch = trimmed.match(ISO_INSTANT_PATTERN);
@@ -244,6 +254,7 @@ export function parseCampusLocalIsoDate(
 
   const md = trimmed.match(/(?<![\d/])(\d{1,2})\/(\d{1,2})(?![\d/])/);
   if (md) {
+    if (!(referenceDate instanceof Date) || Number.isNaN(referenceDate.getTime())) return null;
     const campusYear = parseInt(getCampusTodayIso(campus, referenceDate).slice(0, 4), 10);
     return formatIsoDateParts(campusYear, parseInt(md[1], 10), parseInt(md[2], 10));
   }
@@ -341,8 +352,9 @@ function stripTrailingDateSuffix(value: string): { text: string; dateSuffix: str
 
 function tokenizeNormalized(value: string): string[] {
   return value
+    .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
     .trim()
     .split(/\s+/)
     .filter(Boolean);
@@ -375,11 +387,7 @@ export function normalizeEventTitle(rawTitle: string, campus?: RunsheetCampusCod
   return tokenizeNormalized(withoutCampus).join(' ');
 }
 
-function composeEventPrefix(
-  campus: RunsheetCampusCode,
-  rawTitle: string,
-  rawVenue?: string,
-): string {
+function composeEventPrefix(campus: RunsheetCampusCode, rawTitle: string): string {
   if (!isCampusCode(campus)) {
     throw new Error(`Invalid campus "${campus}". Expected one of: ${RUNSHEET_CAMPUS_CODES.join(', ')}.`);
   }
@@ -419,40 +427,19 @@ function composeEventPrefix(
     throw new Error('Event title must include non-punctuation characters beyond the campus code.');
   }
 
-  const cleanVenue = collapseWhitespace(rawVenue || '');
-  if (cleanVenue) {
-    if (cleanVenue.includes('//')) {
-      throw new Error('Event venue cannot contain "//".');
-    }
-    const venueCampuses = extractRunsheetCampuses(cleanVenue);
-    if (venueCampuses.some((c) => c !== campus)) {
-      throw new Error(
-        `Event venue "${cleanVenue}" carries another campus marker (${venueCampuses.join(', ')}); expected ${campus}.`,
-      );
-    }
-    const venueCore = collapseWhitespace(stripLeadingCampusCode(cleanVenue, campus));
-    const prefixTokens = tokenizeNormalized(prefix);
-    const venueTokens = tokenizeNormalized(venueCore);
-    const alreadyInPrefix =
-      venueTokens.length > 0 &&
-      ` ${prefixTokens.join(' ')} `.includes(` ${venueTokens.join(' ')} `);
-    if (venueCore && !alreadyInPrefix) {
-      prefix = `${prefix} - ${venueCore}`;
-    }
-  }
-
   return prefix;
 }
 
 /**
  * Builds a canonical runsheet session title in the existing
  * `"<CAMPUS> <Title> // Month D, YYYY // 11AM"` format.
+ * Venue is never included in the channel name.
  *
- * Rejects titles or venues carrying another campus marker, empty titles,
+ * Rejects titles carrying another campus marker, empty titles,
  * invalid calendar dates, or invalid clock times.
  */
 export function buildEventSessionTitle(input: BuildEventSessionTitleInput): string {
-  const prefix = composeEventPrefix(input.campus, input.title, input.venue);
+  const prefix = composeEventPrefix(input.campus, input.title);
   const isoDate = parseCampusLocalIsoDate(input.date, input.campus);
   if (!isoDate) {
     throw new Error(`Invalid event date for ${input.campus}.`);
@@ -482,13 +469,43 @@ function resolveTimeFields(rawTime: string): {
   return {
     rawTime: trimmed,
     normalizedTime: parsedTime?.compact || trimmed,
-    timeSignature: parsedTime?.signature || parseTimeToSortSignature(trimmed),
+    timeSignature: parsedTime?.signature || '',
   };
 }
 
 function compareSessionsByTime(sigA: string, idA: number, sigB: string, idB: number): number {
   const cmp = (sigA || '99:99:99').localeCompare(sigB || '99:99:99');
   return cmp !== 0 ? cmp : idA - idB;
+}
+
+function parseChannelIdentityFields(
+  name: string,
+  explicitTime: string | undefined,
+  referenceDate: Date,
+): {
+  campus: RunsheetCampusCode;
+  date: string;
+  displayTitle: string;
+  normalizedTitle: string;
+  rawTime: string;
+} | null {
+  const campus = extractRunsheetCampus(name);
+  if (!campus) return null;
+
+  const date = parseChannelDateIso(name, campus, referenceDate);
+  if (!date) return null;
+
+  const displayTitle = collapseWhitespace(extractChannelTitleDisplay(name));
+  const normalizedTitle = normalizeEventTitle(displayTitle, campus);
+  if (!normalizedTitle) return null;
+
+  return {
+    campus,
+    date,
+    displayTitle,
+    normalizedTitle,
+    rawTime: explicitTime?.trim() || extractChannelTime(name),
+  };
 }
 
 /**
@@ -504,29 +521,20 @@ export function groupRunsheetEvents(
 
   for (const channel of channels || []) {
     if (!channel || typeof channel.name !== 'string') continue;
-    const campus = extractRunsheetCampus(channel.name);
-    if (!campus) continue;
+    const base = parseChannelIdentityFields(channel.name, channel.time, referenceDate);
+    if (!base) continue;
 
-    const date = parseChannelDateIso(channel.name, campus, referenceDate);
-    if (!date) continue;
+    const { rawTime, normalizedTime, timeSignature } = resolveTimeFields(base.rawTime);
 
-    const displayTitle = collapseWhitespace(extractChannelTitleDisplay(channel.name));
-    const normalizedTitle = normalizeEventTitle(displayTitle, campus);
-    if (!normalizedTitle) continue;
-
-    const { rawTime, normalizedTime, timeSignature } = resolveTimeFields(
-      channel.time?.trim() || extractChannelTime(channel.name),
-    );
-
-    const key = `${campus}:${date}:${normalizedTitle}`;
+    const key = `${base.campus}:${base.date}:${base.normalizedTitle}`;
     let group = groups.get(key);
     if (!group) {
       group = {
         key,
-        campus,
-        date,
-        title: displayTitle,
-        normalizedTitle,
+        campus: base.campus,
+        date: base.date,
+        title: base.displayTitle,
+        normalizedTitle: base.normalizedTitle,
         sessions: [],
       };
       groups.set(key, group);
@@ -583,26 +591,17 @@ function parseSessionIdentity(
   if (typeof descriptor === 'string' || isChannelDescriptor(descriptor)) {
     const name = typeof descriptor === 'string' ? descriptor : descriptor.name;
     if (typeof name !== 'string') return null;
-    const campus = extractRunsheetCampus(name);
-    if (!campus) return null;
+    const explicitTime = typeof descriptor === 'string' ? undefined : descriptor.time;
+    const base = parseChannelIdentityFields(name, explicitTime, referenceDate);
+    if (!base) return null;
 
-    const date = parseChannelDateIso(name, campus, referenceDate);
-    if (!date) return null;
-
-    const normalizedTitle = normalizeEventTitle(name, campus);
-    if (!normalizedTitle) return null;
-
-    const rawTime =
-      typeof descriptor === 'string'
-        ? extractChannelTime(name)
-        : (descriptor.time?.trim() || extractChannelTime(name));
-    const parsedTime = normalizeSessionTime(rawTime);
+    const parsedTime = normalizeSessionTime(base.rawTime);
     if (!parsedTime) return null;
 
     return {
-      campus,
-      date,
-      normalizedTitle,
+      campus: base.campus,
+      date: base.date,
+      normalizedTitle: base.normalizedTitle,
       timeSignature: parsedTime.signature,
     };
   }
@@ -611,7 +610,7 @@ function parseSessionIdentity(
   if (!isCampusCode(descriptor.campus)) return null;
   let prefix: string;
   try {
-    prefix = composeEventPrefix(descriptor.campus, descriptor.title, descriptor.venue);
+    prefix = composeEventPrefix(descriptor.campus, descriptor.title);
   } catch {
     return null;
   }
@@ -891,24 +890,9 @@ export function findEventMatches(input: FindEventMatchesInput): EventMatch[] {
       rockGroup.venue = occ.venue.trim();
     }
 
-    let existing = parsed.timeSignature
+    const existing = parsed.timeSignature
       ? runsheetSessionIndex.get(`${occDate}:${normalizedTitle}:${parsed.timeSignature}`)
       : undefined;
-    if (!existing && parsed.timeSignature && occ.venue?.trim()) {
-      try {
-        const venueQualifiedTitle = normalizeEventTitle(
-          composeEventPrefix(campus, parsed.baseTitle, occ.venue),
-          campus,
-        );
-        if (venueQualifiedTitle) {
-          existing = runsheetSessionIndex.get(
-            `${occDate}:${venueQualifiedTitle}:${parsed.timeSignature}`,
-          );
-        }
-      } catch {
-        // Ignore invalid venue markers; occurrence still falls back to base match.
-      }
-    }
 
     rockGroup.sessions.push({
       time: parsed.rawTime,
