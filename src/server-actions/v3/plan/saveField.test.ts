@@ -126,6 +126,23 @@ describe('saveField concurrency', () => {
     } finally { unblock(); fakeRock.patch = originalPatch; }
   });
 
+  it('releases the lock after a Rock write timeout without issuing another write', async () => {
+    const originalPatch = fakeRock.patch;
+    let attempts = 0;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) { attempts++; throw new Error('timeout'); }
+      await originalPatch(url, body);
+    };
+    const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' };
+    try {
+      expect(await saveField(input)).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(attempts).toBe(1);
+      expect(fakeRock.dataWrites()).toEqual([]);
+    } finally { fakeRock.patch = originalPatch; }
+    expect(await saveField(input)).toMatchObject({ status: 'saved' });
+    expect(fakeRock.dataWrites()).toHaveLength(1);
+  });
+
   it('allows another field to save while a field is locked', async () => {
     let unblock!: () => void;
     let entered!: () => void;
@@ -172,7 +189,7 @@ describe('saveField concurrency', () => {
     ]);
   });
 
-  it('returns the read-back from Rock, not the submitted value', async () => {
+  it('returns a conflict when the read-back differs from the submitted value', async () => {
     const originalPatch = fakeRock.patch;
     fakeRock.patch = async (url, body) => {
       await originalPatch(url, body);
@@ -180,7 +197,7 @@ describe('saveField concurrency', () => {
     };
     try {
       const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>typed</p>' });
-      expect(result).toMatchObject({ status: 'saved', value: '<p>normalised by Rock</p>' });
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p>normalised by Rock</p>' });
     } finally {
       fakeRock.patch = originalPatch;
     }

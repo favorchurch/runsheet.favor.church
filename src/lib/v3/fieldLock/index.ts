@@ -3,8 +3,9 @@ import 'server-only';
 import { randomUUID } from 'crypto';
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 
-const TTL_SECONDS = 15;
-const WAIT_MS = 1000;
+// Sized for three Rock calls at the shared client's 15-second request timeout.
+const TTL_SECONDS = 60;
+const WAIT_MS = 2000;
 const RETRY_MS = 25;
 const locks = new Map<string, { token: string; expires: number }>();
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
