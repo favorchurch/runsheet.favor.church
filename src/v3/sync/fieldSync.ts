@@ -1,4 +1,5 @@
 import type { LastEditor, SaveFieldResult } from '@/lib/v3/plan/types';
+import type { RowSyncState } from '@/v3/ui';
 
 /**
  * Field save engine for the editor and the bulk grid (SPEC "Editing", "Sync states").
@@ -350,14 +351,12 @@ export function fieldMark(entry: FieldEntry | undefined): FieldMark {
   }
 }
 
-export type RowMark = 'saving' | 'local' | 'notSaved';
-
 /** The mark each timeline row carries: the worst state among its fields. */
-export function rowMarks(snapshot: FieldSyncSnapshot): Record<number, RowMark> {
-  const rank: Record<RowMark, number> = { saving: 1, local: 2, notSaved: 3 };
-  const marks: Record<number, RowMark> = {};
+export function rowMarks(snapshot: FieldSyncSnapshot): Record<number, RowSyncState> {
+  const rank: Record<RowSyncState, number> = { saving: 1, local: 2, notSaved: 3 };
+  const marks: Record<number, RowSyncState> = {};
   for (const entry of snapshot.entries.values()) {
-    let mark: RowMark | null = null;
+    let mark: RowSyncState | null = null;
     if (entry.state === 'failed' || entry.state === 'invalid' || entry.state === 'conflict') mark = 'notSaved';
     else if (entry.state === 'local') mark = 'local';
     else if (entry.state === 'pending' || entry.state === 'saving') mark = 'saving';

@@ -2,7 +2,7 @@
 
 import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { htmlToPlainText } from '@/lib/richText';
+import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -13,7 +13,8 @@ import {
 import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
-import { joinPeople, parseMinutes, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
+import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
+import { DURATION_INVALID, joinPeople, parseMinutes, splitPeople, titleToStored, TITLE_REQUIRED } from '@/v3/sync/values';
 import { Button, IconButton } from '@/v3/ui';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { ConflictNote } from './ConflictNote';
@@ -37,8 +38,6 @@ export interface ActivityEditorProps {
   onSongPicked?: (song: WorkspaceSong) => void;
   onClose: () => void;
 }
-
-const MAX_MINUTES = 1440;
 
 /**
  * The activity editor (SPEC "Editing", M21, T02, T04, D06): title, duration stepper with direct
@@ -200,11 +199,7 @@ function TitleField({
   status: ReactNode;
   onChange: (text: string) => void;
 }) {
-  const [draft, setDraft] = useState(titleText);
-  // A value from outside (Use theirs, a reload) replaces the draft; the draft's own echo does not.
-  useEffect(() => {
-    setDraft((current) => (htmlToPlainText(titleToStored(current)) === titleText ? current : titleText));
-  }, [titleText]);
+  const [draft, setDraft] = useTitleDraft(titleText);
   const errorId = `${id}-err`;
   return (
     <div className="v3-field">
@@ -248,14 +243,11 @@ function DurationField({
 }) {
   // The ripple counts from the duration the editor opened with.
   const [baseline] = useState(minutes);
-  const [draft, setDraft] = useState(String(minutes));
-  useEffect(() => {
-    setDraft((current) => (parseMinutes(current) === minutes ? current : String(minutes)));
-  }, [minutes]);
+  const [draft, setDraft] = useMinutesDraft(minutes);
   const typed = parseMinutes(draft);
   const effect = ripple(baseline);
   const set = (next: number) => {
-    const clamped = Math.min(MAX_MINUTES, Math.max(0, next));
+    const clamped = Math.min(MAX_DURATION_MINUTES, Math.max(0, next));
     setDraft(String(clamped));
     if (clamped !== minutes) onChange(clamped);
   };
@@ -284,13 +276,13 @@ function DurationField({
           }}
           onBlur={() => setDraft(String(minutes))}
         />
-        <button type="button" aria-label="One minute longer" disabled={minutes >= MAX_MINUTES} onClick={() => set(minutes + 1)}>
+        <button type="button" aria-label="One minute longer" disabled={minutes >= MAX_DURATION_MINUTES} onClick={() => set(minutes + 1)}>
           <PlusIcon aria-hidden="true" className="v3-ic" />
         </button>
       </div>
       {typed === null ? (
         <p className="v3-err" id={errorId}>
-          Enter whole minutes from 0 to {MAX_MINUTES}.
+          {DURATION_INVALID}
         </p>
       ) : null}
       {effect ? (

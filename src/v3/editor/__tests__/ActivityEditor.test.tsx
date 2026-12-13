@@ -105,7 +105,7 @@ describe('activity editor', () => {
 
     // Typing something that is not a number keeps the last good value and says why.
     fireEvent.change(within(panel).getByLabelText('Duration in minutes'), { target: { value: 'ab' } });
-    expect(within(panel).getByText('Enter whole minutes from 0 to 1440.')).toBeInTheDocument();
+    expect(within(panel).getByText('Enter a whole number of minutes from 0 to 1440.')).toBeInTheDocument();
     expect(row('Sermon')).toHaveTextContent('40 min');
   });
 

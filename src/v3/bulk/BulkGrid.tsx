@@ -4,12 +4,12 @@ import { PlusIcon } from '@heroicons/react/24/outline';
 import type { Editor } from '@tiptap/react';
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
-import { htmlToPlainText } from '@/lib/richText';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, needsAttention, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
+import { useMinutesDraft, useTitleDraft } from '@/v3/sync/useDrafts';
 import { parseMinutes, titleToStored } from '@/v3/sync/values';
 import { Button, cx, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
@@ -89,14 +89,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
   const go = (from: { row: number; col: number }, key: 'Tab' | 'ShiftTab' | 'Enter'): boolean => {
     const target = nextCell(from, key, { rows: rows.length, cols: columns.length });
     if (!target) return false;
-    if (columns[target.col].kind === 'rich') {
-      setActive(target);
-    } else {
-      setActive(null);
-    }
-    pendingFocus.current = target;
-    // Plain inputs can take focus at once; rich cells mount their editor first.
-    if (columns[target.col].kind !== 'rich') cells.current.get(cellId(target.row, target.col))?.focus();
+    // A text cell opens its editor, which takes focus as it mounts; inputs take it at once.
+    const rich = columns[target.col].kind === 'rich';
+    setActive(rich ? target : null);
+    if (!rich) cells.current.get(cellId(target.row, target.col))?.focus();
     return true;
   };
 
@@ -290,11 +286,7 @@ function TitleInput({
   onChange: (text: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  // The draft keeps what is typed (a trailing space included); a value from outside replaces it.
-  const [draft, setDraft] = useState(titleText);
-  useEffect(() => {
-    setDraft((current) => (htmlToPlainText(titleToStored(current)) === titleText ? current : titleText));
-  }, [titleText]);
+  const [draft, setDraft] = useTitleDraft(titleText);
   return (
     <textarea
       ref={inputRef}
@@ -329,10 +321,7 @@ function MinutesInput({
   onChange: (minutes: number) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const [draft, setDraft] = useState(String(minutes));
-  useEffect(() => {
-    setDraft((current) => (parseMinutes(current) === minutes ? current : String(minutes)));
-  }, [minutes]);
+  const [draft, setDraft] = useMinutesDraft(minutes);
   return (
     <input
       ref={inputRef}
