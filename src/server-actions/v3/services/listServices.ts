@@ -44,6 +44,28 @@ export type ListServicesResult =
     }
   | { ok: false; error: string };
 
+const CHANNEL_PAGE_SIZE = 200;
+/** A backstop against a Rock that keeps answering full pages; far above today's few thousand runsheets. */
+const CHANNEL_PAGE_LIMIT = 100;
+
+/** Every runsheet channel, newest first, read a page at a time so older (archived) ones are not cut off. */
+async function fetchAllRunsheetChannels(): Promise<Array<{ Id: number; Name: string }>> {
+  const all: Array<{ Id: number; Name: string }> = [];
+  for (let page = 0; page < CHANNEL_PAGE_LIMIT; page++) {
+    const rows = ((await rockGet('/ContentChannels', {
+      $filter: 'ContentChannelTypeId eq 13',
+      $select: 'Id,Name',
+      $orderby: 'Id desc',
+      $top: CHANNEL_PAGE_SIZE,
+      $skip: page * CHANNEL_PAGE_SIZE,
+    })) || []) as Array<{ Id: number; Name: string }>;
+    all.push(...rows);
+    if (rows.length < CHANNEL_PAGE_SIZE) return all;
+  }
+  console.warn('[v3/services] runsheet channel paging stopped at the page limit', { pages: CHANNEL_PAGE_LIMIT });
+  return all;
+}
+
 /** Key roles are checked on this many upcoming runsheets at most, soonest first. */
 const KEY_ROLE_CHECK_LIMIT = 12;
 
@@ -59,18 +81,13 @@ export async function listServices(input: ListServicesInput = {}): Promise<ListS
     if (!access.allowed) return { ok: false, error: access.error || 'You do not have access to runsheets.' };
 
     const [channels, growSchedules] = await Promise.all([
-      rockGet('/ContentChannels', {
-        $filter: 'ContentChannelTypeId eq 13',
-        $select: 'Id,Name',
-        $orderby: 'Id desc',
-        $top: 200,
-      }) as Promise<Array<{ Id: number; Name: string }> | null>,
+      fetchAllRunsheetChannels(),
       hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve([]),
     ]);
 
     const now = new Date();
     const rows: ServiceRow[] = [];
-    for (const channel of channels || []) {
+    for (const channel of channels) {
       const title = channel.Name;
       if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);

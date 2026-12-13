@@ -104,6 +104,17 @@ describe('listServices access', () => {
   });
 });
 
+describe('listServices paging', () => {
+  it('reads past the first page so older archived runsheets still list', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    const firstPage = Array.from({ length: 200 }, (_, i) => ({ Id: 5000 - i, Name: `BNE Sunday // December 20, 2026 // ${(i % 12) + 1}AM` }));
+    jest.mocked(rockGet).mockImplementation((async (_url: string, params?: { $skip?: number }) =>
+      params?.$skip === 0 ? firstPage : params?.$skip === 200 ? [{ Id: 12, Name: 'MNL Crowne // March 1, 2026 // 9AM' }] : []) as never);
+    expect(groups(await listServices({ archived: true }))).toEqual([['archived', [12]]]);
+    expect(jest.mocked(rockGet).mock.calls.map(([, p]) => (p as { $skip?: number }).$skip)).toEqual([0, 200]);
+  });
+});
+
 describe('listServices filters and flags', () => {
   it('filters by type, campus and search', async () => {
     session.mockResolvedValue(editorOf('MNL') as never);
