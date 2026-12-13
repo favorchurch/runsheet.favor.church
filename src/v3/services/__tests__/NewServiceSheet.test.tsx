@@ -283,6 +283,36 @@ describe('New service sheet', () => {
     expect(onCreated).toHaveBeenCalledWith('/services/88');
   });
 
+  it('keeps the added schedule chosen through a failed reload, so a retry adds no second schedule', async () => {
+    const getScheduleChoices = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' })
+      .mockResolvedValueOnce({ ok: false, error: 'Could not load schedules from Rock. Try again.' });
+    const createService = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: false,
+        code: 'runsheet_failed',
+        message: 'The schedule was added to Rock, but the runsheet could not be created.',
+        scheduleId: 600,
+      })
+      .mockResolvedValue({ ok: true, channelId: 88, title: 't', scheduleId: 600, scheduleCreated: false, existed: false, startApplied: true });
+    const { onCreated } = setup({
+      actions: { getScheduleChoices, createService },
+      initialForm: { ...SUNDAY, type: 'events', date: '2026-12-31', schedule: 'new', name: 'New Year Eve Thanksgiving', startTime: '21:00', endTime: '23:30' },
+    });
+    await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.');
+    await act(async () => fireEvent.click(primary()));
+    await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole('radio', { name: 'New Year Eve Thanksgiving · 9:00 PM' })).toBeChecked();
+    expect(primary()).toHaveTextContent('Create runsheet');
+
+    await act(async () => fireEvent.click(primary()));
+    expect(createService).toHaveBeenCalledTimes(2);
+    expect(createService).toHaveBeenLastCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-31', templateId: 901, scheduleId: 600 });
+    expect(onCreated).toHaveBeenCalledWith('/services/88');
+  });
+
   it('reloads the list when the server says the chosen schedule is gone', async () => {
     const base = fixtureServiceActions();
     const getScheduleChoices = jest.fn(base.getScheduleChoices);

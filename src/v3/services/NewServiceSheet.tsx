@@ -161,6 +161,22 @@ export function NewServiceSheet(props: NewServiceSheetProps) {
   );
 }
 
+/** "21:00" -> "9:00PM", the label shape Rock schedule choices use. */
+function clockLabel(hhmm: string): string {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(hhmm);
+  if (!m) return '';
+  const h = Number(m[1]);
+  return `${h % 12 === 0 ? 12 : h % 12}:${m[2]}${h < 12 ? 'AM' : 'PM'}`;
+}
+
+/** The loaded list with the added schedule in it; while loading, failed or offline, the list before plus it. */
+function withAdded(loaded: ChoicesState | undefined, fallback: (ChoicesState & { status: 'ready' }) | null): ChoicesState | undefined {
+  if (!fallback) return loaded;
+  if (loaded?.status !== 'ready') return fallback;
+  const choice = fallback.choices[fallback.choices.length - 1];
+  return loaded.choices.some((c) => c.id === choice.id) ? loaded : { ...loaded, choices: [...loaded.choices, choice] };
+}
+
 function SheetBody({
   onClose,
   planning,
@@ -189,6 +205,9 @@ function SheetBody({
   const [busy, setBusy] = useState(Boolean(initialBusy));
   const [choices, setChoices] = useState<Record<string, ChoicesState>>(initialChoices ?? {});
   const [reload, setReload] = useState(0);
+  // A schedule Rock added before the runsheet failed, kept choosable for its entries even when the
+  // reload fails or Rock does not list it yet, so a retry never adds a second schedule.
+  const [added, setAdded] = useState<{ key: string; fallback: ChoicesState & { status: 'ready' } } | null>(null);
   const [focusField, setFocusField] = useState<ErrorField | null>(null);
   const [focusCount, setFocusCount] = useState(0);
   const choicesRef = useRef(choices);
@@ -197,7 +216,7 @@ function SheetBody({
 
   const options = planning.find((p) => p.campus === form.campus) ?? planning[0];
   const key = choicesKey(form.campus, form.type, form.date);
-  const current: ChoicesState | undefined = isIsoDate(form.date) ? choices[key] : undefined;
+  const current: ChoicesState | undefined = withAdded(isIsoDate(form.date) ? choices[key] : undefined, added?.key === key ? added.fallback : null);
   const mayAdd = current?.status === 'ready' ? current.canAddSchedule : Boolean(options.canAddSchedules[form.type]);
   const timeZone = current?.status === 'ready' ? current.timeZone : options.timeZone;
   const isNew = form.schedule === NEW_SCHEDULE;
@@ -380,6 +399,17 @@ function SheetBody({
         // The schedule was added to Rock before the runsheet failed: reload the list and choose
         // it, so a retry uses it instead of adding another (even if the entries were edited).
         if (result.scheduleId) {
+          const choice: ScheduleChoiceOption = { id: result.scheduleId, name: entries.name.trim(), time: clockLabel(entries.startTime), categoryId: 0 };
+          const before = current?.status === 'ready' ? current : null;
+          setAdded({
+            key,
+            fallback: {
+              status: 'ready',
+              choices: [...(before?.choices ?? []).filter((c) => c.id !== choice.id), choice],
+              canAddSchedule: mayAdd,
+              timeZone,
+            },
+          });
           reloadChoices();
           update({ schedule: scheduleValue(result.scheduleId) });
         }
