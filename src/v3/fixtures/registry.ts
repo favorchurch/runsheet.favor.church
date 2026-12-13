@@ -1,0 +1,14 @@
+import type { ComponentType } from 'react';
+import { D16KeyboardFocusRing } from './gallery/D16';
+import { PrimitivesGallery } from './gallery/Primitives';
+
+/**
+ * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
+ * Fixture screens take no props from the route: they render from fixture data only and never
+ * call server actions or Rock. Shared registry: add your own entries, one per line, and leave
+ * other entries untouched.
+ */
+export const fixtureRegistry: Record<string, ComponentType> = {
+  primitives: PrimitivesGallery,
+  D16: D16KeyboardFocusRing,
+};
