@@ -31,7 +31,6 @@ function server(plan: ServicePlan, reply: Reply = saved): OfflineServer & { appl
       const results = ops.map((op) => ({ opId: op.opId, result: reply(op) }));
       return { success: results.every((r) => r.result.status === 'saved'), results };
     }),
-    restore: jest.fn(async () => ({ status: 'saved' as const, itemId: 3001, history: HISTORY })),
     loadPlan: jest.fn(async () => plan),
   };
 }
@@ -281,14 +280,14 @@ describe('reconnect', () => {
     const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
     fireEvent.click(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ }));
 
-    let onDevice: Record<string, number[]> | undefined;
-    (srv.restore as jest.Mock).mockImplementationOnce(async () => {
+    let onDevice: string[] | undefined;
+    srv.applyBatch.mockImplementationOnce(async () => {
       onDevice = (await store.loadDraft(MARA, 2291))?.review?.restoring;
       throw new TypeError('Failed to fetch');
     });
     fireEvent.click(within(sheet).getByRole('button', { name: 'Apply and sync' }));
     expect(await within(sheet).findByText(/Your decisions could not be synced./)).toBeInTheDocument();
-    expect(Object.keys(onDevice ?? {})).toHaveLength(1);
+    expect(onDevice).toHaveLength(1);
 
     fireEvent.click(within(sheet).getByRole('radio', { name: /Accept the deletion/ }));
     expect(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ })).toHaveAttribute('aria-checked', 'true');

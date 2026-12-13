@@ -425,7 +425,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     const current = draftRef.current;
     if (!current?.review) return;
     // A restore that may have reached Rock stays "mine": keeping it deleted would leave the copy behind.
-    if (current.review.restoring?.[cardId] && choice !== 'mine') return;
+    if (current.review.restoring?.includes(cardId) && choice !== 'mine') return;
     replaceDraft({
       ...current,
       review: {

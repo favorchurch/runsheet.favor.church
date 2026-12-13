@@ -49,7 +49,6 @@ export function fixtureServer(plan: ServicePlan, mode: FixtureServerMode = 'ok')
       }),
     actions: fixtureActions(plan),
     applyBatch,
-    restore: () => Promise.resolve({ status: 'saved', itemId: 2001, history: HISTORY }),
     loadPlan: () => Promise.resolve(plan),
   };
 }

@@ -2,7 +2,6 @@ import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
   TITLE_FIELD_KEY,
-  type ActivityActionResult,
   type ActivitySnapshot,
   type ApplyOfflineBatchResult,
   type MoveDirection,
@@ -11,7 +10,6 @@ import {
   type PlanFailureReason,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
-import { htmlToPlainText } from '@/lib/richText';
 import { validateLocalField } from '@/v3/sync/values';
 import { activityTitle, fieldLabel, orderAfterMoves } from './draft';
 import { toCachedServicePlan } from './store';
@@ -37,7 +35,6 @@ import type {
 
 export interface OfflineTransport {
   applyBatch(ops: OfflineOp[]): Promise<ApplyOfflineBatchResult>;
-  restore(snapshot: ActivitySnapshot): Promise<ActivityActionResult>;
   /** The plan as Rock holds it now, or null when it cannot be read. */
   loadPlan(): Promise<ServicePlan | CachedServicePlan | null>;
 }
@@ -408,31 +405,37 @@ export function restoreSnapshot(card: DeletedConflictCard, fresh: Pick<CachedSer
 }
 
 /**
- * The activity an earlier restore of this snapshot created, if Rock holds one: an activity that was
- * not there when the restore was sent, with the snapshot's title and duration. Null when none is.
+ * The batch that brings a deleted activity back: an add with an op id fixed by the card, then its
+ * fields on the new row. Rock marks the row with the op id, so a batch sent again after a lost answer
+ * or a closed tab finds that row instead of adding a second one, and its field saves resolve as
+ * unchanged. Every send of one card uses the same ids.
  */
-export function findRestored(
-  snapshot: ActivitySnapshot,
-  fresh: Pick<CachedServicePlan, 'activities'>,
-  idsWhenSent: readonly number[],
-  claimed: Iterable<number> = [],
-): number | null {
-  const skip = new Set([...idsWhenSent, ...claimed]);
-  const title = htmlToPlainText(snapshot.title).trim();
-  const order = orderOf(fresh);
-  const placed = (a: CachedServicePlan['activities'][number]) => {
-    const index = order.indexOf(a.id);
-    return snapshot.afterItemId === null ? index === 0 : order[index - 1] === snapshot.afterItemId;
-  };
-  const added = fresh.activities.filter((a) => !skip.has(a.id));
-  const sameTitle = (a: (typeof added)[number]) => a.titleText.trim() === title;
-  const sameMinutes = (a: (typeof added)[number]) => a.durationMinutes === snapshot.durationMinutes;
-  const matches = added.filter((a) => sameTitle(a) && sameMinutes(a));
-  if (matches.length === 1) return matches[0].id;
-  // More than one could be it: only the one where the restore puts it (after afterItemId) is.
-  if (matches.length > 1) return matches.find(placed)?.id ?? null;
-  // Someone changed its title or its minutes since: the one where the restore put it, with the other.
-  return added.find((a) => placed(a) && (sameTitle(a) || sameMinutes(a)))?.id ?? null;
+export function restoreOps(cardId: string, snapshot: ActivitySnapshot, prepare: PrepareValue): OfflineOp[] {
+  const clientId = `${cardId}-r`.slice(0, 64);
+  const fields: Array<[string, string]> = Object.entries(snapshot.attributeValues).filter(
+    ([field, value]) => field !== TITLE_FIELD_KEY && field !== DURATION_FIELD_KEY && field !== SONG_FIELD_KEY && value !== '',
+  );
+  if (snapshot.songItemId) fields.push([SONG_FIELD_KEY, String(snapshot.songItemId)]);
+  return [
+    {
+      opId: clientId,
+      kind: 'add',
+      clientId,
+      afterItemId: snapshot.afterItemId,
+      title: prepare(TITLE_FIELD_KEY, snapshot.title),
+      durationMinutes: snapshot.durationMinutes,
+    },
+    ...fields.map(
+      ([field, value], i): OfflineOp => ({
+        opId: `${cardId}-f${i}`.slice(0, 64),
+        kind: 'saveField',
+        itemId: clientId,
+        field,
+        baseValue: '',
+        value: prepare(field, value),
+      }),
+    ),
+  ];
 }
 
 function failedApply(draft: OfflineDraft, review: OfflineReview): SyncOutcome {
@@ -463,43 +466,53 @@ export async function applyDecisions(
 
   const mineCards = review.cards.filter((card) => review.decisions[card.id] === 'mine');
   const applied = new Set(review.applied);
-  const restoring: Record<string, number[]> = { ...review.restoring };
-  const progress = (): OfflineReview => ({ ...review, applied: [...applied], restoring: { ...restoring } });
+  const restoring = new Set(review.restoring);
+  const progress = (): OfflineReview => ({ ...review, applied: [...applied], restoring: [...restoring] });
   /** Activities brought back here, old id to new id, so a move can still sit after them. */
   const restored = new Map<number, number>();
+  const rejected: DraftField[] = [];
   let current: OfflineDraft = draft;
   let synced = 0;
 
   for (const card of mineCards) {
     if (card.kind !== 'deleted' || applied.has(card.id)) continue;
-    const snapshot = restoreSnapshot(card, fresh);
-    const sentBefore = restoring[card.id];
-    // Sent before with no answer recorded: if Rock holds the activity it created, that is the restore.
-    const earlier = sentBefore ? findRestored(snapshot, fresh, sentBefore, restored.values()) : null;
-    let result: ActivityActionResult;
-    if (earlier !== null) result = { status: 'saved', itemId: earlier, history: { recorded: false, reason: 'unchanged' } };
-    else {
-      // What Rock holds as this one goes out, with what this run restored already.
-      restoring[card.id] = [...orderOf(fresh), ...restored.values()];
+    const ops = restoreOps(card.id, restoreSnapshot(card, fresh), prepare);
+    if (!restoring.has(card.id)) {
+      // Kept on the device before it goes out: from here the card stays "mine" (see OfflineReview).
+      restoring.add(card.id);
       current = settle(current, { review: progress() });
       await onProgress?.(current);
-      if (stopped()) return failedApply(current, progress());
-      try {
-        result = await transport.restore(snapshot);
-      } catch {
-        return failedApply(current, progress());
-      }
     }
-    if (result.status === 'failed') {
-      // Rock answered: it created nothing, so there is nothing to look for next time.
-      delete restoring[card.id];
-      if (result.reason === 'unauthorized')
-        return outcome('access', settle(current, { status: 'access', review: progress() }), { synced });
+    if (stopped()) return failedApply(current, progress());
+    let res: ApplyOfflineBatchResult | 'gate';
+    try {
+      res = await sendOps(transport, ops);
+    } catch {
       return failedApply(current, progress());
     }
+    if (res === 'gate') return outcome('access', settle(current, { status: 'access', review: progress() }), { synced });
+    const byOp = new Map(res.results.map((r) => [r.opId, r.result]));
+    const added = byOp.get(ops[0].opId);
+    if (added?.status !== 'saved') {
+      // Rock answered that it added nothing: there is no row to keep the card on "mine" for.
+      if (added?.status === 'failed') restoring.delete(card.id);
+      return failedApply(current, progress());
+    }
+    const itemId = added.itemId;
+    // A field Rock could not write yet: send the card again (the add is found by its marker).
+    const unsent = ops.slice(1).filter((op) => {
+      const result = byOp.get(op.opId);
+      return !result || (result.status === 'failed' && !PERMANENT.has(result.reason));
+    });
+    if (unsent.length > 0) return failedApply(current, progress());
+    for (const op of ops.slice(1)) {
+      // Refused for good: back to live editing on the restored row. A conflict is a newer edit: it stays.
+      if (op.kind === 'saveField' && isPermanent(byOp.get(op.opId)))
+        rejected.push({ opId: op.opId, key: `${itemId}|${op.field}`, itemId, field: op.field, base: '', value: op.value });
+    }
     applied.add(card.id);
-    delete restoring[card.id];
-    restored.set(card.itemId, result.itemId);
+    restoring.delete(card.id);
+    restored.set(card.itemId, itemId);
     synced += 1;
     current = settle(current, { review: progress() });
     await onProgress?.(current);
@@ -548,7 +561,6 @@ export async function applyDecisions(
   }
 
   const keepCards: ConflictCard[] = [];
-  const rejected: DraftField[] = [];
   if (ops.length > 0) {
     if (stopped()) return failedApply(current, progress());
     let res: ApplyOfflineBatchResult | 'gate';

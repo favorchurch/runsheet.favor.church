@@ -323,7 +323,7 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
             index={index}
             total={cards.length}
             choice={review?.decisions[card.id]}
-            disabled={busy || Boolean(review?.restoring?.[card.id])}
+            disabled={busy || Boolean(review?.restoring?.includes(card.id))}
             onChoose={(choice) => onDecide(card.id, choice)}
           />
         ))}
