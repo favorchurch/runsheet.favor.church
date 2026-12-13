@@ -105,6 +105,14 @@ describe('planRestore', () => {
     expect(planRestore(log, 3, plan)).toEqual({ writes: [], skipped: 0 });
   });
 
+  it('leaves a field alone when the stored value may have been cut short', () => {
+    const long = 'x'.repeat(10_000);
+    const log = [entry(2, { itemId: ACT.mc2, fieldKey: 'LIGHTING', beforeValue: long, afterValue: 'Haze' })];
+    expect(planRestore(log, 1, plan)).toEqual({ writes: [], skipped: 1 });
+    const fits = [entry(2, { itemId: ACT.mc2, fieldKey: 'LIGHTING', beforeValue: 'x'.repeat(9_999), afterValue: 'Haze' })];
+    expect(planRestore(fits, 1, plan).writes).toHaveLength(1);
+  });
+
   it('restores an empty field as empty', () => {
     const { writes } = planRestore([entry(2, { itemId: ACT.mc2, fieldKey: 'LIGHTING', beforeValue: null, afterValue: 'Haze' })], 1, plan);
     expect(writes).toEqual([{ channelId: plan.channelId, itemId: ACT.mc2, field: 'LIGHTING', baseValue: 'Haze', value: '' }]);

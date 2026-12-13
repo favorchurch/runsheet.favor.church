@@ -50,7 +50,7 @@ function fakeClient(store: FakeStore) {
     heartbeat: jest.fn(async () =>
       store.available ? { ...ok, entry: presence(ME, 'Mara Santos'), activeUsers: store.active } : { success: true, available: false },
     ),
-    getAwareness: jest.fn(async () => ({
+    getAwareness: jest.fn(async (_channelId: number) => ({
       ...ok,
       awareness: {
         channelId: 7,
@@ -199,6 +199,22 @@ describe('a change landing while open', () => {
     expect(onRemoteChange).not.toHaveBeenCalled();
   });
 
+  it('restarts the toast time when the same words land again', async () => {
+    const s = store();
+    const { hook } = setup(s, { toastMs: 8_000 });
+    await flush();
+    land(s, entry(1, PAOLO, ACT.mc2));
+    await advance(POLL_VISIBLE_MS);
+    land(s, entry(2, PAOLO, ACT.mc2));
+    await advance(POLL_VISIBLE_MS);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    // 8 s after the first landing, the second one's toast is still up.
+    await advance(3_500);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    await advance(5_000);
+    expect(hook.result.current.toast).toBeNull();
+  });
+
   it('lets the toast go after its time', async () => {
     const s = store();
     const { hook } = setup(s, { toastMs: 3_000 });
@@ -251,6 +267,61 @@ describe('polling cadence', () => {
     hook.rerender({ editingItemId: ACT.mc2 });
     await advance(POLL_VISIBLE_MS);
     expect(client.heartbeat).toHaveBeenLastCalledWith({ channelId: 7, mode: 'editing', editingItemId: ACT.mc2 });
+  });
+});
+
+describe('leaving or switching mid-request', () => {
+  function deferred<T>() {
+    let resolve!: (value: T) => void;
+    const promise = new Promise<T>((r) => (resolve = r));
+    return { promise, resolve };
+  }
+
+  it('unmounting while opening sends no seen marker and polls no more', async () => {
+    const s = store({ lastSeen: 0 });
+    land(s, entry(4, PAOLO, ACT.mc2));
+    const client = fakeClient(s);
+    const gate = deferred<void>();
+    const realAwareness = client.getAwareness.getMockImplementation()!;
+    client.getAwareness.mockImplementation(async (id: number) => {
+      await gate.promise;
+      return realAwareness(id);
+    });
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client }));
+    await flush();
+    hook.unmount();
+    gate.resolve();
+    await flush();
+    await advance(POLL_HIDDEN_MS);
+    expect(client.markSeen).not.toHaveBeenCalled();
+    expect(client.getChanges).not.toHaveBeenCalled();
+    expect(client.leave).toHaveBeenCalledWith(7);
+  });
+
+  it('switching service while opening keeps only the new service\'s marks and revision', async () => {
+    const s = store({ lastSeen: 0 });
+    land(s, entry(4, PAOLO, ACT.mc2));
+    const client = fakeClient(s);
+    const gate = deferred<void>();
+    const realChanges = client.getChanges.getMockImplementation()!;
+    client.getChanges.mockImplementation(async (channel: number, since: number) => {
+      if (channel === 7) await gate.promise;
+      return channel === 7 ? realChanges(channel, since) : { success: true, available: true, currentRevision: 4, entries: [] };
+    });
+    const hook = renderHook((props: { channelId: number }) => useServiceUpdates({ channelId: props.channelId, activities, client }), {
+      initialProps: { channelId: 7 },
+    });
+    await flush();
+    hook.rerender({ channelId: 8 });
+    // Leaving 7 before it finished opening records no seen marker for it.
+    expect(client.markSeen).not.toHaveBeenCalled();
+    await flush();
+    gate.resolve();
+    await flush();
+    expect(hook.result.current.changes).toBeUndefined();
+    hook.unmount();
+    expect(client.markSeen).toHaveBeenLastCalledWith({ channelId: 8, revision: 4 });
+    expect(client.markSeen).not.toHaveBeenCalledWith(expect.objectContaining({ channelId: 7 }));
   });
 });
 

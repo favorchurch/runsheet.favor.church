@@ -68,7 +68,14 @@ export function ConnectedWorkspace({
   );
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
-  const awareness = useServiceUpdates({ channelId, activities: plan.activities, client: awarenessClient, onRemoteChange: router.refresh });
+  const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const awareness = useServiceUpdates({
+    channelId,
+    activities: plan.activities,
+    client: awarenessClient,
+    onRemoteChange: router.refresh,
+    editingItemId,
+  });
   const [historyOpen, setHistoryOpen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
@@ -90,6 +97,7 @@ export function ConnectedWorkspace({
         changes={awareness.changes}
         flash={awareness.flash}
         editing={awareness.editing}
+        onEditingChange={setEditingItemId}
         headerTools={<PresenceAvatars people={awareness.others} />}
         moreItems={moreItems}
         // end T12

@@ -14,7 +14,8 @@ export const MAX_UNSEEN_CHANNELS = 60;
  */
 export function useUnseen(channelIds: readonly number[], getAwareness: AwarenessClient['getAwareness']): ReadonlySet<number> {
   const [unseen, setUnseen] = useState<ReadonlySet<number>>(() => new Set());
-  const key = Array.from(new Set(channelIds)).sort((a, b) => a - b).slice(0, MAX_UNSEEN_CHANNELS).join(',');
+  // The caller lists services in the order that matters (soonest first): cap in that order.
+  const key = Array.from(new Set(channelIds)).slice(0, MAX_UNSEEN_CHANNELS).sort((a, b) => a - b).join(',');
 
   useEffect(() => {
     const ids = key ? key.split(',').map(Number) : [];

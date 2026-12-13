@@ -77,6 +77,8 @@ export interface ServiceWorkspaceProps {
   flash?: ReadonlySet<number>;
   /** Activity id -> who else has it open in the editor, shown as "<name> is editing". */
   editing?: Readonly<Record<number, string>>;
+  /** The activity open in this person's editor (null when closed), announced to others. */
+  onEditingChange?: (itemId: number | null) => void;
   // end T12
 }
 
@@ -190,6 +192,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     reloadAnchor.current = null;
     if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
   }, [rows]);
+  const onEditingChange = useRef(props.onEditingChange);
+  onEditingChange.current = props.onEditingChange;
+  useEffect(() => onEditingChange.current?.(editingId), [editingId]);
   // end T12
 
   // A reload that no longer has the activity being confirmed closes the confirmation.

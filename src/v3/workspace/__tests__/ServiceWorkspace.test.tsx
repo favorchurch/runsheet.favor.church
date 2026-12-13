@@ -470,6 +470,22 @@ describe('change awareness (T12)', () => {
     expect(rowButton('Fast Songs')).not.toHaveTextContent('is editing');
   });
 
+  it('reports the activity open in the editor, and null once it closes', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = (_activity: unknown, close: () => void) => (
+      <button type="button" onClick={close}>
+        Close editor
+      </button>
+    );
+    setup({ renderEditor, onEditingChange });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    fireEvent.click(rowButton('MC2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
   describe('reading position', () => {
     const ROW = 100;
     beforeEach(() => {

@@ -43,7 +43,7 @@ function setup(props: Partial<VersionHistoryProps> = {}) {
       {...props}
     />,
   );
-  return { client: c as ReturnType<typeof client>, onRestored, onClose };
+  return { client: c as unknown as ReturnType<typeof client>, onRestored, onClose };
 }
 
 const versions = () => within(screen.getByRole('list', { name: 'Versions' })).getAllByRole('listitem');
@@ -104,7 +104,7 @@ describe('Restore', () => {
 
     fireEvent.click(within(confirm).getByRole('button', { name: 'Restore version' }));
     await screen.findByText('Restored the version from Sat 12 Dec 9:14 PM. It is saved as a new version on top.');
-    expect(c.saveField.mock.calls.map(([input]) => input)).toEqual([
+    expect(jest.mocked(c.saveField).mock.calls.map(([input]) => input)).toEqual([
       { channelId: plan.channelId, itemId: ACT.mc2, field: 'DESCRIPTION', baseValue: HISTORY_ENTRIES[1].afterValue, value: HISTORY_ENTRIES[1].beforeValue },
       { channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '42' },
     ]);
@@ -142,6 +142,21 @@ describe('Restore', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
     await screen.findByText('Restored 1 of 2 fields. 1 changed again while restoring and were left as they are.');
     expect(onRestored).toHaveBeenCalled();
+  });
+
+  it('after a partial failure still reloads what was restored', async () => {
+    const saveField = jest
+      .fn()
+      .mockResolvedValueOnce({ status: 'saved', itemId: ACT.mc2, field: 'DESCRIPTION', value: 'x', history: { recorded: true } })
+      .mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Rock did not answer.' });
+    const c = client({ saveField });
+    const { onRestored } = setup({ client: c });
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore the version from Sat 12 Dec 9:14 PM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Restore version' }));
+    await screen.findByText('Restore stopped: Rock did not answer. 1 of 2 fields were restored. Nothing else changed.');
+    expect(onRestored).toHaveBeenCalledTimes(1);
+    expect(c.listChanges).toHaveBeenCalledTimes(2);
   });
 
   it('stops at a failure and says nothing else changed', async () => {

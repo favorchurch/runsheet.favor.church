@@ -51,6 +51,16 @@ describe('useUnseen (Home and Services flags)', () => {
     expect(getAwareness).toHaveBeenCalledTimes(3);
   });
 
+  it('checks the first 60 services in the order given', async () => {
+    const getAwareness = jest.fn(async (_id: number) => ({ success: true, available: true, awareness: { hasUnseenChanges: false } }) as never);
+    const ids = Array.from({ length: 70 }, (_, i) => 1000 - i);
+    renderHook(() => useUnseen(ids, getAwareness));
+    await waitFor(() => expect(getAwareness).toHaveBeenCalledTimes(60));
+    const checked = getAwareness.mock.calls.map(([id]) => id as number);
+    expect(checked).toContain(1000);
+    expect(checked).not.toContain(931);
+  });
+
   it('flags nothing when the store is not configured', async () => {
     const getAwareness = jest.fn(async () => ({ success: true, available: false }));
     const { result } = renderHook(() => useUnseen([5], getAwareness));

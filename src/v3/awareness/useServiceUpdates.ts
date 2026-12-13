@@ -76,7 +76,8 @@ export function useServiceUpdates({
   const [presence, setPresence] = useState<V3PresenceEntry[]>([]);
   const [selfId, setSelfId] = useState<number | null>(null);
   const [flash, setFlash] = useState<ReadonlySet<number>>(NO_IDS);
-  const [toast, setToast] = useState<string | null>(null);
+  // A new object per landing, so a repeat of the same words still restarts the timer.
+  const [toast, setToast] = useState<{ text: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const revision = useRef(0);
@@ -125,7 +126,8 @@ export function useServiceUpdates({
         clearTimeout(flashTimer);
         flashTimer = setTimeout(() => setFlash(NO_IDS), FLASH_MS);
       }
-      setToast(landedMessage(remote, rows));
+      const text = landedMessage(remote, rows);
+      setToast(text === null ? null : { text });
       onRemoteChangeRef.current?.();
     };
 
@@ -240,5 +242,5 @@ export function useServiceUpdates({
   const editing = useMemo(() => editingByItem(presence, selfId), [presence, selfId]);
   const others = useMemo(() => otherPeople(presence, selfId), [presence, selfId]);
 
-  return { available, changes, flash, editing, others, toast, markSeen };
+  return { available, changes, flash, editing, others, toast: toast?.text ?? null, markSeen };
 }

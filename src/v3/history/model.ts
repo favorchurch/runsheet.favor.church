@@ -11,6 +11,9 @@ export interface HistoryVersion {
   summary: string;
 }
 
+/** The store keeps at most this many characters of a value: a value this long may be cut short. */
+const STORED_VALUE_MAX = 10_000;
+
 /** Changes to the activity list itself: Restore leaves these alone (Undo and Restore activity own them). */
 const STRUCTURAL_FIELDS = new Set(['activity', 'order']);
 
@@ -78,7 +81,7 @@ export function planRestore(
   const later = entries
     .filter((e) => e.revision > revision)
     .sort((a, b) => a.revision - b.revision || a.entryIndex - b.entryIndex);
-  const targets = new Map<string, { itemId: number; field: string; value: string }>();
+  const targets = new Map<string, { itemId: number; field: string; value: string } | null>();
   const latest = new Map<string, string | null>();
   let skipped = 0;
   for (const entry of later) {
@@ -88,12 +91,20 @@ export function planRestore(
       continue;
     }
     const key = `${entry.itemId}:${field}`;
-    if (!targets.has(key)) targets.set(key, { itemId: entry.itemId, field, value: entry.beforeValue ?? '' });
+    if (!targets.has(key)) {
+      // A value the store may have cut short cannot be restored faithfully: leave the field as it is.
+      const value = entry.beforeValue ?? '';
+      targets.set(key, value.length >= STORED_VALUE_MAX ? null : { itemId: entry.itemId, field, value });
+    }
     latest.set(key, entry.afterValue);
   }
 
   const writes: SaveFieldInput[] = [];
   for (const [key, target] of targets) {
+    if (!target) {
+      skipped += 1;
+      continue;
+    }
     const activity = plan.activities.find((a) => a.id === target.itemId);
     const kind = resolveFieldKind(target.field, plan.columns);
     if (!activity || !kind) {
