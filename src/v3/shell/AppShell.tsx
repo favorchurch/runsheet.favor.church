@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { AccountDialog } from './AccountDialog';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
@@ -60,12 +60,11 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
-  const toggleRail = useCallback(() => {
-    setCollapsed((was) => {
-      document.cookie = railCookie(!was);
-      return !was;
-    });
-  }, []);
+  const toggleRail = () => {
+    const next = !collapsed;
+    document.cookie = railCookie(next);
+    setCollapsed(next);
+  };
 
   const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true) }), [user]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';

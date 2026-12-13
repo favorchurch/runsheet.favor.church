@@ -4,6 +4,8 @@ import { getServerSession } from '@/auth0-hooks/server/getServerSession';
 import { resolvePageUser } from '@/components/auth/resolvePageUser';
 import { logAccessDenial } from '@/lib/accessDiagnostics';
 import { getAccessGateState } from '@/lib/permissions';
+import { redirect } from 'next/navigation';
+import { signInHref } from './returnTo';
 import type { AuthUser } from '@/types/AuthUser';
 
 /**
@@ -44,4 +46,16 @@ export async function resolveV3Gate(): Promise<V3Gate> {
   logAccessDenial(user, gate);
   const email = user.email || user.contact?.email || undefined;
   return { state: gate === 'resolution-failed' ? 'failed' : 'ineligible', email };
+}
+
+/**
+ * For every (v3) page and its server data loads. The (v3) layout is not re-rendered on client
+ * navigation between sibling pages, so a page must re-check the gate itself: it returns the
+ * allowed user, or sends anyone else to /signin, which shows the signed-out, failed or no-access
+ * state and comes back to `returnTo` once let in.
+ */
+export async function requireV3User(returnTo: string): Promise<AuthUser> {
+  const gate = await resolveV3Gate();
+  if (gate.state === 'allowed') return gate.user;
+  redirect(signInHref(returnTo));
 }

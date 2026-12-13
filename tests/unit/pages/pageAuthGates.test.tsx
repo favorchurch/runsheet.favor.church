@@ -174,7 +174,22 @@ describe('Page Auth Gates', () => {
       );
     });
 
-    it.each(['abc', '0', '42abc', '-1', '1.5'])('answers notFound for the non-channel id %p without a session lookup', async (id) => {
+    it('keeps the legacy link query on the redirect', async () => {
+      mockRequireServerSession.mockResolvedValueOnce({ user: { sub: 'auth0|123' } } as any);
+      await expect(
+        DirectRunsheetPage({
+          params: Promise.resolve({ channelId: '42' }),
+          searchParams: Promise.resolve({ view: 'Band', a: ['1', '2'] }),
+        }),
+      ).rejects.toThrow('NEXT_REDIRECT: /services/42?view=Band&a=1&a=2');
+    });
+
+    it.each(['1', '999999999'])('redirects the boundary channel id %p', async (id) => {
+      mockRequireServerSession.mockResolvedValueOnce({ user: { sub: 'auth0|123' } } as any);
+      await expect(DirectRunsheetPage(pageParams(id))).rejects.toThrow(`NEXT_REDIRECT: /services/${id}`);
+    });
+
+    it.each(['abc', '0', '042', '42abc', '-1', '1.5', '', '1234567890'])('answers notFound for the non-channel id %p without a session lookup', async (id) => {
       await expect(DirectRunsheetPage(pageParams(id))).rejects.toThrow('NEXT_NOT_FOUND');
       expect(mockNotFound).toHaveBeenCalledTimes(1);
       expect(mockRequireServerSession).not.toHaveBeenCalled();

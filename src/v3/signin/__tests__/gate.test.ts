@@ -1,11 +1,18 @@
 import { getServerSession } from '@/auth0-hooks/server/getServerSession';
 import { resolvePageUser } from '@/components/auth/resolvePageUser';
 import { logAccessDenial } from '@/lib/accessDiagnostics';
-import { resolveV3Gate } from '../gate';
+import { redirect } from 'next/navigation';
+import { requireV3User, resolveV3Gate } from '../gate';
 
 jest.mock('@/auth0-hooks/server/getServerSession', () => ({ getServerSession: jest.fn() }));
 jest.mock('@/components/auth/resolvePageUser', () => ({ resolvePageUser: jest.fn() }));
 jest.mock('@/lib/accessDiagnostics', () => ({ logAccessDenial: jest.fn() }));
+jest.mock('next/navigation', () => ({
+  redirect: jest.fn((url: string) => {
+    throw new Error(`NEXT_REDIRECT: ${url}`);
+  }),
+}));
+const mockRedirect = jest.mocked(redirect);
 
 const mockSession = jest.mocked(getServerSession);
 const mockResolve = jest.mocked(resolvePageUser);
@@ -15,6 +22,9 @@ const SESSION = { user: { sub: 'auth0|1', email: 'auth0@example.test' } } as any
 
 beforeEach(() => {
   jest.resetAllMocks();
+  mockRedirect.mockImplementation((url: string) => {
+    throw new Error(`NEXT_REDIRECT: ${url}`);
+  });
   jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
@@ -70,5 +80,35 @@ describe('resolveV3Gate', () => {
     mockSession.mockResolvedValueOnce(SESSION);
     mockResolve.mockResolvedValueOnce({ ...SESSION.user, isMinistryTeamVolunteer: true, rosterLookupFailed: true });
     await expect(resolveV3Gate()).resolves.toMatchObject({ state: 'failed' });
+  });
+});
+
+describe('requireV3User (per-page re-check)', () => {
+  it('returns the allowed user without redirecting', async () => {
+    const user = { ...SESSION.user, rolesMap: { viewer: ['1'] } };
+    mockSession.mockResolvedValueOnce(SESSION);
+    mockResolve.mockResolvedValueOnce(user);
+    await expect(requireV3User('/services/42')).resolves.toBe(user);
+    expect(mockRedirect).not.toHaveBeenCalled();
+  });
+
+  it('sends a signed-out visitor to /signin with the return path', async () => {
+    mockSession.mockResolvedValueOnce(null);
+    await expect(requireV3User('/services/42')).rejects.toThrow('NEXT_REDIRECT: /signin?returnTo=%2Fservices%2F42');
+  });
+
+  it.each([
+    ['ineligible', { rolesMap: {} }],
+    ['failed', { accessResolutionFailed: true }],
+  ])('sends a %s person to /signin instead of the page', async (_state, extra) => {
+    mockSession.mockResolvedValueOnce(SESSION);
+    mockResolve.mockResolvedValueOnce({ ...SESSION.user, ...extra });
+    await expect(requireV3User('/roster')).rejects.toThrow('NEXT_REDIRECT: /signin?returnTo=%2Froster');
+  });
+
+  it('never redirects to an off-site return path', async () => {
+    mockSession.mockResolvedValueOnce(null);
+    await expect(requireV3User('//evil.example')).rejects.toThrow('NEXT_REDIRECT: /signin');
+    expect(mockRedirect).toHaveBeenCalledWith('/signin');
   });
 });

@@ -54,6 +54,24 @@ describe('SignInScreen', () => {
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
+  it('unlocks the busy button when Back restores the page from the cache, and only then', () => {
+    render(<SignInScreen state="signedOut" />);
+    const button = screen.getByRole('button', { name: 'Sign in with Rock' });
+    fireEvent.click(button);
+    expect(button).toHaveAttribute('aria-busy', 'true');
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: false }));
+    });
+    expect(button).toHaveAttribute('aria-busy', 'true');
+
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(button).not.toHaveAttribute('aria-busy');
+    expect(button).toHaveTextContent('Sign in with Rock');
+  });
+
   it('never sends Auth0 an off-site return path', () => {
     render(<SignInScreen state="signedOut" returnTo="//evil.example" />);
     fireEvent.click(screen.getByRole('button', { name: 'Sign in with Rock' }));

@@ -62,6 +62,13 @@ describe('(v3) layout gate', () => {
     expect(mockRedirect).toHaveBeenCalledWith('/signin');
   });
 
+  it('falls back to a plain /signin redirect when the path header is missing', async () => {
+    requestTo(null);
+    mockGate.mockResolvedValueOnce({ state: 'signedOut' });
+    await expect(V3Layout({ children: <p>secret</p> })).rejects.toThrow('NEXT_REDIRECT: /signin');
+    expect(mockRedirect).toHaveBeenCalledWith('/signin');
+  });
+
   it.each([
     ['failed', 'We could not check your access'],
     ['ineligible', 'This account has no Runsheet access'],
@@ -114,6 +121,23 @@ describe('/signin page', () => {
     render(await SignInPage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeInTheDocument();
+  });
+
+  it.each([
+    [{ returnTo: '/services/42' }],
+    [{ returnTo: ['/services/42', '/roster'] }],
+  ])('hands the return path %j to the sign-in action', async (params) => {
+    const assign = jest.fn();
+    const realLocation = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, assign } });
+    try {
+      mockGate.mockResolvedValueOnce({ state: 'signedOut' });
+      render(await SignInPage({ searchParams: Promise.resolve(params) }));
+      screen.getByRole('button', { name: 'Sign in with Rock' }).click();
+      expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Fservices%2F42');
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    }
   });
 
   it('shows the no-access state with the account email', async () => {
