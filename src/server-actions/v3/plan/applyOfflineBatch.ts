@@ -1,5 +1,6 @@
 'use server';
 
+import { coalesceFieldEdits } from '@/lib/v3/plan/offline';
 import type { ApplyOfflineBatchResult, OfflineItemRef, OfflineOp, OfflineOpResult } from '@/lib/v3/plan/types';
 import {
   failure,
@@ -71,7 +72,8 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
  * earlier in the batch can be referred to by their `clientId`. One failed op does not stop the rest.
  * Replaying a batch whose response was lost is safe: field saves resolve as unchanged, rows created
  * by add or duplicate are found by their op marker, and moves carrying `baseAfterItemId` are skipped
- * as conflicts once the order no longer matches.
+ * as conflicts once the order no longer matches. Successive edits to one field are folded into one
+ * save (first base, last value), so replaying them does not conflict with the user's own last edit.
  */
 export async function applyOfflineBatch(input: { channelId: number; ops: OfflineOp[] }): Promise<ApplyOfflineBatchResult> {
   const parsed = ApplyOfflineBatchInputSchema.safeParse(input);
@@ -87,17 +89,19 @@ export async function applyOfflineBatch(input: { channelId: number; ops: Offline
   }
 
   const created = new Map<string, number>();
-  const results: OfflineOpResult[] = [];
-  for (const op of parsed.data.ops) {
+  const resultById = new Map<string, OfflineOpResult['result']>();
+  for (const step of coalesceFieldEdits(parsed.data.ops)) {
     let result: OfflineOpResult['result'];
     try {
-      result = await applyOp(gate.ctx, op, created);
+      result = await applyOp(gate.ctx, step.op, created);
     } catch (error) {
       console.error('[v3-plan] offline op failed:', error instanceof Error ? error.message : error);
       result = failure('rock-error', 'Failed to save changes to Rock.');
     }
-    results.push({ opId: op.opId, result });
+    for (const opId of step.opIds) resultById.set(opId, result);
   }
 
+  // One result per queued op, in the order sent; folded edits share their chain's result.
+  const results = parsed.data.ops.map((op) => ({ opId: op.opId, result: resultById.get(op.opId)! }));
   return { success: results.every((r) => r.result.status === 'saved'), results };
 }

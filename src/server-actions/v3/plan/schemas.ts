@@ -80,5 +80,9 @@ export const MAX_OFFLINE_OPS = 200;
 
 export const ApplyOfflineBatchInputSchema = z.object({
   channelId: ChannelIdSchema,
-  ops: z.array(OfflineOpSchema).min(1).max(MAX_OFFLINE_OPS),
+  ops: z
+    .array(OfflineOpSchema)
+    .min(1)
+    .max(MAX_OFFLINE_OPS)
+    .refine((ops) => new Set(ops.map((op) => op.opId)).size === ops.length, 'Op ids must be unique.'),
 });

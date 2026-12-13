@@ -113,6 +113,59 @@ describe('applyOfflineBatch', () => {
     expect(replay.results[3].result).toMatchObject({ status: 'saved', history: { recorded: false, reason: 'unchanged' } });
   });
 
+  it('folds chained edits to one field so a replay does not conflict with the user\'s own last edit', async () => {
+    const batch = {
+      channelId: MNL_CHANNEL,
+      ops: [
+        { opId: 'e1', kind: 'saveField' as const, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>b</p>' },
+        { opId: 'e2', kind: 'saveField' as const, itemId: 1, field: 'AUDIO', baseValue: '<p>b</p>', value: '<p>c</p>' },
+      ],
+    };
+
+    const first = await applyOfflineBatch(batch);
+    expect(first.success).toBe(true);
+    expect(fakeRock.value(1, 'AUDIO')).toBe('<p>c</p>');
+
+    const replay = await applyOfflineBatch(batch);
+    expect(replay.success).toBe(true);
+    expect(replay.results.map((r) => [r.opId, r.result.status])).toEqual([
+      ['e1', 'saved'],
+      ['e2', 'saved'],
+    ]);
+    expect(fakeRock.value(1, 'AUDIO')).toBe('<p>c</p>');
+  });
+
+  it('maps a replayed duplicate to its copy even when its source was deleted later in the batch', async () => {
+    const batch = {
+      channelId: MNL_CHANNEL,
+      ops: [
+        { opId: 'd1', kind: 'duplicate' as const, clientId: 'copy', itemId: 3 },
+        { opId: 'd2', kind: 'delete' as const, itemId: 3 },
+        { opId: 'd3', kind: 'saveField' as const, itemId: 'copy', field: 'AUDIO', baseValue: '', value: '<p>On the copy</p>' },
+      ],
+    };
+
+    const first = await applyOfflineBatch(batch);
+    const copyId = (first.results[0].result as { itemId: number }).itemId;
+
+    const replay = await applyOfflineBatch(batch);
+
+    expect(replay.results[0].result).toMatchObject({ status: 'saved', itemId: copyId });
+    expect(replay.results[2].result).toMatchObject({ status: 'saved', itemId: copyId });
+    expect(fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title)).toEqual(['Welcome', 'Worship', 'Sermon']);
+  });
+
+  it('rejects duplicate op ids', async () => {
+    const result = await applyOfflineBatch({
+      channelId: MNL_CHANNEL,
+      ops: [
+        { opId: 'same', kind: 'delete', itemId: 2 },
+        { opId: 'same', kind: 'delete', itemId: 3 },
+      ],
+    });
+    expect(result).toEqual({ success: false, error: 'Invalid offline changes.', results: [] });
+  });
+
   it('skips a move whose base order no longer holds', async () => {
     const result = await applyOfflineBatch({
       channelId: MNL_CHANNEL,

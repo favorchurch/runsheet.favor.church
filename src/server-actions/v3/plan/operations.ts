@@ -280,7 +280,10 @@ async function bulkWrite(
     (r) => typeof r.clientId === 'number' && typeof r.rockId === 'number' && r.rockId !== r.clientId,
   );
   if (recreated.length > 0) {
-    await rockBulkSaveRunsheetItems(ctx.channelId, [], recreated.map((r) => r.rockId as number));
+    // Any new row created in the same save goes too: the caller is told it failed and may retry.
+    const createdNew = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
+    const undo = [...recreated.map((r) => r.rockId as number), ...(createdNew ? [createdNew] : [])];
+    await rockBulkSaveRunsheetItems(ctx.channelId, [], undo);
     return { ok: false, failure: failure('not-found', DELETED_ITEM_ERROR) };
   }
 
@@ -491,12 +494,13 @@ export async function runDuplicateActivity(
   input: { itemId: number },
   marker?: string,
 ): Promise<ActivityActionResult> {
-  const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
-  if (isFailure(owned)) return owned;
-
+  // A replayed duplicate is found by its marker first: its source may have been deleted later in the batch.
   const rows = await readChannelRows(ctx.channelId);
   const replayed = replayedRow(rows, marker);
   if (replayed) return replayed;
+
+  const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+  if (isFailure(owned)) return owned;
   const source = snapshotOf(owned, rows);
   // The copy is a new row, not a sibling of the original in other runsheets.
   const { SIBLINGKEY: _lineage, ...attributeValues } = source.attributeValues;

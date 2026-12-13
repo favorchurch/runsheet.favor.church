@@ -5,3 +5,4 @@ export * from './ordering';
 export * from './planModel';
 export * from './exportPayload';
 export * from './richTextGuard';
+export * from './offline';

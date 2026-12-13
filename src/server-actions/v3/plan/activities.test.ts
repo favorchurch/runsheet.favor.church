@@ -93,6 +93,28 @@ describe('activity actions', () => {
     }
   });
 
+  it('leaves no new row behind when a row it had to move was deleted meanwhile', async () => {
+    const originalGet = fakeRock.get;
+    let deleted = false;
+    fakeRock.get = async (url, params) => {
+      const result = await originalGet(url, params);
+      // Another editor deletes Sermon right after this add read the runsheet.
+      if (!deleted && url === '/ContentChannelItems' && params?.loadAttributes === 'simple') {
+        deleted = true;
+        await fakeRock.del('/ContentChannelItems/3');
+        fakeRock.writes = [];
+      }
+      return result;
+    };
+    try {
+      const result = await addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Prayer</p>' });
+      expect(result).toMatchObject({ status: 'failed', reason: 'not-found' });
+      expect(titles()).toEqual(['Welcome', 'Worship']);
+    } finally {
+      fakeRock.get = originalGet;
+    }
+  });
+
   it('adds at the end by default and at the top for a null anchor', async () => {
     await addActivity({ channelId: MNL_CHANNEL, title: '<p>Last</p>' });
     await addActivity({ channelId: MNL_CHANNEL, afterItemId: null, title: '<p>First</p>' });
