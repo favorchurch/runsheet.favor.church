@@ -230,6 +230,38 @@ describe('Services and changes', () => {
     expect(onReload).toHaveBeenCalled();
   });
 
+  it('failed change reads show the changes error with Try again, never an empty changes list', () => {
+    const onReload = jest.fn();
+    renderHome({ changes: { state: 'error' }, onReload });
+    const section = screen.getByRole('region', { name: 'Changed since you last looked' });
+    expect(within(section).getByRole('alert')).toHaveTextContent('Changes could not be loaded.');
+    expect(within(section).queryAllByRole('link')).toHaveLength(0);
+    fireEvent.click(within(section).getByRole('button', { name: 'Try again' }));
+    expect(onReload).toHaveBeenCalled();
+  });
+
+  it('partly failed change reads keep the changes that loaded and say some are missing', () => {
+    const onReload = jest.fn();
+    renderHome({ changes: { state: 'ready', items: CHANGES, incomplete: true }, onReload });
+    const section = screen.getByRole('region', { name: 'Changed since you last looked' });
+    expect(within(section).getByRole('link', { name: /Sermon is now 45 min/ })).toHaveAttribute('href', '/services/1');
+    expect(within(section).getByRole('alert')).toHaveTextContent('Changes for some services could not be loaded.');
+    fireEvent.click(within(section).getByRole('button', { name: 'Try again' }));
+    expect(onReload).toHaveBeenCalled();
+  });
+
+  it('an incomplete read with no loaded changes still says some are missing', () => {
+    renderHome({ changes: { state: 'ready', items: [], incomplete: true } });
+    const section = screen.getByRole('region', { name: 'Changed since you last looked' });
+    expect(within(section).getByRole('alert')).toHaveTextContent('Changes could not be loaded.');
+  });
+
+  it('a complete changes list shows no error', () => {
+    renderHome();
+    const section = screen.getByRole('region', { name: 'Changed since you last looked' });
+    expect(within(section).queryByRole('alert')).toBeNull();
+  });
+
   it('a failed roster read shows its error in the serving section', () => {
     renderHome({ roster: { state: 'error' } });
     expect(screen.getByRole('alert')).toHaveTextContent('Your roster could not be loaded.');

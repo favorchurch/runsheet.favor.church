@@ -2,7 +2,7 @@ import type { ApplyOfflineBatchResult, OfflineOp, OfflineOpResult, ServicePlan }
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { createDraft, orderAfterMoves, recordField, recordMove } from '../draft';
 import { MAX_OFFLINE_OPS } from '@/server-actions/v3/plan/schemas';
-import { applyDecisions, countOthersChanges, movesToPlace, restoreSnapshot, syncDraft, type OfflineTransport } from '../reconcile';
+import { applyDecisions, countOthersChanges, findRestored, movesToPlace, restoreSnapshot, syncDraft, type OfflineTransport } from '../reconcile';
 import type { DeletedConflictCard, OfflineDraft } from '../types';
 
 const MARA = { personId: 4021, campus: 'MNL' };
@@ -401,12 +401,156 @@ describe('applyDecisions', () => {
     expect(failed.draft).toMatchObject({ status: 'failed', failedStage: 'apply' });
     expect(failed.draft?.review?.decisions).toEqual(draft.review?.decisions);
     expect(failed.draft?.review?.applied).toHaveLength(1);
-    expect(progress).toHaveLength(1);
+    expect(failed.draft?.review?.restoring).toEqual({});
+    // Saved before the restore was sent, then once it landed.
+    expect(progress).toHaveLength(2);
+    expect(Object.keys(progress[0].review?.restoring ?? {})).toHaveLength(1);
+    expect(progress[1].review?.applied).toHaveLength(1);
 
     const retry = transport(saved, fresh);
     const outcome = await applyDecisions(failed.draft!, retry);
     expect(retry.restore).not.toHaveBeenCalled();
     expect(outcome.kind).toBe('synced');
+  });
+
+  describe('a restore whose answer was lost', () => {
+    const fresh = { ...base, activities: base.activities.filter((a) => a.id !== ACT.justAMinute) };
+    const jam = base.activities.find((a) => a.id === ACT.justAMinute)!;
+
+    async function lostAnswer() {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh);
+      (t.restore as jest.Mock).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const progress: OfflineDraft[] = [];
+      const failed = await applyDecisions(draft, t, undefined, (d) => void progress.push(d));
+      return { failed, progress, t };
+    }
+
+    it('is saved as sent before it goes out, and kept when the answer does not come back', async () => {
+      const { failed, progress, t } = await lostAnswer();
+      expect(t.restore).toHaveBeenCalledTimes(1);
+      expect(progress).toHaveLength(1);
+      const [cardId] = Object.keys(progress[0].review!.restoring!);
+      expect(progress[0].review!.restoring![cardId]).toEqual(fresh.activities.map((a) => a.id));
+      expect(failed.kind).toBe('failed');
+      expect(failed.draft?.review?.applied).toEqual([]);
+      expect(failed.draft?.review?.restoring).toEqual(progress[0].review!.restoring);
+    });
+
+    it('is not sent again on Try again when Rock already holds the activity it created', async () => {
+      const { failed } = await lostAnswer();
+      // Rock created it (as 3001, after MC2) though the answer was lost.
+      const ids = fresh.activities.map((a) => a.id);
+      const created = {
+        ...base,
+        activities: [
+          ...fresh.activities.slice(0, ids.indexOf(ACT.mc2) + 1),
+          { ...jam, id: 3001 },
+          ...fresh.activities.slice(ids.indexOf(ACT.mc2) + 1),
+        ],
+      };
+      const retry = transport(saved, created);
+      const outcome = await applyDecisions(failed.draft!, retry);
+      expect(retry.restore).not.toHaveBeenCalled();
+      expect(outcome).toMatchObject({ kind: 'synced', draft: null });
+      // MC2 goes after the activity that restore created.
+      expect(retry.batches[0].filter((op) => op.kind === 'move')).toEqual([
+        expect.objectContaining({ itemId: ACT.mc2, direction: 'down', baseAfterItemId: ACT.slowSongs }),
+      ]);
+    });
+
+    it('forgets a restore Rock answered as failed: it created nothing to look for', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh);
+      (t.restore as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Rock is busy.' });
+      const failed = await applyDecisions(draft, t);
+      expect(failed.kind).toBe('failed');
+      expect(failed.draft?.review?.restoring).toEqual({});
+    });
+
+    it('sends nothing more once the changes are discarded while a restore is on its way', async () => {
+      const draft = decide(await review(conflicts), 'mine');
+      const t = transport(saved, fresh);
+      let discarded = false;
+      (t.restore as jest.Mock).mockImplementationOnce(async () => {
+        discarded = true;
+        return { status: 'saved', itemId: 3001, history: HISTORY };
+      });
+      await applyDecisions(draft, t, undefined, undefined, () => discarded);
+      expect(t.restore).toHaveBeenCalledTimes(1);
+      expect(t.applyBatch).not.toHaveBeenCalled();
+    });
+
+    it('does not take an activity this run already restored for a second one with the same title', async () => {
+      // Two deleted activities with the same title and duration.
+      const twinBase = withFields({
+        ...base,
+        activities: base.activities.map((a) =>
+          a.id === ACT.wrapUp ? { ...a, title: jam.title, titleText: jam.titleText, durationMinutes: jam.durationMinutes } : a,
+        ),
+      });
+      let draft = createDraft(MARA, twinBase.channelId, twinBase);
+      draft = recordField(draft, { itemId: ACT.justAMinute, field: 'AUDIO', value: 'A', loaded: 'Video playback' });
+      draft = recordField(draft, { itemId: ACT.wrapUp, field: 'AUDIO', value: 'B', loaded: '' });
+      const gone: Reply = () => ({ status: 'failed', reason: 'not-found', error: 'gone' });
+      const reviewed = (await syncDraft(draft, transport(gone, twinBase))).draft!;
+      expect(reviewed.review?.cards.filter((c) => c.kind === 'deleted')).toHaveLength(2);
+      const both = decide(reviewed, 'mine');
+      const without = { ...twinBase, activities: twinBase.activities.filter((a) => a.id !== ACT.justAMinute && a.id !== ACT.wrapUp) };
+
+      // The first restore lands as 3001; the second fails before it reaches Rock.
+      const t = transport(saved, without);
+      (t.restore as jest.Mock)
+        .mockResolvedValueOnce({ status: 'saved', itemId: 3001, history: HISTORY })
+        .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+      const failed = await applyDecisions(both, t);
+      expect(failed.draft?.review?.applied).toHaveLength(1);
+
+      const withFirst = { ...without, activities: [...without.activities, { ...jam, id: 3001 }] };
+      const retry = transport(saved, withFirst);
+      await applyDecisions(failed.draft!, retry);
+      expect(retry.restore).toHaveBeenCalledTimes(1);
+    });
+
+    it('is sent again on Try again when Rock does not hold it', async () => {
+      const { failed } = await lostAnswer();
+      const retry = transport(saved, fresh);
+      const outcome = await applyDecisions(failed.draft!, retry);
+      expect(retry.restore).toHaveBeenCalledTimes(1);
+      expect(outcome.kind).toBe('synced');
+    });
+  });
+
+  it('findRestored takes only an activity added since, and with two alike only the one where the restore puts it', () => {
+    const jam = base.activities.find((a) => a.id === ACT.justAMinute)!;
+    const fresh = { ...base, activities: base.activities.filter((a) => a.id !== ACT.justAMinute) };
+    const idsWhenSent = fresh.activities.map((a) => a.id);
+    const snapshot = { title: jam.title, durationMinutes: jam.durationMinutes, songItemId: null, attributeValues: {}, afterItemId: ACT.mc2, position: 9 };
+    const ids = idsWhenSent;
+    const at = (id: number, after: number) => {
+      const list = [...fresh.activities];
+      list.splice(ids.indexOf(after) + 1, 0, { ...jam, id });
+      return list;
+    };
+    expect(findRestored(snapshot, fresh, idsWhenSent)).toBeNull();
+    expect(findRestored(snapshot, { activities: at(3001, ACT.mc2) }, idsWhenSent)).toBe(3001);
+    expect(findRestored(snapshot, { activities: at(3001, ACT.mc2) }, idsWhenSent, [3001])).toBeNull();
+    expect(findRestored({ ...snapshot, durationMinutes: 9 }, { activities: at(3001, ACT.sermon) }, idsWhenSent)).toBeNull();
+    // Someone added one alike elsewhere too: the restore's is the one after MC2.
+    const two = [...at(3001, ACT.mc2), { ...jam, id: 3002 }];
+    expect(findRestored(snapshot, { activities: two }, idsWhenSent)).toBe(3001);
+    const neither = [...fresh.activities, { ...jam, id: 3001 }, { ...jam, id: 3002 }];
+    expect(findRestored(snapshot, { activities: neither }, idsWhenSent)).toBeNull();
+    // Someone changed its minutes, or its title, before Try again: still found where the restore put it.
+    const retimed = at(3001, ACT.mc2).map((a) => (a.id === 3001 ? { ...a, durationMinutes: 2 } : a));
+    expect(findRestored(snapshot, { activities: retimed }, idsWhenSent)).toBe(3001);
+    const renamed = at(3001, ACT.mc2).map((a) => (a.id === 3001 ? { ...a, title: 'JAM', titleText: 'JAM' } : a));
+    expect(findRestored(snapshot, { activities: renamed }, idsWhenSent)).toBe(3001);
+    // Elsewhere, or with both changed, it is not taken for the restore.
+    const elsewhere = at(3001, ACT.sermon).map((a) => (a.id === 3001 ? { ...a, durationMinutes: 2 } : a));
+    expect(findRestored(snapshot, { activities: elsewhere }, idsWhenSent)).toBeNull();
+    const bothChanged = at(3001, ACT.mc2).map((a) => (a.id === 3001 ? { ...a, title: 'Other', titleText: 'Other', durationMinutes: 7 } : a));
+    expect(findRestored(snapshot, { activities: bothChanged }, idsWhenSent)).toBeNull();
   });
 
   it('asks again when the field changed once more before the decision landed', async () => {

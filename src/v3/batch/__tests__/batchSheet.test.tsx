@@ -19,7 +19,7 @@ const SUNDAY: Partial<NewServiceForm> = { campus: 'MNL', type: 'sunday', date: '
 type Create = (input: CreateBatchInput) => Promise<CreateBatchResult>;
 
 /** createBatch that answers each row from `outcome` by its position in the list. */
-function rowsAction(outcome: (key: string, call: number) => 'created' | 'skipped' | 'failed' | 'throw'): jest.Mock {
+function rowsAction(outcome: (key: string, call: number) => 'created' | 'bare' | 'skipped' | 'failed' | 'throw'): jest.Mock {
   let call = 0;
   return jest.fn(async (input: CreateBatchInput): Promise<CreateBatchResult> => {
     call += 1;
@@ -29,7 +29,8 @@ function rowsAction(outcome: (key: string, call: number) => 'created' | 'skipped
     const r = all.find((x) => x.key === key)!;
     const result = outcome(key, call);
     if (result === 'throw') throw new Error('network');
-    if (result === 'created') return { ok: true, rows: [{ ...r, status: 'created', channelId: 900 + call, startApplied: true }] };
+    if (result === 'created' || result === 'bare')
+      return { ok: true, rows: [{ ...r, status: 'created', channelId: 900 + call, startApplied: result === 'created' }] };
     if (result === 'skipped') return { ok: true, rows: [{ ...r, status: 'skipped', channelId: 800 }] };
     return { ok: true, rows: [{ ...r, status: 'failed', code: 'runsheet_failed', message: 'no' }] };
   });
@@ -304,6 +305,44 @@ describe('Creating and result', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open Sun 27 Dec · 9:00 AM Created' }));
     expect(onClose).toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledWith('/services/901');
+  });
+
+  it('a row created without the template is marked, warned about and still opens', async () => {
+    const create = rowsAction((_key, call) => (call === 2 ? 'bare' : 'created'));
+    const { onCreated } = setup({ initialForm: { ...SUNDAY, date: '2026-12-27' } }, create);
+    await chooseNine();
+    pick(/All sessions on this date/);
+    fireEvent.click(primary());
+    expect(await screen.findByRole('heading', { name: '3 runsheets created' })).toBeInTheDocument();
+    expect(screen.getByText('The template was not applied to 1 runsheet.')).toBeInTheDocument();
+    expect(screen.getByText("2 start from the template and 1 with Rock's default content. All are visible to people with access.")).toBeInTheDocument();
+    expect(screen.queryByText('Each one starts from the template and is visible to people with access.')).not.toBeInTheDocument();
+    const items = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toEqual(['Open 9:00 AM · Sun 27 DecCreated', 'Open 11:00 AM · Sun 27 DecCreated with default content', 'Open 4:00 PM · Sun 27 DecCreated']);
+    fireEvent.click(screen.getByRole('button', { name: 'Open 11:00 AM · Sun 27 Dec Created with default content' }));
+    expect(onCreated).toHaveBeenCalledWith('/services/902');
+  });
+
+  it('keeps a row created with default content marked through Try again, which resends only the failed row', async () => {
+    const create = rowsAction((_key, call) => (call === 1 ? 'bare' : call === 2 ? 'throw' : 'created'));
+    setup({ initialForm: { ...SUNDAY, date: '2026-12-27' } }, create);
+    await chooseNine();
+    pick(/All sessions on this date/);
+    fireEvent.click(primary());
+    expect(await screen.findByRole('heading', { name: '2 created, 1 not created' })).toBeInTheDocument();
+    expect(screen.getByText('The template was not applied to 1 runsheet.')).toBeInTheDocument();
+    expect(screen.getByText('Rock did not accept 1 runsheet.')).toBeInTheDocument();
+    const failedKey = create.mock.calls[1][0].only;
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Try again (1)' })));
+    expect(await screen.findByRole('heading', { name: '3 runsheets created' })).toBeInTheDocument();
+    expect(create).toHaveBeenCalledTimes(4);
+    expect(create.mock.calls[3][0].only).toEqual(failedKey);
+    expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
+      'Open 9:00 AM · Sun 27 DecCreated with default content',
+      'Open 11:00 AM · Sun 27 DecCreated',
+      'Open 4:00 PM · Sun 27 DecCreated',
+    ]);
+    expect(screen.getByText('The template was not applied to 1 runsheet.')).toBeInTheDocument();
   });
 
   it('a row Rock already has ends as Skipped, and a thrown request as Not created', async () => {

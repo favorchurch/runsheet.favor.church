@@ -261,7 +261,23 @@ export function makeStoreFetch(options: { failAppend?: boolean; changeLog?: unkn
         })),
       );
     }
-    if (url.includes('change_log')) return respond(options.changeLog ?? []);
+    if (url.includes('change_log')) {
+      if (options.changeLog) return respond(options.changeLog);
+      // What this fake has recorded, newest first, as PostgREST returns it.
+      const rows = appended.flatMap((body, n) =>
+        body.p_entries.map((entry: any, index: number) => ({
+          id: (n + 1) * 100 + index,
+          channel_id: body.p_channel_id,
+          revision: n + 1,
+          entry_index: index,
+          actor_person_id: body.p_actor_person_id,
+          actor_display_name: body.p_actor_display_name,
+          changed_at: '2026-08-16T01:00:00.000Z',
+          ...entry,
+        })),
+      );
+      return respond(rows.reverse());
+    }
     return respond([]);
   };
   return { fetchMock, appended };

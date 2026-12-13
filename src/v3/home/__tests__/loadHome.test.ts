@@ -176,10 +176,52 @@ describe('loadHomeSections', () => {
     expect(result.services.state).toBe('ready');
   });
 
+  it('a failed change-log read is the changes error when every read failed', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
+    mockAwareness.mockImplementation(async (id) => awareness(id, true) as never);
+    mockLog.mockResolvedValue({ success: false, available: true, error: 'Failed to load change log.' });
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+    expect(result.changes).toEqual({ state: 'error' });
+  });
+
+  it('mixed reads keep the changes that loaded and flag the section incomplete', async () => {
+    mockList.mockResolvedValue({
+      ok: true,
+      canPlan: false,
+      campuses: [],
+      groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY), row(4102, TODAY), row(4103, TODAY)] }],
+    });
+    mockAwareness.mockImplementation(async (id) =>
+      (id === 4103 ? { success: false, available: true, error: 'Failed to load awareness state.' } : awareness(id, true)) as never,
+    );
+    mockLog.mockImplementation(async (id) =>
+      id === 4101
+        ? { success: true, available: true, entries: [entry(5, 'Sermon is now 45 min.', 12)] }
+        : { success: false, available: true, error: 'Failed to load change log.' },
+    );
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+    expect(result.changes).toEqual({
+      state: 'ready',
+      incomplete: true,
+      items: [{ id: 4101, title: 'MNL Crowne · 9:00AM', summary: 'Sermon is now 45 min. Paolo Reyes, 12 min ago.', href: '/services/4101' }],
+    });
+    expect(result.services.state === 'ready' && result.services.items.map((s) => s.id)).toEqual([4101, 4102, 4103]);
+  });
+
+  it('one failed read beside reads with nothing unseen is incomplete, not the whole changes error', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
+    mockAwareness.mockImplementation(async (id) =>
+      (id === 2 ? { success: false, available: true, error: 'Failed to load awareness state.' } : awareness(id, false)) as never,
+    );
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+    expect(result.changes).toEqual({ state: 'ready', items: [], incomplete: true });
+  });
+
   it('a failed services list is the services error and reads no awareness', async () => {
     mockList.mockResolvedValue({ ok: false, error: 'Could not load services from Rock. Try again.' });
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
-    expect(result).toEqual({ services: { state: 'error' }, changes: { state: 'error' }, canPlan: null });
+    // Only the services error shows: no change read was tried, so changes report nothing to show.
+    expect(result).toEqual({ services: { state: 'error' }, changes: { state: 'ready', items: [] }, canPlan: null });
     expect(mockAwareness).not.toHaveBeenCalled();
   });
 
