@@ -64,7 +64,7 @@ function fakeClient(store: FakeStore) {
         hasUnseenChanges: store.current > (store.lastSeen ?? 0),
       },
     })),
-    getChanges: jest.fn(async (_channel: number, since: number) =>
+    getChanges: jest.fn(async (_channel: number, since: number, _wanted?: (e: V3ChangeLogEntry) => boolean) =>
       store.failChanges
         ? { success: false, available: true, error: 'down' }
         : { ...ok, currentRevision: store.current, entries: store.log.filter((e) => e.revision > since).reverse() },
@@ -207,6 +207,10 @@ describe('opening a service', () => {
       const { client, onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
       await flush();
       expect(client.markSeen).toHaveBeenCalledWith({ channelId: 7, revision: 3 });
+      // Paging stops at what would land: only changes after the plan or awareness read are wanted.
+      const wanted = client.getChanges.mock.calls[0][2] as ((e: V3ChangeLogEntry) => boolean) | undefined;
+      expect(wanted?.({ ...entry(3, PAOLO, ACT.mc2), changedAt: after })).toBe(true);
+      expect(wanted?.({ ...entry(2, PAOLO, ACT.sermon), changedAt: before })).toBe(false);
       expect(onRemoteChange).toHaveBeenCalledTimes(1);
       expect(hook.result.current.changes?.items.map((c) => c.itemId)).toEqual([ACT.mc2]);
     });
