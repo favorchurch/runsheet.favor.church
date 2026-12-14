@@ -21,6 +21,7 @@ import {
   draftPlan,
   isDraftEmpty,
   mergeLateChanges,
+  untouchedLeftovers,
   mergeStoredDraft,
   pendingCount,
   recordField,
@@ -269,17 +270,20 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         if (stored) {
           // Typed before the device copy finished loading: kept on top of it, never instead of it.
           const merged = mergeStoredDraft(stored, draftRef.current);
-          draftRef.current = merged;
-          setDraftState(merged);
-          draftSync.setDraft(merged);
-          if (merged !== stored) void persist(merged);
+          // Typed on top: kept like any change (a waiting review with new edits goes out again).
+          if (merged !== stored) replaceDraft(merged);
+          else {
+            draftRef.current = merged;
+            setDraftState(merged);
+            draftSync.setDraft(merged);
+          }
         }
         setLoaded(true);
       });
     return () => {
       live = false;
     };
-  }, [storePromise, channelId, draftSync, persist, props.initialDraft]);
+  }, [storePromise, channelId, draftSync, replaceDraft, props.initialDraft]);
 
   // Changes made offline go through reconciliation first; a pending review lets new edits go live.
   const holding = draft !== null && draft.status !== 'review';
@@ -360,8 +364,9 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const discards = useRef(0);
   const settle = useCallback(
     (outcome: SyncOutcome, sent: OfflineDraft, asked: boolean) => {
-      let kept = mergeLateChanges(outcome.draft, sent, draftSync.getDraft(), identityRef.current);
-      for (const field of outcome.leftovers) {
+      const current = draftSync.getDraft();
+      let kept = mergeLateChanges(outcome.draft, sent, current, identityRef.current);
+      for (const field of untouchedLeftovers(outcome.leftovers, sent, current)) {
         if (kept && kept.status !== 'review')
           kept = recordField(kept, {
             itemId: field.itemId,
