@@ -188,7 +188,7 @@ export function useBatchCreate({
       if (got && got.status !== 'failed') changed = true;
       rows = rows.map((r): RunRow => {
         if (r.key !== rowKey) return r;
-        if (got?.status === 'created') return { ...r, state: 'done', channelId: got.channelId };
+        if (got?.status === 'created') return { ...r, state: 'done', channelId: got.channelId, startApplied: got.startApplied };
         if (got?.status === 'skipped') return { ...r, state: 'skip', channelId: got.channelId };
         return { ...r, state: 'fail' };
       });

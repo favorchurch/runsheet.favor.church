@@ -37,6 +37,8 @@ function toSnapshot(draft: OfflineDraft | null): FieldSyncSnapshot {
       loaded: field.base ?? '',
       state: error ? 'invalid' : 'local',
       error: error ?? undefined,
+      // While it fails a check the plan keeps the value the field had (a duration's times do not jump).
+      lastValid: error ? (field.base ?? '') : undefined,
     });
   }
   return { entries, lastSavedAt: null, online: false };

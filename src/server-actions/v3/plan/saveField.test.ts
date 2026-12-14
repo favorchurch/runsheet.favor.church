@@ -344,6 +344,96 @@ describe('saveField concurrency', () => {
   });
 });
 
+describe('saveField when Rock normalises the value it stores', () => {
+  function normaliseAudio() {
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', String((body as any).Value).replace('<b>', '<strong>').replace('</b>', '</strong>'));
+    };
+    return () => {
+      fakeRock.patch = originalPatch;
+    };
+  }
+
+  it('returns and records the normalised read-back', async () => {
+    const store = configureStore();
+    const restore = normaliseAudio();
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><b>Off</b></p>' });
+      expect(result).toMatchObject({ status: 'saved', value: '<p><strong>Off</strong></p>', history: { recorded: true } });
+      expect(store.appended[0].p_entries[0]).toMatchObject({ after_value: '<p><strong>Off</strong></p>' });
+    } finally {
+      restore();
+    }
+  });
+
+  it.each([
+    ['with the store', true],
+    ['without the store', false],
+  ])('treats a retry of a save Rock already stored (re-encoded) as saved, %s, and writes nothing more', async (_label, withStore) => {
+    const store = withStore ? configureStore() : null;
+    const restore = normaliseAudio();
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><b>Off</b></p>' };
+      await saveField(input);
+      fakeRock.writes = [];
+
+      const retry = await saveField(input);
+
+      expect(retry).toEqual({
+        status: 'saved',
+        itemId: 1,
+        field: 'AUDIO',
+        value: '<p><strong>Off</strong></p>',
+        history: { recorded: false, reason: 'unchanged' },
+      });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      if (store) expect(store.appended).toHaveLength(1);
+    } finally {
+      restore();
+    }
+  });
+
+  it('still reports a conflict when the same person saves a different value from the same old base (two tabs)', async () => {
+    configureStore();
+    const restore = normaliseAudio();
+    try {
+      await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><b>Off</b></p>' });
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Something else</p>' });
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p><strong>Off</strong></p>', by: { personId: 505 } });
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p><strong>Off</strong></p>');
+    } finally {
+      restore();
+    }
+  });
+
+  it('still reports a conflict to another person editing from the same old base', async () => {
+    configureStore();
+    const restore = normaliseAudio();
+    try {
+      await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><b>Off</b></p>' });
+      mockSession.mockResolvedValue({ ...editorSession('MNL'), personId: 808, personIds: [808], contact: { id: 808, fullName: 'Cy Second' } });
+
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p><strong>Off</strong></p>', by: { personId: 505, displayName: 'Ada Editor' } });
+    } finally {
+      restore();
+    }
+  });
+
+  it('reports a conflict when the caller\'s save was later replaced outside V3', async () => {
+    configureStore();
+    await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+    fakeRock.setValue(1, 'AUDIO', '<p>Classic editor</p>');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+
+    expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Classic editor</p>', by: null });
+  });
+});
+
 describe('saveField rich text', () => {
   it.each([
     ['a script tag', '<p>hi</p><script>alert(1)</script>'],

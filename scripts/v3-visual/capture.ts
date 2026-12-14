@@ -8,7 +8,7 @@
  *     scripts/v3-visual/capture.ts --base-url http://127.0.0.1:3100
  */
 import { existsSync } from 'fs';
-import { mkdir, readFile, writeFile } from 'fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
 import { comparePngBuffers, type DiffMetrics } from './diff';
@@ -105,7 +105,7 @@ export function parseCaptureArgs(
 
     switch (flag) {
       case '--base-url': {
-        const normalized = takeValue().replace(/\/+$/, '');
+        const normalized = takeValue().trim().replace(/\/+$/, '');
         let parsedUrl: URL;
         try {
           parsedUrl = new URL(normalized);
@@ -266,11 +266,12 @@ export async function captureTarget(
   const pageErrors: string[] = [];
   const onError = (err: Error) => pageErrors.push(err.message);
   page.on('pageerror', onError);
+  let httpStatus: number | null = null;
 
   try {
     const url = `${opts.baseUrl}/dev/v3/${encodeURIComponent(target.routeId)}`;
     const response = await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
-    const httpStatus = response?.status() ?? null;
+    httpStatus = response?.status() ?? null;
     if (!httpStatus || httpStatus >= 400) {
       return baseRecord(target, vpLabel, classifyHttpFailure(httpStatus, target.routeId), {
         httpStatus,
@@ -313,6 +314,7 @@ export async function captureTarget(
     });
   } catch (err) {
     return baseRecord(target, vpLabel, 'error', {
+      httpStatus,
       pageErrors,
       error: err instanceof Error ? err.message : String(err),
     });
@@ -352,6 +354,11 @@ export async function comparePrototypes(
     if (metrics.diffRatio > 0) {
       await writeFile(join(outDiffDir, `${target.id}.png`), diff.diffPng);
       await writeFile(join(outSbsDir, `${target.id}.png`), diff.sideBySidePng);
+    } else {
+      await Promise.all([
+        rm(join(outDiffDir, `${target.id}.png`), { force: true }),
+        rm(join(outSbsDir, `${target.id}.png`), { force: true }),
+      ]);
     }
 
     results.push({
@@ -389,54 +396,68 @@ export async function runCapture(
     return true;
   });
 
+  const shouldComparePrototypes = !opts.skipPrototypeCompare && opts.suite === 'all' && !opts.only;
   const requiredSuites = new Set<RenderSuite>(targets.filter((t) => t.routeId !== null).map((t) => t.suite));
-  if (!opts.skipPrototypeCompare) {
+  if (shouldComparePrototypes) {
     requiredSuites.add('rev5');
     requiredSuites.add('rev6');
   }
   assertReferenceDirsExist(opts.refs, [...requiredSuites]);
 
-  const browser = await (deps.launchBrowser ? deps.launchBrowser() : chromium.launch({ headless: true }));
-  const contexts = new Map<string, Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>>();
   const captures: RenderCaptureRecord[] = [];
-
-  try {
+  const runnableTargets = targets.filter((t) => t.routeId !== null);
+  if (runnableTargets.length === 0) {
     for (const target of targets) {
-      const key = viewportKey(target.viewport);
-      let context = contexts.get(key);
-      if (!context) {
-        context = await browser.newContext({
-          viewport: { width: target.viewport.width, height: target.viewport.height },
-          deviceScaleFactor: target.viewport.deviceScaleFactor,
-          hasTouch: target.viewport.hasTouch,
-          isMobile: target.viewport.hasTouch && Math.min(target.viewport.width, target.viewport.height) < 800,
-        });
-        contexts.set(key, context);
-      } else {
-        await context.clearCookies();
-      }
-
-      const page = await context.newPage();
-      let record: RenderCaptureRecord;
-      try {
-        record = await captureTarget(page, target, opts);
-      } finally {
-        await page.close().catch(() => undefined);
-      }
-      captures.push(record);
-      const pct = record.diffRatio === null ? record.status : `${(record.diffRatio * 100).toFixed(2)}%`;
-      console.log(`[${target.suite}] ${target.id} (${record.viewport}) -> ${pct}`);
+      const vpLabel = `${target.viewport.width}x${target.viewport.height}@${target.viewport.deviceScaleFactor}x`;
+      captures.push(baseRecord(target, vpLabel, 'missing-route', { aliasNote: 'Not registered in fixtureRegistry' }));
     }
-  } finally {
-    await cleanupBrowserResources(contexts.values(), browser);
+  } else {
+    const browser = await (deps.launchBrowser ? deps.launchBrowser() : chromium.launch({ headless: true }));
+    const contexts = new Map<string, Pick<BrowserContext, 'newPage' | 'clearCookies' | 'close'>>();
+
+    try {
+      for (const target of targets) {
+        if (!target.routeId) {
+          const vpLabel = `${target.viewport.width}x${target.viewport.height}@${target.viewport.deviceScaleFactor}x`;
+          captures.push(baseRecord(target, vpLabel, 'missing-route', { aliasNote: 'Not registered in fixtureRegistry' }));
+          continue;
+        }
+        const key = viewportKey(target.viewport);
+        let context = contexts.get(key);
+        if (!context) {
+          context = await browser.newContext({
+            viewport: { width: target.viewport.width, height: target.viewport.height },
+            deviceScaleFactor: target.viewport.deviceScaleFactor,
+            hasTouch: target.viewport.hasTouch,
+            isMobile: target.viewport.hasTouch && Math.min(target.viewport.width, target.viewport.height) < 800,
+          });
+          contexts.set(key, context);
+        } else {
+          await context.clearCookies();
+        }
+
+        const page = await context.newPage();
+        let record: RenderCaptureRecord;
+        try {
+          record = await captureTarget(page, target, opts);
+        } finally {
+          await page.close().catch(() => undefined);
+        }
+        captures.push(record);
+        const pct = record.diffRatio === null ? record.status : `${(record.diffRatio * 100).toFixed(2)}%`;
+        console.log(`[${target.suite}] ${target.id} (${record.viewport}) -> ${pct}`);
+      }
+    } finally {
+      await cleanupBrowserResources(contexts.values(), browser);
+    }
   }
 
-  const prototypeRev5VsRev6 = opts.skipPrototypeCompare
-    ? []
-    : await comparePrototypes(
+  const prototypeRev5VsRev6 = shouldComparePrototypes
+    ? await comparePrototypes(
         allTargets.filter((t) => t.suite === 'rev5'),
         opts,
-      );
+      )
+    : [];
 
   const summary: VisualRunSummary = {
     generatedAt: new Date().toISOString(),
@@ -450,21 +471,22 @@ export async function runCapture(
   return summary;
 }
 
+async function main(): Promise<void> {
+  const opts = parseCaptureArgs(process.argv.slice(2));
+  const summary = await runCapture(opts);
+  const ok = summary.captures.filter((c) => c.status === 'ok').length;
+  const missing = summary.captures.filter((c) => c.status === 'missing-route').length;
+  const errors = summary.captures.filter(
+    (c) => c.status === 'error' || c.status === 'missing-reference' || c.pageErrors.length > 0,
+  ).length;
+  console.log(`Done: ${ok} ok, ${missing} missing-route, ${errors} errors. Summary: ${join(opts.outDir, 'summary.json')}`);
+  process.exitCode = computeExitCode(summary);
+}
+
 const invokedAsCli = /(?:^|[\\/])capture(?:\.(?:ts|js))?$/.test(process.argv[1] || '');
 if (invokedAsCli) {
-  const opts = parseCaptureArgs(process.argv.slice(2));
-  runCapture(opts)
-    .then((summary) => {
-      const ok = summary.captures.filter((c) => c.status === 'ok').length;
-      const missing = summary.captures.filter((c) => c.status === 'missing-route').length;
-      const errors = summary.captures.filter(
-        (c) => c.status === 'error' || c.status === 'missing-reference' || c.pageErrors.length > 0,
-      ).length;
-      console.log(`Done: ${ok} ok, ${missing} missing-route, ${errors} errors. Summary: ${join(opts.outDir, 'summary.json')}`);
-      process.exitCode = computeExitCode(summary);
-    })
-    .catch((err) => {
-      console.error(err);
-      process.exitCode = 1;
-    });
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
 }

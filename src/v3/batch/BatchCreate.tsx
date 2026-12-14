@@ -28,6 +28,7 @@ import {
   resultTitle,
   rowLabel,
   runCounts,
+  startNote,
   type CreateFor,
   type RunRow,
   type RunRowState,
@@ -179,7 +180,7 @@ function DatesStepper({
 
 /* ---------- rows ---------- */
 
-type RowTag = 'new' | 'has' | RunRowState | 'skipped';
+type RowTag = 'new' | 'has' | RunRowState | 'skipped' | 'bare';
 
 const TAGS: Record<RowTag, { icon: ReactNode; text: string; tone: string }> = {
   new: { icon: <PlusIcon aria-hidden="true" className="v3-ic-s" />, text: 'New', tone: '' },
@@ -190,6 +191,7 @@ const TAGS: Record<RowTag, { icon: ReactNode; text: string; tone: string }> = {
   fail: { icon: <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />, text: 'Not created', tone: 'v3-tag-bad' },
   skip: { icon: <DocumentTextIcon aria-hidden="true" className="v3-ic-s" />, text: 'Has a runsheet', tone: 'v3-tag-quiet' },
   skipped: { icon: <DocumentTextIcon aria-hidden="true" className="v3-ic-s" />, text: 'Skipped', tone: 'v3-tag-quiet' },
+  bare: { icon: <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />, text: 'Created with default content', tone: 'v3-tag-warn' },
 };
 
 function BatchListRow({
@@ -280,6 +282,7 @@ export function BatchRunBody({
 
   const note = running ? null : failureNote(run.rows);
   const body = running ? null : resultBody(run.rows, run.fromTemplate);
+  const warn = running ? null : startNote(run.rows, run.fromTemplate);
   const { done, skip, fail } = runCounts(run.rows);
 
   return (
@@ -297,6 +300,14 @@ export function BatchRunBody({
           </Note>
         </div>
       ) : null}
+      {warn ? (
+        <div role="status" className="v3-bt-alert">
+          <Note tone="warn">
+            <b className="v3-ns-alert-t">{warn.title}</b>
+            <span>{warn.body}</span>
+          </Note>
+        </div>
+      ) : null}
       {body ? (
         <p className="v3-med">
           {body.text}
@@ -306,7 +317,12 @@ export function BatchRunBody({
       <ul className="v3-blist">
         {run.rows.map((row) => {
           const openable = !running && row.channelId !== null && (row.state === 'done' || row.state === 'skip');
-          const state: RowTag = !running && row.state === 'skip' ? 'skipped' : row.state;
+          const state: RowTag =
+            !running && row.state === 'skip'
+              ? 'skipped'
+              : row.state === 'done' && row.startApplied === false
+                ? 'bare'
+                : row.state;
           return (
             <BatchListRow
               key={row.key}
