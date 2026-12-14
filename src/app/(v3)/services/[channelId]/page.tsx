@@ -3,6 +3,7 @@ import '@/v3/actions/actions.css';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { isValidChannelId } from '@/server-actions/v3/internal/channelAccess';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { ConnectedOfflineWorkspace } from '@/v3/offline/ConnectedOfflineWorkspace';
@@ -15,8 +16,12 @@ import { WorkspaceError, WorkspaceNoAccess } from '@/v3/workspace/states';
 // Access, the clock and the plan are read per request, never from a build-time snapshot.
 export const dynamic = 'force-dynamic';
 
-/** Channel ids are positive Rock ids: no leading zero, at most nine digits (inside int32). */
-const CHANNEL_ID = /^[1-9]\d{0,8}$/;
+/** Channel ids are written as plain digits with no leading zero; the value is a Rock int4 id (1 to 2147483647). */
+const CHANNEL_ID = /^[1-9]\d{0,9}$/;
+
+function isChannelId(value: string): boolean {
+  return CHANNEL_ID.test(value) && isValidChannelId(Number(value));
+}
 
 /**
  * The service workspace for one runsheet, opened from Services, Home, Roster, a batch result or a
@@ -29,7 +34,7 @@ const CHANNEL_ID = /^[1-9]\d{0,8}$/;
 export default async function ServiceWorkspacePage({ params }: { params: Promise<{ channelId: string }> }) {
   const { channelId } = await params;
   const user = await requireV3User(`/services/${encodeURIComponent(channelId)}`);
-  if (!CHANNEL_ID.test(channelId)) return <WorkspaceNoAccess />;
+  if (!isChannelId(channelId)) return <WorkspaceNoAccess />;
 
   const result = await getServicePlan(Number(channelId));
   if (!result.success) {
