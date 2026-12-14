@@ -84,18 +84,18 @@
   line-height: 1.45;
 }
 
-/* ---------- type: Favorvetica only for page titles, date numerals and the brand wordmark ---------- */
+/* ---------- type: Favorvetica only for page titles and date numerals ---------- */
 .v3-page-title {
   font: 700 var(--t-2xl) / 1.05 var(--f-display);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-tight);
   text-wrap: balance;
 }
 .v3-date-num {
   font: 700 var(--t-xl) / 1.1 var(--f-display);
 }
 .v3-brand-word {
-  font: 700 var(--t-xl) / 1 var(--f-display);
-  letter-spacing: -0.01em;
+  font: 700 var(--t-xl) / 1 var(--f-ui);
+  letter-spacing: var(--track-tight);
 }
 @media (min-width: 600px) {
   .v3-page-title {
@@ -673,7 +673,7 @@ textarea.v3-inp {
 }
 .v3-dt-w {
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--track-caps);
 }
 .v3-dt .v3-date-num {
   display: block;

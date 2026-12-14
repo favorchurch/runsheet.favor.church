@@ -51,6 +51,9 @@
   --t-xl: 22px;
   --t-2xl: 28px;
   --t-3xl: 36px;
+  /* letter spacing: tight for titles and the wordmark, open for small caps labels */
+  --track-tight: -0.01em;
+  --track-caps: 0.04em;
 
   /* spacing 4 8 12 16 24 32 48 */
   --s1: 4px;

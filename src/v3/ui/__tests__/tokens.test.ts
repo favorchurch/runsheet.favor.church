@@ -42,6 +42,14 @@ function cssVar(name: string): string | undefined {
   return match?.[1].trim();
 }
 
+/** Absolute and font-relative lengths (viewport units and % are layout, not the size scale). */
+const RAW_LENGTH = /(?<![\w-])-?\d*\.?\d+(?:px|r?em|ch|ex|pt|pc|cm|mm|in)\b/g;
+
+/** Literal lengths in CSS outside @media preludes, except 1px and 2px hairlines. */
+function rawCssLengths(css: string): string[] {
+  return (css.replace(/@media[^{]*/g, '').match(RAW_LENGTH) ?? []).filter((len) => len !== '1px' && len !== '2px');
+}
+
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
@@ -95,13 +103,24 @@ describe('V3 tokens (SPEC section 3)', () => {
     expect(block).toContain('transition: none !important;');
   });
 
-  it('uses Favorvetica only for page titles, date numerals and the brand wordmark', () => {
+  it('uses Favorvetica only for h1 page titles and date numerals', () => {
     const rules = stripComments(v3Css).match(/[^{}]+\{[^{}]*\}/g) ?? [];
     const displayRules = rules
       .filter((rule) => rule.includes('var(--f-display)'))
       .map((rule) => rule.slice(0, rule.indexOf('{')).trim());
-    expect(displayRules.sort()).toEqual(['.v3-brand-word', '.v3-date-num', '.v3-page-title']);
+    expect(displayRules.sort()).toEqual(['.v3-date-num', '.v3-page-title']);
+    // The rail wordmark is UI text: Favor Sans.
+    expect(v3Css).toMatch(/\.v3-brand-word \{[^}]*font: 700 var\(--t-xl\) \/ 1 var\(--f-ui\);/);
     expect(v3Css).toMatch(/\.v3 \{[^}]*font-variant-numeric: tabular-nums;/);
+  });
+});
+
+describe('raw length scan', () => {
+  it('flags em, rem, ch and px spacing but allows hairlines, tokens, viewport units and breakpoints', () => {
+    const sample = `.a { padding: 0 1.3em; margin-top: 0.35em; gap: 1rem; max-width: 62ch; top: -12px; }
+      .b { border: 1px solid; outline-width: 2px; width: 100vw; height: 92dvh; gap: var(--s2); }
+      @media (min-width: 900px) { .c { flex: 1; } }`;
+    expect(rawCssLengths(sample)).toEqual(['1.3em', '0.35em', '1rem', '62ch', '-12px']);
   });
 });
 
@@ -127,10 +146,14 @@ describe('no raw values outside tokens.css', () => {
         }
       }
       // Outside media queries only hairlines may be literal; every other length comes from a token.
-      const lengths = (source.replace(/@media[^{]*/g, '').match(/(?<![\w-])\d*\.?\d+(?:px|rem)\b/g) ?? []).filter(
-        (len) => len !== '1px' && len !== '2px',
-      );
-      expect(lengths).toEqual([]);
+      expect(rawCssLengths(source)).toEqual([]);
+    } else {
+      // Inline style strings in components must not carry lengths either.
+      expect(source.match(/['"`][^'"`\n]*?\d(?:px|r?em|ch|pt)\b[^'"`\n]*['"`]/g) ?? []).toEqual([]);
+    }
+    // --f-display is read only by the two permitted rules in v3.css (and declared in tokens.css).
+    if (!rel.endsWith('v3.css')) {
+      expect(source).not.toMatch(/--f-display|font-v3-display/);
     }
   });
 });
