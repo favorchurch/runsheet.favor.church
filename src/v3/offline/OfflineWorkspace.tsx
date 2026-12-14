@@ -1,17 +1,19 @@
 'use client';
 
-import { ExclamationTriangleIcon, ListBulletIcon, TableCellsIcon } from '@heroicons/react/24/outline';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
+import type { PendingWork } from '@/v3/live-edit/finishMessage';
 import { createPortal } from 'react-dom';
 import { SONG_FIELD_KEY, type PlanActionFailure, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
 import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import type { EditorServices } from '@/v3/editor/types';
+import { pendingWork } from '@/v3/editor/useActivityEditing';
 import { rowMarks, summarize, type FieldEntry, type FieldSaveTransport, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, isLocalValueCurrent } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
-import { SegmentedSwitch, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
@@ -34,8 +36,6 @@ import { AlertStrip, OfflineStrip } from './Strips';
 import { formatClockTime } from './time';
 import type { CachedServicePlan, ConflictChoice, OfflineDraft, OfflineIdentity } from './types';
 
-/** Bulk edit is offered at this width and up (SPEC section 4), as in the live editor. */
-const BULK_MIN_WIDTH = 900;
 const TOAST_MS = 8_000;
 const CACHE_PAUSE_MS = 1_000;
 const NO_HISTORY = { recorded: false, reason: 'unchanged' } as const;
@@ -51,7 +51,26 @@ export interface OfflineServer extends OfflineTransport {
 export interface OfflineWorkspaceProps
   extends Pick<
     ServiceWorkspaceProps,
-    'title' | 'time' | 'sub' | 'campus' | 'backHref' | 'changes' | 'roleOptions' | 'onChangeRole' | 'initial'
+    | 'title'
+    | 'time'
+    | 'sub'
+    | 'campus'
+    | 'backHref'
+    | 'changes'
+    | 'roleOptions'
+    | 'onChangeRole'
+    | 'initial'
+    // T22 (A16): the real route composes this workspace with T21's edit visit and T12's awareness.
+    | 'entry'
+    | 'live'
+    | 'date'
+    | 'onPickService'
+    | 'picked'
+    | 'presence'
+    | 'headerTools'
+    | 'flash'
+    | 'editing'
+    | 'onEditingChange'
   > {
   plan: ServicePlan | CachedServicePlan;
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
@@ -66,6 +85,10 @@ export interface OfflineWorkspaceProps
   /** Keep a copy of this plan for reading offline. False when the plan itself came from the device. */
   cachePlan?: boolean;
   services?: EditorServices;
+  /** Today's services on the campus, for the Runsheet tab's title picker (ServiceWorkspace's `services`). */
+  todayServices?: ServiceWorkspaceProps['services'];
+  /** Set to a function that sends values still in their typing pause (before the page moves on). */
+  flushRef?: MutableRefObject<(() => void) | undefined>;
   moreItems?: MenuItem[];
   debounceMs?: number;
   /** Fixtures: start from these offline changes instead of the device's, with the review open. */
@@ -94,19 +117,6 @@ export function offlineMenuItems(items: MenuItem[] | undefined, offline: boolean
           ),
         }
       : item,
-  );
-}
-
-function useWide(): boolean {
-  return useSyncExternalStore(
-    (onChange) => {
-      if (typeof window.matchMedia !== 'function') return () => undefined;
-      const query = window.matchMedia(`(min-width: ${BULK_MIN_WIDTH}px)`);
-      query.addEventListener('change', onChange);
-      return () => query.removeEventListener('change', onChange);
-    },
-    () => typeof window.matchMedia !== 'function' || window.matchMedia(`(min-width: ${BULK_MIN_WIDTH}px)`).matches,
-    () => false,
   );
 }
 
@@ -543,7 +553,6 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     [draftSync],
   );
 
-  const wide = useWide();
   const [layout, setLayout] = useState<WorkspaceLayout>('timeline');
 
   // The editor and grid styles load with the editing feature, as in the live editor.
@@ -617,14 +626,21 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   }, []);
 
   const editable = plan.canEdit && !readOnly;
-  const editing: Partial<ServiceWorkspaceProps> = editable
+  // What Finish editing reports as still on its way (SPEC 13.4): offline changes stay on the device.
+  if (props.flushRef) props.flushRef.current = () => liveSync.flush();
+  const pendingWorkNow: PendingWork = pending > 0 ? { kind: 'offline', count: pending } : pendingWork(snapshot);
+  const editingProps: Partial<ServiceWorkspaceProps> = editable
     ? {
         sync: chip,
         rowSync,
         overlay,
         onRowsChange,
         songs,
-        layout: wide ? layout : 'timeline',
+        // Bulk edit on every width (SPEC 13.5); the switch is in the workspace bar.
+        layout,
+        onLayoutChange: setLayout,
+        pending: pendingWorkNow,
+        flushSaves: () => liveSync.flush(),
         initialEditingId: props.initialEditingId,
         renderEditor: (activity, close) => (
           <ActivityEditor
@@ -650,27 +666,6 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             busy={controls.busy}
           />
         ),
-        headerTools: (
-          <div className="v3-ed-switch">
-            <SegmentedSwitch<WorkspaceLayout>
-              label="Workspace layout"
-              value={layout}
-              onChange={setLayout}
-              options={[
-                {
-                  value: 'timeline',
-                  label: 'Timeline',
-                  icon: <ListBulletIcon aria-hidden="true" className="v3-ic" />,
-                },
-                {
-                  value: 'bulk',
-                  label: 'Bulk edit',
-                  icon: <TableCellsIcon aria-hidden="true" className="v3-ic" />,
-                },
-              ]}
-            />
-          </div>
-        ),
         actions: mode === 'draft' ? offlineActions : server.actions,
       }
     : plan.canEdit
@@ -694,7 +689,18 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         savedAt={savedLabel}
         initial={props.initial}
         songs={editable ? songs : baseSongs}
-        {...editing}
+        entry={props.entry}
+        live={props.live}
+        date={props.date}
+        services={props.todayServices}
+        onPickService={props.onPickService}
+        picked={props.picked}
+        presence={props.presence}
+        headerTools={props.headerTools}
+        flash={props.flash}
+        editing={props.editing}
+        onEditingChange={props.onEditingChange}
+        {...editingProps}
       />
       {strip ? stripHost ? createPortal(strip, stripHost) : <div className="v3-off-strips">{strip}</div> : null}
       {draft && draft.status === 'access' ? (

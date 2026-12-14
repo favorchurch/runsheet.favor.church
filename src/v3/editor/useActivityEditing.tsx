@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { SONG_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
 import { rowMarks, summarize, type FieldSaveTransport, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
@@ -47,25 +47,6 @@ export type ActivityEditingProps = Pick<
   | 'pending'
   | 'flushSaves'
 >;
-
-/** Bulk edit is offered at this width and up until it works on every width (revision 6, T22). */
-export const BULK_MIN_WIDTH = 900;
-
-function subscribeResize(onChange: () => void): () => void {
-  if (typeof window.matchMedia !== 'function') return () => undefined;
-  const query = window.matchMedia(`(min-width: ${BULK_MIN_WIDTH}px)`);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
-}
-
-/** True at 900 and up. Server render and browsers without matchMedia read as narrow and wide. */
-function useWide(): boolean {
-  return useSyncExternalStore(
-    subscribeResize,
-    () => typeof window.matchMedia !== 'function' || window.matchMedia(`(min-width: ${BULK_MIN_WIDTH}px)`).matches,
-    () => false,
-  );
-}
 
 /** T21: what Finish editing reports as still on its way (SPEC 13.4). Nothing here is ever dropped. */
 export function pendingWork(snapshot: FieldSyncSnapshot): PendingWork {
@@ -124,7 +105,6 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const browserOnline = useOnline();
   const online = options.offline === undefined ? browserOnline : !options.offline;
   const { sync, snapshot } = useFieldSync({ save: options.save, online, debounceMs: options.debounceMs });
-  const wide = useWide();
   const [mode, setMode] = useState<WorkspaceLayout>(initial?.layout ?? 'timeline');
   const [picked, setPicked] = useState<Record<string, WorkspaceSong>>({});
   const shownRef = useRef<PlanActivity[]>(plan.activities);
@@ -194,10 +174,9 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     overlay,
     onRowsChange,
     songs,
-    // The grid is offered at 900 and up for now: under 900 the bar shows no switch rather than a
-    // switch that does nothing. Bulk edit on every width (SPEC 13.5) lifts this.
-    layout: wide ? mode : 'timeline',
-    onLayoutChange: wide ? setMode : undefined,
+    // Bulk edit on every width (SPEC 13.5).
+    layout: mode,
+    onLayoutChange: setMode,
     pending: pendingWork(snapshot),
     // T21: sends values still in their typing pause before the workspace changes service.
     flushSaves: () => sync.flush(),

@@ -21,6 +21,8 @@ import {
   type PlanActivity,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
+import { gridTimeLine } from '@/v3/bulk/layout';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
@@ -352,6 +354,14 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   }, []);
 
   const view = teamView(viewId);
+  const campusName = live?.schedule.campusName ?? props.campus;
+  // T22: what the bulk grid needs from this visit.
+  // A running service shows the time row from its start, before the first row while none is past (C12).
+  const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
+  const gridContext = useMemo<BulkGridContextValue>(
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
+    [viewId, gridNow, elapsed, offline],
+  );
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -534,7 +544,6 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = plan.preacherNotes;
-  const campusName = live?.schedule.campusName ?? props.campus;
   const roleProps = {
     roles: plan.keyRoles,
     // T21: key roles are plain text while reading a running service.
@@ -677,15 +686,19 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     </header>
   );
 
-  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  // T11: bulk edit under the same header. T22: on every width, with the same View button and team
+  // selection as the timeline (13.6) and the campus time row of a running service (13.5).
   // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
   if (bulk && props.renderBulk) {
     return (
-      <div className="v3-ws v3-ws-bulk" data-phase={phase}>
+      <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
-        {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+        <BulkGridContext.Provider value={gridContext}>
+          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+        </BulkGridContext.Provider>
+        <ViewSelector value={viewId} onChange={changeView} />
         {toastEl}
       </div>
     );
