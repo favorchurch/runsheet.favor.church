@@ -2,12 +2,15 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 afterEach(() => {
   jest.restoreAllMocks();

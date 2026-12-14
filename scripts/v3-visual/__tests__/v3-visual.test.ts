@@ -63,7 +63,8 @@ describe('v3-visual render manifest and directory resolution', () => {
     expect(new Set(ids).size).toBe(manifest.length);
 
     const registeredKeys = new Set(Object.keys(fixtureRegistry));
-    const missingFromRegistry = manifest.filter((t) => t.routeId !== null && !registeredKeys.has(t.routeId));
+    expect(manifest.filter((t) => t.routeId === null).map((t) => t.id)).toEqual([]);
+    const missingFromRegistry = manifest.filter((t) => !t.routeId || !registeredKeys.has(t.routeId));
     expect(missingFromRegistry).toEqual([]);
   });
 
@@ -189,7 +190,8 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
     };
 
     expect(computeExitCode({ captures: [okRecord] })).toBe(0);
-    expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(0);
+    expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(1);
+    expect(computeExitCode({ captures: [okRecord, { ...okRecord, id: 'D17', status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'error' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-reference' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, sizeMismatch: true }] })).toBe(1);
@@ -517,11 +519,13 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       expect(emptySummary.captures).toEqual([]);
       expect(launchNever).not.toHaveBeenCalled();
 
-      const missingOnlyOpts = parseCaptureArgs(['--out-dir', outDir, '--only', 'D17'], tmp, {});
-      missingOnlyOpts.refs = { rev5: missingRev5, batch: batchDir, rev6: missingRev6 };
-      const missingSummary = await runCapture(missingOnlyOpts, { launchBrowser: launchNever });
-      expect(missingSummary.captures.map((c) => [c.id, c.status])).toEqual([['D17', 'missing-route']]);
-      expect(launchNever).not.toHaveBeenCalled();
+      const d17Dir = join(tmp, 'd17-rev5');
+      mkdirSync(d17Dir, { recursive: true });
+      writeFileSync(join(d17Dir, 'D17-sidebar-collapsed.png'), png);
+      const d17Opts = parseCaptureArgs(['--out-dir', outDir, '--only', 'D17'], tmp, {});
+      d17Opts.refs = { rev5: d17Dir, batch: batchDir, rev6: missingRev6 };
+      const d17Summary = await runCapture(d17Opts, { launchBrowser: async () => batchBrowser });
+      expect(d17Summary.captures.map((c) => [c.id, c.routeId, c.status])).toEqual([['D17', 'D17', 'ok']]);
 
       const fullAllDirRev5 = join(tmp, 'full-rev5');
       const fullAllDirRev6 = join(tmp, 'full-rev6');
@@ -757,9 +761,11 @@ describe('v3-visual parity report formatter', () => {
     expect(noteForCapture({ ...base, id: 'UNKNOWN-2', suite: 'rev5', diffRatio: 0.1, rev6DiffRatio: 0.05 })).toContain(
       'within minor font',
     );
-    expect(noteForCapture({ ...base, id: 'D17', routeId: null, status: 'missing-route', aliasNote: 'Custom alias' })).toContain(
-      'Not registered in fixtureRegistry',
+    expect(noteForCapture({ ...base, id: 'UNKNOWN-3', routeId: null, status: 'missing-route', aliasNote: 'Custom alias' })).toBe(
+      'missing-route',
     );
+    expect(noteForCapture({ ...base, id: 'D17', diffRatio: 0.1 })).toContain('Composed fixture');
+    expect(noteForCapture({ ...base, id: 'M42', diffRatio: 0.7 })).toContain('prototype test controls');
     expect(noteForCapture({ ...base, id: 'T02', status: 'error', error: 'HTTP 500', diffRatio: null })).toBe('HTTP 500');
     expect(
       noteForCapture({

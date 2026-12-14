@@ -194,12 +194,13 @@ export function isCaptureFailure(record: RenderCaptureRecord): boolean {
   );
 }
 
-/** Returns exit code 1 when any capture errored, missed its reference, had a dimension/aspect mismatch, raised a runtime pageerror, or when a prototype comparison errored. */
+/** Returns exit code 1 when any capture errored, missed its reference or its route (every target is required), had a dimension/aspect mismatch, raised a runtime pageerror, or when a prototype comparison errored. */
 export function computeExitCode(
   summary: Pick<VisualRunSummary, 'captures'> & { prototypeRev5VsRev6?: PrototypeCompareRecord[] },
 ): number {
   const hasPrototypeFailure = summary.prototypeRev5VsRev6?.some((p) => p.status === 'error') ?? false;
-  return summary.captures.some(isCaptureFailure) || hasPrototypeFailure ? 1 : 0;
+  const hasMissingRoute = summary.captures.some((c) => c.status === 'missing-route');
+  return summary.captures.some(isCaptureFailure) || hasMissingRoute || hasPrototypeFailure ? 1 : 0;
 }
 
 /** Closes all contexts and the browser without letting a single context failure leak the browser process. */
@@ -525,6 +526,7 @@ async function main(): Promise<void> {
   const errors = summary.captures.filter(isCaptureFailure).length;
   console.log(`Done: ${ok} ok, ${missing} missing-route, ${errors} errors. Summary: ${join(opts.outDir, 'summary.json')}`);
   process.exitCode = computeExitCode(summary);
+  if (missing > 0) console.error(`FAIL: ${missing} required render target(s) have no /dev/v3 route; register them in src/v3/fixtures/registry.ts.`);
 }
 
 const invokedAsCli = /(?:^|[\\/])capture(?:\.(?:ts|js))?$/.test(process.argv[1] || '');

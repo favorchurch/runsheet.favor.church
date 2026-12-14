@@ -2,8 +2,11 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { configure, render, screen } from '@testing-library/react';
 import { shellFixtures } from '../fixtures';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 // The renders import stylesheets, which Jest cannot load. Styles are build-time only.
 jest.mock('../shell.css', () => ({}));

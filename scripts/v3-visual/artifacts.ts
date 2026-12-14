@@ -247,9 +247,10 @@ async function renderGroupWithBudget(
       batch.length === 1,
     );
     if (buffer.length > targetBytes && batch.length > 1) {
-      const mid = Math.ceil(batch.length / 2);
-      queue.unshift(batch.slice(mid));
-      queue.unshift(batch.slice(0, mid));
+      // Keep as many renders as the target allows (with headroom) so sheets fill up and the file count stays small.
+      const keep = Math.min(batch.length - 1, Math.max(1, Math.floor((batch.length * targetBytes * 0.9) / buffer.length)));
+      queue.unshift(batch.slice(keep));
+      queue.unshift(batch.slice(0, keep));
       continue;
     }
     if (buffer.length > maxBytes) {
@@ -272,9 +273,9 @@ function buildGroupSpecs(captures: RenderCaptureRecord[]): SheetGroupSpec[] {
     const desktop = bucket.filter((c) => c.viewport === '1440x900@1x');
     const other = bucket.filter((c) => c.viewport !== '390x844@2x' && c.viewport !== '1440x900@1x');
 
-    if (mobile.length > 0) specs.push({ kind, slug: 'mobile', columns: 2, maxPerSheet: 12, records: mobile });
-    if (desktop.length > 0) specs.push({ kind, slug: 'desktop', columns: 1, maxPerSheet: 7, records: desktop });
-    if (other.length > 0) specs.push({ kind, slug: 'other', columns: 1, maxPerSheet: 9, records: other });
+    if (mobile.length > 0) specs.push({ kind, slug: 'mobile', columns: 2, maxPerSheet: 15, records: mobile });
+    if (desktop.length > 0) specs.push({ kind, slug: 'desktop', columns: 1, maxPerSheet: 9, records: desktop });
+    if (other.length > 0) specs.push({ kind, slug: 'other', columns: 1, maxPerSheet: 14, records: other });
   };
 
   pushBucket('material', okCaptures.filter((c) => isMaterialCapture(c)));
