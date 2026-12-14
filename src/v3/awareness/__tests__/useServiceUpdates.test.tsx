@@ -288,6 +288,23 @@ describe('opening a service', () => {
 });
 
 describe('a change landing while open', () => {
+  it('keeps an earlier row tinted for its full 1.6 s when a second change lands on another row', async () => {
+    const s = store();
+    const { hook } = setup(s, { pollMs: 1_000 });
+    await flush();
+    land(s, entry(1, PAOLO, ACT.mc2));
+    await advance(1_000);
+    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
+    land(s, entry(2, PAOLO, ACT.sermon));
+    await advance(1_000);
+    expect(Array.from(hook.result.current.flash).sort()).toEqual([ACT.mc2, ACT.sermon].sort());
+    // MC2 ends on its own clock, 1.6 s after it landed; the sermon keeps its own tint.
+    await advance(FLASH_MS - 1_000 + 10);
+    expect(Array.from(hook.result.current.flash)).toEqual([ACT.sermon]);
+    await advance(1_000);
+    expect(hook.result.current.flash.size).toBe(0);
+  });
+
   it('tints the row once for 1.6 s, toasts who changed what and reloads the plan', async () => {
     const s = store();
     const { client, onRemoteChange, hook } = setup(s);
