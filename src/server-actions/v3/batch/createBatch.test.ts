@@ -147,12 +147,20 @@ describe('createBatch: Upcoming dates', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('refuses more than 12 dates for an open-ended schedule', async () => {
+  it('creates every date Rock lists for an open-ended schedule, and refuses one more', async () => {
     asEditor();
     schedules = SCHEDULES.map((s) => (s.Id === 55 ? { ...s, EffectiveEndDate: null } : s));
-    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 13 }));
-    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 12.' } });
+    const options = await getBatchOptions({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55 });
+    const max = options.ok ? options.options.upcoming?.max ?? 0 : 0;
+    expect(max).toBeGreaterThan(12);
+
+    const over = await createBatch(sundayBatch({ mode: 'upcoming', count: max + 1 }));
+    expect(over).toEqual({ ok: false, code: 'validation', fieldErrors: { count: `Enter a number from 2 to ${max}.` } });
     expect(create).not.toHaveBeenCalled();
+
+    const all = await createBatch(sundayBatch({ mode: 'upcoming', count: max }));
+    expect(statuses(all)).toHaveLength(max);
+    expect(create).toHaveBeenCalledTimes(max);
   });
 
   it('refuses it when the schedule has no date after the chosen one', async () => {
@@ -327,14 +335,14 @@ describe('createBatch: failures and Try again', () => {
     expect(createdTitles()).toEqual(['MNL Crowne // January 10, 2027 // 9AM']);
   });
 
-  it.each([1, 13, undefined])('refuses a retry with a count of %p and creates nothing', async (count) => {
+  it.each([1, 0, 2.5, undefined])('refuses a retry with a count of %p and creates nothing', async (count) => {
     asEditor();
     const result = await createBatch(sundayBatch({ mode: 'upcoming', count: count as number, only: ['55:2026-12-20'] }));
-    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 12.' } });
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 7.' } });
     expect(create).not.toHaveBeenCalled();
   });
 
-  it.each([8, 12])('accepts a retry with a first-run count of %p past what Rock lists now', async (count) => {
+  it.each([8, 30])('accepts a retry with a first-run count of %p past what Rock lists now', async (count) => {
     asEditor();
     const result = await createBatch(sundayBatch({ mode: 'upcoming', count, only: ['55:2026-12-20'] }));
     expect(statuses(result)).toEqual(['created']);
