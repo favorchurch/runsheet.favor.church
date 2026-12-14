@@ -105,7 +105,7 @@ export function parseCaptureArgs(
 
     switch (flag) {
       case '--base-url': {
-        const normalized = takeValue().replace(/\/+$/, '');
+        const normalized = takeValue().trim().replace(/\/+$/, '');
         let parsedUrl: URL;
         try {
           parsedUrl = new URL(normalized);

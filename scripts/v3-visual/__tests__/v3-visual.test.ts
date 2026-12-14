@@ -138,6 +138,9 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
     expect(opts.refs).toEqual({ rev5: '/custom/rev5', batch: '/custom/batch', rev6: '/custom/rev6' });
     expect(opts.skipPrototypeCompare).toBe(true);
     expect(opts.outDir).toBe('/tmp/work/.scratch/f781f495/visual');
+    expect(parseCaptureArgs(['--base-url', ' http://127.0.0.1:4100/ '], '/tmp/work', {}).baseUrl).toBe(
+      'http://127.0.0.1:4100',
+    );
     expect(parseCaptureArgs(['--threshold', '255'], '/tmp/work', {}).threshold).toBe(255);
   });
 
