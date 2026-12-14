@@ -23,8 +23,12 @@ describe('destinations (SPEC section 5)', () => {
     ['/roster', 'roster'],
     ['/roster/', 'roster'],
     ['/services', 'services'],
-    ['/services/123', 'services'],
+    ['/services/templates', 'services'],
     ['/services/templates/9', 'services'],
+    // Revision 6 (SPEC 13.1): an open service highlights the Runsheet tab, whichever entry was used.
+    ['/services/123', 'runsheet'],
+    ['/services/123/', 'runsheet'],
+    ['/services/123?from=home', 'runsheet'],
     ['/runsheet', 'runsheet'],
     ['/runsheet?service=4', 'runsheet'],
   ])('%p belongs to %p', (path, id) => {

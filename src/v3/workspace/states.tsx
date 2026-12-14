@@ -3,6 +3,7 @@
 import { ArrowLeftIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import type { ReactNode } from 'react';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
@@ -16,13 +17,16 @@ export function BackLink({ href = '/services' }: { href?: string }) {
   );
 }
 
-/** Loading: the service header and a timeline skeleton in its final shape (M33). */
-export function WorkspaceSkeleton({ title, sub }: { title?: string; sub?: string }) {
+/**
+ * Loading: the service header and a timeline skeleton in its final shape (M33, R6-P19). The Runsheet
+ * tab has no Back (SPEC 13.1).
+ */
+export function WorkspaceSkeleton({ title, sub, back = true }: { title?: ReactNode; sub?: ReactNode; back?: boolean }) {
   return (
     <div className="v3-ws" aria-busy="true">
       <header className="v3-svc-top v3-ws-top">
-        <div className="v3-svc-bar">
-          <BackLink />
+        <div className={back ? 'v3-svc-bar' : 'v3-svc-bar v3-ws-tab'}>
+          {back ? <BackLink /> : null}
           <div className="v3-svc-ttl">
             {title ? (
               <h1>{title}</h1>

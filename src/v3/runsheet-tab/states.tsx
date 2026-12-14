@@ -4,32 +4,16 @@ import { ArrowPathIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, Note, VisuallyHidden } from '@/v3/ui';
+import { Button, Note } from '@/v3/ui';
+import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import { describeService, type TabService } from './schedule';
 
-const SKELETON_ROWS = 7;
-
-/** Loading: the page header and a timeline skeleton in its final shape. */
+/**
+ * Loading: the Runsheet tab is the service workspace (SPEC 13.1), so it loads as one: the workspace
+ * header without Back, and a timeline skeleton in its final shape. Which service opens is not known yet.
+ */
 export function RunsheetTabSkeleton() {
-  return (
-    <div className="v3-ws v3-rt" aria-busy="true">
-      <PageHeader title="Runsheet" sub={<VisuallyHidden>Loading the service for today</VisuallyHidden>} />
-      <ul className="v3-ws-sk-list v3-rt-sk" aria-hidden="true">
-        {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-          <li key={index}>
-            <span>
-              <span className="v3-ws-sk v3-ws-sk-time" />
-              <span className="v3-ws-sk v3-ws-sk-dur" />
-            </span>
-            <span>
-              <span className="v3-ws-sk v3-ws-sk-t" data-row={index % 4} />
-              <span className="v3-ws-sk v3-ws-sk-s" data-row={index % 3} />
-            </span>
-          </li>
-        ))}
-      </ul>
-    </div>
-  );
+  return <WorkspaceSkeleton back={false} />;
 }
 
 /** No service today: names the next one when there is one. */

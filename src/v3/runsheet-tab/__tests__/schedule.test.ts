@@ -1,10 +1,8 @@
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import {
-  campusTimeLine,
   chooseService,
   describeService,
-  earlierSummary,
-  elapsedCount,
   formatServiceDate,
   nextService,
   parseServiceParam,
@@ -81,8 +79,11 @@ describe('nextService', () => {
   });
 });
 
-describe('chooseService', () => {
-  const today = servicesToday(CHANNELS, SUNDAY_947, 'MNL');
+describe('chooseService (R10)', () => {
+  // 9:00 runs 8:00 to 10:46, 11:00 runs 10:00 to 12:46 (first activity start to planned end).
+  const windows: Record<number, { start: number; end: number }> = { 1: { start: 480, end: 646 }, 2: { start: 600, end: 766 } };
+  const today = servicesToday(CHANNELS, SUNDAY_947, 'MNL').map((s) => ({ ...s, window: windows[s.id] }));
+  const at = (iso: string) => new Date(iso);
 
   it('opens the one asked for when it is one of today', () => {
     expect(chooseService(today, 2, SUNDAY_947)?.id).toBe(2);
@@ -93,9 +94,19 @@ describe('chooseService', () => {
     expect(chooseService(today, 999, SUNDAY_947)?.id).toBe(1);
   });
 
-  it('defaults to the latest service that has started, else the first', () => {
-    expect(chooseService(today, null, new Date('2026-12-13T03:30:00Z'))?.id).toBe(2); // 11:30 AM
-    expect(chooseService(today, null, new Date('2026-12-12T23:00:00Z'))?.id).toBe(1); // 7:00 AM
+  it('opens the service running now, by its first activity and planned end, not its name', () => {
+    expect(chooseService(today, null, at('2026-12-13T00:10:00Z'))?.id).toBe(1); // 8:10 AM, before the 9:00 start time
+    expect(chooseService(today, null, SUNDAY_947)?.id).toBe(1);
+    expect(chooseService(today, null, at('2026-12-13T03:20:00Z'))?.id).toBe(2); // 11:20 AM: 9:00 has ended
+  });
+
+  it('opens the one that started last when two run at once', () => {
+    expect(chooseService(today, null, at('2026-12-13T02:30:00Z'))?.id).toBe(2); // 10:30 AM: both running
+  });
+
+  it('opens the next one today when none is running, else the last one', () => {
+    expect(chooseService(today, null, at('2026-12-12T23:15:00Z'))?.id).toBe(1); // 7:15 AM
+    expect(chooseService(today, null, at('2026-12-13T05:00:00Z'))?.id).toBe(2); // 1:00 PM, both ended
   });
 
   it('is null when there is no service today', () => {
@@ -104,47 +115,50 @@ describe('chooseService', () => {
 
   describe('with planned windows that disagree with the names', () => {
     // Named 9AM and 11AM, but the plans say the 9AM runsheet starts at 10:00 and the 11AM one at 9:00.
-    const windows = new Map([
-      [1, { start: 600, end: 720 }],
-      [2, { start: 540, end: 720 }],
-    ]);
-    const TEN_FIFTEEN = new Date('2026-12-13T02:15:00Z'); // 10:15 AM Manila
-    const ELEVEN_FIFTEEN = new Date('2026-12-13T03:15:00Z'); // both names have started
+    const withWindows = (byId: Record<number, { start: number; end: number }>) =>
+      servicesToday(CHANNELS, SUNDAY_947, 'MNL').map((s) => ({ ...s, window: byId[s.id] }));
+    const disagreeing = withWindows({ 1: { start: 600, end: 720 }, 2: { start: 540, end: 720 } });
+    const TEN_FIFTEEN = at('2026-12-13T02:15:00Z'); // 10:15 AM Manila
+    const ELEVEN_FIFTEEN = at('2026-12-13T03:15:00Z'); // both names have started
 
-    it('opens the running service whose planned window starts last, whatever the name order', () => {
-      expect(chooseService(today, null, ELEVEN_FIFTEEN, windows)?.id).toBe(1);
-      expect(chooseService([...today].reverse(), null, ELEVEN_FIFTEEN, windows)?.id).toBe(1);
-      expect(chooseService(today, null, ELEVEN_FIFTEEN)?.id).toBe(2); // names alone say the 11AM one
+    it('opens the running service whose planned window starts last, whatever the row order', () => {
+      expect(chooseService(disagreeing, null, ELEVEN_FIFTEEN)?.id).toBe(1);
+      expect(chooseService([...disagreeing].reverse(), null, ELEVEN_FIFTEEN)?.id).toBe(1);
+    });
+
+    it('keeps the first row when two running windows start together', () => {
+      const tied = withWindows({ 1: { start: 540, end: 600 }, 2: { start: 540, end: 600 } });
+      expect(chooseService(tied, null, SUNDAY_947)?.id).toBe(1);
+      expect(chooseService([...tied].reverse(), null, SUNDAY_947)?.id).toBe(2);
     });
 
     it('prefers a running service over a later-starting one that has ended', () => {
-      const ended = new Map([
-        [1, { start: 540, end: 720 }],
-        [2, { start: 570, end: 600 }],
-      ]);
-      expect(chooseService(today, null, ELEVEN_FIFTEEN, ended)?.id).toBe(1);
+      const ended = withWindows({ 1: { start: 540, end: 720 }, 2: { start: 570, end: 600 } });
+      expect(chooseService(ended, null, ELEVEN_FIFTEEN)?.id).toBe(1);
     });
 
-    it('falls back to the latest started when none is running', () => {
-      const allEnded = new Map([
-        [1, { start: 480, end: 520 }],
-        [2, { start: 500, end: 540 }],
-      ]);
-      expect(chooseService(today, null, TEN_FIFTEEN, allEnded)?.id).toBe(2);
+    it('opens the latest-starting one when all have ended, whatever the row order', () => {
+      const allEnded = withWindows({ 1: { start: 500, end: 540 }, 2: { start: 480, end: 520 } });
+      expect(chooseService(allEnded, null, TEN_FIFTEEN)?.id).toBe(1);
+      expect(chooseService([...allEnded].reverse(), null, TEN_FIFTEEN)?.id).toBe(1);
     });
 
-    it('opens the earliest planned start when none has started, and keeps the first row on a tie', () => {
-      const early = new Date('2026-12-12T22:00:00Z'); // 6:00 AM Manila
-      expect(chooseService(today, null, early, windows)?.id).toBe(2);
-      const tied = new Map([
-        [1, { start: 540, end: 600 }],
-        [2, { start: 540, end: 600 }],
-      ]);
-      expect(chooseService(today, null, SUNDAY_947, tied)?.id).toBe(1);
+    it('opens the earliest planned start when none has started, whatever the row order', () => {
+      const early = at('2026-12-12T22:00:00Z'); // 6:00 AM Manila
+      expect(chooseService(disagreeing, null, early)?.id).toBe(2);
+      expect(chooseService([...disagreeing].reverse(), null, early)?.id).toBe(2);
+    });
+
+    it('keeps the first row on a tie when none has started or all have ended', () => {
+      const tied = withWindows({ 1: { start: 480, end: 520 }, 2: { start: 480, end: 520 } });
+      for (const when of [at('2026-12-12T22:00:00Z'), TEN_FIFTEEN]) {
+        expect(chooseService(tied, null, when)?.id).toBe(1);
+        expect(chooseService([...tied].reverse(), null, when)?.id).toBe(2);
+      }
     });
 
     it('still honors a request for one of today', () => {
-      expect(chooseService(today, 2, TEN_FIFTEEN, windows)?.id).toBe(2);
+      expect(chooseService(disagreeing, 2, TEN_FIFTEEN)?.id).toBe(2);
     });
   });
 });

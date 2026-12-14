@@ -200,13 +200,6 @@
   }
 }
 
-/* the Timeline / Bulk edit switch is offered at 900 and up only */
-@media (max-width: 899px) {
-  .v3 .v3-ed-switch {
-    display: none;
-  }
-}
-
 /* 600 to 899: a 480 drawer with a scrim (under 600 the editor is full screen, workspace.css) */
 @media (min-width: 600px) and (max-width: 899px) {
   .v3 .v3-ws-editor {

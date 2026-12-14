@@ -38,7 +38,8 @@ export function D14RemoteChangeArrives() {
   const client = useMemo(() => d14Client(Date.now()), []);
   const [roles, setRoles] = useState(plan.keyRoles);
   const updates = useServiceUpdates({ channelId: plan.channelId, activities: plan.activities, client, toastMs: Infinity, pollMs: 300 });
-  // T11's editing props sit alongside the awareness ones, as on the real route.
+  // T11's editing props sit alongside the awareness ones, as on the real route; T21's bar holds the
+  // presence beside the Timeline / Bulk edit switch.
   const editing = useActivityEditing({ plan, save: fixtureSave, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline: false });
   const historyClient = useMemo(() => fixtureHistoryClient(), []);
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -61,12 +62,7 @@ export function D14RemoteChangeArrives() {
         changes={updates.changes}
         flash={updates.flash}
         editing={updates.editing}
-        headerTools={
-          <>
-            <PresenceAvatars people={updates.others} />
-            {editing.headerTools}
-          </>
-        }
+        presence={<PresenceAvatars people={updates.others} />}
         moreItems={moreItems}
         roleOptions={ROLE_OPTIONS}
         onChangeRole={(role, value) => setRoles((prev) => prev.map((r) => (r.role === role ? { ...r, value } : r)))}

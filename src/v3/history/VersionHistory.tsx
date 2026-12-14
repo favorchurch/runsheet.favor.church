@@ -26,6 +26,8 @@ export interface VersionHistoryProps {
   offline?: boolean;
   /** A restore saved at least one field: reload the plan. */
   onRestored?: () => void;
+  /** T21: a planner reading a running service sees the versions without Restore (SPEC 13.4, R4). */
+  readFirst?: boolean;
   /** Fixtures and tests: a fixed clock and time zone for the version times. */
   now?: Date;
   timeZone?: string;
@@ -33,7 +35,8 @@ export interface VersionHistoryProps {
 
 const ROW_COLUMNS = { gridTemplateColumns: 'minmax(0, 1fr) auto' } as const;
 /** The versions sit in one card (D10, M40); the last row's rule is the card's edge. */
-const CARD = { border: '1px solid var(--rule)', borderRadius: 'var(--r2)', background: 'var(--surface)', overflow: 'hidden' } as const;
+/** The list as one card: the v3-panel surface, rule and radius tokens, rows edge to edge. */
+const CARD = { padding: 0, overflow: 'hidden' } as const;
 
 function outcomeOf(total: number, saved: number, conflicts: number, failure: string | null, when: string): Outcome {
   if (failure) {
@@ -56,7 +59,8 @@ function outcomeOf(total: number, saved: number, conflicts: number, failure: str
  * summary, newest first. Restore asks first, then writes the older values back through saveField,
  * so the restore itself is a new version on top and nothing is erased. Viewers see the list only.
  */
-export function VersionHistory({ open, onClose, plan, client, offline = false, onRestored, now, timeZone }: VersionHistoryProps) {
+export function VersionHistory({ open, onClose, plan, client, offline = false, onRestored, readFirst = false, now, timeZone }: VersionHistoryProps) {
+  const canRestore = plan.canEdit && !readFirst;
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [confirm, setConfirm] = useState<HistoryVersion | null>(null);
   const [restoring, setRestoring] = useState(false);
@@ -147,7 +151,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
     body = <p className="v3-muted">No saved changes yet.</p>;
   } else {
     body = (
-      <ul className="v3-rows" aria-label="Versions" style={CARD}>
+      <ul className="v3-rows v3-panel" aria-label="Versions" style={CARD}>
         {versions.map((version, index) => (
           <li key={version.revision} style={index === versions.length - 1 ? { borderBottom: 0 } : undefined}>
             <div className="v3-row" style={ROW_COLUMNS}>
@@ -159,7 +163,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
               </span>
               {index === 0 ? (
                 <span className="v3-row-m">Current</span>
-              ) : plan.canEdit ? (
+              ) : canRestore ? (
                 <Button onClick={() => setConfirm(version)} disabled={restoring}>
                   Restore<VisuallyHidden> the version from {when(version)}</VisuallyHidden>
                 </Button>
@@ -174,12 +178,15 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   return (
     <>
       <Dialog open={open} onClose={onClose} title="Version history" size="wide">
-        <p className="v3-muted">Every saved change is a version. Restoring adds a new version on top. Nothing is erased.</p>
+        <p className="v3-muted">
+          Every saved change is a version. Restoring adds a new version on top. Nothing is erased.
+          {plan.canEdit && readFirst ? ' Turn on Edit to restore a version.' : ''}
+        </p>
         {outcome ? <Note tone={outcome.tone}>{outcome.text}</Note> : null}
         {body}
       </Dialog>
       <Dialog
-        open={open && confirm !== null}
+        open={open && canRestore && confirm !== null}
         onClose={() => !restoring && setConfirm(null)}
         title="Restore this version?"
         closeOnScrim={!restoring}

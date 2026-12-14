@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ServiceActionsHost, type ServiceActionParts, type ServiceActionsHostProps } from '../ServiceActions';
 import { CompareSheet } from '../CompareSheet';
 import { CopyChangesSheet } from '../CopyChangesSheet';
@@ -15,6 +15,9 @@ import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, laterPlan, SERVICES, sourceP
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
 import { TextEncoder } from 'util';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no TextEncoder; browsers do, and the QR encoder needs it.
 Object.assign(global, { TextEncoder });

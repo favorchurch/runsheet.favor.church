@@ -7,10 +7,12 @@ import {
   DocumentDuplicateIcon,
   ShareIcon,
   TrashIcon,
+  UserIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { APP_URL } from '@/constants/client';
+import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
@@ -63,27 +65,38 @@ export interface ServiceActionsHostProps {
   growSyncHref?: string;
   /** Moves to another page (router.push). Defaults to a full page load. */
   navigate?: (href: string) => void;
+  /**
+   * T21: a planner reading a running service (SPEC 13.4, R4). The menu keeps Share, Export PDF,
+   * Version history, Duplicate and Compare, then says "Turn on Edit for more actions."
+   */
+  readFirst?: boolean;
+  /** T21: the Runsheet tab under 900 ends the menu with Account (SPEC 13.1, R6). */
+  onAccount?: () => void;
   /** Open a sheet on first render (fixtures and deep links). */
   initialSheet?: ActionSheet;
   initialSong?: SongRef;
 }
 
 const TOAST_MS = 6000;
-const WIDE_QUERY = '(min-width: 1180px)';
+/** The wide layout breakpoint (SPEC section 4). */
+const WIDE_MIN_WIDTH = 1180;
+const WIDE_QUERY = `(min-width: ${WIDE_MIN_WIDTH}px)`;
+const NARROW_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px)`;
+export const TURN_ON_EDIT = 'Turn on Edit for more actions.';
 const NEEDS_CONNECTION = 'Needs a connection';
 
-/** True at 1180 and up, where Share sits in the header and leaves the menu. False on the server and first paint. */
-function useWide(): boolean {
-  const [wide, setWide] = useState(false);
+/** Whether a media query matches. False on the server and first paint. */
+function useMedia(media: string): boolean {
+  const [matches, setMatches] = useState(false);
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const query = window.matchMedia(WIDE_QUERY);
-    const sync = () => setWide(query.matches);
+    const query = window.matchMedia(media);
+    const sync = () => setMatches(query.matches);
     sync();
     query.addEventListener('change', sync);
     return () => query.removeEventListener('change', sync);
-  }, []);
-  return wide;
+  }, [media]);
+  return matches;
 }
 
 const icon = (Icon: typeof ShareIcon) => <Icon aria-hidden="true" className="v3-ic" />;
@@ -108,7 +121,9 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   const { plan, api, children } = props;
   const online = useOnline();
   const offline = props.offline ?? !online;
-  const wide = useWide();
+  // Share sits in the header at 1180 and up and leaves the menu.
+  const wide = useMedia(WIDE_QUERY);
+  const narrow = useMedia(NARROW_QUERY);
   const now = useMemo(() => props.now ?? new Date(), [props.now]);
   const navigate = props.navigate ?? ((href: string) => window.location.assign(href));
   const [sheet, setSheet] = useState<ActionSheet | null>(props.initialSheet ?? null);
@@ -122,6 +137,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   }, [toast]);
 
   const canEdit = plan.canEdit;
+  const readFirst = canEdit && Boolean(props.readFirst);
   const open = (next: ActionSheet) => () => setSheet(next);
   const close = () => setSheet(null);
   /** A sheet that finishes after it was closed, or after another sheet opened, must not close that one. */
@@ -144,6 +160,13 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
     items.push(
       { id: 'duplicate', label: needsConnection('Duplicate', offline), icon: icon(DocumentDuplicateIcon), disabled: offline, separatorBefore: true, onSelect: open('duplicate') },
       { id: 'compare', label: needsConnection('Compare with another service', offline), icon: icon(ArrowsRightLeftIcon), disabled: offline, onSelect: open('compare') },
+    );
+  }
+  if (readFirst) {
+    // A caption, not an action: it stays reachable with the arrow keys so it is read.
+    items.push({ id: 'turn-on-edit', label: <span className="v3-ws-menu-cap">{TURN_ON_EDIT}</span>, disabled: true });
+  } else if (canEdit) {
+    items.push(
       { id: 'propagate', label: needsConnection('Copy changes to other services', offline), icon: icon(ArrowTopRightOnSquareIcon), disabled: offline, onSelect: open('copy') },
       {
         id: 'grow-sync',
@@ -153,6 +176,10 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
       },
       { id: 'delete', label: needsConnection('Delete service', offline), icon: icon(TrashIcon), danger: true, disabled: offline, separatorBefore: true, onSelect: open('delete') },
     );
+  }
+
+  if (props.onAccount && narrow) {
+    items.push({ id: 'account', label: 'Account', icon: icon(UserIcon), separatorBefore: true, onSelect: props.onAccount });
   }
 
   const headerTools = (
@@ -189,10 +216,10 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         />
       ) : null}
       {canEdit && sheet === 'compare' ? (
-        <CompareSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onCopyChanges={() => setSheet('copy')} />
+        <CompareSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onCopyChanges={readFirst ? undefined : () => setSheet('copy')} />
       ) : null}
-      {canEdit && sheet === 'copy' ? <CopyChangesSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
-      {canEdit && sheet === 'delete' ? (
+      {canEdit && !readFirst && sheet === 'copy' ? <CopyChangesSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
+      {canEdit && !readFirst && sheet === 'delete' ? (
         <DeleteServiceSheet
           channelId={plan.channelId}
           label={label || plan.name}

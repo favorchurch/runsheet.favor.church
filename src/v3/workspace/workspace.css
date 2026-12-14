@@ -433,9 +433,6 @@
 
 /* ---------- 900 and up: rail beside, the view selector centred on the timeline ---------- */
 @media (min-width: 900px) {
-  .v3 .v3-ws-desk {
-    display: inline;
-  }
   .v3 .v3-ws-fab {
     left: calc(var(--rail) + (100vw - var(--rail)) / 2);
     bottom: var(--s5);
@@ -467,10 +464,258 @@
   .v3 .v3-ws-narrow {
     display: none;
   }
-  .v3 .v3-ws-wide {
+  .v3 .v3-ws-wide,
+  .v3 .v3-ws-desk {
     display: inline;
   }
   .v3 .v3-ws-fab {
     left: calc(var(--rail) + (100vw - var(--rail) - var(--side)) / 2);
+  }
+}
+
+/* ================= revision 6 (SPEC 13): one workspace per service, read-first while live ================= */
+
+/* ---------- sub line: Live and Ended are bold words in the text colour, never colour alone ---------- */
+.v3 .v3-ws-live {
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.v3 .v3-ws-live .v3-ic-s {
+  display: inline-block;
+  vertical-align: text-bottom;
+  margin-right: 2px;
+}
+.v3 .v3-ws-ended {
+  font-weight: 700;
+  color: var(--ink);
+}
+/* While running, the date steps aside so campus and venue stay visible. */
+@media (max-width: 599px) {
+  .v3 .v3-ws-date-live {
+    display: none;
+  }
+}
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3 .v3-ws-date-live {
+    display: none;
+  }
+}
+
+/* ---------- the Runsheet tab's title is the service picker: the whole title block is its hit area ---------- */
+/* the menu opens out of the title, so the title does not clip; the name itself truncates */
+.v3 .v3-ws-top h1:has(.v3-ws-pick) {
+  overflow: visible;
+}
+.v3 .v3-ws-top h1 .v3-pop {
+  font-family: var(--f-ui);
+  font-size: var(--t-m);
+  font-weight: 400;
+  line-height: 1.3;
+  white-space: normal;
+}
+.v3 .v3-ws-top h1 .v3-menu-wrap {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: top;
+}
+.v3 .v3-ws-pick {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: calc(var(--s1) * 1.5);
+  max-width: 100%;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  border-radius: var(--r1);
+}
+.v3 .v3-ws-pick::after {
+  content: '';
+  position: absolute;
+  inset: calc(var(--s1) * -1.5) 0;
+}
+.v3 .v3-ws-pick:focus-visible {
+  outline-offset: 0;
+}
+.v3 .v3-ws-pick-t {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ---------- workspace bar (13.3) ---------- */
+.v3 .v3-wsbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.v3 .v3-wsbar-gap {
+  flex: 1;
+  min-width: 0;
+}
+.v3 .v3-wsbar-msg {
+  min-width: 0;
+  font-size: var(--t-s);
+  line-height: 1.3;
+  color: var(--muted);
+}
+.v3 .v3-wsbar .v3-seg,
+.v3 .v3-wsbar .v3-btn {
+  flex: none;
+}
+.v3 .v3-wsbar .v3-seg .v3-ic {
+  display: none;
+}
+/* Under 360 the button reads "Finish" and other editors leave the bar while editing. */
+.v3 .v3-ws-top[data-tiny] .v3-wsbar-long,
+.v3 .v3-ws-top[data-tiny] .v3-wsbar[data-state='live-edit'] .v3-presence,
+.v3 .v3-ws-top[data-tiny] .v3-wsbar .v3-presence .v3-avatar + .v3-avatar {
+  display: none;
+}
+
+/* read-first More menu: "Turn on Edit for more actions." is a caption, not an action */
+.v3 .v3-ws-top .v3-opt:has(.v3-ws-menu-cap) {
+  min-height: 0;
+  padding-top: var(--s1);
+  padding-bottom: var(--s2);
+  opacity: 1;
+  cursor: default;
+}
+.v3 .v3-ws-menu-cap {
+  font-size: var(--t-s);
+  font-weight: 400;
+  color: var(--muted);
+}
+
+/* ---------- Earlier band and the campus time line of a running service ---------- */
+.v3 .v3-ws-earlier {
+  background: var(--sunk);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-earlier button {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  min-height: var(--touch);
+  padding: 0 var(--s4);
+  font-size: var(--t-s);
+  color: var(--muted);
+  text-align: left;
+}
+.v3 .v3-ws-earlier button:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-ws-earlier b {
+  color: var(--ink);
+  font-weight: 700;
+}
+.v3 .v3-ws-tog {
+  margin-left: auto;
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 .v3-ws-now {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s1) var(--s4);
+  min-height: var(--s7);
+  font-size: var(--t-s);
+  line-height: 1.4;
+  color: var(--muted);
+  background: var(--sunk);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-ws-now .v3-ic-s {
+  flex: none;
+}
+.v3 .v3-rt-sk {
+  border-top: 1px solid var(--rule);
+}
+
+/* ---------- under 900: the bar is the second row of the dark header, 52px, a rule above ---------- */
+@media (max-width: 899px) {
+  .v3 .v3-ws-top .v3-svc-bar {
+    flex-wrap: wrap;
+  }
+  .v3 .v3-ws-top .v3-svc-tools {
+    display: contents;
+  }
+  .v3 .v3-wsbar {
+    order: 10;
+    flex: 0 0 100%;
+    min-height: var(--row-quiet);
+    margin-top: var(--s2);
+    padding: var(--s2) 0 0 var(--s2);
+    border-top: 1px solid var(--nav-cur);
+  }
+  .v3 .v3-ws-top .v3-ws-tab {
+    padding-left: var(--s4);
+  }
+  .v3 .v3-ws-tab .v3-wsbar {
+    padding-left: 0;
+  }
+  /* on the dark header: Finish editing is a light fill, initials are light discs */
+  .v3 .v3-ws-top .v3-btn-primary {
+    background: var(--nav-ink);
+    color: var(--nav-bg);
+    border-color: var(--nav-ink);
+  }
+  .v3 .v3-ws-top .v3-avatar-s {
+    background: var(--nav-ink);
+    color: var(--nav-bg);
+    border-color: var(--nav-bg);
+  }
+}
+@media (hover: hover) and (max-width: 899px) {
+  .v3 .v3-ws-top .v3-btn-primary:hover:not(:disabled) {
+    background: var(--surface);
+  }
+}
+/* phone landscape (600 to 899 wide, 560 or less high): the bar joins the header row, as at 900 */
+@media (min-width: 600px) and (max-width: 899px) {
+  .v3 .v3-ws-top[data-landscape] .v3-svc-bar {
+    flex-wrap: nowrap;
+  }
+  .v3 .v3-ws-top[data-landscape] .v3-wsbar {
+    order: 0;
+    flex: none;
+    min-height: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  .v3 .v3-ws-top[data-landscape] .v3-wsbar-gap,
+  .v3 .v3-ws-top[data-landscape] .v3-wsbar-msg {
+    display: none;
+  }
+}
+
+/* ---------- 900 and up: the bar sits in the header row, between the sync chip and Share ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-wsbar-gap,
+  .v3 .v3-wsbar-msg {
+    display: none;
+  }
+  .v3 .v3-ws-earlier button,
+  .v3 .v3-ws-now {
+    padding-left: var(--s5);
+    padding-right: var(--s5);
+  }
+}
+/* 1180 and up: the message, the switch icons and the save time join in */
+@media (min-width: 1180px) {
+  .v3 .v3-wsbar-msg {
+    display: block;
+    margin-right: var(--s1);
+  }
+  .v3 .v3-wsbar .v3-seg .v3-ic {
+    display: block;
   }
 }
