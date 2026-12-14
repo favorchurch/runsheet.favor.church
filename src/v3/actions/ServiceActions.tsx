@@ -182,6 +182,10 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
             close();
             navigate(`/services/${id}`);
           }}
+          onOpenCreated={(id) => {
+            close();
+            navigate(`/services/${id}`);
+          }}
         />
       ) : null}
       {canEdit && sheet === 'compare' ? (
