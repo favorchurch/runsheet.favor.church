@@ -12,6 +12,7 @@ export const BATCH_ERRORS = {
   newSchedule: 'A new schedule creates the runsheet for its first date only.',
   rows: 'Some of those runsheets are not part of this batch any more. Start again.',
   rockUnavailable: 'Could not check Rock for this batch. Nothing was created. Try again.',
+  notReached: 'Not created yet: the batch ran out of time. Try again to create it.',
 } as const;
 
 export interface BatchRequestShape {

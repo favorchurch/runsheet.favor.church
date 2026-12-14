@@ -96,12 +96,12 @@ describe('planBatchOptions: Upcoming dates and course sessions', () => {
     expect(course).toBeNull();
   });
 
-  it('offers at most 12 dates for an open-ended weekly schedule', () => {
-    const dates = Array.from({ length: 20 }, (_, i) => new Date(Date.UTC(2026, 11, 20 + 7 * i)).toISOString().slice(0, 10));
+  it('offers every date Rock lists for an open-ended weekly schedule', () => {
+    const dates = Array.from({ length: 53 }, (_, i) => new Date(Date.UTC(2026, 11, 20 + 7 * i)).toISOString().slice(0, 10));
     const { upcoming } = planBatchOptions({ ...base, occurrences: sundays(dates) });
-    expect(upcoming).toMatchObject({ max: 12, defaultCount: 4 });
-    expect(upcoming?.rows).toHaveLength(12);
-    expect(upcoming?.rows.at(-1)?.date).toBe('2027-03-07');
+    expect(upcoming).toMatchObject({ max: 53, defaultCount: 4 });
+    expect(upcoming?.rows).toHaveLength(53);
+    expect(upcoming?.rows.at(-1)?.date).toBe('2027-12-19');
   });
 
   it('keeps every remaining session of a long Grow course', () => {
