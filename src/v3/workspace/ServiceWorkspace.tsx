@@ -301,8 +301,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
   // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
-  // layout or open activity was asked for, and never without the actions to save with.
-  const editorAllowed = canEdit;
+  // layout or open activity was asked for. Field edits save through their own transport, so the
+  // editor and grid need the edit right, not the structural actions.
+  const editorAllowed = plan.canEdit && !readFirst;
   const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);

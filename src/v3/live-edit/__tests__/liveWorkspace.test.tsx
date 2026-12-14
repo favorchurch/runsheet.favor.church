@@ -14,6 +14,7 @@ import { fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
+import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { PendingWork } from '../finishMessage';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
@@ -371,12 +372,6 @@ describe('bulk edit gate after the T14 restack', () => {
   const BEFORE = at(7, 15); // the 9:00 AM service has not started: no read-first
   const emptyPlan = (canEdit: boolean) => ({ ...fixturePlan({ canEdit, startMinutes: 480 }), channelId: 2291, activities: [] });
 
-  it('C14: an editable plan with no actions to save with gets no grid, even asked for Bulk edit', () => {
-    render(<Harness clock={BEFORE} layout="bulk" extra={{ actions: undefined }} />);
-    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
-  });
-
   it('J8: a viewer on an empty runsheet asked for Bulk edit gets the empty state, no grid', () => {
     render(<Harness canEdit={false} layout="bulk" extra={{ plan: emptyPlan(false) }} />);
     expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
@@ -399,14 +394,15 @@ describe('bulk edit gate after the T14 restack', () => {
   });
 
   it('an add that lands after switching to Bulk edit queues no hidden side editor', async () => {
-    let land: (value: { status: 'saved'; itemId: number }) => void = () => undefined;
+    type Added = Awaited<ReturnType<WorkspaceActions['addActivity']>>;
+    let land: (value: Added) => void = () => undefined;
     const plan = { ...fixturePlan({ canEdit: true, startMinutes: 480 }), channelId: 2291 };
-    const actions = { ...fixtureActions(plan), addActivity: jest.fn(() => new Promise<{ status: 'saved'; itemId: number }>((r) => (land = r))) };
+    const actions: WorkspaceActions = { ...fixtureActions(plan), addActivity: () => new Promise<Added>((r) => (land = r)) };
     render(<Harness clock={BEFORE} extra={{ actions }} />);
     const adds = screen.getAllByRole('button', { name: 'Add activity' });
     fireEvent.click(adds[adds.length - 1]);
     fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    await act(async () => land({ status: 'saved', itemId: 4242 }));
+    await act(async () => land({ status: 'saved', itemId: 4242 } as Added));
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
     expect(screen.queryByText('Editing New activity')).not.toBeInTheDocument();
   });
