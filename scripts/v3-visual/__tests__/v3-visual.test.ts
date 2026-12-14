@@ -668,6 +668,51 @@ describe('v3-visual image diff', () => {
 });
 
 describe('v3-visual parity report formatter', () => {
+  const rev5Base: RenderCaptureRecord = {
+    id: 'D05',
+    suite: 'rev5',
+    routeId: 'D05',
+    refFile: 'D05-timeline.png',
+    viewport: '1440x900@1x',
+    status: 'ok',
+    httpStatus: 200,
+    overflowX: 0,
+    pageErrors: [],
+    diffRatio: 0.11,
+    rev6DiffRatio: 0.5,
+    meanAbsDiff: 0.02,
+    sizeMismatch: false,
+  };
+
+  it('never calls a rev5 render parity when it differs from its rev6 re-render by more than the threshold', () => {
+    const d05 = noteForCapture(rev5Base);
+    expect(d05).toContain('Live badge');
+    expect(d05).toContain('R6-D02');
+    expect(d05).toContain('Owner: src/v3/workspace/fixtures');
+    expect(d05).not.toContain('Parity within');
+
+    expect(noteForCapture({ ...rev5Base, id: 'UNKNOWN-4' })).toBe('Differs from the rev6 re-render by 50.00% and no cause is recorded.');
+    expect(noteForCapture({ ...rev5Base, id: 'UNKNOWN-4', rev6DiffRatio: 0.1 })).toContain('Parity within');
+    expect(noteForCapture({ ...rev5Base, id: 'UNKNOWN-4', rev6DiffRatio: null })).toContain('Parity within');
+  });
+
+  it('lists rev5 renders that differ from rev6 only, with a section explaining why', () => {
+    const summary: VisualRunSummary = {
+      generatedAt: '2026-12-13T14:46:00.000Z',
+      baseUrl: 'http://127.0.0.1:3178',
+      threshold: 16,
+      captures: [rev5Base, { ...rev5Base, id: 'D09', routeId: 'D09', rev6DiffRatio: 0.38 }, { ...rev5Base, id: 'M01', routeId: 'M01', rev6DiffRatio: 0.05 }],
+      prototypeRev5VsRev6: [],
+    };
+    const md = generateRenderParityMarkdown(summary);
+    expect(md).toContain('### Rev5 renders that match the rev5 reference but not the rev6 re-render');
+    expect(md).toContain('2 rev5 renders are within 15% of the rev5 reference but differ from their rev6 re-render by more than 15% (`D05`, `D09`)');
+    expect(md).not.toMatch(/\| (D05|D09) \|[^\n]*Parity within/);
+
+    const none = generateRenderParityMarkdown({ ...summary, captures: [{ ...rev5Base, rev6DiffRatio: 0.05 }] });
+    expect(none).not.toContain('match the rev5 reference but not the rev6 re-render');
+  });
+
   it('surfaces overflow, pageErrors, sizeMismatch, missing-reference, rev6-closer notes, and escapes table cells', () => {
     const base: RenderCaptureRecord = {
       id: 'M01',
