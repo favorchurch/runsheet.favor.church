@@ -126,6 +126,14 @@ describe('Services screen', () => {
     expect(screen.getAllByText('Sunday Service · 9:00 AM').length).toBeGreaterThan(0);
   });
 
+  it('offers no New service or New template when Rock planning options could not be read', () => {
+    renderScreen({ planning: [], planningError: 'Planning options could not be loaded from Rock. Reload to try again.' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Planning options could not be loaded from Rock.');
+    expect(screen.queryByRole('button', { name: 'New service' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New template' })).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Templates' })).toBeInTheDocument();
+  });
+
   it('opens New service and New template', () => {
     renderScreen();
     fireEvent.click(screen.getByRole('button', { name: 'New service' }));

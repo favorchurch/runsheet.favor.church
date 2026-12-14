@@ -8,7 +8,9 @@ import type { TemplateRecord, TemplateType } from '@/lib/v3/templates/model';
 
 /** Template server actions, passed in by the page (or faked by fixtures and tests). */
 export interface TemplateActions {
-  createTemplate: (input: CreateTemplateInput) => Promise<TemplateResult<{ template: TemplateRecord; copyFailed?: true }>>;
+  createTemplate: (
+    input: CreateTemplateInput,
+  ) => Promise<TemplateResult<{ template: TemplateRecord; copyFailed?: true; defaultFailed?: true }>>;
   updateTemplateSettings: (id: number, input: TemplateSettingsInput) => Promise<TemplateResult<{ template: TemplateRecord }>>;
   duplicateTemplate: (id: number, input?: { name?: string }) => Promise<TemplateResult<{ template: TemplateRecord; copyFailed?: true }>>;
   deleteTemplate: (

@@ -391,6 +391,48 @@ describe('New service sheet', () => {
     });
   });
 
+  it('when a new-schedule request never answers, does not say nothing was created and reloads the list', async () => {
+    const getScheduleChoices = jest.fn().mockResolvedValue({ ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' });
+    const createService = jest.fn().mockRejectedValue(new Error('network'));
+    setup({
+      actions: { getScheduleChoices, createService },
+      initialForm: { ...SUNDAY, type: 'events', date: '2026-12-31', schedule: 'new', name: 'New Year Eve Thanksgiving', startTime: '21:00', endTime: '23:30' },
+    });
+    await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.');
+    await act(async () => fireEvent.click(primary()));
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Could not confirm with Rock.');
+    expect(alert).not.toHaveTextContent('Nothing was created');
+    await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
+  });
+
+  it('keeps the newest schedule list when an older request for the same entries answers last', async () => {
+    const added = { id: 600, name: 'New Year Eve Thanksgiving', time: '9PM', categoryId: 2 };
+    const empty = { ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' };
+    const pending: Array<(value: unknown) => void> = [];
+    const getScheduleChoices = jest
+      .fn()
+      .mockResolvedValueOnce(empty)
+      .mockImplementation(() => new Promise((resolve) => pending.push(resolve)));
+    const createService = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: false, code: 'runsheet_failed', message: 'The schedule was added to Rock, but the runsheet could not be created.', scheduleId: 600 })
+      .mockResolvedValue({ ok: false, code: 'validation', fieldErrors: { schedule: 'That schedule is not in Rock for this date any more. Choose another.' } });
+    setup({
+      actions: { getScheduleChoices, createService },
+      initialForm: { ...SUNDAY, type: 'events', date: '2026-12-31', schedule: 'new', name: 'New Year Eve Thanksgiving', startTime: '21:00', endTime: '23:30' },
+    });
+    await screen.findByText('No schedule in Rock for Manila on Thu 31 Dec under Events.');
+    await act(async () => fireEvent.click(primary()));
+    await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
+    // The retry is refused while the first reload is still out, so a second reload starts.
+    await act(async () => fireEvent.click(primary()));
+    await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(3));
+    await act(async () => pending[1]({ ...empty, choices: [added] }));
+    await act(async () => pending[0](empty));
+    expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeInTheDocument();
+  });
+
   it('reloads the list when the server says the chosen schedule is gone', async () => {
     const base = fixtureServiceActions();
     const getScheduleChoices = jest.fn(base.getScheduleChoices);

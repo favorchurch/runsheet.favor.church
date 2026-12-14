@@ -29,10 +29,12 @@ async function activityCount(id: number): Promise<number | null> {
  * the list (archived included for planners; the screen hides it until asked), what New service
  * may offer, and the templates with their activity counts.
  */
+export const PLANNING_ERROR = 'Planning options could not be loaded from Rock. Reload to try again.';
+
 export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData> {
   const [list, planning] = await Promise.all([
     listServices({ archived: true }),
-    getServicePlanningOptions().catch(() => ({ campuses: [] })),
+    getServicePlanningOptions().catch(() => ({ campuses: [], failed: true as const })),
   ]);
   const home = runsheetHomeCampus(user);
 
@@ -91,6 +93,7 @@ export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData
     initialCampus: home && campuses.includes(home) ? home : (campuses[0] ?? null),
     canPlan: list.canPlan,
     planning: planning.campuses,
+    ...(list.canPlan && 'failed' in planning ? { planningError: PLANNING_ERROR } : {}),
     templates,
     templatesError,
     serviceSources,
