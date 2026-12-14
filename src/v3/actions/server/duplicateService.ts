@@ -58,7 +58,9 @@ export async function duplicateService(input: DuplicateServiceInput): Promise<Du
       parseStartTimeFromRunsheetName(name),
       source.data.columnMetadata,
     );
-    if (!created.success || !created.id) return { success: false, error: created.error || DUPLICATE_FAILED };
+    if (!created.success || !created.id) {
+      return { success: false, error: created.error || DUPLICATE_FAILED, ...(created.partial && created.id ? { channelId: created.id } : {}) };
+    }
     return { success: true, channelId: created.id };
   } catch (error) {
     console.error('[v3-actions] duplicate failed:', error instanceof Error ? error.message : error);

@@ -29,7 +29,8 @@ export interface DuplicateServiceInput {
   name: string;
 }
 
-export type DuplicateServiceResult = { success: true; channelId: number } | { success: false; error: string };
+/** A failure with `channelId` means the new service exists but is incomplete: it is not opened as if it were a copy. */
+export type DuplicateServiceResult = { success: true; channelId: number } | { success: false; error: string; channelId?: number };
 
 export type DeleteServiceResult = { success: boolean; error?: string };
 

@@ -8,7 +8,7 @@ export interface ServiceHeading {
   sub: string;
 }
 
-const TIME_SEGMENT = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i;
+const TIME_SEGMENT = /^(1[0-2]|0?[1-9])(?::([0-5]\d))?\s*(AM|PM)$/i;
 
 /**
  * Splits a runsheet name in the `{prefix} // {date} // {time}` shape (generateRunsheetTitle) into the
@@ -67,6 +67,6 @@ export type PlanLoadState = 'no-access' | 'error';
  */
 export function planLoadState(result: { error: string; notFound?: boolean }): PlanLoadState {
   if (result.notFound) return 'no-access';
-  if (/^Unauthorized\b|do not have access|Invalid channel id/i.test(result.error)) return 'no-access';
+  if (/^Unauthorized\b|do not have access|Invalid channel id|Runsheet not found/i.test(result.error)) return 'no-access';
   return 'error';
 }

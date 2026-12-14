@@ -13,12 +13,20 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+import {
+  DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
+  TITLE_FIELD_KEY,
+  type ActivitySnapshot,
+  type PlanActivity,
+  type ServicePlan,
+} from '@/lib/v3/plan/types';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { detailColumnKey } from '@/v3/sync/overlay';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { WorkspaceBar, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { ActivityRow, Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
@@ -154,6 +162,11 @@ function has(rows: readonly PlanActivity[], id: number): boolean {
   return rows.some((row) => row.id === id);
 }
 
+function neighbourId(rows: readonly PlanActivity[], id: number, direction: 'up' | 'down'): number | undefined {
+  const index = rows.findIndex((row) => row.id === id);
+  return index < 0 ? undefined : rows[direction === 'up' ? index - 1 : index + 1]?.id;
+}
+
 function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   const next = new Set(set);
   if (next.has(key)) next.delete(key);
@@ -166,6 +179,13 @@ function changeLine(change: WorkspaceChange): string {
 }
 
 function blankActivity(plan: ServicePlan, id: number): PlanActivity {
+  const fields: Record<string, string> = {
+    [TITLE_FIELD_KEY]: NEW_ACTIVITY_TITLE,
+    [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES),
+    [SONG_FIELD_KEY]: '',
+  };
+  for (const col of plan.columns) fields[col.key] = '';
+  const detailKey = detailColumnKey(plan.columns);
   return {
     id,
     order: 0,
@@ -177,8 +197,10 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
     songItemId: null,
     detail: '',
     people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
-    teamNotes: [],
-    fields: {},
+    teamNotes: plan.columns
+      .filter((c) => c.kind === 'richText' && c.key !== detailKey)
+      .map((c) => ({ key: c.key, label: c.name, value: '' })),
+    fields,
   };
 }
 
@@ -234,10 +256,10 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   useEffect(() => setRows(plan.activities), [plan.activities]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || busy) return;
     const timer = window.setTimeout(() => setToast(null), TOAST_MS);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toast, busy]);
 
   // A view change, Edit or Finish editing keeps the activity being read where it was (13.2).
   useLayoutEffect(() => {
@@ -279,9 +301,13 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
   // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
-  // layout or open activity was asked for.
+  // layout or open activity was asked for. Field edits save through their own transport, so the
+  // editor and grid need the edit right, not the structural actions.
   const editorAllowed = plan.canEdit && !readFirst;
   const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // An add resolves later: the layout shown then decides whether its side editor opens.
+  const bulkRef = useRef(bulk);
+  bulkRef.current = bulk;
   // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
   const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
   useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
@@ -384,8 +410,11 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
 
   /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
-  const fail = (message: string, unknownRestore?: UndoState) =>
-    setToast((current) => ({ message, undo: current?.undo !== unknownRestore ? current?.undo : undefined }));
+  const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
+    setToast((current) => {
+      const undoState = current?.undo ?? opts?.keepUndo;
+      return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
+    });
 
   /**
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
@@ -398,12 +427,12 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     try {
       const result = await work();
       if (result.status !== 'saved') {
-        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
         return null;
       }
       return result;
     } catch {
-      fail(`${failText} It may not have saved. Reloading from Rock.`, restoring);
+      fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
       actions.refresh?.();
       return null;
     } finally {
@@ -424,7 +453,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
-    if (renderEditor) setEditingId(id);
+    // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
+    if (renderEditor && !bulkRef.current) setEditingId(id);
     actions?.refresh?.();
   };
 
@@ -432,12 +462,17 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const addAtEnd = () => void addAfter(lastActivityId(rows));
 
   const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
+    const expectedNeighbour = neighbourId(rows, activity.id, direction);
     const result = await write(
       () => actions!.moveActivity({ itemId: activity.id, direction }),
       `Could not move "${label(activity)}".`,
     );
     if (!result) return;
-    apply((prev) => moveLocal(prev, activity.id, direction));
+    apply((prev) =>
+      expectedNeighbour !== undefined && neighbourId(prev, activity.id, direction) === expectedNeighbour
+        ? moveLocal(prev, activity.id, direction)
+        : prev,
+    );
     pendingFocus.current = activity.id;
     actions?.refresh?.();
   };
@@ -642,6 +677,20 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     </header>
   );
 
+  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
+  if (bulk && props.renderBulk) {
+    return (
+      <div className="v3-ws v3-ws-bulk" data-phase={phase}>
+        {header}
+        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+        {changes ? <ChangeBar changes={changes} /> : null}
+        {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+        {toastEl}
+      </div>
+    );
+  }
+
   if (rows.length === 0) {
     return (
       <div className="v3-ws">
@@ -670,19 +719,6 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
         </div>
-        {toastEl}
-      </div>
-    );
-  }
-
-  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
-  if (bulk && props.renderBulk) {
-    return (
-      <div className="v3-ws v3-ws-bulk" data-phase={phase}>
-        {header}
-        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
-        {changes ? <ChangeBar changes={changes} /> : null}
-        {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
         {toastEl}
       </div>
     );

@@ -105,6 +105,15 @@ describe('duplicateService', () => {
     expect(rockDuplicateServiceRunsheet).not.toHaveBeenCalled();
   });
 
+  it('does not report success when the new service was created but its activities did not all copy', async () => {
+    mock(rockDuplicateServiceRunsheet).mockResolvedValue({ success: false, partial: true, id: 2300, error: 'The new service was created, but its activities did not all copy.' });
+    expect(await duplicateService({ channelId: 2291, name: NAME })).toEqual({
+      success: false,
+      channelId: 2300,
+      error: 'The new service was created, but its activities did not all copy.',
+    });
+  });
+
   it('passes the edit gate failure of the existing action through', async () => {
     mock(rockDuplicateServiceRunsheet).mockResolvedValue({ success: false, error: 'Unauthorized' });
     expect(await duplicateService({ channelId: 2291, name: NAME })).toEqual({ success: false, error: 'Unauthorized' });
