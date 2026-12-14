@@ -26,7 +26,11 @@ function sentence(text: string): string {
 /** Groups the change log into versions, newest first, one summary line per version. */
 export function groupVersions(entries: readonly V3ChangeLogEntry[]): HistoryVersion[] {
   const byRevision = new Map<number, V3ChangeLogEntry[]>();
-  for (const entry of entries) byRevision.set(entry.revision, [...(byRevision.get(entry.revision) ?? []), entry]);
+  for (const entry of entries) {
+    const list = byRevision.get(entry.revision);
+    if (list) list.push(entry);
+    else byRevision.set(entry.revision, [entry]);
+  }
   return Array.from(byRevision, ([revision, list]) => {
     const ordered = [...list].sort((a, b) => a.entryIndex - b.entryIndex);
     return {

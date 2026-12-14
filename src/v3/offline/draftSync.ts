@@ -1,7 +1,6 @@
 import type { MoveDirection } from '@/lib/v3/plan/types';
 import type { FieldEntry, FieldSync, FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { validateLocalField } from '@/v3/sync/values';
-import { recordField, recordMove } from './draft';
+import { isDraftEmpty, offlineFieldError, recordField, recordMove } from './draft';
 import type { OfflineDraft } from './types';
 
 /**
@@ -22,12 +21,14 @@ export interface DraftSyncOptions {
   /** A new, empty draft for the first change. */
   start: () => OfflineDraft;
   onChange: (draft: OfflineDraft) => void;
+  /** True while a sync is on its way: an emptied draft is kept then, so the sync sees what was undone. */
+  keepEmpty?: () => boolean;
 }
 
 function toSnapshot(draft: OfflineDraft | null): FieldSyncSnapshot {
   const entries = new Map<string, FieldEntry>();
   for (const field of draft?.fields ?? []) {
-    const error = validateLocalField(field.field, field.value);
+    const error = offlineFieldError(field.field, field.value);
     entries.set(field.key, {
       key: field.key,
       itemId: field.itemId,
@@ -56,7 +57,8 @@ export function createDraftSync(options: DraftSyncOptions, initial: OfflineDraft
   };
   const change = (next: OfflineDraft) => {
     if (next === draft) return;
-    replace(next);
+    // Emptied by the person: the next change starts a new draft on the plan as it is by then.
+    replace(next.status === 'local' && isDraftEmpty(next) && !options.keepEmpty?.() ? null : next);
     options.onChange(next);
   };
   const noop = () => undefined;

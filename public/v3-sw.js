@@ -66,13 +66,17 @@ async function cacheShell(force) {
     const html = await response.text();
     if (!html.includes(SHELL_MARKER)) return;
     const assets = shellAssets(html);
-    await Promise.all(
+    const cached = await Promise.all(
       assets.map(async (url) => {
-        if (await cache.match(url)) return;
+        if (await cache.match(url)) return true;
         const asset = await fetch(url).catch(() => null);
-        if (asset && asset.ok) await cache.put(url, asset);
+        if (!asset || !asset.ok) return false;
+        await cache.put(url, asset);
+        return true;
       }),
     );
+    // A shell missing any of its assets cannot start offline: keep the previous one, try again next time.
+    if (cached.includes(false)) return;
     await cache.put(
       OFFLINE_URL,
       new Response(html, {

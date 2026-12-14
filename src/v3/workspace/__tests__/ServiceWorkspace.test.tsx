@@ -3,7 +3,8 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { ServicePlan } from '@/lib/v3/plan/types';
+import { embedCellUrl } from '@/lib/richText';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
@@ -372,6 +373,104 @@ describe('planner controls', () => {
     expect(rowButton('Opening Songs')).toHaveTextContent('Audio: Full band mix');
   });
 
+  it('renders URL-only detail and team note cells instead of treating them as empty', () => {
+    const url = 'https://example.com/deck';
+    const base = fixturePlan({ canEdit: false });
+    const activity = {
+      ...base.activities[0],
+      detail: embedCellUrl('', url),
+      teamNotes: [{ key: 'LED WALL', label: 'LED / Live Screens', value: embedCellUrl('', url) }],
+    };
+    setup({ plan: { ...base, activities: [activity] }, songs: {} });
+    fireEvent.click(rowButton(activity.titleText));
+    const item = rowButton(activity.titleText).closest('li')!;
+    expect(within(item).queryByText('No details for this activity yet.')).not.toBeInTheDocument();
+    expect(within(item).getAllByRole('link', { name: `Open reference: ${url}` })).toHaveLength(2);
+  });
+
+  it('populates fields on a newly added activity before opening the editor', async () => {
+    let capturedFields: Record<string, string> | undefined;
+    let capturedNotes: { key: string; label: string; value: string }[] | undefined;
+    const renderEditor = jest.fn((activity) => {
+      capturedFields = activity.fields;
+      capturedNotes = activity.teamNotes;
+      return <p>Editing {activity.titleText}</p>;
+    });
+    const { plan } = setup({ renderEditor });
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing New activity'));
+    expect(capturedFields?.[TITLE_FIELD_KEY]).toBe('New activity');
+    expect(capturedFields?.[DURATION_FIELD_KEY]).toBe('5');
+    expect(capturedFields?.[SONG_FIELD_KEY]).toBe('');
+    for (const col of plan.columns) {
+      expect(capturedFields?.[col.key]).toBe('');
+    }
+    // The editor builds its team notes from teamNotes, so a new row must carry every note column.
+    expect(capturedNotes).toEqual([
+      { key: 'MAININSTRUMENT', label: 'Main instrument', value: '' },
+      { key: 'LED WALL', label: 'LED / Live screens', value: '' },
+      { key: 'OVERLAYBROADCAST', label: 'Overlay / Broadcast', value: '' },
+      { key: 'LIGHTING', label: 'Lighting', value: '' },
+      { key: 'AUDIO', label: 'Audio', value: '' },
+    ]);
+  });
+
+  it('pauses the Undo auto-dismiss timer while a write is in flight and keeps retryable Undo on failed restore', async () => {
+    jest.useFakeTimers();
+    try {
+      const plan = fixturePlan({ canEdit: true });
+      const actions = spyActions(plan);
+      let releaseRestore!: (value: Awaited<ReturnType<WorkspaceActions['restoreActivity']>>) => void;
+      (actions.restoreActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (releaseRestore = resolve)));
+      setup({ plan, actions });
+
+      fireEvent.click(rowButton('MC1'));
+      fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+      const undo = await screen.findByRole('button', { name: 'Undo' });
+
+      act(() => {
+        jest.advanceTimersByTime(9_000);
+      });
+      fireEvent.click(undo);
+      act(() => {
+        jest.advanceTimersByTime(5_000);
+      });
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+      await act(async () => releaseRestore({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
+      expect(screen.getByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not move an activity a second time if a reload already applied the move mid-flight', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
+    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const { rerender } = setup({ plan, actions });
+
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Move down' }));
+
+    const swapped = [plan.activities[1], plan.activities[0], ...plan.activities.slice(2)];
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={{ ...plan, activities: swapped }} actions={actions} />);
+    await act(async () => release({ status: 'saved', itemId: plan.activities[0].id, history: { recorded: false } }));
+    expect(titles().slice(0, 3)).toEqual(['All-In Huddle', 'Runsheet Huddle', 'All Teams Prep, Doors Open']);
+  });
+
+  it('closes the delete confirmation dialog when a reload removes that activity', () => {
+    const plan = fixturePlan({ canEdit: true });
+    const { rerender } = setup({ plan, initial: { confirmDelete: ACT.justAMinute } });
+    expect(screen.getByRole('dialog', { name: 'Delete this activity?' })).toBeInTheDocument();
+    const withoutItem = { ...plan, activities: plan.activities.filter((a) => a.id !== ACT.justAMinute) };
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={withoutItem} />);
+    expect(screen.queryByRole('dialog', { name: 'Delete this activity?' })).not.toBeInTheDocument();
+  });
+
   it('opens straight to the delete confirmation when asked (M39)', () => {
     setup({ initial: { confirmDelete: ACT.justAMinute } });
     expect(screen.getByRole('dialog', { name: 'Delete this activity?' })).toBeInTheDocument();
@@ -406,22 +505,39 @@ describe('team views', () => {
     expect(within(fast).getByText('Audio', { selector: 'dt' }).parentElement).toHaveClass('v3-ws-dim');
   });
 
+  it('highlights legacy LEDLIVESCREENS notes in the Screens view', () => {
+    const base = fixturePlan({ canEdit: false });
+    const activities = base.activities.map((a) =>
+      a.id === ACT.fastSongs
+        ? { ...a, teamNotes: a.teamNotes.map((n) => (n.key === 'LED WALL' ? { ...n, key: 'LEDLIVESCREENS' } : n)) }
+        : a,
+    );
+    setup({ plan: { ...base, activities } });
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Screens' }));
+    const fast = rowButton('Fast Songs').closest('li')!;
+    expect(fast).not.toHaveClass('v3-act-quiet');
+    expect(within(fast).getByText('LED / Live screens', { selector: 'dt' }).parentElement).toHaveClass('v3-ws-hit');
+  });
+
   it('keeps the first visible activity where it was when the view changes', () => {
     setup({ plan: fixturePlan({ canEdit: false }) });
     const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
     const header = document.querySelector('header')!;
     jest.spyOn(header, 'getBoundingClientRect').mockReturnValue(rect(0, 60));
-    // Before the switch, MC1 (the 7th row) is the first row below the header, 20px down.
+    // Fast Songs (index 5) sits at top=-40, bottom=20 (hidden behind the 60px sticky header);
+    // MC1 (index 6) sits at top=24, bottom=84 (first row showing below the header).
     const lis = Array.from(flow().children) as HTMLElement[];
-    let top = -380;
+    let top = -360;
     lis.forEach((li) => {
       const at = top;
       jest.spyOn(li, 'getBoundingClientRect').mockImplementation(() => rect(at));
       top += 64;
     });
     const mc1 = rowButton('MC1').closest('li')!;
-    const mc1Top = lis.indexOf(mc1) * 64 - 380;
-    expect(mc1Top).toBe(4);
+    const mc1Top = lis.indexOf(mc1) * 64 - 360;
+    expect(mc1Top).toBe(24);
     // After the switch quiet rows are shorter, so MC1 sits 30px higher until scrolled back.
     fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
     jest
@@ -510,6 +626,11 @@ describe('header and states', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
     expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
     expect(screen.getByText('Saved').closest('[role="status"]')).toHaveTextContent(/^Saved · 9:46 AM$/);
+  });
+
+  it('omits the trailing middot when time is set and sub is empty', () => {
+    setup({ time: '11:30 PM', sub: '' });
+    expect(document.querySelector('.v3-ws-sub')?.textContent).toBe('11:30 PM');
   });
 
   it('shows "Updated" to viewers', () => {
@@ -685,6 +806,38 @@ describe('editing props', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith(expect.objectContaining({ afterItemId: ACT.wrapUp })));
     expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+  });
+
+  it('seeds the first row when bulk edit adds an activity to an empty runsheet', async () => {
+    const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    );
+    const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
+    // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
+    expect(screen.queryByText('This runsheet has no activities yet.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
+    expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();
+  });
+
+  it('does not open the side editor for a row added from bulk edit, even after switching to the timeline', async () => {
+    const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    );
+    const renderEditor = (activity: ServicePlan['activities'][number]) => <p>Editing {activity.titleText}</p>;
+    const { actions, plan, rerender } = setup({ layout: 'bulk', renderBulk, renderEditor });
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
+    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+    expect(actions!.addActivity).toHaveBeenCalledTimes(1);
+    rerender(
+      <ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={plan} actions={actions} layout="timeline" renderBulk={renderBulk} renderEditor={renderEditor} />,
+    );
+    expect(titles().at(-1)).toBe('New activity');
+    expect(screen.queryByRole('complementary', { name: 'Edit activity' })).not.toBeInTheDocument();
   });
 
   it('opens the editor on the given activity', () => {

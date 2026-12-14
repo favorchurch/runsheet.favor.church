@@ -10,8 +10,7 @@ import {
   type PlanFailureReason,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
-import { validateLocalField } from '@/v3/sync/values';
-import { activityTitle, fieldLabel, orderAfterMoves } from './draft';
+import { activityTitle, fieldLabel, offlineFieldError, orderAfterMoves } from './draft';
 import { toCachedServicePlan } from './store';
 import type {
   CachedServicePlan,
@@ -50,7 +49,7 @@ export interface SyncOutcome {
   draft: OfflineDraft | null;
   /** This person's changes that reached Rock in this step. */
   synced: number;
-  /** Fields that fail a client check (an empty title): never sent, handed back to live editing. */
+  /** Fields that fail a client check (an empty title, a value too long): never sent, handed back to live editing. */
   leftovers: DraftField[];
   /**
    * Fields Rock refused for good (the field can no longer be edited, the value is not accepted).
@@ -64,7 +63,7 @@ type Result = OfflineOpResult['result'];
 /** Refusals that sending again cannot change. A network or Rock error can. */
 const PERMANENT: ReadonlySet<PlanFailureReason> = new Set(['invalid', 'rejected', 'unauthorized']);
 
-const isInvalid = (f: DraftField) => validateLocalField(f.field, f.value) !== null;
+const isInvalid = (f: DraftField) => offlineFieldError(f.field, f.value) !== null;
 const isPermanent = (result: Result | undefined) => result?.status === 'failed' && PERMANENT.has(result.reason);
 
 /** The batch was refused before any op ran: edit access changed, or the runsheet is gone or hidden. */

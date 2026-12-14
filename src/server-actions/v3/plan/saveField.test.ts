@@ -693,6 +693,101 @@ describe('saveField change history', () => {
     expect(store.appended).toHaveLength(0);
   });
 
+  const attributeWrites = () => fakeRock.dataWrites().filter((w) => w.url.startsWith('/AttributeValues/'));
+  const failAttributePatch = (options: { commit: boolean; competing?: string }) => {
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (!url.startsWith('/AttributeValues/')) return originalPatch(url, body);
+      if (options.commit) await originalPatch(url, body);
+      else fakeRock.writes.push({ method: 'PATCH', url, body });
+      if (options.competing) fakeRock.setValue(1, 'AUDIO', options.competing);
+      throw new Error('Rock response lost');
+    };
+    return () => {
+      fakeRock.patch = originalPatch;
+    };
+  };
+
+  it('reports and records a write Rock committed even when the save then fails', async () => {
+    const store = configureStore();
+    const restore = failAttributePatch({ commit: true });
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(result).toEqual({ status: 'saved', itemId: 1, field: 'AUDIO', value: '<p>Off</p>', history: { recorded: true, revision: 1 } });
+      expect(attributeWrites()).toHaveLength(1);
+      expect(store.appended).toHaveLength(1);
+      expect(store.appended[0].p_entries).toEqual([
+        expect.objectContaining({ item_id: 1, field_key: 'AUDIO', before_value: '<p>Mics on</p>', after_value: '<p>Off</p>' }),
+      ]);
+    } finally {
+      restore();
+    }
+  });
+
+  it('reports and records a write Rock committed when the write step then throws (a post-write lease check)', async () => {
+    const store = configureStore();
+    const bulk = jest.requireActual<typeof import('@/server-actions/rockBulkSaveRunsheetItems')>('@/server-actions/rockBulkSaveRunsheetItems');
+    const real = bulk.rockBulkSaveRunsheetItems;
+    const throwing = jest.spyOn(bulk, 'rockBulkSaveRunsheetItems').mockImplementationOnce(async (...args) => {
+      await real(...args);
+      throw new Error('Field lease lost after the write');
+    });
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(throwing).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ status: 'saved', itemId: 1, field: 'AUDIO', value: '<p>Off</p>', history: { recorded: true, revision: 1 } });
+      expect(attributeWrites()).toHaveLength(1);
+      expect(store.appended).toHaveLength(1);
+    } finally {
+      throwing.mockRestore();
+    }
+  });
+
+  it('fails, recording nothing, when the write step throws before reaching Rock', async () => {
+    const store = configureStore();
+    const bulk = jest.requireActual<typeof import('@/server-actions/rockBulkSaveRunsheetItems')>('@/server-actions/rockBulkSaveRunsheetItems');
+    const throwing = jest.spyOn(bulk, 'rockBulkSaveRunsheetItems').mockRejectedValueOnce(new Error('Field lease lost before the write'));
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(result).toEqual({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Mics on</p>');
+      expect(store.appended).toHaveLength(0);
+    } finally {
+      throwing.mockRestore();
+    }
+  });
+
+  it('still fails, recording nothing, when the failed save did not reach Rock', async () => {
+    const store = configureStore();
+    const restore = failAttributePatch({ commit: false });
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(result).toEqual({ status: 'failed', reason: 'rock-error', error: expect.any(String) });
+      expect(attributeWrites()).toHaveLength(1);
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Mics on</p>');
+      expect(store.appended).toHaveLength(0);
+    } finally {
+      restore();
+    }
+  });
+
+  it('reports a conflict, recording nothing, when a failed save finds another editor\'s value in Rock', async () => {
+    const store = configureStore();
+    const restore = failAttributePatch({ commit: false, competing: '<p>Theirs</p>' });
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(result).toEqual({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p>Theirs</p>', by: null });
+      expect(store.appended).toHaveLength(0);
+    } finally {
+      restore();
+    }
+  });
+
   it('rejects malformed input before touching Rock', async () => {
     const result = await saveField({ channelId: -1, itemId: 1, field: 'AUDIO', baseValue: '', value: '' });
     expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });

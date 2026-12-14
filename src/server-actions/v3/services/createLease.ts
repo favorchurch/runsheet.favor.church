@@ -70,10 +70,19 @@ export async function claimLease(key: string): Promise<LeaseClaim> {
   const token = newToken();
   if (isRedisEnabled()) {
     for (let attempt = 1; ; attempt++) {
-      if ((await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS])) === 'OK') break;
-      // SET NX answers null both when the key is held and when Redis is down; EXISTS tells them apart.
-      if (Number(await redisCommand<number>(['EXISTS', key])) === 1) return { status: 'busy' };
-      if (attempt >= CLAIM_ATTEMPTS) return { status: 'unavailable' };
+      // A rejected command counts as no answer: retried, then unavailable, never thrown to the caller.
+      const set = await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS]).catch(() => null);
+      if (set === 'OK') break;
+      // SET NX answers null both when the key is held and when Redis is down; GET tells them apart. Our own
+      // token means a SET that Redis applied but whose answer was lost: the lease is ours.
+      const holder = await redisCommand<string>(['GET', key]).catch(() => null);
+      if (holder === token) break;
+      if (holder !== null) return { status: 'busy' };
+      if (attempt >= CLAIM_ATTEMPTS) {
+        // An applied but unanswered SET must not leave the service locked until the lease expires.
+        await releaseOnce(key, token).catch(() => undefined);
+        return { status: 'unavailable' };
+      }
       await pause(CLAIM_RETRY_MS);
     }
   } else {

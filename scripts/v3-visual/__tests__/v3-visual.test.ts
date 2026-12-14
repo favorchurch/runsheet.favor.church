@@ -26,6 +26,11 @@ import {
   viewportForRenderId,
   type RenderTarget,
 } from '../renders';
+import {
+  escapeXml,
+  packOfficeArtifacts,
+  parseArtifactArgs,
+} from '../artifacts';
 import { generateRenderParityMarkdown, noteForCapture } from '../report';
 
 async function solidPng(width: number, height: number, rgb: [number, number, number]): Promise<Buffer> {
@@ -767,5 +772,188 @@ describe('v3-visual parity report formatter', () => {
         diffRatio: null,
       }),
     ).toBe('Missing reference PNG');
+    expect(md).toContain('OFFICE_ARTIFACTS/');
+    expect(md).toContain('scripts/v3-visual/artifacts.ts');
+  });
+});
+
+describe('v3-visual artifact packer', () => {
+  it('parses CLI flags and escapes XML banner text safely', () => {
+    const opts = parseArtifactArgs(['--visual-dir', '/tmp/vis', '--out-dir=/tmp/out'], '/tmp/work');
+    expect(opts.visualDir).toBe('/tmp/vis');
+    expect(opts.summaryPath).toBe('/tmp/vis/summary.json');
+    expect(opts.outDir).toBe('/tmp/out');
+    const orderedOpts = parseArtifactArgs(['--summary', '/tmp/custom.json', '--visual-dir', '/tmp/vis']);
+    expect(orderedOpts.summaryPath).toBe('/tmp/custom.json');
+    expect(() => parseArtifactArgs(['--unknown'])).toThrow(/Unknown argument/);
+    expect(() => parseArtifactArgs(['--out-dir='])).toThrow(/non-empty value/);
+    expect(escapeXml(`Auto & > < " '`)).toBe('Auto &amp; &gt; &lt; &quot; &apos;');
+  });
+
+  it('packs side-by-side contact sheets, T02 defect, summary, and index while enforcing file and byte limits', async () => {
+    const tmp = mkdtempSync(join(tmpdir(), 'v3-visual-artifacts-'));
+    try {
+      const visualDir = join(tmp, 'visual');
+      const sbsDir = join(visualDir, 'side-by-side');
+      const outDir = join(tmp, 'OFFICE_ARTIFACTS');
+      mkdirSync(sbsDir, { recursive: true });
+
+      const mobileImg = await solidPng(300, 120, [20, 80, 40]);
+      const desktopImg = await solidPng(420, 140, [40, 20, 90]);
+      const tabletImg = await solidPng(360, 130, [90, 40, 20]);
+      writeFileSync(join(sbsDir, 'M01.png'), mobileImg);
+      writeFileSync(join(sbsDir, 'M02.png'), mobileImg);
+      writeFileSync(join(sbsDir, 'D07.png'), desktopImg);
+      writeFileSync(join(sbsDir, 'T02.png'), tabletImg);
+
+      const baseRec: RenderCaptureRecord = {
+        id: 'M01',
+        suite: 'rev5',
+        routeId: 'M01',
+        refFile: 'M01-home-volunteer.png',
+        viewport: '390x844@2x',
+        status: 'ok',
+        httpStatus: 200,
+        overflowX: 0,
+        pageErrors: [],
+        diffRatio: 0.08,
+        rev6DiffRatio: 0.08,
+        meanAbsDiff: 0.01,
+        sizeMismatch: false,
+      };
+      const summary: VisualRunSummary = {
+        generatedAt: '2026-12-14T08:00:00.000Z',
+        baseUrl: 'http://127.0.0.1:3178',
+        threshold: 16,
+        captures: [
+          baseRec,
+          { ...baseRec, id: 'M02', routeId: 'M02', diffRatio: 0.25 },
+          { ...baseRec, id: 'D07', routeId: 'D07', viewport: '1440x900@1x', diffRatio: 0.24 },
+          { ...baseRec, id: 'T02', routeId: 'T02', viewport: '768x1024@1x', diffRatio: 0.8 },
+          { ...baseRec, id: 'D17', routeId: null, viewport: '1440x900@1x', status: 'missing-route', diffRatio: null, rev6DiffRatio: null },
+        ],
+        prototypeRev5VsRev6: [],
+      };
+      writeFileSync(join(visualDir, 'summary.json'), JSON.stringify(summary));
+
+      const result = await packOfficeArtifacts({
+        visualDir,
+        outDir,
+        summaryPath: join(visualDir, 'summary.json'),
+        maxFiles: 24,
+        maxBytes: 10 * 1024 * 1024,
+        targetSheetBytes: 9 * 1024 * 1024,
+      });
+
+      expect(result.files.map((f) => f.filename)).toContain('00-visual-summary.json');
+      expect(result.files.map((f) => f.filename)).toContain('00-capture-index.txt');
+      expect(result.files.map((f) => f.filename)).toContain('01-defect-T02-side-by-side.png');
+      expect(result.sheets.length).toBe(4);
+      expect(result.renderToSheet.M01).toMatch(/parity-mobile-1\.png$/);
+      expect(result.renderToSheet.M02).toMatch(/material-mobile-1\.png$/);
+      expect(result.renderToSheet.D07).toMatch(/material-desktop-1\.png$/);
+      expect(result.renderToSheet.T02).toMatch(/material-other-1\.png$/);
+
+      for (const f of result.files) {
+        expect(existsSync(join(outDir, f.filename))).toBe(true);
+      }
+      const indexText = readFileSync(join(outDir, '00-capture-index.txt'), 'utf8');
+      expect(indexText).toContain('materialOrMissingDispositions: 4');
+      expect(indexText).toContain('D17 (1440x900@1x)');
+
+      // Adaptive split when targetSheetBytes is tight, and hard failure when maxFiles is exceeded
+      writeFileSync(join(sbsDir, 'M03.png'), mobileImg);
+      writeFileSync(
+        join(visualDir, 'summary.json'),
+        JSON.stringify({
+          ...summary,
+          captures: [...summary.captures, { ...baseRec, id: 'M03', routeId: 'M03', diffRatio: 0.3 }],
+        }),
+      );
+      const splitRes = await packOfficeArtifacts({
+        visualDir,
+        outDir,
+        summaryPath: join(visualDir, 'summary.json'),
+        maxFiles: 24,
+        maxBytes: 10 * 1024 * 1024,
+        targetSheetBytes: 1,
+      });
+      expect(splitRes.renderToSheet.M02).not.toBe(splitRes.renderToSheet.M03);
+
+      await expect(
+        packOfficeArtifacts({
+          visualDir,
+          outDir,
+          summaryPath: join(visualDir, 'summary.json'),
+          maxFiles: 3,
+          maxBytes: 10 * 1024 * 1024,
+          targetSheetBytes: 9 * 1024 * 1024,
+        }),
+      ).rejects.toThrow(/exceeds Office limit/);
+
+      await expect(
+        packOfficeArtifacts({
+          visualDir,
+          outDir,
+          summaryPath: join(visualDir, 'summary.json'),
+          maxFiles: 24,
+          maxBytes: 50,
+          targetSheetBytes: 50,
+        }),
+      ).rejects.toThrow(/Summary JSON exceeds maxBytes/);
+
+      // Stale T02.png on disk when T02 is non-material in summary must not emit standalone defect PNG
+      writeFileSync(
+        join(visualDir, 'summary.json'),
+        JSON.stringify({
+          ...summary,
+          captures: summary.captures.map((c) => (c.id === 'T02' ? { ...c, diffRatio: 0.05 } : c)),
+        }),
+      );
+      const nonMaterialT02Res = await packOfficeArtifacts({
+        visualDir,
+        outDir,
+        summaryPath: join(visualDir, 'summary.json'),
+        maxFiles: 24,
+        maxBytes: 10 * 1024 * 1024,
+        targetSheetBytes: 9 * 1024 * 1024,
+      });
+      expect(nonMaterialT02Res.files.map((f) => f.filename)).not.toContain('01-defect-T02-side-by-side.png');
+      expect(readFileSync(join(outDir, '00-capture-index.txt'), 'utf8')).not.toContain('standaloneDefect:');
+
+      // Sheet-level maxBytes guard fires even when summary JSON & index fit under maxBytes
+      writeFileSync(
+        join(visualDir, 'summary.json'),
+        JSON.stringify({
+          ...summary,
+          captures: [{ ...baseRec, id: 'M02', routeId: 'M02', diffRatio: 0.25 }],
+        }),
+      );
+      await expect(
+        packOfficeArtifacts({
+          visualDir,
+          outDir,
+          summaryPath: join(visualDir, 'summary.json'),
+          maxFiles: 24,
+          maxBytes: 2500,
+          targetSheetBytes: 2000,
+        }),
+      ).rejects.toThrow(/Artifact sheet material-mobile \(M02\) exceeds maxBytes/);
+
+      writeFileSync(join(visualDir, 'summary.json'), JSON.stringify(summary));
+      rmSync(join(sbsDir, 'D07.png'));
+      await expect(
+        packOfficeArtifacts({
+          visualDir,
+          outDir,
+          summaryPath: join(visualDir, 'summary.json'),
+          maxFiles: 24,
+          maxBytes: 10 * 1024 * 1024,
+          targetSheetBytes: 9 * 1024 * 1024,
+        }),
+      ).rejects.toThrow(/Missing side-by-side PNG for D07/);
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

@@ -2,7 +2,15 @@ import { mkdir, readFile, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
 import { isCaptureFailure, type PrototypeCompareRecord, type RenderCaptureRecord, type VisualRunSummary } from './capture';
 
-const MATERIAL_THRESHOLD = 0.15;
+export const MATERIAL_THRESHOLD = 0.15;
+
+export function isMaterialCapture(record: RenderCaptureRecord): boolean {
+  return (
+    record.status !== 'ok' ||
+    record.sizeMismatch ||
+    (record.diffRatio !== null && record.diffRatio > MATERIAL_THRESHOLD)
+  );
+}
 
 const EXPLICIT_NOTES: Record<string, string> = {
   // Missing rev5 fixture routes
@@ -292,15 +300,13 @@ export function generateRenderParityMarkdown(summary: VisualRunSummary): string 
   const overflowCount = summary.captures.filter((c) => (c.overflowX ?? 0) > 0).length;
   const errorCount = summary.captures.filter(isCaptureFailure).length;
 
-  const material = summary.captures.filter(
-    (c) => c.status !== 'ok' || c.sizeMismatch || (c.diffRatio !== null && c.diffRatio > MATERIAL_THRESHOLD),
-  );
+  const material = summary.captures.filter(isMaterialCapture);
   const missingSuffix = missingIds.length > 0 ? ` (\`${missingIds.join('`, `')}\`)` : '';
 
   const sections = [
     '# V3 Render Parity Report',
     '',
-    `Generated from Playwright captures against \`/dev/v3/[render]\` (\`V3_FIXTURE_GALLERY=1\`) using \`scripts/v3-visual/capture.ts\` (per-channel RGB threshold \`${summary.threshold}/255\`). Side-by-side (\`[reference | actual | diff]\`) and diff images are written to \`.scratch/f781f495/visual/\` (git-ignored).`,
+    `Generated from Playwright captures against \`/dev/v3/[render]\` (\`V3_FIXTURE_GALLERY=1\`) using \`scripts/v3-visual/capture.ts\` (per-channel RGB threshold \`${summary.threshold}/255\`). Actual, diff, and side-by-side (\`[reference | actual | diff]\`) PNGs plus \`summary.json\` are written to \`.scratch/f781f495/visual/\` (git-ignored), and paginated full-resolution side-by-side contact sheets + \`00-visual-summary.json\` + \`00-capture-index.txt\` for all ${okCount} captured renders (${material.length} material/missing dispositions) are exported to \`OFFICE_ARTIFACTS/\` (collected into \`executor-artifacts/\` on submit) via \`scripts/v3-visual/artifacts.ts\`.`,
     '',
     '## Summary',
     '',
@@ -316,6 +322,10 @@ export function generateRenderParityMarkdown(summary: VisualRunSummary): string 
     'V3_FIXTURE_GALLERY=1 pnpm exec next dev --turbopack -p 3178',
     'TS_NODE_ESM=false pnpm exec ts-node --compiler-options \'{"module":"CommonJS","moduleResolution":"node"}\' \\',
     '  scripts/v3-visual/capture.ts --base-url http://127.0.0.1:3178',
+    'TS_NODE_ESM=false pnpm exec ts-node --compiler-options \'{"module":"CommonJS","moduleResolution":"node"}\' \\',
+    '  scripts/v3-visual/report.ts',
+    'TS_NODE_ESM=false pnpm exec ts-node --compiler-options \'{"module":"CommonJS","moduleResolution":"node"}\' \\',
+    '  scripts/v3-visual/artifacts.ts',
     '```',
     '',
     '## Material Differences & Root Causes',
