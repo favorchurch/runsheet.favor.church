@@ -10,6 +10,10 @@ import {
   viewerSession,
 } from './__fixtures__/fakeRock';
 
+jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(), redisCommand: jest.fn() }));
+
+import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
+
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
@@ -20,6 +24,7 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(isRedisEnabled).mockReturnValue(false);
   seedRunsheets();
   unconfigureStore();
   mockSession.mockResolvedValue(editorSession('MNL'));
@@ -31,6 +36,7 @@ afterEach(() => {
 });
 
 import { saveField } from './saveField';
+import { applyOfflineBatch } from './applyOfflineBatch';
 
 describe('saveField authorization', () => {
   it('gives a viewer an authorization error and writes nothing', async () => {
@@ -85,6 +91,351 @@ describe('saveField authorization', () => {
 });
 
 describe('saveField concurrency', () => {
+  it('does not report a partial title write as saved when the rich title PATCH fails', async () => {
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) throw new Error('attribute write failed');
+      await originalPatch(url, body);
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'title', baseValue: '<p>Welcome</p>', value: '<p><strong>Welcome</strong></p>' });
+      expect(result).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(fakeRock.value(1, 'ACTIVITYTITLE')).toBe('<p>Welcome</p>');
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+    } finally { fakeRock.patch = originalPatch; }
+  });
+  it('records the confirmed title PATCH and stops when the lease is lost before the attribute write', async () => {
+    const store = configureStore();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return 'OK' as never; }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url === '/ContentChannelItems/1') holder = '';
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'title', baseValue: '<p>Welcome</p>', value: '<p>New title</p>' });
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Welcome</p>' });
+      expect(fakeRock.dataWrites()).toEqual([{ method: 'PATCH', url: '/ContentChannelItems/1', body: { Title: 'New title' } }]);
+      expect(store.appended[0].p_entries).toEqual([expect.objectContaining({ before_value: '<p>Welcome</p>', after_value: 'New title' })]);
+    } finally { fakeRock.patch = originalPatch; }
+  });
+  it.each([false, true])('records a confirmed write after lease loss with competing read-back: %s', async (competing) => {
+    const store = configureStore();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return 'OK' as never; }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) {
+        holder = '';
+        if (competing) fakeRock.setValue(1, 'AUDIO', '<p>Other</p>');
+      }
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+      expect(result).toMatchObject(competing
+        ? { status: 'conflict', theirs: '<p>Other</p>' }
+        : { status: 'saved', value: '<p>Mine</p>', history: { recorded: true } });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+      expect(store.appended[0].p_entries).toEqual([expect.objectContaining({ before_value: '<p>Mics on</p>', after_value: '<p>Mine</p>' })]);
+    } finally { fakeRock.patch = originalPatch; }
+  });
+  it('serializes an offline batch edit against an online edit', async () => {
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const writing = new Promise<void>((resolve) => { entered = resolve; });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) { entered(); await waiting; }
+      await originalPatch(url, body);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>' };
+      const online = saveField({ ...input, value: '<p>Online</p>' });
+      await writing;
+      const batch = applyOfflineBatch({ channelId: MNL_CHANNEL, ops: [{ opId: 'one', kind: 'saveField', itemId: 1, field: 'AUDIO', baseValue: input.baseValue, value: '<p>Offline</p>' }] });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      unblock();
+      expect(await online).toMatchObject({ status: 'saved' });
+      expect((await batch).results[0].result).toMatchObject({ status: 'conflict', theirs: '<p>Online</p>' });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+    } finally { unblock(); fakeRock.patch = originalPatch; }
+  });
+
+  it.each([false, true])('stops after lease loss and handles a failed conflict read: %s', async (readFails) => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') {
+        if (holder) return null;
+        holder = String(cmd[2]);
+        return 'OK' as never;
+      }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const originalGet = fakeRock.get;
+    let paused = false;
+    let failRead = false;
+    fakeRock.get = async (url, params) => {
+      if (!paused && url === '/AttributeValues') { paused = true; entered(); await waiting; }
+      if (failRead && url === '/ContentChannelItems/1') throw new Error('read unavailable');
+      return originalGet(url, params);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>' };
+      const first = saveField({ ...input, value: '<p>First</p>' });
+      await reading;
+      holder = '';
+      await jest.advanceTimersByTimeAsync(20000);
+      expect(await saveField({ ...input, value: '<p>Second</p>' })).toMatchObject({ status: 'saved' });
+      failRead = readFails;
+      unblock();
+      expect(await first).toMatchObject(readFails
+        ? { status: 'failed', reason: 'rock-error', error: expect.stringMatching(/try again/i) }
+        : { status: 'conflict', theirs: '<p>Second</p>' });
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Second</p>');
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+    } finally { unblock(); fakeRock.get = originalGet; jest.useRealTimers(); }
+  });
+  it('makes one Rock read after a failed renewal to name their value, then writes nothing more', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') {
+        if (holder) return null;
+        holder = String(cmd[2]);
+        return 'OK' as never;
+      }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const originalGet = fakeRock.get;
+    let paused = false;
+    let counting = false;
+    const readsAfterLoss: string[] = [];
+    fakeRock.get = async (url, params) => {
+      if (counting) readsAfterLoss.push(url);
+      if (!paused && url === '/AttributeValues') { paused = true; entered(); await waiting; }
+      return originalGet(url, params);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>' };
+      const first = saveField({ ...input, value: '<p>First</p>' });
+      await reading;
+      holder = '';
+      expect(await saveField({ ...input, value: '<p>Second</p>' })).toMatchObject({ status: 'saved' });
+      const writesBeforeLoss = fakeRock.dataWrites().length;
+      counting = true;
+      unblock();
+      expect(await first).toMatchObject({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p>Second</p>' });
+      expect(readsAfterLoss).toEqual(['/ContentChannelItems/1']);
+      expect(fakeRock.dataWrites()).toHaveLength(writesBeforeLoss);
+      expect(writesBeforeLoss).toBe(1);
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Second</p>');
+    } finally { unblock(); fakeRock.get = originalGet; }
+  });
+
+  it('stops before any Rock read or write when the lease is lost before the field is resolved', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return 'OK' as never; }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const originalGet = fakeRock.get;
+    let paused = false;
+    let counting = false;
+    const readsAfterLoss: string[] = [];
+    fakeRock.get = async (url, params) => {
+      if (counting) readsAfterLoss.push(url);
+      if (!paused && url === '/ContentChannelItems/1') { paused = true; entered(); await waiting; }
+      return originalGet(url, params);
+    };
+    try {
+      const pending = saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+      await reading;
+      holder = '';
+      counting = true;
+      unblock();
+      expect(await pending).toMatchObject({ status: 'failed', reason: 'rock-error', error: expect.stringMatching(/try again/i) });
+      expect(readsAfterLoss).toEqual([]);
+      expect(fakeRock.dataWrites()).toEqual([]);
+    } finally { unblock(); fakeRock.get = originalGet; }
+  });
+
+  it.each([false, true])('serializes concurrent saves with Redis enabled: %s', async (redis) => {
+    jest.mocked(isRedisEnabled).mockReturnValue(redis);
+    const held = new Map<string, string>();
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      const key = String(cmd[0] === 'SET' ? cmd[1] : cmd[3]);
+      if (cmd[0] === 'SET') {
+        if (held.has(key)) return null;
+        held.set(key, String(cmd[2]));
+        return 'OK' as never;
+      }
+      if (held.get(key) !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) held.delete(key);
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const writing = new Promise<void>((resolve) => { entered = resolve; });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) { entered(); await waiting; }
+      await originalPatch(url, body);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>' };
+      const first = saveField({ ...input, value: '<p>First</p>' });
+      await writing;
+      const second = saveField({ ...input, value: '<p>Second</p>' });
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      unblock();
+      expect(await first).toMatchObject({ status: 'saved', value: '<p>First</p>' });
+      expect(await second).toMatchObject({ status: 'conflict', theirs: '<p>First</p>' });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+      if (redis) expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(expect.arrayContaining(['NX', 'EX']));
+    } finally { unblock(); fakeRock.patch = originalPatch; }
+  });
+
+  it('keeps a long-running save locked past the original lease', async () => {
+    jest.useFakeTimers();
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const writing = new Promise<void>((resolve) => { entered = resolve; });
+    const originalPatch = fakeRock.patch;
+    let first = true;
+    fakeRock.patch = async (url, body) => {
+      if (first && url.startsWith('/AttributeValues/')) { first = false; entered(); await waiting; }
+      await originalPatch(url, body);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' };
+      const saving = saveField(input);
+      await writing;
+      await jest.advanceTimersByTimeAsync(61000);
+      const second = saveField({ ...input, value: '<p>Second</p>' });
+      await jest.advanceTimersByTimeAsync(2100);
+      expect(await second).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      unblock();
+      expect(await saving).toMatchObject({ status: 'saved' });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+    } finally { unblock(); fakeRock.patch = originalPatch; jest.useRealTimers(); }
+  });
+
+  it('releases the lock after a Rock write timeout without issuing another write', async () => {
+    const originalPatch = fakeRock.patch;
+    let attempts = 0;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) { attempts++; throw new Error('timeout'); }
+      await originalPatch(url, body);
+    };
+    const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' };
+    try {
+      expect(await saveField(input)).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(attempts).toBe(1);
+      expect(fakeRock.dataWrites()).toEqual([]);
+    } finally { fakeRock.patch = originalPatch; }
+    expect(await saveField(input)).toMatchObject({ status: 'saved' });
+    expect(fakeRock.dataWrites()).toHaveLength(1);
+  });
+
+  it('allows another field to save while a field is locked', async () => {
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const writing = new Promise<void>((resolve) => { entered = resolve; });
+    const originalPatch = fakeRock.patch;
+    let firstPatch = true;
+    fakeRock.patch = async (url, body) => {
+      if (firstPatch && url.startsWith('/AttributeValues/')) { firstPatch = false; entered(); await waiting; }
+      await originalPatch(url, body);
+    };
+    try {
+      const first = saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' });
+      await writing;
+      const second = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'title', baseValue: '<p>Welcome</p>', value: '<p>New title</p>' });
+      expect(second.status).toBe('saved');
+      unblock();
+      expect((await first).status).toBe('saved');
+    } finally { unblock(); fakeRock.patch = originalPatch; }
+  });
+
+  it('times out a delayed Redis claim and releases a late successful lease without writing', async () => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let finish!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { finish = resolve; });
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => cmd[0] === 'SET' ? await pending as never : 1 as never);
+    try {
+      const save = saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' });
+      await jest.advanceTimersByTimeAsync(2100);
+      expect(await save).toMatchObject({ status: 'failed', reason: 'rock-error', error: expect.stringMatching(/try again/i) });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      const set = jest.mocked(redisCommand).mock.calls.find(([cmd]) => cmd[0] === 'SET')![0];
+      finish('OK');
+      await jest.advanceTimersByTimeAsync(0);
+      expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, set[1], set[2]]);
+      expect(fakeRock.dataWrites()).toEqual([]);
+    } finally { jest.useRealTimers(); }
+  });
+
+  it('keeps a successful save result when Redis release fails', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') return 'OK' as never;
+      if (String(cmd[1]).includes('pexpire')) return 1 as never;
+      throw new Error('release failed');
+    });
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>New</p>' });
+    expect(result).toMatchObject({ status: 'saved', value: '<p>New</p>' });
+    expect(fakeRock.value(1, 'AUDIO')).toBe('<p>New</p>');
+  });
+
+  it('returns a try-again error without writing when the lock is unavailable', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockResolvedValue(null);
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>First</p>' });
+    expect(result).toMatchObject({ status: 'failed', reason: 'rock-error', error: expect.stringMatching(/try again/i) });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
   it('writes when the base value matches Rock and returns the Rock read-back', async () => {
     const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mics <strong>off</strong></p>' });
 
@@ -102,7 +453,7 @@ describe('saveField concurrency', () => {
     ]);
   });
 
-  it('returns the read-back from Rock, not the submitted value', async () => {
+  it('accepts a re-encoded read-back after writing', async () => {
     const originalPatch = fakeRock.patch;
     fakeRock.patch = async (url, body) => {
       await originalPatch(url, body);
@@ -111,9 +462,26 @@ describe('saveField concurrency', () => {
     try {
       const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">typed</span></p>' });
       expect(result).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">typed</span></p>' });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
     } finally {
       fakeRock.patch = originalPatch;
     }
+  });
+
+  it('attributes a read-back conflict only when the latest entry matches Rock', async () => {
+    configureStore({ changeLog: [{
+      id: 9, channel_id: MNL_CHANNEL, revision: 4, entry_index: 0, actor_person_id: 777, actor_display_name: 'Bea Other',
+      changed_at: '2026-08-16T00:59:00.000Z', item_id: 1, field_key: 'AUDIO', before_value: '<p>Mics on</p>', after_value: '<p>Theirs</p>', summary: 'x',
+    }] });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p>Theirs</p>');
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Theirs</p>', by: { personId: 777, displayName: 'Bea Other' } });
+    } finally { fakeRock.patch = originalPatch; }
   });
 
   it('returns a conflict with their value and last editor, and does not write, when Rock changed', async () => {
@@ -325,6 +693,46 @@ describe('saveField when Rock normalises the value it stores', () => {
     } finally {
       fakeRock.patch = originalPatch;
     }
+  });
+
+  it('conflicts on a stale same-actor formatting edit and writes nothing', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      // Rock rewrites the inline style, which the markup comparison does not treat as equal.
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p><span style="color:#ff0000;">Off</span></p>');
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">Off</span></p>' };
+      const first = await saveField(input);
+      expect(first).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">Off</span></p>', history: { recorded: true } });
+      fakeRock.writes = [];
+
+      const retry = await saveField({ ...input, value: '<p><strong>Off</strong></p>' });
+
+      expect(retry).toMatchObject({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p><span style="color:#ff0000;">Off</span></p>' });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      expect(store.appended).toHaveLength(1);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
+  it('writes a bold-only edit based on the current value', async () => {
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><strong>Mics on</strong></p>' });
+    expect(result).toMatchObject({ status: 'saved', value: '<p><strong>Mics on</strong></p>' });
+    expect(fakeRock.dataWrites()).toEqual([
+      { method: 'PATCH', url: expect.stringMatching(/^\/AttributeValues\/\d+$/), body: { Value: '<p><strong>Mics on</strong></p>' } },
+    ]);
+  });
+
+  it('returns saved without writing for an exact retry', async () => {
+    const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><strong>Mics on</strong></p>' };
+    expect(await saveField(input)).toMatchObject({ status: 'saved' });
+    fakeRock.writes = [];
+    expect(await saveField(input)).toMatchObject({ status: 'saved', value: input.value });
+    expect(fakeRock.dataWrites()).toEqual([]);
   });
 
   it.each([

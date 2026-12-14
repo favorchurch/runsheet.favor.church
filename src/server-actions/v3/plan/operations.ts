@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import {
@@ -247,14 +248,17 @@ async function bulkWrite(
   ctx: PlanWriteContext,
   items: RunsheetItemRow[],
   deletedItemIds: number[] = [],
+  checkLease?: () => Promise<void>,
+  onConfirmedWrite?: (value: string) => void,
 ): Promise<{ ok: true; createdId?: number } | { ok: false; failure: PlanActionFailure }> {
-  const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds);
+  const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds, undefined, undefined, undefined, undefined, checkLease, onConfirmedWrite);
+  await checkLease?.();
   if (!result.success) {
     // A new row Rock did create while another part of the save failed would be invisible to the
     // caller (told the add failed) and duplicated on retry, so take it back out.
     const orphan = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
     if (orphan) {
-      await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan]).catch((error: unknown) => {
+      await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan], undefined, undefined, undefined, undefined, checkLease).catch((error: unknown) => {
         log.warn('Could not remove a row left by a failed save:', error instanceof Error ? error.message : error);
       });
     }
@@ -270,7 +274,8 @@ async function bulkWrite(
     // Any new row created in the same save goes too: the caller is told it failed and may retry.
     const createdNew = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
     const undo = [...recreated.map((r) => r.rockId as number), ...(createdNew ? [createdNew] : [])];
-    await rockBulkSaveRunsheetItems(ctx.channelId, [], undo);
+    await rockBulkSaveRunsheetItems(ctx.channelId, [], undo, undefined, undefined, undefined, undefined, checkLease);
+    await checkLease?.();
     return { ok: false, failure: failure('not-found', DELETED_ITEM_ERROR) };
   }
 
@@ -278,15 +283,47 @@ async function bulkWrite(
   return { ok: true, createdId: created };
 }
 
+class FieldLeaseLost extends Error {
+  constructor(readonly kind: PlanFieldKind | null) { super(); }
+}
+
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
+  const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
+  if (!release) return failure('rock-error', 'This field is being saved. Please try again.');
+  try {
+    return await saveFieldLocked(ctx, input, key, release);
+  } catch (error) {
+    // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
+    if (error instanceof FieldLeaseLost) {
+      if (error.kind) {
+        try {
+          const current = await readItem(input.itemId);
+          if (current?.ContentChannelId === ctx.channelId) {
+            return { status: 'conflict', itemId: input.itemId, field: key, theirs: storedValue(current, error.kind, key).display, by: null };
+          }
+        } catch { /* A failed read cannot supply a reliable conflict value. */ }
+      }
+      return failure('rock-error', 'This field is being saved. Please try again.');
+    }
+    throw error;
+  } finally {
+    await release();
+  }
+}
+
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock): Promise<SaveFieldResult> {
+  let kind: PlanFieldKind | null = null;
+  const checkLease = async () => { if (!(await lease.renew())) throw new FieldLeaseLost(kind); };
+  await checkLease();
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
   const item = owned;
 
+  await checkLease();
   const columns = await readItemColumns(ctx.channelId, item.ContentChannelTypeId);
-  const kind = resolveFieldKind(key, columns);
+  kind = resolveFieldKind(key, columns);
   if (!kind || (kind === 'song' && !columns.some((col) => col.key === SONG_FIELD_KEY))) {
     return failure('invalid', 'This field cannot be edited.');
   }
@@ -309,36 +346,60 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   // formatting alone is another editor's change, so it is a conflict, not a save.
   const reflectsThisWrite = (stored: { candidates: string[] }) =>
     stored.candidates.some((candidate) => fieldValuesEqual(kind, input.value, candidate));
-
-  let writeFailure: PlanActionFailure | null = null;
-  let writeError: unknown = null;
+  const confirmed: string[] = [];
+  let readBack: RockItem | null;
   try {
-    const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)]);
-    if (!write.ok) writeFailure = write.failure;
-  } catch (error) {
-    writeError = error;
-  }
-  // Only an error or a Rock failure can follow a committed write; a denial or a deleted row cannot.
-  if (writeError || writeFailure?.reason === 'rock-error') {
-    // The write can fail or throw after Rock already committed it (a lost response, or a check that
-    // runs after the PATCH). Read Rock back: a committed value is a save, reported and recorded as one,
-    // and a value someone else wrote meanwhile is a conflict, as on the normal path.
-    const committed = await readItem(item.Id).catch(() => null);
-    if (committed?.ContentChannelId === ctx.channelId) {
-      const stored = storedValue(committed, kind, key);
-      if (reflectsThisWrite(stored)) return finishSavedField(ctx, item, kind, key, current.display, committed);
-      if (!stored.candidates.some((candidate) => fieldValuesEqual(kind, current.display, candidate))) {
-        return fieldConflict(ctx, item.Id, kind, key, stored);
+    await checkLease();
+    let writeFailure: PlanActionFailure | null = null;
+    let writeError: unknown = null;
+    try {
+      const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)], [], checkLease, (value) => confirmed.push(value));
+      if (!write.ok) writeFailure = write.failure;
+    } catch (error) {
+      if (error instanceof FieldLeaseLost) throw error;
+      writeError = error;
+    }
+    if (writeError || writeFailure?.reason === 'rock-error') {
+      await checkLease();
+      const committed = await readItem(item.Id).catch(() => null);
+      await checkLease();
+      if (committed?.ContentChannelId === ctx.channelId) {
+        const stored = storedValue(committed, kind, key);
+        const partialTitle = kind === 'title' && confirmed.length === 1;
+        if (!partialTitle && reflectsThisWrite(stored)) return finishSavedField(ctx, item, kind, key, current.display, committed);
+        if (!stored.candidates.some((candidate) => fieldValuesEqual(kind, current.display, candidate))) {
+          return fieldConflict(ctx, item.Id, kind, key, stored);
+        }
       }
     }
+    if (writeFailure) return writeFailure;
+    if (writeError) throw writeError;
+    await checkLease();
+    readBack = await readItem(item.Id);
+    if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
+    await checkLease();
+  } catch (error) {
+    if (!(error instanceof FieldLeaseLost) || confirmed.length === 0) throw error;
+    let previous = current.display;
+    const history = await recordPlanChanges(ctx, confirmed.map((value) => {
+      const entry = { itemId: item.Id, fieldKey: key, beforeValue: previous, afterValue: value, itemLabel: htmlToPlainText(itemTitle(item)) };
+      previous = value;
+      return entry;
+    }));
+    try {
+      const fresh = await readItem(item.Id);
+      if (fresh?.ContentChannelId === ctx.channelId) {
+        const saved = storedValue(fresh, kind, key);
+        const complete = kind !== 'title' || confirmed.length >= 2;
+        if (complete && reflectsThisWrite(saved)) {
+          return { status: 'saved', itemId: item.Id, field: key, value: saved.display, history };
+        }
+        return { status: 'conflict', itemId: item.Id, field: key, theirs: saved.display, by: null };
+      }
+    } catch { /* No reliable conflict value is available. */ }
+    return failure('rock-error', 'This field is being saved. Please try again.');
   }
-  if (writeFailure) return writeFailure;
-  if (writeError) throw writeError;
-
-  const readBack = await readItem(item.Id);
-  if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
   const saved = storedValue(readBack, kind, key);
-
   // Rock's value either reflects this write (possibly re-encoded) or another writer replaced it
   // between the write and the read-back. Report the latter as a conflict and do not write again.
   if (!reflectsThisWrite(saved)) return fieldConflict(ctx, item.Id, kind, key, saved);
