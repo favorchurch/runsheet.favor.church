@@ -52,6 +52,9 @@
   --t-2xl: 28px;
   --t-3xl: 36px;
   /* letter spacing: tight for titles and the wordmark, open for small caps labels */
+  /* sub-scale sizes from the stamped prototype: small avatar initials and the nav count badge */
+  --t-2xs: 10px;
+  --t-badge: 11px;
   --track-tight: -0.01em;
   --track-caps: 0.04em;
 
@@ -88,6 +91,11 @@
   --side: 400px;
   --pop-min: 200px;
   --badge: 18px;
+  /* off-scale insets from the stamped prototype: input padding and the rail's current-tab mark */
+  --inp-pad-y: 10px;
+  --mark-inset: 10px;
+  /* sticky offset below the workspace bar: bar height plus its 1px rule */
+  --bar-offset: calc(var(--row-min) + var(--s1) + 1px);
   --mark: 3px;
   /* prose (notes): reading measure, list indent and paragraph gap from the stamped prototype .prose */
   --measure: 62ch;
