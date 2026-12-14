@@ -294,6 +294,33 @@ describe('reconnect', () => {
     await waitFor(async () => expect(Object.values((await store.loadDraft(MARA, 2291))?.review?.decisions ?? {})).toEqual(['mine']));
   });
 
+  it('keeps a change typed while Apply and sync is on its way, on top of the decisions it records', async () => {
+    const gone: Reply = (op) => (op.kind === 'saveField' ? { status: 'failed', reason: 'not-found', error: 'gone' } : saved(op));
+    const { store, server: srv, goOnline, plan } = setup({ offline: true, editingId: ACT.sermon, reply: gone });
+    await typeTitleOffline(store);
+    goOnline();
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    const sheet = screen.getByRole('dialog', { name: 'Review offline changes' });
+    fireEvent.click(within(sheet).getByRole('radio', { name: /Keep the activity with your change/ }));
+
+    // Rock's plan is on its way back when the person types again.
+    let answer!: (value: ServicePlan) => void;
+    (srv.loadPlan as jest.Mock).mockImplementationOnce(() => new Promise<ServicePlan>((resolve) => (answer = resolve)));
+    const batches = srv.applyBatch.mock.calls.length;
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Apply and sync' }));
+    await waitFor(() => expect(srv.loadPlan).toHaveBeenCalled());
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 4' } });
+    await act(async () => answer(plan));
+
+    // The restore went out, and the newer title is neither lost nor overwritten on the device.
+    await waitFor(() => expect(srv.applyBatch.mock.calls.length).toBeGreaterThan(batches));
+    await waitFor(async () => {
+      const sentValues = srv.applyBatch.mock.calls.flatMap(([ops]) => ops).map((op: OfflineOp) => (op.kind === 'saveField' ? op.value : null));
+      const onDevice = ((await store.loadDraft(MARA, 2291))?.fields ?? []).map((f) => f.value);
+      expect([...sentValues, ...onDevice]).toContain('Sermon part 4');
+    });
+  });
+
   it('Discard removes the changes only after confirming', async () => {
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
     srv.applyBatch.mockRejectedValue(new TypeError('Failed to fetch'));

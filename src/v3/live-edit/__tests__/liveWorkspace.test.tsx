@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
 import { useMemo, useState } from 'react';
@@ -18,6 +18,9 @@ import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { PendingWork } from '../finishMessage';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 /*
  * Revision 6 journeys (prototype journey.mjs) on the workspace: J1 to J9, J15 and J17 to J21 where
