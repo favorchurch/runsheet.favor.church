@@ -380,10 +380,18 @@ describe('C12 running service', () => {
     // 8:05 AM: the service started at 8:00 AM and Runsheet Huddle runs until 8:10 AM.
     render(<Harness schedule={MANILA} editing clock={{ ...DURING, minutes: 8 * 60 + 5 }} />);
     const now = grid().querySelector('tr.v3-bk-now')!;
-    expect(now).toHaveTextContent('8:05 AM Manila time.');
+    expect(now).toHaveTextContent(/^8:05 AM Manila time\.$/);
     expect(now.previousElementSibling).toBeNull();
     expect(now.nextElementSibling).toContainElement(title(1));
     expect(grid().querySelectorAll('tr.v3-bk-now')).toHaveLength(1);
+  });
+
+  it('shows no time row on the service day before the service starts or after it ends', () => {
+    for (const minutes of [7 * 60 + 59, 11 * 60]) {
+      const { unmount } = render(<Harness schedule={MANILA} editing clock={{ ...DURING, minutes }} />);
+      expect(grid().querySelector('tr.v3-bk-now')).toBeNull();
+      unmount();
+    }
   });
 
   it('shows no time row on an upcoming service', () => {
