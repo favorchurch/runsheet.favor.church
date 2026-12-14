@@ -161,6 +161,15 @@ describe('AppShell rail collapse (SPEC section 5)', () => {
   });
 });
 
+describe('product name (SPEC section 13)', () => {
+  it('names the product Runsheet Studio on the rail, with Studio on its own line under Runsheet', () => {
+    const { container } = renderShell();
+    const word = container.querySelector('.v3-rail .v3-brand-word');
+    expect(word).toHaveTextContent(/^Runsheet Studio$/);
+    expect(word?.querySelector('.v3-brand-sub')).toHaveTextContent(/^Studio$/);
+  });
+});
+
 describe('Account', () => {
   it('opens from the rail and from the header avatar, and offers Sign out', () => {
     renderShell();

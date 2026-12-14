@@ -70,6 +70,32 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     expect(wide).toMatch(/:has\(\.v3-rail-tog:focus-visible\) \.v3-brand-mark/);
   });
 
+  it('sets Studio 2px under the wordmark in Favor Sans 400 at 15, in the muted nav colour', () => {
+    const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
+    expect(tokens).toMatch(/--t-m: 15px;/);
+    expect(tokens).toMatch(/--t-xl: 22px;/);
+    expect(tokens).toMatch(/--brand-sub-gap: 2px;/);
+    expect(tokens).toMatch(/--s1: 4px;/);
+    expect(tokens).toMatch(/--s5: 24px;/);
+    const sub = rule(stripComments(v3Css), '.v3-brand-sub');
+    expect(sub).toMatch(/display: block/);
+    expect(sub).toMatch(/margin-top: var\(--brand-sub-gap\)/);
+    expect(sub).toMatch(/font: 400 var\(--t-m\) \/ 1 var\(--f-ui\)/);
+    expect(sub).toMatch(/color: var\(--nav-muted\)/);
+    expect(rule(stripComments(v3Css), '.v3-brand-word')).toMatch(/font: 700 var\(--t-xl\) \/ 1 var\(--f-display\)/);
+  });
+
+  it('clips the hidden wordmark inside the 72 rail, so the brand row does not overflow it', () => {
+    expect(rule(wide, '.v3 .v3-rail-min .v3-rail .v3-brand')).toMatch(/overflow: hidden/);
+  });
+
+  it('holds the wordmark 28px from the collapse button with a fixed gap, not space-between', () => {
+    const row = rule(stripComments(v3Css), '.v3-brand-row');
+    expect(row).toMatch(/justify-content: flex-start/);
+    expect(row).toMatch(/gap: calc\(var\(--s5\) \+ var\(--s1\)\)/);
+    expect(row).not.toMatch(/space-between/);
+  });
+
   it('relies on the V3 reduced-motion rule to stop every transition', () => {
     expect(v3Css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition: none !important/);
     expect(shellCss).not.toMatch(/!important/);

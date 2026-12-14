@@ -101,9 +101,9 @@ export function SignInScreen({
   } else if (state === 'ineligible') {
     body = (
       <>
-        <PageTitle>This account has no Runsheet access</PageTitle>
+        <PageTitle>This account has no Runsheet Studio access</PageTitle>
         <p className="v3-signin-lead">
-          Runsheet is for people on a Favor Church ministry team. Your sign-in worked, but this email is not on a team
+          Runsheet Studio is for people on a Favor Church ministry team. Your sign-in worked, but this email is not on a team
           in Rock.
         </p>
         <SignedInAs email={email} />
