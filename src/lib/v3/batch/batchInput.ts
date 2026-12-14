@@ -15,6 +15,13 @@ export const BATCH_ERRORS = {
   notReached: 'Not created yet: the batch ran out of time. Try again to create it.',
 } as const;
 
+/**
+ * A batch runs in one request. Rows not started within this budget come back
+ * failed (code unavailable) so Try again creates them, instead of the request
+ * timing out with some runsheets made and no row results.
+ */
+export const BATCH_TIME_BUDGET_MS = 40_000;
+
 export interface BatchRequestShape {
   mode?: unknown;
   newSchedule?: unknown;

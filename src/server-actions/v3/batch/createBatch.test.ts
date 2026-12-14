@@ -7,11 +7,13 @@ import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails'
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
-import { BATCH_ERRORS } from '@/lib/v3/batch/batchInput';
+import { BATCH_ERRORS, BATCH_TIME_BUDGET_MS } from '@/lib/v3/batch/batchInput';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { CATEGORY_TREE, SATURDAY_5PM, SUNDAY_9AM } from '@/server-actions/v3/services/testRock';
-import { BATCH_TIME_BUDGET_MS, createBatch, type CreateBatchInput } from './createBatch';
+import * as createBatchModule from './createBatch';
+import * as getBatchOptionsModule from './getBatchOptions';
+import { createBatch, type CreateBatchInput } from './createBatch';
 import { getBatchOptions } from './getBatchOptions';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -405,6 +407,17 @@ describe('createBatch: failures and Try again', () => {
       ['validation', CREATE_SERVICE_ERRORS.template],
     ]);
     expect(create).not.toHaveBeenCalled();
+  });
+});
+
+describe("'use server' modules", () => {
+  it.each([
+    ['createBatch', createBatchModule],
+    ['getBatchOptions', getBatchOptionsModule],
+  ])('%s exports only async functions, as Next.js server actions require', (_name, mod) => {
+    for (const [name, value] of Object.entries(mod)) {
+      expect([name, typeof value === 'function' && value.constructor.name]).toEqual([name, 'AsyncFunction']);
+    }
   });
 });
 

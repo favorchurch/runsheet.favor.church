@@ -4,7 +4,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { canUserEditRunsheet } from '@/lib/permissions';
 import { checkUpcomingCount, type BatchMode, type BatchRow } from '@/lib/v3/batch/batchPlan';
-import { BATCH_ERRORS, checkBatchMode, selectRows, type BatchRequestShape } from '@/lib/v3/batch/batchInput';
+import { BATCH_ERRORS, BATCH_TIME_BUDGET_MS, checkBatchMode, selectRows, type BatchRequestShape } from '@/lib/v3/batch/batchInput';
 import {
   CREATE_SERVICE_ERRORS,
   validateCreateService,
@@ -59,13 +59,6 @@ export type CreateBatchResult =
   | { ok: false; code: 'forbidden'; message: string }
   /** Rock could not be read to plan the batch; nothing was created. */
   | { ok: false; code: 'unavailable'; message: string };
-
-/**
- * A batch runs in one request. Rows not started within this budget come back
- * failed (code unavailable) so Try again creates them, instead of the request
- * timing out with some runsheets made and no row results.
- */
-export const BATCH_TIME_BUDGET_MS = 40_000;
 
 const invalid = (fieldErrors: BatchFieldErrors): CreateBatchResult => ({ ok: false, code: 'validation', fieldErrors });
 const forbidden = (message: string): CreateBatchResult => ({ ok: false, code: 'forbidden', message });
