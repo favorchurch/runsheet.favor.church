@@ -2,7 +2,11 @@ import 'server-only';
 
 import { buildV3StoreNames } from '@/lib/v3/store/config';
 import { computePresenceExpiry, filterActivePresence } from '@/lib/v3/store/presence';
-import { sanitizeChangeEntry, sanitizeSnapshotForStorage } from '@/lib/v3/store/redaction';
+import {
+  sanitizeChangeEntry,
+  sanitizeSnapshotSummary,
+  sanitizeSnapshotWithRedactions,
+} from '@/lib/v3/store/redaction';
 import type {
   V3ChangeEntryInput,
   V3ChangeLogEntry,
@@ -161,8 +165,10 @@ export async function appendChannelChanges(
     };
   });
 
-  const sanitizedSnapshot =
-    params.snapshot != null ? sanitizeSnapshotForStorage(params.snapshot) : null;
+  const { snapshot: sanitizedSnapshot, redacted } =
+    params.snapshot != null
+      ? sanitizeSnapshotWithRedactions(params.snapshot)
+      : { snapshot: null, redacted: false };
 
   const rawRows = await postgrestRequest<RawChangeLogRow[] | null>(config, {
     method: 'POST',
@@ -173,7 +179,7 @@ export async function appendChannelChanges(
       p_actor_display_name: params.actor.displayName,
       p_entries: sanitizedEntries,
       p_snapshot: sanitizedSnapshot,
-      p_snapshot_summary: params.snapshotSummary?.trim() || null,
+      p_snapshot_summary: sanitizeSnapshotSummary(params.snapshotSummary, params.entries, redacted),
     },
   });
 
