@@ -389,6 +389,8 @@ describe('v3-restore-templates', () => {
     ['a missing attribute value key', (b) => delete b.channels[0].values[TYPE]],
     ['empty values', (b) => (b.channels[0].values = {})],
     ['a non-string attribute value', (b) => (b.channels[0].values[TYPE] = 5)],
+    ['a blank attribute value', (b) => (b.channels[0].values[TYPE] = '  ')],
+    ['an empty attribute value', (b) => (b.channels[0].values[TYPE] = '')],
     ['a non-boolean existed', (b) => (b.attributes[0].existed = 'yes')],
     ['no channels array', (b) => delete b.channels],
     ['another environment', (b) => (b.env = 'prod')],

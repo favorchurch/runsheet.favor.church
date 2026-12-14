@@ -121,12 +121,40 @@ export async function ensureTemplateAttributes(rock: TemplateRock): Promise<Temp
   return after;
 }
 
-/** Same Rock endpoint the preacher-notes attribute uses for channel attribute values. */
+/**
+ * Writes one template attribute value. An empty value clears it instead: Rock
+ * rejects an empty attributeValue on the endpoint below, and "no value" is
+ * stored as no AttributeValue row at all.
+ */
 export async function setTemplateAttribute(rock: TemplateRock, write: AttributeWrite): Promise<void> {
+  if (write.value === '') {
+    await clearTemplateAttribute(rock, write);
+    return;
+  }
+  // Same Rock endpoint the preacher-notes attribute uses for channel attribute values.
   await rock.post(`/ContentChannels/AttributeValue/${write.channelId}`, undefined, {
     attributeKey: write.key,
     attributeValue: write.value,
   });
+}
+
+/** Deletes the channel's AttributeValue row for the key. A missing row or attribute is already clear. */
+async function clearTemplateAttribute(rock: TemplateRock, write: AttributeWrite): Promise<void> {
+  const attribute = (await readTemplateAttributes(rock)).find((a) => a.key === write.key);
+  if (attribute?.id == null) return;
+  const rows = asArray<{ Id: number }>(
+    await rock.get('/AttributeValues', {
+      $filter: `AttributeId eq ${attribute.id} and EntityId eq ${write.channelId}`,
+      $select: 'Id',
+    }),
+  );
+  for (const row of rows) {
+    try {
+      await rock.delete(`/AttributeValues/${row.Id}`);
+    } catch (error) {
+      if (!isRockNotFoundError(error)) throw error;
+    }
+  }
 }
 
 export async function applyAttributeWrites(rock: TemplateRock, writes: AttributeWrite[]): Promise<void> {
