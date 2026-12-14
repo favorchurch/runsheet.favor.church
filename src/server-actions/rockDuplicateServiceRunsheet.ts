@@ -7,7 +7,7 @@ import { extractRunsheetCampuses } from '@/lib/runsheetCampus';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockGetRosterAssignments, type RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
-import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetDetails, RunsheetColumnMetadata } from '@/types/Runsheet';
+import type { BulkSaveResult, DynamicAttributeColumn, RunsheetItemRow, RunsheetDetails, RunsheetColumnMetadata } from '@/types/Runsheet';
 
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
 
@@ -22,7 +22,9 @@ export async function rockDuplicateServiceRunsheet(
   columnMetadata?: RunsheetColumnMetadata,
 ): Promise<{
   success: boolean;
+  /** Set with success false when the channel was created but not every activity copied. */
   id?: number;
+  partial?: boolean;
   data?: RunsheetDetails;
   rosterData?: RockRosterAssignmentsResult;
   error?: string;
@@ -77,7 +79,24 @@ export async function rockDuplicateServiceRunsheet(
       }));
 
     if (preparedItems.length > 0 || columnMetadata !== undefined || subtitle !== undefined || startTime !== undefined) {
-      await rockBulkSaveRunsheetItems(newChannelId, preparedItems, [], columns, subtitle, startTime, columnMetadata);
+      let saved: BulkSaveResult;
+      try {
+        saved = await rockBulkSaveRunsheetItems(newChannelId, preparedItems, [], columns, subtitle, startTime, columnMetadata);
+      } catch (saveErr) {
+        console.error('Error copying items into duplicated runsheet:', saveErr);
+        saved = { success: false };
+      }
+      // The new channel exists whatever happened, so a failed copy is reported with its id and never as success.
+      if (!saved.success) {
+        const copied = saved.results?.filter((result) => result.ok).length;
+        const progress = copied === undefined ? '' : ` ${copied} of ${preparedItems.length} activities copied.`;
+        return {
+          success: false,
+          partial: true,
+          id: newChannelId,
+          error: `The new service was created, but its activities did not all copy.${progress} Check it in Services before using it, or delete it and try again.`,
+        };
+      }
     }
 
     let rosterData: RockRosterAssignmentsResult | undefined = undefined;

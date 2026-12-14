@@ -11,10 +11,10 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
-import { htmlToPlainText } from '@/lib/richText';
+import { isRichTextEmpty } from '@/lib/richText';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { Button, cx, Menu } from '@/v3/ui';
-import type { TeamView } from './model';
+import { matchesTeamView, type TeamView } from './model';
 import type { WorkspaceChange, WorkspaceSong } from './types';
 
 export interface ActivityEditControls {
@@ -48,9 +48,8 @@ export function ActivityBody({
   change?: WorkspaceChange;
   edit?: ActivityEditControls;
 }) {
-  const notes = activity.teamNotes.filter((note) => htmlToPlainText(note.value).trim() !== '');
-  const hasDetail = htmlToPlainText(activity.detail || '').trim() !== '';
-  const viewKey = view.columnKey?.toUpperCase();
+  const notes = activity.teamNotes.filter((note) => !isRichTextEmpty(note.value));
+  const hasDetail = !isRichTextEmpty(activity.detail || '');
   const title = activity.titleText || 'Untitled activity';
 
   return (
@@ -92,7 +91,7 @@ export function ActivityBody({
           <div className="v3-ws-lab">Team notes</div>
           <dl className="v3-ws-team">
             {notes.map((note) => {
-              const hit = viewKey !== undefined && note.key.toUpperCase() === viewKey;
+              const hit = matchesTeamView(note.key, view);
               const dim = view.id !== 'all' && !hit;
               return (
                 <div key={note.key} className={cx(hit && 'v3-ws-hit', dim && 'v3-ws-dim')}>
