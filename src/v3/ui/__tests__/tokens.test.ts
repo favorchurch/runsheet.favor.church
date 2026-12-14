@@ -102,6 +102,7 @@ describe('V3 tokens (SPEC section 3)', () => {
     // Prose lengths are font-relative in the prototype, so they live here rather than as raw em/ch.
     expect(cssVar('brand-sub-gap')).toBe('2px');
     expect(v3Css).toMatch(/\.v3-brand-sub \{[^}]*margin-top: var\(--brand-sub-gap\);/);
+    expect(stripComments(v3Css).match(/(?:^|[},])\s*\.v3-brand-sub\s*\{/g)).toHaveLength(1);
     expect(cssVar('measure')).toBe('62ch');
     expect(cssVar('prose-indent')).toBe('1.3em');
     expect(cssVar('prose-gap')).toBe('0.35em');
