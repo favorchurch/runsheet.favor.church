@@ -2,7 +2,11 @@ import 'server-only';
 
 import { buildV3StoreNames } from '@/lib/v3/store/config';
 import { computePresenceExpiry, filterActivePresence } from '@/lib/v3/store/presence';
-import { sanitizeChangeEntry, sanitizeSnapshotForStorage } from '@/lib/v3/store/redaction';
+import {
+  sanitizeChangeEntry,
+  sanitizeSnapshotForStorage,
+  sanitizeSnapshotSummary,
+} from '@/lib/v3/store/redaction';
 import type {
   V3ChangeEntryInput,
   V3ChangeLogEntry,
@@ -173,7 +177,7 @@ export async function appendChannelChanges(
       p_actor_display_name: params.actor.displayName,
       p_entries: sanitizedEntries,
       p_snapshot: sanitizedSnapshot,
-      p_snapshot_summary: params.snapshotSummary?.trim() || null,
+      p_snapshot_summary: sanitizeSnapshotSummary(params.snapshotSummary, params.entries),
     },
   });
 
