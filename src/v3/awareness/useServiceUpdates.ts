@@ -53,6 +53,11 @@ export interface ServiceUpdates {
 
 const NO_IDS: ReadonlySet<number> = new Set();
 
+/** The highest revision among the entries, or `floor` (no spread: a full log may be thousands long). */
+function newestRevision(entries: readonly V3ChangeLogEntry[], floor: number): number {
+  return entries.reduce((max, e) => Math.max(max, e.revision), floor);
+}
+
 function isVisible(): boolean {
   return typeof document === 'undefined' || document.visibilityState !== 'hidden';
 }
@@ -156,11 +161,12 @@ export function useServiceUpdates({
         revision.current = currentRevision;
         void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
         if (Number.isFinite(loadedMs) && currentRevision > 0) {
-          const log = await client.getChanges(channelId, 0);
+          // Only changes isNewer keeps matter here, so stop paging once older ones begin.
+          const log = await client.getChanges(channelId, 0, isNewer);
           if (cancelled) return false;
           if (!log.success) throw new Error(log.error);
           const entries = log.entries ?? [];
-          revision.current = Math.max(currentRevision, ...entries.map((e) => e.revision));
+          revision.current = newestRevision(entries, currentRevision);
           const arrived = remoteEntries(entries.filter(isNewer), self);
           if (arrived.length > 0) landed(arrived);
         }
@@ -169,7 +175,7 @@ export function useServiceUpdates({
         if (cancelled) return false;
         if (!log.success) throw new Error(log.error);
         const entries = log.entries ?? [];
-        revision.current = Math.max(currentRevision, ...entries.map((e) => e.revision));
+        revision.current = newestRevision(entries, currentRevision);
         setUnseen(mergeEntries([], remoteEntries(entries.filter((e) => !isNewer(e)), self)));
         const arrived = remoteEntries(entries.filter(isNewer), self);
         if (arrived.length > 0) landed(arrived);
@@ -187,7 +193,7 @@ export function useServiceUpdates({
       if (!log.success) throw new Error(log.error);
       const fresh = (log.entries ?? []).filter((e) => e.revision > revision.current);
       if (fresh.length === 0) return;
-      revision.current = Math.max(revision.current, ...fresh.map((e) => e.revision));
+      revision.current = newestRevision(fresh, revision.current);
       const remote = remoteEntries(fresh, self);
       if (remote.length > 0) landed(remote);
     };

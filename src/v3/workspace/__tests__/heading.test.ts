@@ -17,6 +17,8 @@ describe('serviceHeading', () => {
       sub: 'Main Auditorium',
     });
     expect(serviceHeading('Grow // Session 4')).toEqual({ title: 'Grow // Session 4', sub: '' });
+    expect(serviceHeading('Session // 13:99 PM')).toEqual({ title: 'Session // 13:99 PM', sub: '' });
+    expect(serviceHeading('Session // 0AM')).toEqual({ title: 'Session // 0AM', sub: '' });
     expect(serviceHeading('  ')).toEqual({ title: 'Runsheet', sub: '' });
   });
 });
@@ -27,6 +29,7 @@ describe('planLoadState', () => {
     expect(planLoadState({ error: 'Unauthorized: Authentication required.' })).toBe('no-access');
     expect(planLoadState({ error: 'You do not have access to runsheets.' })).toBe('no-access');
     expect(planLoadState({ error: 'Invalid channel id.' })).toBe('no-access');
+    expect(planLoadState({ error: 'Runsheet not found.' })).toBe('no-access');
   });
 
   it('shows a retryable error when Rock did not answer', () => {

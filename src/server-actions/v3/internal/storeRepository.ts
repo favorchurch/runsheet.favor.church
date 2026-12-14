@@ -2,7 +2,11 @@ import 'server-only';
 
 import { buildV3StoreNames } from '@/lib/v3/store/config';
 import { computePresenceExpiry, filterActivePresence } from '@/lib/v3/store/presence';
-import { sanitizeChangeEntry, sanitizeSnapshotForStorage } from '@/lib/v3/store/redaction';
+import {
+  sanitizeChangeEntry,
+  sanitizeSnapshotSummary,
+  sanitizeSnapshotWithRedactions,
+} from '@/lib/v3/store/redaction';
 import type {
   V3ChangeEntryInput,
   V3ChangeLogEntry,
@@ -161,8 +165,10 @@ export async function appendChannelChanges(
     };
   });
 
-  const sanitizedSnapshot =
-    params.snapshot != null ? sanitizeSnapshotForStorage(params.snapshot) : null;
+  const { snapshot: sanitizedSnapshot, redacted } =
+    params.snapshot != null
+      ? sanitizeSnapshotWithRedactions(params.snapshot)
+      : { snapshot: null, redacted: false };
 
   const rawRows = await postgrestRequest<RawChangeLogRow[] | null>(config, {
     method: 'POST',
@@ -173,7 +179,7 @@ export async function appendChannelChanges(
       p_actor_display_name: params.actor.displayName,
       p_entries: sanitizedEntries,
       p_snapshot: sanitizedSnapshot,
-      p_snapshot_summary: params.snapshotSummary?.trim() || null,
+      p_snapshot_summary: sanitizeSnapshotSummary(params.snapshotSummary, params.entries, redacted),
     },
   });
 
@@ -209,7 +215,7 @@ export async function fetchChannelCurrentRevision(
 export async function fetchChannelChangeLog(
   config: V3StoreConfig,
   channelId: number,
-  options?: { limit?: number; sinceRevision?: number },
+  options?: { limit?: number; sinceRevision?: number; before?: { revision: number; entryIndex: number } },
 ): Promise<V3ChangeLogEntry[]> {
   const names = buildV3StoreNames(config.tablePrefix);
   const limit = clampQueryLimit(options?.limit, 100, 500);
@@ -225,6 +231,12 @@ export async function fetchChannelChangeLog(
     options.sinceRevision >= 0
   ) {
     query.revision = `gt.${options.sinceRevision}`;
+  }
+
+  const before = options?.before;
+  if (before && Number.isSafeInteger(before.revision) && Number.isSafeInteger(before.entryIndex)) {
+    // Strictly older than the cursor in (revision, entry_index) order; ANDed with `revision` above.
+    query.or = `(revision.lt.${before.revision},and(revision.eq.${before.revision},entry_index.lt.${before.entryIndex}))`;
   }
 
   const rows = await postgrestRequest<RawChangeLogRow[] | null>(config, {
