@@ -169,8 +169,12 @@ describe('helpers', () => {
       days: ['SU'],
       lastDate: '2027-01-31',
     };
-    const legacy = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261213T090000\r\nDTEND:20261213T100000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270131T000000;BYDAY=SU\r\nEND:VEVENT\r\nEND:VCALENDAR';
-    expect(icalTimingLines(legacy)).not.toEqual(icalTimingLines(buildScheduleICal(rule)));
+    const endOfDay = buildScheduleICal(rule);
+    const midnight = endOfDay.replace('UNTIL=20270131T235959', 'UNTIL=20270131T000000');
+    expect(midnight).not.toBe(endOfDay);
+    const timing = (ical: string) => icalTimingLines(ical).filter((line) => !line.startsWith('RRULE'));
+    expect(timing(midnight)).toEqual(timing(endOfDay));
+    expect(icalTimingLines(midnight)).not.toEqual(icalTimingLines(endOfDay));
   });
 
   it('compares only the timing lines of stored iCalendar text', () => {
