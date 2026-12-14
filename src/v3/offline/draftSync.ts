@@ -80,6 +80,8 @@ export function createDraftSync(options: DraftSyncOptions, initial: OfflineDraft
     setOnline: noop,
     // Offline changes outlive the rows on screen: an activity is only gone once Rock says so.
     retain: noop,
+    // Nothing here is confirmed yet, so a reload never settles an offline change away.
+    settle: noop,
     getSnapshot: () => snapshot,
     subscribe(listener) {
       listeners.add(listener);
