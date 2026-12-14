@@ -88,6 +88,38 @@ describe('claimLease with Redis', () => {
     await claim.lease.release();
   });
 
+  it.each(['SET', 'GET'])('returns unavailable after its retries when Redis rejects %s', async (failing) => {
+    jest.mocked(redisCommand).mockImplementation((async (cmd: Array<string | number>) => {
+      if (cmd[0] === failing) throw new Error('ECONNRESET');
+      return cmd[0] === 'SET' ? null : redis.command(cmd);
+    }) as never);
+    expect(await claimLease('k')).toEqual({ status: 'unavailable' });
+    expect(jest.mocked(redisCommand).mock.calls.filter(([cmd]) => cmd[0] === 'SET')).toHaveLength(3);
+  });
+
+  it('holds the lease when Redis applied the SET but its answer was lost', async () => {
+    jest.mocked(redisCommand).mockImplementation((async (cmd: Array<string | number>) => {
+      const answer = await redis.command(cmd);
+      if (cmd[0] === 'SET') throw new Error('ECONNRESET');
+      return answer;
+    }) as never);
+    const claim = await claimLease('k');
+    expect(claim.status).toBe('held');
+    if (claim.status === 'held') await claim.lease.release();
+    expect(redis.state.store.has('k')).toBe(false);
+  });
+
+  it('frees an applied but unanswered SET when it gives up as unavailable', async () => {
+    jest.mocked(redisCommand).mockImplementation((async (cmd: Array<string | number>) => {
+      if (cmd[0] === 'GET') throw new Error('ECONNRESET');
+      const answer = await redis.command(cmd);
+      if (cmd[0] === 'SET') throw new Error('ECONNRESET');
+      return answer;
+    }) as never);
+    expect(await claimLease('k')).toEqual({ status: 'unavailable' });
+    expect(redis.state.store.has('k')).toBe(false);
+  });
+
   it('retries a claim while the Redis client is still connecting', async () => {
     redis.state.down = true;
     setTimeout(() => {
