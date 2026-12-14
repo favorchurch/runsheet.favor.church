@@ -189,7 +189,8 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
     };
 
     expect(computeExitCode({ captures: [okRecord] })).toBe(0);
-    expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(0);
+    expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(1);
+    expect(computeExitCode({ captures: [okRecord, { ...okRecord, id: 'D17', status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'error' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-reference' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, sizeMismatch: true }] })).toBe(1);

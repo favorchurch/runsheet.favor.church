@@ -6,7 +6,7 @@ Generated from Playwright captures against `/dev/v3/[render]` (`V3_FIXTURE_GALLE
 
 - **Total render targets**: 192 (Rev5 SPEC §9: 88; Batch & Wordmark `B/BT/BD/N`: 28; Rev6 `R6`: 76)
 - **Captured & diffed**: 186
-- **Missing routes in `fixtureRegistry`**: 6 (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`)
+- **Missing routes in `fixtureRegistry`**: 6 (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`) — the capture gate exits 1 until each is registered
 - **Horizontal overflow (> 0px)**: 0
 - **Page / runtime errors**: 0
 

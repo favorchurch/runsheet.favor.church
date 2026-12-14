@@ -312,7 +312,7 @@ export function generateRenderParityMarkdown(summary: VisualRunSummary): string 
     '',
     `- **Total render targets**: ${summary.captures.length} (Rev5 SPEC §9: ${rev5.length}; Batch & Wordmark \`B/BT/BD/N\`: ${batch.length}; Rev6 \`R6\`: ${rev6.length})`,
     `- **Captured & diffed**: ${okCount}`,
-    `- **Missing routes in \`fixtureRegistry\`**: ${missingIds.length}${missingSuffix}`,
+    `- **Missing routes in \`fixtureRegistry\`**: ${missingIds.length}${missingSuffix}${missingIds.length > 0 ? ' — the capture gate exits 1 until each is registered' : ''}`,
     `- **Horizontal overflow (> 0px)**: ${overflowCount}`,
     `- **Page / runtime errors**: ${errorCount}`,
     '',
