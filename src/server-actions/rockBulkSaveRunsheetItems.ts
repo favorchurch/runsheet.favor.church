@@ -144,6 +144,7 @@ async function saveAttributeValue(
   entityId: number,
   value: string,
   guard: Guard,
+  onConfirmedWrite?: (value: string) => void,
 ) {
   const existingId = existingValueIds.get(attributeId);
 
@@ -151,10 +152,12 @@ async function saveAttributeValue(
     // A request already sent cannot be fenced by the lease if renewal fails while Rock processes it.
     await guard();
     await rockPatch(`/AttributeValues/${existingId}`, { Value: value });
+    onConfirmedWrite?.(value);
   } else if (value) {
     // Nothing stored and nothing to store: skip rather than write an empty row.
     await guard();
     await rockPost('/AttributeValues', { AttributeId: attributeId, EntityId: entityId, Value: value });
+    onConfirmedWrite?.(value);
   }
 }
 
@@ -171,6 +174,7 @@ export async function rockBulkSaveRunsheetItems(
   startTime?: string,
   columnMetadata?: RunsheetColumnMetadata,
   checkLease?: Guard,
+  onConfirmedWrite?: (value: string) => void,
 ): Promise<BulkSaveResult> {
   const guard: Guard = checkLease ?? (async () => {});
   try {
@@ -324,6 +328,7 @@ export async function rockBulkSaveRunsheetItems(
           if (Object.keys(patchPayload).length > 0) {
             await guard();
             await rockPatch(`/ContentChannelItems/${itemId}`, patchPayload);
+            if (shouldPatchTitle) onConfirmedWrite?.(plainTitle);
           }
         }
 
@@ -360,12 +365,12 @@ export async function rockBulkSaveRunsheetItems(
               ? richTitle
               : readRunsheetCellValue(item, col.key);
 
-          savePromises.push(saveAttributeValue(existingValueIds, col.id, itemId, value, guard));
+          savePromises.push(saveAttributeValue(existingValueIds, col.id, itemId, value, guard, onConfirmedWrite));
         }
 
         if (shouldWriteDuration) {
           savePromises.push(
-            saveAttributeValue(existingValueIds, durationAttributeId, itemId, String(item.duration || 0), guard),
+            saveAttributeValue(existingValueIds, durationAttributeId, itemId, String(item.duration || 0), guard, onConfirmedWrite),
           );
         }
 
@@ -377,6 +382,7 @@ export async function rockBulkSaveRunsheetItems(
               itemId,
               item.songItemId != null ? String(item.songItemId) : '',
               guard,
+              onConfirmedWrite,
             ),
           );
         }

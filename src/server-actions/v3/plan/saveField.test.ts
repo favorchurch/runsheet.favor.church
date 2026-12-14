@@ -91,6 +91,55 @@ describe('saveField authorization', () => {
 });
 
 describe('saveField concurrency', () => {
+  it('records the confirmed title PATCH and stops when the lease is lost before the attribute write', async () => {
+    const store = configureStore();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return 'OK' as never; }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url === '/ContentChannelItems/1') holder = '';
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'title', baseValue: '<p>Welcome</p>', value: '<p>New title</p>' });
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Welcome</p>' });
+      expect(fakeRock.dataWrites()).toEqual([{ method: 'PATCH', url: '/ContentChannelItems/1', body: { Title: 'New title' } }]);
+      expect(store.appended[0].p_entries).toEqual([expect.objectContaining({ before_value: '<p>Welcome</p>', after_value: 'New title' })]);
+    } finally { fakeRock.patch = originalPatch; }
+  });
+  it.each([false, true])('records a confirmed write after lease loss with competing read-back: %s', async (competing) => {
+    const store = configureStore();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return 'OK' as never; }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) {
+        holder = '';
+        if (competing) fakeRock.setValue(1, 'AUDIO', '<p>Other</p>');
+      }
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+      expect(result).toMatchObject(competing
+        ? { status: 'conflict', theirs: '<p>Other</p>' }
+        : { status: 'saved', value: '<p>Mine</p>', history: { recorded: true } });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+      expect(store.appended[0].p_entries).toEqual([expect.objectContaining({ before_value: '<p>Mics on</p>', after_value: '<p>Mine</p>' })]);
+    } finally { fakeRock.patch = originalPatch; }
+  });
   it('serializes an offline batch edit against an online edit', async () => {
     let unblock!: () => void;
     let entered!: () => void;
