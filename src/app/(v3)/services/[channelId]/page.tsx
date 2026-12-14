@@ -1,4 +1,5 @@
 import '@/v3/workspace/workspace.css';
+import { isValidChannelId } from '@/server-actions/v3/internal/channelAccess';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { requireV3User } from '@/v3/signin/gate';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
@@ -9,8 +10,12 @@ import { WorkspaceError, WorkspaceNoAccess } from '@/v3/workspace/states';
 // Access and the plan are read per request, never from a build-time snapshot.
 export const dynamic = 'force-dynamic';
 
-/** Channel ids are positive Rock ids: no leading zero, at most nine digits (inside int32). */
-const CHANNEL_ID = /^[1-9]\d{0,8}$/;
+/** Channel ids are written as plain digits with no leading zero; the value is a Rock int4 id (1 to 2147483647). */
+const CHANNEL_ID = /^[1-9]\d{0,9}$/;
+
+function isChannelId(value: string): boolean {
+  return CHANNEL_ID.test(value) && isValidChannelId(Number(value));
+}
 
 /**
  * The service workspace for one runsheet. getServicePlan enforces campus, Kids and Grow access on
@@ -20,7 +25,7 @@ const CHANNEL_ID = /^[1-9]\d{0,8}$/;
 export default async function ServiceWorkspacePage({ params }: { params: Promise<{ channelId: string }> }) {
   const { channelId } = await params;
   await requireV3User(`/services/${encodeURIComponent(channelId)}`);
-  if (!CHANNEL_ID.test(channelId)) return <WorkspaceNoAccess />;
+  if (!isChannelId(channelId)) return <WorkspaceNoAccess />;
 
   const result = await getServicePlan(Number(channelId));
   if (!result.success) {
