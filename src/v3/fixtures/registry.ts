@@ -1,6 +1,7 @@
 import type { ComponentType } from 'react';
 import { D16KeyboardFocusRing } from './gallery/D16';
 import { PrimitivesGallery } from './gallery/Primitives';
+import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
@@ -23,4 +24,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...awarenessFixtures,
   ...historyFixtures,
   ...editorFixtures,
+  ...runsheetTabFixtures,
 };
