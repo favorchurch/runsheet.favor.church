@@ -159,7 +159,6 @@ export function useServiceUpdates({
       if (!seenMarker) {
         // Never opened before: everything is new to them, so nothing is marked.
         revision.current = currentRevision;
-        void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
         if (Number.isFinite(loadedMs) && currentRevision > 0) {
           // Only changes isNewer keeps matter here, so stop paging once older ones begin.
           const log = await client.getChanges(channelId, 0, isNewer);
@@ -170,6 +169,8 @@ export function useServiceUpdates({
           const arrived = remoteEntries(entries.filter(isNewer), self);
           if (arrived.length > 0) landed(arrived);
         }
+        // Only once the catch-up read succeeded: a marker written first would make a retry skip it.
+        void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
       } else if (currentRevision > seenMarker.lastSeenRevision) {
         const log = await client.getChanges(channelId, seenMarker.lastSeenRevision);
         if (cancelled) return false;

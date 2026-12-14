@@ -215,6 +215,25 @@ describe('opening a service', () => {
       expect(hook.result.current.changes?.items.map((c) => c.itemId)).toEqual([ACT.mc2]);
     });
 
+    it('keeps a first visit unmarked until a failed catch-up read is retried and lands', async () => {
+      const s = store({ lastSeen: null, failChanges: true });
+      land(s, { ...entry(3, PAOLO, ACT.mc2), changedAt: after });
+      const { client, onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
+      // A written marker is what the next getAwareness reports.
+      client.markSeen.mockImplementation(async () => {
+        s.lastSeen = s.current;
+        return { success: true, available: true, seenMarker: null } as const;
+      });
+      await flush();
+      expect(client.markSeen).not.toHaveBeenCalled();
+      expect(onRemoteChange).not.toHaveBeenCalled();
+      s.failChanges = false;
+      await advance(POLL_HIDDEN_MS * 4);
+      expect(onRemoteChange).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+      expect(client.markSeen).toHaveBeenCalledWith({ channelId: 7, revision: 3 });
+    });
+
     it('only marks when nothing was saved after the plan', async () => {
       const s = store({ lastSeen: 1 });
       land(s, { ...entry(2, PAOLO, ACT.sermon), changedAt: before });
