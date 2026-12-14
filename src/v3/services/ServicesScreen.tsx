@@ -30,6 +30,7 @@ import {
   type ServiceRowView,
 } from './model';
 import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
+import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
 import type { ServiceActions, ServicesPageData } from './types';
 
@@ -43,6 +44,8 @@ export interface ServicesScreenProps {
   sheetProps?: Partial<NewServiceSheetProps>;
   /** Clock for date defaults and "updated" labels; fixtures pin it. */
   now?: Date;
+  /** #149 event entries (Special event, Suggest an event, pending suggestions), from the page client. Fixtures omit it. */
+  events?: ScreenEvents | null;
 }
 
 /**
@@ -57,6 +60,7 @@ export function ServicesScreen({
   initialSheet = null,
   sheetProps,
   now,
+  events = null,
 }: ServicesScreenProps) {
   const router = useRouter();
   const searchId = useId();
@@ -75,6 +79,9 @@ export function ServicesScreen({
   const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
   const canCreate = data.canPlan && data.planning.length > 0;
   const known = useMemo(() => knownRunsheets(data.groups), [data.groups]);
+  const eventUi = events?.ui;
+  const perms = events?.permissions;
+  const hasActions = canCreate || Boolean(perms && (perms.canCreateEvent || perms.suggestCampuses.length > 0));
 
   const header = (
     <PageHeader
@@ -154,15 +161,25 @@ export function ServicesScreen({
               </option>
             ))}
           </select>
-          {canCreate ? (
-            <Button
-              variant="primary"
-              className="v3-svcs-new"
-              icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-              onClick={() => setSheet('newService')}
-            >
-              New service
-            </Button>
+          {hasActions ? (
+            <div className="v3-svcs-acts">
+              {canCreate ? (
+                <Button
+                  variant="primary"
+                  className="v3-svcs-new"
+                  icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+                  onClick={() => setSheet('newService')}
+                >
+                  New service
+                </Button>
+              ) : null}
+              {eventUi && perms ? (
+                <>
+                  <eventUi.SpecialEventEntry permissions={perms} />
+                  <eventUi.SuggestEventEntry permissions={perms} />
+                </>
+              ) : null}
+            </div>
           ) : null}
         </div>
         {data.canPlan && data.planningError ? (
@@ -178,6 +195,7 @@ export function ServicesScreen({
             <span>Show archived services</span>
           </label>
         ) : null}
+        {eventUi && perms ? <eventUi.PendingSuggestionsPanel permissions={perms} campus={campus} /> : null}
 
         {groups.length === 0 ? (
           <div className="v3-svcs-empty">

@@ -35,6 +35,7 @@ import { AssignmentItem, NotSentNote, OfflineReason, StatusTag } from '@/v3/rost
 import type { RosterData } from '@/v3/roster/RosterScreen';
 import { useAssignmentResponses, type AssignmentResponses, type RespondFn } from '@/v3/roster/useAssignmentResponses';
 import { useOnline } from '@/v3/roster/useOnline';
+import type { ScreenEvents } from '@/v3/events/types';
 import { ChangesSection, ServicesSection } from './HomeServices';
 import type { HomeChange, HomeService, SectionData } from './types';
 
@@ -54,6 +55,8 @@ export interface HomeScreenProps {
   onReload?: () => void;
   /** Fixtures: pin online or offline. */
   online?: boolean;
+  /** #149 event entries: Suggest an event for viewers, pending suggestions for editors. Fixtures omit it. */
+  events?: ScreenEvents | null;
   /** Fixtures: start with a sheet open or a response in flight. */
   initial?: { sheet?: SheetState; ui?: Record<number, ResponseUi> };
 }
@@ -293,6 +296,7 @@ export function HomeScreen({
   onReload,
   online: forcedOnline,
   initial = {},
+  events = null,
 }: HomeScreenProps) {
   const online = useOnline(forcedOnline);
   const responses = useAssignmentResponses(roster.state === 'ready' ? roster.assignments : [], respond, initial.ui);
@@ -329,6 +333,12 @@ export function HomeScreen({
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
       <PageHeader title="Home" sub={sub} />
       <div className="v3-page">
+        {events && (events.permissions.suggestCampuses.length || events.permissions.reviewCampuses.length) ? (
+          <div className="v3-home-events">
+            <events.ui.SuggestEventEntry permissions={events.permissions} />
+            <events.ui.PendingSuggestionsLink permissions={events.permissions} />
+          </div>
+        ) : null}
         {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}
         <div className="v3-cols">
           {canPlan ? (
