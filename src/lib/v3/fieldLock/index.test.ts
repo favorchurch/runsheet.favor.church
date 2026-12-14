@@ -51,6 +51,27 @@ describe('field lock ownership', () => {
     await newRelease!();
   });
 
+  it('does not delete a newer holder when a delayed Redis claim completes', async () => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let finish!: (value: string) => void;
+    const pending = new Promise<string>((resolve) => { finish = resolve; });
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return await pending as never; }
+      if (holder === cmd[4]) holder = '';
+      return 0 as never;
+    });
+    const claim = acquireFieldLock(99, 3, 'AUDIO');
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(await claim).toBeNull();
+    holder = 'new-holder';
+    finish('OK');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(jest.mocked(redisCommand)).toHaveBeenCalledWith(['EVAL', expect.stringContaining("redis.call('get', KEYS[1]) == ARGV[1]"), 1, expect.any(String), expect.any(String)]);
+    expect(holder).toBe('new-holder');
+  });
+
   it('uses atomic token comparison to release a Redis lease', async () => {
     jest.mocked(isRedisEnabled).mockReturnValue(true);
     let holder = '';
