@@ -1,6 +1,7 @@
 /*
  * Runsheet V3 primitives and shell styles. Values come only from tokens.css: no raw colours here,
- * and the only literal lengths are 1px and 2px hairlines (src/v3/ui/__tests__/tokens.test.ts).
+ * and the only literal lengths are 1px and 2px hairlines or nudges, never inside calc() or as a
+ * font size (src/v3/ui/__tests__/tokens.test.ts).
  * Class names carry a v3- prefix so they never meet the legacy app's globals.
  */
 
@@ -87,7 +88,7 @@
 /* ---------- type: Favorvetica only for page titles, date numerals and the brand wordmark ---------- */
 .v3-page-title {
   font: 700 var(--t-2xl) / 1.05 var(--f-display);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-tight);
   text-wrap: balance;
 }
 .v3-date-num {
@@ -95,7 +96,7 @@
 }
 .v3-brand-word {
   font: 700 var(--t-xl) / 1 var(--f-display);
-  letter-spacing: -0.01em;
+  letter-spacing: var(--track-tight);
 }
 .v3-brand-sub {
   display: block;
@@ -280,7 +281,7 @@
   display: block;
   width: 100%;
   min-height: var(--touch);
-  padding: calc(var(--s2) + 2px) var(--s3);
+  padding: var(--inp-pad-y) var(--s3);
   border: 1px solid var(--rule-2);
   border-radius: var(--r1);
   background: var(--surface);
@@ -415,7 +416,7 @@ textarea.v3-inp {
   width: var(--av-s);
   height: var(--av-s);
   border-color: var(--rule-2);
-  font-size: calc(var(--t-xs) - 2px);
+  font-size: var(--t-2xs);
 }
 .v3-presence {
   display: flex;
@@ -680,7 +681,7 @@ textarea.v3-inp {
 }
 .v3-dt-w {
   text-transform: uppercase;
-  letter-spacing: 0.04em;
+  letter-spacing: var(--track-caps);
 }
 .v3-dt .v3-date-num {
   display: block;
@@ -907,8 +908,8 @@ textarea.v3-inp {
 .v3-tab[aria-current='page']::before {
   content: '';
   position: absolute;
-  top: calc(var(--s2) + 2px);
-  bottom: calc(var(--s2) + 2px);
+  top: var(--mark-inset);
+  bottom: var(--mark-inset);
   left: 0;
   width: var(--mark);
   border-radius: 2px;
@@ -922,7 +923,7 @@ textarea.v3-inp {
   border-radius: var(--r-round);
   background: var(--nav-ink);
   color: var(--nav-bg);
-  font-size: calc(var(--t-xs) - 1px);
+  font-size: var(--t-badge);
   font-weight: 700;
   line-height: var(--badge);
   text-align: center;
@@ -1037,8 +1038,8 @@ textarea.v3-inp {
 .v3-svc-side {
   border-left: 1px solid var(--rule);
   position: sticky;
-  top: calc(var(--row-min) + var(--s1) + 1px);
-  height: calc(100dvh - var(--row-min) - var(--s1) - 1px);
+  top: var(--bar-offset);
+  height: calc(100dvh - var(--bar-offset));
   overflow: auto;
   background: var(--bg);
 }
