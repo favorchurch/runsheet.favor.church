@@ -10,9 +10,9 @@ const changeLog = () => import('@/server-actions/v3/store/changeLog');
 export const awarenessClient: AwarenessClient = {
   getAwareness: async (channelId) => (await awareness()).v3GetChannelAwareness(channelId),
   // Every change since the revision, page by page, so no unseen change is skipped.
-  getChanges: async (channelId, sinceRevision) => {
+  getChanges: async (channelId, sinceRevision, wanted) => {
     const { v3GetChangeLog } = await changeLog();
-    return readAllChanges((query) => v3GetChangeLog(channelId, query), sinceRevision);
+    return readAllChanges((query) => v3GetChangeLog(channelId, query), { sinceRevision, wanted });
   },
   heartbeat: async (input) => (await awareness()).v3HeartbeatPresence(input),
   markSeen: async (input) => (await awareness()).v3MarkChannelSeen(input),

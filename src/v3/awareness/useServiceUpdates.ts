@@ -161,7 +161,8 @@ export function useServiceUpdates({
         revision.current = currentRevision;
         void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
         if (Number.isFinite(loadedMs) && currentRevision > 0) {
-          const log = await client.getChanges(channelId, 0);
+          // Only changes isNewer keeps matter here, so stop paging once older ones begin.
+          const log = await client.getChanges(channelId, 0, isNewer);
           if (cancelled) return false;
           if (!log.success) throw new Error(log.error);
           const entries = log.entries ?? [];

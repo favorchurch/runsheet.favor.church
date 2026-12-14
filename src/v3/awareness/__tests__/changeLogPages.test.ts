@@ -74,12 +74,27 @@ describe('awarenessClient.getChanges pages the whole change log (F30)', () => {
   });
 });
 
+describe('awarenessClient.getChanges with a wanted filter (first visit)', () => {
+  it('stops paging once the oldest entry read is no longer wanted', async () => {
+    const result = await awarenessClient.getChanges(7, 0, (e) => e.revision > 550);
+    expect(mockGetChangeLog).toHaveBeenCalledTimes(1);
+    expect(result.entries).toHaveLength(500);
+    expect(result.entries!.filter((e) => e.revision > 550)).toHaveLength(51);
+  });
+
+  it('keeps paging while entries are still wanted', async () => {
+    const result = await awarenessClient.getChanges(7, 0, (e) => e.revision >= 501);
+    expect(mockGetChangeLog).toHaveBeenCalledTimes(2);
+    expect(result.entries!.filter((e) => e.revision >= 501)).toHaveLength(800);
+  });
+});
+
 describe('readAllChanges', () => {
   const ok = (entries: V3ChangeLogEntry[]) => ({ success: true, available: true, currentRevision: 9, entries });
 
   it('stops after a short page and reads once when everything fits', async () => {
     const read = jest.fn(async () => ok([entry(2, 0), entry(1, 0)]));
-    const result = await readAllChanges(read, 0, 3);
+    const result = await readAllChanges(read, { sinceRevision: 0, pageSize: 3 });
     expect(read).toHaveBeenCalledTimes(1);
     expect(result.entries).toHaveLength(2);
   });
@@ -87,24 +102,39 @@ describe('readAllChanges', () => {
   it('reads one more (empty) page when the log is an exact multiple of the page', async () => {
     const pages = [[entry(4, 0), entry(3, 0)], [entry(2, 0), entry(1, 0)], []];
     const read = jest.fn(async () => ok(pages.shift()!));
-    const result = await readAllChanges(read, undefined, 2);
+    const result = await readAllChanges(read, { pageSize: 2 });
     expect(read).toHaveBeenCalledTimes(3);
     expect(result.entries!.map((e) => e.revision)).toEqual([4, 3, 2, 1]);
   });
 
   it('returns a failed or unavailable later page as is, never a partial list', async () => {
     const pages = [ok([entry(4, 0), entry(3, 0)]), { success: false, available: true, error: 'Failed to load change history.' }];
-    const result = await readAllChanges(jest.fn(async () => pages.shift()!), 0, 2);
+    const result = await readAllChanges(jest.fn(async () => pages.shift()!), { sinceRevision: 0, pageSize: 2 });
     expect(result).toEqual({ success: false, available: true, error: 'Failed to load change history.' });
 
     const unconfigured = { success: true, available: false, reason: 'unconfigured' as const, currentRevision: 0, entries: [] };
-    expect(await readAllChanges(jest.fn(async () => unconfigured), 0, 2)).toBe(unconfigured);
+    expect(await readAllChanges(jest.fn(async () => unconfigured), { sinceRevision: 0, pageSize: 2 })).toBe(unconfigured);
   });
 
-  it('stops instead of looping when the store ignores the cursor', async () => {
+  it('fails instead of repeating entries or looping when the store ignores the cursor', async () => {
     const read = jest.fn(async () => ok([entry(4, 1), entry(4, 0)]));
-    const result = await readAllChanges(read, 0, 2);
+    const result = await readAllChanges(read, { sinceRevision: 0, pageSize: 2 });
     expect(read).toHaveBeenCalledTimes(2);
-    expect(result.entries).toHaveLength(4);
+    expect(result.success).toBe(false);
+    expect(result.entries).toBeUndefined();
+  });
+
+  it('a save landing between pages is neither duplicated nor half-read; the next poll gets it', async () => {
+    const log = [entry(5, 0), entry(4, 1), entry(4, 0), entry(3, 0)];
+    const read = jest.fn(async ({ limit, sinceRevision, before }: { limit: number; sinceRevision?: number; before?: { revision: number; entryIndex: number } }) => {
+      const page = log
+        .filter((e) => (sinceRevision === undefined || e.revision > sinceRevision) && (!before || e.revision < before.revision || (e.revision === before.revision && e.entryIndex < before.entryIndex)))
+        .slice(0, limit);
+      if (read.mock.calls.length === 1) log.unshift(entry(6, 0)); // saved after the first page
+      return { success: true, available: true, currentRevision: read.mock.calls.length === 1 ? 5 : 6, entries: page };
+    });
+    const result = await readAllChanges(read, { sinceRevision: 2, pageSize: 2 });
+    expect(result.currentRevision).toBe(5);
+    expect(result.entries!.map(key)).toEqual(['5:0', '4:1', '4:0', '3:0']);
   });
 });
