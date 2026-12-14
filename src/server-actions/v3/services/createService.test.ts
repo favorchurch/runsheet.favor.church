@@ -12,7 +12,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, globalEditor, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { createService } from './createService';
-import { CATEGORY_TREE, fakeRedis, SUNDAY_9AM } from './testRock';
+import { CATEGORY_TREE, fakeRedis, SATURDAY_5PM, SUNDAY_9AM } from './testRock';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn() }));
@@ -105,6 +105,32 @@ describe('createService with a new schedule', () => {
     expect(create).toHaveBeenCalledWith('BNE Friday Night Youth // December 18, 2026 // 7PM', 13, undefined, { skipIfExists: true });
   });
 
+  it('adds no schedule when a runsheet for that title already exists', async () => {
+    asEditor();
+    get.mockImplementation((async (url: string, params?: { $filter?: string }) => {
+      if (url === '/ContentChannels' && params?.$filter?.includes("Name eq 'MNL Christmas Eve Candlelight // December 24, 2026 // 6PM'")) {
+        return [{ Id: 6100 }];
+      }
+      return url === '/Categories' ? CATEGORY_TREE : null;
+    }) as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { name: CREATE_SERVICE_ERRORS.serviceExists } });
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sunday', 'Kids Christmas Special'],
+    ['events', 'FY Camp Night'],
+    ['events', 'Grow Night'],
+    ['youth', 'Kids Worship'],
+  ] as Array<[ServiceType, string]>)('refuses a %s schedule named "%s" that would read as another type', async (type, name) => {
+    asEditor();
+    const result = await createService({ campus: 'MNL', type, date: '2026-12-24', newSchedule: { ...once, name } });
+    expect(result).toMatchObject({ ok: false, code: 'validation', fieldErrors: { name: expect.stringContaining('another type') } });
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('reuses a schedule with the same name and timing in the same folder instead of adding another', async () => {
     asEditor();
     sameNamed = [{ Id: 444, iCalendarContent: onceIcal.replace(/\r\n/g, '\n') }];
@@ -183,10 +209,53 @@ describe('createService with a new schedule', () => {
       code: 'runsheet_failed',
       message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule,
       scheduleId: 901,
+      date: '2026-12-24',
     });
     expect(create).not.toHaveBeenCalled();
     // The other request's lease is untouched.
     expect([...redis.state.store.values()]).toEqual(['other']);
+  });
+
+  it.each([
+    ['Redis stops answering', 'unknown', 'unavailable', CREATE_SERVICE_ERRORS.unavailable],
+    ['another request takes the service', 'lost', 'in_progress', CREATE_SERVICE_ERRORS.inProgress],
+  ])('writes nothing when, before the schedule write, %s', async (_label, how, code, message) => {
+    asEditor();
+    const redis = fakeRedis();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation((async (cmd: Array<string | number>) => {
+      const answer = await redis.command(cmd);
+      if (cmd[0] === 'SET') {
+        if (how === 'unknown') redis.state.down = true;
+        else redis.state.store.set(String(cmd[1]), 'other');
+      }
+      return answer;
+    }) as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toEqual({ ok: false, code, message });
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('names the new schedule and its first date when the runsheet fails, so a retry can choose it', async () => {
+    asEditor('BNE');
+    create.mockResolvedValue({ success: false } as never);
+    const request = {
+      campus: 'BNE',
+      type: 'youth',
+      date: '2026-12-13',
+      newSchedule: { name: 'Friday Night', repeats: 'weekly' as const, startTime: '19:00', endTime: '21:00', days: ['FR'] },
+    };
+    const failed = await createService(request);
+    expect(failed).toMatchObject({ ok: false, code: 'runsheet_failed', scheduleId: 901, date: '2026-12-18' });
+
+    // The retry chooses that schedule on that date and creates the runsheet.
+    create.mockResolvedValue({ success: true, id: 7001 } as never);
+    schedules = [{ Id: 901, Name: 'Friday Night', CategoryId: 478, iCalendarContent: post.mock.calls[0][1].iCalendarContent }];
+    if (failed.ok || failed.code !== 'runsheet_failed' || !failed.date) throw new Error('expected the failed schedule and date');
+    const retried = await createService({ campus: 'BNE', type: 'youth', date: failed.date, scheduleId: 901 });
+    expect(retried).toMatchObject({ ok: true, title: 'BNE Friday Night Youth // December 18, 2026 // 7PM', scheduleId: 901 });
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('returns a typed error and creates nothing when Rock rejects the schedule', async () => {
@@ -215,6 +284,7 @@ describe('createService with a new schedule', () => {
       code: 'runsheet_failed',
       message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule,
       scheduleId: 901,
+      date: '2026-12-24',
     });
   });
 });
@@ -271,6 +341,30 @@ describe('createService validation', () => {
       code: 'validation',
       fieldErrors: { schedule: 'Choose a schedule.' },
     });
+  });
+});
+
+describe('createService for a Grow course Rock just extended', () => {
+  // Saturdays 5PM from 5 Dec; the cached copy ends on 19 Dec, Rock now runs it to 9 Jan.
+  const stale = SATURDAY_5PM.replace('BYDAY=SA', 'UNTIL=20261219T000000;BYDAY=SA');
+  const fresh = SATURDAY_5PM.replace('BYDAY=SA', 'UNTIL=20270109T000000;BYDAY=SA');
+
+  beforeEach(() => {
+    session.mockResolvedValue(growEditor as never);
+    jest.mocked(fetchGrowSchedules).mockResolvedValue([
+      { id: 477, name: 'MNL Grow - Basics', iCalendarContent: fresh, effectiveEndDate: null },
+    ]);
+    get.mockImplementation((async (url: string, params?: { $filter?: string }, noCache?: boolean) => {
+      if (url !== '/Schedules' || !params?.$filter?.includes('CategoryId eq 483')) return null;
+      return [{ Id: 477, Name: 'MNL Grow - Basics', CategoryId: 483, iCalendarContent: noCache ? fresh : stale }];
+    }) as never);
+  });
+
+  it('reads Grow schedules fresh, so a new date past the cached end is accepted', async () => {
+    const result = await createService({ campus: 'MNL', type: 'grow', date: '2026-12-26', scheduleId: 477 });
+    expect(result).toMatchObject({ ok: true, title: 'MNL Grow - Basics // December 26, 2026 // 5PM', scheduleId: 477 });
+    const growRead = get.mock.calls.find(([url, p]) => url === '/Schedules' && String(p?.$filter).includes('483'));
+    expect(growRead?.[2]).toBe(true);
   });
 });
 

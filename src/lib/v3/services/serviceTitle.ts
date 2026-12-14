@@ -7,11 +7,13 @@
  */
 import { buildGrowRunsheetTitle, formatWordyDate } from '@/lib/growRunsheets';
 import { extractRunsheetCampus, extractRunsheetCampuses, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { getRunsheetKind } from '@/lib/runsheetKind';
 import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 
 const TIME_TOKEN = /\b\d{1,2}(?::\d{2})?\s*(?:AM|PM)\b/i;
 
 export const OTHER_CAMPUS_NAME = 'The schedule name names another campus. Use a name for this campus.';
+export const OTHER_TYPE_NAME = 'The schedule name reads as another type of service. Choose that type, or use another name.';
 
 export function buildServiceTitle(input: {
   scheduleName: string;
@@ -47,5 +49,9 @@ export function buildServiceTitle(input: {
   if (input.type === 'kids' && !/\bkids\b/i.test(prefix)) prefix += ' Kids';
   if (input.type === 'youth' && !/youth|\bfy\b/i.test(prefix)) prefix += ' Youth';
 
-  return { ok: true, title: `${prefix} // ${formatWordyDate(input.date)} // ${slot}` };
+  const title = `${prefix} // ${formatWordyDate(input.date)} // ${slot}`;
+  // Access, the list and the picker sort by the kind the title reads as, so it must be this type.
+  const kind = getRunsheetKind(title);
+  const fits = input.type === 'kids' || input.type === 'youth' ? kind === input.type : kind !== 'grow' && kind !== 'kids' && kind !== 'youth';
+  return fits ? { ok: true, title } : { ok: false, error: OTHER_TYPE_NAME };
 }
