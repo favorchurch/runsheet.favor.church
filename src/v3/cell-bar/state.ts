@@ -1,7 +1,8 @@
+import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import type { FieldEntry } from '@/v3/sync/fieldSync';
 
 /** Under 900, or any touch screen: cells are 44 high and a focused cell brings up the cell bar (SPEC 13.5). */
-export const TOUCH_KEYBOARD_QUERY = '(max-width: 899px), (pointer: coarse)';
+export const TOUCH_KEYBOARD_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px), (pointer: coarse)`;
 
 /**
  * The save state the cell bar shows after the column name (SPEC 13.5): "Saving" while a value is on

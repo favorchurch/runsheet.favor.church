@@ -128,7 +128,7 @@
     outline-offset: calc(var(--ring) * -1);
   }
   .v3 .v3-tabbar .v3-tab[aria-current='page']::before {
-    top: -1px;
+    top: calc(var(--s1) * -0.25);
     bottom: auto;
     left: 50%;
     width: var(--s6);
@@ -138,7 +138,7 @@
   }
   .v3 .v3-tabbar .v3-count {
     position: absolute;
-    top: calc(var(--s1) + 2px);
+    top: calc(var(--s1) * 1.5);
     left: 50%;
     margin-left: var(--s2);
   }
@@ -238,7 +238,7 @@
   .v3 .v3-rail-min .v3-rail .v3-rail-tog {
     position: absolute;
     left: 2px;
-    top: -2px;
+    top: calc(var(--s1) * -0.5);
     opacity: 0;
     color: var(--nav-ink);
   }

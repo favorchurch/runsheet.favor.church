@@ -123,6 +123,27 @@ describe('syncDraft', () => {
     expect(offlineFieldError('AUDIO', 'x'.repeat(MAX_FIELD_VALUE_LENGTH))).toBeNull();
   });
 
+  it('holds back a field whose server value is too long to send as its base, and syncs the rest', async () => {
+    const t = transport();
+    // The server's schema also refuses the whole batch when a base value is too long.
+    const real = (t.applyBatch as jest.Mock).getMockImplementation()!;
+    (t.applyBatch as jest.Mock).mockImplementation(async (ops: OfflineOp[]) =>
+      ops.some((op) => op.kind === 'saveField' && (op.baseValue?.length ?? 0) > MAX_FIELD_VALUE_LENGTH)
+        ? { success: false, results: [] }
+        : real(ops),
+    );
+    const long = 'x'.repeat(MAX_FIELD_VALUE_LENGTH + 1);
+    let draft = createDraft(MARA, base.channelId, base);
+    draft = recordField(draft, { itemId: ACT.sermon, field: 'LIGHTING', value: 'Preach look', loaded: '' });
+    draft = recordField(draft, { itemId: ACT.sermon, field: 'AUDIO', value: 'Short now', loaded: long });
+
+    const outcome = await syncDraft(draft, t);
+
+    expect(t.batches.flat().map((op) => (op.kind === 'saveField' ? op.field : op.kind))).toEqual(['LIGHTING']);
+    expect(outcome).toMatchObject({ kind: 'synced', synced: 1 });
+    expect(outcome.leftovers.map((f) => [f.field, f.value])).toEqual([['AUDIO', 'Short now']]);
+  });
+
   it('sends a long offline session in requests the server accepts, in order, and syncs it all', async () => {
     const t = transport();
     const outcome = await syncDraft(manyMoves(MAX_OFFLINE_OPS + 10), t);

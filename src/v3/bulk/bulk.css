@@ -6,12 +6,18 @@
  * Column widths are composed from the spacing tokens; every value comes from tokens.css.
  */
 
+/* The grid's optical nudge and hairline, as values calc() can use. */
+.v3 {
+  --v3-bk-nudge: 2px;
+  --v3-bk-hair: 1px;
+}
+
 /* ---------- frame: fills the space between the header and the tab bar (or the keyboard) ---------- */
 .v3 .v3-ws-bulk {
   --v3-kb-h: calc(var(--s1) * 0);
   display: flex;
   flex-direction: column;
-  height: 100dvh;
+  height: calc(100dvh - var(--bar-offset));
   min-width: 0;
   overflow: hidden;
 }
@@ -96,7 +102,7 @@
   top: var(--touch);
   right: 0;
   bottom: 0;
-  width: calc(var(--s3) + 2px);
+  width: calc(var(--s3) + var(--v3-bk-nudge));
   background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--nav-bg) 12%, transparent));
   pointer-events: none;
   z-index: 3;
@@ -113,7 +119,7 @@
   background: var(--sunk);
   border-left: 1px solid var(--rule-2);
   border-bottom: 1px solid var(--ink);
-  box-shadow: calc(var(--s2) * -1) 0 calc(var(--s2) + 2px) calc((var(--s1) + 2px) * -1) color-mix(in srgb, var(--nav-bg) 35%, transparent);
+  box-shadow: calc(var(--s2) * -1) 0 calc(var(--s2) + var(--v3-bk-nudge)) calc((var(--s1) + var(--v3-bk-nudge)) * -1) color-mix(in srgb, var(--nav-bg) 35%, transparent);
 }
 .v3 .v3-bk-more:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -195,7 +201,7 @@
 }
 /* Activity gains a shadow once the grid is scrolled sideways. */
 .v3 .v3-bk[data-scrolled] .v3-bk-grid .v3-bk-sticky {
-  box-shadow: calc(var(--s1) + 2px) 0 calc(var(--s2) + 2px) calc((var(--s1) + 2px) * -1) color-mix(in srgb, var(--nav-bg) 40%, transparent);
+  box-shadow: calc(var(--s1) + var(--v3-bk-nudge)) 0 calc(var(--s2) + var(--v3-bk-nudge)) calc((var(--s1) + var(--v3-bk-nudge)) * -1) color-mix(in srgb, var(--nav-bg) 40%, transparent);
 }
 
 .v3 .v3-bk-grid input,
@@ -253,7 +259,7 @@
 .v3 .v3-bk-grid td:focus-within,
 .v3 .v3-bk-grid tbody th:focus-within {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: calc(var(--ring-offset) * -1);
 }
 .v3 .v3-bk-grid tbody th.v3-bk-rowf {
   background: var(--sunk);
@@ -262,7 +268,7 @@
 .v3 .v3-bk[data-scrolled] .v3-bk-grid tbody th.v3-bk-rowf {
   box-shadow:
     inset var(--mark) 0 0 var(--ink),
-    calc(var(--s1) + 2px) 0 calc(var(--s2) + 2px) calc((var(--s1) + 2px) * -1) color-mix(in srgb, var(--nav-bg) 40%, transparent);
+    calc(var(--s1) + var(--v3-bk-nudge)) 0 calc(var(--s2) + var(--v3-bk-nudge)) calc((var(--s1) + var(--v3-bk-nudge)) * -1) color-mix(in srgb, var(--nav-bg) 40%, transparent);
 }
 .v3 .v3-bk-grid thead th.v3-bk-colf {
   box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--ink);
@@ -276,8 +282,8 @@
 .v3 .v3-bk-grid .v3-bk-pend::after {
   content: '';
   position: absolute;
-  top: calc(var(--s1) + 2px);
-  right: calc(var(--s1) + 2px);
+  top: calc(var(--s1) + var(--v3-bk-nudge));
+  right: calc(var(--s1) + var(--v3-bk-nudge));
   width: var(--s2);
   height: var(--s2);
   border-radius: var(--r-round);
@@ -292,7 +298,7 @@
   content: '!';
   position: absolute;
   top: var(--s1);
-  right: calc(var(--s1) + 2px);
+  right: calc(var(--s1) + var(--v3-bk-nudge));
   font-size: var(--t-s);
   font-weight: 700;
   line-height: 1;
@@ -311,7 +317,7 @@
 .v3 .v3-bk-grid td.v3-bk-hit {
   box-shadow:
     inset 2px 0 0 var(--ink),
-    inset -2px 0 0 var(--ink);
+    inset calc(var(--v3-bk-nudge) * -1) 0 0 var(--ink);
 }
 .v3 .v3-bk-grid thead th.v3-bk-dim {
   color: var(--muted);
@@ -335,7 +341,7 @@
   left: var(--s3);
   display: inline-flex;
   align-items: center;
-  gap: calc(var(--s1) + 2px);
+  gap: calc(var(--s1) + var(--v3-bk-nudge));
   white-space: nowrap;
   font-size: var(--t-s);
   color: var(--muted);
@@ -408,7 +414,7 @@
   /* widths under 900: 144 90 56 136 240 176 184 184 176 184 (Activity 116 under 360) */
   .v3 .v3-bk {
     --v3-bk-act: calc(var(--s7) * 3);
-    --v3-bk-start: calc(var(--s7) + var(--s6) + var(--s2) + 2px);
+    --v3-bk-start: calc(var(--s7) + var(--s6) + var(--s2) + var(--v3-bk-nudge));
     --v3-bk-min: calc(var(--s7) + var(--s2));
     --v3-bk-ppl: calc(var(--s7) * 2 + var(--s6) + var(--s2));
     --v3-bk-detail: calc(var(--s7) * 5);
@@ -446,7 +452,7 @@
   }
   /* The View button sits 16px above the grid footer. */
   .v3 .v3-ws-bulk .v3-ws-fab {
-    bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + 1px);
+    bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair));
   }
 }
 
