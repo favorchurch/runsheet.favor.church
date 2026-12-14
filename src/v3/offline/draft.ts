@@ -1,6 +1,8 @@
 import { htmlToPlainText } from '@/lib/richText';
+import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type MoveDirection, type PlanActivity } from '@/lib/v3/plan/types';
 import { fieldKey } from '@/v3/sync/fieldSync';
+import { validateLocalField } from '@/v3/sync/values';
 import { detailColumnKey } from '@/v3/sync/overlay';
 import { moveLocal, retime } from '@/v3/workspace/model';
 import { toCachedServicePlan } from './store';
@@ -11,6 +13,17 @@ import type { CachedServicePlan, DraftField, OfflineDraft, OfflineIdentity } fro
  * field, each with the value the server held when it was typed, and Move up / Move down with the
  * activity that was above. Pure functions: the caller persists the draft after every change.
  */
+
+/** What the server would refuse for the whole batch: a value longer than saveField accepts. */
+export const VALUE_TOO_LONG = 'This value is too long.';
+
+/**
+ * Client checks on an offline field. A field that fails one reads "Not saved" with this error and
+ * is held back from the batch, so the rest of the person's changes still sync.
+ */
+export function offlineFieldError(field: string, value: string): string | null {
+  return validateLocalField(field, value) ?? (value.length > MAX_FIELD_VALUE_LENGTH ? VALUE_TOO_LONG : null);
+}
 
 let counter = 0;
 

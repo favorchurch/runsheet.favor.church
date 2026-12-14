@@ -1,7 +1,6 @@
 import type { MoveDirection } from '@/lib/v3/plan/types';
 import type { FieldEntry, FieldSync, FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { validateLocalField } from '@/v3/sync/values';
-import { isDraftEmpty, recordField, recordMove } from './draft';
+import { isDraftEmpty, offlineFieldError, recordField, recordMove } from './draft';
 import type { OfflineDraft } from './types';
 
 /**
@@ -29,7 +28,7 @@ export interface DraftSyncOptions {
 function toSnapshot(draft: OfflineDraft | null): FieldSyncSnapshot {
   const entries = new Map<string, FieldEntry>();
   for (const field of draft?.fields ?? []) {
-    const error = validateLocalField(field.field, field.value);
+    const error = offlineFieldError(field.field, field.value);
     entries.set(field.key, {
       key: field.key,
       itemId: field.itemId,
