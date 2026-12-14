@@ -167,6 +167,25 @@ describe('createService with a new schedule', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('reuses the end-of-day schedule when a midnight-UNTIL twin with the same name sits beside it', async () => {
+    asEditor('BNE');
+    sameNamed = [
+      {
+        Id: 445,
+        iCalendarContent:
+          'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261218T190000\r\nDTEND:20261218T210000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270326T000000;BYDAY=FR\r\nEND:VEVENT\r\nEND:VCALENDAR',
+      },
+      {
+        Id: 446,
+        iCalendarContent:
+          'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261218T190000\r\nDTEND:20261218T210000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270326T235959;BYDAY=FR\r\nEND:VEVENT\r\nEND:VCALENDAR',
+      },
+    ];
+    const result = await createService({ campus: 'BNE', type: 'youth', date: '2026-12-13', newSchedule: fridayNight });
+    expect(result).toMatchObject({ ok: true, scheduleId: 446, scheduleCreated: false });
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('reuses a schedule with the same name and timing in the same folder instead of adding another', async () => {
     asEditor();
     sameNamed = [{ Id: 444, iCalendarContent: onceIcal.replace(/\r\n/g, '\n') }];
