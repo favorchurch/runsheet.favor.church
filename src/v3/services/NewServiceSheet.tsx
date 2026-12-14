@@ -20,6 +20,7 @@ import {
   buildCreateInput,
   firstErrorField,
   formatShortDate,
+  newScheduleFirstDate,
   nextDatesPreview,
   primaryLabel,
   scheduleChoiceLabel,
@@ -320,12 +321,15 @@ function SheetBody({
       case 'runsheet_failed':
         // The schedule was added to Rock before the runsheet failed: keep it chosen, so a retry
         // uses it instead of adding another (even if the entries are edited or the reload fails).
+        // The retry is for the date Rock's schedule starts on (a weekly one may start after the
+        // date entered), or Rock would refuse it there.
         if (result.scheduleId) {
           const value = scheduleValue(result.scheduleId);
-          setAdded({ value, label: scheduleChoiceLabel({ name: entries.name, time: entries.startTime ? scheduleTimeLabel({ startTime: entries.startTime }) : '' }),
-          });
+          const time = entries.startTime ? scheduleTimeLabel({ startTime: entries.startTime }) : '';
+          const first = entries.schedule === NEW_SCHEDULE ? newScheduleFirstDate(entries) : null;
+          setAdded({ value, label: scheduleChoiceLabel({ name: entries.name, time }) });
           reloadChoices();
-          update({ schedule: value });
+          update({ schedule: value, ...(first ? { date: first } : {}) });
         }
         setAlert({ title: 'The runsheet was not created.', body: result.message });
         break;

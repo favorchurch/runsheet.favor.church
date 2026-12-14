@@ -222,6 +222,20 @@ describe('New service sheet', () => {
     expect(actions.getScheduleChoices).not.toHaveBeenCalled();
   });
 
+  it('offline with no override reads the device state first and never asks Rock', async () => {
+    const spy = jest.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false);
+    try {
+      const { actions } = setup({ online: undefined });
+      expect(screen.getByText('Rock schedules need a connection to load.')).toBeInTheDocument();
+      expect(screen.getByRole('radio', { name: /New schedule/ })).toBeDisabled();
+      await act(async () => {});
+      expect(actions.getScheduleChoices).not.toHaveBeenCalled();
+      expect(screen.queryByText('Could not load schedules from Rock. Try again.')).not.toBeInTheDocument();
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it('offline with nothing loaded says the schedules need a connection', () => {
     const { actions } = setup({ online: false });
     expect(screen.getByText('Rock schedules need a connection to load.')).toBeInTheDocument();
@@ -338,6 +352,23 @@ describe('New service sheet', () => {
       expect(fresh).toBeEnabled();
       await act(async () => fireEvent.click(primary()));
       expect(createService).toHaveBeenCalledTimes(2);
+    });
+
+    it('retries a weekly schedule on the first date Rock gives it, so the retry creates exactly one schedule', async () => {
+      const getScheduleChoices = jest.fn().mockResolvedValue({ ok: true, choices: [], canAddSchedule: true, timeZone: 'Asia/Manila' });
+      const createService = failedThenOk();
+      // Entered on Wed 16 Dec, repeating on Sundays: Rock's schedule starts Sun 20 Dec.
+      setup({ actions: { getScheduleChoices, createService }, initialForm: { ...entries, date: '2026-12-16', repeats: 'weekly', days: ['SU'] } });
+      await screen.findByText('No schedule in Rock for Manila on Wed 16 Dec under Events.');
+      await act(async () => fireEvent.click(primary()));
+      expect(screen.getByRole('alert')).toHaveTextContent('The runsheet was not created.');
+      expect(screen.getByLabelText('Date')).toHaveValue('2026-12-20');
+      await waitFor(() => expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeChecked());
+
+      await act(async () => fireEvent.click(primary()));
+      expect(createService).toHaveBeenCalledTimes(2);
+      expect(createService).toHaveBeenLastCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-20', templateId: 901, scheduleId: 600 });
+      expect(scheduleCreates(createService)).toBe(1);
     });
 
     it('keeps that schedule when the reload fails, so the retry creates exactly one schedule', async () => {

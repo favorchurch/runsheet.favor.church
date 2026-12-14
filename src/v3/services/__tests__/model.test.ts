@@ -55,6 +55,14 @@ describe('filterGroups', () => {
     expect(filterGroups(FIXTURE_GROUPS, { ...base, campus: 'BNE' })).toEqual([]);
     expect(filterGroups(FIXTURE_GROUPS, { ...base, campus: 'MNL' }).flatMap((g) => g.services)).toHaveLength(8);
   });
+
+  it('keeps a runsheet whose title names no campus under every campus', () => {
+    const [first, ...rest] = FIXTURE_GROUPS;
+    const unnamed = { ...first.services[0], id: 999, campus: null };
+    const groups = [{ ...first, services: [...first.services, unnamed] }, ...rest];
+    expect(filterGroups(groups, { ...base, campus: 'MNL' }).flatMap((g) => g.services.map((s) => s.id))).toContain(999);
+    expect(names(filterGroups(groups, { ...base, campus: 'BNE' }))).toEqual([['today', [999]]]);
+  });
 });
 
 describe('row text', () => {
