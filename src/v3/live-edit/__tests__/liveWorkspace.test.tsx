@@ -14,6 +14,7 @@ import { fixtureHistoryClient } from '@/v3/history/fixtures/data';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
+import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { PendingWork } from '../finishMessage';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
@@ -364,6 +365,46 @@ describe('J7 and J8: no bypass', () => {
   it('J8: a view-only person with actions but no edit right gets no bar on an upcoming service either', () => {
     render(<Harness canEdit={false} clock={at(7, 15)} />);
     expect(document.querySelector('.v3-wsbar')).toBeNull();
+  });
+});
+
+describe('bulk edit gate after the T14 restack', () => {
+  const BEFORE = at(7, 15); // the 9:00 AM service has not started: no read-first
+  const emptyPlan = (canEdit: boolean) => ({ ...fixturePlan({ canEdit, startMinutes: 480 }), channelId: 2291, activities: [] });
+
+  it('J8: a viewer on an empty runsheet asked for Bulk edit gets the empty state, no grid', () => {
+    render(<Harness canEdit={false} layout="bulk" extra={{ plan: emptyPlan(false) }} />);
+    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+  });
+
+  it('J7: reading first, an empty runsheet asked for Bulk edit shows no grid until Edit', () => {
+    render(<Harness layout="bulk" extra={{ plan: emptyPlan(true) }} />);
+    expect(screen.getByText('Turn on Edit to add the first activity.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    fireEvent.click(editButton());
+    expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
+  });
+
+  it('opens the side editor for an add from the timeline when Bulk edit has no grid to show', async () => {
+    render(<Harness clock={BEFORE} layout="bulk" extra={{ renderBulk: undefined }} />);
+    const adds = screen.getAllByRole('button', { name: 'Add activity' });
+    fireEvent.click(adds[adds.length - 1]);
+    expect(await screen.findByText('Editing New activity')).toBeInTheDocument();
+  });
+
+  it('an add that lands after switching to Bulk edit queues no hidden side editor', async () => {
+    type Added = Awaited<ReturnType<WorkspaceActions['addActivity']>>;
+    let land: (value: Added) => void = () => undefined;
+    const plan = { ...fixturePlan({ canEdit: true, startMinutes: 480 }), channelId: 2291 };
+    const actions: WorkspaceActions = { ...fixtureActions(plan), addActivity: () => new Promise<Added>((r) => (land = r)) };
+    render(<Harness clock={BEFORE} extra={{ actions }} />);
+    const adds = screen.getAllByRole('button', { name: 'Add activity' });
+    fireEvent.click(adds[adds.length - 1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    await act(async () => land({ status: 'saved', itemId: 4242 } as Added));
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    expect(screen.queryByText('Editing New activity')).not.toBeInTheDocument();
   });
 });
 

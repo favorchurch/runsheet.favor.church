@@ -43,6 +43,13 @@ const ChangeLogQueryOptionsSchema = z
   .object({
     limit: z.number().int().min(1).max(500).optional(),
     sinceRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(),
+    before: z
+      .object({
+        revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+        entryIndex: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
+      })
+      .strict()
+      .optional(),
   })
   .optional();
 
@@ -51,6 +58,13 @@ const VersionHistoryQueryOptionsSchema = z
     limit: z.number().int().min(1).max(200).optional(),
   })
   .optional();
+
+export interface V3ChangeLogQueryOptions {
+  limit?: number;
+  sinceRevision?: number;
+  /** Older-page cursor: the last entry of the previous page. */
+  before?: { revision: number; entryIndex: number };
+}
 
 export interface V3RecordChangesInput {
   channelId: number;
@@ -108,12 +122,14 @@ export async function v3RecordChanges(input: V3RecordChangesInput): Promise<V3Re
 
 /**
  * Reads the change log for a runsheet channel in reverse revision order.
+ * `before` is an older-page cursor: only entries strictly older than that (revision, entryIndex)
+ * pair are read, so a reader passes the last entry of a full page to continue, even within a revision.
  * Requires runsheet view access to the channel.
  * When the V3 store is not configured, returns an explicit unavailable state.
  */
 export async function v3GetChangeLog(
   channelId: number,
-  options?: { limit?: number; sinceRevision?: number },
+  options?: V3ChangeLogQueryOptions,
 ): Promise<V3GetChangeLogResult> {
   const parsedOptions = ChangeLogQueryOptionsSchema.safeParse(options);
   if (!parsedOptions.success) {
