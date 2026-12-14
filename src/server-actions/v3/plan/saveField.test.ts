@@ -192,6 +192,26 @@ describe('saveField concurrency', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
+  it('reports a conflict, without writing, when Rock now holds a malformed duration', async () => {
+    fakeRock.setValue(2, 'DURATION', 'abc');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'duration', baseValue: '0', value: '25' });
+
+    expect(result).toMatchObject({ status: 'conflict', itemId: 2, field: 'DURATION', theirs: 'abc' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, 'DURATION')).toBe('abc');
+  });
+
+  it('reports a conflict, without writing, when Rock now holds a malformed song id where there was none', async () => {
+    fakeRock.setValue(1, 'SONGITEMID', 'not-a-song');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'songItemId', baseValue: '', value: '12' });
+
+    expect(result).toMatchObject({ status: 'conflict', itemId: 1, field: 'SONGITEMID', theirs: 'not-a-song' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(1, 'SONGITEMID')).toBe('not-a-song');
+  });
+
   it('compares durations as numbers and writes the DURATION attribute', async () => {
     const result = await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'duration', baseValue: '20.0', value: '25' });
     expect(result).toMatchObject({ status: 'saved', field: 'DURATION', value: '25' });
