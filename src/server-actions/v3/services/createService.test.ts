@@ -213,6 +213,16 @@ describe('createService with a new schedule', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it('returns unavailable and writes nothing when Redis rejects the claim', async () => {
+    asEditor();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockRejectedValue(new Error('ECONNRESET') as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toEqual({ ok: false, code: 'unavailable', message: CREATE_SERVICE_ERRORS.unavailable });
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('claims the service title in Redis and releases it afterwards', async () => {
     asEditor();
     const redis = fakeRedis();
