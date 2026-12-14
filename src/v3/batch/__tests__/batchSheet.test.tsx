@@ -251,7 +251,7 @@ describe('Creating and result', () => {
     fireEvent.click(primary());
 
     const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByRole('heading', { name: 'Creating runsheets' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('heading', { name: 'Creating 1 of 3' })).toBeInTheDocument();
     await waitFor(() => expect(create).toHaveBeenCalledTimes(1));
     expect(create.mock.calls[0][0]).toMatchObject({ mode: 'sessions', scheduleId: 501, date: '2026-12-27', templateId: 901, only: ['501:2026-12-27'] });
     expect(screen.getByText('Creating 1 of 3.')).toHaveAttribute('role', 'status');
@@ -261,13 +261,18 @@ describe('Creating and result', () => {
     fireEvent.keyDown(document, { key: 'Escape' });
     fireEvent.click(document.querySelector('.v3-scrim')!);
     expect(onClose).not.toHaveBeenCalled();
-    await waitFor(() => expect(within(dialog).getByRole('heading', { name: 'Creating runsheets' })).toHaveFocus());
+    await waitFor(() => expect(within(dialog).getByRole('heading', { name: 'Creating 1 of 3' })).toHaveFocus());
 
     const opts = sundayOptions('2026-12-27').sessions!;
     for (let i = 0; i < 3; i++) {
       await waitFor(() => expect(pending).toHaveLength(i + 1));
       expect(create).toHaveBeenCalledTimes(i + 1);
       expect(create.mock.calls[i][0].only).toEqual([opts[i].key]);
+      // The heading carries the live progress and keeps focus as it changes.
+      const heading = within(dialog).getByRole('heading', { name: `Creating ${i + 1} of 3` });
+      expect(heading).toHaveFocus();
+      // The progress status is announced: nothing around it is marked busy.
+      expect(screen.getByText(`Creating ${i + 1} of 3.`).closest('[aria-busy="true"]')).toBeNull();
       const items = within(dialog).getAllByRole('listitem').map((li) => li.textContent);
       expect(items[i]).toContain('Creating in Rock');
       if (i < 2) expect(items[i + 1]).toContain('Waiting');

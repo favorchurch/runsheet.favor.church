@@ -126,6 +126,17 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     sync.flush();
   }, [plan.activities, plan.columns, sync]);
 
+  // A reload that shows a confirmed field past its loaded value ends that local value, so a later
+  // revert by someone else (back to the loaded value) shows instead of our stale one.
+  useEffect(() => {
+    const detailKey = detailColumnKey(plan.columns);
+    const byId = new Map(plan.activities.map((a) => [a.id, a]));
+    sync.settle((entry) => {
+      const activity = byId.get(entry.itemId);
+      return activity !== undefined && storedValue(activity, entry.field, detailKey) !== entry.loaded;
+    });
+  }, [plan.activities, plan.columns, sync]);
+
   const { serviceStartMinutes, columns } = plan;
   const overlay = useCallback(
     (rows: PlanActivity[]) => {
