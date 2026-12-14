@@ -11,6 +11,8 @@ import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
 import { batchFixtures } from '@/v3/batch/fixtures';
+import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
+import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -27,6 +29,8 @@ describe('fixture registry', () => {
     bulkFixtures,
     servicesFixtures,
     batchFixtures,
+    homeRosterFixtures,
+    rev5Fixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

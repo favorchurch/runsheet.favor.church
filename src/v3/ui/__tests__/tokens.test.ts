@@ -50,7 +50,8 @@ const RAW_LENGTH = /(?<![\w-])-?\d*\.?\d+(?:px|r?em|ch|ex|pt|pc|cm|mm|in)\b/gi;
  * nudges: never as a type size and never inside calc(), where they would bend a scale token.
  */
 function rawCssLengths(css: string): string[] {
-  const body = css.replace(/@media[^{]*/g, '');
+  // Media and container query preludes cannot read variables, so their widths stay literal.
+  const body = css.replace(/\/\*[\s\S]*?\*\//g, '').replace(/@(?:media|container)[^{]*/g, '');
   return [...body.matchAll(RAW_LENGTH)]
     .filter((match) => {
       if (!/^[12]px$/i.test(match[0])) return true;

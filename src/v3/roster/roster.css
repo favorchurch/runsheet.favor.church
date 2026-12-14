@@ -282,13 +282,13 @@
 .v3 .v3-cal-mk {
   display: flex;
   gap: 2px;
-  height: calc(var(--s1) + 2px);
+  height: calc(var(--s1) + var(--nudge));
 }
 .v3 .v3-cal-mk i,
 .v3 .v3-legend i {
   display: inline-block;
-  width: calc(var(--s1) + 2px);
-  height: calc(var(--s1) + 2px);
+  width: calc(var(--s1) + var(--nudge));
+  height: calc(var(--s1) + var(--nudge));
   border-radius: 50%;
 }
 .v3 .v3-mk-solid {

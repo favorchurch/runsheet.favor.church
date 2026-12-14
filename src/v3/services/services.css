@@ -360,7 +360,7 @@
   justify-content: space-between;
   gap: var(--s1) var(--s3);
   min-height: var(--touch);
-  padding: calc(var(--s2) + 2px) var(--s3);
+  padding: calc(var(--s2) + var(--nudge)) var(--s3);
   font-size: var(--t-m);
   line-height: 1.4;
 }
