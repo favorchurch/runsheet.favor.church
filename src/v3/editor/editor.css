@@ -1,0 +1,227 @@
+/*
+ * Activity editor and rich text fields (SPEC "Editing", M21, T02, T04, D06). Builds on the
+ * .v3-sheet-*, .v3-field, .v3-stepper, .v3-seg, .v3-note and .v3-pop rules in src/v3/styles/v3.css
+ * and the .v3-ws-editor placement in workspace.css. Values come only from tokens.css.
+ */
+
+/* ---------- the editor column, drawer or full screen ---------- */
+.v3 .v3-ws-editor:has(> .v3-ed) {
+  overflow: hidden;
+}
+.v3 .v3-ed {
+  position: relative;
+  z-index: var(--z-sheet);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  background: var(--bg);
+}
+.v3 .v3-ed-h {
+  gap: var(--s3);
+}
+/* focus lands on the heading when the editor opens; the heading is not a control */
+.v3 .v3-ed-h h2:focus {
+  outline: none;
+}
+.v3 .v3-ed-b > .v3-field + .v3-note,
+.v3 .v3-ed-b .v3-field > .v3-note {
+  margin-top: var(--s2);
+}
+.v3 .v3-ed-sub {
+  font-size: var(--t-l);
+  font-weight: 700;
+  margin: var(--s5) 0 var(--s3);
+}
+.v3 .v3-ed-scrim {
+  display: none;
+}
+.v3 .v3-ripple {
+  margin-top: var(--s2);
+  line-height: 1.45;
+}
+.v3 .v3-ripple-fx {
+  color: var(--ink);
+  font-weight: 700;
+}
+.v3 .v3-ed .v3-stepper input {
+  font-size: var(--t-b);
+}
+.v3 .v3-ed .v3-stepper input[aria-invalid='true'] {
+  color: var(--bad);
+}
+.v3 .v3-ed-songs {
+  margin-bottom: var(--s2);
+}
+
+/* people chips */
+.v3 .v3-chips {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: var(--touch);
+  padding: 0 0 0 var(--s3);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  font-size: var(--t-m);
+}
+.v3 .v3-chip button {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  border-radius: var(--r1);
+}
+
+/* search under Add person and Add song */
+.v3 .v3-search {
+  width: min(calc(var(--side) - var(--s6)), calc(100vw - var(--s6)));
+  padding: var(--s2);
+}
+.v3 .v3-search-state {
+  min-height: var(--s5);
+  padding: var(--s1) var(--s1) 0;
+}
+.v3 .v3-search-list {
+  max-height: calc(var(--touch) * 6);
+  overflow: auto;
+}
+.v3 .v3-search-list .v3-opt {
+  width: 100%;
+  justify-content: space-between;
+}
+
+/* ---------- rich text ---------- */
+.v3 .v3-rte-c {
+  min-height: calc(var(--touch) * 2);
+  padding: var(--s2) var(--s3);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  font-size: var(--t-b);
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.v3 .v3-rte-c:focus-visible {
+  outline-offset: 0;
+  border-color: var(--focus);
+}
+.v3 .v3-rte-bad .v3-rte-c {
+  border: 2px solid var(--bad);
+}
+.v3 .v3-ed-detail .v3-rte-c {
+  min-height: calc(var(--touch) * 2 + var(--s5));
+}
+.v3 .v3-rte-c ul,
+.v3 .v3-bk-view ul {
+  list-style: disc;
+  padding-left: var(--prose-indent);
+}
+.v3 .v3-rte-c ol,
+.v3 .v3-bk-view ol {
+  list-style: decimal;
+  padding-left: var(--prose-indent);
+}
+.v3 .v3-rte-c p + p,
+.v3 .v3-rte-c p + ul,
+.v3 .v3-rte-c p + ol {
+  margin-top: var(--prose-gap);
+}
+
+/* formatting bar: five joined buttons and More */
+.v3 .v3-fmt {
+  position: relative;
+  margin-bottom: var(--s2);
+}
+.v3 .v3-fmt-row {
+  display: flex;
+}
+.v3 .v3-fmt-seg {
+  border-radius: var(--r1) 0 0 var(--r1);
+}
+.v3 .v3-fmt-seg button {
+  padding: 0;
+  width: var(--touch);
+  background: var(--surface);
+}
+.v3 .v3-fmt-seg button:disabled {
+  opacity: 0.5;
+}
+.v3 .v3-fmt-more {
+  display: grid;
+  place-items: center;
+  min-height: var(--touch);
+  min-width: var(--touch);
+  border: 1px solid var(--ink);
+  border-left: 0;
+  border-radius: 0 var(--r1) var(--r1) 0;
+  background: var(--surface);
+}
+.v3 .v3-fmt-more[aria-expanded='true'] {
+  background: var(--sunk);
+}
+.v3 .v3-fmt-more:disabled {
+  opacity: 0.5;
+}
+.v3 .v3-fmt-more:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-swatch {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+  border-radius: var(--s1);
+  border: 1px solid var(--rule-2);
+}
+.v3 .v3-swatch-none {
+  background: var(--surface);
+}
+
+/* someone else changed this field */
+.v3 .v3-conflict-t {
+  font-weight: 700;
+}
+.v3 .v3-conflict-v {
+  margin: var(--s2) 0;
+}
+
+@media (hover: hover) {
+  .v3 .v3-fmt-seg button:hover:not(:disabled),
+  .v3 .v3-fmt-more:hover:not(:disabled),
+  .v3 .v3-chip button:hover {
+    background: var(--sunk);
+  }
+}
+
+/* the Timeline / Bulk edit switch is offered at 900 and up only */
+@media (max-width: 899px) {
+  .v3 .v3-ed-switch {
+    display: none;
+  }
+}
+
+/* 600 to 899: a 480 drawer with a scrim (under 600 the editor is full screen, workspace.css) */
+@media (min-width: 600px) and (max-width: 899px) {
+  .v3 .v3-ws-editor {
+    left: auto;
+    width: min(calc(var(--s7) * 10), 100vw);
+    border-left: 1px solid var(--ink);
+    box-shadow: var(--shadow);
+  }
+}
+@media (min-width: 600px) and (max-width: 1179px) {
+  .v3 .v3-ed-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-scrim);
+    background: var(--scrim);
+  }
+}

@@ -1,0 +1,136 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { Editor } from '@tiptap/react';
+import { extractCellUrl } from '@/lib/richText';
+import { RichTextEditor } from '../RichTextEditor';
+
+// A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
+configure({ asyncUtilTimeout: 4000 });
+
+const LINK =
+  '<a href="https://charts.favor.church/song1.pdf" data-cell-url="https://charts.favor.church/song1.pdf" target="_blank" rel="noopener noreferrer" class="runsheet-cell-link">https://charts.favor.church/song1.pdf</a>';
+
+/** One of every format the current runsheet cell editor stores. */
+const STORED =
+  '<p><strong>bold</strong> <em>italic</em> <u>under</u> <s>strike</s> <span style="color: #dc2626">red</span> ' +
+  '<span style="background-color: #fef08a">marked</span><br>next line</p>' +
+  '<p style="text-align: center">centred</p><p style="text-align: right">right</p>' +
+  '<ul><li><p>bullet</p></li></ul><ol><li><p>number</p></li></ol>' +
+  LINK;
+
+async function mount(value: string) {
+  let editor: Editor | null = null;
+  const onChange = jest.fn();
+  const onEditor = (e: Editor | null) => {
+    editor = e;
+  };
+  const utils = render(<RichTextEditor label="Detail" value={value} onChange={onChange} onEditor={onEditor} />);
+  await waitFor(() => expect(editor).not.toBeNull());
+  const rerenderWith = (next: string) => utils.rerender(<RichTextEditor label="Detail" value={next} onChange={onChange} onEditor={onEditor} />);
+  return { ...utils, rerenderWith, onChange, editor: () => editor as unknown as Editor };
+}
+
+/** Each format, in whichever spelling the schema writes it back (colours may come back as rgb()). */
+const FORMATS: Array<[string, RegExp]> = [
+  ['bold', /<strong>bold<\/strong>/],
+  ['italic', /<em>italic<\/em>/],
+  ['underline', /<u>under<\/u>/],
+  ['strikethrough', /<s>strike<\/s>/],
+  ['text colour', /<span style="color: (?:#dc2626|rgb\(220, 38, 38\));?">red<\/span>/],
+  ['highlight', /<span style="background-color: (?:#fef08a|rgb\(254, 240, 138\));?">marked<\/span>/],
+  ['line break', /<br>next line/],
+  ['centre', /<p style="text-align: center;?">centred<\/p>/],
+  ['right', /<p style="text-align: right;?">right<\/p>/],
+  ['bulleted list', /<ul><li><p>bullet<\/p><\/li><\/ul>/],
+  ['numbered list', /<ol><li><p>number<\/p><\/li><\/ol>/],
+];
+
+describe('RichTextEditor', () => {
+  it('round-trips every format the current editor stores, and keeps an attached cell link', async () => {
+    const { editor, onChange } = await mount(STORED);
+    const html = editor().getHTML();
+    for (const [name, pattern] of FORMATS) expect({ name, html }).toEqual({ name, html: expect.stringMatching(pattern) });
+
+    // An edit reports the stored form: every format still there, the cell link carried around the editor.
+    act(() => {
+      editor().commands.setContent(editor().getHTML(), { emitUpdate: true });
+    });
+    const saved = onChange.mock.calls.at(-1)?.[0] as string;
+    for (const [name, pattern] of FORMATS) expect({ name, saved }).toEqual({ name, saved: expect.stringMatching(pattern) });
+    expect(extractCellUrl(saved).url).toBe('https://charts.favor.church/song1.pdf');
+  });
+
+  it('reads legacy **bold** and ~~italic~~ markers', async () => {
+    const { editor } = await mount('Walk-in **loud** then ~~soft~~');
+    expect(editor().getHTML()).toBe('<p>Walk-in <strong>loud</strong> then <em>soft</em></p>');
+  });
+
+  it('does not report loading as an edit, and takes a new value from outside without reporting it', async () => {
+    const { editor, onChange, rerenderWith } = await mount('<p>Mine</p>');
+    expect(onChange).not.toHaveBeenCalled();
+    rerenderWith('<p>Theirs</p>');
+    await waitFor(() => expect(editor().getHTML()).toBe('<p>Theirs</p>'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('formats the selection from the bar and from More', async () => {
+    const { editor, onChange } = await mount('<p>Hello</p>');
+    const bar = screen.getByRole('toolbar', { name: 'Formatting' });
+    expect(within(bar).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Bold',
+      'Italic',
+      'Underline',
+      'Strikethrough',
+      'Bulleted list',
+      'More formatting',
+    ]);
+    act(() => {
+      editor().commands.focus();
+      editor().commands.selectAll();
+    });
+    fireEvent.click(within(bar).getByRole('button', { name: 'Bold' }));
+    expect(onChange.mock.calls.at(-1)?.[0]).toBe('<p><strong>Hello</strong></p>');
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'More formatting' }));
+    const more = screen.getByRole('menu', { name: 'More formatting' });
+    expect(within(more).getAllByRole('menuitem').map((i) => i.textContent)).toEqual([
+      'Numbered list',
+      'Text colour',
+      'Highlight',
+      'Align left',
+      'Align centre',
+      'Align right',
+      'Clear formatting',
+    ]);
+    fireEvent.click(within(more).getByRole('menuitem', { name: 'Text colour' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'Text colour' })).getByRole('menuitemradio', { name: 'Red' }));
+    expect(onChange.mock.calls.at(-1)?.[0]).toMatch(/<span style="color: (?:#dc2626|rgb\(220, 38, 38\));?">/);
+
+    fireEvent.click(within(bar).getByRole('button', { name: 'More formatting' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More formatting' })).getByRole('menuitem', { name: 'Clear formatting' }));
+    expect(onChange.mock.calls.at(-1)?.[0]).toBe('<p>Hello</p>');
+  });
+
+  it('closes the colour menu with Escape and returns to More', async () => {
+    await mount('<p>Hello</p>');
+    fireEvent.click(screen.getByRole('button', { name: 'More formatting' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Highlight' }));
+    const menu = screen.getByRole('menu', { name: 'Highlight' });
+    expect(within(menu).getByRole('menuitemradio', { name: 'No highlight' })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(within(menu).getByRole('menuitemradio', { name: 'Yellow' })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(screen.queryByRole('menu', { name: 'Highlight' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'More formatting' })).toHaveFocus();
+  });
+
+  it('shows the bar only while editing when asked to', async () => {
+    render(<RichTextEditor label="Lighting" value="" onChange={jest.fn()} toolbar="focus" />);
+    expect(screen.queryByRole('toolbar')).not.toBeInTheDocument();
+    fireEvent.focus(await screen.findByRole('textbox', { name: 'Lighting' }));
+    expect(screen.getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
+  });
+});
