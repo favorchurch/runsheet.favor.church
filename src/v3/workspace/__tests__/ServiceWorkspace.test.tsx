@@ -390,8 +390,10 @@ describe('planner controls', () => {
 
   it('populates fields on a newly added activity before opening the editor', async () => {
     let capturedFields: Record<string, string> | undefined;
+    let capturedNotes: { key: string; label: string; value: string }[] | undefined;
     const renderEditor = jest.fn((activity) => {
       capturedFields = activity.fields;
+      capturedNotes = activity.teamNotes;
       return <p>Editing {activity.titleText}</p>;
     });
     const { plan } = setup({ renderEditor });
@@ -403,6 +405,14 @@ describe('planner controls', () => {
     for (const col of plan.columns) {
       expect(capturedFields?.[col.key]).toBe('');
     }
+    // The editor builds its team notes from teamNotes, so a new row must carry every note column.
+    expect(capturedNotes).toEqual([
+      { key: 'MAININSTRUMENT', label: 'Main instrument', value: '' },
+      { key: 'LED WALL', label: 'LED / Live screens', value: '' },
+      { key: 'OVERLAYBROADCAST', label: 'Overlay / Broadcast', value: '' },
+      { key: 'LIGHTING', label: 'Lighting', value: '' },
+      { key: 'AUDIO', label: 'Audio', value: '' },
+    ]);
   });
 
   it('pauses the Undo auto-dismiss timer while a write is in flight and keeps retryable Undo on failed restore', async () => {
@@ -709,6 +719,24 @@ describe('editing props', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();
+  });
+
+  it('does not open the side editor for a row added from bulk edit, even after switching to the timeline', async () => {
+    const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    );
+    const renderEditor = (activity: ServicePlan['activities'][number]) => <p>Editing {activity.titleText}</p>;
+    const { actions, plan, rerender } = setup({ layout: 'bulk', renderBulk, renderEditor });
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 13' }));
+    expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
+    expect(actions!.addActivity).toHaveBeenCalledTimes(1);
+    rerender(
+      <ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={plan} actions={actions} layout="timeline" renderBulk={renderBulk} renderEditor={renderEditor} />,
+    );
+    expect(titles().at(-1)).toBe('New activity');
+    expect(screen.queryByRole('complementary', { name: 'Edit activity' })).not.toBeInTheDocument();
   });
 
   it('opens the editor on the given activity', () => {

@@ -16,6 +16,7 @@ import {
   type PlanActivity,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { detailColumnKey } from '@/v3/sync/overlay';
 import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
@@ -131,6 +132,7 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
     [SONG_FIELD_KEY]: '',
   };
   for (const col of plan.columns) fields[col.key] = '';
+  const detailKey = detailColumnKey(plan.columns);
   return {
     id,
     order: 0,
@@ -142,7 +144,9 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
     songItemId: null,
     detail: '',
     people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
-    teamNotes: [],
+    teamNotes: plan.columns
+      .filter((c) => c.kind === 'richText' && c.key !== detailKey)
+      .map((c) => ({ key: c.key, label: c.name, value: '' })),
     fields,
   };
 }
@@ -280,7 +284,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
-    if (renderEditor) setEditingId(id);
+    // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
+    if (renderEditor && props.layout !== 'bulk') setEditingId(id);
     actions?.refresh?.();
   };
 
