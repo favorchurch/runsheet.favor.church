@@ -46,47 +46,47 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 - **Missing in Rev6 re-renders**: 1 (`D16`; `D16` was not in `shot-rev5-screens.mjs`).
 - **Changed (> 0.50% pixel diff)**: 52 screens — every change corresponds to `CHANGES-vs-rev5.md` (unified `ServiceWorkspace` replacing `Live()`, 52px workspace bar under 900px, read-first live opening at campus time line, `Runsheet` tab highlighted for services while templates keep `Services`, bulk edit `Auto` / `View only` headers and `View` button, and `manage.js` batch options on `M46`–`M52`).
 
-| Render ID | Diff vs Rev5 | Change Category |
+| Render ID | Diff vs Rev5 | Cause |
 | --- | ---: | --- |
-| D05 | 48.69% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D06 | 28.78% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
+| D05 | 48.69% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; MC2 expanded with Edit / Add below |
+| D06 | 28.78% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Edit activity drawer open over the re-scrolled timeline |
 | D07 | 20.34% | Rev6 bulk edit (`Auto`/`View only`, `View` button, `>` scroll) |
 | D08 | 21.56% | Rev6 bulk edit (`Auto`/`View only`, `View` button, `>` scroll) |
-| D09 | 39.17% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D10 | 6.79% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D11 | 6.42% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D12 | 29.12% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D13 | 33.64% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D14 | 23.38% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D17 | 47.63% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| D20 | 15.46% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
+| D09 | 39.17% | Rev6 workspace header (service picker, Updated chip, Share) replaces the rev5 Runsheet page title and time picker button, and Key roles moves to a right column; the timeline opens at the campus-time line with Earlier folded away |
+| D10 | 6.79% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Version history dialog with its heading focused |
+| D11 | 6.42% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Compare dialog |
+| D12 | 29.12% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Edit activity drawer with the field conflict notice |
+| D13 | 33.64% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line, view-only role; Sermon expanded with the Broadcast row highlighted |
+| D14 | 23.38% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; remote change toast |
+| D17 | 47.63% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; rail collapsed, MC2 expanded |
+| D20 | 15.46% | Rev6 workspace header (service picker, Updated chip, Share) replaces the rev5 Runsheet page title and time picker button, and Key roles moves to a right column; Earlier collapsed in both |
 | M06 | 0.95% | Focus ring emulation on sheet heading (`Emulation.setFocusEmulationEnabled`) |
 | M07 | 0.97% | Focus ring emulation on sheet heading (`Emulation.setFocusEmulationEnabled`) |
-| M14 | 31.90% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M15 | 81.50% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M16 | 29.43% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M17 | 81.20% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M18 | 79.20% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M19 | 55.91% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M20 | 34.20% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M21 | 1.57% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M22 | 1.41% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M23 | 19.46% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M24 | 61.03% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M25 | 42.10% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M26 | 1.87% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M27 | 1.48% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M28 | 16.07% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M29 | 26.01% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M30 | 26.07% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M31 | 22.27% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M33 | 1.16% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M37 | 10.78% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M38 | 16.81% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M39 | 17.13% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M40 | 9.50% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M41 | 11.09% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M42 | 1.13% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
+| M14 | 31.90% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line |
+| M15 | 81.50% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; the rev5 shot scrolled to 430px by script, the re-render opens at the time line |
+| M16 | 29.43% | Rev6 header with a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; View popover |
+| M17 | 81.20% | Rev6 header with a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Lighting view |
+| M18 | 79.20% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; the re-render does not open the Key roles disclosure |
+| M19 | 55.91% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; the Brisbane service is the running one, Key roles open below the scrolled time line |
+| M20 | 34.20% | Rev6 adds the workspace bar (Timeline / Bulk edit switch) under the header and highlights the Runsheet tab instead of Services. The Christmas Eve service is not live and the Key roles content is unchanged |
+| M21 | 1.57% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Edit activity sheet |
+| M22 | 1.41% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Edit activity sheet while offline |
+| M23 | 19.46% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; More menu |
+| M24 | 61.03% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; offline strip with 3 pending changes |
+| M25 | 42.10% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; reconnect strip |
+| M26 | 1.87% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; reconcile sheet |
+| M27 | 1.48% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; reconcile failed sheet |
+| M28 | 16.07% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; access-changed banner and reconcile sheet |
+| M29 | 26.01% | Rev6 workspace header (service picker, Updated chip) replaces the rev5 Runsheet page title, time picker button and avatar; the timeline opens scrolled to the campus-time line |
+| M30 | 26.07% | Rev6 workspace header (service picker, Updated chip) replaces the rev5 Runsheet page title, time picker button and avatar; Audio view, scrolled to the campus-time line |
+| M31 | 22.27% | Rev6 workspace header (service picker, Updated chip) replaces the rev5 Runsheet page title, time picker button and avatar; before the service starts, so no Live tag and no scroll |
+| M33 | 1.16% | Rev6 header adds the Live tag line and highlights the Runsheet tab instead of Services; the loading skeleton rows are unchanged |
+| M37 | 10.78% | Rev6 header with a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; song sheet with its heading focused |
+| M38 | 16.81% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Share sheet with its heading focused, presence avatars (PR, HL) in the bar |
+| M39 | 17.13% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Delete this activity sheet |
+| M40 | 9.50% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Version history sheet |
+| M41 | 11.09% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line; Copy changes sheet |
+| M42 | 1.13% | Rev6 re-render focuses the Account sheet heading (focus ring) and rewords the prototype test control "Campus clock" caption. The Home screen is otherwise unchanged |
 | M46 | 0.97% | Batch-create options carried into `manage.js` (`CHANGES-vs-rev5.md`) |
 | M48 | 0.53% | Batch-create options carried into `manage.js` (`CHANGES-vs-rev5.md`) |
 | M49 | 0.73% | Batch-create options carried into `manage.js` (`CHANGES-vs-rev5.md`) |
@@ -94,12 +94,12 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M53 | 16.95% | Template workspace bar/header (`CHANGES-vs-rev5.md`) |
 | M54 | 13.82% | Template workspace bar/header (`CHANGES-vs-rev5.md`) |
 | M55 | 16.01% | Template workspace bar/header (`CHANGES-vs-rev5.md`) |
-| M56 | 33.89% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| M57 | 79.41% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| S02 | 75.12% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| T02 | 9.36% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| T03 | 26.64% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
-| T04 | 7.58% | Rev6 workspace / read-first / Runsheet tab / bulk edit (`CHANGES-vs-rev5.md`) |
+| M56 | 33.89% | Rev6 workspace header (service picker, Updated chip) replaces the rev5 Runsheet page title, time picker button and avatar; Key roles collapsed, Earlier collapsed |
+| M57 | 79.41% | Rev6 workspace header (service picker, Updated chip) replaces the rev5 Runsheet page title, time picker button and avatar; Key roles collapsed, Earlier shown |
+| S02 | 75.12% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line, at 320px |
+| T02 | 9.36% | Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line, at 768px; Edit activity drawer |
+| T03 | 26.64% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line, at 1024px; Sermon expanded |
+| T04 | 7.58% | Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line, at 1024px; Edit activity drawer |
 
 ## Per-Render Parity Tables
 
@@ -236,7 +236,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-D01 | `/dev/v3/R6-D01` | 1440x900@1x | 14.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D02 | `/dev/v3/R6-D02` | 1440x900@1x | 25.27% | Fixture opens at campus time line (1 earlier row visible) vs ref scrolled further; Runsheet Studio wordmark; inline editing badge. |
 | R6-D03 | `/dev/v3/R6-D03` | 1440x900@1x | 17.61% | Runsheet Studio wordmark + right editor column + inline editing badge. |
-| R6-D04 | `/dev/v3/R6-D04` | 1440x900@1x | 20.75% | Scroll or spacing variance against static prototype capture. |
+| R6-D04 | `/dev/v3/R6-D04` | 1440x900@1x | 20.75% | Bulk grid scroll offset: the reference starts at Doors Open (8:30) and the fixture at Fast Songs (9:00), so rows sit about four rows higher in the fixture and the Add activity footer shifts with them. The rail shows the stacked Runsheet Studio wordmark from the batch addition. Owner: src/v3/bulk/fixtures. |
 | R6-D05 | `/dev/v3/R6-D05` | 1440x900@1x | 9.76% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D06 | `/dev/v3/R6-D06` | 1440x900@1x | 13.07% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D07 | `/dev/v3/R6-D07` | 1440x900@1x | 8.84% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -244,7 +244,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-D09 | `/dev/v3/R6-D09` | 1440x900@1x | 9.20% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D10 | `/dev/v3/R6-D10` | 1440x900@1x | 9.33% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D11 | `/dev/v3/R6-D11` | 1440x900@1x | 14.07% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D12 | `/dev/v3/R6-D12` | 1440x900@1x | 16.70% | Scroll or spacing variance against static prototype capture. |
+| R6-D12 | `/dev/v3/R6-D12` | 1440x900@1x | 16.70% | The reference shows the conflicted Detail cell selected with the red tint and no toolbar. The fixture opens that cell in edit mode with the rich-text toolbar (B, I, U, S) and the row grows about 30px, pushing the rows below down. The rail shows the stacked Runsheet Studio wordmark from the batch addition. Owner: src/v3/bulk/fixtures. |
 | R6-D13 | `/dev/v3/R6-D13` | 1440x900@1x | 13.79% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D14 | `/dev/v3/R6-D14` | 1440x900@1x | 14.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D15 | `/dev/v3/R6-D15` | 1440x900@1x | 9.05% | Parity within minor font/antialiasing/spacing tolerance. |

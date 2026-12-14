@@ -696,6 +696,32 @@ describe('v3-visual parity report formatter', () => {
     expect(noteForCapture({ ...rev5Base, id: 'UNKNOWN-4', rev6DiffRatio: null })).toContain('Parity within');
   });
 
+  it('gives every changed prototype rev5 vs rev6 screen its own cause, never only the generic category', () => {
+    const proto = (id: string, diffRatio: number) => ({
+      id,
+      refFile: `${id}.png`,
+      status: 'compared' as const,
+      diffRatio,
+      exactDiffPixels: 10,
+      maxChannelDiff: 200,
+    });
+    const md = generateRenderParityMarkdown({
+      generatedAt: '2026-12-13T14:46:00.000Z',
+      baseUrl: 'http://127.0.0.1:3178',
+      threshold: 16,
+      captures: [],
+      prototypeRev5VsRev6: [proto('D05', 0.4869), proto('D09', 0.3917), proto('M33', 0.1), proto('M42', 0.1), proto('Z99', 0.2)],
+    });
+    const row = (id: string) => md.split('\n').find((l) => l.startsWith(`| ${id} |`)) ?? '';
+    expect(row('D05')).toContain('MC2 expanded with Edit / Add below');
+    expect(row('D09')).toContain('replaces the rev5 Runsheet page title and time picker button');
+    expect(row('M33')).toContain('loading skeleton rows are unchanged');
+    expect(row('M42')).toContain('focuses the Account sheet heading');
+    expect(row('D05')).not.toContain('read-first / Runsheet tab / bulk edit');
+    expect(row('Z99')).toContain('read-first / Runsheet tab / bulk edit');
+    expect(md).toContain('| Render ID | Diff vs Rev5 | Cause |');
+  });
+
   it('lists rev5 renders that differ from rev6 only, with a section explaining why', () => {
     const summary: VisualRunSummary = {
       generatedAt: '2026-12-13T14:46:00.000Z',
