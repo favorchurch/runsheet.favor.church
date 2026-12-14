@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowUturnLeftIcon } from '@heroicons/react/24/outline';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
@@ -63,15 +63,21 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const channelId = plan.channelId;
 
+  // A full history read can take several pages: only the latest reload may set the list.
+  const loadSeq = useRef(0);
   const reload = useCallback(async () => {
+    const seq = ++loadSeq.current;
+    const apply = (next: Load) => {
+      if (seq === loadSeq.current) setLoad(next);
+    };
     setLoad({ status: 'loading' });
     try {
       const result = await client.listChanges(channelId);
-      if (result.success && !result.available) setLoad({ status: 'unavailable' });
-      else if (!result.success) setLoad({ status: 'error' });
-      else setLoad({ status: 'ready', entries: result.entries ?? [] });
+      if (result.success && !result.available) apply({ status: 'unavailable' });
+      else if (!result.success) apply({ status: 'error' });
+      else apply({ status: 'ready', entries: result.entries ?? [] });
     } catch {
-      setLoad({ status: 'error' });
+      apply({ status: 'error' });
     }
   }, [client, channelId]);
 

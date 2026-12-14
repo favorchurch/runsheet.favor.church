@@ -17,6 +17,7 @@ import {
   type PlanActivity,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { detailColumnKey } from '@/v3/sync/overlay';
 import { ActivityRow, Button, Dialog, Dot, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
@@ -140,6 +141,7 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
     [SONG_FIELD_KEY]: '',
   };
   for (const col of plan.columns) fields[col.key] = '';
+  const detailKey = detailColumnKey(plan.columns);
   return {
     id,
     order: 0,
@@ -151,7 +153,9 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
     songItemId: null,
     detail: '',
     people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
-    teamNotes: [],
+    teamNotes: plan.columns
+      .filter((c) => c.kind === 'richText' && c.key !== detailKey)
+      .map((c) => ({ key: c.key, label: c.name, value: '' })),
     fields,
   };
 }
@@ -314,7 +318,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
-    if (renderEditor) setEditingId(id);
+    // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
+    if (renderEditor && props.layout !== 'bulk') setEditingId(id);
     actions?.refresh?.();
   };
 
@@ -469,6 +474,20 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     </header>
   );
 
+  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
+  if (props.layout === 'bulk' && props.renderBulk) {
+    return (
+      <div className="v3-ws v3-ws-bulk">
+        {header}
+        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+        {changes ? <ChangeBar changes={changes} /> : null}
+        {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+        {toastEl}
+      </div>
+    );
+  }
+
   if (rows.length === 0) {
     return (
       <div className="v3-ws">
@@ -491,19 +510,6 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
         </div>
-        {toastEl}
-      </div>
-    );
-  }
-
-  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
-  if (props.layout === 'bulk' && props.renderBulk) {
-    return (
-      <div className="v3-ws v3-ws-bulk">
-        {header}
-        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
-        {changes ? <ChangeBar changes={changes} /> : null}
-        {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
         {toastEl}
       </div>
     );
