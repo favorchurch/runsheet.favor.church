@@ -19,6 +19,15 @@ import type { TemplateActions, TemplateCampusOptions, TemplateRecord } from './t
 
 const EMPTY = 'empty';
 
+/** What Rock left undone when it created a template, or null when it did everything. */
+export function partialMessage(result: { template: TemplateRecord; copyFailed?: true; defaultFailed?: true }): string | null {
+  const undone = [
+    result.copyFailed ? 'its activities were not copied' : null,
+    result.defaultFailed ? 'it was not made the default' : null,
+  ].filter(Boolean);
+  return undone.length ? `The template was created, but ${undone.join(' and ')}. Try that again from the template.` : null;
+}
+
 interface FormState {
   name: string;
   campus: RunsheetCampusCode;
@@ -91,6 +100,9 @@ function TemplateForm({
   const [nameError, setNameError] = useState<string | undefined>(initialError);
   const [alert, setAlert] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // A template Rock created only in part (activities not copied, or not made the default): say so
+  // before opening it, instead of opening it as if everything went through.
+  const [partial, setPartial] = useState<{ template: TemplateRecord; message: string } | null>(null);
 
   const typesFor = (campus: RunsheetCampusCode): TemplateType[] => {
     const types = campuses.find((c) => c.campus === campus)?.types ?? [];
@@ -121,6 +133,12 @@ function TemplateForm({
             isDefault: form.isDefault,
           });
       if (result.success) {
+        const message = partialMessage(result);
+        if (message) {
+          setPartial({ template: result.template, message });
+          setBusy(false);
+          return;
+        }
         onSaved(result.template);
         return;
       }
@@ -130,6 +148,28 @@ function TemplateForm({
     }
     setBusy(false);
   };
+
+  if (partial) {
+    const openTemplate = () => onSaved(partial.template);
+    return (
+      <Dialog
+        open
+        onClose={openTemplate}
+        title="Template created"
+        footer={
+          <Button variant="primary" onClick={openTemplate}>
+            Open template
+          </Button>
+        }
+      >
+        <div role="alert">
+          <Note tone="warn">
+            <span>{partial.message}</span>
+          </Note>
+        </div>
+      </Dialog>
+    );
+  }
 
   return (
     <Dialog

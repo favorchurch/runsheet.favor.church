@@ -45,7 +45,7 @@ describe('claimLease with Redis', () => {
     const freshToken = redis.state.store.get('k');
 
     if (old.status !== 'held') throw new Error('expected a lease');
-    expect(await old.lease.renew()).toBe(false);
+    expect(await old.lease.renew()).toBe('lost');
     await old.lease.release();
     expect(redis.state.store.get('k')).toBe(freshToken);
     if (fresh.status === 'held') await fresh.lease.release();
@@ -59,11 +59,11 @@ describe('claimLease with Redis', () => {
   it('fails a write while Redis is silent, but keeps the lease once Redis answers again', async () => {
     const claim = await claimLease('k');
     if (claim.status !== 'held') throw new Error('expected a lease');
-    expect(await claim.lease.renew()).toBe(true);
+    expect(await claim.lease.renew()).toBe('ok');
     redis.state.down = true;
-    expect(await claim.lease.renew()).toBe(false);
+    expect(await claim.lease.renew()).toBe('unknown');
     redis.state.down = false;
-    expect(await claim.lease.renew()).toBe(true);
+    expect(await claim.lease.renew()).toBe('ok');
     await claim.lease.release();
   });
 
@@ -71,9 +71,9 @@ describe('claimLease with Redis', () => {
     const claim = await claimLease('k');
     if (claim.status !== 'held') throw new Error('expected a lease');
     redis.state.store.set('k', 'other');
-    expect(await claim.lease.renew()).toBe(false);
+    expect(await claim.lease.renew()).toBe('lost');
     redis.state.store.delete('k');
-    expect(await claim.lease.renew()).toBe(false);
+    expect(await claim.lease.renew()).toBe('lost');
     await claim.lease.release();
   });
 
@@ -84,7 +84,7 @@ describe('claimLease with Redis', () => {
     redis.state.down = true;
     await jest.advanceTimersByTimeAsync(LEASE_TTL_MS / 3 + 1);
     redis.state.down = false;
-    expect(await claim.lease.renew()).toBe(true);
+    expect(await claim.lease.renew()).toBe('ok');
     await claim.lease.release();
   });
 
