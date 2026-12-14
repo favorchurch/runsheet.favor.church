@@ -73,6 +73,21 @@ describe('Stepper direct entry', () => {
     expect(onChange).toHaveBeenCalledTimes(1);
   });
 
+  it('Enter commits without triggering an implicit form submit', () => {
+    const onSubmit = jest.fn();
+    const onChange = jest.fn();
+    render(
+      <form onSubmit={onSubmit}>
+        <StepperHarness onChange={onChange} />
+      </form>,
+    );
+    const input = screen.getByRole('textbox', { name: 'Duration' });
+    fireEvent.change(input, { target: { value: '30' } });
+    const notPrevented = fireEvent.keyDown(input, { key: 'Enter' });
+    expect(notPrevented).toBe(false);
+    expect(onChange).toHaveBeenCalledWith(30);
+  });
+
   it('steps down to min even when the last step is partial', () => {
     render(<StepperHarness initial={3} min={0} step={5} />);
     const decrease = screen.getByRole('button', { name: 'Decrease duration' });
