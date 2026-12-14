@@ -586,6 +586,22 @@ describe('editing props', () => {
     expect(await screen.findByRole('button', { name: 'Grid of 14' })).toBeInTheDocument();
   });
 
+  it('seeds the first row when bulk edit adds an activity to an empty runsheet', async () => {
+    const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
+      <button type="button" onClick={controls.addActivity}>
+        Grid of {rows.length}
+      </button>
+    );
+    const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
+    expect(() => fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))).not.toThrow();
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Grid of 1' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledTimes(2));
+    const firstId = (await (actions!.addActivity as jest.Mock).mock.results[0].value).itemId;
+    expect((actions!.addActivity as jest.Mock).mock.calls[1][0]).toEqual({ afterItemId: firstId, title: 'New activity', durationMinutes: 5 });
+    expect(await screen.findByRole('button', { name: 'Grid of 2' })).toBeInTheDocument();
+  });
+
   it('opens the editor on the given activity', () => {
     setup({ initialEditingId: ACT.sermon, renderEditor: (activity) => <p>Editing {activity.titleText}</p> });
     expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing Sermon');

@@ -441,7 +441,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws v3-ws-bulk">
         {header}
-        {props.renderBulk(shownRows, { addActivity: () => void addAfter(rows[rows.length - 1].id), busy })}
+        {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
         {toastEl}
       </div>
     );
