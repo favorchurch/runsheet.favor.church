@@ -333,9 +333,11 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
   const saved = storedValue(readBack, kind, key);
   if (!saved.candidates.some((candidate) => fieldValuesEqual(kind, input.value, candidate))) {
+    const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
+    const producedSaved = entry !== null && saved.candidates.some((candidate) => fieldValuesEqual(kind, entry.afterValue, candidate));
     return {
       status: 'conflict', itemId: item.Id, field: key, theirs: saved.display,
-      by: await findLastEditor(ctx.channelId, item.Id, key, kind, saved.candidates),
+      by: producedSaved ? { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt } : null,
     };
   }
 

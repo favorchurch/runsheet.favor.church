@@ -249,6 +249,22 @@ describe('saveField concurrency', () => {
     }
   });
 
+  it('attributes a read-back conflict only when the latest entry matches Rock', async () => {
+    configureStore({ changeLog: [{
+      id: 9, channel_id: MNL_CHANNEL, revision: 4, entry_index: 0, actor_person_id: 777, actor_display_name: 'Bea Other',
+      changed_at: '2026-08-16T00:59:00.000Z', item_id: 1, field_key: 'AUDIO', before_value: '<p>Mics on</p>', after_value: '<p>Theirs</p>', summary: 'x',
+    }] });
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p>Theirs</p>');
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Theirs</p>', by: { personId: 777, displayName: 'Bea Other' } });
+    } finally { fakeRock.patch = originalPatch; }
+  });
+
   it('returns a conflict with their value and last editor, and does not write, when Rock changed', async () => {
     configureStore({
       changeLog: [
