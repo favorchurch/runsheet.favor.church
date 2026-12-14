@@ -133,7 +133,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M05 | `/dev/v3/M05` | 390x844@2x | 8.85% | 9.08% | Parity within minor font/antialiasing/spacing tolerance. |
 | M06 | `/dev/v3/M06` | 390x844@2x | 7.75% | 8.26% | Parity within minor font/antialiasing/spacing tolerance. |
 | M07 | `/dev/v3/M07` | 390x844@2x | 10.55% | 10.17% | Parity within minor font/antialiasing/spacing tolerance. |
-| M08 | `/dev/v3/M08` | 390x844@2x | 6.99% | 6.99% | Parity within minor font/antialiasing/spacing tolerance. |
+| M08 | `/dev/v3/M08` | 390x844@2x | 7.00% | 7.00% | Parity within minor font/antialiasing/spacing tolerance. |
 | M09 | `/dev/v3/M09` | 390x844@2x | 9.02% | 9.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | M10 | `/dev/v3/M10` | 390x844@2x | 11.16% | 11.28% | Parity within minor font/antialiasing/spacing tolerance. |
 | M11 | `/dev/v3/M11` | 390x844@2x | 6.01% | 6.01% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -146,7 +146,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M18 | `/dev/v3/M18` | 390x844@2x | 13.51% | 77.23% | Parity within minor font/antialiasing/spacing tolerance. |
 | M19 | `/dev/v3/M19` | 390x844@2x | 15.46% | 53.92% | Key roles row height/spacing slightly taller (~4px/row). |
 | M20 | `/dev/v3/M20` | 390x844@2x | 23.77% | 39.15% | Key roles row height/spacing slightly taller (~4px/row) below unavailable banner. |
-| M21 | `/dev/v3/M21` | 390x844@2x | 15.39% | 16.46% | Slight font/spacing variance inside mobile activity editor. |
+| M21 | `/dev/v3/M21` | 390x844@2x | 15.40% | 16.47% | Slight font/spacing variance inside mobile activity editor. |
 | M22 | `/dev/v3/M22` | 390x844@2x | 18.38% | 19.00% | Slight font/spacing variance inside offline mobile activity editor. |
 | M23 | `/dev/v3/M23` | 390x844@2x | 35.19% | 44.40% | Fixture M23 does not open the More menu on initial render; underlying workspace matches. |
 | M24 | `/dev/v3/M24` | 390x844@2x | 31.42% | 50.77% | Intended rev6 workspace bar under 900 + fixture starts at top (ref scrolled to 700px). |
@@ -202,7 +202,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | B04 | `/dev/v3/B04` | 390x844@2x | 15.05% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B05 | `/dev/v3/B05` | 390x844@2x | 15.71% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B06 | `/dev/v3/B06` | 390x844@2x | 15.83% | Minor sheet scroll/field height variance (~8px vertical shift). |
-| B07 | `/dev/v3/B07` | 390x844@2x | 9.36% | Parity within minor font/antialiasing/spacing tolerance. |
+| B07 | `/dev/v3/B07` | 390x844@2x | 9.37% | Parity within minor font/antialiasing/spacing tolerance. |
 | B08 | `/dev/v3/B08` | 390x844@2x | 9.56% | Parity within minor font/antialiasing/spacing tolerance. |
 | B09 | `/dev/v3/B09` | 390x844@2x | 9.44% | Parity within minor font/antialiasing/spacing tolerance. |
 | B10 | `/dev/v3/B10` | 390x844@2x | 11.08% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -240,7 +240,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-D09 | `/dev/v3/R6-D09` | 1440x900@1x | 9.20% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D10 | `/dev/v3/R6-D10` | 1440x900@1x | 9.33% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D11 | `/dev/v3/R6-D11` | 1440x900@1x | 14.07% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D12 | `/dev/v3/R6-D12` | 1440x900@1x | 16.70% | Scroll or spacing variance against static prototype capture. |
+| R6-D12 | `/dev/v3/R6-D12` | 1440x900@1x | 16.90% | Scroll or spacing variance against static prototype capture. |
 | R6-D13 | `/dev/v3/R6-D13` | 1440x900@1x | 13.79% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D14 | `/dev/v3/R6-D14` | 1440x900@1x | 14.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D15 | `/dev/v3/R6-D15` | 1440x900@1x | 9.05% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -261,7 +261,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-G10 | `/dev/v3/R6-G10` | 390x844@2x | 15.49% | Bulk team Platform emphasis: slight column scroll/header spacing variance. |
 | R6-G11 | `/dev/v3/R6-G11` | 390x844@2x | 15.22% | Bulk view popover position/scroll variance. |
 | R6-G12 | `/dev/v3/R6-G12` | 390x844@2x | 41.93% | Offline strip scrolled above sticky header + grid scroll offset differs. |
-| R6-G13 | `/dev/v3/R6-G13` | 390x844@2x | 34.45% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar + error mark. |
+| R6-G13 | `/dev/v3/R6-G13` | 390x844@2x | 37.44% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar + error mark. |
 | R6-G14 | `/dev/v3/R6-G14` | 390x844@2x | 22.52% | Grid vertical scroll position near campus time row differs slightly. |
 | R6-G15 | `/dev/v3/R6-G15` | 390x844@2x | 23.63% | View-only hint toast position/grid scroll offset differs. |
 | R6-G16 | `/dev/v3/R6-G16` | 390x844@2x | 38.10% | Fixture R6-G16 does not trigger Add activity + simulated keyboard omitted. |
@@ -274,7 +274,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-P03 | `/dev/v3/R6-P03` | 390x844@2x | 17.21% | Scroll offset + expanded Sermon action row height. |
 | R6-P04 | `/dev/v3/R6-P04` | 390x844@2x | 19.21% | Live editing mode: inline "Paolo Reyes is editing" placement + scroll offset. |
 | R6-P05 | `/dev/v3/R6-P05` | 390x844@2x | 17.31% | Scroll offset + expanded Sermon editing actions. |
-| R6-P06 | `/dev/v3/R6-P06` | 390x844@2x | 24.19% | Toast position + scroll offset after Finish editing. |
+| R6-P06 | `/dev/v3/R6-P06` | 390x844@2x | 24.20% | Toast position + scroll offset after Finish editing. |
 | R6-P07 | `/dev/v3/R6-P07` | 390x844@2x | 13.10% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-P08 | `/dev/v3/R6-P08` | 390x844@2x | 17.62% | More menu / workspace bar spacing variance. |
 | R6-P09 | `/dev/v3/R6-P09` | 390x844@2x | 15.44% | Service picker popover height/spacing variance. |
