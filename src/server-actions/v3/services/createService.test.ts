@@ -105,6 +105,32 @@ describe('createService with a new schedule', () => {
     expect(create).toHaveBeenCalledWith('BNE Friday Night Youth // December 18, 2026 // 7PM', 13, undefined, { skipIfExists: true });
   });
 
+  it('adds no schedule when a runsheet for that title already exists', async () => {
+    asEditor();
+    get.mockImplementation((async (url: string, params?: { $filter?: string }) => {
+      if (url === '/ContentChannels' && params?.$filter?.includes("Name eq 'MNL Christmas Eve Candlelight // December 24, 2026 // 6PM'")) {
+        return [{ Id: 6100 }];
+      }
+      return url === '/Categories' ? CATEGORY_TREE : null;
+    }) as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { name: CREATE_SERVICE_ERRORS.serviceExists } });
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['sunday', 'Kids Christmas Special'],
+    ['events', 'FY Camp Night'],
+    ['events', 'Grow Night'],
+    ['youth', 'Kids Worship'],
+  ] as Array<[ServiceType, string]>)('refuses a %s schedule named "%s" that would read as another type', async (type, name) => {
+    asEditor();
+    const result = await createService({ campus: 'MNL', type, date: '2026-12-24', newSchedule: { ...once, name } });
+    expect(result).toMatchObject({ ok: false, code: 'validation', fieldErrors: { name: expect.stringContaining('another type') } });
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('reuses a schedule with the same name and timing in the same folder instead of adding another', async () => {
     asEditor();
     sameNamed = [{ Id: 444, iCalendarContent: onceIcal.replace(/\r\n/g, '\n') }];

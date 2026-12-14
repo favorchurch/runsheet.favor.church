@@ -123,6 +123,20 @@ async function addRockSchedule(
   return { id, created: true };
 }
 
+/** Whether a runsheet with exactly this title is already in Rock (read fresh). */
+async function runsheetExists(title: string): Promise<boolean> {
+  const existing = (await rockGet(
+    '/ContentChannels',
+    {
+      $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${title.replace(/'/g, "''")}'`,
+      $select: 'Id',
+      $top: 1,
+    },
+    true,
+  )) as Array<{ Id: number }> | null;
+  return Boolean(existing?.length);
+}
+
 /** Replaces a new runsheet's activities with the chosen start; false when Rock did not take them. */
 async function replaceActivities(
   channelId: number,
@@ -247,6 +261,8 @@ async function writeService(
   let scheduleCreated = false;
   if (newSchedule) {
     if (!(await lease.renew())) return leaseLost();
+    // A new schedule must not be added for a service whose runsheet already exists.
+    if (await runsheetExists(title)) return fieldError({ name: CREATE_SERVICE_ERRORS.serviceExists });
     try {
       const added = await addRockSchedule(newSchedule.name, newSchedule.rule, newSchedule.categoryId);
       scheduleId = added.id;
