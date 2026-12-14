@@ -2,13 +2,16 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { useActivityEditing, type UseActivityEditingOptions } from '../useActivityEditing';
+
+// A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
+configure({ asyncUtilTimeout: 4000 });
 
 jest.mock('../styles', () => ({}));
 
@@ -34,10 +37,20 @@ function deferredSave(reply: Reply = (r) => ({ status: 'saved', itemId: r.itemId
   return { save, release };
 }
 
-function Harness({ save, initial, offline = false }: { save: UseActivityEditingOptions['save']; initial?: UseActivityEditingOptions['initial']; offline?: boolean }) {
+function Harness({
+  save,
+  initial,
+  offline = false,
+  services = SERVICES,
+}: {
+  save: UseActivityEditingOptions['save'];
+  initial?: UseActivityEditingOptions['initial'];
+  offline?: boolean;
+  services?: UseActivityEditingOptions['services'];
+}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, initial, services: SERVICES, debounceMs: 10 });
+  const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, initial, services, debounceMs: 10 });
   return (
     <ServiceWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun 13 Dec · Manila" songs={FIXTURE_SONGS} actions={actions} offline={offline} {...editing} />
   );
@@ -197,6 +210,22 @@ describe('activity editor', () => {
     expect(within(editor()).getByLabelText('Title')).toHaveValue('Message');
     expect(row('Message')).toBeInTheDocument();
     expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('Use theirs on a song Rock holds as malformed text shows no song, matching the timeline', async () => {
+    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'conflict', itemId: r.itemId, field: r.field, theirs: 'not-a-song', by: PAOLO }));
+    const services = { ...SERVICES, searchSongs: async () => [{ id: 12, title: 'Way Maker', key: 'C' }] };
+    render(<Harness save={save} services={services} initial={{ editingId: ACT.sermon }} />);
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Add song' }));
+    fireEvent.change(within(editor()).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Way' } });
+    fireEvent.click(await within(editor()).findByRole('button', { name: /Way Maker/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: ACT.sermon, field: 'SONGITEMID', baseValue: '', value: '12' }));
+    const note = await screen.findByRole('alert');
+    fireEvent.click(within(note).getByRole('button', { name: 'Use Paolo’s' }));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(editor()).queryByText('Song from the library')).not.toBeInTheDocument();
+    expect(within(editor()).queryByRole('button', { name: /^Remove (Song from the library|Way Maker)$/ })).not.toBeInTheDocument();
+    expect(within(editor()).getByRole('button', { name: 'Add song' })).toBeInTheDocument();
   });
 
   it('Keep mine sends my text over theirs on purpose', async () => {

@@ -2,10 +2,13 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { Editor } from '@tiptap/react';
 import { extractCellUrl } from '@/lib/richText';
 import { RichTextEditor } from '../RichTextEditor';
+
+// A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
+configure({ asyncUtilTimeout: 4000 });
 
 const LINK =
   '<a href="https://charts.favor.church/song1.pdf" data-cell-url="https://charts.favor.church/song1.pdf" target="_blank" rel="noopener noreferrer" class="runsheet-cell-link">https://charts.favor.church/song1.pdf</a>';
