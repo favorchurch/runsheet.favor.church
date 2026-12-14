@@ -266,7 +266,6 @@ export function BatchRunBody({
     const heading = dialog?.querySelector<HTMLElement>('h2');
     const closeButton = dialog?.querySelector<HTMLButtonElement>('.v3-sheet-h > button');
     if (closeButton) closeButton.hidden = running;
-    if (dialog) dialog.setAttribute('aria-busy', String(running));
     // After the dialog's own open focus, which runs after this child effect.
     const frame = requestAnimationFrame(() => {
       if (!heading) return;
@@ -276,7 +275,6 @@ export function BatchRunBody({
     return () => {
       cancelAnimationFrame(frame);
       if (closeButton) closeButton.hidden = false;
-      dialog?.removeAttribute('aria-busy');
     };
   }, [running]);
 

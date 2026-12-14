@@ -271,6 +271,8 @@ describe('Creating and result', () => {
       // The heading carries the live progress and keeps focus as it changes.
       const heading = within(dialog).getByRole('heading', { name: `Creating ${i + 1} of 3` });
       expect(heading).toHaveFocus();
+      // The progress status is announced: nothing around it is marked busy.
+      expect(screen.getByText(`Creating ${i + 1} of 3.`).closest('[aria-busy="true"]')).toBeNull();
       const items = within(dialog).getAllByRole('listitem').map((li) => li.textContent);
       expect(items[i]).toContain('Creating in Rock');
       if (i < 2) expect(items[i + 1]).toContain('Waiting');
