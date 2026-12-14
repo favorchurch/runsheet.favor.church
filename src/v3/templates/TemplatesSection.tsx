@@ -12,7 +12,8 @@ export interface TemplatesSectionProps {
   campus: RunsheetCampusCode | null;
   templates: TemplateView[];
   error?: string;
-  onNew: () => void;
+  /** Omitted when templates cannot be created now (no planning options from Rock): no New template. */
+  onNew?: () => void;
   /** For "updated 2 Dec": the year that needs no label. */
   currentYear?: number;
 }
@@ -29,9 +30,11 @@ export function TemplatesSection({ campus, templates, error, onNew, currentYear 
     <section className="v3-tpl" aria-labelledby={headingId}>
       <div className="v3-tpl-h">
         <h2 id={headingId}>Templates</h2>
-        <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} onClick={onNew}>
-          New template
-        </Button>
+        {onNew ? (
+          <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} onClick={onNew}>
+            New template
+          </Button>
+        ) : null}
       </div>
       {error ? (
         <Note tone="bad">

@@ -134,6 +134,30 @@ describe('New template', () => {
     expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 950 }));
   });
 
+  it('says what Rock left undone before opening a template created in part', async () => {
+    const actions = fakeActions();
+    actions.createTemplate.mockResolvedValueOnce({ success: true, template: RECORD(952), copyFailed: true });
+    const { onSaved } = open(actions);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Communion Sunday' } });
+    fireEvent.change(screen.getByLabelText('Start from'), { target: { value: 's:101' } });
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create template' })));
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('The template was created, but its activities were not copied.');
+    fireEvent.click(screen.getByRole('button', { name: 'Open template' }));
+    expect(onSaved).toHaveBeenCalledWith(expect.objectContaining({ id: 952 }));
+  });
+
+  it('says when a new template was not made the default', async () => {
+    const actions = fakeActions();
+    actions.createTemplate.mockResolvedValueOnce({ success: true, template: RECORD(953), defaultFailed: true });
+    const { onSaved } = open(actions);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Communion Sunday' } });
+    fireEvent.click(screen.getByRole('checkbox'));
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Create template' })));
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent('it was not made the default');
+  });
+
   it('keeps the form open with Rock\'s reason when it refuses', async () => {
     const actions = fakeActions();
     actions.createTemplate.mockResolvedValueOnce({ success: false, error: 'Template names cannot mention another campus.' });
