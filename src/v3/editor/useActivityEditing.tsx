@@ -71,7 +71,10 @@ function shownSongs(
     if (entry.field !== SONG_FIELD_KEY) continue;
     const activity = plan.activities.find((a) => a.id === entry.itemId);
     if (activity && !isLocalValueCurrent(entry, activity, detailKey)) continue;
-    if (!entry.value) {
+    // Same rule as the overlay: only a positive whole id names a song, so a malformed value taken
+    // from Rock (Use theirs) shows no song rather than a card the timeline does not have.
+    const id = Number(entry.value);
+    if (!entry.value || !Number.isSafeInteger(id) || id <= 0) {
       songs[entry.itemId] = [];
       continue;
     }
