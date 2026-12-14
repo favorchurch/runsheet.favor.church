@@ -3,7 +3,7 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { canUserEditRunsheet } from '@/lib/permissions';
-import { checkUpcomingCount, type BatchMode, type BatchRow } from '@/lib/v3/batch/batchPlan';
+import { MAX_UPCOMING, checkUpcomingCount, type BatchMode, type BatchRow } from '@/lib/v3/batch/batchPlan';
 import { BATCH_ERRORS, checkBatchMode, selectRows, type BatchRequestShape } from '@/lib/v3/batch/batchInput';
 import {
   CREATE_SERVICE_ERRORS,
@@ -26,7 +26,10 @@ export interface CreateBatchInput {
   templateId?: number | null;
   empty?: boolean;
   mode: BatchMode;
-  /** Upcoming dates only: how many dates, 2 to the number Rock returns (at most MAX_UPCOMING). Not checked with `only`. */
+  /**
+   * Upcoming dates only: how many dates, 2 to the number Rock returns (at most MAX_UPCOMING).
+   * With `only` it is the first run's count, 2 to MAX_UPCOMING, and every key must be within it.
+   */
   count?: number;
   /** Create only these row keys (Try again, or one row at a time for live status). */
   only?: string[];
@@ -70,9 +73,9 @@ async function plannedRows(
   const options = await loadBatchOptions(value.campus, value.type, value.date, scheduleId);
   if (mode === 'upcoming') {
     if (!options.upcoming) return { createFor: BATCH_ERRORS.notOffered };
-    // Retried rows are named by key, so Rock listing fewer dates since then does not block them.
-    if (retrying) return options.upcoming.rows;
-    const checked = checkUpcomingCount(count, options.upcoming.max);
+    // A retry keeps the first run's count: Rock listing fewer dates since then does not block it,
+    // but its keys must still fall within that count.
+    const checked = checkUpcomingCount(count, retrying ? MAX_UPCOMING : options.upcoming.max);
     if (!checked.ok) return { count: checked.error };
     return options.upcoming.rows.slice(0, checked.count);
   }

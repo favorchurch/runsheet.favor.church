@@ -1,7 +1,6 @@
 import 'server-only';
 
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { descendantCategoryIds, SCHEDULE_CATEGORY_ENTITY_TYPE_ID } from '@/lib/scheduleCategoryTree';
@@ -64,13 +63,17 @@ export async function loadScheduleChoices(
 
   let rows: RockScheduleRow[];
   if (type === 'grow') {
-    rows = (await fetchGrowSchedules()).map((s) => ({
-      Id: s.id,
-      Name: s.name,
-      CategoryId: GROW_SCHEDULE_CATEGORY_ID,
-      iCalendarContent: s.iCalendarContent,
-      EffectiveEndDate: s.effectiveEndDate,
-    }));
+    // The same rows fetchGrowSchedules reads (active, Grow Courses), but honouring noCache:
+    // a course Rock just extended must show its new dates when a create checks it.
+    rows = ((await rockGet(
+      '/Schedules',
+      {
+        $filter: `CategoryId eq ${GROW_SCHEDULE_CATEGORY_ID} and IsActive eq true`,
+        $select: 'Id,Name,CategoryId,iCalendarContent,EffectiveEndDate',
+        $orderby: 'Name asc',
+      },
+      options.noCache,
+    )) || []) as RockScheduleRow[];
   } else {
     const categories = ((await rockGet('/Categories', {
       $filter: `EntityTypeId eq ${SCHEDULE_CATEGORY_ENTITY_TYPE_ID}`,
