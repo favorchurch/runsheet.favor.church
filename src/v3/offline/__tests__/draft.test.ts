@@ -11,6 +11,7 @@ import {
   pendingCount,
   recordField,
   recordMove,
+  untouchedLeftovers,
 } from '../draft';
 import { createDraftSync } from '../draftSync';
 
@@ -128,6 +129,19 @@ describe('changes made while a sync was on its way', () => {
       expect.objectContaining({ itemId: a, direction: 'down', baseAfterItemId: p }),
     ]);
     expect(orderAfterMoves(orderAfterMoves(order, sent.moves), merged.moves)).toEqual(order);
+  });
+
+  it('bases a late edit to a field held back from the sync on the value Rock still holds', () => {
+    const sent = recordField(fresh(), { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: '', loaded: 'Sermon' });
+    const current = recordField(sent, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon 2', loaded: '' });
+    const merged = mergeLateChanges(null, sent, current, MARA)!;
+    expect(merged.fields).toEqual([expect.objectContaining({ base: 'Sermon', value: 'Sermon 2' })]);
+    // Typed back to where it started: nothing was sent, so nothing needs sending back.
+    const back = recordField(sent, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon', loaded: '' });
+    expect(mergeLateChanges(null, sent, back, MARA)).toBeNull();
+    // And the held-back value is handed back only while it is untouched.
+    expect(untouchedLeftovers(sent.fields, sent, current)).toEqual([]);
+    expect(untouchedLeftovers(sent.fields, sent, sent)).toEqual(sent.fields);
   });
 
   it('keeps a field typed after the send, based on the value that was sent', () => {

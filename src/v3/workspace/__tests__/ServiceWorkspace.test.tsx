@@ -9,8 +9,9 @@ import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixtu
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
 
-// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
-configure({ asyncUtilTimeout: 5000 });
+// Under a loaded machine a save, then its toast, can take past the 1 s default; Undo stays up for 10 s.
+configure({ asyncUtilTimeout: 4000 });
+jest.setTimeout(20_000);
 
 afterEach(() => {
   jest.restoreAllMocks();
