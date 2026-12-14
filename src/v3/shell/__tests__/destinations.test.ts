@@ -1,0 +1,40 @@
+import { CalendarDaysIcon, DocumentTextIcon, HomeIcon, QueueListIcon } from '@heroicons/react/24/outline';
+import { DESTINATIONS, destinationFor } from '../destinations';
+
+describe('destinations (SPEC section 5)', () => {
+  it('lists Home, Roster, Services and Runsheet in order', () => {
+    expect(DESTINATIONS.map((d) => [d.label, d.href])).toEqual([
+      ['Home', '/'],
+      ['Roster', '/roster'],
+      ['Services', '/services'],
+      ['Runsheet', '/runsheet'],
+    ]);
+  });
+
+  it('uses the Heroicons outline set, with the document icon for the Runsheet tab', () => {
+    expect(DESTINATIONS.map((d) => d.Icon)).toEqual([HomeIcon, CalendarDaysIcon, QueueListIcon, DocumentTextIcon]);
+  });
+
+  it.each([
+    ['/', 'home'],
+    ['', 'home'],
+    [null, 'home'],
+    ['/?x=1', 'home'],
+    ['/roster', 'roster'],
+    ['/roster/', 'roster'],
+    ['/services', 'services'],
+    ['/services/123', 'services'],
+    ['/services/templates/9', 'services'],
+    ['/runsheet', 'runsheet'],
+    ['/runsheet?service=4', 'runsheet'],
+  ])('%p belongs to %p', (path, id) => {
+    expect(destinationFor(path)).toBe(id);
+  });
+
+  it.each(['/signin', '/create', '/rosters', '/servicesx', '/runsheets/1', '/dev/v3/M01'])(
+    '%p has no current destination',
+    (path) => {
+      expect(destinationFor(path)).toBeNull();
+    },
+  );
+});

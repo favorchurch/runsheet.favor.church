@@ -1,0 +1,92 @@
+/*
+ * Sign-in and access gate (SPEC section 5, renders M43 to M45 and D15). Phone: the sage brand panel
+ * sits on top. 900 and up: brand panel left (5 parts, at least 360 wide), the action right (7 parts).
+ * Values come only from tokens.css; the only literal lengths are 1px and 2px hairlines.
+ */
+.v3 .v3-signin {
+  min-height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr;
+  background: var(--bg);
+}
+.v3 .v3-signin-brand {
+  background: var(--sunk);
+  color: var(--ink);
+  padding: var(--s6) var(--s5) var(--s5);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-signin-logo {
+  display: block;
+  width: calc(var(--s7) * 4 + var(--s2));
+  height: auto;
+  margin-left: calc((var(--s2) + 2px) * -1);
+}
+.v3 .v3-signin-tag {
+  margin-top: var(--s3);
+  color: var(--muted);
+  font-size: var(--t-b);
+  line-height: 1.5;
+  max-width: 30ch;
+}
+.v3 .v3-signin-main {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: var(--s6) var(--s5) var(--s5);
+  gap: var(--s6);
+}
+.v3 .v3-signin-main:focus {
+  outline: 0;
+}
+.v3 .v3-signin-box {
+  display: grid;
+  gap: var(--s4);
+  max-width: var(--side);
+  width: 100%;
+}
+.v3 .v3-signin-box .v3-page-title {
+  font-size: var(--t-2xl);
+  line-height: 1.1;
+}
+.v3 .v3-signin-lead {
+  font-size: var(--t-b);
+  color: var(--muted);
+  line-height: 1.5;
+}
+.v3 .v3-signin-email {
+  color: var(--ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-signin-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+@media (min-width: 900px) {
+  .v3 .v3-signin {
+    grid-template-rows: none;
+    grid-template-columns: minmax(calc(var(--s7) * 7 + var(--s5)), 5fr) 7fr;
+  }
+  .v3 .v3-signin-brand {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding: var(--s7);
+    border-bottom: 0;
+    border-right: 1px solid var(--rule);
+  }
+  .v3 .v3-signin-logo {
+    width: calc(var(--s7) * 7 + var(--s1));
+    margin-left: calc((var(--s4) + 2px) * -1);
+  }
+  .v3 .v3-signin-tag {
+    font-size: var(--t-l);
+  }
+  .v3 .v3-signin-main {
+    padding: var(--s7);
+    justify-content: center;
+    gap: var(--s7);
+  }
+}
