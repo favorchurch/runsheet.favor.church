@@ -563,6 +563,24 @@ describe('V3 store change log and version history server actions', () => {
       expect(changeLogUrl).toBeDefined();
       expect(changeLogUrl).toContain('limit=25');
       expect(changeLogUrl).toContain('revision=gt.4');
+      expect(changeLogUrl).not.toContain('or=');
+    });
+
+    it('forwards an older-page cursor as a (revision, entry_index) filter alongside sinceRevision', async () => {
+      mockGetRockSession.mockResolvedValue(makeSession({ campus: 'MNL', editor: false }));
+
+      const urls: string[] = [];
+      mockFetch.mockImplementation(async (rawUrl) => {
+        urls.push(String(rawUrl));
+        return makeJsonResponse([]);
+      });
+
+      const res = await v3GetChangeLog(42, { limit: 500, sinceRevision: 4, before: { revision: 9, entryIndex: 3 } });
+      expect(res.success).toBe(true);
+      const changeLogUrl = new URL(urls.find((u) => u.includes('/rest/v1/test_v3_change_log'))!);
+      expect(changeLogUrl.searchParams.get('revision')).toBe('gt.4');
+      expect(changeLogUrl.searchParams.get('or')).toBe('(revision.lt.9,and(revision.eq.9,entry_index.lt.3))');
+      expect(changeLogUrl.searchParams.get('order')).toBe('revision.desc,entry_index.desc');
     });
 
     it('rejects invalid inputs (empty entries, blank fieldKey, bad limits, int4 overflow) before calling fetch', async () => {
@@ -579,6 +597,11 @@ describe('V3 store change log and version history server actions', () => {
       expect((await v3GetChangeLog(0)).success).toBe(false);
       expect((await v3GetChangeLog(42, { limit: 0 })).success).toBe(false);
       expect((await v3GetChangeLog(42, { sinceRevision: -1 })).success).toBe(false);
+      expect((await v3GetChangeLog(42, { before: { revision: -1, entryIndex: 0 } })).success).toBe(false);
+      expect((await v3GetChangeLog(42, { before: { revision: 3, entryIndex: 1.5 } })).success).toBe(false);
+      expect(
+        (await v3GetChangeLog(42, { before: { revision: 3, entryIndex: 1, extra: 'x' } as never })).success,
+      ).toBe(false);
       expect((await v3GetVersionHistory(42, { limit: 0 })).success).toBe(false);
       expect(mockFetch).not.toHaveBeenCalled();
     });

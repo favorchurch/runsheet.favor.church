@@ -1,5 +1,6 @@
 'use client';
 
+import { ClockIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
@@ -16,6 +17,13 @@ import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { ServiceWorkspace } from './ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from './types';
+// T12: change awareness, presence and version history on the real route.
+import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
+import { awarenessClient } from '@/v3/awareness/client';
+import { VersionHistory } from '@/v3/history';
+import { historyClient } from '@/v3/history/client';
+import { Toast, type MenuItem } from '@/v3/ui';
+// end T12
 
 /** "9:46 AM" in the viewer's own clock. Read after mount so the server and first paint agree. */
 function useLocalTime(iso: string): string | undefined {
@@ -89,5 +97,52 @@ export function ConnectedWorkspace({
   );
   const editing = useActivityEditing({ plan, save, songs, savedAt, services: EDITOR_SERVICES });
 
-  return <ServiceWorkspace plan={plan} title={title} time={time} sub={sub} songs={songs} actions={actions} savedAt={savedAt} {...editing} />;
+  // T12: poll for others' changes and presence while open; a landed change reloads the plan.
+  const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  const awareness = useServiceUpdates({
+    channelId,
+    activities: plan.activities,
+    client: awarenessClient,
+    onRemoteChange: router.refresh,
+    editingItemId,
+    loadedAt: plan.loadedAt,
+  });
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const moreItems = useMemo<MenuItem[]>(
+    () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
+    [],
+  );
+  // end T12
+
+  return (
+    <>
+      <ServiceWorkspace
+        plan={plan}
+        title={title}
+        time={time}
+        sub={sub}
+        songs={songs}
+        actions={actions}
+        savedAt={savedAt}
+        {...editing}
+        // T12: presence sits beside T11's layout switch in the header.
+        headerTools={
+          <>
+            <PresenceAvatars people={awareness.others} />
+            {editing.headerTools}
+          </>
+        }
+        changes={awareness.changes}
+        flash={awareness.flash}
+        editing={awareness.editing}
+        onEditingChange={setEditingItemId}
+        moreItems={moreItems}
+        // end T12
+      />
+      {/* T12 */}
+      {awareness.toast ? <Toast>{awareness.toast}</Toast> : null}
+      <VersionHistory open={historyOpen} onClose={() => setHistoryOpen(false)} plan={plan} client={historyClient} onRestored={router.refresh} />
+      {/* end T12 */}
+    </>
+  );
 }

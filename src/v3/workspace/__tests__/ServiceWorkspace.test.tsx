@@ -665,6 +665,107 @@ describe('header and states', () => {
   });
 });
 
+
+// T12: change awareness props (flash, editing) and the reading position on a remote reload.
+describe('change awareness (T12)', () => {
+  const rowOf = (title: string) => rowButton(title).closest('li') as HTMLElement;
+
+  it('tints only the rows in flash, keeping the change dot', () => {
+    setup({ changes: fixtureChanges(), flash: new Set([ACT.mc2]) });
+    expect(rowOf('MC2')).toHaveClass('v3-flash');
+    expect(rowOf('Sermon')).not.toHaveClass('v3-flash');
+    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
+  });
+
+  it('tints nothing without the prop', () => {
+    setup({ changes: fixtureChanges() });
+    expect(flow().querySelector('.v3-flash')).toBeNull();
+  });
+
+  it('shows who is editing an activity', () => {
+    setup({ editing: { [ACT.slowSongs]: 'Hannah Lim' } });
+    expect(rowButton('Slow Songs')).toHaveTextContent('Hannah Lim is editing');
+    expect(rowButton('Fast Songs')).not.toHaveTextContent('is editing');
+  });
+
+  it('reports the activity open in the editor, and null once it closes', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = (_activity: unknown, close: () => void) => (
+      <button type="button" onClick={close}>
+        Close editor
+      </button>
+    );
+    setup({ renderEditor, onEditingChange });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    fireEvent.click(rowButton('MC2'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('announces no editing in bulk edit, where the editor is hidden', () => {
+    const onEditingChange = jest.fn();
+    const renderEditor = () => <p>Editor</p>;
+    setup({ renderEditor, onEditingChange, initialEditingId: ACT.mc2, layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+    expect(onEditingChange).not.toHaveBeenCalledWith(ACT.mc2);
+  });
+
+  it('stops announcing an activity a reload removed', () => {
+    const onEditingChange = jest.fn();
+    const plan = fixturePlan({ canEdit: true });
+    const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, renderEditor: () => <p>Editor</p>, onEditingChange, initialEditingId: ACT.mc2 };
+    const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(ACT.mc2);
+    rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: plan.activities.filter((a) => a.id !== ACT.mc2) }} />);
+    expect(onEditingChange).toHaveBeenLastCalledWith(null);
+  });
+
+  it('keeps the unseen-change bar above the bulk grid', () => {
+    setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    expect(screen.getByText('Grid')).toBeInTheDocument();
+    expect(screen.getByText(/changes? since you last opened/)).toBeInTheDocument();
+  });
+
+  describe('reading position', () => {
+    const ROW = 100;
+    beforeEach(() => {
+      // Each activity is 100px tall; MC2 (index 8) starts at the top of the viewport.
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+        const rect = (top: number, height: number) =>
+          ({ x: 0, y: top, top, left: 0, right: 800, width: 800, height, bottom: top + height, toJSON: () => ({}) }) as DOMRect;
+        if (this.tagName !== 'LI' || !this.classList.contains('v3-act')) return rect(0, 0);
+        const index = Array.from(this.parentElement?.children ?? []).indexOf(this);
+        return rect((index - 8) * ROW, ROW);
+      });
+    });
+
+    function reload(withAwareness: boolean) {
+      const plan = fixturePlan({ canEdit: true });
+      const scrollBy = jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
+      const props = { ...HEADING, songs: FIXTURE_SONGS, offline: false, ...(withAwareness ? { flash: new Set<number>() } : {}) };
+      const { rerender } = render(<ServiceWorkspace {...props} plan={plan} />);
+      scrollBy.mockClear();
+      const added = { ...plan.activities[0], id: 500, title: 'Prayer', titleText: 'Prayer' };
+      rerender(<ServiceWorkspace {...props} plan={{ ...plan, activities: [added, ...plan.activities] }} />);
+      return scrollBy;
+    }
+
+    it('keeps the activity being read in place when a remote reload adds rows above it', () => {
+      const scrollBy = reload(true);
+      expect(titles()[0]).toBe('Prayer');
+      expect(scrollBy).toHaveBeenCalledWith(0, ROW);
+    });
+
+    it('leaves scrolling alone without change awareness', () => {
+      const scrollBy = reload(false);
+      expect(scrollBy).not.toHaveBeenCalled();
+    });
+  });
+});
+// end T12
+
 // T11: editing props (sync, rowSync, layout, renderBulk, overlay, onRowsChange, initialEditingId).
 describe('editing props', () => {
   it('lets the editing feature replace the planner save chip, while viewers keep Updated', () => {
