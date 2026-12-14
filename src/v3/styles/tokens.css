@@ -55,6 +55,8 @@
   /* sub-scale sizes from the stamped prototype: small avatar initials and the nav count badge */
   --t-2xs: 10px;
   --t-badge: 11px;
+  /* gap between the rail wordmark and its "Studio" subtitle, as stamped */
+  --brand-sub-gap: 2px;
   --track-tight: -0.01em;
   --track-caps: 0.04em;
 

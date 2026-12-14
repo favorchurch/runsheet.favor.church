@@ -74,11 +74,12 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
     expect(tokens).toMatch(/--t-m: 15px;/);
     expect(tokens).toMatch(/--t-xl: 22px;/);
+    expect(tokens).toMatch(/--brand-sub-gap: 2px;/);
     expect(tokens).toMatch(/--s1: 4px;/);
     expect(tokens).toMatch(/--s5: 24px;/);
     const sub = rule(stripComments(v3Css), '.v3-brand-sub');
     expect(sub).toMatch(/display: block/);
-    expect(sub).toMatch(/margin-top: 2px/);
+    expect(sub).toMatch(/margin-top: var\(--brand-sub-gap\)/);
     expect(sub).toMatch(/font: 400 var\(--t-m\) \/ 1 var\(--f-ui\)/);
     expect(sub).toMatch(/color: var\(--nav-muted\)/);
     expect(rule(stripComments(v3Css), '.v3-brand-word')).toMatch(/font: 700 var\(--t-xl\) \/ 1 var\(--f-display\)/);
