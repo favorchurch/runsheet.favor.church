@@ -1,0 +1,586 @@
+'use client';
+
+import {
+  CheckIcon,
+  EllipsisHorizontalIcon,
+  PlusIcon,
+  SignalSlashIcon,
+  TrashIcon,
+} from '@heroicons/react/24/outline';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
+  TITLE_FIELD_KEY,
+  type ActivitySnapshot,
+  type PlanActivity,
+  type ServicePlan,
+} from '@/lib/v3/plan/types';
+import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem } from '@/v3/ui';
+import { ActivityBody } from './ActivityBody';
+import { ChangeBar, RecentChangesSection } from './Changes';
+import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
+import {
+  collapsedLine,
+  formatClock,
+  formatDuration,
+  insertAfter,
+  isRelevant,
+  lastActivityId,
+  moveLocal,
+  peopleNames,
+  retime,
+  teamView,
+  type TeamViewId,
+} from './model';
+import { PreacherNotesDisclosure, PreacherNotesSection } from './PreacherNotes';
+import { BackLink } from './states';
+import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
+import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
+import { useOnline } from './useOnline';
+import { ViewSelector } from './ViewSelector';
+
+/** Title and length of an activity added with Add below or Add activity, before it is edited. */
+export const NEW_ACTIVITY_TITLE = 'New activity';
+export const NEW_ACTIVITY_MINUTES = 5;
+const TOAST_MS = 10_000;
+
+export interface ServiceWorkspaceProps {
+  plan: ServicePlan;
+  /** Service name, e.g. "Sunday Service". */
+  title: string;
+  /** Start time label, e.g. "9:00 AM": joins the title at 1180 and up, the sub line below. */
+  time?: string;
+  /** Date, campus and place, e.g. "Sun 13 Dec · Manila · Main Auditorium". */
+  sub: string;
+  campus?: string;
+  backHref?: string;
+  /** Time of the last confirmed save, e.g. "9:46 AM". */
+  savedAt?: string;
+  /** Songs per activity id, with key and BPM when Rock has them. */
+  songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  changes?: WorkspaceChanges;
+  /** Structural plan writes. Editors only; without them the timeline is read-only. */
+  actions?: WorkspaceActions;
+  /** The activity editor. Edit is offered only when one is given. */
+  renderEditor?: (activity: PlanActivity, close: () => void) => ReactNode;
+  /** Header "More actions" menu (share, export, history...). Not rendered when empty. */
+  moreItems?: MenuItem[];
+  /** Extra header controls owned by other features (presence, layout switch, share). */
+  headerTools?: ReactNode;
+  onChangeRole?: (role: string, value: string) => void;
+  roleOptions?: Readonly<Record<string, readonly string[]>>;
+  /** Forces the connection state (fixtures). Defaults to the browser's. */
+  offline?: boolean;
+  /** Initial UI state (fixtures and deep links). */
+  initial?: {
+    expanded?: number[];
+    view?: TeamViewId;
+    disclosures?: Array<'roles' | 'notes'>;
+    confirmDelete?: number;
+  };
+}
+
+interface UndoState {
+  snapshot: ActivitySnapshot;
+  activity: PlanActivity;
+}
+
+function has(rows: readonly PlanActivity[], id: number): boolean {
+  return rows.some((row) => row.id === id);
+}
+
+function neighbourId(rows: readonly PlanActivity[], id: number, direction: 'up' | 'down'): number | undefined {
+  const index = rows.findIndex((row) => row.id === id);
+  return index < 0 ? undefined : rows[direction === 'up' ? index - 1 : index + 1]?.id;
+}
+
+function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+function changeLine(change: WorkspaceChange): string {
+  return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
+}
+
+function blankActivity(plan: ServicePlan, id: number): PlanActivity {
+  const fields: Record<string, string> = {
+    [TITLE_FIELD_KEY]: NEW_ACTIVITY_TITLE,
+    [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES),
+    [SONG_FIELD_KEY]: '',
+  };
+  for (const col of plan.columns) fields[col.key] = '';
+  return {
+    id,
+    order: 0,
+    title: NEW_ACTIVITY_TITLE,
+    titleText: NEW_ACTIVITY_TITLE,
+    durationMinutes: NEW_ACTIVITY_MINUTES,
+    plannedStartMinutes: 0,
+    plannedEndMinutes: 0,
+    songItemId: null,
+    detail: '',
+    people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
+    teamNotes: [],
+    fields,
+  };
+}
+
+/**
+ * The service workspace (SPEC "Service workspace", "Views"): sticky service header, the timeline
+ * with collapsed and expanded activities, the floating team view selector, key roles and restricted
+ * preacher notes (a 400 context column at 1180 and up, disclosures below), and the planner controls.
+ * Controls a person cannot use are not rendered: viewers and volunteers get no edit controls.
+ */
+export function ServiceWorkspace(props: ServiceWorkspaceProps) {
+  const { plan, actions, changes, songs, renderEditor, initial } = props;
+  const online = useOnline();
+  const offline = props.offline ?? !online;
+  const canEdit = plan.canEdit && Boolean(actions);
+
+  const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set(initial?.expanded ?? []));
+  const [viewId, setViewId] = useState<TeamViewId>(initial?.view ?? 'all');
+  const [disclosures, setDisclosures] = useState(() => new Set(initial?.disclosures ?? []));
+  const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
+    () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
+  );
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
+
+  const headerRef = useRef<HTMLElement>(null);
+  const rowRefs = useRef(new Map<number, HTMLButtonElement>());
+  const pendingAnchor = useRef<ReadingAnchor | null>(null);
+  const pendingFocus = useRef<number | null>(null);
+  const emptyAddRef = useRef<HTMLButtonElement>(null);
+  const focusEmpty = useRef(false);
+
+  // A reload from Rock replaces the local copy; expanded rows and the view are kept.
+  useEffect(() => setRows(plan.activities), [plan.activities]);
+
+  useEffect(() => {
+    if (!toast || busy) return;
+    const timer = window.setTimeout(() => setToast(null), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [toast, busy]);
+
+  useLayoutEffect(() => {
+    const anchor = pendingAnchor.current;
+    pendingAnchor.current = null;
+    if (!anchor) return;
+    restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+  }, [viewId]);
+
+  useEffect(() => {
+    if (focusEmpty.current && rows.length === 0) emptyAddRef.current?.focus();
+    focusEmpty.current = false;
+    const id = pendingFocus.current;
+    if (id === null) return;
+    pendingFocus.current = null;
+    rowRefs.current.get(id)?.focus();
+  }, [rows]);
+
+  // A reload that no longer has the activity being confirmed closes the confirmation.
+  useEffect(() => {
+    setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
+  }, [plan.activities]);
+
+  const view = teamView(viewId);
+  const changeByItem = useMemo(() => {
+    const map = new Map<number, WorkspaceChange>();
+    for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
+    return map;
+  }, [changes]);
+
+  const changeView = (next: TeamViewId) => {
+    if (next === viewId) return;
+    const topEdge = headerRef.current?.getBoundingClientRect().bottom ?? 0;
+    pendingAnchor.current = captureReadingAnchor(
+      rows.map((row) => ({ id: row.id, el: rowRefs.current.get(row.id)?.closest('li') })),
+      topEdge,
+    );
+    setViewId(next);
+  };
+
+  const toggle = (id: number) => setExpanded((prev) => toggled(prev, id));
+  const toggleDisclosure = (key: 'roles' | 'notes') => setDisclosures((prev) => toggled(prev, key));
+
+  const apply = (update: (prev: PlanActivity[]) => PlanActivity[]) =>
+    setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
+
+  /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
+  const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
+    setToast((current) => {
+      const undoState = current?.undo ?? opts?.keepUndo;
+      return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
+    });
+
+  /**
+   * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
+   * have reached Rock, so the plan reloads before the planner tries again.
+   */
+  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState) => {
+    if (!actions || busyRef.current) return null;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = await work();
+      if (result.status !== 'saved') {
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
+        return null;
+      }
+      return result;
+    } catch {
+      fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
+      actions.refresh?.();
+      return null;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const label = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
+
+  const addAfter = async (afterItemId: number | null) => {
+    const result = await write(
+      () => actions!.addActivity({ afterItemId, title: NEW_ACTIVITY_TITLE, durationMinutes: NEW_ACTIVITY_MINUTES }),
+      'Could not add an activity.',
+    );
+    if (!result || !('itemId' in result)) return;
+    const id = result.itemId as number;
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
+    setExpanded((prev) => new Set(prev).add(id));
+    pendingFocus.current = id;
+    if (renderEditor) setEditingId(id);
+    actions?.refresh?.();
+  };
+
+  /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
+  const addAtEnd = () => void addAfter(lastActivityId(rows));
+
+  const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
+    const expectedNeighbour = neighbourId(rows, activity.id, direction);
+    const result = await write(
+      () => actions!.moveActivity({ itemId: activity.id, direction }),
+      `Could not move "${label(activity)}".`,
+    );
+    if (!result) return;
+    apply((prev) =>
+      expectedNeighbour !== undefined && neighbourId(prev, activity.id, direction) === expectedNeighbour
+        ? moveLocal(prev, activity.id, direction)
+        : prev,
+    );
+    pendingFocus.current = activity.id;
+    actions?.refresh?.();
+  };
+
+  const duplicate = async (activity: PlanActivity) => {
+    const result = await write(
+      () => actions!.duplicateActivity({ itemId: activity.id }),
+      `Could not duplicate "${label(activity)}".`,
+    );
+    if (!result || !('itemId' in result)) return;
+    const id = result.itemId as number;
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })));
+    pendingFocus.current = id;
+    actions?.refresh?.();
+  };
+
+  const remove = async (activity: PlanActivity) => {
+    setConfirmDelete(null);
+    const index = rows.findIndex((row) => row.id === activity.id);
+    const result = await write(
+      () => actions!.deleteActivity({ itemId: activity.id }),
+      `Could not delete "${label(activity)}".`,
+    );
+    if (!result || !('restore' in result)) return;
+    const neighbour = index < 0 ? undefined : (rows[index + 1] ?? rows[index - 1]);
+    apply((prev) => prev.filter((row) => row.id !== activity.id));
+    if (editingId === activity.id) setEditingId(null);
+    pendingFocus.current = neighbour ? neighbour.id : null;
+    focusEmpty.current = !neighbour;
+    setToast({
+      message: `"${label(activity)}" deleted.`,
+      undo: { snapshot: result.restore as ActivitySnapshot, activity },
+    });
+    actions?.refresh?.();
+  };
+
+  const undo = async (state: UndoState) => {
+    if (busyRef.current) return;
+    const result = await write(
+      () => actions!.restoreActivity({ snapshot: state.snapshot }),
+      `Could not bring back "${label(state.activity)}".`,
+      state,
+    );
+    if (!result || !('itemId' in result)) return;
+    setToast((current) => (current?.undo === state ? null : current));
+    const id = result.itemId as number;
+    const restored = { ...state.activity, id };
+    apply((prev) => {
+      if (has(prev, id)) return prev;
+      const after = state.snapshot.afterItemId;
+      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
+      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
+      return [...prev.slice(0, at), restored, ...prev.slice(at)];
+    });
+    pendingFocus.current = id;
+    actions?.refresh?.();
+  };
+
+  const editing = editingId !== null && renderEditor ? rows.find((row) => row.id === editingId) : undefined;
+  const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const entitledNotes = plan.preacherNotes;
+  const roleProps = {
+    roles: plan.keyRoles,
+    canEdit: plan.canEdit,
+    offline,
+    campus: props.campus,
+    onChangeRole: props.onChangeRole,
+    roleOptions: props.roleOptions,
+  };
+
+  const syncChip = offline ? (
+    <span className="v3-sync v3-ws-sync-warn" role="status">
+      <SignalSlashIcon aria-hidden="true" className="v3-ic-s" />
+      Offline
+    </span>
+  ) : plan.canEdit ? (
+    <span className="v3-sync" role="status">
+      <CheckIcon aria-hidden="true" className="v3-ic-s" />
+      Saved
+      {props.savedAt ? <span className="v3-ws-desk"> · {props.savedAt}</span> : null}
+    </span>
+  ) : (
+    <span className="v3-sync" role="status">
+      <CheckIcon aria-hidden="true" className="v3-ic-s" />
+      Updated{props.savedAt ? ` ${props.savedAt}` : ''}
+    </span>
+  );
+
+  const toastEl = toast ? (
+    <Toast
+      action={
+        toast.undo ? (
+          <button
+            type="button"
+            className="v3-ws-toast-act"
+            disabled={busy}
+            onClick={() => toast.undo && void undo(toast.undo)}
+          >
+            Undo
+          </button>
+        ) : undefined
+      }
+    >
+      {toast.message}
+    </Toast>
+  ) : null;
+
+  const header = (
+    <header className="v3-svc-top v3-ws-top" ref={headerRef}>
+      <div className="v3-svc-bar">
+        <BackLink href={props.backHref} />
+        <div className="v3-svc-ttl">
+          <h1>
+            <span>{props.title}</span>
+            {props.time ? <span className="v3-ws-wide"> · {props.time}</span> : null}
+          </h1>
+          <p className="v3-svc-sub v3-ws-sub">
+            {props.time ? <span className="v3-ws-narrow">{props.time}{props.sub ? ' · ' : ''}</span> : null}
+            {props.sub}
+          </p>
+        </div>
+        <div className="v3-svc-tools">
+          {syncChip}
+          {props.headerTools}
+          {props.moreItems && props.moreItems.length > 0 ? (
+            <Menu
+              label="More actions"
+              trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />}
+              items={props.moreItems}
+            />
+          ) : null}
+        </div>
+      </div>
+    </header>
+  );
+
+  if (rows.length === 0) {
+    return (
+      <div className="v3-ws">
+        {header}
+        <div className="v3-ws-page">
+          <div className="v3-ws-empty">
+            <p className="v3-ws-empty-t">This runsheet has no activities yet.</p>
+            <p>{canEdit ? 'Add the first activity, or start again from a template.' : 'The planner has not added the service flow yet.'}</p>
+            {canEdit ? (
+              <Button
+                ref={emptyAddRef}
+                variant="primary"
+                icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+                busy={busy}
+                busyLabel="Adding"
+                onClick={addAtEnd}
+              >
+                Add activity
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {toastEl}
+      </div>
+    );
+  }
+
+  return (
+    <div className="v3-ws">
+      {header}
+      <div className="v3-svc-body v3-ws-body">
+        <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <div className="v3-ws-inline">
+            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            {entitledNotes ? (
+              <PreacherNotesDisclosure
+                channelId={plan.channelId}
+                notes={entitledNotes}
+                open={disclosures.has('notes')}
+                onToggle={() => toggleDisclosure('notes')}
+              />
+            ) : null}
+          </div>
+          {changes ? <ChangeBar changes={changes} /> : null}
+          <ul className="v3-ws-list" aria-label="Service flow">
+            {rows.map((activity, index) => {
+              const activitySongs = songs?.[activity.id] ?? [];
+              const line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
+              const open = expanded.has(activity.id);
+              const change = changeByItem.get(activity.id);
+              const names = peopleNames(activity);
+              const title = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+              return (
+                <ActivityRow
+                  key={activity.id}
+                  ref={(el) => {
+                    if (el) rowRefs.current.set(activity.id, el);
+                    else rowRefs.current.delete(activity.id);
+                  }}
+                  start={formatClock(activity.plannedStartMinutes)}
+                  duration={formatDuration(activity.durationMinutes)}
+                  title={
+                    open && change ? (
+                      <span className="v3-ws-ttl">
+                        <Dot />
+                        {title}
+                      </span>
+                    ) : (
+                      title
+                    )
+                  }
+                  people={names.length > 0 ? names.join(', ') : undefined}
+                  sub={
+                    line?.kind === 'team' ? (
+                      <span className="v3-ws-lens">
+                        <b>{line.label}:</b> {line.text}
+                      </span>
+                    ) : (
+                      line?.text
+                    )
+                  }
+                  change={!open && change ? changeLine(change) : undefined}
+                  expanded={open}
+                  onToggle={() => toggle(activity.id)}
+                  quiet={!isRelevant(activity, view)}
+                >
+                  <ActivityBody
+                    activity={activity}
+                    view={view}
+                    songs={activitySongs}
+                    change={change}
+                    edit={
+                      canEdit
+                        ? {
+                            onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
+                            onAddBelow: () => void addAfter(activity.id),
+                            onMove: (direction) => void move(activity, direction),
+                            onDuplicate: () => void duplicate(activity),
+                            onDelete: () => setConfirmDelete(activity),
+                            isFirst: index === 0,
+                            isLast: index === rows.length - 1,
+                            busy,
+                          }
+                        : undefined
+                    }
+                  />
+                </ActivityRow>
+              );
+            })}
+          </ul>
+          {canEdit ? (
+            <div className="v3-ws-add">
+              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
+                Add activity
+              </Button>
+            </div>
+          ) : null}
+          <p className="v3-ws-end">Planned end {formatClock(plannedEnd)}</p>
+        </section>
+
+        {editing && renderEditor ? (
+          <aside className="v3-svc-side v3-ws-editor" aria-label="Edit activity">
+            {renderEditor(editing, () => {
+              setEditingId(null);
+              rowRefs.current.get(editing.id)?.focus();
+            })}
+          </aside>
+        ) : (
+          <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
+            <KeyRolesSection {...roleProps} />
+            {entitledNotes ? <PreacherNotesSection channelId={plan.channelId} notes={entitledNotes} /> : null}
+            {changes ? <RecentChangesSection changes={changes} /> : null}
+          </aside>
+        )}
+      </div>
+
+      <ViewSelector value={viewId} onChange={changeView} />
+
+      <Dialog
+        open={confirmDelete !== null}
+        onClose={() => setConfirmDelete(null)}
+        title="Delete this activity?"
+        footer={
+          <>
+            <Button onClick={() => setConfirmDelete(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              icon={<TrashIcon aria-hidden="true" className="v3-ic" />}
+              onClick={() => confirmDelete && void remove(confirmDelete)}
+            >
+              Delete activity
+            </Button>
+          </>
+        }
+      >
+        {confirmDelete ? (
+          <>
+            <p>
+              <b>{label(confirmDelete)}</b>, {formatDuration(confirmDelete.durationMinutes)}.
+              {rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
+                ? ` Activities after it move ${formatDuration(confirmDelete.durationMinutes)} earlier.`
+                : ''}
+            </p>
+            <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>
+          </>
+        ) : null}
+      </Dialog>
+
+      {toastEl}
+    </div>
+  );
+}
