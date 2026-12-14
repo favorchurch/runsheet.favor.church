@@ -1,6 +1,7 @@
 import type { ApplyOfflineBatchResult, OfflineOp, OfflineOpResult, ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { createDraft, orderAfterMoves, recordField, recordMove } from '../draft';
+import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
+import { VALUE_TOO_LONG, createDraft, offlineFieldError, orderAfterMoves, recordField, recordMove } from '../draft';
 import { MAX_OFFLINE_OPS } from '@/server-actions/v3/plan/schemas';
 import { applyDecisions, countOthersChanges, movesToPlace, restoreOps, restoreSnapshot, syncDraft, type OfflineTransport } from '../reconcile';
 import type { DeletedConflictCard, OfflineDraft } from '../types';
@@ -99,6 +100,28 @@ describe('syncDraft', () => {
     }));
     return { ...draft, moves };
   }
+
+  it('holds back only a value too long for the server, and syncs the rest of the batch', async () => {
+    const t = transport();
+    // The server's schema refuses the whole batch when one value is too long.
+    const real = (t.applyBatch as jest.Mock).getMockImplementation()!;
+    (t.applyBatch as jest.Mock).mockImplementation(async (ops: OfflineOp[]) =>
+      ops.some((op) => op.kind === 'saveField' && op.value.length > MAX_FIELD_VALUE_LENGTH) ? { success: false, results: [] } : real(ops),
+    );
+    const long = 'x'.repeat(MAX_FIELD_VALUE_LENGTH + 1);
+    let draft = createDraft(MARA, base.channelId, base);
+    draft = recordField(draft, { itemId: ACT.sermon, field: 'LIGHTING', value: 'Preach look', loaded: '' });
+    draft = recordField(draft, { itemId: ACT.sermon, field: 'AUDIO', value: long, loaded: '' });
+
+    const outcome = await syncDraft(draft, t);
+
+    expect(t.batches.flat().map((op) => (op.kind === 'saveField' ? op.field : op.kind))).toEqual(['LIGHTING']);
+    expect(outcome).toMatchObject({ kind: 'synced', synced: 1 });
+    expect(outcome.leftovers.map((f) => [f.field, f.value.length])).toEqual([['AUDIO', MAX_FIELD_VALUE_LENGTH + 1]]);
+    // It reads as an error on the field, as a live save of the same value does.
+    expect(offlineFieldError('AUDIO', long)).toBe(VALUE_TOO_LONG);
+    expect(offlineFieldError('AUDIO', 'x'.repeat(MAX_FIELD_VALUE_LENGTH))).toBeNull();
+  });
 
   it('sends a long offline session in requests the server accepts, in order, and syncs it all', async () => {
     const t = transport();
