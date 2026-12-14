@@ -580,6 +580,8 @@ export async function applyDecisions(
   const opCard = new Map<string, ConflictCard>();
   const newCards: ConflictCard[] = [];
   const pendingCards = new Set<string>();
+  /** Rock's order once the moves before this one are applied: each card's steps are worked out against it. */
+  let working = freshOrder;
   for (const card of mineCards) {
     if (card.kind === 'field') {
       if (!freshIds.has(card.itemId)) {
@@ -602,14 +604,16 @@ export async function applyDecisions(
     } else if (card.kind === 'moved') {
       // After the nearest activity above it in this person's order that Rock still has.
       const anchor = card.afterIds.map((id) => restored.get(id) ?? id).find((id) => freshIds.has(id)) ?? null;
-      const steps = movesToPlace(freshOrder, card.itemId, anchor);
-      if (steps.length === 0) synced += 1;
-      steps.forEach((step, i) => {
-        const opId = `${card.id}-${i}`.slice(0, 64);
-        ops.push({ opId, kind: 'move', itemId: card.itemId, ...step });
-        opCard.set(opId, card);
+      const steps = movesToPlace(working, card.itemId, anchor);
+      // Already where this person put it. An activity Rock no longer has is not counted as synced.
+      if (steps.length === 0 && freshIds.has(card.itemId)) synced += 1;
+      const moves = steps.map((step, i) => ({ opId: `${card.id}-${i}`.slice(0, 64), itemId: card.itemId, ...step }));
+      for (const move of moves) {
+        ops.push({ kind: 'move', ...move });
+        opCard.set(move.opId, card);
         pendingCards.add(card.id);
-      });
+      }
+      working = orderAfterMoves(working, moves);
     }
   }
 

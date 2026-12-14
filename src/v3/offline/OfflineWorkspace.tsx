@@ -306,6 +306,18 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const basePlan = useMemo(() => confirmedPlan(cachedPlan, liveSnapshot), [cachedPlan, liveSnapshot]);
   baseRef.current = basePlan;
 
+  // A review waiting for decisions holds no edits of its own, and editing goes on live meanwhile. Its
+  // base follows what Rock confirmed, so a later offline change is shown and made against that.
+  useEffect(() => {
+    if (!loaded || syncing || draft?.status !== 'review' || draft.base === basePlan) return;
+    if (draft.fields.length > 0 || draft.moves.length > 0) return;
+    // A field card on an activity Rock no longer has is brought back from the old base: keep it.
+    const held = new Set(basePlan.activities.map((a) => a.id));
+    if (draft.review?.cards.some((card) => card.kind === 'field' && !held.has(card.itemId))) return;
+    if (JSON.stringify(draft.base) === JSON.stringify(basePlan)) return;
+    replaceDraft({ ...draft, base: basePlan });
+  }, [loaded, syncing, draft, basePlan, replaceDraft]);
+
   // Going offline: what the live engine had not confirmed moves onto the device.
   useEffect(() => {
     if (mode !== 'draft') return;
