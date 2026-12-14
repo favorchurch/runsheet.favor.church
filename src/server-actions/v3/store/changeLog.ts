@@ -95,20 +95,24 @@ function rebuildEntriesFromRock(
     }
     if (typeof entry.itemId !== 'number') return null;
     const item = state.get(entry.itemId);
+    const recordedKey = `${entry.itemId}:${fieldKey}`;
     let afterValue: string | null;
     if (!item) {
-      // Deleted item: there is nothing in Rock to record after it.
-      if ((entry.afterValue ?? '') !== '') return null;
+      // Deleted item: Rock no longer holds it, so the field must already be in recorded history.
+      if ((entry.afterValue ?? '') !== '' || !recorded.has(recordedKey)) return null;
       afterValue = null;
     } else {
       const rockValue = readRockFieldValue(item, fieldKey);
       if (rockValue === null || (entry.afterValue ?? '') !== rockValue) return null;
       afterValue = rockValue;
     }
+    const beforeValue = recorded.get(recordedKey) ?? null;
+    // A replayed entry Rock already matched in history is not a change.
+    if (recorded.has(recordedKey) && beforeValue === afterValue) continue;
     rebuilt.push({
       itemId: entry.itemId,
       fieldKey,
-      beforeValue: recorded.get(`${entry.itemId}:${fieldKey}`) ?? null,
+      beforeValue,
       afterValue,
       itemLabel: item?.title ?? null,
     });
@@ -155,6 +159,9 @@ export async function v3RecordChanges(input: V3RecordChangesInput): Promise<V3Re
     const entries = rebuildEntriesFromRock(parsed.data.entries, state, recorded);
     if (!entries) {
       return { success: false, available: true, error: ENTRY_MISMATCH_ERROR };
+    }
+    if (entries.length === 0) {
+      return { success: true, available: true, revision: null, entries: [] };
     }
     const result = await appendChannelChanges(config, {
       channelId,

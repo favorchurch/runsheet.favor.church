@@ -57,7 +57,7 @@ describe('V3 store preacher-note redaction and summaries', () => {
 
     expect(sanitized).toEqual({
       itemId: 7,
-      fieldKey: 'a'.repeat(120),
+      fieldKey: 'PreacherNotes',
       beforeValue: null,
       afterValue: null,
       summary: PREACHER_NOTES_CHANGE_SUMMARY,
@@ -83,7 +83,7 @@ describe('V3 store preacher-note redaction and summaries', () => {
       expect(sanitized.beforeValue).toBeNull();
       expect(sanitized.afterValue).toBeNull();
       expect(sanitized.summary).toBe(PREACHER_NOTES_CHANGE_SUMMARY);
-      expect(sanitized.fieldKey).toHaveLength(120);
+      expect(sanitized.fieldKey).toBe('PreacherNotes');
     }
   });
 

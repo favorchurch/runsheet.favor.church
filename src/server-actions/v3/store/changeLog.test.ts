@@ -435,6 +435,42 @@ describe('V3 store change log and version history server actions', () => {
       expect(body.p_snapshot_summary).toBeNull();
     });
 
+    it('rejects a deleted-item entry whose field is not in recorded history', async () => {
+      rockItems = [];
+      latestValueRows = [{ item_id: 12, field_key: 'Title', after_value: 'Old row' }];
+
+      for (const entry of [
+        { itemId: 999999, fieldKey: 'Pastor says SecretSermonText', afterValue: null },
+        { itemId: 12, fieldKey: 'Pastor says SecretSermonText', afterValue: null },
+      ]) {
+        expect(await v3RecordChanges({ channelId: 42, entries: [entry] })).toMatchObject({ success: false });
+      }
+      expect(rpcBodies).toEqual([]);
+    });
+
+    it('stores restricted entries under the fixed PreacherNotes key, never the caller text', async () => {
+      await v3RecordChanges({
+        channelId: 42,
+        entries: [{ itemId: null, fieldKey: 'PreacherNotes: SecretSermonText', afterValue: 'SecretSermonText' }],
+      });
+
+      expect(rpcBodies).toHaveLength(1);
+      expect(rpcBodies[0].p_entries).toEqual([
+        { item_id: null, field_key: 'PreacherNotes', before_value: null, after_value: null, summary: 'Preacher notes changed' },
+      ]);
+      expect(JSON.stringify(rpcBodies[0])).not.toContain('SecretSermonText');
+    });
+
+    it('records nothing when a replayed entry matches the last recorded value', async () => {
+      rockItems = [rockItem(10, 'B')];
+      latestValueRows = [{ item_id: 10, field_key: 'Title', after_value: 'B' }];
+
+      const res = await v3RecordChanges({ channelId: 42, entries: [{ itemId: 10, fieldKey: 'Title', afterValue: 'B' }] });
+
+      expect(res).toEqual({ success: true, available: true, revision: null, entries: [] });
+      expect(rpcBodies).toEqual([]);
+    });
+
     it('records a deleted item with no after value, and rejects one that claims a value', async () => {
       rockItems = [];
       latestValueRows = [{ item_id: 12, field_key: 'Title', after_value: 'Old row' }];

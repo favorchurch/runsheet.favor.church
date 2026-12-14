@@ -13,7 +13,10 @@ import {
   buildRockChannelSnapshot,
   diffRockChannelStates,
   fetchRockChannelState,
+  ROCK_ORDER_FIELD_KEY,
+  ROCK_TITLE_FIELD_KEY,
   type RockChannelState,
+  type RockSaveScope,
 } from '@/server-actions/v3/internal/rockChannelState';
 import { appendChannelChanges } from '@/server-actions/v3/internal/storeRepository';
 import type {
@@ -53,17 +56,44 @@ export interface V3SaveRunsheetWithHistoryResult extends BulkSaveResult {
   storeError?: string;
 }
 
-/** Rock ids the save touched: existing rows sent, rows deleted, and rows Rock created. */
-function touchedItemIds(input: V3SaveRunsheetWithHistoryInput, rockResult: BulkSaveResult): Set<number> {
-  const ids = new Set<number>();
-  const add = (raw: unknown) => {
-    const id = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
-    if (typeof id === 'number' && Number.isSafeInteger(id) && id > 0) ids.add(id);
-  };
-  for (const item of input.items) add(item.id);
-  for (const id of input.deletedItemIds) add(id);
-  for (const result of rockResult.results ?? []) if (result.ok) add(result.rockId);
-  return ids;
+function toRockId(raw: unknown): number | null {
+  const id = typeof raw === 'string' && /^\d+$/.test(raw) ? Number(raw) : raw;
+  return typeof id === 'number' && Number.isSafeInteger(id) && id > 0 ? id : null;
+}
+
+/**
+ * The field keys `rockBulkSaveRunsheetItems` writes for an existing row with `changedKeys`, mirroring
+ * its patch rules; `null` (every field) for a new row or a full-row save.
+ */
+function savedFieldKeys(item: RunsheetItemRow): ReadonlySet<string> | null {
+  const changed = item.changedKeys;
+  if (item.isNew || !changed) return null;
+  const keys = new Set<string>(changed);
+  if (changed.includes('title') || changed.includes('ACTIVITYTITLE')) keys.add(ROCK_TITLE_FIELD_KEY);
+  if (changed.includes('order')) keys.add(ROCK_ORDER_FIELD_KEY);
+  if (changed.includes('duration')) keys.add('DURATION');
+  return keys;
+}
+
+/** Rock ids the save touched (rows sent, deleted, created) and the fields it wrote on each. */
+function buildSaveScope(input: V3SaveRunsheetWithHistoryInput, rockResult: BulkSaveResult): RockSaveScope {
+  const scope: RockSaveScope = new Map();
+  const itemsByClientId = new Map(input.items.map((item) => [String(item.id), item]));
+  for (const item of input.items) {
+    const id = toRockId(item.id);
+    if (id !== null) scope.set(id, savedFieldKeys(item));
+  }
+  for (const result of rockResult.results ?? []) {
+    const id = toRockId(result.rockId);
+    if (!result.ok || id === null || scope.has(id)) continue;
+    const item = itemsByClientId.get(String(result.clientId));
+    scope.set(id, item ? savedFieldKeys(item) : null);
+  }
+  for (const raw of input.deletedItemIds) {
+    const id = toRockId(raw);
+    if (id !== null) scope.set(id, null);
+  }
+  return scope;
 }
 
 /**
@@ -121,7 +151,7 @@ export async function v3SaveRunsheetWithHistory(
   try {
     if (!before) throw new Error('Rock state before the save is unavailable.');
     const after = await fetchRockChannelState(input.channelId);
-    const entries = diffRockChannelStates(before, after, touchedItemIds(input, rockResult));
+    const entries = diffRockChannelStates(before, after, buildSaveScope(input, rockResult));
     if (entries.length === 0) {
       return { ...rockResult, storeAvailable: true, historyRecorded: false, revision: null, recordedEntries: [] };
     }

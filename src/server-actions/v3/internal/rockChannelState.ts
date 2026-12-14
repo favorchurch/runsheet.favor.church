@@ -5,6 +5,8 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 
 /** Change log field key for an item's `ContentChannelItem.Title`. */
 export const ROCK_TITLE_FIELD_KEY = 'Title';
+/** Change log field key for an item's `ContentChannelItem.Order`. */
+export const ROCK_ORDER_FIELD_KEY = 'Order';
 
 /** One runsheet item as Rock stores it: the only trusted source for history values. */
 export interface RockItemState {
@@ -54,31 +56,42 @@ export async function fetchRockChannelState(channelId: number): Promise<RockChan
 export function readRockFieldValue(item: RockItemState | undefined, fieldKey: string): string | null {
   if (!item) return null;
   if (fieldKey === ROCK_TITLE_FIELD_KEY) return item.title;
+  if (fieldKey === ROCK_ORDER_FIELD_KEY) return String(item.order);
   return Object.prototype.hasOwnProperty.call(item.values, fieldKey) ? item.values[fieldKey] : null;
 }
 
 function fieldKeysOf(item: RockItemState | undefined): string[] {
-  return item ? [ROCK_TITLE_FIELD_KEY, ...Object.keys(item.values)] : [];
+  return item ? [ROCK_TITLE_FIELD_KEY, ROCK_ORDER_FIELD_KEY, ...Object.keys(item.values)] : [];
 }
 
 /**
- * Change entries between two Rock reads of a channel, limited to `itemIds`. Values and labels come
- * only from Rock, so a caller cannot put text into history that Rock does not hold under that field.
+ * Item id to the field keys a save wrote for it, or `null` for every field (a created or deleted
+ * row, or a full-row save).
+ */
+export type RockSaveScope = Map<number, ReadonlySet<string> | null>;
+
+/**
+ * Change entries between two Rock reads of a channel, limited to the items and fields in `scope`
+ * so a concurrent editor's change to other fields is not attributed to this save. Values and
+ * labels come only from Rock, so a caller cannot put text into history that Rock does not hold.
  */
 export function diffRockChannelStates(
   before: RockChannelState,
   after: RockChannelState,
-  itemIds: Iterable<number>,
+  scope: RockSaveScope,
 ): V3ChangeEntryInput[] {
   const entries: V3ChangeEntryInput[] = [];
-  const ids = [...new Set(itemIds)].sort((a, b) => a - b);
+  const ids = [...scope.keys()].sort((a, b) => a - b);
   for (const id of ids) {
     const prev = before.get(id);
     const next = after.get(id);
     if (!prev && !next) continue;
     const itemLabel = next?.title ?? prev?.title ?? null;
-    const keys = [...new Set([...fieldKeysOf(prev), ...fieldKeysOf(next)])];
+    const fields = scope.get(id);
+    const keys = [...new Set([...fieldKeysOf(prev), ...fieldKeysOf(next)])].filter((key) => !fields || fields.has(key));
     for (const fieldKey of keys) {
+      // Order on a created or deleted row is implied by the row itself.
+      if (fieldKey === ROCK_ORDER_FIELD_KEY && (!prev || !next)) continue;
       // Null when the item or field is absent on that side (a created or deleted row).
       const beforeValue = readRockFieldValue(prev, fieldKey);
       const afterValue = readRockFieldValue(next, fieldKey);

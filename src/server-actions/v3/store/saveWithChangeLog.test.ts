@@ -223,6 +223,39 @@ describe('v3SaveRunsheetWithHistory', () => {
       expect(JSON.stringify(capturedBody)).not.toContain('Other editor');
     });
 
+    it('records only the fields an incremental save wrote, not a concurrent change to another field', async () => {
+      rockReads = [
+        [rockItem(10, 'A', { Lighting: 'Warm' })],
+        [rockItem(10, 'B', { Lighting: 'Other editor' })],
+      ];
+
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {}, changedKeys: ['title'] }],
+        deletedItemIds: [],
+        columns: [],
+      });
+
+      expect(capturedBody.p_entries.map((entry: any) => entry.field_key)).toEqual(['Title']);
+      expect(JSON.stringify(capturedBody)).not.toContain('Other editor');
+    });
+
+    it('records a reorder-only save as an Order change', async () => {
+      rockReads = [[rockItem(10, 'A', {}, 0)], [rockItem(10, 'A', {}, 3)]];
+
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'A', order: 3, duration: 5, attributeValues: {}, changedKeys: ['order'] }],
+        deletedItemIds: [],
+        columns: [],
+      });
+
+      expect(result.historyRecorded).toBe(true);
+      expect(capturedBody.p_entries).toEqual([
+        { item_id: 10, field_key: 'Order', before_value: '0', after_value: '3', summary: 'Updated Order on "A"' },
+      ]);
+    });
+
     it('skips the store write when Rock shows no change', async () => {
       rockReads = [[rockItem(10, 'A')]];
 
