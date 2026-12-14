@@ -19,6 +19,7 @@ import {
   formatDuration,
   insertAfter,
   isRelevant,
+  lastActivityId,
   moveLocal,
   peopleNames,
   retime,
@@ -231,6 +232,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
   };
 
+  /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
+  const addAtEnd = () => void addAfter(lastActivityId(rows));
+
   const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
     const result = await write(
       () => actions!.moveActivity({ itemId: activity.id, direction }),
@@ -388,7 +392,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
                 icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
                 busy={busy}
                 busyLabel="Adding"
-                onClick={() => void addAfter(null)}
+                onClick={addAtEnd}
               >
                 Add activity
               </Button>
@@ -485,7 +489,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </ul>
           {canEdit ? (
             <div className="v3-ws-add">
-              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={() => void addAfter(rows[rows.length - 1].id)}>
+              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
                 Add activity
               </Button>
             </div>

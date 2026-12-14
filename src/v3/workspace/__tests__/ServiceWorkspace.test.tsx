@@ -440,6 +440,14 @@ describe('header and states', () => {
     await waitFor(() => expect(titles()).toEqual(['New activity']));
   });
 
+  it('adds at the end of the timeline after the last activity', async () => {
+    const { actions, plan } = setup();
+    const last = plan.activities[plan.activities.length - 1];
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: last.id, title: 'New activity', durationMinutes: 5 }));
+    await waitFor(() => expect(titles().slice(-2)).toEqual([last.titleText, 'New activity']));
+  });
+
   it('tells viewers an empty runsheet has no flow yet, with no Add activity', () => {
     setup({ plan: fixturePlan({ canEdit: false, empty: true }) });
     expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
