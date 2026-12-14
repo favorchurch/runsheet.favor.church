@@ -12,15 +12,17 @@ export function isMaterialCapture(record: RenderCaptureRecord): boolean {
   );
 }
 
-const EXPLICIT_NOTES: Record<string, string> = {
-  // Missing rev5 fixture routes
-  D17: 'Not registered in fixtureRegistry; covered by D22 / N03 collapsed rail.',
-  D21: 'Not registered in fixtureRegistry (mid-animation capture from rev5; not re-rendered in rev6).',
-  D23: 'Not registered in fixtureRegistry (hover state on collapsed logo; covered by shellCss tests).',
-  M35: 'Not registered in fixtureRegistry (Services error state).',
-  M42: 'Not registered in fixtureRegistry (prototype-only account switcher controls do not exist in prod).',
-  T06: 'Not registered in fixtureRegistry (1024 collapsed rail on Roster; covered by N02 + D22/N03).',
+/** Rev5 renders composed in src/v3/fixtures/gallery/rev5; the note shows at any diff ratio so reviewers know how each state is reached. */
+const COMPOSED_NOTES: Record<string, string> = {
+  D17: 'Composed fixture: workspace with the rail collapsed. Differences are the rev6 workspace header and Runsheet Studio wordmark.',
+  D21: 'Composed fixture: Home with the rail collapsing, frozen halfway through the 240ms transition.',
+  D23: 'Composed fixture: Home with the rail collapsed and the expand button focused over the folded logo.',
+  M35: 'Composed fixture: Services load error. Differences are the production alert icon, Try again placed under the alert, and the campus switcher.',
+  M42: 'Composed fixture: Account dialog opened from the header avatar. The prototype test controls ("Not part of the design") are not rebuilt, and the dialog opens as a bottom sheet over the Home screen.',
+  T06: 'Composed fixture: Roster at 1024 with the rail collapsed.',
+};
 
+const EXPLICIT_NOTES: Record<string, string> = {
   // Real CSS / fixture defects observed during visual inspection
   T02: 'Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2.',
   T04: 'Fixture opens Sermon (duration 47 saving) instead of MC2; Runsheet Studio wordmark + scrim over rail differ from rev5.',
@@ -137,6 +139,8 @@ export function noteForCapture(record: RenderCaptureRecord): string {
     base = record.error ?? record.status;
   } else if (record.status === 'missing-route') {
     base = EXPLICIT_NOTES[record.id] ?? record.error ?? record.status;
+  } else if (COMPOSED_NOTES[record.id]) {
+    base = COMPOSED_NOTES[record.id];
   } else if (isMaterial && EXPLICIT_NOTES[record.id]) {
     base = EXPLICIT_NOTES[record.id];
   } else if (isMaterial) {
@@ -263,7 +267,7 @@ const MATERIAL_ROOT_CAUSES: readonly RootCauseGroup[] = [
   },
   {
     ids: /^(?:D17|D21|D23|M35|M42|T06)$/,
-    text: '**Missing routes in `fixtureRegistry` (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`)**: Not registered as standalone `/dev/v3/[render]` entries (`D21`/`D23` are animation/hover frames; `M42` is prototype-only controls; `D17`/`T06` collapsed rails are covered by `D22`/`N02`/`N03`; `M35` Services error state has no fixture).',
+    text: '**Composed rev5 fixtures (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`)**: Registered in `src/v3/fixtures/gallery/rev5/` by driving a real screen into the reference state (rail collapsed, collapsing, expand button focused, Account dialog open) or composing the Services error. `M42` omits the prototype test controls and opens the Account dialog as a bottom sheet; `M35` differs in alert layout and campus switcher (feature owner: services).',
   },
 ];
 

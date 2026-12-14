@@ -287,8 +287,6 @@ const REV6_FILES = [
   'R6-T06-1024-read-first.png',
 ] as const;
 
-const MISSING_REV5_ROUTES = new Set(['D17', 'D21', 'D23', 'M35', 'M42', 'T06']);
-
 const R6_ENTRY_ALIASES: Record<string, { routeId: string; note: string }> = {
   'R6-E01': { routeId: 'M02', note: 'Entry screen documented in live-edit/fixtures: Home (M02)' },
   'R6-E02': { routeId: 'M05', note: 'Entry screen documented in live-edit/fixtures: Roster (M05)' },
@@ -326,7 +324,7 @@ export function buildRenderManifest(): RenderTarget[] {
       id,
       suite: 'rev5',
       refFile,
-      routeId: MISSING_REV5_ROUTES.has(id) ? null : id,
+      routeId: id,
       viewport: viewportForRenderId(id),
     });
   }
