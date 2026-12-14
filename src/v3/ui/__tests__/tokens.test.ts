@@ -78,6 +78,10 @@ describe('V3 tokens (SPEC section 3)', () => {
       expect(cssVar(`s${index + 1}`)).toBe(`${px}px`);
       expect(tailwind.theme.extend.spacing[`v3-${index + 1}`]).toBe(`var(--s${index + 1})`);
     });
+    // Prose lengths are font-relative in the prototype, so they live here rather than as raw em/ch.
+    expect(cssVar('measure')).toBe('62ch');
+    expect(cssVar('prose-indent')).toBe('1.3em');
+    expect(cssVar('prose-gap')).toBe('0.35em');
     expect(cssVar('r1')).toBe('6px');
     expect(cssVar('r2')).toBe('12px');
     expect(tailwind.theme.extend.borderRadius['v3-control']).toBe('var(--r1)');

@@ -89,6 +89,10 @@
   --pop-min: 200px;
   --badge: 18px;
   --mark: 3px;
+  /* prose (notes): reading measure, list indent and paragraph gap from the stamped prototype .prose */
+  --measure: 62ch;
+  --prose-indent: 1.3em;
+  --prose-gap: 0.35em;
 
   /* motion: hover, press and disclosure 120 to 220 ms ease-out; one 1.6 s tint for remote changes */
   --ease: cubic-bezier(0.22, 1, 0.36, 1);
