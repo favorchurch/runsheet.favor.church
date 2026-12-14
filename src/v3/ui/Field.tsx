@@ -161,7 +161,11 @@ export function Stepper({
           onChange={(event) => setDraft(event.target.value)}
           onBlur={commit}
           onKeyDown={(event) => {
-            if (event.key === 'Enter') commit();
+            if (event.key === 'Enter') {
+              // Commit first; an implicit form submit would read the stale value.
+              event.preventDefault();
+              commit();
+            }
           }}
         />
         <button type="button" aria-label={`Increase ${label.toLowerCase()}`} onClick={() => onChange(value + step)}>

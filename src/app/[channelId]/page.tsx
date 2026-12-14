@@ -8,8 +8,13 @@ interface PageProps {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }
 
-/** Channel ids are positive Rock ids: no leading zero, at most nine digits (inside int32). */
-const CHANNEL_ID = /^[1-9]\d{0,8}$/;
+/** Rock ids are Postgres int4 columns, so a channel id is a positive int4 with no leading zero. */
+const PG_INT4_MAX = 2_147_483_647;
+const CHANNEL_ID = /^[1-9]\d{0,9}$/;
+
+function isChannelId(value: string): boolean {
+  return CHANNEL_ID.test(value) && Number(value) <= PG_INT4_MAX;
+}
 
 function queryString(params: Record<string, string | string[] | undefined>): string {
   const query = new URLSearchParams();
@@ -28,7 +33,7 @@ function queryString(params: Record<string, string | string[] | undefined>): str
  */
 export default async function LegacyRunsheetRedirect({ params, searchParams }: PageProps) {
   const { channelId } = await params;
-  if (!CHANNEL_ID.test(channelId)) notFound();
+  if (!isChannelId(channelId)) notFound();
 
   await requireServerSession();
   redirect(`/services/${channelId}${queryString((await searchParams) ?? {})}`);
