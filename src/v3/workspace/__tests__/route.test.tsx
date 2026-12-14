@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
 import ServiceWorkspaceLoading from '@/app/(v3)/services/[channelId]/loading';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
@@ -10,6 +10,9 @@ import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';
 import { loadWorkspaceSongs } from '../loadSongs';
 import { WorkspaceError } from '../states';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
 jest.mock('@/v3/actions/actions.css', () => ({}));

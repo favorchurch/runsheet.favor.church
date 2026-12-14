@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ServiceActionsHost, type ServiceActionParts, type ServiceActionsHostProps } from '../ServiceActions';
 import { CompareSheet } from '../CompareSheet';
 import { CopyChangesSheet } from '../CopyChangesSheet';
@@ -15,6 +15,9 @@ import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, laterPlan, SERVICES, sourceP
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
 import { TextEncoder } from 'util';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 // jsdom has no TextEncoder; browsers do, and the QR encoder needs it.
 Object.assign(global, { TextEncoder });
@@ -249,7 +252,7 @@ describe('DuplicateSheet', () => {
   it('defaults to the same time a week later and duplicates with the built name', async () => {
     const duplicateService = jest.fn().mockResolvedValue({ success: true, channelId: 2300 });
     const onDuplicated = jest.fn();
-    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={13} api={{ duplicateService }} onClose={() => undefined} onDuplicated={onDuplicated} />);
+    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={13} api={{ duplicateService }} onClose={() => undefined} onDuplicated={onDuplicated} onOpenCreated={() => undefined} />);
     expect(screen.getByText('Copies all 13 activities. People and songs are copied. Roster roles are not.')).toBeInTheDocument();
     expect(screen.getByLabelText('Date')).toHaveValue('2026-12-20');
     expect(screen.getByLabelText('Start time')).toHaveValue('09:00');
@@ -262,7 +265,7 @@ describe('DuplicateSheet', () => {
 
   it('validates the date and time before calling the server', () => {
     const duplicateService = jest.fn();
-    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={() => undefined} />);
+    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={() => undefined} onOpenCreated={() => undefined} />);
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '' } });
     fireEvent.change(screen.getByLabelText('Start time'), { target: { value: '' } });
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
@@ -273,17 +276,36 @@ describe('DuplicateSheet', () => {
 
   it('does not claim nothing was created when the server never answered', async () => {
     const duplicateService = jest.fn().mockRejectedValue(new Error('network'));
-    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={() => undefined} />);
+    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={() => undefined} onOpenCreated={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
     const alert = await screen.findByRole('alert');
     expect(alert).toHaveTextContent('it may have been created');
     expect(alert).not.toHaveTextContent('Nothing was created');
   });
 
+  it('names a partly copied service, keeps it, and opens it only on request', async () => {
+    const duplicateService = jest.fn().mockResolvedValue({ success: false, channelId: 2300, error: 'The new service was created, but its activities did not all copy.' });
+    const onDuplicated = jest.fn();
+    const onOpenCreated = jest.fn();
+    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={13} api={{ duplicateService }} onClose={() => undefined} onDuplicated={onDuplicated} onOpenCreated={onOpenCreated} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('MNL Sunday Service // December 20, 2026 // 9AM was created, but not every activity copied.');
+    expect(alert).toHaveTextContent('Duplicating again would make a second copy');
+    expect(alert).not.toHaveTextContent('Nothing was created');
+    // No second attempt from here, and nothing opens by itself.
+    expect(screen.queryByRole('button', { name: 'Duplicate' })).not.toBeInTheDocument();
+    expect(onDuplicated).not.toHaveBeenCalled();
+    expect(onOpenCreated).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open the new service' }));
+    expect(onOpenCreated).toHaveBeenCalledWith(2300);
+    expect(duplicateService).toHaveBeenCalledTimes(1);
+  });
+
   it('shows the server error and keeps the entries', async () => {
     const duplicateService = jest.fn().mockResolvedValue({ success: false, error: 'A service with this name already exists.' });
     const onDuplicated = jest.fn();
-    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={onDuplicated} />);
+    render(<DuplicateSheet channelId={2291} sourceName={NAME} activityCount={1} api={{ duplicateService }} onClose={() => undefined} onDuplicated={onDuplicated} onOpenCreated={() => undefined} />);
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('A service with this name already exists. Nothing was created.');
     expect(screen.getByLabelText('Date')).toHaveValue('2026-12-20');

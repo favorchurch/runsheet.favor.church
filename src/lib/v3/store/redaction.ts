@@ -132,9 +132,10 @@ export function sanitizeChangeEntry(input: V3ChangeEntryInput): V3SanitizedChang
   const itemId = normalizeItemId(input.itemId);
 
   if (isRestrictedChangeFieldKey(input.fieldKey)) {
+    // A fixed key, so free text matched as restricted never reaches the stored field key.
     return {
       itemId,
-      fieldKey,
+      fieldKey: PREACHER_NOTES_ATTRIBUTE_KEY,
       beforeValue: null,
       afterValue: null,
       summary: PREACHER_NOTES_CHANGE_SUMMARY,
