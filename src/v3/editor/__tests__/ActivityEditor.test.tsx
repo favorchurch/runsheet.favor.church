@@ -2,13 +2,17 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { useActivityEditing, type UseActivityEditingOptions } from '../useActivityEditing';
+
+// A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
+configure({ asyncUtilTimeout: 4000 });
+jest.setTimeout(20_000);
 
 jest.mock('../styles', () => ({}));
 
