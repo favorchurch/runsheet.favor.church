@@ -190,10 +190,12 @@ describe('draft field engine', () => {
     expect(sync.getSnapshot().entries.get(`${ACT.sermon}|${DURATION_FIELD_KEY}`)?.lastValid).toBeUndefined();
   });
 
-  it('sends nothing and forgets nothing: retain, retry and flush leave the draft alone', () => {
+  it('sends nothing and forgets nothing: retain, settle, retry and flush leave the draft alone', () => {
     const sync = createDraftSync({ start: fresh, onChange: () => undefined });
     sync.edit(ACT.sermon, DURATION_FIELD_KEY, '46', '45');
     sync.retain(new Set());
+    // A reload that moved past the loaded value does not end an offline change: only a sync does.
+    sync.settle(() => true);
     sync.retry();
     sync.flush();
     expect(sync.getDraft()?.fields).toHaveLength(1);
