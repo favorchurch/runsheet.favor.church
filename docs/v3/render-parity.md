@@ -1,6 +1,6 @@
 # V3 Render Parity Report
 
-Generated from Playwright captures against `/dev/v3/[render]` (`V3_FIXTURE_GALLERY=1`) using `scripts/v3-visual/capture.ts` (per-channel RGB threshold `16/255`). Actual, diff, and side-by-side (`[reference | actual | diff]`) PNGs plus `summary.json` are written to `.scratch/f781f495/visual/` (git-ignored), and paginated full-resolution side-by-side contact sheets + `00-visual-summary.json` + `00-capture-index.txt` for all 192 captured renders (94 material/missing dispositions) are exported to `OFFICE_ARTIFACTS/` (collected into `executor-artifacts/` on submit) via `scripts/v3-visual/artifacts.ts`.
+Generated from Playwright captures against `/dev/v3/[render]` (`V3_FIXTURE_GALLERY=1`) using `scripts/v3-visual/capture.ts` (per-channel RGB threshold `16/255`). Actual, diff, and side-by-side (`[reference | actual | diff]`) PNGs plus `summary.json` are written to `.scratch/f781f495/visual/` (git-ignored), and paginated full-resolution side-by-side contact sheets + `00-visual-summary.json` + `00-capture-index.txt` for all 192 captured renders (96 material/missing dispositions) are exported to `OFFICE_ARTIFACTS/` (collected into `executor-artifacts/` on submit) via `scripts/v3-visual/artifacts.ts`.
 
 ## Summary
 
@@ -24,7 +24,7 @@ TS_NODE_ESM=false pnpm exec ts-node --compiler-options '{"module":"CommonJS","mo
 
 ## Material Differences & Root Causes
 
-Every render with a missing route or diff ratio > 15% (94 targets) is accounted for below:
+Every render with a missing route or diff ratio > 15% (96 targets) is accounted for below:
 
 1. **Real CSS cascade defect (`T02`, 80.74%)**: At `600px–899px`, `src/v3/workspace/workspace.css` sets `.v3 .v3-ws-editor { position: fixed; inset: 0; }` (`left: 0; right: 0;`). When `workspace.css` loads after `editor.css`, `inset: 0` overrides `src/v3/editor/editor.css` (`left: auto`), pinning the 480px `Edit activity` drawer to the left edge instead of the right edge. Fix belongs to `src/v3/editor/editor.css` / `src/v3/workspace/workspace.css` (outside T16 scope; reported).
 2. **Fixture stub / mapping differences (`N01`–`N03`, `N07`, `D22`, `M16`, `M23`, `R6-E02`, `R6-G16`, `T04`)**: `N01`–`N03` verify the `Runsheet Studio` rail identically while rendering stub body text; `N07` and `D22` render volunteer Bea instead of planner Mara; `M16`/`M23`/`R6-G16` do not auto-open the popover/menu/add-row on mount; `R6-E02` is aliased to `M05` while the ref had assignment `r1` open; `T04` opens `Sermon` instead of `MC2`.
@@ -32,7 +32,7 @@ Every render with a missing route or diff ratio > 15% (94 targets) is accounted 
 4. **Intended Revision 6 & "Runsheet Studio" changes (`M24`–`M31`, `M38`–`M41`, `M53`–`M57`, `D07`, `D08`, `D11`, `D18`)**: Unified `ServiceWorkspace` on the Runsheet tab, 52px workspace bar under 900px, `Auto`/`View only` bulk headers, and stacked `Runsheet Studio` wordmark.
 5. **Scroll offset & sticky offline-strip placement (`M15`, `M17`, `M47`–`M49`, `B01`, `B11`, `B13`, `B15`, `R6-P21`–`P23`, `R6-D02`, `R6-P03`–`P13`, `R6-G12`, `R6-G14`–`G15`)**: Prototype scripts scrolled `.sheet-b` / `window` / `.grid-wrap` to specific offsets or pinned the offline/reconnect strip inside the dark header; `/dev/v3` fixtures start at `0` (or target element scroll) and render the strip above the scrolling body.
 6. **Composed rev5 fixtures (`D17`, `D21`, `D23`, `M35`, `M42`, `T06`)**: Registered in `src/v3/fixtures/gallery/rev5/` by driving a real screen into the reference state (rail collapsed, collapsing, expand button focused, Account dialog open) or composing the Services error. `M42` omits the prototype test controls and opens the Account dialog as a bottom sheet; `M35` differs in alert layout and campus switcher (feature owner: services).
-7. **Additional targets above threshold**: `D02`, `M02`, `M12`, `M19`, `M20`, `M21`, `M22`, `M50`, `M51`, `B02`, `B03`, `B04`, `B05`, `B06`, `B12`, `R6-D03`, `R6-D08`, `R6-E01`, `R6-E03`, `R6-G04`, `R6-G10`, `R6-G11`, `R6-P16`, `R6-P17`, `R6-P24`, `R6-P27`, `R6-S01`, `R6-S02`, `R6-T04` (see per-render notes below).
+7. **Additional targets above threshold**: `D02`, `M02`, `M12`, `M19`, `M20`, `M21`, `M22`, `M50`, `M51`, `B02`, `B03`, `B04`, `B05`, `B06`, `B12`, `R6-D03`, `R6-D04`, `R6-D08`, `R6-D12`, `R6-E01`, `R6-E03`, `R6-G04`, `R6-G10`, `R6-G11`, `R6-P16`, `R6-P17`, `R6-P24`, `R6-P27`, `R6-S01`, `R6-S02`, `R6-T04` (see per-render notes below).
 
 ## Prototype Revision 5 vs Revision 6 Re-renders
 
@@ -109,14 +109,14 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | D04 | `/dev/v3/D04` | 1440x900@1x | 9.76% | 9.76% | Parity within minor font/antialiasing/spacing tolerance. |
 | D05 | `/dev/v3/D05` | 1440x900@1x | 11.17% | 50.51% | Parity within minor font/antialiasing/spacing tolerance. |
 | D06 | `/dev/v3/D06` | 1440x900@1x | 9.67% | 31.22% | Parity within minor font/antialiasing/spacing tolerance. |
-| D07 | `/dev/v3/D07` | 1440x900@1x | 24.39% | 23.84% | Intended rev6 bulk edit changes (Auto / View only column sublabels, View button, > scroll button) + Runsheet Studio wordmark. |
-| D08 | `/dev/v3/D08` | 1440x900@1x | 26.20% | 25.77% | Intended rev6 bulk edit changes + Runsheet Studio wordmark. |
+| D07 | `/dev/v3/D07` | 1440x900@1x | 27.84% | 26.81% | Intended rev6 bulk edit changes (Auto / View only column sublabels, View button, > scroll button) + Runsheet Studio wordmark. |
+| D08 | `/dev/v3/D08` | 1440x900@1x | 29.66% | 28.75% | Intended rev6 bulk edit changes + Runsheet Studio wordmark. |
 | D09 | `/dev/v3/D09` | 1440x900@1x | 13.81% | 38.14% | Parity within minor font/antialiasing/spacing tolerance. |
 | D10 | `/dev/v3/D10` | 1440x900@1x | 13.66% | 15.53% | Parity within minor font/antialiasing/spacing tolerance. |
 | D11 | `/dev/v3/D11` | 1440x900@1x | 15.00% | 16.29% | Runsheet Studio wordmark + dialog sizing/spacing. |
 | D12 | `/dev/v3/D12` | 1440x900@1x | 10.12% | 31.50% | Parity within minor font/antialiasing/spacing tolerance. |
 | D13 | `/dev/v3/D13` | 1440x900@1x | 10.64% | 39.43% | Parity within minor font/antialiasing/spacing tolerance. |
-| D14 | `/dev/v3/D14` | 1440x900@1x | 10.08% | 24.30% | Parity within minor font/antialiasing/spacing tolerance. |
+| D14 | `/dev/v3/D14` | 1440x900@1x | 10.07% | 24.23% | Parity within minor font/antialiasing/spacing tolerance. |
 | D15 | `/dev/v3/D15` | 1440x900@1x | 0.31% | 0.31% | Parity within minor font/antialiasing/spacing tolerance. |
 | D16 | `/dev/v3/D16` | 1440x900@1x | 11.28% | — | Parity within minor font/antialiasing/spacing tolerance. |
 | D17 | `/dev/v3/D17` | 1440x900@1x | 10.92% | 49.25% | Composed fixture: workspace with the rail collapsed. Differences are the rev6 workspace header and Runsheet Studio wordmark. |
@@ -133,7 +133,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M05 | `/dev/v3/M05` | 390x844@2x | 8.85% | 9.08% | Parity within minor font/antialiasing/spacing tolerance. |
 | M06 | `/dev/v3/M06` | 390x844@2x | 7.75% | 8.26% | Parity within minor font/antialiasing/spacing tolerance. |
 | M07 | `/dev/v3/M07` | 390x844@2x | 10.55% | 10.17% | Parity within minor font/antialiasing/spacing tolerance. |
-| M08 | `/dev/v3/M08` | 390x844@2x | 7.00% | 7.00% | Parity within minor font/antialiasing/spacing tolerance. |
+| M08 | `/dev/v3/M08` | 390x844@2x | 6.99% | 6.99% | Parity within minor font/antialiasing/spacing tolerance. |
 | M09 | `/dev/v3/M09` | 390x844@2x | 9.02% | 9.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | M10 | `/dev/v3/M10` | 390x844@2x | 11.16% | 11.28% | Parity within minor font/antialiasing/spacing tolerance. |
 | M11 | `/dev/v3/M11` | 390x844@2x | 6.01% | 6.01% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -146,7 +146,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M18 | `/dev/v3/M18` | 390x844@2x | 13.51% | 77.23% | Parity within minor font/antialiasing/spacing tolerance. |
 | M19 | `/dev/v3/M19` | 390x844@2x | 15.46% | 53.92% | Key roles row height/spacing slightly taller (~4px/row). |
 | M20 | `/dev/v3/M20` | 390x844@2x | 23.77% | 39.15% | Key roles row height/spacing slightly taller (~4px/row) below unavailable banner. |
-| M21 | `/dev/v3/M21` | 390x844@2x | 15.40% | 16.47% | Slight font/spacing variance inside mobile activity editor. |
+| M21 | `/dev/v3/M21` | 390x844@2x | 15.39% | 16.46% | Slight font/spacing variance inside mobile activity editor. |
 | M22 | `/dev/v3/M22` | 390x844@2x | 18.38% | 19.00% | Slight font/spacing variance inside offline mobile activity editor. |
 | M23 | `/dev/v3/M23` | 390x844@2x | 35.19% | 44.40% | Fixture M23 does not open the More menu on initial render; underlying workspace matches. |
 | M24 | `/dev/v3/M24` | 390x844@2x | 31.42% | 50.77% | Intended rev6 workspace bar under 900 + fixture starts at top (ref scrolled to 700px). |
@@ -202,7 +202,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | B04 | `/dev/v3/B04` | 390x844@2x | 15.05% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B05 | `/dev/v3/B05` | 390x844@2x | 15.71% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B06 | `/dev/v3/B06` | 390x844@2x | 15.83% | Minor sheet scroll/field height variance (~8px vertical shift). |
-| B07 | `/dev/v3/B07` | 390x844@2x | 9.37% | Parity within minor font/antialiasing/spacing tolerance. |
+| B07 | `/dev/v3/B07` | 390x844@2x | 9.36% | Parity within minor font/antialiasing/spacing tolerance. |
 | B08 | `/dev/v3/B08` | 390x844@2x | 9.56% | Parity within minor font/antialiasing/spacing tolerance. |
 | B09 | `/dev/v3/B09` | 390x844@2x | 9.44% | Parity within minor font/antialiasing/spacing tolerance. |
 | B10 | `/dev/v3/B10` | 390x844@2x | 11.08% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -232,15 +232,15 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-D01 | `/dev/v3/R6-D01` | 1440x900@1x | 14.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D02 | `/dev/v3/R6-D02` | 1440x900@1x | 25.27% | Fixture opens at campus time line (1 earlier row visible) vs ref scrolled further; Runsheet Studio wordmark; inline editing badge. |
 | R6-D03 | `/dev/v3/R6-D03` | 1440x900@1x | 17.61% | Runsheet Studio wordmark + right editor column + inline editing badge. |
-| R6-D04 | `/dev/v3/R6-D04` | 1440x900@1x | 7.79% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D05 | `/dev/v3/R6-D05` | 1440x900@1x | 7.58% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D06 | `/dev/v3/R6-D06` | 1440x900@1x | 12.11% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D07 | `/dev/v3/R6-D07` | 1440x900@1x | 4.95% | Parity within minor font/antialiasing/spacing tolerance. |
+| R6-D04 | `/dev/v3/R6-D04` | 1440x900@1x | 20.75% | Scroll or spacing variance against static prototype capture. |
+| R6-D05 | `/dev/v3/R6-D05` | 1440x900@1x | 9.76% | Parity within minor font/antialiasing/spacing tolerance. |
+| R6-D06 | `/dev/v3/R6-D06` | 1440x900@1x | 13.07% | Parity within minor font/antialiasing/spacing tolerance. |
+| R6-D07 | `/dev/v3/R6-D07` | 1440x900@1x | 8.84% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D08 | `/dev/v3/R6-D08` | 1440x900@1x | 15.34% | Volunteer running service: slight vertical spacing / scroll offset. |
 | R6-D09 | `/dev/v3/R6-D09` | 1440x900@1x | 9.20% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D10 | `/dev/v3/R6-D10` | 1440x900@1x | 5.44% | Parity within minor font/antialiasing/spacing tolerance. |
+| R6-D10 | `/dev/v3/R6-D10` | 1440x900@1x | 9.33% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D11 | `/dev/v3/R6-D11` | 1440x900@1x | 14.07% | Parity within minor font/antialiasing/spacing tolerance. |
-| R6-D12 | `/dev/v3/R6-D12` | 1440x900@1x | 14.47% | Parity within minor font/antialiasing/spacing tolerance. |
+| R6-D12 | `/dev/v3/R6-D12` | 1440x900@1x | 16.70% | Scroll or spacing variance against static prototype capture. |
 | R6-D13 | `/dev/v3/R6-D13` | 1440x900@1x | 13.79% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D14 | `/dev/v3/R6-D14` | 1440x900@1x | 14.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-D15 | `/dev/v3/R6-D15` | 1440x900@1x | 9.05% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -256,7 +256,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-G05 | `/dev/v3/R6-G05` | 390x844@2x | 36.42% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
 | R6-G06 | `/dev/v3/R6-G06` | 390x844@2x | 42.64% | Prototype ref shows simulated number/QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
 | R6-G07 | `/dev/v3/R6-G07` | 390x844@2x | 41.42% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
-| R6-G08 | `/dev/v3/R6-G08` | 390x844@2x | 58.79% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
+| R6-G08 | `/dev/v3/R6-G08` | 390x844@2x | 53.29% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
 | R6-G09 | `/dev/v3/R6-G09` | 390x844@2x | 13.75% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-G10 | `/dev/v3/R6-G10` | 390x844@2x | 15.49% | Bulk team Platform emphasis: slight column scroll/header spacing variance. |
 | R6-G11 | `/dev/v3/R6-G11` | 390x844@2x | 15.22% | Bulk view popover position/scroll variance. |
@@ -303,5 +303,5 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-T02 | `/dev/v3/R6-T02` | 768x1024@1x | 14.21% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-T03 | `/dev/v3/R6-T03` | 768x1024@1x | 33.33% | 768px tablet grid: prototype ref shows simulated keyboard; /dev/v3 renders CellBar. |
 | R6-T04 | `/dev/v3/R6-T04` | 1024x768@1x | 16.26% | 1024px timeline: Runsheet Studio wordmark + scroll offset. |
-| R6-T05 | `/dev/v3/R6-T05` | 1024x768@1x | 4.73% | Parity within minor font/antialiasing/spacing tolerance. |
+| R6-T05 | `/dev/v3/R6-T05` | 1024x768@1x | 9.18% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-T06 | `/dev/v3/R6-T06` | 1024x768@1x | 11.79% | Parity within minor font/antialiasing/spacing tolerance. |
