@@ -90,6 +90,20 @@ export function useServiceUpdates({
 
   const revision = useRef(0);
   const started = useRef(false);
+  // Seen-marker writes go out one at a time: the store keeps the last write, so a slow early
+  // write must not land after a later, higher one.
+  const seenWrite = useRef<Promise<unknown> | null>(null);
+  const writeSeen = useCallback(
+    (id: number, rev: number) => {
+      const send = () => client.markSeen({ channelId: id, revision: rev }).catch(() => undefined);
+      const write = seenWrite.current ? seenWrite.current.then(send) : send();
+      seenWrite.current = write;
+      void write.then(() => {
+        if (seenWrite.current === write) seenWrite.current = null;
+      });
+    },
+    [client],
+  );
   const activitiesRef = useRef(activities);
   activitiesRef.current = activities;
   const onRemoteChangeRef = useRef(onRemoteChange);
@@ -170,7 +184,7 @@ export function useServiceUpdates({
           if (arrived.length > 0) landed(arrived);
         }
         // Only once the catch-up read succeeded: a marker written first would make a retry skip it.
-        void client.markSeen({ channelId, revision: currentRevision }).catch(() => undefined);
+        writeSeen(channelId, currentRevision);
       } else if (currentRevision > seenMarker.lastSeenRevision) {
         const log = await client.getChanges(channelId, seenMarker.lastSeenRevision);
         if (cancelled) return false;
@@ -233,7 +247,7 @@ export function useServiceUpdates({
     const leave = () => {
       if (left) return;
       left = true;
-      if (started.current) void client.markSeen({ channelId, revision: revision.current }).catch(() => undefined);
+      if (started.current) writeSeen(channelId, revision.current);
       void client.leave(channelId).catch(() => undefined);
     };
 
@@ -249,7 +263,7 @@ export function useServiceUpdates({
       window.removeEventListener('pagehide', leave);
       leave();
     };
-  }, [channelId, client, pollMs]);
+  }, [channelId, client, pollMs, writeSeen]);
 
   useEffect(() => {
     if (toast === null || !Number.isFinite(toastMs)) return;
@@ -259,8 +273,8 @@ export function useServiceUpdates({
 
   const markSeen = useCallback(() => {
     setUnseen([]);
-    if (started.current) void client.markSeen({ channelId, revision: revision.current }).catch(() => undefined);
-  }, [channelId, client]);
+    if (started.current) writeSeen(channelId, revision.current);
+  }, [channelId, client, writeSeen]);
 
   const changes = useMemo(
     () => toWorkspaceChanges(unseen, activities, nowMs, markSeen),

@@ -245,6 +245,27 @@ describe('opening a service', () => {
     });
   });
 
+  it('sends a later seen marker only after a slow first-visit one finished, so it cannot be overwritten', async () => {
+    const s = store({ lastSeen: null });
+    land(s, entry(4, PAOLO, ACT.mc2));
+    const { client, hook } = setup(s);
+    let finishFirst: () => void = () => undefined;
+    client.markSeen.mockImplementationOnce(
+      () => new Promise((resolve) => (finishFirst = () => resolve({ success: true, available: true, seenMarker: null }))),
+    );
+    await flush();
+    expect(client.markSeen).toHaveBeenCalledTimes(1);
+    land(s, entry(5, PAOLO, ACT.sermon));
+    await advance(POLL_VISIBLE_MS);
+    act(() => hook.result.current.markSeen());
+    await flush();
+    // The revision-5 write waits for the revision-4 one, so the store ends on 5.
+    expect(client.markSeen).toHaveBeenCalledTimes(1);
+    await act(async () => finishFirst());
+    await flush();
+    expect(client.markSeen.mock.calls.map((call) => (call as unknown as [{ revision: number }])[0].revision)).toEqual([4, 5]);
+  });
+
   it('marks nothing on a first ever visit and records it as seen', async () => {
     const s = store({ lastSeen: null });
     land(s, entry(4, PAOLO, ACT.mc2));
