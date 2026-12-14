@@ -1,0 +1,326 @@
+import fs from 'fs';
+import path from 'path';
+import { OFFLINE_DB_NAME } from '../store';
+
+/**
+ * public/v3-sw.js run in a sandbox: a fake `self`, Cache Storage, fetch and IndexedDB. The worker
+ * must cache only the app shell and static assets, never API, server-action or page responses.
+ */
+const SOURCE = fs.readFileSync(path.resolve(__dirname, '../../../../public/v3-sw.js'), 'utf8');
+const ORIGIN = 'https://runsheet.test';
+const SHELL_HTML = [
+  '<html><head><link rel="stylesheet" href="/_next/static/css/app-1.css?dpl=d1" />',
+  '<script src="/_next/static/chunks/main-app-2.js?dpl=d1&amp;v=1" async=""></script></head>',
+  '<body><div data-v3-offline-shell="">shell</div>',
+  '<script>self.__next_f.push([1,"3:I[\\"static/chunks/app/(v3)/offline/page-3.js\\",\\"default\\"]"])</script></body></html>',
+].join('');
+const SHELL_ASSETS = [
+  '/_next/static/css/app-1.css?dpl=d1',
+  '/_next/static/chunks/main-app-2.js?dpl=d1&v=1',
+  '/_next/static/chunks/app/(v3)/offline/page-3.js',
+];
+
+class FakeResponse {
+  readonly headers: Map<string, string>;
+  constructor(
+    readonly body: string,
+    init: { status?: number; headers?: Record<string, string>; redirected?: boolean; type?: string } = {},
+  ) {
+    this.status = init.status ?? 200;
+    this.headers = new Map(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+    this.redirected = init.redirected ?? false;
+    this.type = init.type ?? 'basic';
+  }
+  status: number;
+  redirected: boolean;
+  type: string;
+  get ok() {
+    return this.status >= 200 && this.status < 300;
+  }
+  async text() {
+    return this.body;
+  }
+  clone() {
+    return new FakeResponse(this.body, {
+      status: this.status,
+      redirected: this.redirected,
+      type: this.type,
+      headers: Object.fromEntries(this.headers),
+    });
+  }
+  static error() {
+    return new FakeResponse('', { status: 0, type: 'error' });
+  }
+}
+
+type Key = string | { url: string };
+const href = (key: Key) => new URL(typeof key === 'string' ? key : key.url, ORIGIN).href;
+
+function fakeCaches() {
+  const stores = new Map<string, Map<string, FakeResponse>>();
+  const open = async (name: string) => {
+    if (!stores.has(name)) stores.set(name, new Map());
+    const store = stores.get(name)!;
+    return {
+      match: async (key: Key) => store.get(href(key)),
+      put: async (key: Key, response: FakeResponse) => void store.set(href(key), response),
+      keys: async () => [...store.keys()].map((url) => ({ url })),
+      delete: async (key: Key) => store.delete(href(key)),
+    };
+  };
+  return {
+    stores,
+    open,
+    keys: async () => [...stores.keys()],
+    delete: async (name: string) => stores.delete(name),
+    match: async (key: Key, options?: { cacheName?: string }) => {
+      const names = options?.cacheName ? [options.cacheName] : [...stores.keys()];
+      for (const name of names) {
+        const hit = stores.get(name)?.get(href(key));
+        if (hit) return hit;
+      }
+      return undefined;
+    },
+    urls: () => [...stores.values()].flatMap((s) => [...s.keys()]),
+  };
+}
+
+interface FakeRequest {
+  url: string;
+  method: string;
+  mode: string;
+  headers: { get: (name: string) => string | null };
+}
+
+function request(url: string, init: { method?: string; mode?: string; headers?: Record<string, string> } = {}): FakeRequest {
+  const headers = new Map(Object.entries(init.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v]));
+  return {
+    url: new URL(url, ORIGIN).href,
+    method: init.method ?? 'GET',
+    mode: init.mode ?? 'cors',
+    headers: { get: (n) => headers.get(n.toLowerCase()) ?? null },
+  };
+}
+
+function boot(network: (input: string | FakeRequest) => Promise<FakeResponse>) {
+  const listeners = new Map<string, (event: unknown) => void>();
+  const caches = fakeCaches();
+  const deleted: string[] = [];
+  const indexedDB = {
+    deleteDatabase: (name: string) => {
+      deleted.push(name);
+      const req: { onsuccess?: () => void; onerror?: () => void; onblocked?: () => void } = {};
+      setTimeout(() => req.onsuccess?.(), 0);
+      return req;
+    },
+  };
+  const fetch = jest.fn(network);
+  const self = {
+    location: { origin: ORIGIN },
+    addEventListener: (type: string, fn: (event: unknown) => void) => listeners.set(type, fn),
+    skipWaiting: jest.fn(async () => undefined),
+    clients: { claim: jest.fn(async () => undefined) },
+  };
+  new Function('self', 'caches', 'fetch', 'indexedDB', 'Response', SOURCE)(self, caches, fetch, indexedDB, FakeResponse);
+
+  const dispatchFetch = async (req: FakeRequest) => {
+    let responded: Promise<FakeResponse> | undefined;
+    const waits: Promise<unknown>[] = [];
+    listeners.get('fetch')!({
+      request: req,
+      respondWith: (p: Promise<FakeResponse>) => (responded = p),
+      waitUntil: (p: Promise<unknown>) => waits.push(p),
+    });
+    await Promise.all(waits);
+    return { response: responded ? await responded : undefined, intercepted: responded !== undefined };
+  };
+  const dispatch = async (type: string, data?: unknown) => {
+    const waits: Promise<unknown>[] = [];
+    listeners.get(type)!({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
+  return { caches, fetch, deleted, dispatchFetch, dispatch };
+}
+
+const offline = () => Promise.reject(new TypeError('Failed to fetch'));
+
+describe('v3 service worker', () => {
+  it('uses the same IndexedDB name as the offline store', () => {
+    expect(SOURCE).toContain(`const DB_NAME = '${OFFLINE_DB_NAME}';`);
+  });
+
+  it.each([
+    ['a server action (POST)', request('/services/2291', { method: 'POST', headers: { 'Next-Action': 'abc' } })],
+    ['an API route', request('/api/runsheet-export/2291')],
+    ['an RSC payload by header', request('/services/2291', { headers: { RSC: '1' } })],
+    ['an RSC payload by query', request('/services/2291?_rsc=xyz')],
+    ['a server action GET by header', request('/services/2291', { headers: { 'Next-Action': 'abc' } })],
+    ['another origin', request('https://cdn.example.org/_next/static/x.js')],
+    ['an image optimisation response', request('/_next/image?url=%2Fimg%2Fa.png&w=64&q=75')],
+  ])('never touches %s', async (_label, req) => {
+    const sw = boot(async () => new FakeResponse('server data'));
+    const { intercepted } = await sw.dispatchFetch(req);
+    expect(intercepted).toBe(false);
+    expect(sw.caches.urls()).toEqual([]);
+  });
+
+  it('sends page navigations to the network and caches nothing from them', async () => {
+    const sw = boot(async () => new FakeResponse('<html>Sunday Service plan</html>'));
+    const { response } = await sw.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+    expect(await response!.text()).toContain('Sunday Service plan');
+    expect(sw.caches.urls()).toEqual([]);
+  });
+
+  it('shows the cached shell when a navigation cannot reach the network', async () => {
+    let up = true;
+    const sw = boot(async (input) => {
+      if (!up) return offline();
+      return typeof input === 'string' && input === '/offline' ? new FakeResponse(SHELL_HTML) : new FakeResponse('page');
+    });
+    await sw.dispatch('install');
+    expect(sw.caches.urls().sort()).toEqual([`${ORIGIN}/offline`, ...SHELL_ASSETS.map((url) => new URL(url, ORIGIN).href)].sort());
+    up = false;
+    const { response } = await sw.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+    expect(await response!.text()).toBe(SHELL_HTML);
+    // The shell can start: its scripts and styles come from the cache with the network gone.
+    for (const url of SHELL_ASSETS) {
+      const asset = await sw.dispatchFetch(request(url));
+      expect(asset.response!.ok).toBe(true);
+    }
+  });
+
+  it('drops the assets of an older shell when the shell is refreshed', async () => {
+    let html = SHELL_HTML;
+    const sw = boot(async (input) => new FakeResponse(typeof input === 'string' && input === '/offline' ? html : 'asset'));
+    await sw.dispatch('install');
+    html = SHELL_HTML.replace('page-3.js', 'page-4.js');
+    await sw.dispatch('message', { type: 'cache-shell', force: true });
+    const urls = sw.caches.urls();
+    expect(urls).toContain(`${ORIGIN}/_next/static/chunks/app/(v3)/offline/page-4.js`);
+    expect(urls).not.toContain(`${ORIGIN}/_next/static/chunks/app/(v3)/offline/page-3.js`);
+  });
+
+  it('answers a network error when there is no shell yet', async () => {
+    const sw = boot(offline);
+    const { response } = await sw.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+    expect(response!.type).toBe('error');
+  });
+
+  it('caches the shell only from the real offline page', async () => {
+    const redirected = boot(async () => new FakeResponse(SHELL_HTML, { redirected: true }));
+    await redirected.dispatch('install');
+    expect(redirected.caches.urls()).toEqual([]);
+
+    const signIn = boot(async () => new FakeResponse('<html>Sign in</html>'));
+    await signIn.dispatch('install');
+    expect(signIn.caches.urls()).toEqual([]);
+
+    const failed = boot(async () => new FakeResponse(SHELL_HTML, { status: 500 }));
+    await failed.dispatch('install');
+    expect(failed.caches.urls()).toEqual([]);
+  });
+
+  it('refreshes the shell on request only when it is old or forced', async () => {
+    const sw = boot(async () => new FakeResponse(SHELL_HTML));
+    await sw.dispatch('install');
+    sw.fetch.mockClear();
+    await sw.dispatch('message', { type: 'cache-shell' });
+    expect(sw.fetch).not.toHaveBeenCalled();
+    await sw.dispatch('message', { type: 'cache-shell', force: true });
+    expect(sw.fetch).toHaveBeenCalledTimes(1);
+    sw.fetch.mockClear();
+    const now = Date.now();
+    const later = jest.spyOn(Date, 'now').mockReturnValue(now + 7 * 60 * 60 * 1000);
+    try {
+      await sw.dispatch('message', { type: 'cache-shell' });
+    } finally {
+      later.mockRestore();
+    }
+    expect(sw.fetch).toHaveBeenCalledWith('/offline', expect.anything());
+  });
+
+  it('keeps the previous shell when one of the new shell assets cannot be fetched', async () => {
+    let html = SHELL_HTML;
+    let broken = '';
+    const sw = boot(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/offline') return new FakeResponse(html);
+      return url === broken ? new FakeResponse('down', { status: 500 }) : new FakeResponse('asset');
+    });
+    await sw.dispatch('install');
+    html = SHELL_HTML.replace('page-3.js', 'page-4.js');
+    broken = '/_next/static/chunks/app/(v3)/offline/page-4.js';
+    await sw.dispatch('message', { type: 'cache-shell', force: true });
+    // The page that cannot start is not stored: the old shell and its assets stay.
+    const shell = await sw.caches.match('/offline', { cacheName: 'runsheet-v3-shell-v1' });
+    expect(await shell!.text()).toBe(SHELL_HTML);
+    expect(sw.caches.urls()).toContain(`${ORIGIN}/_next/static/chunks/app/(v3)/offline/page-3.js`);
+  });
+
+  it('stores no shell on a first install when an asset fails, and completes it on the next request', async () => {
+    let down = true;
+    const sw = boot(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/offline') return new FakeResponse(SHELL_HTML);
+      return down && url === SHELL_ASSETS[1] ? new FakeResponse('down', { status: 503 }) : new FakeResponse('asset');
+    });
+    await sw.dispatch('install');
+    expect(sw.caches.urls()).not.toContain(`${ORIGIN}/offline`);
+    // Not marked fresh: an ordinary request (not forced) tries again within the six hours.
+    down = false;
+    await sw.dispatch('message', { type: 'cache-shell' });
+    expect(sw.caches.urls().sort()).toEqual([`${ORIGIN}/offline`, ...SHELL_ASSETS.map((url) => new URL(url, ORIGIN).href)].sort());
+  });
+
+  it('serves static assets from the cache after the first load', async () => {
+    const sw = boot(async () => new FakeResponse('chunk'));
+    const asset = request('/_next/static/chunks/app-123.js');
+    const first = await sw.dispatchFetch(asset);
+    expect(await first.response!.text()).toBe('chunk');
+    sw.fetch.mockImplementation(offline);
+    const again = await sw.dispatchFetch(asset);
+    expect(await again.response!.text()).toBe('chunk');
+    expect(sw.caches.urls()).toEqual([asset.url]);
+  });
+
+  it('treats the V3 logos and app icons as static assets', async () => {
+    const sw = boot(async () => new FakeResponse('<svg/>'));
+    expect((await sw.dispatchFetch(request('/v3/logo/runsheet-icon.svg'))).intercepted).toBe(true);
+    expect((await sw.dispatchFetch(request('/icon.svg'))).intercepted).toBe(true);
+    expect((await sw.dispatchFetch(request('/services/2291'))).intercepted).toBe(false);
+  });
+
+  it('does not cache a failed or opaque asset response', async () => {
+    const sw = boot(async () => new FakeResponse('missing', { status: 404 }));
+    await sw.dispatchFetch(request('/_next/static/chunks/gone.js'));
+    expect(sw.caches.urls()).toEqual([]);
+  });
+
+  it('deletes its caches and the offline database on sign-out, and lets the sign-out through', async () => {
+    const sw = boot(async () => new FakeResponse(SHELL_HTML));
+    await sw.dispatch('install');
+    await sw.dispatchFetch(request('/_next/static/chunks/a.js'));
+    expect(sw.caches.urls()).toHaveLength(2 + SHELL_ASSETS.length);
+
+    const { intercepted } = await sw.dispatchFetch(request('/api/auth/logout?returnTo=%2F', { mode: 'navigate' }));
+    expect(intercepted).toBe(false);
+    expect(sw.caches.urls()).toEqual([]);
+    expect(sw.deleted).toEqual([OFFLINE_DB_NAME]);
+  });
+
+  it('clears on a clear message too', async () => {
+    const sw = boot(async () => new FakeResponse(SHELL_HTML));
+    await sw.dispatch('install');
+    await sw.dispatch('message', { type: 'clear' });
+    expect(sw.caches.urls()).toEqual([]);
+    expect(sw.deleted).toEqual([OFFLINE_DB_NAME]);
+  });
+
+  it('drops caches from older versions when it activates', async () => {
+    const sw = boot(async () => new FakeResponse(SHELL_HTML));
+    await (await sw.caches.open('runsheet-v3-static-v0')).put('/x.js', new FakeResponse('old'));
+    await (await sw.caches.open('someone-elses-cache')).put('/y.js', new FakeResponse('keep'));
+    await sw.dispatch('activate');
+    expect(await sw.caches.keys()).toEqual(['someone-elses-cache']);
+  });
+});
