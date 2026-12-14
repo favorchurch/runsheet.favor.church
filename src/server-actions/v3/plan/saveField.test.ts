@@ -262,6 +262,36 @@ describe('saveField when Rock normalises the value it stores', () => {
     }
   });
 
+  it('treats a retry as saved when Rock re-encoded it beyond the markup comparison, using the change log', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      // Rock rewrites the inline style, which the markup comparison does not treat as equal.
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p><span style="color:#ff0000;">Off</span></p>');
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">Off</span></p>' };
+      const first = await saveField(input);
+      expect(first).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">Off</span></p>', history: { recorded: true } });
+      fakeRock.writes = [];
+
+      const retry = await saveField(input);
+
+      expect(retry).toEqual({
+        status: 'saved',
+        itemId: 1,
+        field: 'AUDIO',
+        value: '<p><span style="color:#ff0000;">Off</span></p>',
+        history: { recorded: true, revision: 1 },
+      });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      expect(store.appended).toHaveLength(1);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
   it('still reports a conflict when the same person saves a different value from the same old base (two tabs)', async () => {
     configureStore();
     const restore = normaliseAudio();

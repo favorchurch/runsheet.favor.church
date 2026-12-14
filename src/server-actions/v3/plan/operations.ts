@@ -278,6 +278,13 @@ async function bulkWrite(
   return { ok: true, createdId: created };
 }
 
+/** Whether two values read the same once markup is set aside (rich text) or compare equal (other kinds). */
+function sameRenderedText(kind: PlanFieldKind, a: string, b: string): boolean {
+  if (kind !== 'title' && kind !== 'richText') return fieldValuesEqual(kind, a, b);
+  const text = (html: string) => htmlToPlainText(html).replace(/\s+/g, ' ').trim();
+  return text(a) === text(b);
+}
+
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
@@ -306,6 +313,18 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
     // V3 since then leaves the editor unknown rather than naming the wrong person.
     const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
     const producedCurrent = entry !== null && matchesCurrent(entry.afterValue);
+    // The caller's own save from this same base already landed and Rock stored it in a form the
+    // markup comparison does not recognise (a retry or replay after a lost response). The change log
+    // proves who wrote it from which base; the text must also match, so a different edit from the
+    // same person's other tab is still a conflict.
+    if (
+      producedCurrent &&
+      entry.actorPersonId === ctx.actor.personId &&
+      fieldValuesEqual(kind, entry.beforeValue, input.baseValue) &&
+      sameRenderedText(kind, input.value, current.display)
+    ) {
+      return { status: 'saved', itemId: item.Id, field: key, value: current.display, history: { recorded: true, revision: entry.revision } };
+    }
     return {
       status: 'conflict',
       itemId: item.Id,
