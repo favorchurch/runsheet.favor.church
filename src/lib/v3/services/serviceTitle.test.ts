@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildServiceTitle, OTHER_CAMPUS_NAME } from './serviceTitle';
+import { buildServiceTitle, OTHER_CAMPUS_NAME, OTHER_TYPE_NAME } from './serviceTitle';
 import { getRunsheetKind } from '@/lib/runsheetKind';
+import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import { channelRosterKey } from '@/lib/rosterAccess';
 
 describe('buildServiceTitle', () => {
@@ -42,6 +43,18 @@ describe('buildServiceTitle', () => {
     expect(buildServiceTitle({ scheduleName: 'MNL FY', campus: 'MNL', type: 'youth', date: '2026-12-18', timeLabel: '7PM' })).toEqual({
       ok: true,
       title: 'MNL FY // December 18, 2026 // 7PM',
+    });
+  });
+
+  it.each([
+    ['sunday', 'Kids Christmas Special'],
+    ['events', 'Youth Rally'],
+    ['events', 'Grow Night'],
+    ['youth', 'Kids Worship'],
+  ] as Array<[ServiceType, string]>)('refuses a %s name "%s" whose title reads as another type', (type, scheduleName) => {
+    expect(buildServiceTitle({ scheduleName, campus: 'MNL', type, date: '2026-12-24', timeLabel: '6PM' })).toEqual({
+      ok: false,
+      error: OTHER_TYPE_NAME,
     });
   });
 

@@ -1,5 +1,23 @@
 import sharp from 'sharp';
 
+export class DimensionMismatchError extends Error {
+  readonly actualWidth: number;
+  readonly actualHeight: number;
+  readonly refWidth: number;
+  readonly refHeight: number;
+
+  constructor(actualWidth: number, actualHeight: number, refWidth: number, refHeight: number) {
+    super(
+      `Incompatible image dimensions: actual ${actualWidth}x${actualHeight} does not match reference ${refWidth}x${refHeight} (or an integer DPR multiple)`,
+    );
+    this.name = 'DimensionMismatchError';
+    this.actualWidth = actualWidth;
+    this.actualHeight = actualHeight;
+    this.refWidth = refWidth;
+    this.refHeight = refHeight;
+  }
+}
+
 export interface DiffMetrics {
   width: number;
   height: number;
@@ -38,25 +56,29 @@ async function toRgba(
     throw new Error('Image has zero dimensions');
   }
 
-  const resized =
-    targetWidth && targetHeight && (originalWidth !== targetWidth || originalHeight !== targetHeight)
-      ? image.resize(targetWidth, targetHeight, { fit: 'fill', kernel: sharp.kernel.lanczos3 })
-      : image;
+  let resized = image;
+  if (targetWidth && targetHeight && (originalWidth !== targetWidth || originalHeight !== targetHeight)) {
+    if (!isScaledAspectMatch(originalWidth, originalHeight, targetWidth, targetHeight)) {
+      throw new DimensionMismatchError(originalWidth, originalHeight, targetWidth, targetHeight);
+    }
+    resized = image.resize(targetWidth, targetHeight, { kernel: sharp.kernel.lanczos3 });
+  }
 
   const { data, info } = await resized.raw().toBuffer({ resolveWithObject: true });
   return { data, width: info.width, height: info.height, originalWidth, originalHeight };
 }
 
-function isScaledAspectMatch(
+export function isScaledAspectMatch(
   actualWidth: number,
   actualHeight: number,
   refWidth: number,
   refHeight: number,
 ): boolean {
+  if (actualWidth <= 0 || actualHeight <= 0 || refWidth <= 0 || refHeight <= 0) return false;
   if (actualWidth === refWidth && actualHeight === refHeight) return true;
-  const scaleW = actualWidth / refWidth;
-  const scaleH = actualHeight / refHeight;
-  return Number.isInteger(scaleW) && scaleW >= 1 && scaleW === scaleH;
+  if (actualWidth < refWidth || actualHeight < refHeight) return false;
+  if (actualWidth % refWidth !== 0 || actualHeight % refHeight !== 0) return false;
+  return actualWidth / refWidth === actualHeight / refHeight;
 }
 
 /**

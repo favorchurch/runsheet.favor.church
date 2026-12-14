@@ -57,6 +57,11 @@ const UNREACHABLE_ALERT: SheetAlert = {
   title: 'Could not reach Rock.',
   body: 'Nothing was created. Your entries are still here. Try again.',
 };
+// A new-schedule request that never answered may have added the schedule before it failed.
+export const UNCONFIRMED_SCHEDULE_ALERT: SheetAlert = {
+  title: 'Could not confirm with Rock.',
+  body: 'The new schedule may have been added. Check the schedules here before trying again. Your entries are still here.',
+};
 export const NO_SCHEDULE_PERMISSION =
   'To plan a service that is not in Rock yet, ask a Rock administrator to add its schedule.';
 export const NEW_SCHEDULE_OFFLINE = 'New schedule needs a connection.';
@@ -197,6 +202,8 @@ function SheetBody({
   const [added, setAdded] = useState<{ value: string; label: string } | null>(null);
   const choicesRef = useRef(choices);
   choicesRef.current = choices;
+  // The latest schedule request per key: an older answer that lands later is dropped.
+  const requestRef = useRef<Record<string, number>>({});
   const alertRef = useRef<HTMLDivElement>(null);
 
   const options = planning.find((p) => p.campus === form.campus) ?? planning[0];
@@ -220,6 +227,8 @@ function SheetBody({
       return;
     }
     setChoices((all) => ({ ...all, [key]: { status: 'loading' } }));
+    const request = (requestRef.current[key] ?? 0) + 1;
+    requestRef.current[key] = request;
     actions
       .getScheduleChoices({ campus, type, date })
       .then(
@@ -229,7 +238,9 @@ function SheetBody({
             : { status: 'error', message: result.error },
         (): ChoicesState => ({ status: 'error', message: 'Could not load schedules from Rock. Try again.' }),
       )
-      .then((state) => setChoices((all) => ({ ...all, [key]: state })));
+      .then((state) => {
+        if (requestRef.current[key] === request) setChoices((all) => ({ ...all, [key]: state }));
+      });
   }, [key, online, reload, actions]);
 
   // A chosen schedule that is not offered any more (new date, type or campus) is unchosen.
@@ -366,11 +377,15 @@ function SheetBody({
       return;
     }
     setBusy(false);
-    if (!result) return setAlert(UNREACHABLE_ALERT);
     const reloadChoices = () => {
       setChoices((all) => Object.fromEntries(Object.entries(all).filter(([k]) => k !== key)));
       setReload((n) => n + 1);
     };
+    if (!result) {
+      if (entries.schedule !== NEW_SCHEDULE) return setAlert(UNREACHABLE_ALERT);
+      reloadChoices();
+      return setAlert(UNCONFIRMED_SCHEDULE_ALERT);
+    }
     switch (result.code) {
       case 'validation':
         // Rock's list may have changed under the planner (a schedule gone): fetch it again. When

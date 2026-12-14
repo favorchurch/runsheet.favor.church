@@ -142,7 +142,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M18 | `/dev/v3/M18` | 390x844@2x | 13.51% | 77.23% | Parity within minor font/antialiasing/spacing tolerance. |
 | M19 | `/dev/v3/M19` | 390x844@2x | 15.46% | 53.92% | Key roles row height/spacing slightly taller (~4px/row). |
 | M20 | `/dev/v3/M20` | 390x844@2x | 23.77% | 39.15% | Key roles row height/spacing slightly taller (~4px/row) below unavailable banner. |
-| M21 | `/dev/v3/M21` | 390x844@2x | 15.40% | 16.47% | Slight font/spacing variance inside mobile activity editor. |
+| M21 | `/dev/v3/M21` | 390x844@2x | 15.39% | 16.47% | Slight font/spacing variance inside mobile activity editor. |
 | M22 | `/dev/v3/M22` | 390x844@2x | 18.38% | 19.00% | Slight font/spacing variance inside offline mobile activity editor. |
 | M23 | `/dev/v3/M23` | 390x844@2x | 35.19% | 44.40% | Fixture M23 does not open the More menu on initial render; underlying workspace matches. |
 | M24 | `/dev/v3/M24` | 390x844@2x | 31.42% | 50.77% | Intended rev6 workspace bar under 900 + fixture starts at top (ref scrolled to 700px). |
@@ -182,7 +182,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | S01 | `/dev/v3/S01` | 320x640@2x | 10.61% | 10.68% | Parity within minor font/antialiasing/spacing tolerance. |
 | S02 | `/dev/v3/S02` | 320x640@2x | 11.58% | 72.55% | Parity within minor font/antialiasing/spacing tolerance. |
 | T01 | `/dev/v3/T01` | 768x1024@1x | 8.84% | 8.84% | Parity within minor font/antialiasing/spacing tolerance. |
-| T02 | `/dev/v3/T02` | 768x1024@1x | 80.74% | 81.07% | Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2. |
+| T02 | `/dev/v3/T02` | 768x1024@1x | 80.74% | 81.08% | Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2. |
 | T03 | `/dev/v3/T03` | 1024x768@1x | 9.56% | 26.71% | Parity within minor font/antialiasing/spacing tolerance. |
 | T04 | `/dev/v3/T04` | 1024x768@1x | 47.30% | 48.99% | Fixture opens Sermon (duration 47 saving) instead of MC2; Runsheet Studio wordmark + scrim over rail differ from rev5. |
 | T05 | `/dev/v3/T05` | 1024x768@1x | 8.16% | 8.16% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -198,7 +198,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | B04 | `/dev/v3/B04` | 390x844@2x | 15.05% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B05 | `/dev/v3/B05` | 390x844@2x | 15.71% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B06 | `/dev/v3/B06` | 390x844@2x | 15.83% | Minor sheet scroll/field height variance (~8px vertical shift). |
-| B07 | `/dev/v3/B07` | 390x844@2x | 9.37% | Parity within minor font/antialiasing/spacing tolerance. |
+| B07 | `/dev/v3/B07` | 390x844@2x | 9.36% | Parity within minor font/antialiasing/spacing tolerance. |
 | B08 | `/dev/v3/B08` | 390x844@2x | 9.56% | Parity within minor font/antialiasing/spacing tolerance. |
 | B09 | `/dev/v3/B09` | 390x844@2x | 9.44% | Parity within minor font/antialiasing/spacing tolerance. |
 | B10 | `/dev/v3/B10` | 390x844@2x | 11.08% | Parity within minor font/antialiasing/spacing tolerance. |

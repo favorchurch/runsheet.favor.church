@@ -23,8 +23,11 @@ const RELEASE_SCRIPT =
 const memory = new Map<string, { token: string; until: number }>();
 
 export interface Lease {
-  /** True only when Redis (or memory) confirms this request still holds the lease; extends it. Check before each write. */
-  renew(): Promise<boolean>;
+  /**
+   * 'ok' only when Redis (or memory) confirms this request still holds the lease; extends it. Check before
+   * each write. 'lost' is final; 'unknown' means Redis did not answer.
+   */
+  renew(): Promise<RenewResult>;
   /** Stops renewing and deletes the lease if it is still ours. */
   release(): Promise<void>;
 }
@@ -36,7 +39,7 @@ function newToken(): string {
 }
 
 /** 'lost' is certain (gone or someone else's); 'unknown' means Redis did not answer. */
-type RenewResult = 'ok' | 'lost' | 'unknown';
+export type RenewResult = 'ok' | 'lost' | 'unknown';
 
 async function renewOnce(key: string, token: string): Promise<RenewResult> {
   if (isRedisEnabled()) {
@@ -94,11 +97,11 @@ export async function claimLease(key: string): Promise<LeaseClaim> {
     status: 'held',
     lease: {
       async renew() {
-        if (lost) return false;
+        if (lost) return 'lost';
         // Before a write only a confirmed renewal counts; an unanswered one fails closed for this write.
         const result = await renewOnce(key, token).catch((): RenewResult => 'unknown');
         if (result === 'lost') lost = true;
-        return result === 'ok';
+        return result;
       },
       async release() {
         clearInterval(timer);

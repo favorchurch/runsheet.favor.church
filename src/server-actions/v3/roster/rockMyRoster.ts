@@ -39,6 +39,50 @@ const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
 const OR_CHUNK_SIZE = 10;
 const orFilter = (property: string, ids: number[]) => ids.map((id) => `${property} eq ${id}`).join(' or ');
 
+/**
+ * Rock's REST OData returns no continuation link, so every list read pages
+ * itself by key: `Id asc` order, `$top`, and `Id gt <last id>` for the next
+ * page, until a short page. Keyset paging cannot skip a row when an earlier
+ * one is deleted mid-read. More than MAX_PAGES full pages throws instead of
+ * returning a silently partial list, so callers fail closed (an error, never
+ * a missing assignment).
+ */
+export const PAGE_SIZE = 500;
+export const MAX_PAGES = 20;
+
+export class RockPagingLimitError extends Error {
+  constructor(path: string) {
+    super(`Rock read of ${path} passed ${PAGE_SIZE * MAX_PAGES} rows`);
+    this.name = 'RockPagingLimitError';
+  }
+}
+
+async function readAllPages(
+  path: string,
+  params: { $filter: string; $select: string },
+  noCache?: boolean,
+): Promise<any[]> {
+  const rows: any[] = [];
+  let lastId: number | null = null;
+  for (let page = 0; page <= MAX_PAGES; page++) {
+    const filter: string = lastId === null ? params.$filter : `(${params.$filter}) and Id gt ${lastId}`;
+    const batch = ((await rockGet(
+      path,
+      { $filter: filter, $select: params.$select, $orderby: 'Id asc', $top: PAGE_SIZE },
+      noCache,
+    )) || []) as any[];
+    if (batch.length === 0) return rows;
+    if (page === MAX_PAGES) throw new RockPagingLimitError(path);
+    rows.push(...batch);
+    if (batch.length < PAGE_SIZE) return rows;
+    const next = Number(batch[batch.length - 1]?.Id);
+    // A page without a rising Id cannot be continued safely.
+    if (!Number.isInteger(next) || (lastId !== null && next <= lastId)) throw new RockPagingLimitError(path);
+    lastId = next;
+  }
+  throw new RockPagingLimitError(path);
+}
+
 async function readChunked(
   path: string,
   ids: number[],
@@ -50,22 +94,20 @@ async function readChunked(
   const batches: number[][] = [];
   for (let i = 0; i < unique.length; i += OR_CHUNK_SIZE) batches.push(unique.slice(i, i + OR_CHUNK_SIZE));
   const pages = await Promise.all(
-    batches.map(
-      (batch) =>
-        rockGet(
-          path,
-          {
-            $filter: options.extraFilter
-              ? `(${orFilter(property, batch)}) and ${options.extraFilter}`
-              : orFilter(property, batch),
-            $select: select,
-            $top: 500,
-          },
-          options.noCache,
-        ) as Promise<any[] | null>,
+    batches.map((batch) =>
+      readAllPages(
+        path,
+        {
+          $filter: options.extraFilter
+            ? `(${orFilter(property, batch)}) and ${options.extraFilter}`
+            : orFilter(property, batch),
+          $select: select,
+        },
+        options.noCache,
+      ),
     ),
   );
-  return pages.flatMap((page) => page || []);
+  return pages.flat();
 }
 
 const ATTENDANCE_SELECT =
@@ -89,11 +131,11 @@ export interface AttendanceRow {
  */
 export async function fetchAliasIds(personId: number): Promise<number[]> {
   if (!Number.isInteger(personId) || personId <= 0) return [];
-  const rows = ((await rockGet(
+  const rows = (await readAllPages(
     '/PersonAlias',
-    { $filter: `PersonId eq ${personId}`, $select: 'Id,PersonId', $top: 100 },
+    { $filter: `PersonId eq ${personId}`, $select: 'Id,PersonId' },
     true,
-  )) || []) as Array<{ Id: number; PersonId: number }>;
+  )) as Array<{ Id: number; PersonId: number }>;
   // Re-checked in memory so a malformed reply can never widen the set.
   return rows.filter((r) => Number(r.PersonId) === personId).map((r) => Number(r.Id)).filter((id) => id > 0);
 }
@@ -132,12 +174,10 @@ export async function fetchAttendanceRow(attendanceId: number): Promise<Attendan
 }
 
 async function fetchDeclineReasons(): Promise<DeclineReasonOption[]> {
-  const rows = ((await rockGet('/DefinedValues', {
+  const rows = (await readAllPages('/DefinedValues', {
     $filter: `DefinedTypeId eq ${DECLINE_REASON_DEFINED_TYPE_ID} and IsActive eq true`,
     $select: 'Id,Value,Order',
-    $orderby: 'Order asc',
-    $top: 100,
-  })) || []) as Array<{ Id: number; Value: string; Order?: number }>;
+  })) as Array<{ Id: number; Value: string; Order?: number }>;
   return rows
     .sort((a, b) => (a.Order ?? 0) - (b.Order ?? 0))
     .map((r) => ({ id: Number(r.Id), label: String(r.Value || '').trim() }))
@@ -251,19 +291,18 @@ export async function attachRunsheets(
 ): Promise<MyAssignment[]> {
   if (hydrated.length === 0) return [];
   const [channels, growSchedules, kidsScheduleIds] = await Promise.all([
-    rockGet('/ContentChannels', {
+    readAllPages('/ContentChannels', {
       $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`,
       $select: 'Id,Name,ContentChannelTypeId',
-      $orderby: 'Id desc',
-      $top: 500,
-    }) as Promise<Array<{ Id: number; Name: string; ContentChannelTypeId?: number }> | null>,
+    }) as Promise<Array<{ Id: number; Name: string; ContentChannelTypeId?: number }>>,
     fetchGrowSchedules(),
     fetchKidsScheduleIds(),
   ]);
   const growScheduleIds = new Set(growSchedules.map((s) => s.id));
 
   const viewableBySlot = new Map<string, { channelId: number; title: string }[]>();
-  for (const channel of channels || []) {
+  // Newest first, so the fallback pick in a slot is the most recent runsheet.
+  for (const channel of [...channels].reverse()) {
     const title = typeof channel?.Name === 'string' ? channel.Name : '';
     if (!title || channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) continue;
     if (isMasterTemplateName(title)) continue;

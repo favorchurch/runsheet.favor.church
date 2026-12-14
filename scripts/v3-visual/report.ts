@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from 'fs/promises';
 import { dirname, join } from 'path';
-import type { PrototypeCompareRecord, RenderCaptureRecord, VisualRunSummary } from './capture';
+import { isCaptureFailure, type PrototypeCompareRecord, type RenderCaptureRecord, type VisualRunSummary } from './capture';
 
 const MATERIAL_THRESHOLD = 0.15;
 
@@ -194,7 +194,8 @@ function prototypeDiffSection(records: PrototypeCompareRecord[]): string {
 
   const unchanged = records.filter((r) => r.status === 'compared' && r.diffRatio !== null && r.diffRatio <= 0.005);
   const changed = records.filter((r) => r.status === 'compared' && r.diffRatio !== null && r.diffRatio > 0.005);
-  const missing = records.filter((r) => r.status !== 'compared');
+  const missing = records.filter((r) => r.status === 'missing-rev6');
+  const errored = records.filter((r) => r.status === 'error');
   const hasD16 = missing.some((r) => r.id === 'D16');
 
   const unchangedSuffix = unchanged.length > 0 ? ` (\`${unchanged.map((r) => r.id).join('`, `')}\`)` : '';
@@ -205,6 +206,9 @@ function prototypeDiffSection(records: PrototypeCompareRecord[]): string {
     '',
     `- **Unchanged (≤ 0.50% pixel diff)**: ${unchanged.length} screens${unchangedSuffix} — Home, Roster, Services, Sign-in, and Templates remain unchanged per \`CHANGES-vs-rev5.md\` (with \`D01\`–\`D23\` / \`M43\`–\`M45\` in the Rev6 prototype still showing the Rev5 wordmark/copy prior to the Batch addition's section 13 "Runsheet Studio" update).`,
     `- **Missing in Rev6 re-renders**: ${missing.length}${missing.length > 0 ? ` (${missing.map((r) => `\`${r.id}\``).join(', ')}${hasD16 ? '; `D16` was not in `shot-rev5-screens.mjs`' : ''})` : ''}.`,
+    ...(errored.length > 0
+      ? [`- **Comparison errors**: ${errored.length} (${errored.map((r) => `\`${r.id}\`: ${r.error ?? 'error'}`).join('; ')}).`]
+      : []),
     `- **Changed (> 0.50% pixel diff)**: ${changed.length} screens — every change corresponds to \`CHANGES-vs-rev5.md\` (unified \`ServiceWorkspace\` replacing \`Live()\`, 52px workspace bar under 900px, read-first live opening at campus time line, \`Runsheet\` tab highlighted for services while templates keep \`Services\`, bulk edit \`Auto\` / \`View only\` headers and \`View\` button, and \`manage.js\` batch options on \`M46\`–\`M52\`).`,
     '',
     '| Render ID | Diff vs Rev5 | Change Category |',
@@ -283,15 +287,13 @@ export function generateRenderParityMarkdown(summary: VisualRunSummary): string 
   const batch = summary.captures.filter((c) => c.suite === 'batch');
   const rev6 = summary.captures.filter((c) => c.suite === 'rev6');
 
-  const okCount = summary.captures.filter((c) => c.status === 'ok').length;
+  const okCount = summary.captures.filter((c) => c.status === 'ok' && !c.sizeMismatch).length;
   const missingIds = summary.captures.filter((c) => c.status === 'missing-route').map((c) => c.id);
   const overflowCount = summary.captures.filter((c) => (c.overflowX ?? 0) > 0).length;
-  const errorCount = summary.captures.filter(
-    (c) => c.pageErrors.length > 0 || c.status === 'error' || c.status === 'missing-reference',
-  ).length;
+  const errorCount = summary.captures.filter(isCaptureFailure).length;
 
   const material = summary.captures.filter(
-    (c) => c.status !== 'ok' || (c.diffRatio !== null && c.diffRatio > MATERIAL_THRESHOLD),
+    (c) => c.status !== 'ok' || c.sizeMismatch || (c.diffRatio !== null && c.diffRatio > MATERIAL_THRESHOLD),
   );
   const missingSuffix = missingIds.length > 0 ? ` (\`${missingIds.join('`, `')}\`)` : '';
 
