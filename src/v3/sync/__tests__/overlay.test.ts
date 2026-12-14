@@ -44,6 +44,20 @@ describe('applyLocalEdits', () => {
     expect(sermon.fields).toBe(byId(plan.activities, SERMON).fields);
   });
 
+  it('keeps the last valid duration while the typed one is invalid; an invalid title shows as typed', () => {
+    const rows = applyLocalEdits(
+      plan.activities,
+      snapshot([
+        { itemId: SERMON, field: 'DURATION', value: 'ab', lastValid: '47', state: 'invalid', loaded: '45' },
+        { itemId: 10, field: 'ACTIVITYTITLE', value: '', lastValid: 'Worship', state: 'invalid', loaded: 'Worship' },
+      ]),
+      plan,
+    );
+    expect(byId(rows, SERMON).durationMinutes).toBe(47);
+    expect(byId(rows, 12).plannedStartMinutes - byId(plan.activities, 12).plannedStartMinutes).toBe(2);
+    expect(byId(rows, 10).titleText).toBe('');
+  });
+
   it('keeps a confirmed value until the plan reloads with something newer, then the plan wins', () => {
     const loaded = { ...byId(plan.activities, SERMON), fields: { DURATION: '45' } };
     const entry = { itemId: SERMON, field: 'DURATION', value: '50', state: 'saved' as const, loaded: '45' };

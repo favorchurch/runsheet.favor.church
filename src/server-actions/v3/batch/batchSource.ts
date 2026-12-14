@@ -1,7 +1,6 @@
 import 'server-only';
 
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { expandIcalOccurrences } from '@/lib/scheduleOccurrences';
 import type { ServiceType } from '@/lib/v3/schedule/scheduleCategory';
@@ -13,11 +12,8 @@ interface ScheduleCalendar {
   effectiveEndDate: string | null;
 }
 
-async function loadCalendar(type: ServiceType, scheduleId: number): Promise<ScheduleCalendar | null> {
-  if (type === 'grow') {
-    const grow = (await fetchGrowSchedules()).find((s) => s.id === scheduleId);
-    return grow ? { iCalendarContent: grow.iCalendarContent, effectiveEndDate: grow.effectiveEndDate ?? null } : null;
-  }
+/** The schedule's calendar read uncached, so a course or schedule Rock just extended plans every new date (Grow included). */
+async function loadCalendar(scheduleId: number): Promise<ScheduleCalendar | null> {
   const rows = ((await rockGet(
     '/Schedules',
     { $filter: `Id eq ${scheduleId}`, $select: 'Id,iCalendarContent,EffectiveEndDate' },
@@ -41,7 +37,7 @@ export async function loadBatchOptions(
   const onDate = await loadScheduleChoices(campus, type, date, { noCache: true });
   let occurrences: Occurrence[] = [];
   if (onDate.some((s) => s.id === scheduleId)) {
-    const calendar = await loadCalendar(type, scheduleId);
+    const calendar = await loadCalendar(scheduleId);
     if (calendar?.iCalendarContent) {
       occurrences = expandIcalOccurrences(calendar.iCalendarContent, date, calendar.effectiveEndDate);
     }

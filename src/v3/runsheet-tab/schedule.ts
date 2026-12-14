@@ -95,17 +95,25 @@ export interface TodayService extends TabService {
 
 /**
  * The service the Runsheet tab opens (SPEC 13.1, R10): the one asked for when it is one of today's,
- * otherwise the one running now (first activity start to planned end, campus time; when two overlap,
- * the one that started last), otherwise the next one today, otherwise the last one. Only today's
- * services can be chosen.
+ * otherwise the one running now (first activity start to planned end, campus time), otherwise the
+ * next one today, otherwise the last one. Order comes from each plan's window, never the row order
+ * or the time in a channel name: when two run at once the one whose window starts last wins, and a
+ * tie keeps the earlier row. Only today's services can be chosen.
  */
 export function chooseService<T extends TodayService>(today: readonly T[], requestedId: number | null, now: Date): T | null {
   if (today.length === 0) return null;
   const requested = requestedId === null ? undefined : today.find((service) => service.id === requestedId);
   if (requested) return requested;
   const phase = (service: T) => servicePhase(service.dateKey, service.window, readCampusClock(now, service.timeZone));
-  const running = today.filter((service) => phase(service) === 'running');
-  return running[running.length - 1] ?? today.find((service) => phase(service) === 'upcoming') ?? today[today.length - 1];
+  const pick = (phaseName: 'running' | 'upcoming' | 'past', latest: boolean) =>
+    today
+      .filter((service) => phase(service) === phaseName)
+      .reduce<T | undefined>(
+        (kept, service) =>
+          !kept || (latest ? service.window.start > kept.window.start : service.window.start < kept.window.start) ? service : kept,
+        undefined,
+      );
+  return pick('running', true) ?? pick('upcoming', false) ?? pick('past', true) ?? today[today.length - 1];
 }
 
 /** "Sunday Service, Sun 20 Dec, 9:00 AM". */

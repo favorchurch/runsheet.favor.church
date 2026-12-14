@@ -38,7 +38,6 @@ export function createServerBindings({
       const { applyOfflineBatch } = await import('@/server-actions/v3/plan/applyOfflineBatch');
       return applyOfflineBatch({ channelId, ops });
     },
-    restore: (snapshot) => restoreActivity({ channelId, snapshot }),
     loadPlan: async () => {
       const { getServicePlan } = await import('@/server-actions/v3/plan/getServicePlan');
       const result = await getServicePlan(channelId);

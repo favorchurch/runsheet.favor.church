@@ -859,8 +859,8 @@ textarea.v3-inp {
 .v3-brand-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--s2);
+  justify-content: flex-start;
+  gap: calc(var(--s5) + var(--s1));
   padding: 0 0 var(--s5) var(--s1);
 }
 .v3-brand {
