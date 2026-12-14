@@ -133,7 +133,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | M05 | `/dev/v3/M05` | 390x844@2x | 8.85% | 9.08% | Parity within minor font/antialiasing/spacing tolerance. |
 | M06 | `/dev/v3/M06` | 390x844@2x | 7.75% | 8.26% | Parity within minor font/antialiasing/spacing tolerance. |
 | M07 | `/dev/v3/M07` | 390x844@2x | 10.55% | 10.17% | Parity within minor font/antialiasing/spacing tolerance. |
-| M08 | `/dev/v3/M08` | 390x844@2x | 7.01% | 7.01% | Parity within minor font/antialiasing/spacing tolerance. |
+| M08 | `/dev/v3/M08` | 390x844@2x | 7.00% | 7.00% | Parity within minor font/antialiasing/spacing tolerance. |
 | M09 | `/dev/v3/M09` | 390x844@2x | 9.02% | 9.02% | Parity within minor font/antialiasing/spacing tolerance. |
 | M10 | `/dev/v3/M10` | 390x844@2x | 11.16% | 11.28% | Parity within minor font/antialiasing/spacing tolerance. |
 | M11 | `/dev/v3/M11` | 390x844@2x | 6.01% | 6.01% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -186,7 +186,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | S01 | `/dev/v3/S01` | 320x640@2x | 10.61% | 10.68% | Parity within minor font/antialiasing/spacing tolerance. |
 | S02 | `/dev/v3/S02` | 320x640@2x | 11.58% | 72.55% | Parity within minor font/antialiasing/spacing tolerance. |
 | T01 | `/dev/v3/T01` | 768x1024@1x | 8.84% | 8.84% | Parity within minor font/antialiasing/spacing tolerance. |
-| T02 | `/dev/v3/T02` | 768x1024@1x | 80.74% | 81.08% | Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2. |
+| T02 | `/dev/v3/T02` | 768x1024@1x | 80.74% | 81.07% | Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2. |
 | T03 | `/dev/v3/T03` | 1024x768@1x | 9.56% | 26.71% | Parity within minor font/antialiasing/spacing tolerance. |
 | T04 | `/dev/v3/T04` | 1024x768@1x | 47.30% | 48.99% | Fixture opens Sermon (duration 47 saving) instead of MC2; Runsheet Studio wordmark + scrim over rail differ from rev5. |
 | T05 | `/dev/v3/T05` | 1024x768@1x | 8.16% | 8.16% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -202,7 +202,7 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | B04 | `/dev/v3/B04` | 390x844@2x | 15.05% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B05 | `/dev/v3/B05` | 390x844@2x | 15.71% | Minor sheet scroll/field height variance (~8px vertical shift). |
 | B06 | `/dev/v3/B06` | 390x844@2x | 15.83% | Minor sheet scroll/field height variance (~8px vertical shift). |
-| B07 | `/dev/v3/B07` | 390x844@2x | 9.35% | Parity within minor font/antialiasing/spacing tolerance. |
+| B07 | `/dev/v3/B07` | 390x844@2x | 9.36% | Parity within minor font/antialiasing/spacing tolerance. |
 | B08 | `/dev/v3/B08` | 390x844@2x | 9.56% | Parity within minor font/antialiasing/spacing tolerance. |
 | B09 | `/dev/v3/B09` | 390x844@2x | 9.44% | Parity within minor font/antialiasing/spacing tolerance. |
 | B10 | `/dev/v3/B10` | 390x844@2x | 11.08% | Parity within minor font/antialiasing/spacing tolerance. |
@@ -255,8 +255,8 @@ Compared all 88 revision 5 reference PNGs (`runsheet-v3-design/prototype/renders
 | R6-G04 | `/dev/v3/R6-G04` | 390x844@2x | 16.64% | Horizontal/vertical end scroll position + footer alignment variance. |
 | R6-G05 | `/dev/v3/R6-G05` | 390x844@2x | 36.42% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
 | R6-G06 | `/dev/v3/R6-G06` | 390x844@2x | 42.64% | Prototype ref shows simulated number/QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
-| R6-G07 | `/dev/v3/R6-G07` | 390x844@2x | 44.00% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
-| R6-G08 | `/dev/v3/R6-G08` | 390x844@2x | 58.79% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
+| R6-G07 | `/dev/v3/R6-G07` | 390x844@2x | 41.42% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
+| R6-G08 | `/dev/v3/R6-G08` | 390x844@2x | 53.29% | Prototype ref shows simulated QWERTY keyboard (test aid); /dev/v3 renders real CellBar at bottom. |
 | R6-G09 | `/dev/v3/R6-G09` | 390x844@2x | 13.75% | Parity within minor font/antialiasing/spacing tolerance. |
 | R6-G10 | `/dev/v3/R6-G10` | 390x844@2x | 15.49% | Bulk team Platform emphasis: slight column scroll/header spacing variance. |
 | R6-G11 | `/dev/v3/R6-G11` | 390x844@2x | 15.22% | Bulk view popover position/scroll variance. |
