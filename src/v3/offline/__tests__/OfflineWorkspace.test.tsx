@@ -7,7 +7,9 @@ import type { ApplyOfflineBatchResult, OfflineOp, OfflineOpResult, ServicePlan }
 import type { MenuItem } from '@/v3/ui';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { OfflineWorkspace, offlineMenuItems, type OfflineServer } from '../OfflineWorkspace';
-import { OfflineStore, createMemoryArea } from '../store';
+import { createDraft, recordField } from '../draft';
+import { OfflineStore, createMemoryArea, toCachedServicePlan } from '../store';
+import type { OfflineDraft } from '../types';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('../styles', () => ({}));
@@ -341,6 +343,69 @@ describe('reconnect', () => {
       const onDevice = ((await store.loadDraft(MARA, 2291))?.fields ?? []).map((f) => f.value);
       expect([...sentValues, ...onDevice]).toContain('Sermon part 4');
     });
+  });
+
+  it('keeps a value typed during a sync into a field that was held back as invalid, and sends it next', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    // Made offline: an emptied title (held back, it cannot be sent) and a valid change that is sent.
+    let made = createDraft(MARA, plan.channelId, toCachedServicePlan(plan));
+    made = recordField(made, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: '', loaded: 'Sermon' });
+    made = recordField(made, { itemId: ACT.mc2, field: 'LIGHTING', value: 'Haze', loaded: '' });
+    await store.saveDraft(made);
+
+    let answer!: () => void;
+    const gate = new Promise<void>((resolve) => (answer = resolve));
+    const { server: srv } = setup({ offline: false, store, plan, editingId: ACT.sermon });
+    const real = srv.applyBatch.getMockImplementation()!;
+    srv.applyBatch.mockImplementationOnce(async (ops: OfflineOp[]) => {
+      await gate;
+      return real(ops);
+    });
+    // The sync is on its way; the person fixes the title meanwhile.
+    await waitFor(() => expect(srv.applyBatch).toHaveBeenCalledTimes(1));
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon, part 2' } });
+    await act(async () => answer());
+
+    await waitFor(() =>
+      expect(srv.applyBatch.mock.calls.flatMap(([ops]) => ops)).toContainEqual(
+        expect.objectContaining({ kind: 'saveField', field: 'ACTIVITYTITLE', baseValue: 'Sermon', value: 'Sermon, part 2' }),
+      ),
+    );
+  });
+
+  it('a change typed before a waiting review loads from the device goes out on the next sync', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    const waiting: OfflineDraft = {
+      ...createDraft(MARA, plan.channelId, toCachedServicePlan(plan)),
+      status: 'review',
+      review: {
+        synced: 0,
+        others: 0,
+        othersBy: [],
+        cards: [{ id: 'f-1', kind: 'field', itemId: ACT.mc2, title: 'MC2', field: 'LIGHTING', fieldLabel: 'Lighting', mine: 'a', theirs: 'b' }],
+        decisions: {},
+        applied: [],
+      },
+    };
+    await store.saveDraft(waiting);
+    const realLoad = store.loadDraft.bind(store);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    store.loadDraft = async (...args) => {
+      await gate;
+      return realLoad(...args);
+    };
+
+    setup({ offline: true, store, plan, editingId: ACT.sermon });
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
+    await act(async () => release());
+
+    await waitFor(async () => expect((await realLoad(MARA, 2291))?.fields.map((f) => f.value)).toEqual(['Sermon part 3']));
+    expect((await realLoad(MARA, 2291))?.status).toBe('local');
   });
 
   it('Discard removes the changes only after confirming', async () => {

@@ -100,7 +100,7 @@
 }
 .v3-brand-sub {
   display: block;
-  margin-top: 2px;
+  margin-top: var(--brand-sub-gap);
   font: 400 var(--t-m) / 1 var(--f-ui);
   letter-spacing: 0;
   color: var(--nav-muted);
