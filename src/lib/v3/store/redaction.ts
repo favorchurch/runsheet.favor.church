@@ -7,8 +7,6 @@ const MAX_FIELD_KEY_LENGTH = 120;
 const MAX_VALUE_LENGTH = 10_000;
 const MAX_SUMMARY_LENGTH = 500;
 const PREVIEW_VALUE_LENGTH = 80;
-/** Shorter removed strings are too generic to flag a summary as quoting restricted text. */
-const MIN_REMOVED_TEXT_LENGTH = 3;
 
 const NORMALIZED_PREACHER_NOTES_KEY = normalizeKeyToken(PREACHER_NOTES_ATTRIBUTE_KEY);
 const NORMALIZED_PREACHER_NOTES_GUID = normalizeKeyToken(PREACHER_NOTES_ATTRIBUTE_GUID);
@@ -101,24 +99,22 @@ export function isRestrictedChangeFieldKey(rawFieldKey: string): boolean {
 
 /**
  * Sanitizes a caller-supplied version snapshot summary. When any change in the save touches
- * restricted preacher notes the summary is replaced with `"Preacher notes changed"`, since a
- * free-text summary could carry note content. A summary that quotes text removed from the
- * snapshot (`removedSnapshotText`, from `sanitizeSnapshotWithRemovedText`) is dropped.
+ * restricted preacher notes the summary is replaced with `"Preacher notes changed"`. When the
+ * snapshot itself had restricted content removed (`snapshotRedacted`, from
+ * `sanitizeSnapshotWithRedactions`) the summary is dropped, since free text could quote any
+ * part of the removed notes.
  */
 export function sanitizeSnapshotSummary(
   summary: string | null | undefined,
   entries: readonly Pick<V3ChangeEntryInput, 'fieldKey'>[],
-  removedSnapshotText: ReadonlySet<string> = new Set(),
+  snapshotRedacted = false,
 ): string | null {
   if (entries.some((entry) => isRestrictedChangeFieldKey(entry.fieldKey))) {
     return PREACHER_NOTES_CHANGE_SUMMARY;
   }
   const trimmed = typeof summary === 'string' ? summary.trim() : '';
+  if (snapshotRedacted) return null;
   if (!trimmed) return null;
-  const lowered = trimmed.toLowerCase();
-  for (const removed of removedSnapshotText) {
-    if (lowered.includes(removed)) return null;
-  }
   return trimmed.length > MAX_SUMMARY_LENGTH ? `${trimmed.slice(0, MAX_SUMMARY_LENGTH - 1)}…` : trimmed;
 }
 
@@ -191,33 +187,9 @@ function isRestrictedRecord(value: unknown, allowWrapper = true): boolean {
   return false;
 }
 
-/** Collects lowercase string leaves of a removed subtree, descending into JSON-encoded strings. */
-function collectRemovedText(value: unknown, out: Set<string>, depth = 0): void {
-  if (depth > 20) return;
-  if (typeof value === 'string') {
-    const text = value.trim();
-    if (text.length >= MIN_REMOVED_TEXT_LENGTH) out.add(text.toLowerCase());
-    if (/^[[{]/.test(text)) {
-      try {
-        collectRemovedText(JSON.parse(text), out, depth + 1);
-      } catch {
-        // not JSON: the raw string is already collected
-      }
-    }
-    return;
-  }
-  if (Array.isArray(value)) {
-    for (const entry of value) collectRemovedText(entry, out, depth + 1);
-    return;
-  }
-  if (isPlainRecord(value)) {
-    for (const nested of Object.values(value)) collectRemovedText(nested, out, depth + 1);
-  }
-}
-
 interface SnapshotSanitizeContext {
   seen: WeakSet<object>;
-  removedText: Set<string>;
+  redacted: boolean;
 }
 
 function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unknown {
@@ -231,7 +203,7 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
     const out: unknown[] = [];
     for (const entry of value) {
       if (isRestrictedRecord(entry)) {
-        collectRemovedText(entry, ctx.removedText);
+        ctx.redacted = true;
         continue;
       }
       out.push(sanitizeSnapshotNode(entry, ctx));
@@ -245,7 +217,7 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
     const out: Record<string, unknown> = {};
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
       if (isRestrictedPreacherNoteField(key) || isRestrictedRecord(nested)) {
-        collectRemovedText(nested, ctx.removedText);
+        ctx.redacted = true;
         continue;
       }
       out[key] = sanitizeSnapshotNode(nested, ctx);
@@ -258,16 +230,16 @@ function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unk
 
 /**
  * Recursively removes restricted preacher-note keys/values from a version snapshot payload
- * before it is persisted, and reports the text it removed so a caller-supplied summary that
- * quotes it can be dropped. A root that is itself a restricted record becomes `{}`.
+ * before it is persisted, and reports whether anything was removed so a caller-supplied
+ * summary can be dropped. A root that is itself a restricted record becomes `{}`.
  */
-export function sanitizeSnapshotWithRemovedText<T>(value: T): { snapshot: T; removedText: Set<string> } {
-  const ctx: SnapshotSanitizeContext = { seen: new WeakSet<object>(), removedText: new Set<string>() };
+export function sanitizeSnapshotWithRedactions<T>(value: T): { snapshot: T; redacted: boolean } {
   if (isRestrictedRecord(value)) {
-    collectRemovedText(value, ctx.removedText);
-    return { snapshot: {} as T, removedText: ctx.removedText };
+    return { snapshot: {} as T, redacted: true };
   }
-  return { snapshot: sanitizeSnapshotNode(value, ctx) as T, removedText: ctx.removedText };
+  const ctx: SnapshotSanitizeContext = { seen: new WeakSet<object>(), redacted: false };
+  const snapshot = sanitizeSnapshotNode(value, ctx) as T;
+  return { snapshot, redacted: ctx.redacted };
 }
 
 /**
@@ -275,5 +247,5 @@ export function sanitizeSnapshotWithRemovedText<T>(value: T): { snapshot: T; rem
  * payload before it is persisted to the store.
  */
 export function sanitizeSnapshotForStorage<T>(value: T): T {
-  return sanitizeSnapshotWithRemovedText(value).snapshot;
+  return sanitizeSnapshotWithRedactions(value).snapshot;
 }

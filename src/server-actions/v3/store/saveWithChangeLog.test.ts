@@ -307,7 +307,7 @@ describe('v3SaveRunsheetWithHistory', () => {
         deletedItemIds: [],
         columns: [],
         changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
-        snapshot: { title: 'MNL Service', PreacherNotes: 'SecretSermonText' },
+        snapshot: { title: 'MNL Service', PreacherNotes: 'SecretSermonText about Advent' },
         snapshotSummary: 'Renamed; notes say SecretSermonText',
       });
 
