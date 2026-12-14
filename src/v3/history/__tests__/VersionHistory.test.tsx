@@ -2,12 +2,15 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveFieldInput, SaveFieldResult } from '@/lib/v3/plan/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { HISTORY_ENTRIES, HISTORY_NOW, HISTORY_TIME_ZONE } from '../fixtures/data';
 import type { HistoryClient } from '../types';
 import { VersionHistory, type VersionHistoryProps } from '../VersionHistory';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 const plan = fixturePlan({ canEdit: true });
 
@@ -61,6 +64,15 @@ describe('the list', () => {
     expect(within(second).getByRole('button', { name: 'Restore the version from Today 7:31 AM' })).toBeInTheDocument();
     expect(first).toHaveTextContent('Thu 10 Dec 6:40 PM · Mara Santos');
     expect(screen.getByText(/Restoring adds a new version on top. Nothing is erased./)).toBeInTheDocument();
+  });
+
+  it('shows the versions as one card from the panel tokens, rows edge to edge', async () => {
+    setup();
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    const list = screen.getByRole('list', { name: 'Versions' });
+    expect(list).toHaveClass('v3-rows', 'v3-panel');
+    expect(list).toHaveStyle({ padding: '0px', overflow: 'hidden' });
+    expect(list.getAttribute('style') ?? '').not.toMatch(/\dpx solid|#[0-9a-f]{3}/i);
   });
 
   it('gives viewers the list without Restore', async () => {

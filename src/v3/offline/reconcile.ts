@@ -10,6 +10,7 @@ import {
   type PlanFailureReason,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { activityTitle, fieldLabel, offlineFieldError, orderAfterMoves } from './draft';
 import { toCachedServicePlan } from './store';
 import type {
@@ -63,7 +64,8 @@ type Result = OfflineOpResult['result'];
 /** Refusals that sending again cannot change. A network or Rock error can. */
 const PERMANENT: ReadonlySet<PlanFailureReason> = new Set(['invalid', 'rejected', 'unauthorized']);
 
-const isInvalid = (f: DraftField) => offlineFieldError(f.field, f.value) !== null;
+/** Held back from the batch: fails a client check, or carries a base the server's schema refuses (and with it the whole batch). */
+const isInvalid = (f: DraftField) => offlineFieldError(f.field, f.value) !== null || (f.base?.length ?? 0) > MAX_FIELD_VALUE_LENGTH;
 const isPermanent = (result: Result | undefined) => result?.status === 'failed' && PERMANENT.has(result.reason);
 
 /** The batch was refused before any op ran: edit access changed, or the runsheet is gone or hidden. */
