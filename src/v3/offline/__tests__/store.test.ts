@@ -141,6 +141,18 @@ describe('IndexedDB area', () => {
     expect(await area!.keys('plans')).toEqual([]);
   });
 
+  it('opens a new connection after another tab deletes the database (sign-out), so writes still land', async () => {
+    const factory = createFakeIndexedDb();
+    const area = await openIndexedDbArea(factory);
+    await area!.put('drafts', 'a', { n: 1 });
+    // Another tab signs out: this connection is asked to close and does.
+    factory.versionChange();
+    await area!.put('drafts', 'b', { n: 2 });
+    expect(await area!.get('drafts', 'b')).toEqual({ n: 2 });
+    expect(await area!.keys('drafts')).toEqual(['a', 'b']);
+    expect(factory.opened).toEqual([OFFLINE_DB_NAME, OFFLINE_DB_NAME]);
+  });
+
   it('resolves null when IndexedDB is missing or refuses to open', async () => {
     expect(await openIndexedDbArea(undefined)).toBeNull();
     expect(await openIndexedDbArea(createFakeIndexedDb({ refuse: true }))).toBeNull();
