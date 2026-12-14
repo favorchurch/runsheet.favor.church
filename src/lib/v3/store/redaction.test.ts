@@ -43,6 +43,25 @@ describe('V3 store preacher-note redaction and summaries', () => {
     expect(sanitized.summary).toBe('Preacher notes changed');
   });
 
+  it('redacts a long field key whose restricted marker sits past the 120-character truncation point', () => {
+    const fieldKey = `${'a'.repeat(130)}PreacherNotes`;
+    const sanitized = sanitizeChangeEntry({
+      itemId: 7,
+      fieldKey,
+      beforeValue: 'Secret Sermon.pdf',
+      afterValue: 'Updated Sermon.pdf',
+      summary: 'Uploaded Updated Sermon.pdf',
+    });
+
+    expect(sanitized).toEqual({
+      itemId: 7,
+      fieldKey: 'a'.repeat(120),
+      beforeValue: null,
+      afterValue: null,
+      summary: PREACHER_NOTES_CHANGE_SUMMARY,
+    });
+  });
+
   it('preserves values and builds human summaries for non-restricted fields', () => {
     const created = sanitizeChangeEntry({
       itemId: 101,
