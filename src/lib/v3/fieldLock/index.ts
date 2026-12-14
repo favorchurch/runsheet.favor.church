@@ -8,9 +8,20 @@ const TTL_SECONDS = 60;
 const RENEW_MS = 20000;
 const WAIT_MS = 2000;
 const RETRY_MS = 25;
+const RELEASE_WAIT_MS = 2000;
 const locks = new Map<string, { token: string; expires: number }>();
 const RENEW = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('pexpire', KEYS[1], ARGV[2]) else return 0 end";
 const RELEASE = "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
+
+async function boundedCommand<T>(command: Array<string | number>, waitMs: number): Promise<T | null> {
+  let timeout: ReturnType<typeof setTimeout>;
+  const limit = new Promise<null>((resolve) => { timeout = setTimeout(() => resolve(null), waitMs); });
+  try {
+    return await Promise.race([redisCommand<T>(command).catch(() => null), limit]);
+  } finally {
+    clearTimeout(timeout!);
+  }
+}
 
 async function claimRedis(key: string, token: string, deadline: number): Promise<boolean> {
   let expired = false;
@@ -56,8 +67,9 @@ export async function acquireFieldLock(channelId: number, itemId: number, field:
       const renew = async (): Promise<boolean> => {
         if (lost) return false;
         if (redis) {
-          const result = await redisCommand<number>(['EVAL', RENEW, 1, key, token, TTL_SECONDS * 1000]).catch(() => null);
-          if (result !== 1) lost = true;
+          const deadline = Date.now() + TTL_SECONDS * 1000;
+          const result = await boundedCommand<number>(['EVAL', RENEW, 1, key, token, TTL_SECONDS * 1000], TTL_SECONDS * 1000);
+          if (result !== 1 || Date.now() >= deadline) lost = true;
         } else {
           const lock = locks.get(key);
           if (lock?.token === token && lock.expires > Date.now()) lock.expires = Date.now() + TTL_SECONDS * 1000;
@@ -69,7 +81,7 @@ export async function acquireFieldLock(channelId: number, itemId: number, field:
       timer.unref?.();
       const release = async () => {
         clearInterval(timer);
-        if (redis) await redisCommand(['EVAL', RELEASE, 1, key, token]).catch(() => null);
+        if (redis) await boundedCommand(['EVAL', RELEASE, 1, key, token], RELEASE_WAIT_MS);
         else if (locks.get(key)?.token === token) locks.delete(key);
       };
       return Object.assign(release, { renew });

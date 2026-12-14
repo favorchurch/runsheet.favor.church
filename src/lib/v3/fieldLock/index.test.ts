@@ -7,6 +7,41 @@ jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest
 afterEach(() => { jest.useRealTimers(); jest.restoreAllMocks(); });
 
 describe('field lock ownership', () => {
+  it('rejects a renewal response received after its lease deadline and a competing claim', async () => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let finish!: (value: number) => void;
+    const pending = new Promise<number>((resolve) => { finish = resolve; });
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') return 'OK' as never;
+      if (String(cmd[1]).includes('pexpire')) return await pending as never;
+      return 1 as never;
+    });
+    const old = (await acquireFieldLock(97, 1, 'AUDIO'))!;
+    const renewal = old.renew();
+    jest.setSystemTime(Date.now() + 60001);
+    const next = (await acquireFieldLock(97, 1, 'AUDIO'))!;
+    finish(1);
+    expect(await renewal).toBe(false);
+    expect(await old.renew()).toBe(false);
+    await old();
+    await next();
+  });
+
+  it('finishes release when Redis never answers', async () => {
+    jest.useFakeTimers();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') return 'OK' as never;
+      return await new Promise<never>(() => {});
+    });
+    const release = (await acquireFieldLock(97, 2, 'AUDIO'))!;
+    let finished = false;
+    void release().then(() => { finished = true; });
+    await jest.advanceTimersByTimeAsync(2000);
+    expect(finished).toBe(true);
+  });
+
   it.each([false, true])('keeps the lease past its original expiry with Redis enabled: %s', async (redis) => {
     jest.useFakeTimers();
     jest.mocked(isRedisEnabled).mockReturnValue(redis);
