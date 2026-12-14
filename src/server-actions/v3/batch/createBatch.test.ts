@@ -11,7 +11,7 @@ import { BATCH_ERRORS } from '@/lib/v3/batch/batchInput';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { CATEGORY_TREE, SATURDAY_5PM, SUNDAY_9AM } from '@/server-actions/v3/services/testRock';
-import { createBatch, type CreateBatchInput } from './createBatch';
+import { BATCH_TIME_BUDGET_MS, createBatch, type CreateBatchInput } from './createBatch';
 import { getBatchOptions } from './getBatchOptions';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -147,12 +147,20 @@ describe('createBatch: Upcoming dates', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
-  it('refuses more than 12 dates for an open-ended schedule', async () => {
+  it('creates every date Rock lists for an open-ended schedule, and refuses one more', async () => {
     asEditor();
     schedules = SCHEDULES.map((s) => (s.Id === 55 ? { ...s, EffectiveEndDate: null } : s));
-    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 13 }));
-    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 12.' } });
+    const options = await getBatchOptions({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55 });
+    const max = options.ok ? options.options.upcoming?.max ?? 0 : 0;
+    expect(max).toBeGreaterThan(12);
+
+    const over = await createBatch(sundayBatch({ mode: 'upcoming', count: max + 1 }));
+    expect(over).toEqual({ ok: false, code: 'validation', fieldErrors: { count: `Enter a number from 2 to ${max}.` } });
     expect(create).not.toHaveBeenCalled();
+
+    const all = await createBatch(sundayBatch({ mode: 'upcoming', count: max }));
+    expect(statuses(all)).toEqual(Array(max).fill('created'));
+    expect(createdTitles()).toEqual(options.ok ? options.options.upcoming?.rows.map((r) => r.title) : []);
   });
 
   it('refuses it when the schedule has no date after the chosen one', async () => {
@@ -327,14 +335,14 @@ describe('createBatch: failures and Try again', () => {
     expect(createdTitles()).toEqual(['MNL Crowne // January 10, 2027 // 9AM']);
   });
 
-  it.each([1, 13, undefined])('refuses a retry with a count of %p and creates nothing', async (count) => {
+  it.each([1, 0, 2.5, undefined])('refuses a retry with a count of %p and creates nothing', async (count) => {
     asEditor();
     const result = await createBatch(sundayBatch({ mode: 'upcoming', count: count as number, only: ['55:2026-12-20'] }));
-    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 12.' } });
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 7.' } });
     expect(create).not.toHaveBeenCalled();
   });
 
-  it.each([8, 12])('accepts a retry with a first-run count of %p past what Rock lists now', async (count) => {
+  it.each([8, 30])('accepts a retry with a first-run count of %p past what Rock lists now', async (count) => {
     asEditor();
     const result = await createBatch(sundayBatch({ mode: 'upcoming', count, only: ['55:2026-12-20'] }));
     expect(statuses(result)).toEqual(['created']);
@@ -352,6 +360,31 @@ describe('createBatch: failures and Try again', () => {
     const result = await createBatch(sundayBatch({ only: ['55:2026-12-27'] }));
     expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { rows: BATCH_ERRORS.rows } });
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it('returns rows it had no time for as failed, retryable, and creates none of them', async () => {
+    asEditor();
+    let now = 1_000_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    create.mockImplementation((async () => {
+      now += BATCH_TIME_BUDGET_MS / 2;
+      return { success: true, id: nextChannel++ };
+    }) as never);
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 4 }));
+    expect(statuses(result)).toEqual(['created', 'created', 'failed', 'failed']);
+    expect(create).toHaveBeenCalledTimes(2);
+    const left = result.ok ? result.rows.filter((r) => r.status === 'failed') : [];
+    expect(left.map((r) => r.status === 'failed' && [r.key, r.code, r.message])).toEqual([
+      ['55:2027-01-03', 'unavailable', BATCH_ERRORS.notReached],
+      ['55:2027-01-10', 'unavailable', BATCH_ERRORS.notReached],
+    ]);
+
+    // Try again with those keys creates them.
+    now = 2_000_000;
+    create.mockReset();
+    create.mockImplementation((async () => ({ success: true, id: nextChannel++ })) as never);
+    const retry = await createBatch(sundayBatch({ mode: 'upcoming', count: 4, only: left.map((r) => r.key) }));
+    expect(statuses(retry)).toEqual(['created', 'created']);
   });
 
   it('creates nothing when Rock cannot be read to plan the batch', async () => {
