@@ -288,6 +288,21 @@ describe('opening a service', () => {
 });
 
 describe('a change landing while open', () => {
+  it("restarts a row's 1.6 s tint when another change lands on the same row", async () => {
+    const s = store();
+    const { hook } = setup(s, { pollMs: 1_000 });
+    await flush();
+    land(s, entry(1, PAOLO, ACT.mc2));
+    await advance(1_000);
+    land(s, entry(2, PAOLO, ACT.mc2, 'Again'));
+    await advance(1_000);
+    // The first landing's timer would end the tint here; the second landing replaced it.
+    await advance(FLASH_MS - 1_000 + 10);
+    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
+    await advance(1_000);
+    expect(hook.result.current.flash.size).toBe(0);
+  });
+
   it('keeps an earlier row tinted for its full 1.6 s when a second change lands on another row', async () => {
     const s = store();
     const { hook } = setup(s, { pollMs: 1_000 });

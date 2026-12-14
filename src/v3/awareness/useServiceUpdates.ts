@@ -153,6 +153,7 @@ export function useServiceUpdates({
           setTimeout(() => {
             flashTimers.delete(id);
             setFlash((prev) => {
+              if (!prev.has(id)) return prev;
               const next = new Set(prev);
               next.delete(id);
               return next.size === 0 ? NO_IDS : next;
