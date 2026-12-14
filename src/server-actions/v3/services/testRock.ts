@@ -2,7 +2,7 @@
 
 /**
  * An in-memory Redis answering the commands the create lease sends (SET NX PX,
- * EXISTS and the two compare-and-act EVAL scripts). `down` makes every
+ * GET and the two compare-and-act EVAL scripts). `down` makes every
  * command fail as redisCommand reports it: null.
  */
 export function fakeRedis() {
@@ -17,7 +17,7 @@ export function fakeRedis() {
       store.set(key, value);
       return 'OK';
     }
-    if (name === 'EXISTS') return store.has(args[0]) ? 1 : 0;
+    if (name === 'GET') return store.get(args[0]) ?? null;
     if (name === 'EVAL') {
       const [script, , key, token] = args;
       if (store.get(key) !== token) return 0;
