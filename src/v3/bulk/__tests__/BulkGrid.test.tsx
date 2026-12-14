@@ -13,7 +13,6 @@ import { gridColumns, nextCell } from '../BulkGrid';
 
 // A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
 configure({ asyncUtilTimeout: 4000 });
-jest.setTimeout(20_000);
 
 jest.mock('@/v3/editor/styles', () => ({}));
 
