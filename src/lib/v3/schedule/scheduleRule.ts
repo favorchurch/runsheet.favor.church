@@ -3,11 +3,12 @@
  * iCalendar text Rock stores for it.
  *
  * The iCalendar shape mirrors the RSVP app's `buildScheduleICal`
- * (rsvp.favor.church src/lib/rock/scheduleRules.ts) so both apps write and
- * read the same thing: CRLF lines, floating campus wall-clock DTSTART and
- * DTEND (no Z, no TZID), and for weekly rules
- * `RRULE:FREQ=WEEKLY[;UNTIL=YYYYMMDDT000000];BYDAY=..`. Extracting one shared
- * package is a follow-up; until then keep the two in step.
+ * (rsvp.favor.church src/lib/rock/scheduleRules.ts): CRLF lines, floating
+ * campus wall-clock DTSTART and DTEND (no Z, no TZID), and for weekly rules
+ * `RRULE:FREQ=WEEKLY[;UNTIL=YYYYMMDDT235959];BYDAY=..`. The one difference is
+ * UNTIL. RSVP still writes T000000 until runsheet.favor.church#171 covers its
+ * half, and both forms name the same last date. Extracting one shared package
+ * is a follow-up.
  */
 import { formatIcalTime } from '@/lib/scheduleOccurrences';
 
@@ -173,9 +174,9 @@ export function buildScheduleICal(rule: ScheduleRule): string {
   ];
   if (rule.kind === 'weekly') {
     const parts = ['FREQ=WEEKLY'];
-    // Exactly RSVP's format (requirement). Under RFC 5545 this UNTIL excludes a later-in-the-day
-    // occurrence on the last date; both apps are to change together in runsheet.favor.church#171.
-    if (rule.lastDate) parts.push(`UNTIL=${compactDate(rule.lastDate)}T000000`);
+    // UNTIL runs to the end of the last date, so a service later that day is kept.
+    // A midnight UNTIL from RSVP or earlier Runsheet versions still lists the last date.
+    if (rule.lastDate) parts.push(`UNTIL=${compactDate(rule.lastDate)}T235959`);
     parts.push(`BYDAY=${rule.days.join(',')}`);
     lines.push(`RRULE:${parts.join(';')}`);
   }
@@ -185,13 +186,15 @@ export function buildScheduleICal(rule: ScheduleRule): string {
 
 /**
  * The lines that decide when a schedule occurs (DTSTART, DTEND, RRULE), so a
- * stored schedule can be recognised whatever else Rock adds to its text.
+ * stored schedule can be recognised whatever else Rock adds to its text. A
+ * midnight UNTIL and the end-of-day UNTIL name the same last date, so they match.
  */
 export function icalTimingLines(ical: string): string[] {
   return (ical || '')
     .split(/\r?\n/)
     .map((line) => line.trim().toUpperCase())
     .filter((line) => /^(DTSTART|DTEND|RRULE)[:;]/.test(line))
+    .map((line) => line.replace(/UNTIL=(\d{8})T(?:000000|235959)(?=;|$)/, 'UNTIL=$1T235959'))
     .sort();
 }
 

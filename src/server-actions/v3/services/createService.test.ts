@@ -97,12 +97,31 @@ describe('createService with a new schedule', () => {
     expect(post.mock.calls[0][1]).toEqual(
       expect.objectContaining({
         iCalendarContent:
-          'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261218T190000\r\nDTEND:20261218T210000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270326T000000;BYDAY=FR\r\nEND:VEVENT\r\nEND:VCALENDAR',
+          'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261218T190000\r\nDTEND:20261218T210000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270326T235959;BYDAY=FR\r\nEND:VEVENT\r\nEND:VCALENDAR',
         CategoryId: 478,
       }),
     );
     expect(create).toHaveBeenCalledTimes(1);
     expect(create).toHaveBeenCalledWith('BNE Friday Night Youth // December 18, 2026 // 7PM', 13, undefined, { skipIfExists: true });
+  });
+
+  it('reuses a weekly schedule an earlier version wrote with a midnight UNTIL', async () => {
+    asEditor('BNE');
+    sameNamed = [
+      {
+        Id: 445,
+        iCalendarContent:
+          'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261218T190000\r\nDTEND:20261218T210000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270326T000000;BYDAY=FR\r\nEND:VEVENT\r\nEND:VCALENDAR',
+      },
+    ];
+    const result = await createService({
+      campus: 'BNE',
+      type: 'youth',
+      date: '2026-12-13',
+      newSchedule: { name: 'Friday Night', repeats: 'weekly', startTime: '19:00', endTime: '21:00', days: ['FR'], lastDate: '2027-03-26' },
+    });
+    expect(result).toMatchObject({ ok: true, scheduleId: 445, scheduleCreated: false });
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('reuses a schedule with the same name and timing in the same folder instead of adding another', async () => {
