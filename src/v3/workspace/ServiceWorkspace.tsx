@@ -8,7 +8,14 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { ActivitySnapshot, PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+import {
+  DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
+  TITLE_FIELD_KEY,
+  type ActivitySnapshot,
+  type PlanActivity,
+  type ServicePlan,
+} from '@/lib/v3/plan/types';
 import { ActivityRow, Button, Dialog, Dot, Menu, Toast, type MenuItem } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
 import { ChangeBar, RecentChangesSection } from './Changes';
@@ -83,6 +90,11 @@ function has(rows: readonly PlanActivity[], id: number): boolean {
   return rows.some((row) => row.id === id);
 }
 
+function neighbourId(rows: readonly PlanActivity[], id: number, direction: 'up' | 'down'): number | undefined {
+  const index = rows.findIndex((row) => row.id === id);
+  return index < 0 ? undefined : rows[direction === 'up' ? index - 1 : index + 1]?.id;
+}
+
 function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   const next = new Set(set);
   if (next.has(key)) next.delete(key);
@@ -95,6 +107,12 @@ function changeLine(change: WorkspaceChange): string {
 }
 
 function blankActivity(plan: ServicePlan, id: number): PlanActivity {
+  const fields: Record<string, string> = {
+    [TITLE_FIELD_KEY]: NEW_ACTIVITY_TITLE,
+    [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES),
+    [SONG_FIELD_KEY]: '',
+  };
+  for (const col of plan.columns) fields[col.key] = '';
   return {
     id,
     order: 0,
@@ -107,7 +125,7 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
     detail: '',
     people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
     teamNotes: [],
-    fields: {},
+    fields,
   };
 }
 
@@ -146,10 +164,10 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   useEffect(() => setRows(plan.activities), [plan.activities]);
 
   useEffect(() => {
-    if (!toast) return;
+    if (!toast || busy) return;
     const timer = window.setTimeout(() => setToast(null), TOAST_MS);
     return () => window.clearTimeout(timer);
-  }, [toast]);
+  }, [toast, busy]);
 
   useLayoutEffect(() => {
     const anchor = pendingAnchor.current;
@@ -196,8 +214,11 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
 
   /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
-  const fail = (message: string, unknownRestore?: UndoState) =>
-    setToast((current) => ({ message, undo: current?.undo !== unknownRestore ? current?.undo : undefined }));
+  const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
+    setToast((current) => {
+      const undoState = current?.undo ?? opts?.keepUndo;
+      return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
+    });
 
   /**
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
@@ -210,12 +231,12 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     try {
       const result = await work();
       if (result.status !== 'saved') {
-        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
         return null;
       }
       return result;
     } catch {
-      fail(`${failText} It may not have saved. Reloading from Rock.`, restoring);
+      fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
       actions.refresh?.();
       return null;
     } finally {
@@ -244,12 +265,17 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const addAtEnd = () => void addAfter(lastActivityId(rows));
 
   const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
+    const expectedNeighbour = neighbourId(rows, activity.id, direction);
     const result = await write(
       () => actions!.moveActivity({ itemId: activity.id, direction }),
       `Could not move "${label(activity)}".`,
     );
     if (!result) return;
-    apply((prev) => moveLocal(prev, activity.id, direction));
+    apply((prev) =>
+      expectedNeighbour !== undefined && neighbourId(prev, activity.id, direction) === expectedNeighbour
+        ? moveLocal(prev, activity.id, direction)
+        : prev,
+    );
     pendingFocus.current = activity.id;
     actions?.refresh?.();
   };
@@ -367,7 +393,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             {props.time ? <span className="v3-ws-wide"> · {props.time}</span> : null}
           </h1>
           <p className="v3-svc-sub v3-ws-sub">
-            {props.time ? <span className="v3-ws-narrow">{props.time} · </span> : null}
+            {props.time ? <span className="v3-ws-narrow">{props.time}{props.sub ? ' · ' : ''}</span> : null}
             {props.sub}
           </p>
         </div>

@@ -1,3 +1,4 @@
+import { embedCellUrl } from '@/lib/richText';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import {
   TEAM_VIEWS,
@@ -41,13 +42,40 @@ describe('team views', () => {
     expect(TEAM_VIEWS.map((v) => v.label)).toEqual(['All', 'Platform', 'Band', 'Screens', 'Broadcast', 'Lighting', 'Audio']);
   });
 
-  it('reads each team note from its Rock column, whatever the key case', () => {
+  it('reads each team note from its Rock column, whatever the key case, including legacy Screens alias', () => {
     expect(teamView('band').columnKey).toBe('MAININSTRUMENT');
     expect(teamView('screens').columnKey).toBe('LED WALL');
     expect(teamView('broadcast').columnKey).toBe('OVERLAYBROADCAST');
     const a = act({ teamNotes: [{ key: 'Lighting', label: 'Lighting', value: '<p>Haze <b>on</b></p>' }] });
     expect(teamNoteText(a, lighting)).toBe('Haze on');
     expect(teamNoteText(a, teamView('audio'))).toBe('');
+    const legacyScreens = act({ teamNotes: [{ key: 'LEDLIVESCREENS', label: 'LED / Live Screens', value: '<p>Lyrics up</p>' }] });
+    expect(teamNoteText(legacyScreens, teamView('screens'))).toBe('Lyrics up');
+    expect(isRelevant(legacyScreens, teamView('screens'))).toBe(true);
+    expect(collapsedLine(legacyScreens, teamView('screens'), [])).toEqual({
+      kind: 'team',
+      label: 'Screens',
+      text: 'Lyrics up',
+    });
+  });
+
+  it('treats URL-only rich-text cells as relevant and shows the URL in collapsed summaries', () => {
+    const urlOnly = embedCellUrl('', 'https://example.com/deck');
+    const a = act({
+      detail: urlOnly,
+      teamNotes: [{ key: 'LED WALL', label: 'LED / Live Screens', value: urlOnly }],
+    });
+    expect(teamNoteText(a, teamView('screens'))).toBe('https://example.com/deck');
+    expect(isRelevant(a, teamView('screens'))).toBe(true);
+    expect(collapsedLine(a, teamView('screens'), [])).toEqual({
+      kind: 'team',
+      label: 'Screens',
+      text: 'https://example.com/deck',
+    });
+    expect(collapsedLine(a, teamView('all'), [])).toEqual({
+      kind: 'detail',
+      text: 'https://example.com/deck',
+    });
   });
 
   it('marks an activity relevant only when it has something for that team', () => {
@@ -94,6 +122,10 @@ describe('formatting', () => {
     expect(formatClock(22 * 60 + 44)).toBe('10:44 PM');
     expect(formatClock(24 * 60 + 30)).toBe('12:30 AM');
     expect(formatDuration(45)).toBe('45 min');
+    expect(formatDuration(1 + 4 / 60)).toBe('1:04 min');
+    expect(formatDuration(0.5)).toBe('0:30 min');
+    expect(formatDuration(0)).toBe('0 min');
+    expect(formatDuration(-3)).toBe('0 min');
   });
 
   it('formats file sizes', () => {
