@@ -1,6 +1,11 @@
 import type { Metadata } from 'next';
 import '@/v3/workspace/workspace.css';
 import '@/v3/offline/offline.css';
+// The editor and grid load their styles on demand online; offline there is no network to fetch that
+// chunk, so the shell carries them (public/v3-sw.js caches what this page's HTML names).
+import '@/v3/editor/editor.css';
+import '@/v3/bulk/bulk.css';
+import '@/v3/sync/sync.css';
 import { OfflinePage } from '@/v3/offline/OfflinePage';
 
 export const metadata: Metadata = {
