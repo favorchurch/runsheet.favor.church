@@ -1,4 +1,6 @@
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { CreateBatchInput, CreateBatchResult } from '@/server-actions/v3/batch/createBatch';
+import type { GetBatchOptionsResult } from '@/server-actions/v3/batch/getBatchOptions';
 import type { CreateServiceInput, CreateServiceResult } from '@/server-actions/v3/services/createService';
 import type { GetScheduleChoicesResult } from '@/server-actions/v3/services/getScheduleChoices';
 import type { CampusPlanningOptions } from '@/server-actions/v3/services/planningOptions';
@@ -14,6 +16,9 @@ export type { CampusPlanningOptions, CreateServiceResult, GetScheduleChoicesResu
 export interface ServiceActions {
   getScheduleChoices: (input: { campus: string; type: string; date: string }) => Promise<GetScheduleChoicesResult>;
   createService: (input: CreateServiceInput) => Promise<CreateServiceResult>;
+  /** Batch create (batch-addition SPEC section 12). Without both, the sheet offers no "Create for". */
+  getBatchOptions?: (input: { campus: string; type: string; date: string; scheduleId: number }) => Promise<GetBatchOptionsResult>;
+  createBatch?: (input: CreateBatchInput) => Promise<CreateBatchResult>;
 }
 
 /** A service a new template may copy (planners, services they may edit). */

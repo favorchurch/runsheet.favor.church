@@ -11,6 +11,9 @@ import type { CreateServiceFieldErrors } from '@/lib/v3/services/createServiceIn
 import type { ScheduleChoiceOption } from '@/server-actions/v3/services/scheduleChoices';
 import { Button, Dialog, Note, Select, Spinner, TextField } from '@/v3/ui';
 import type { TemplateView } from '@/v3/templates/model';
+import { BatchRunBody, BatchRunFooter, CreateForBlock, batchRunTitle } from '@/v3/batch/BatchCreate';
+import { BATCH_VISIBILITY, createLabel, serviceName, type KnownRunsheet } from '@/v3/batch/model';
+import { useBatchCreate, type InitialBatch } from '@/v3/batch/useBatchCreate';
 import {
   CAMPUS_NAMES,
   EMPTY_START,
@@ -108,6 +111,12 @@ const CLEARS: Partial<Record<keyof NewServiceForm, ErrorField>> = {
   lastDate: 'lastDate',
 };
 
+/** Entries kept after a batch that created nothing, for the next time the sheet opens. */
+interface KeptEntries {
+  form: NewServiceForm;
+  batch: InitialBatch;
+}
+
 export interface NewServiceSheetProps {
   open: boolean;
   onClose: () => void;
@@ -126,6 +135,10 @@ export interface NewServiceSheetProps {
   /** Where to go once the runsheet exists. Defaults to router.push. */
   onCreated?: (href: string) => void;
   now?: Date;
+  /** Runsheets the app already knows (the Services list); a batch preview marks them Has a runsheet. */
+  knownRunsheets?: KnownRunsheet[];
+  /** Fixtures and tests: a batch choice, loaded batch options or a run to start from. */
+  initialBatch?: InitialBatch;
   /**
    * Slot rendered right after the Schedule group (before the new-schedule form), e.g. a later
    * "Create for" group. It gets the current entries and a setter that clears matching errors.
@@ -139,9 +152,19 @@ export interface NewServiceSheetProps {
  * createService; a refused schedule keeps the sheet open with every entry.
  */
 export function NewServiceSheet(props: NewServiceSheetProps) {
+  // Entries kept after a batch that created nothing, for the next time the sheet opens.
+  const [kept, setKept] = useState<KeptEntries | null>(null);
   const base = initialNewServiceForm(props.planning, props.templates, props.initialCampus, props.now);
   if (!props.open || !base) return null;
-  return <SheetBody {...props} base={base} />;
+  return (
+    <SheetBody
+      {...props}
+      initialForm={kept?.form ?? props.initialForm}
+      initialBatch={kept ? kept.batch : props.initialBatch}
+      base={base}
+      onKeep={setKept}
+    />
+  );
 }
 
 function SheetBody({
@@ -157,8 +180,11 @@ function SheetBody({
   initialBusy,
   onCreated,
   afterSchedule,
+  knownRunsheets,
+  initialBatch,
   base,
-}: NewServiceSheetProps & { base: NewServiceForm }) {
+  onKeep,
+}: NewServiceSheetProps & { base: NewServiceForm; onKeep: (kept: KeptEntries | null) => void }) {
   const router = useRouter();
   const uid = useId();
   const online = useOnline(onlineOverride);
@@ -170,6 +196,7 @@ function SheetBody({
   const [choices, setChoices] = useState<Record<string, ChoicesState>>(initialChoices ?? {});
   const [reload, setReload] = useState(0);
   const [focusField, setFocusField] = useState<ErrorField | null>(null);
+  const [focusCount, setFocusCount] = useState(0);
   // The schedule Rock added before the runsheet failed. It stays chosen through edits and a failed
   // reload, so a retry uses it and the sheet never adds a second schedule.
   const [added, setAdded] = useState<{ value: string; label: string } | null>(null);
@@ -233,6 +260,10 @@ function SheetBody({
   }, [focusField, uid]);
 
   useEffect(() => {
+    if (focusCount) document.getElementById(`${uid}-count`)?.focus();
+  }, [focusCount, uid]);
+
+  useEffect(() => {
     if (!alert) return;
     alertRef.current?.focus();
     alertRef.current?.scrollIntoView?.({ block: 'start' });
@@ -269,12 +300,52 @@ function SheetBody({
   const toggleDay = (day: Weekday) =>
     update({ days: form.days.includes(day) ? form.days.filter((d) => d !== day) : [...form.days, day] });
 
+  // The chosen Rock schedule, once the loaded list confirms it: batch create needs one.
+  const chosen =
+    form.schedule.startsWith('s:') && current?.status === 'ready'
+      ? current.choices.find((c) => scheduleValue(c.id) === form.schedule)
+      : undefined;
+  const batch = useBatchCreate({
+    form,
+    scheduleId: chosen?.id ?? null,
+    sessionsOffline:
+      Boolean(chosen) &&
+      current?.status === 'ready' &&
+      current.choices.filter((c) => serviceName(c.name).toLowerCase() === serviceName(chosen!.name).toLowerCase()).length >= 2,
+    actions,
+    online,
+    known: knownRunsheets ?? [],
+    initial: initialBatch,
+    onAnyCreated: () => router.refresh(),
+  });
+  const run = batch.run;
+  const running = run?.phase === 'run';
+
   const close = () => {
-    if (!busy) onClose();
+    if (busy || running) return;
+    if (run) {
+      // After a batch that created nothing the entries are kept; after any success they are cleared.
+      const anyCreated = run.rows.some((r) => r.state === 'done');
+      onKeep(anyCreated ? null : { form, batch: { mode: run.mode, count: run.input.count } });
+    } else {
+      onKeep(null);
+    }
+    onClose();
+  };
+
+  const openRunsheet = (channelId: number) => {
+    close();
+    const href = `/services/${channelId}`;
+    if (onCreated) onCreated(href);
+    else router.push(href);
   };
 
   const submit = async () => {
-    if (busy || newOffline) return;
+    if (busy || newOffline || running) return;
+    if (batch.active) {
+      if (batch.start() === 'count') setFocusCount((n) => n + 1);
+      return;
+    }
     // A schedule the current list does not confirm (not offered, or the list for these entries is
     // still loading or failed) counts as none chosen, whatever the effect timing.
     const stale =
@@ -368,6 +439,22 @@ function SheetBody({
   const next = isNew ? nextDatesPreview(form) : [];
   const campusTemplates = templates.filter((t) => t.campus === form.campus);
 
+  if (run) {
+    return (
+      <Dialog
+        open
+        onClose={close}
+        title={batchRunTitle(run)}
+        closeOnScrim={!running}
+        footer={<BatchRunFooter run={run} online={online} onDone={close} onRetry={batch.retry} />}
+      >
+        <BatchRunBody run={run} online={online} onOpen={openRunsheet} />
+      </Dialog>
+    );
+  }
+
+  const nothingToCreate = batch.active && batch.preview?.newCount === 0;
+
   return (
     <Dialog
       open
@@ -383,11 +470,11 @@ function SheetBody({
             variant="primary"
             busy={busy}
             busyLabel="Creating in Rock"
-            disabled={newOffline}
-            disabledReason={NEW_SCHEDULE_OFFLINE}
+            disabled={newOffline || nothingToCreate}
+            disabledReason={newOffline ? NEW_SCHEDULE_OFFLINE : undefined}
             onClick={submit}
           >
-            {primaryLabel(form)}
+            {batch.active ? createLabel(batch.preview?.newCount ?? 0) : primaryLabel(form)}
           </Button>
         </>
       }
@@ -538,6 +625,16 @@ function SheetBody({
         </fieldset>
         {errLine('schedule')}
         {afterSchedule?.({ form, update })}
+        {chosen ? (
+          <CreateForBlock
+            batch={batch}
+            online={online}
+            schedule={scheduleChoiceLabel(chosen)}
+            scheduleName={chosen.name}
+            date={form.date}
+            countId={`${uid}-count`}
+          />
+        ) : null}
 
         {isNew && mayAdd ? (
           <div className="v3-subform">
@@ -641,7 +738,9 @@ function SheetBody({
           </div>
         ) : null}
 
-        <p className="v3-small v3-muted v3-ns-foot">The runsheet is visible to people with access as soon as it is created.</p>
+        <p className="v3-small v3-muted v3-ns-foot">
+          {batch.active ? BATCH_VISIBILITY : 'The runsheet is visible to people with access as soon as it is created.'}
+        </p>
       </div>
     </Dialog>
   );
