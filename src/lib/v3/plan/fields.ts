@@ -47,6 +47,9 @@ const NAMED_COLORS: Record<string, string> = {
   navy: '#000080', blue: '#0000ff', teal: '#008080', aqua: '#00ffff',
 };
 
+/** A colour written as a keyword, #rgb/#rrggbb or rgb(), anywhere in a declaration value (shorthands, !important). */
+const COLOR_TOKEN = new RegExp(`rgb\\([^)]*\\)|#[0-9a-fA-F]{3}\\b|\\b(?:${Object.keys(NAMED_COLORS).join('|')})\\b`, 'gi');
+
 function canonicalColor(value: string): string {
   const v = value.trim().toLowerCase();
   if (NAMED_COLORS[v]) return NAMED_COLORS[v];
@@ -71,7 +74,7 @@ function canonicalStyle(style: string): string {
       if (colon < 0) return decl.trim();
       const prop = decl.slice(0, colon).trim().toLowerCase();
       const value = decl.slice(colon + 1).trim().replace(/\s+/g, ' ');
-      return `${prop}:${/(^|-)color$/.test(prop) ? canonicalColor(value) : value}`;
+      return `${prop}:${value.replace(COLOR_TOKEN, canonicalColor)}`;
     })
     .filter(Boolean)
     .join(';');
@@ -91,7 +94,7 @@ function canonicalRichText(html: string): string {
       const normalizedAttrs = attrs
         .replace(/\s*=\s*'([^']*)'/g, '="$1"')
         .replace(/\s*=\s*"/g, '="')
-        .replace(/style="([^"]*)"/gi, (_s, style: string) => `style="${canonicalStyle(style)}"`)
+        .replace(/(^|\s)style="([^"]*)"/gi, (_s, lead: string, style: string) => `${lead}style="${canonicalStyle(style)}"`)
         .replace(/\s+/g, ' ')
         .replace(/\s*\/?\s*$/, '');
       return `<${close}${TAG_ALIASES[tag] ?? tag}${normalizedAttrs}>`;
