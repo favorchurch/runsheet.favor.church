@@ -25,10 +25,13 @@ interface ResolvedChannel {
   columns: DynamicAttributeColumn[];
 }
 
+type Guard = () => Promise<void>;
+
 const INVALID_ITEM_ERROR = 'One or more runsheet items are not part of this runsheet.';
 
 /** Returns the existing item ids so a client cannot write another channel's rows. */
-async function fetchChannelItemIds(channelId: number): Promise<Set<number>> {
+async function fetchChannelItemIds(channelId: number, guard: Guard): Promise<Set<number>> {
+  await guard();
   const rawItems = (await rockGet(
     '/ContentChannelItems',
     {
@@ -51,9 +54,10 @@ async function fetchChannelItemIds(channelId: number): Promise<Set<number>> {
  * (i.e. belong to another channel). The rest were deleted — by another editor,
  * or by an earlier save the client is retrying — and are safe to treat as gone.
  */
-async function fetchForeignItemIds(ids: number[]): Promise<Set<number>> {
+async function fetchForeignItemIds(ids: number[], guard: Guard): Promise<Set<number>> {
   if (ids.length === 0) return new Set();
 
+  await guard();
   const rawItems = (await rockGet(
     '/ContentChannelItems',
     { $filter: ids.map((id) => `Id eq ${id}`).join(' or '), $select: 'Id' },
@@ -64,7 +68,8 @@ async function fetchForeignItemIds(ids: number[]): Promise<Set<number>> {
 }
 
 /** Reads a channel's type and item attributes straight from Rock. */
-async function resolveChannel(channelId: number): Promise<ResolvedChannel> {
+async function resolveChannel(channelId: number, guard: Guard): Promise<ResolvedChannel> {
+  await guard();
   const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, true)) as {
     ContentChannelTypeId: number;
     ItemsManuallyOrdered: boolean;
@@ -77,9 +82,11 @@ async function resolveChannel(channelId: number): Promise<ResolvedChannel> {
   // back to sorting items by StartDateTime descending — showing the runsheet
   // bottom-to-top. Self-heals channels created before this flag was set.
   if (!channel.ItemsManuallyOrdered) {
+    await guard();
     await rockPatch(`/ContentChannels/${channelId}`, { ItemsManuallyOrdered: true });
   }
 
+  await guard();
   const rawAttrs = (await rockGet(
     '/Attributes',
     {
@@ -110,11 +117,12 @@ async function resolveChannel(channelId: number): Promise<ResolvedChannel> {
  * filter — an EntityId-only query would also match rows belonging to other
  * entity types that happen to share the id.
  */
-async function fetchExistingValueIds(itemId: number, attributeIds: number[]): Promise<Map<number, number>> {
+async function fetchExistingValueIds(itemId: number, attributeIds: number[], guard: Guard): Promise<Map<number, number>> {
   const byAttributeId = new Map<number, number>();
   if (attributeIds.length === 0) return byAttributeId;
 
   const attributeFilter = attributeIds.map((id) => `AttributeId eq ${id}`).join(' or ');
+  await guard();
   const existing = (await rockGet(
     '/AttributeValues',
     { $filter: `EntityId eq ${itemId} and (${attributeFilter})`, $select: 'Id,AttributeId' },
@@ -135,13 +143,17 @@ async function saveAttributeValue(
   attributeId: number,
   entityId: number,
   value: string,
+  guard: Guard,
 ) {
   const existingId = existingValueIds.get(attributeId);
 
   if (existingId) {
+    // A request already sent cannot be fenced by the lease if renewal fails while Rock processes it.
+    await guard();
     await rockPatch(`/AttributeValues/${existingId}`, { Value: value });
   } else if (value) {
     // Nothing stored and nothing to store: skip rather than write an empty row.
+    await guard();
     await rockPost('/AttributeValues', { AttributeId: attributeId, EntityId: entityId, Value: value });
   }
 }
@@ -158,7 +170,9 @@ export async function rockBulkSaveRunsheetItems(
   subtitle?: string,
   startTime?: string,
   columnMetadata?: RunsheetColumnMetadata,
+  checkLease?: Guard,
 ): Promise<BulkSaveResult> {
+  const guard: Guard = checkLease ?? (async () => {});
   try {
     if (!Number.isSafeInteger(channelId) || channelId <= 0) {
       return { success: false, error: 'Invalid runsheet.' };
@@ -167,12 +181,13 @@ export async function rockBulkSaveRunsheetItems(
     const session = await getRockSession();
     // This must precede every write, including the self-healing
     // ItemsManuallyOrdered patch inside resolveChannel below.
+    await guard();
     const access = await assertRunsheetEditAccess(session, channelId);
     if (!access.allowed) {
       return { success: false, error: access.error };
     }
 
-    const existingItemIds = await fetchChannelItemIds(channelId);
+    const existingItemIds = await fetchChannelItemIds(channelId, guard);
     const numericDeletedIds = deletedItemIds.filter(
       (deletedId): deletedId is number =>
         typeof deletedId === 'number' &&
@@ -200,7 +215,7 @@ export async function rockBulkSaveRunsheetItems(
     const missingItemIds = items
       .filter((item) => !(typeof item.id === 'string' || item.isNew) && !existingItemIds.has(item.id as number))
       .map((item) => item.id as number);
-    const foreignItemIds = await fetchForeignItemIds([...new Set([...missingDeletedIds, ...missingItemIds])]);
+    const foreignItemIds = await fetchForeignItemIds([...new Set([...missingDeletedIds, ...missingItemIds])], guard);
     if (foreignItemIds.size > 0) {
       return { success: false, error: INVALID_ITEM_ERROR };
     }
@@ -211,9 +226,10 @@ export async function rockBulkSaveRunsheetItems(
     // Resolve metadata only after the payload has passed the ownership check.
     // This may self-heal ItemsManuallyOrdered, so it remains after the shared
     // authorization gate and before any client-requested mutation.
-    const channel = await resolveChannel(channelId);
+    const channel = await resolveChannel(channelId, guard);
 
     if (subtitle !== undefined) {
+      await guard();
       await rockPatch(`/ContentChannels/${channelId}`, { Description: subtitle });
     }
 
@@ -221,15 +237,17 @@ export async function rockBulkSaveRunsheetItems(
     // external app bookkeeping — so Start Time never touches the channel's
     // Name/Description, keeping it fully independent of the runsheet title.
     if (startTime !== undefined) {
+      await guard();
       await rockPatch(`/ContentChannels/${channelId}`, { ForeignKey: startTime });
     }
 
     if (columnMetadata !== undefined) {
+      await guard();
       await rockPatch(`/ContentChannels/${channelId}`, { ChannelUrl: JSON.stringify(columnMetadata) });
     }
 
     // 1. Delete removed items in parallel
-    const deletePromises = itemIdsToDelete.map((deletedId) => rockDelete(`/ContentChannelItems/${deletedId}`));
+    const deletePromises = itemIdsToDelete.map(async (deletedId) => { await guard(); return rockDelete(`/ContentChannelItems/${deletedId}`); });
 
     if (deletePromises.length > 0) {
       await Promise.all(deletePromises);
@@ -291,6 +309,7 @@ export async function rockBulkSaveRunsheetItems(
             postPayload.StartDateTime = validStartDateTime;
           }
 
+          await guard();
           const created = await rockPost('/ContentChannelItems', postPayload);
           itemId = typeof created === 'number' ? created : created?.Id || created?.id || Number(created);
         } else {
@@ -303,6 +322,7 @@ export async function rockBulkSaveRunsheetItems(
           }
 
           if (Object.keys(patchPayload).length > 0) {
+            await guard();
             await rockPatch(`/ContentChannelItems/${itemId}`, patchPayload);
           }
         }
@@ -329,7 +349,7 @@ export async function rockBulkSaveRunsheetItems(
         // For brand new items, we know no attribute values exist yet — skip the extra GET query
         const existingValueIds = isNewItem || targetAttributeIds.length === 0
           ? new Map<number, number>()
-          : await fetchExistingValueIds(itemId, targetAttributeIds);
+          : await fetchExistingValueIds(itemId, targetAttributeIds, guard);
 
         // Save target attribute values concurrently
         const savePromises: Promise<void>[] = [];
@@ -340,12 +360,12 @@ export async function rockBulkSaveRunsheetItems(
               ? richTitle
               : readRunsheetCellValue(item, col.key);
 
-          savePromises.push(saveAttributeValue(existingValueIds, col.id, itemId, value));
+          savePromises.push(saveAttributeValue(existingValueIds, col.id, itemId, value, guard));
         }
 
         if (shouldWriteDuration) {
           savePromises.push(
-            saveAttributeValue(existingValueIds, durationAttributeId, itemId, String(item.duration || 0)),
+            saveAttributeValue(existingValueIds, durationAttributeId, itemId, String(item.duration || 0), guard),
           );
         }
 
@@ -356,6 +376,7 @@ export async function rockBulkSaveRunsheetItems(
               songItemIdAttributeId,
               itemId,
               item.songItemId != null ? String(item.songItemId) : '',
+              guard,
             ),
           );
         }

@@ -33,7 +33,9 @@ async function claimRedis(key: string, token: string, deadline: number): Promise
   }
 }
 
-export async function acquireFieldLock(channelId: number, itemId: number, field: string): Promise<(() => Promise<void>) | null> {
+export type FieldLock = (() => Promise<void>) & { renew: () => Promise<boolean> };
+
+export async function acquireFieldLock(channelId: number, itemId: number, field: string): Promise<FieldLock | null> {
   const key = `runsheet:v3:field:${channelId}:${itemId}:${field}`;
   const token = randomUUID();
   const redis = isRedisEnabled();
@@ -50,20 +52,27 @@ export async function acquireFieldLock(channelId: number, itemId: number, field:
       }
     }
     if (acquired) {
-      const timer = setInterval(() => {
+      let lost = false;
+      const renew = async (): Promise<boolean> => {
+        if (lost) return false;
         if (redis) {
-          void redisCommand(['EVAL', RENEW, 1, key, token, TTL_SECONDS * 1000]);
+          const result = await redisCommand<number>(['EVAL', RENEW, 1, key, token, TTL_SECONDS * 1000]).catch(() => null);
+          if (result !== 1) lost = true;
         } else {
           const lock = locks.get(key);
           if (lock?.token === token && lock.expires > Date.now()) lock.expires = Date.now() + TTL_SECONDS * 1000;
+          else lost = true;
         }
-      }, RENEW_MS);
+        return !lost;
+      };
+      const timer = setInterval(() => { void renew(); }, RENEW_MS);
       timer.unref?.();
-      return async () => {
+      const release = async () => {
         clearInterval(timer);
-        if (redis) await redisCommand(['EVAL', RELEASE, 1, key, token]);
+        if (redis) await redisCommand(['EVAL', RELEASE, 1, key, token]).catch(() => null);
         else if (locks.get(key)?.token === token) locks.delete(key);
       };
+      return Object.assign(release, { renew });
     }
     if (Date.now() >= deadline) break;
     await new Promise((resolve) => setTimeout(resolve, Math.min(RETRY_MS, deadline - Date.now())));

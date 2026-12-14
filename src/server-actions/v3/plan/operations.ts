@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { acquireFieldLock } from '@/lib/v3/fieldLock';
+import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import {
@@ -248,14 +248,16 @@ async function bulkWrite(
   ctx: PlanWriteContext,
   items: RunsheetItemRow[],
   deletedItemIds: number[] = [],
+  checkLease?: () => Promise<void>,
 ): Promise<{ ok: true; createdId?: number } | { ok: false; failure: PlanActionFailure }> {
-  const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds);
+  const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds, undefined, undefined, undefined, undefined, checkLease);
+  await checkLease?.();
   if (!result.success) {
     // A new row Rock did create while another part of the save failed would be invisible to the
     // caller (told the add failed) and duplicated on retry, so take it back out.
     const orphan = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
     if (orphan) {
-      await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan]).catch((error: unknown) => {
+      await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan], undefined, undefined, undefined, undefined, checkLease).catch((error: unknown) => {
         log.warn('Could not remove a row left by a failed save:', error instanceof Error ? error.message : error);
       });
     }
@@ -271,12 +273,17 @@ async function bulkWrite(
     // Any new row created in the same save goes too: the caller is told it failed and may retry.
     const createdNew = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
     const undo = [...recreated.map((r) => r.rockId as number), ...(createdNew ? [createdNew] : [])];
-    await rockBulkSaveRunsheetItems(ctx.channelId, [], undo);
+    await rockBulkSaveRunsheetItems(ctx.channelId, [], undo, undefined, undefined, undefined, undefined, checkLease);
+    await checkLease?.();
     return { ok: false, failure: failure('not-found', DELETED_ITEM_ERROR) };
   }
 
   const created = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID)?.rockId;
   return { ok: true, createdId: created };
+}
+
+class FieldLeaseLost extends Error {
+  constructor(readonly kind: PlanFieldKind | null) { super(); }
 }
 
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
@@ -285,19 +292,36 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', 'This field is being saved. Please try again.');
   try {
-    return await saveFieldLocked(ctx, input, key);
+    return await saveFieldLocked(ctx, input, key, release);
+  } catch (error) {
+    if (error instanceof FieldLeaseLost) {
+      if (error.kind) {
+        try {
+          const current = await readItem(input.itemId);
+          if (current?.ContentChannelId === ctx.channelId) {
+            return { status: 'conflict', itemId: input.itemId, field: key, theirs: storedValue(current, error.kind, key).display, by: null };
+          }
+        } catch { /* A failed read cannot supply a reliable conflict value. */ }
+      }
+      return failure('rock-error', 'This field is being saved. Please try again.');
+    }
+    throw error;
   } finally {
     await release();
   }
 }
 
-async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string): Promise<SaveFieldResult> {
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock): Promise<SaveFieldResult> {
+  let kind: PlanFieldKind | null = null;
+  const checkLease = async () => { if (!(await lease.renew())) throw new FieldLeaseLost(kind); };
+  await checkLease();
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
   const item = owned;
 
+  await checkLease();
   const columns = await readItemColumns(ctx.channelId, item.ContentChannelTypeId);
-  const kind = resolveFieldKind(key, columns);
+  kind = resolveFieldKind(key, columns);
   if (!kind || (kind === 'song' && !columns.some((col) => col.key === SONG_FIELD_KEY))) {
     return failure('invalid', 'This field cannot be edited.');
   }
@@ -326,11 +350,14 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     };
   }
 
-  const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)]);
+  await checkLease();
+  const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)], [], checkLease);
   if (!write.ok) return write.failure;
 
+  await checkLease();
   const readBack = await readItem(item.Id);
   if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
+  await checkLease();
   const saved = storedValue(readBack, kind, key);
   if (!saved.candidates.some((candidate) => fieldValuesEqual(kind, input.value, candidate))) {
     const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
