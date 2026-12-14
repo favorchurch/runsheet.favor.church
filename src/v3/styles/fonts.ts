@@ -1,8 +1,8 @@
 import localFont from 'next/font/local';
 
 /**
- * Favor Sans 400/700 for all UI text (including the rail wordmark) and Favorvetica Bold for h1
- * page titles and date numerals only. Files are copied unchanged from the stamped prototype into public/fonts/favor.
+ * Favor Sans 400/700 for all UI text and Favorvetica Bold for page titles, date numerals and the
+ * brand wordmark. Files are copied unchanged from the stamped prototype into public/fonts/favor.
  * tokens.css reads the variables in --f-ui and --f-display.
  */
 export const favorSans = localFont({

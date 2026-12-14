@@ -84,7 +84,7 @@
   line-height: 1.45;
 }
 
-/* ---------- type: Favorvetica only for page titles and date numerals ---------- */
+/* ---------- type: Favorvetica only for page titles, date numerals and the brand wordmark ---------- */
 .v3-page-title {
   font: 700 var(--t-2xl) / 1.05 var(--f-display);
   letter-spacing: var(--track-tight);
@@ -94,7 +94,7 @@
   font: 700 var(--t-xl) / 1.1 var(--f-display);
 }
 .v3-brand-word {
-  font: 700 var(--t-xl) / 1 var(--f-ui);
+  font: 700 var(--t-xl) / 1 var(--f-display);
   letter-spacing: var(--track-tight);
 }
 @media (min-width: 600px) {
