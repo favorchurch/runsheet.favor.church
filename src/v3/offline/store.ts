@@ -53,21 +53,37 @@ function request<T>(req: IDBRequest<T>): Promise<T> {
 /** Opens the offline database, or resolves null where IndexedDB is missing or refused (private mode). */
 export async function openIndexedDbArea(factory: IDBFactory | undefined = globalThis.indexedDB): Promise<KeyValueArea | null> {
   if (!factory) return null;
-  let db: IDBDatabase;
+  let connection: Promise<IDBDatabase> | null = null;
+  const connect = () => {
+    if (connection) return connection;
+    const opening = (async () => {
+      const open = factory.open(OFFLINE_DB_NAME, DB_VERSION);
+      open.onupgradeneeded = () => {
+        for (const name of OFFLINE_STORES) if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
+      };
+      const db = await request(open);
+      // Another tab deleting the database (sign-out) must not be blocked by this connection. The
+      // next read or write opens a new one, so this page keeps a device copy once someone signs in again.
+      db.onversionchange = () => {
+        db.close();
+        if (connection === opening) connection = null;
+      };
+      return db;
+    })();
+    connection = opening;
+    opening.catch(() => {
+      if (connection === opening) connection = null;
+    });
+    return opening;
+  };
   try {
-    const open = factory.open(OFFLINE_DB_NAME, DB_VERSION);
-    open.onupgradeneeded = () => {
-      for (const name of OFFLINE_STORES) if (!open.result.objectStoreNames.contains(name)) open.result.createObjectStore(name);
-    };
-    db = await request(open);
+    await connect();
   } catch {
     return null;
   }
-  // Another tab deleting the database (sign-out) must not be blocked by this connection.
-  db.onversionchange = () => db.close();
 
-  const run = <T>(store: OfflineStoreName, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>) =>
-    request(work(db.transaction(store, mode).objectStore(store)));
+  const run = async <T>(store: OfflineStoreName, mode: IDBTransactionMode, work: (os: IDBObjectStore) => IDBRequest<T>) =>
+    request(work((await connect()).transaction(store, mode).objectStore(store)));
   return {
     get: <T>(store: OfflineStoreName, key: string) => run(store, 'readonly', (os) => os.get(key) as IDBRequest<T | undefined>),
     put: async (store, key, value) => {
