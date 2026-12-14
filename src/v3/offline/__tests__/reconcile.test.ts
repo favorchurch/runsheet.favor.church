@@ -4,7 +4,7 @@ import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { VALUE_TOO_LONG, createDraft, offlineFieldError, orderAfterMoves, recordField, recordMove } from '../draft';
 import { MAX_OFFLINE_OPS } from '@/server-actions/v3/plan/schemas';
 import { applyDecisions, countOthersChanges, movesToPlace, restoreOps, restoreSnapshot, syncDraft, type OfflineTransport } from '../reconcile';
-import type { DeletedConflictCard, OfflineDraft } from '../types';
+import type { DeletedConflictCard, MovedConflictCard, OfflineDraft } from '../types';
 
 const MARA = { personId: 4021, campus: 'MNL' };
 const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
@@ -142,6 +142,63 @@ describe('syncDraft', () => {
     expect(t.batches.flat().map((op) => (op.kind === 'saveField' ? op.field : op.kind))).toEqual(['LIGHTING']);
     expect(outcome).toMatchObject({ kind: 'synced', synced: 1 });
     expect(outcome.leftovers.map((f) => [f.field, f.value])).toEqual([['AUDIO', 'Short now']]);
+  });
+
+  it('works out each "mine" move against the order the moves before it leave in Rock', async () => {
+    const [a, b, c, d] = order;
+    const card = (id: string, itemId: number, afterIds: number[]): MovedConflictCard => ({
+      id,
+      kind: 'moved',
+      itemId,
+      title: String(itemId),
+      afterIds,
+      mineOrder: [],
+      theirsOrder: [],
+    });
+    const cards = [card('m-1', c, [a]), card('m-2', d, [])];
+    const draft: OfflineDraft = {
+      ...createDraft(MARA, base.channelId, base),
+      status: 'review',
+      review: { synced: 0, others: 0, othersBy: [], cards, decisions: { 'm-1': 'mine', 'm-2': 'mine' }, applied: [] },
+    };
+    // Rock keeps its order and checks each move against the activity above, as runMoveActivity does.
+    let rockOrder = [...order];
+    const wrongBase: string[] = [];
+    const t = transport(saved, base);
+    t.applyBatch = jest.fn(async (ops: OfflineOp[]): Promise<ApplyOfflineBatchResult> => {
+      for (const op of ops) {
+        if (op.kind !== 'move' || typeof op.itemId !== 'number') continue;
+        const index = rockOrder.indexOf(op.itemId);
+        if ((rockOrder[index - 1] ?? null) !== op.baseAfterItemId) wrongBase.push(op.opId);
+        rockOrder = orderAfterMoves(rockOrder, [{ opId: op.opId, itemId: op.itemId, direction: op.direction, baseAfterItemId: null }]);
+      }
+      return { success: true, results: ops.map((op) => ({ opId: op.opId, result: saved(op) })) };
+    });
+
+    const outcome = await applyDecisions(draft, t);
+
+    expect(wrongBase).toEqual([]);
+    expect(rockOrder.slice(0, 4)).toEqual([d, a, c, b]);
+    expect(outcome.draft?.review?.cards ?? []).toEqual([]);
+  });
+
+  it('does not count a "mine" move on an activity Rock no longer has as synced', async () => {
+    const gone = order[2];
+    const draft: OfflineDraft = {
+      ...createDraft(MARA, base.channelId, base),
+      status: 'review',
+      review: {
+        synced: 0,
+        others: 0,
+        othersBy: [],
+        cards: [{ id: 'm-1', kind: 'moved', itemId: gone, title: 'x', afterIds: [order[0]], mineOrder: [], theirsOrder: [] }],
+        decisions: { 'm-1': 'mine' },
+        applied: [],
+      },
+    };
+    const fresh = { ...base, activities: base.activities.filter((act) => act.id !== gone) };
+    const outcome = await applyDecisions(draft, transport(saved, fresh));
+    expect(outcome.synced).toBe(0);
   });
 
   it('sends a long offline session in requests the server accepts, in order, and syncs it all', async () => {
