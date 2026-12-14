@@ -74,14 +74,23 @@ function touched(draft: OfflineDraft, patch: Partial<OfflineDraft>): OfflineDraf
 }
 
 /**
+ * After a send that failed, Rock may hold what was sent (the answer, not the write, can be what was
+ * lost). Undoing a change then has to be sent too: it can no longer be folded away as never made.
+ */
+function mayHaveReachedRock(draft: OfflineDraft): boolean {
+  return draft.status === 'failed';
+}
+
+/**
  * Records a field typed offline. `loaded` is the value the person started from (the plan's).
- * Typing a field back to where it started removes it: nothing is left to send.
+ * Typing a field back to where it started removes it: nothing is left to send. After a failed send it
+ * stays, with the start value, so Rock is set back to it.
  */
 export function recordField(draft: OfflineDraft, edit: { itemId: number; field: string; value: string; loaded: string }): OfflineDraft {
   const key = fieldKey(edit.itemId, edit.field);
   const existing = draft.fields.find((f) => f.key === key);
   const base = existing ? existing.base : edit.loaded;
-  if (edit.value === (base ?? '')) {
+  if (edit.value === (base ?? '') && !(existing && mayHaveReachedRock(draft))) {
     return existing ? touched(draft, { fields: draft.fields.filter((f) => f.key !== key) }) : draft;
   }
   const next: DraftField = existing
@@ -101,13 +110,14 @@ export function recordField(draft: OfflineDraft, edit: { itemId: number; field: 
 
 /**
  * Records Move up or Move down on the order as shown. A move that undoes the one just before it
- * (same activity, other way) removes both. A move past either end changes nothing.
+ * (same activity, other way) removes both, unless a failed send may have applied the first: then the
+ * undo is kept as a move of its own. A move past either end changes nothing.
  */
 export function recordMove(draft: OfflineDraft, itemId: number, direction: MoveDirection, order: readonly number[]): OfflineDraft {
   const index = order.indexOf(itemId);
   if (index < 0 || (direction === 'up' && index === 0) || (direction === 'down' && index === order.length - 1)) return draft;
   const last = draft.moves[draft.moves.length - 1];
-  if (last && last.itemId === itemId && last.direction !== direction) {
+  if (last && last.itemId === itemId && last.direction !== direction && !mayHaveReachedRock(draft)) {
     return touched(draft, { moves: draft.moves.slice(0, -1) });
   }
   const baseAfterItemId = index > 0 ? order[index - 1] : null;
