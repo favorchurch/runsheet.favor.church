@@ -1,23 +1,26 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
+
+function subscribe(onChange: () => void): () => void {
+  window.addEventListener('online', onChange);
+  window.addEventListener('offline', onChange);
+  return () => {
+    window.removeEventListener('online', onChange);
+    window.removeEventListener('offline', onChange);
+  };
+}
 
 /**
- * navigator.onLine, kept current, read on the first render so nothing starts as if online. True on the server:
- * Node 21+ has a global navigator with no onLine, so the guard is on window, and only an explicit false is offline.
+ * Browser connection state, kept current by the online and offline events. Only an explicit navigator.onLine false
+ * counts as offline. True on the server (Node 21+ has a navigator with no onLine), and hydration starts from that
+ * value, then React re-renders with the browser's value before paint, so an offline first load still shows offline.
  */
 export function useOnline(override?: boolean): boolean {
-  const [online, setOnline] = useState(() => (typeof window === 'undefined' ? true : navigator.onLine !== false));
-  useEffect(() => {
-    if (override !== undefined) return;
-    const update = () => setOnline(navigator.onLine);
-    update();
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, [override]);
+  const online = useSyncExternalStore(
+    subscribe,
+    () => navigator.onLine !== false,
+    () => true,
+  );
   return override ?? online;
 }
