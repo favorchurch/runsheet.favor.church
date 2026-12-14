@@ -140,6 +140,11 @@ export function insertAfter<T extends { id: number }>(rows: readonly T[], afterI
   return [...rows.slice(0, at), row, ...rows.slice(at)];
 }
 
+/** The id a new activity goes after to land at the end: the last row, or null on an empty runsheet. */
+export function lastActivityId(rows: readonly { id: number }[]): number | null {
+  return rows.length > 0 ? rows[rows.length - 1].id : null;
+}
+
 /** "214 KB" for preacher note files. */
 export function formatFileSize(bytes: number | undefined): string {
   if (!bytes || bytes <= 0) return '';

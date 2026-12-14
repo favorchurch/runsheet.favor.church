@@ -31,6 +31,7 @@ import {
   formatDuration,
   insertAfter,
   isRelevant,
+  lastActivityId,
   moveLocal,
   peopleNames,
   retime,
@@ -382,20 +383,28 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const apply = (update: (prev: PlanActivity[]) => PlanActivity[]) =>
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
 
-  /** Runs one structural write; a failure leaves the plan as it was and says so. */
-  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string) => {
+  /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
+  const fail = (message: string, unknownRestore?: UndoState) =>
+    setToast((current) => ({ message, undo: current?.undo !== unknownRestore ? current?.undo : undefined }));
+
+  /**
+   * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
+   * have reached Rock, so the plan reloads before the planner tries again.
+   */
+  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
     try {
       const result = await work();
       if (result.status !== 'saved') {
-        setToast({ message: `${failText} ${result.error ?? 'Nothing was changed.'}` });
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
         return null;
       }
       return result;
     } catch {
-      setToast({ message: `${failText} Nothing was changed.` });
+      fail(`${failText} It may not have saved. Reloading from Rock.`, restoring);
+      actions.refresh?.();
       return null;
     } finally {
       busyRef.current = false;
@@ -418,6 +427,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     if (renderEditor) setEditingId(id);
     actions?.refresh?.();
   };
+
+  /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
+  const addAtEnd = () => void addAfter(lastActivityId(rows));
 
   const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
     const result = await write(
@@ -467,6 +479,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     const result = await write(
       () => actions!.restoreActivity({ snapshot: state.snapshot }),
       `Could not bring back "${label(state.activity)}".`,
+      state,
     );
     if (!result || !('itemId' in result)) return;
     setToast((current) => (current?.undo === state ? null : current));
@@ -650,7 +663,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
                 icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
                 busy={busy}
                 busyLabel="Adding"
-                onClick={() => void addAfter(null)}
+                onClick={addAtEnd}
               >
                 Add activity
               </Button>
@@ -803,7 +816,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           </ul>
           {canEdit ? (
             <div className="v3-ws-add">
-              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={() => void addAfter(rows[rows.length - 1].id)}>
+              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
                 Add activity
               </Button>
             </div>
