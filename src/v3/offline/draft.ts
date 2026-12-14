@@ -25,6 +25,28 @@ export function offlineFieldError(field: string, value: string): string | null {
   return validateLocalField(field, value) ?? (value.length > MAX_FIELD_VALUE_LENGTH ? VALUE_TOO_LONG : null);
 }
 
+/**
+ * Held back from a sync: fails a client check, or carries a base the server's schema refuses (and with
+ * it the whole batch). Such a field is never sent; it goes back to the person to fix.
+ */
+export function isHeldBack(field: Pick<DraftField, 'field' | 'value' | 'base'>): boolean {
+  return offlineFieldError(field.field, field.value) !== null || (field.base?.length ?? 0) > MAX_FIELD_VALUE_LENGTH;
+}
+
+/**
+ * Held-back fields the person has not touched since the sync started: those go back to them as they
+ * were. One edited or typed back meanwhile is already carried by mergeLateChanges, and handing the old
+ * value back on top would undo that edit.
+ */
+export function untouchedLeftovers<T extends Pick<DraftField, 'key' | 'value'>>(
+  leftovers: readonly T[],
+  sent: OfflineDraft,
+  current: OfflineDraft | null,
+): T[] {
+  if (!current || current === sent) return [...leftovers];
+  return leftovers.filter((field) => current.fields.find((f) => f.key === field.key)?.value === field.value);
+}
+
 let counter = 0;
 
 /** A unique op id, short enough for the offline batch (64 characters). */
@@ -140,8 +162,10 @@ export function mergeLateChanges(
 ): OfflineDraft | null {
   if (!current || current === sent) return outcome;
   const currentKeys = new Set(current.fields.map((f) => f.key));
+  // A field held back from the sync never reached Rock: its late edit keeps the base it was typed on.
+  const sentFields = sent.fields.filter((field) => !isHeldBack(field));
   const late = current.fields.filter((field) => sent.fields.find((s) => s.key === field.key)?.value !== field.value);
-  const reverted = sent.fields.filter((field) => !currentKeys.has(field.key));
+  const reverted = sentFields.filter((field) => !currentKeys.has(field.key));
   const sentMoves = new Set(sent.moves.map((m) => m.opId));
   const currentMoves = new Set(current.moves.map((m) => m.opId));
   const lateMoves = current.moves.filter((m) => !sentMoves.has(m.opId));
@@ -150,7 +174,7 @@ export function mergeLateChanges(
 
   let next = outcome ?? createDraft(identity, sent.channelId, sent.base);
   for (const field of late) {
-    const sentField = sent.fields.find((s) => s.key === field.key);
+    const sentField = sentFields.find((s) => s.key === field.key);
     next = recordField(next, {
       itemId: field.itemId,
       field: field.field,

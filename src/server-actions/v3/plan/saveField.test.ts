@@ -560,6 +560,41 @@ describe('saveField concurrency', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
+  it('reports a conflict, without writing, when Rock now holds a malformed duration', async () => {
+    fakeRock.setValue(2, 'DURATION', 'abc');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'duration', baseValue: '0', value: '25' });
+
+    expect(result).toEqual({ status: 'conflict', itemId: 2, field: 'DURATION', theirs: 'abc', by: null });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, 'DURATION')).toBe('abc');
+  });
+
+  it('reports a conflict, without writing, when Rock now holds a malformed song id where there was none', async () => {
+    fakeRock.setValue(1, 'SONGITEMID', 'not-a-song');
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'songItemId', baseValue: '', value: '12' });
+
+    expect(result).toEqual({ status: 'conflict', itemId: 1, field: 'SONGITEMID', theirs: 'not-a-song', by: null });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(1, 'SONGITEMID')).toBe('not-a-song');
+  });
+
+  it.each([
+    ['a malformed duration', 2, 'duration', 'DURATION', 'abc', '0', '25'],
+    ['a song id the loader read as 12', 1, 'songItemId', 'SONGITEMID', '12abc', '12', '42'],
+  ])('resolves %s malformed at load: one conflict with the raw text, then a resend from it writes', async (_label, itemId, field, key, raw, loadedBase, value) => {
+    fakeRock.setValue(itemId, key, raw);
+
+    const first = await saveField({ channelId: MNL_CHANNEL, itemId, field, baseValue: loadedBase, value });
+    expect(first).toEqual({ status: 'conflict', itemId, field: key, theirs: raw, by: null });
+    expect(fakeRock.dataWrites()).toEqual([]);
+
+    const resent = await saveField({ channelId: MNL_CHANNEL, itemId, field, baseValue: raw, value });
+    expect(resent).toMatchObject({ status: 'saved', itemId, field: key, value });
+    expect(fakeRock.value(itemId, key)).toBe(value);
+  });
+
   it('compares durations as numbers and writes the DURATION attribute', async () => {
     const result = await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'duration', baseValue: '20.0', value: '25' });
     expect(result).toMatchObject({ status: 'saved', field: 'DURATION', value: '25' });
