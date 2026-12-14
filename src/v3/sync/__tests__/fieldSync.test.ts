@@ -278,6 +278,21 @@ describe('createFieldSync', () => {
     expect(save).toHaveBeenCalledTimes(2);
   });
 
+  it('settle forgets only confirmed fields with nothing waiting or in flight', async () => {
+    const { sync, calls } = setup();
+    sync.edit(11, 'LIGHTING', 'A', 'X');
+    jest.advanceTimersByTime(500);
+    calls[0].resolve(saved(calls[0].request));
+    await flushPromises();
+    sync.edit(11, 'AUDIO', 'B', 'Y');
+    sync.settle(() => true);
+    expect(sync.getSnapshot().entries.has(fieldKey(11, 'LIGHTING'))).toBe(false);
+    expect(sync.getSnapshot().entries.get(fieldKey(11, 'AUDIO'))).toMatchObject({ state: 'pending', value: 'B' });
+    jest.advanceTimersByTime(500);
+    sync.settle(() => true);
+    expect(sync.getSnapshot().entries.get(fieldKey(11, 'AUDIO'))).toMatchObject({ value: 'B' });
+  });
+
   it('keeps the newer value when the in-flight save is refused or conflicts', async () => {
     const { sync, save, calls } = setup();
     sync.edit(11, 'DURATION', '46', '45');
