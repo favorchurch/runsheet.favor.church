@@ -244,7 +244,7 @@ function BatchListRow({
 /* ---------- Creating and result (the sheet's own states) ---------- */
 
 export function batchRunTitle(run: BatchRun): string {
-  return run.phase === 'run' ? 'Creating runsheets' : resultTitle(run.rows);
+  return run.phase === 'run' ? progressLabel(run.k, run.total) : resultTitle(run.rows);
 }
 
 export function BatchRunBody({
