@@ -215,7 +215,7 @@ export async function fetchChannelCurrentRevision(
 export async function fetchChannelChangeLog(
   config: V3StoreConfig,
   channelId: number,
-  options?: { limit?: number; sinceRevision?: number },
+  options?: { limit?: number; sinceRevision?: number; before?: { revision: number; entryIndex: number } },
 ): Promise<V3ChangeLogEntry[]> {
   const names = buildV3StoreNames(config.tablePrefix);
   const limit = clampQueryLimit(options?.limit, 100, 500);
@@ -231,6 +231,12 @@ export async function fetchChannelChangeLog(
     options.sinceRevision >= 0
   ) {
     query.revision = `gt.${options.sinceRevision}`;
+  }
+
+  const before = options?.before;
+  if (before && Number.isSafeInteger(before.revision) && Number.isSafeInteger(before.entryIndex)) {
+    // Strictly older than the cursor in (revision, entry_index) order; ANDed with `revision` above.
+    query.or = `(revision.lt.${before.revision},and(revision.eq.${before.revision},entry_index.lt.${before.entryIndex}))`;
   }
 
   const rows = await postgrestRequest<RawChangeLogRow[] | null>(config, {
