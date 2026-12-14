@@ -287,13 +287,6 @@ class FieldLeaseLost extends Error {
   constructor(readonly kind: PlanFieldKind | null) { super(); }
 }
 
-/** Whether two values read the same once markup is set aside (rich text) or compare equal (other kinds). */
-function sameRenderedText(kind: PlanFieldKind, a: string, b: string): boolean {
-  if (kind !== 'title' && kind !== 'richText') return fieldValuesEqual(kind, a, b);
-  const text = (html: string) => htmlToPlainText(html).replace(/\s+/g, ' ').trim();
-  return text(a) === text(b);
-}
-
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
@@ -346,21 +339,13 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     if (matchesCurrent(input.value)) {
       return { status: 'saved', itemId: item.Id, field: key, value: current.display, history: { recorded: false, reason: 'unchanged' } };
     }
-    // The newest change only counts if it produced the value Rock holds now: an edit made outside
-    // V3 since then leaves the editor unknown rather than naming the wrong person.
-    const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
-    const producedCurrent = entry !== null && matchesCurrent(entry.afterValue);
-    return {
-      status: 'conflict',
-      itemId: item.Id,
-      field: key,
-      theirs: current.display,
-      by: producedCurrent ? { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt } : null,
-    };
+    return fieldConflict(ctx, item.Id, kind, key, current);
   }
 
+  // Only Rock's known re-encodings (fieldValuesEqual) count as this write: a value that differs in
+  // formatting alone is another editor's change, so it is a conflict, not a save.
   const reflectsThisWrite = (stored: { candidates: string[] }) =>
-    stored.candidates.some((candidate) => fieldValuesEqual(kind, input.value, candidate) || sameRenderedText(kind, input.value, candidate));
+    stored.candidates.some((candidate) => fieldValuesEqual(kind, input.value, candidate));
   const confirmed: string[] = [];
   let readBack: RockItem | null;
   try {

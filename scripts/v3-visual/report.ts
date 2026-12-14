@@ -22,7 +22,31 @@ const COMPOSED_NOTES: Record<string, string> = {
   T06: 'Composed fixture: Roster at 1024 with the rail collapsed.',
 };
 
+/** The rev6 re-render of these rev5 screens is the live service in editing mode; the fixtures are the not-live service. Differences are fixture state, each routed to the fixture owner. */
+const REV6_LIVE_STATE =
+  'Rev6 re-render opens the running service in editing mode (Live badge, Finish editing, Runsheet tab active) scrolled to the campus-time line; the fixture shows the same service not live, at scroll 0, with the Services tab active';
+
+const REV6_STATE_NOTES: Record<string, string> = {
+  D05: `${REV6_LIVE_STATE}, and MC2 expanded with Edit / Add below in the re-render. Live state: R6-D02. Owner: src/v3/workspace/fixtures.`,
+  D06: `${REV6_LIVE_STATE}, with the Edit activity drawer open in both. Live state: R6-D03. Owner: src/v3/editor/fixtures.`,
+  D09: 'Same unified workspace header and Runsheet tab in both. Rev6 re-render is scrolled to the campus-time line with Earlier folded away; the fixture is at scroll 0 with Earlier expanded. Live state: R6-D01. Owner: src/v3/runsheet-tab/fixtures.',
+  D10: `${REV6_LIVE_STATE}, with the Version history dialog open in both (the re-render also focuses the dialog heading, the fixture the Close button). Live state: R6-P24. Owner: src/v3/history/fixtures.`,
+  D12: `${REV6_LIVE_STATE}, with the Edit activity drawer and Paolo's conflict notice open in both. No R6 render shows the conflict. Owner: src/v3/editor/fixtures.`,
+  D13: `${REV6_LIVE_STATE}, and the re-render opens Sermon with the Broadcast row highlighted. Live state: R6-D08. Owner: src/v3/workspace/fixtures.`,
+  D14: `${REV6_LIVE_STATE}, with the "Paolo Reyes changed MC2" toast in both. No R6 render shows the remote change. Owner: src/v3/awareness/fixtures.`,
+  M14: `${REV6_LIVE_STATE}, and the re-render shows the Timeline / Bulk edit switch and Finish editing in a second header row. Live state: R6-P04. Owner: src/v3/workspace/fixtures.`,
+  M18: 'Rev6 re-render does not open the Key roles disclosure: it shows the live timeline in editing mode scrolled to the campus-time line, while the fixture shows Key roles open, not live, with the Services tab active. Roles in editing: R6-P25. Owner: src/v3/workspace/fixtures.',
+  M28: `${REV6_LIVE_STATE}, with the access-changed banner and Offline changes not sent sheet in both. No R6 render shows the sheet. Owner: src/v3/offline/fixtures.`,
+  M37: `${REV6_LIVE_STATE}, with the Steadfast song sheet open in both (the re-render focuses the sheet heading, the fixture the Close button). No R6 render shows the song sheet. Owner: src/v3/actions/fixtures.`,
+  M39: `${REV6_LIVE_STATE}, with the Delete this activity sheet open in both (the re-render focuses the sheet heading, the fixture the Cancel button). No R6 render shows the sheet. Owner: src/v3/workspace/fixtures.`,
+  S02: `${REV6_LIVE_STATE}, at 320px. Live state: R6-S02. Owner: src/v3/workspace/fixtures.`,
+  T03: `${REV6_LIVE_STATE}, at 1024px, and the re-render opens Sermon expanded. Live state: R6-T04. Owner: src/v3/workspace/fixtures.`,
+};
+
 const EXPLICIT_NOTES: Record<string, string> = {
+  'R6-D04': 'Bulk grid scroll offset: the reference starts at Doors Open (8:30) and the fixture at Fast Songs (9:00), so rows sit about four rows higher in the fixture and the Add activity footer shifts with them. The rail shows the stacked Runsheet Studio wordmark from the batch addition. Owner: src/v3/bulk/fixtures.',
+  'R6-D12': 'The reference shows the conflicted Detail cell selected with the red tint and no toolbar. The fixture opens that cell in edit mode with the rich-text toolbar (B, I, U, S) and the row grows about 30px, pushing the rows below down. The rail shows the stacked Runsheet Studio wordmark from the batch addition. Owner: src/v3/bulk/fixtures.',
+  D02: 'Volunteer Home: the Needs your response and Today rows are about 14px shorter in the fixture than in the reference, so the rows below sit up to about 35px higher. Copy and structure match. Owner: src/v3/home/fixtures.',
   // Real CSS / fixture defects observed during visual inspection
   T02: 'Real CSS bug (workspace/editor): at 600-899px, workspace.css `.v3-ws-editor { inset: 0 }` overrides editor.css `left: auto`, pinning the 480px Edit activity drawer to the left edge instead of right; also opens Sermon instead of MC2.',
   T04: 'Fixture opens Sermon (duration 47 saving) instead of MC2; Runsheet Studio wordmark + scrim over rail differ from rev5.',
@@ -127,6 +151,17 @@ function escapeCell(text: string): string {
   return text.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|').trim();
 }
 
+/** A rev5 render that sits within the threshold of its rev5 reference but not of its rev6 re-render. */
+export function isRev6Material(record: RenderCaptureRecord): boolean {
+  return (
+    record.suite === 'rev5' &&
+    record.status === 'ok' &&
+    record.rev6DiffRatio !== null &&
+    record.rev6DiffRatio > MATERIAL_THRESHOLD &&
+    !isMaterialCapture(record)
+  );
+}
+
 export function noteForCapture(record: RenderCaptureRecord): string {
   const flags: string[] = [];
   if (record.sizeMismatch) flags.push('aspect/size mismatch');
@@ -147,6 +182,10 @@ export function noteForCapture(record: RenderCaptureRecord): string {
     base = record.aliasNote
       ? `${record.aliasNote}; scroll or spacing variance above ${(MATERIAL_THRESHOLD * 100).toFixed(0)}%.`
       : 'Scroll or spacing variance against static prototype capture.';
+  } else if (isRev6Material(record)) {
+    base =
+      REV6_STATE_NOTES[record.id] ??
+      `Differs from the rev6 re-render by ${pct(record.rev6DiffRatio)} and no cause is recorded.`;
   } else if (record.aliasNote) {
     base = record.aliasNote;
   } else if (record.status !== 'ok') {
@@ -223,7 +262,7 @@ function prototypeDiffSection(records: PrototypeCompareRecord[]): string {
       : []),
     `- **Changed (> 0.50% pixel diff)**: ${changed.length} screens — every change corresponds to \`CHANGES-vs-rev5.md\` (unified \`ServiceWorkspace\` replacing \`Live()\`, 52px workspace bar under 900px, read-first live opening at campus time line, \`Runsheet\` tab highlighted for services while templates keep \`Services\`, bulk edit \`Auto\` / \`View only\` headers and \`View\` button, and \`manage.js\` batch options on \`M46\`–\`M52\`).`,
     '',
-    '| Render ID | Diff vs Rev5 | Change Category |',
+    '| Render ID | Diff vs Rev5 | Cause |',
     '| --- | ---: | --- |',
   ];
 
@@ -233,11 +272,67 @@ function prototypeDiffSection(records: PrototypeCompareRecord[]): string {
     else if (/^M0[67]$/.test(r.id)) cat = 'Focus ring emulation on sheet heading (`Emulation.setFocusEmulationEnabled`)';
     else if (/^M5[345]$/.test(r.id)) cat = 'Template workspace bar/header (`CHANGES-vs-rev5.md`)';
     else if (/^D0[78]$/.test(r.id)) cat = 'Rev6 bulk edit (`Auto`/`View only`, `View` button, `>` scroll)';
-    lines.push(`| ${r.id} | ${pct(r.diffRatio)} | ${cat} |`);
+    lines.push(`| ${r.id} | ${pct(r.diffRatio)} | ${escapeCell(PROTOTYPE_CAUSES[r.id] ?? cat)} |`);
   }
   lines.push('');
   return lines.join('\n');
 }
+
+const WS_LIVE_M =
+  'Rev6 workspace bar (Timeline / Bulk edit switch, Finish editing) under a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line';
+const WS_LIVE_RO =
+  'Rev6 header with a Live tag line, Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line';
+const WS_LIVE_D =
+  'Rev6 unified workspace header (Live tag, Timeline / Bulk edit switch, Finish editing, Share), Runsheet tab highlighted instead of Services, and the running service opened read-first at the campus-time line';
+const RUNSHEET_TAB_M =
+  'Rev6 workspace header (service picker, Updated chip) replaces the rev5 Runsheet page title, time picker button and avatar';
+const RUNSHEET_TAB_D =
+  'Rev6 workspace header (service picker, Updated chip, Share) replaces the rev5 Runsheet page title and time picker button, and Key roles moves to a right column';
+
+/** Why each changed rev5 screen differs from its rev6 re-render in the prototype itself; sources are CHANGES-vs-rev5.md and the side-by-side images. */
+export const PROTOTYPE_CAUSES: Readonly<Record<string, string>> = {
+  D05: `${WS_LIVE_D}; MC2 expanded with Edit / Add below`,
+  D06: `${WS_LIVE_D}; Edit activity drawer open over the re-scrolled timeline`,
+  D09: `${RUNSHEET_TAB_D}; the timeline opens at the campus-time line with Earlier folded away`,
+  D10: `${WS_LIVE_D}; Version history dialog with its heading focused`,
+  D11: `${WS_LIVE_D}; Compare dialog`,
+  D12: `${WS_LIVE_D}; Edit activity drawer with the field conflict notice`,
+  D13: `${WS_LIVE_D}, view-only role; Sermon expanded with the Broadcast row highlighted`,
+  D14: `${WS_LIVE_D}; remote change toast`,
+  D17: `${WS_LIVE_D}; rail collapsed, MC2 expanded`,
+  D20: `${RUNSHEET_TAB_D}; Earlier collapsed in both`,
+  M14: WS_LIVE_M,
+  M15: `${WS_LIVE_M}; the rev5 shot scrolled to 430px by script, the re-render opens at the time line`,
+  M16: `${WS_LIVE_RO}; View popover`,
+  M17: `${WS_LIVE_RO}; Lighting view`,
+  M18: `${WS_LIVE_M}; the re-render does not open the Key roles disclosure`,
+  M19: `${WS_LIVE_M}; the Brisbane service is the running one, Key roles open below the scrolled time line`,
+  M20: 'Rev6 adds the workspace bar (Timeline / Bulk edit switch) under the header and highlights the Runsheet tab instead of Services. The Christmas Eve service is not live and the Key roles content is unchanged',
+  M21: `${WS_LIVE_M}; Edit activity sheet`,
+  M22: `${WS_LIVE_M}; Edit activity sheet while offline`,
+  M23: `${WS_LIVE_M}; More menu`,
+  M24: `${WS_LIVE_M}; offline strip with 3 pending changes`,
+  M25: `${WS_LIVE_M}; reconnect strip`,
+  M26: `${WS_LIVE_M}; reconcile sheet`,
+  M27: `${WS_LIVE_M}; reconcile failed sheet`,
+  M28: `${WS_LIVE_M}; access-changed banner and reconcile sheet`,
+  M29: `${RUNSHEET_TAB_M}; the timeline opens scrolled to the campus-time line`,
+  M30: `${RUNSHEET_TAB_M}; Audio view, scrolled to the campus-time line`,
+  M31: `${RUNSHEET_TAB_M}; before the service starts, so no Live tag and no scroll`,
+  M33: 'Rev6 header adds the Live tag line and highlights the Runsheet tab instead of Services; the loading skeleton rows are unchanged',
+  M37: `${WS_LIVE_RO}; song sheet with its heading focused`,
+  M38: `${WS_LIVE_M}; Share sheet with its heading focused, presence avatars (PR, HL) in the bar`,
+  M39: `${WS_LIVE_M}; Delete this activity sheet`,
+  M40: `${WS_LIVE_M}; Version history sheet`,
+  M41: `${WS_LIVE_M}; Copy changes sheet`,
+  M42: 'Rev6 re-render focuses the Account sheet heading (focus ring) and rewords the prototype test control "Campus clock" caption. The Home screen is otherwise unchanged',
+  M56: `${RUNSHEET_TAB_M}; Key roles collapsed, Earlier collapsed`,
+  M57: `${RUNSHEET_TAB_M}; Key roles collapsed, Earlier shown`,
+  S02: `${WS_LIVE_M}, at 320px`,
+  T02: `${WS_LIVE_M}, at 768px; Edit activity drawer`,
+  T03: `${WS_LIVE_D}, at 1024px; Sermon expanded`,
+  T04: `${WS_LIVE_D}, at 1024px; Edit activity drawer`,
+};
 
 interface RootCauseGroup {
   ids: RegExp;
@@ -293,6 +388,18 @@ function materialRootCauseLines(material: RenderCaptureRecord[]): string[] {
   return lines;
 }
 
+function rev6StateLines(rev5: RenderCaptureRecord[]): string[] {
+  const records = rev5.filter(isRev6Material);
+  if (records.length === 0) return [];
+  const limit = (MATERIAL_THRESHOLD * 100).toFixed(0);
+  return [
+    '### Rev5 renders that match the rev5 reference but not the rev6 re-render',
+    '',
+    `${records.length} rev5 renders are within ${limit}% of the rev5 reference but differ from their rev6 re-render by more than ${limit}% (${records.map((r) => `\`${r.id}\``).join(', ')}). The rev6 prototype re-renders these screens as the running service in editing mode, scrolled to the campus-time line with the Runsheet tab active. The fixtures show the rev5 state: the service not live, at scroll 0, with the Services tab active. The live states are covered by the R6 renders, each compared in its own row. Every row names its cause and the fixture owner; the fixtures are outside T16 scope and are reported to the orchestrator.`,
+    '',
+  ];
+}
+
 /** Formats the complete `docs/v3/render-parity.md` document from a capture summary. */
 export function generateRenderParityMarkdown(summary: VisualRunSummary): string {
   const rev5 = summary.captures.filter((c) => c.suite === 'rev5');
@@ -336,6 +443,7 @@ export function generateRenderParityMarkdown(summary: VisualRunSummary): string 
     '',
     ...materialRootCauseLines(material),
     '',
+    ...rev6StateLines(rev5),
     prototypeDiffSection(summary.prototypeRev5VsRev6),
     '## Per-Render Parity Tables',
     '',

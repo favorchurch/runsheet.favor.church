@@ -88,6 +88,11 @@ export interface FieldSync {
   setOnline(online: boolean): void;
   /** Forgets fields of activities that are no longer in the plan (deleted here). */
   retain(itemIds: ReadonlySet<number>): void;
+  /**
+   * Forgets confirmed fields the plan has moved past (reloaded with our value or a later one), so the
+   * plan is the truth from then on, even if it later returns to the value first loaded.
+   */
+  settle(movedPast: (entry: FieldEntry) => boolean): void;
   getSnapshot(): FieldSyncSnapshot;
   subscribe(listener: () => void): () => void;
   dispose(): void;
@@ -315,6 +320,17 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         if (!itemIds.has(entry.itemId)) {
           cancel(key);
           inFlight.delete(key);
+          entries.delete(key);
+          changed = true;
+        }
+      }
+      if (changed) emit();
+    },
+
+    settle(movedPast) {
+      let changed = false;
+      for (const [key, entry] of entries) {
+        if (entry.state === 'saved' && !inFlight.has(key) && !timers.has(key) && movedPast(entry)) {
           entries.delete(key);
           changed = true;
         }

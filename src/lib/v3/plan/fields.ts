@@ -40,6 +40,45 @@ export function resolveFieldKind(key: string, columns: readonly ColumnLike[]): P
 }
 
 const TAG_ALIASES: Record<string, string> = { b: 'strong', i: 'em', strike: 's', del: 's' };
+/** The CSS basic colour keywords, which Rock's editor stores as hex. */
+const NAMED_COLORS: Record<string, string> = {
+  black: '#000000', silver: '#c0c0c0', gray: '#808080', grey: '#808080', white: '#ffffff', maroon: '#800000', red: '#ff0000',
+  purple: '#800080', fuchsia: '#ff00ff', green: '#008000', lime: '#00ff00', olive: '#808000', yellow: '#ffff00',
+  navy: '#000080', blue: '#0000ff', teal: '#008080', aqua: '#00ffff',
+};
+
+/** A colour written as a keyword, #rgb/#rrggbb or rgb(), anywhere in a declaration value (shorthands, !important). */
+const COLOR_TOKEN = new RegExp(`rgb\\([^)]*\\)|#[0-9a-fA-F]{3}\\b|\\b(?:${Object.keys(NAMED_COLORS).join('|')})\\b`, 'gi');
+
+function canonicalColor(value: string): string {
+  const v = value.trim().toLowerCase();
+  if (NAMED_COLORS[v]) return NAMED_COLORS[v];
+  const short = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/.exec(v);
+  if (short) return `#${short[1]}${short[1]}${short[2]}${short[2]}${short[3]}${short[3]}`;
+  const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/.exec(v);
+  if (rgb && rgb.slice(1).every((n) => Number(n) <= 255)) {
+    return `#${rgb.slice(1).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`;
+  }
+  return v;
+}
+
+/**
+ * An inline style in the form Rock's editor writes it: declarations kept in order with their values,
+ * only spacing, property case, the trailing semicolon and the spelling of a colour normalised.
+ */
+function canonicalStyle(style: string): string {
+  return style
+    .split(';')
+    .map((decl) => {
+      const colon = decl.indexOf(':');
+      if (colon < 0) return decl.trim();
+      const prop = decl.slice(0, colon).trim().toLowerCase();
+      const value = decl.slice(colon + 1).trim().replace(/\s+/g, ' ');
+      return `${prop}:${value.replace(COLOR_TOKEN, canonicalColor)}`;
+    })
+    .filter(Boolean)
+    .join(';');
+}
 const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', '#39': "'", '#160': ' ' };
 
 /**
@@ -52,7 +91,12 @@ function canonicalRichText(html: string): string {
     .replace(/&(#?\w+);/g, (m, name: string) => ENTITIES[name.toLowerCase()] ?? m)
     .replace(/<(\/?)([a-zA-Z][\w-]*)([^>]*)>/g, (_m, close: string, name: string, attrs: string) => {
       const tag = name.toLowerCase();
-      const normalizedAttrs = attrs.replace(/\s*=\s*'([^']*)'/g, '="$1"').replace(/\s+/g, ' ').replace(/\s*\/?\s*$/, '');
+      const normalizedAttrs = attrs
+        .replace(/\s*=\s*'([^']*)'/g, '="$1"')
+        .replace(/\s*=\s*"/g, '="')
+        .replace(/(^|\s)style="([^"]*)"/gi, (_s, lead: string, style: string) => `${lead}style="${canonicalStyle(style)}"`)
+        .replace(/\s+/g, ' ')
+        .replace(/\s*\/?\s*$/, '');
       return `<${close}${TAG_ALIASES[tag] ?? tag}${normalizedAttrs}>`;
     })
     .replace(/>\s+</g, '><')

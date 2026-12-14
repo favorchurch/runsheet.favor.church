@@ -665,6 +665,36 @@ describe('saveField when Rock normalises the value it stores', () => {
     }
   });
 
+  it('treats a retry as saved when Rock re-encoded an inline style', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      // Rock rewrites the inline style (spacing, colour as hex, trailing semicolon).
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p><span style="color:#ff0000;">Off</span></p>');
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">Off</span></p>' };
+      const first = await saveField(input);
+      expect(first).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">Off</span></p>', history: { recorded: true } });
+      fakeRock.writes = [];
+
+      const retry = await saveField(input);
+
+      expect(retry).toEqual({
+        status: 'saved',
+        itemId: 1,
+        field: 'AUDIO',
+        value: '<p><span style="color:#ff0000;">Off</span></p>',
+        history: { recorded: false, reason: 'unchanged' },
+      });
+      expect(fakeRock.dataWrites()).toEqual([]);
+      expect(store.appended).toHaveLength(1);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
   it('conflicts on a stale same-actor formatting edit and writes nothing', async () => {
     const store = configureStore();
     const originalPatch = fakeRock.patch;
@@ -703,6 +733,74 @@ describe('saveField when Rock normalises the value it stores', () => {
     fakeRock.writes = [];
     expect(await saveField(input)).toMatchObject({ status: 'saved', value: input.value });
     expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it.each([
+    ['bold', '<p><strong>Off</strong></p>'],
+    ['a different colour', '<p><span style="color:#0000ff;">Off</span></p>'],
+    ['italic in place of a colour', '<p><em>Off</em></p>'],
+  ])('reports a conflict, recording nothing, when a competing edit with the same text but %s lands before the read-back', async (_label, theirs) => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', theirs);
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">Off</span></p>' });
+
+      expect(result).toEqual({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs, by: null });
+      expect(store.appended).toHaveLength(0);
+      expect(fakeRock.value(1, 'AUDIO')).toBe(theirs);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
+  it('reports a conflict when a failed save finds a formatting-only competing edit in Rock', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (!url.startsWith('/AttributeValues/')) return originalPatch(url, body);
+      await originalPatch(url, body);
+      fakeRock.setValue(1, 'AUDIO', '<p><strong>Off</strong></p>');
+      throw new Error('Rock response lost');
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(result).toEqual({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p><strong>Off</strong></p>', by: null });
+      expect(store.appended).toHaveLength(0);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
+  it('reports a conflict for a stale base when Rock holds the same text with other formatting, even from the same person', async () => {
+    const store = configureStore();
+    await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><strong>Off</strong></p>' });
+    fakeRock.writes = [];
+
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><em>Off</em></p>' });
+
+    expect(result).toMatchObject({ status: 'conflict', theirs: '<p><strong>Off</strong></p>', by: { personId: 505 } });
+    expect(fakeRock.value(1, 'AUDIO')).toBe('<p><strong>Off</strong></p>');
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(store.appended).toHaveLength(1);
+  });
+
+  it('reports a re-encoding outside the known forms as a conflict rather than guessing it is this save', async () => {
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p><span style="color:#ffa500;">Off</span></p>');
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: orange">Off</span></p>' });
+      expect(result).toEqual({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p><span style="color:#ffa500;">Off</span></p>', by: null });
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
   });
 
   it('reports a conflict, without writing again, when a competing V3 write lands between the write and the read-back', async () => {
