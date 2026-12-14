@@ -13,6 +13,11 @@ import { WorkspaceError } from '../states';
 
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
+// The page checks ids with the shared Rock int4 rule; its module also loads the Rock session, which jsdom cannot.
+jest.mock('@/server-actions/v3/internal/channelAccess', () => ({
+  PG_INT4_MAX: 2_147_483_647,
+  isValidChannelId: (id: number) => Number.isSafeInteger(id) && id > 0 && id <= 2_147_483_647,
+}));
 jest.mock('@/server-actions/v3/plan/activities', () => ({
   addActivity: jest.fn(),
   moveActivity: jest.fn(),
@@ -65,6 +70,21 @@ describe('/services/[channelId]', () => {
     expect(mockPlan).not.toHaveBeenCalled();
     expect(screen.getByRole('heading', { level: 1, name: 'No access' })).toBeInTheDocument();
   });
+
+  it.each(['1', '1000000000', '2147483647'])('asks Rock for %s, a positive Rock int4 id', async (channelId) => {
+    mockPlan.mockResolvedValueOnce({ success: false, error: 'This runsheet no longer exists. It may have been deleted already.', notFound: true });
+    await open(channelId);
+    expect(mockPlan).toHaveBeenCalledWith(Number(channelId));
+  });
+
+  it.each(['0', '2147483648', '9999999999', '00042', '-1', '1e3', '12a', ' 42'])(
+    'shows No access without asking Rock for %p, which is not a Rock int4 id',
+    async (channelId) => {
+      await open(channelId);
+      expect(mockPlan).not.toHaveBeenCalled();
+      expect(screen.getByRole('heading', { level: 1, name: 'No access' })).toBeInTheDocument();
+    },
+  );
 
   it('shows a retryable error when the plan could not be read', async () => {
     mockPlan.mockResolvedValueOnce({ success: false, error: 'Could not load this service plan right now.' });
