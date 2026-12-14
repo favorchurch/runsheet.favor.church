@@ -95,11 +95,13 @@ function fakeGet(url: string, params?: any): Promise<any> {
     const aliases = idsIn(filter, 'PersonAliasId');
     rows = rows.filter((r) => aliases.includes(r.PersonAliasId));
   } else if (idsIn(filter, 'Id').length) rows = rows.filter((r) => idsIn(filter, 'Id').includes(r.Id));
-  // Rock pages with $orderby/$skip/$top and sends no continuation link.
-  if (params?.$orderby === 'Id asc') rows = [...rows].sort((a, b) => a.Id - b.Id);
-  const skip = Number(params?.$skip ?? 0);
+  const after = /\bId gt (\d+)/.exec(filter);
+  if (after) rows = rows.filter((r) => r.Id > Number(after[1]));
+  // Rock sends no continuation link; without an explicit order its row order
+  // is not stable, which the reversed order here stands in for.
+  rows = params?.$orderby === 'Id asc' ? [...rows].sort((a, b) => a.Id - b.Id) : [...rows].reverse();
   const top = params?.$top !== undefined ? Number(params.$top) : rows.length;
-  return Promise.resolve(JSON.parse(JSON.stringify(rows.slice(skip, skip + top))));
+  return Promise.resolve(JSON.parse(JSON.stringify(rows.slice(0, top))));
 }
 
 function fakePut(url: string, params?: any): Promise<any> {
@@ -181,6 +183,16 @@ describe('getMyAssignments', () => {
     expect(json).not.toContain('January 4, 2099 // 5:30PM');
   });
 
+  it('falls back to the newest runsheet when no venue prefix matches', async () => {
+    db.ContentChannels.push(
+      { Id: 7003, Name: 'MNL Other // January 4, 2099 // 11:30AM', ContentChannelTypeId: 13 },
+      { Id: 7009, Name: 'MNL Annex // January 4, 2099 // 11:30AM', ContentChannelTypeId: 13 },
+    );
+    db.Schedules.find((s) => s.Id === 557).Name = 'Sunday 11:30AM';
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(assignments[0].runsheet?.channelId).toBe(7009);
+  });
+
   it('links the 5:30PM runsheet once the person may view it', async () => {
     mockSession.mockResolvedValue({ ...SESSION, rolesMap: { rosteredViewer: ['MNL:2099-01-04:11:30:00', 'MNL:2099-01-04:17:30:00'] } });
     const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
@@ -236,6 +248,16 @@ describe('paging past one Rock page', () => {
     expect(success).toBe(true);
     expect(assignments).toHaveLength(3 + extra);
     expect(assignments.map((a) => a.attendanceId)).toContain(10000 + extra - 1);
+  });
+
+  it('reads exactly the page ceiling without failing', async () => {
+    // Aliases 1001 and 1002 share one filter chunk; their seeded rows 501-505 plus these fill every page exactly.
+    const extra = PAGE_SIZE * MAX_PAGES - 5;
+    for (let i = 0; i < extra; i++) {
+      db.Attendances.push({ Id: 100000 + i, OccurrenceId: 902, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-04T17:30:00' });
+    }
+    const res = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(res.success).toBe(true);
   });
 
   it('fails closed instead of returning a partial list past the page ceiling', async () => {

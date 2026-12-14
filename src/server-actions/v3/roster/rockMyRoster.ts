@@ -41,9 +41,11 @@ const orFilter = (property: string, ids: number[]) => ids.map((id) => `${propert
 
 /**
  * Rock's REST OData returns no continuation link, so every list read pages
- * itself: a stable `Id asc` order, `$top`/`$skip`, until a short page. A read
- * that would pass MAX_PAGES throws instead of returning a silently partial
- * list, so callers fail closed (an error, never a missing assignment).
+ * itself by key: `Id asc` order, `$top`, and `Id gt <last id>` for the next
+ * page, until a short page. Keyset paging cannot skip a row when an earlier
+ * one is deleted mid-read. More than MAX_PAGES full pages throws instead of
+ * returning a silently partial list, so callers fail closed (an error, never
+ * a missing assignment).
  */
 export const PAGE_SIZE = 500;
 export const MAX_PAGES = 20;
@@ -61,14 +63,22 @@ async function readAllPages(
   noCache?: boolean,
 ): Promise<any[]> {
   const rows: any[] = [];
-  for (let page = 0; page < MAX_PAGES; page++) {
+  let lastId: number | null = null;
+  for (let page = 0; page <= MAX_PAGES; page++) {
+    const filter: string = lastId === null ? params.$filter : `(${params.$filter}) and Id gt ${lastId}`;
     const batch = ((await rockGet(
       path,
-      { ...params, $orderby: 'Id asc', $top: PAGE_SIZE, $skip: page * PAGE_SIZE },
+      { $filter: filter, $select: params.$select, $orderby: 'Id asc', $top: PAGE_SIZE },
       noCache,
     )) || []) as any[];
+    if (batch.length === 0) return rows;
+    if (page === MAX_PAGES) throw new RockPagingLimitError(path);
     rows.push(...batch);
     if (batch.length < PAGE_SIZE) return rows;
+    const next = Number(batch[batch.length - 1]?.Id);
+    // A page without a rising Id cannot be continued safely.
+    if (!Number.isInteger(next) || (lastId !== null && next <= lastId)) throw new RockPagingLimitError(path);
+    lastId = next;
   }
   throw new RockPagingLimitError(path);
 }
