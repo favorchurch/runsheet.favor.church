@@ -3,7 +3,6 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
-import { MAX_PAGES, PAGE_SIZE } from './rockMyRoster';
 import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -211,6 +210,10 @@ describe('getMyAssignments', () => {
     expect(await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' })).toMatchObject({ success: false, error: 'Sign in to see your roster.' });
   });
 });
+
+/** Rock list reads page at 500 rows and give up after 20 pages (rockMyRoster). */
+const PAGE_SIZE = 500;
+const MAX_PAGES = 20;
 
 describe('paging past one Rock page', () => {
   it('reads every alias, so an assignment on an alias past the first page is listed and can be answered', async () => {
