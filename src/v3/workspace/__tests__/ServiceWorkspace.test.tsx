@@ -254,6 +254,91 @@ describe('planner controls', () => {
     expect(actions.refresh).not.toHaveBeenCalled();
   });
 
+  it('keeps Undo when bringing the activity back fails, so the planner can try again', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.restoreActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    setup({ plan, actions });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
+    expect(titles()).not.toContain('MC1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()).toContain('MC1'));
+    expect(actions.restoreActivity).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps Undo when another change fails while it is offered', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    setup({ plan, actions });
+    fireEvent.click(rowButton('Just A Minute'));
+    fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await screen.findByRole('button', { name: 'Undo' });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
+    expect(await screen.findByText('Could not move "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(titles()).toContain('Just A Minute'));
+  });
+
+  it('does not claim nothing changed when a write is cut off, and reloads from Rock', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.addActivity as jest.Mock).mockRejectedValueOnce(new Error('network'));
+    setup({ plan, actions });
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    expect(await screen.findByText('Could not add an activity. It may not have saved. Reloading from Rock.')).toBeInTheDocument();
+    expect(screen.queryByText(/Nothing was changed/)).not.toBeInTheDocument();
+    expect(actions.refresh).toHaveBeenCalledTimes(1);
+    expect(titles()).not.toContain('New activity');
+  });
+
+  it('drops Undo when bringing the activity back is cut off, since it may already be back', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.restoreActivity as jest.Mock).mockRejectedValueOnce(new Error('network'));
+    setup({ plan, actions });
+    fireEvent.click(rowButton('MC1'));
+    fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await screen.findByText('Could not bring back "MC1". It may not have saved. Reloading from Rock.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['adds', (a: WorkspaceActions) => a.addActivity as jest.Mock, () => fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))],
+    [
+      'duplicates',
+      (a: WorkspaceActions) => a.duplicateActivity as jest.Mock,
+      async () => {
+        fireEvent.click(rowButton('MC1'));
+        fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Duplicate' }));
+      },
+    ],
+  ])('%s once when a reload already has the new activity before the save returns', async (_name, pick, trigger) => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    let release!: (value: unknown) => void;
+    pick(actions).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+    const { rerender } = setup({ plan, actions });
+    const before = titles().length;
+    await trigger();
+    const arrived = { ...plan.activities[0], id: 4242, title: 'Arrived', titleText: 'Arrived' };
+    const reloaded = { ...plan, activities: [...plan.activities, arrived] };
+    rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={reloaded} actions={actions} />);
+    await act(async () => release({ status: 'saved', itemId: 4242, history: { recorded: false } }));
+    await waitFor(() => expect(actions.refresh).toHaveBeenCalled());
+    expect(titles().filter((t) => t === 'Arrived')).toHaveLength(1);
+    expect(titles()).toHaveLength(before + 1);
+  });
+
   it('puts an undone activity back at its old position when the one before it is gone', async () => {
     const plan = fixturePlan({ canEdit: true });
     const actions = spyActions(plan);
