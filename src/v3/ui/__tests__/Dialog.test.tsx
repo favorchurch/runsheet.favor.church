@@ -237,4 +237,26 @@ describe('Dialog layering and options', () => {
     fireEvent.click(document.querySelector('.v3-scrim') as Element);
     expect(screen.getByRole('dialog')).toBeInTheDocument();
   });
+
+  it('nested dialogs that open in the same commit: the inner one owns focus and Escape', () => {
+    function Both() {
+      const [outer, setOuter] = useState(true);
+      const [inner, setInner] = useState(true);
+      return (
+        <Dialog open={outer} onClose={() => setOuter(false)} title="Outer">
+          <input aria-label="Outer field" />
+          <Dialog open={inner} onClose={() => setInner(false)} title="Inner">
+            <input aria-label="Inner field" />
+          </Dialog>
+        </Dialog>
+      );
+    }
+    render(<Both />);
+    expect(screen.getByRole('textbox', { name: 'Inner field' })).toHaveFocus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog', { name: 'Inner' })).not.toBeInTheDocument();
+    expect(screen.getByRole('dialog', { name: 'Outer' })).toBeInTheDocument();
+    // Focus stays inside the dialog that is still open.
+    expect(screen.getByRole('dialog', { name: 'Outer' })).toContainElement(document.activeElement as HTMLElement);
+  });
 });
