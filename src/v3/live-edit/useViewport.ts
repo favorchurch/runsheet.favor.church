@@ -7,8 +7,13 @@ import { useSyncExternalStore } from 'react';
  * media queries here use only the section 4 widths): under 360 wide, and phone landscape (600 to
  * 899 wide, 560 or less high). Read from the browser; both are false on the server and first paint.
  */
-const TINY = '(max-width: 359px)';
-const LANDSCAPE = '(min-width: 600px) and (max-width: 899px) and (max-height: 560px)';
+/** The widest viewport below the 900 breakpoint (SPEC section 4). */
+export const NARROW_MAX_WIDTH = 899;
+const TINY_MAX_WIDTH = 359;
+const LANDSCAPE_MIN_WIDTH = 600;
+const LANDSCAPE_MAX_HEIGHT = 560;
+const TINY = `(max-width: ${TINY_MAX_WIDTH}px)`;
+const LANDSCAPE = `(min-width: ${LANDSCAPE_MIN_WIDTH}px) and (max-width: ${NARROW_MAX_WIDTH}px) and (max-height: ${LANDSCAPE_MAX_HEIGHT}px)`;
 
 function subscribe(onChange: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;

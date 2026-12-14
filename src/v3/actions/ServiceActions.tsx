@@ -12,6 +12,7 @@ import {
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { APP_URL } from '@/constants/client';
+import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
@@ -78,7 +79,7 @@ export interface ServiceActionsHostProps {
 
 const TOAST_MS = 6000;
 const WIDE_QUERY = '(min-width: 1180px)';
-const NARROW_QUERY = '(max-width: 899px)';
+const NARROW_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px)`;
 export const TURN_ON_EDIT = 'Turn on Edit for more actions.';
 const NEEDS_CONNECTION = 'Needs a connection';
 
