@@ -55,6 +55,39 @@ describe('buildServicePlan', () => {
     expect(plan.columns.map((c) => c.key)).toEqual(['PLATFORM', 'DESCRIPTION', 'AUDIO']);
   });
 
+  it.each([
+    ['the PreacherNotes key', { id: 9, key: 'PreacherNotes', name: 'Notes' }],
+    ['a preacher notes column name', { id: 9, key: 'SERMONFILE', name: 'Preacher Notes' }],
+  ])('drops an item column holding %s from viewer and editor plans and their exports', (_label, column) => {
+    const withNotes: RunsheetDetails = {
+      ...details,
+      columns: [...details.columns, column],
+      items: details.items.map((item) => ({ ...item, attributeValues: { ...item.attributeValues, [column.key]: '<p>Restricted sermon text</p>' } })),
+    };
+    for (const canEdit of [false, true]) {
+      const built = buildServicePlan({ details: withNotes, canEdit, roster: null });
+      const payloads = [built, toServicePlanExport(built)];
+      for (const payload of payloads) {
+        expect(JSON.stringify(payload)).not.toContain('Restricted sermon text');
+        expect(payload.columns.map((c) => c.key)).not.toContain(column.key);
+        for (const activity of payload.activities) expect(Object.keys(activity.fields)).not.toContain(column.key);
+      }
+    }
+  });
+
+  it('keeps a restricted field out of the export even if a plan carries one', () => {
+    const tampered = {
+      ...plan,
+      columns: [...plan.columns, { key: 'PreacherNotes', name: 'Notes', kind: 'richText' as const }],
+      activities: plan.activities.map((a) => ({
+        ...a,
+        teamNotes: [...a.teamNotes, { key: 'PreacherNotes', label: 'Notes', value: 'Restricted sermon text' }],
+        fields: { ...a.fields, PreacherNotes: 'Restricted sermon text' },
+      })),
+    };
+    expect(JSON.stringify(toServicePlanExport(tampered))).not.toContain('Restricted sermon text');
+  });
+
   it('derives the start from the runsheet title when none is stored', () => {
     const derived = buildServicePlan({ details: { ...details, startTime: '' }, canEdit: false, roster: null });
     expect(derived.serviceStartMinutes).toBe(9 * 60);

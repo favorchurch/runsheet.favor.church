@@ -4,6 +4,7 @@ import { htmlToPlainText } from '@/lib/richText';
 import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
 import type { PreacherNote } from '@/types/PreacherNotes';
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { computePlannedTimes, normalizeDuration } from './timeline';
 import {
   DURATION_FIELD_KEY,
@@ -60,6 +61,10 @@ function buildKeyRoles(details: RunsheetDetails, roster: PlanRosterSource | null
   }));
 }
 
+export function isRestrictedColumn(col: { key: string; name?: string }): boolean {
+  return isRestrictedPreacherNoteField(col.key) || isRestrictedPreacherNoteField(col.name);
+}
+
 function buildActivity(row: RunsheetItemRow & { id: number }, columns: PlanColumn[], times: { plannedStartMinutes: number; plannedEndMinutes: number }): PlanActivity {
   const values = row.attributeValues || {};
   const title = values[TITLE_FIELD_KEY] || row.title || '';
@@ -103,8 +108,11 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
   const serviceStart = details.startTime?.trim() || parseStartTimeFromRunsheetName(details.name);
   const serviceStartMinutes = parseTimeToMinutes(serviceStart);
 
+  // A Rock item attribute holding preacher notes never reaches a plan, whatever the caller's role:
+  // only the entitled top-level preacherNotes carries them.
   const columns: PlanColumn[] = details.columns
     .filter((col) => !RESERVED_RUNSHEET_COLUMN_KEYS.includes(col.key.toUpperCase()))
+    .filter((col) => !isRestrictedColumn(col))
     .map((col) => ({ key: col.key, name: col.name, kind: isPersonColumn(col) ? 'person' : 'richText' }));
 
   const rows = details.items

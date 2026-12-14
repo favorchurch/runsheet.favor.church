@@ -31,6 +31,7 @@ afterEach(() => {
 });
 
 import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
+import { ATTRIBUTES, fakeRock } from './__fixtures__/fakeRock';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
 import { getServicePlan } from './getServicePlan';
@@ -81,6 +82,25 @@ describe('getServicePlan', () => {
     if (!result.success) throw new Error(result.error);
     expect(result.plan.canEdit).toBe(true);
     expect(result.plan.preacherNotes).toEqual(NOTES);
+  });
+
+  it('never gives a viewer (or an editor) a PreacherNotes item attribute in activities or the export', async () => {
+    ATTRIBUTES.push({ Id: 9901, Key: 'PreacherNotes', Name: 'Preacher Notes', FieldTypeId: 1 });
+    try {
+      fakeRock.setValue(3, 'PreacherNotes', '<p>Restricted sermon text</p>');
+      for (const session of [viewerSession(), editorSession('MNL')]) {
+        mockSession.mockResolvedValue(session);
+        const result = await getServicePlan(MNL_CHANNEL);
+        if (!result.success) throw new Error(result.error);
+
+        expect(result.plan.activities.length).toBe(3);
+        expect(JSON.stringify(result.plan)).not.toContain('Restricted sermon text');
+        expect(result.plan.columns.map((c) => c.key)).not.toContain('PreacherNotes');
+        expect(JSON.stringify(toServicePlanExport(result.plan))).not.toContain('Restricted sermon text');
+      }
+    } finally {
+      ATTRIBUTES.pop();
+    }
   });
 
   it('omits preacher notes for a viewer and never reads them', async () => {
