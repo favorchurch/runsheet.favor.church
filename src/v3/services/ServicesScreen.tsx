@@ -163,6 +163,13 @@ export function ServicesScreen({
             </Button>
           ) : null}
         </div>
+        {data.canPlan && data.planningError ? (
+          <div role="alert">
+            <Note tone="bad">
+              <span>{data.planningError}</span>
+            </Note>
+          </div>
+        ) : null}
         {data.canPlan ? (
           <label className="v3-pick v3-svcs-arch">
             <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
@@ -214,7 +221,7 @@ export function ServicesScreen({
             campus={campus}
             templates={data.templates}
             error={data.templatesError}
-            onNew={() => setSheet('newTemplate')}
+            onNew={canCreate ? () => setSheet('newTemplate') : undefined}
             currentYear={(now ?? new Date()).getFullYear()}
           />
         ) : null}

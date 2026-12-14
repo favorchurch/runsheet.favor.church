@@ -35,6 +35,8 @@ export interface ServicesPageData {
   /** Planners see New service, the archived toggle and Templates. */
   canPlan: boolean;
   planning: CampusPlanningOptions[];
+  /** Set when Rock's planning options could not be read: New service and New template are not offered. */
+  planningError?: string;
   templates: TemplateView[];
   templatesError?: string;
   serviceSources: ServiceSource[];
