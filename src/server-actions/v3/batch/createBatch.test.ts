@@ -6,6 +6,7 @@ import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRun
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
 import { BATCH_ERRORS } from '@/lib/v3/batch/batchInput';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
@@ -47,8 +48,8 @@ const SCHEDULES = [
 /** Saturday 5PM from 5 Dec to 9 Jan: 4 sessions from 19 Dec. */
 const GROW = [{ id: 70, name: 'Grow 101', iCalendarContent: SATURDAY_5PM, effectiveEndDate: '2027-01-09' }];
 
-/** GROW as Rock returns it uncached by Id. */
-const GROW_ROWS = GROW.map((g) => ({ Id: g.id, Name: g.name, CategoryId: 0, iCalendarContent: g.iCalendarContent, EffectiveEndDate: g.effectiveEndDate }));
+/** GROW as Rock's /Schedules returns it (by Id, or the Grow Courses category list). */
+const GROW_ROWS = GROW.map((g) => ({ Id: g.id, Name: g.name, CategoryId: GROW_SCHEDULE_CATEGORY_ID, iCalendarContent: g.iCalendarContent, EffectiveEndDate: g.effectiveEndDate }));
 
 let schedules: Array<Record<string, unknown>>;
 let nextChannel: number;
@@ -65,7 +66,8 @@ beforeEach(() => {
     if (url === '/Categories') return CATEGORY_TREE;
     if (url === '/Schedules') {
       const id = params?.$filter?.match(/^Id eq (\d+)$/)?.[1];
-      return id ? [...schedules, ...GROW_ROWS].filter((s) => String(s.Id) === id) : schedules;
+      if (id) return [...schedules, ...GROW_ROWS].filter((s) => String(s.Id) === id);
+      return params?.$filter?.startsWith(`CategoryId eq ${GROW_SCHEDULE_CATEGORY_ID} `) ? GROW_ROWS : schedules;
     }
     return null;
   }) as never);
@@ -73,13 +75,14 @@ beforeEach(() => {
   bulkSave.mockResolvedValue({ success: true } as never);
 });
 
-/** Rock extends Grow 101 to `end`; only an uncached read by Id sees it, fetchGrowSchedules stays stale. */
+/** Rock changes Grow 101's end to `end`; only uncached reads see it, cached ones (and fetchGrowSchedules) stay stale. */
 function extendGrowCourseUncached(end: string) {
   const fresh = get.getMockImplementation()!;
-  get.mockImplementation((async (url: string, params?: { $filter?: string }, noCache?: boolean) =>
-    url === '/Schedules' && params?.$filter === 'Id eq 70' && noCache === true
-      ? [{ ...GROW_ROWS[0], EffectiveEndDate: end }]
-      : fresh(url, params as never, noCache)) as never);
+  get.mockImplementation((async (url: string, params?: { $filter?: string }, noCache?: boolean) => {
+    const rows = await fresh(url, params as never, noCache);
+    if (url !== '/Schedules' || noCache !== true || !Array.isArray(rows)) return rows;
+    return rows.map((s: Record<string, unknown>) => (s.Id === 70 ? { ...s, EffectiveEndDate: end } : s));
+  }) as never);
 }
 
 const asEditor = (campus = 'MNL') => session.mockResolvedValue(editorOf(campus) as never);
@@ -390,6 +393,13 @@ describe('getBatchOptions', () => {
     expect(result.ok && result.options.course?.map((r) => r.date)).toEqual([
       '2026-12-19', '2026-12-26', '2027-01-02', '2027-01-09', '2027-01-16', '2027-01-23',
     ]);
+  });
+
+  it('offers the course from a date only the just-extended calendar has', async () => {
+    session.mockResolvedValue(growEditor as never);
+    extendGrowCourseUncached('2027-01-23');
+    const result = await getBatchOptions({ campus: 'MNL', type: 'grow', date: '2027-01-16', scheduleId: 70 });
+    expect(result.ok && result.options.course?.map((r) => r.date)).toEqual(['2027-01-16', '2027-01-23']);
   });
 
   it('drops the sessions of a course Rock just shortened, past a stale cached Grow list', async () => {
