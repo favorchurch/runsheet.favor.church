@@ -1,0 +1,43 @@
+import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
+import type { AuthUser } from '@/types/AuthUser';
+import { volunteerAssignments } from '../fixtureData';
+import { loadRoster } from '../loadRoster';
+
+jest.mock('@/server-actions/v3/roster/rosterActions', () => ({ getMyAssignments: jest.fn() }));
+const mockGet = jest.mocked(getMyAssignments);
+
+// Manila is campus id 1 in ROCK_CAMPUS_CODES; Brisbane 2.
+const MANILA = { contact: { id: 7, campusId: 1 } } as AuthUser;
+
+describe('loadRoster', () => {
+  beforeEach(() => mockGet.mockReset());
+
+  it('reads this month and the next twelve on the home campus clock', async () => {
+    mockGet.mockResolvedValue({ success: true, assignments: volunteerAssignments() });
+    // 13 Dec 2026, 01:46 UTC is 9:46 AM in Manila.
+    const roster = await loadRoster(MANILA, new Date('2026-12-13T01:46:00Z'));
+    expect(mockGet).toHaveBeenCalledWith({ from: '2026-12-01', to: '2027-12-31' });
+    expect(roster).toMatchObject({
+      today: '2026-12-13',
+      campus: 'MNL',
+      campusName: 'Manila',
+      months: { first: '2026-12', last: '2027-12' },
+      loadedAt: '9:46 AM',
+      data: { state: 'ready' },
+    });
+  });
+
+  it('uses the campus date, not the server date', async () => {
+    mockGet.mockResolvedValue({ success: true, assignments: [] });
+    // 31 Dec 2026 17:00 UTC is already 1 January 2027 in Manila.
+    const roster = await loadRoster(MANILA, new Date('2026-12-31T17:00:00Z'));
+    expect(roster.today).toBe('2027-01-01');
+    expect(mockGet).toHaveBeenCalledWith({ from: '2027-01-01', to: '2028-01-31' });
+  });
+
+  it('reports a failed read as the error state', async () => {
+    mockGet.mockResolvedValue({ success: false, assignments: [], error: 'Could not read your roster from Rock. Try again.' });
+    const roster = await loadRoster(MANILA, new Date('2026-12-13T01:46:00Z'));
+    expect(roster.data).toEqual({ state: 'error' });
+  });
+});
