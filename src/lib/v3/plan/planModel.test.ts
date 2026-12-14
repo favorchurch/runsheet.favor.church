@@ -75,6 +75,33 @@ describe('buildServicePlan', () => {
     }
   });
 
+  it('drops the detail when the detail attribute itself is named as preacher notes', () => {
+    const restrictedDetail: RunsheetDetails = {
+      ...details,
+      columns: details.columns.map((col) => (col.key === 'DESCRIPTION' ? { ...col, name: 'Preacher Notes' } : col)),
+      items: details.items.map((item) => ({ ...item, detail: '<p>Restricted sermon text</p>' })),
+    };
+    const built = buildServicePlan({ details: restrictedDetail, canEdit: false, roster: null });
+    expect(built.activities.map((a) => a.detail)).toEqual(['', '']);
+    expect(JSON.stringify(toServicePlanExport(built))).not.toContain('Restricted sermon text');
+    // An unrestricted runsheet with no detail column still shows the row detail.
+    const noDetailColumn = buildServicePlan({ details: { ...details, columns: details.columns.filter((c) => c.key !== 'DESCRIPTION'), items: restrictedDetail.items }, canEdit: false, roster: null });
+    expect(noDetailColumn.activities[0].detail).toBe('<p>Restricted sermon text</p>');
+  });
+
+  it('never reads a key role value from a preacher notes column, even when it is the first person column', () => {
+    const notesFirst: RunsheetDetails = {
+      ...details,
+      columns: [{ id: 9, key: 'PreacherNotes', name: 'Preacher Notes' }, ...details.columns],
+      items: details.items.map((item) =>
+        item.id === 12 ? { ...item, attributeValues: { ...item.attributeValues, PreacherNotes: 'Restricted sermon text' } } : item,
+      ),
+    };
+    const built = buildServicePlan({ details: notesFirst, canEdit: false, roster: null });
+    expect(built.keyRoles.find((r) => r.role === 'Service Director')?.value).toBe('Stored Director');
+    expect(JSON.stringify(built)).not.toContain('Restricted sermon text');
+  });
+
   it('keeps a restricted field out of the export even if a plan carries one', () => {
     const tampered = {
       ...plan,
@@ -82,6 +109,7 @@ describe('buildServicePlan', () => {
       activities: plan.activities.map((a) => ({
         ...a,
         teamNotes: [...a.teamNotes, { key: 'PreacherNotes', label: 'Notes', value: 'Restricted sermon text' }],
+        people: [...a.people, { key: 'PreacherNotes', label: 'Notes', names: ['Restricted sermon text'] }],
         fields: { ...a.fields, PreacherNotes: 'Restricted sermon text' },
       })),
     };

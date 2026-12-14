@@ -85,21 +85,24 @@ describe('getServicePlan', () => {
   });
 
   it('never gives a viewer (or an editor) a PreacherNotes item attribute in activities or the export', async () => {
-    ATTRIBUTES.push({ Id: 9901, Key: 'PreacherNotes', Name: 'Preacher Notes', FieldTypeId: 1 });
+    ATTRIBUTES.push({ Id: 9901, Key: 'PreacherNotes', Name: 'Preacher Notes', FieldTypeId: 1 }, { Id: 9902, Key: 'STAGE', Name: 'Stage', FieldTypeId: 1 });
     try {
       fakeRock.setValue(3, 'PreacherNotes', '<p>Restricted sermon text</p>');
+      fakeRock.setValue(3, 'STAGE', '<p>Visible stage note</p>');
       for (const session of [viewerSession(), editorSession('MNL')]) {
         mockSession.mockResolvedValue(session);
         const result = await getServicePlan(MNL_CHANNEL);
         if (!result.success) throw new Error(result.error);
 
         expect(result.plan.activities.length).toBe(3);
+        // Positive control: an unrestricted attribute set the same way does reach the plan.
+        expect(result.plan.activities[2].fields.STAGE).toBe('<p>Visible stage note</p>');
         expect(JSON.stringify(result.plan)).not.toContain('Restricted sermon text');
         expect(result.plan.columns.map((c) => c.key)).not.toContain('PreacherNotes');
         expect(JSON.stringify(toServicePlanExport(result.plan))).not.toContain('Restricted sermon text');
       }
     } finally {
-      ATTRIBUTES.pop();
+      ATTRIBUTES.splice(-2, 2);
     }
   });
 

@@ -57,7 +57,7 @@ function buildKeyRoles(details: RunsheetDetails, roster: PlanRosterSource | null
   return VITAL_ROLES.map((role) => ({
     role,
     state: keyRoleState(role, roster),
-    value: getVitalRoleValue(role, details.items, details.columns, source),
+    value: getVitalRoleValue(role, details.items, details.columns.filter((col) => !isRestrictedColumn(col)), source),
   }));
 }
 
@@ -65,7 +65,12 @@ export function isRestrictedColumn(col: { key: string; name?: string }): boolean
   return isRestrictedPreacherNoteField(col.key) || isRestrictedPreacherNoteField(col.name);
 }
 
-function buildActivity(row: RunsheetItemRow & { id: number }, columns: PlanColumn[], times: { plannedStartMinutes: number; plannedEndMinutes: number }): PlanActivity {
+function buildActivity(
+  row: RunsheetItemRow & { id: number },
+  columns: PlanColumn[],
+  times: { plannedStartMinutes: number; plannedEndMinutes: number },
+  detailRestricted: boolean,
+): PlanActivity {
   const values = row.attributeValues || {};
   const title = values[TITLE_FIELD_KEY] || row.title || '';
   const durationMinutes = normalizeDuration(row.duration);
@@ -88,7 +93,8 @@ function buildActivity(row: RunsheetItemRow & { id: number }, columns: PlanColum
     plannedStartMinutes: times.plannedStartMinutes,
     plannedEndMinutes: times.plannedEndMinutes,
     songItemId,
-    detail: detailKey ? fields[detailKey] : row.detail || '',
+    // row.detail is read from Rock's DESCRIPTION/DETIAL attribute, so it is dropped with a restricted one.
+    detail: detailKey ? fields[detailKey] : detailRestricted ? '' : row.detail || '',
     people: columns
       .filter((col) => col.kind === 'person')
       .map((col) => ({ key: col.key, label: col.name, names: parsePeopleString(fields[col.key]).map((p) => p.name) })),
@@ -122,7 +128,8 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
     rows.map((row) => ({ id: row.id, durationMinutes: normalizeDuration(row.duration) })),
     serviceStartMinutes,
   );
-  const activities = rows.map((row, index) => buildActivity(row, columns, times[index]));
+  const detailRestricted = details.columns.some((col) => DETAIL_KEYS.includes(col.key) && isRestrictedColumn(col));
+  const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted));
 
   return {
     channelId: details.channelId,
