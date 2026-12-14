@@ -106,11 +106,11 @@ describe('saveField concurrency', () => {
     const originalPatch = fakeRock.patch;
     fakeRock.patch = async (url, body) => {
       await originalPatch(url, body);
-      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p>normalised by Rock</p>');
+      if (url.startsWith('/AttributeValues/')) fakeRock.setValue(1, 'AUDIO', '<p><span style="color:#ff0000;">typed</span></p>');
     };
     try {
-      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>typed</p>' });
-      expect(result).toMatchObject({ status: 'saved', value: '<p>normalised by Rock</p>' });
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">typed</span></p>' });
+      expect(result).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">typed</span></p>' });
     } finally {
       fakeRock.patch = originalPatch;
     }
@@ -287,6 +287,30 @@ describe('saveField when Rock normalises the value it stores', () => {
       });
       expect(fakeRock.dataWrites()).toEqual([]);
       expect(store.appended).toHaveLength(1);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
+  it('reports a conflict, without writing again, when a competing V3 write lands between the write and the read-back', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    let competed = false;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      if (!competed && url.startsWith('/AttributeValues/')) {
+        competed = true;
+        // Another editor's V3 save from the bulk/plan path lands right after ours.
+        fakeRock.setValue(1, 'AUDIO', '<p>Competing V3 edit</p>');
+      }
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+
+      expect(result).toMatchObject({ status: 'conflict', theirs: '<p>Competing V3 edit</p>' });
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Competing V3 edit</p>');
+      expect(fakeRock.dataWrites().filter((w) => w.url.startsWith('/AttributeValues/'))).toHaveLength(1);
+      expect(store.appended).toHaveLength(0);
     } finally {
       fakeRock.patch = originalPatch;
     }

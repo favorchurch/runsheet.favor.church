@@ -341,6 +341,23 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
   const saved = storedValue(readBack, kind, key);
 
+  // Rock's value either reflects this write (possibly re-encoded) or another writer replaced it
+  // between the write and the read-back. Report the latter as a conflict and do not write again.
+  const reflectsThisWrite = saved.candidates.some(
+    (candidate) => fieldValuesEqual(kind, input.value, candidate) || sameRenderedText(kind, input.value, candidate),
+  );
+  if (!reflectsThisWrite) {
+    const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
+    const producedSaved = entry !== null && saved.candidates.some((candidate) => fieldValuesEqual(kind, entry.afterValue, candidate));
+    return {
+      status: 'conflict',
+      itemId: item.Id,
+      field: key,
+      theirs: saved.display,
+      by: producedSaved ? { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt } : null,
+    };
+  }
+
   const history = fieldValuesEqual(kind, current.display, saved.display)
     ? ({ recorded: false, reason: 'unchanged' } as const)
     : await recordPlanChanges(ctx, [
