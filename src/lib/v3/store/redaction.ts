@@ -88,22 +88,50 @@ export function buildChangeSummary(input: V3ChangeEntryInput): string {
 }
 
 /**
+ * True when a change entry's field key is restricted, checking both the full trimmed key and
+ * the stored (truncated) key: truncation can cut a restricted marker off, or leave one behind
+ * (e.g. a GUID that only matches exactly once trailing characters are cut).
+ */
+export function isRestrictedChangeFieldKey(rawFieldKey: string): boolean {
+  const full = rawFieldKey.trim();
+  return isRestrictedPreacherNoteField(full) || isRestrictedPreacherNoteField(full.slice(0, MAX_FIELD_KEY_LENGTH));
+}
+
+/**
+ * Sanitizes a caller-supplied version snapshot summary. When any change in the save touches
+ * restricted preacher notes the summary is replaced with `"Preacher notes changed"`. When the
+ * snapshot itself had restricted content removed (`snapshotRedacted`, from
+ * `sanitizeSnapshotWithRedactions`) the summary is dropped, since free text could quote any
+ * part of the removed notes.
+ */
+export function sanitizeSnapshotSummary(
+  summary: string | null | undefined,
+  entries: readonly Pick<V3ChangeEntryInput, 'fieldKey'>[],
+  snapshotRedacted = false,
+): string | null {
+  if (entries.some((entry) => isRestrictedChangeFieldKey(entry.fieldKey))) {
+    return PREACHER_NOTES_CHANGE_SUMMARY;
+  }
+  const trimmed = typeof summary === 'string' ? summary.trim() : '';
+  if (snapshotRedacted) return null;
+  if (!trimmed) return null;
+  return trimmed.length > MAX_SUMMARY_LENGTH ? `${trimmed.slice(0, MAX_SUMMARY_LENGTH - 1)}…` : trimmed;
+}
+
+/**
  * Sanitizes a single change log entry before persistence.
  * Guarantees restricted preacher-note values are stripped (`null`) and their
  * summary is fixed to `"Preacher notes changed"`.
  */
 export function sanitizeChangeEntry(input: V3ChangeEntryInput): V3SanitizedChangeEntry {
-  const fullFieldKey = input.fieldKey.trim();
-  const fieldKey = fullFieldKey.slice(0, MAX_FIELD_KEY_LENGTH);
+  const fieldKey = input.fieldKey.trim().slice(0, MAX_FIELD_KEY_LENGTH);
   if (!fieldKey) {
     throw new Error('Change log entry fieldKey must be non-empty.');
   }
 
   const itemId = normalizeItemId(input.itemId);
 
-  // Check both keys: truncation can cut a restricted marker off, or leave one behind
-  // (e.g. a GUID that only matches exactly once trailing characters are cut).
-  if (isRestrictedPreacherNoteField(fullFieldKey) || isRestrictedPreacherNoteField(fieldKey)) {
+  if (isRestrictedChangeFieldKey(input.fieldKey)) {
     return {
       itemId,
       fieldKey,
@@ -130,36 +158,69 @@ export function sanitizeChangeEntry(input: V3ChangeEntryInput): V3SanitizedChang
   };
 }
 
-const SNAPSHOT_KEY_CANDIDATE_FIELDS = ['key', 'fieldKey', 'attributeKey', 'guid', 'attributeGuid'] as const;
+/** Metadata property names (normalized: lowercase alphanumerics) that identify an attribute. */
+const SNAPSHOT_METADATA_PROPS = new Set(['key', 'fieldkey', 'attributekey', 'guid', 'attributeguid']);
+/** Wrapper property that carries attribute metadata one level down, as in Rock's `{ Attribute: { Key }, Value }`. */
+const SNAPSHOT_ATTRIBUTE_WRAPPER_PROP = 'attribute';
 
-function sanitizeSnapshotNode(value: unknown, seen: WeakSet<object>): unknown {
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+}
+
+/**
+ * True when a record identifies a restricted attribute through its own metadata properties,
+ * matched case-insensitively (`key`, `Key`, `AttributeKey`, `attribute_guid`, ...), or through
+ * an `Attribute` wrapper. Other nested records are judged on their own during recursion, so a
+ * container holding one restricted entry keeps its other entries.
+ */
+function isRestrictedRecord(value: unknown, allowWrapper = true): boolean {
+  if (!isPlainRecord(value)) return false;
+  for (const [prop, propValue] of Object.entries(value)) {
+    const name = normalizeKeyToken(prop);
+    if (typeof propValue === 'string' && SNAPSHOT_METADATA_PROPS.has(name) && isRestrictedPreacherNoteField(propValue)) {
+      return true;
+    }
+    if (allowWrapper && name === SNAPSHOT_ATTRIBUTE_WRAPPER_PROP && isRestrictedRecord(propValue, false)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+interface SnapshotSanitizeContext {
+  seen: WeakSet<object>;
+  redacted: boolean;
+}
+
+function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unknown {
   if (value instanceof Date) {
     return Number.isFinite(value.getTime()) ? value.toISOString() : null;
   }
 
   if (Array.isArray(value)) {
-    if (seen.has(value)) return [];
-    seen.add(value);
-    return value
-      .filter((entry) => {
-        if (!entry || typeof entry !== 'object') return true;
-        const record = entry as Record<string, unknown>;
-        return !SNAPSHOT_KEY_CANDIDATE_FIELDS.some(
-          (prop) => typeof record[prop] === 'string' && isRestrictedPreacherNoteField(record[prop] as string),
-        );
-      })
-      .map((entry) => sanitizeSnapshotNode(entry, seen));
+    if (ctx.seen.has(value)) return [];
+    ctx.seen.add(value);
+    const out: unknown[] = [];
+    for (const entry of value) {
+      if (isRestrictedRecord(entry)) {
+        ctx.redacted = true;
+        continue;
+      }
+      out.push(sanitizeSnapshotNode(entry, ctx));
+    }
+    return out;
   }
 
   if (value !== null && typeof value === 'object') {
-    if (seen.has(value)) return null;
-    seen.add(value);
+    if (ctx.seen.has(value)) return null;
+    ctx.seen.add(value);
     const out: Record<string, unknown> = {};
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
-      if (isRestrictedPreacherNoteField(key)) {
+      if (isRestrictedPreacherNoteField(key) || isRestrictedRecord(nested)) {
+        ctx.redacted = true;
         continue;
       }
-      out[key] = sanitizeSnapshotNode(nested, seen);
+      out[key] = sanitizeSnapshotNode(nested, ctx);
     }
     return out;
   }
@@ -168,9 +229,23 @@ function sanitizeSnapshotNode(value: unknown, seen: WeakSet<object>): unknown {
 }
 
 /**
+ * Recursively removes restricted preacher-note keys/values from a version snapshot payload
+ * before it is persisted, and reports whether anything was removed so a caller-supplied
+ * summary can be dropped. A root that is itself a restricted record becomes `{}`.
+ */
+export function sanitizeSnapshotWithRedactions<T>(value: T): { snapshot: T; redacted: boolean } {
+  if (isRestrictedRecord(value)) {
+    return { snapshot: {} as T, redacted: true };
+  }
+  const ctx: SnapshotSanitizeContext = { seen: new WeakSet<object>(), redacted: false };
+  const snapshot = sanitizeSnapshotNode(value, ctx) as T;
+  return { snapshot, redacted: ctx.redacted };
+}
+
+/**
  * Recursively removes restricted preacher-note keys/values from a version snapshot
  * payload before it is persisted to the store.
  */
 export function sanitizeSnapshotForStorage<T>(value: T): T {
-  return sanitizeSnapshotNode(value, new WeakSet<object>()) as T;
+  return sanitizeSnapshotWithRedactions(value).snapshot;
 }

@@ -1,4 +1,4 @@
-import { htmlToPlainText } from '@/lib/richText';
+import { extractCellUrl, htmlToPlainText } from '@/lib/richText';
 import { computePlannedTimes } from '@/lib/v3/plan/timeline';
 import type { PlanActivity, PlanKeyRole } from '@/lib/v3/plan/types';
 
@@ -9,6 +9,8 @@ export interface TeamView {
   label: string;
   /** The runsheet column that holds this team's note (Rock attribute key). Platform reads people. */
   columnKey?: string;
+  /** All Rock attribute keys (including legacy aliases) that map to this team view. */
+  columnKeys?: readonly string[];
 }
 
 /** SPEC "Views": All and the six team views, in this order. */
@@ -16,7 +18,7 @@ export const TEAM_VIEWS: readonly TeamView[] = [
   { id: 'all', label: 'All' },
   { id: 'platform', label: 'Platform' },
   { id: 'band', label: 'Band', columnKey: 'MAININSTRUMENT' },
-  { id: 'screens', label: 'Screens', columnKey: 'LED WALL' },
+  { id: 'screens', label: 'Screens', columnKey: 'LED WALL', columnKeys: ['LED WALL', 'LEDLIVESCREENS'] },
   { id: 'broadcast', label: 'Broadcast', columnKey: 'OVERLAYBROADCAST' },
   { id: 'lighting', label: 'Lighting', columnKey: 'LIGHTING' },
   { id: 'audio', label: 'Audio', columnKey: 'AUDIO' },
@@ -36,7 +38,11 @@ export function formatClock(minutes: number): string {
 }
 
 export function formatDuration(minutes: number): string {
-  return `${minutes} min`;
+  const safe = Number.isFinite(minutes) && minutes > 0 ? minutes : 0;
+  const totalSeconds = Math.round(safe * 60);
+  const mins = Math.floor(totalSeconds / 60);
+  const secs = totalSeconds % 60;
+  return secs === 0 ? `${mins} min` : `${mins}:${String(secs).padStart(2, '0')} min`;
 }
 
 /** Everyone named on the activity, once each, in column order. */
@@ -55,12 +61,19 @@ export function peopleNames(activity: Pick<PlanActivity, 'people'>): string[] {
   return names;
 }
 
-/** The note this team view reads on an activity, as plain text, or '' when there is none. */
+/** True when a team note's Rock attribute key belongs to the given team view. */
+export function matchesTeamView(noteKey: string, view: TeamView): boolean {
+  const keys = view.columnKeys ?? (view.columnKey ? [view.columnKey] : []);
+  if (keys.length === 0) return false;
+  const target = noteKey.toUpperCase();
+  return keys.some((key) => key.toUpperCase() === target);
+}
+
+/** The note this team view reads on an activity, as plain text (or URL when link-only), or '' when empty. */
 export function teamNoteText(activity: Pick<PlanActivity, 'teamNotes'>, view: TeamView): string {
-  if (!view.columnKey) return '';
-  const key = view.columnKey.toUpperCase();
-  const note = activity.teamNotes.find((n) => n.key.toUpperCase() === key);
-  return note ? htmlToPlainText(note.value).trim() : '';
+  const note = activity.teamNotes.find((n) => matchesTeamView(n.key, view));
+  if (!note) return '';
+  return htmlToPlainText(note.value).trim() || extractCellUrl(note.value).url || '';
 }
 
 /**
@@ -91,7 +104,8 @@ export function collapsedLine(
   const relevant = isRelevant(activity, view);
   if (view.columnKey && relevant) return { kind: 'team', label: view.label, text: teamNoteText(activity, view) };
   if (songTitles.length > 0) return { kind: 'songs', text: songTitles.join(' · ') };
-  const detail = htmlToPlainText(activity.detail || '').replace(/\s+/g, ' ').trim();
+  const rawDetail = activity.detail || '';
+  const detail = htmlToPlainText(rawDetail).replace(/\s+/g, ' ').trim() || extractCellUrl(rawDetail).url || '';
   if (detail && relevant) return { kind: 'detail', text: detail };
   return null;
 }

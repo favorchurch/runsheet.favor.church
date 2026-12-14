@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { PREACHER_NOTES_ATTRIBUTE_GUID } from '@/lib/preacherNotes';
 import { v3SaveRunsheetWithHistory } from './saveWithChangeLog';
 
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({
@@ -221,6 +222,111 @@ describe('v3SaveRunsheetWithHistory', () => {
     expect(result.storeAvailable).toBe(true);
     expect(result.historyRecorded).toBe(false);
     expect(result.storeError).toBeTruthy();
+  });
+
+  describe('restricted preacher notes in snapshots and snapshot summaries', () => {
+    let capturedBody: any;
+
+    beforeEach(() => {
+      process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
+      process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
+      process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
+      mockBulkSave.mockResolvedValue({ success: true, results: [{ clientId: 10, rockId: 10, ok: true }] });
+      capturedBody = null;
+      mockFetch.mockImplementation(async (_rawUrl, init) => {
+        capturedBody = JSON.parse(String(init?.body));
+        return makeJsonResponse([]);
+      });
+    });
+
+    it('strips Rock-shaped PascalCase attribute records from the RPC snapshot payload', async () => {
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [],
+        deletedItemIds: [],
+        columns: [],
+        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
+        snapshot: {
+          title: 'MNL Service',
+          AttributeValues: [
+            { AttributeKey: 'PreacherNotes', Value: 'SecretRockValue' },
+            { Attribute: { Key: 'PreacherNotes' }, Value: 'SecretNestedValue' },
+            { AttributeKey: 'Title', Value: 'Opening Worship' },
+          ],
+          Notes: { Key: 'PreacherNotes', Value: 'SecretObjectValue' },
+        },
+      });
+
+      expect(result.historyRecorded).toBe(true);
+      const body = JSON.stringify(capturedBody);
+      expect(body).not.toContain('SecretRockValue');
+      expect(body).not.toContain('SecretNestedValue');
+      expect(body).not.toContain('SecretObjectValue');
+      expect(capturedBody.p_snapshot).toEqual({
+        title: 'MNL Service',
+        AttributeValues: [{ AttributeKey: 'Title', Value: 'Opening Worship' }],
+      });
+    });
+
+    it('replaces a caller snapshotSummary with the fixed text when a preacher-note change is present', async () => {
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [],
+        deletedItemIds: [],
+        columns: [],
+        changes: [
+          { itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' },
+          { itemId: null, fieldKey: 'PreacherNotes', beforeValue: 'x', afterValue: 'y' },
+        ],
+        snapshot: { title: 'MNL Service' },
+        snapshotSummary: 'Sermon note: SecretSermonText',
+      });
+
+      expect(capturedBody.p_snapshot_summary).toBe('Preacher notes changed');
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
+    });
+
+    it('replaces the summary for a GUID or over-long preacher-notes field key', async () => {
+      for (const fieldKey of [PREACHER_NOTES_ATTRIBUTE_GUID, `${'a'.repeat(130)}PreacherNotes`]) {
+        await v3SaveRunsheetWithHistory({
+          channelId: 42,
+          items: [],
+          deletedItemIds: [],
+          columns: [],
+          changes: [{ itemId: null, fieldKey, beforeValue: 'x', afterValue: 'y' }],
+          snapshotSummary: 'SecretSermonText',
+        });
+        expect(capturedBody.p_snapshot_summary).toBe('Preacher notes changed');
+      }
+    });
+
+    it('drops a summary that quotes preacher-note text from the snapshot when notes were not edited', async () => {
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [],
+        deletedItemIds: [],
+        columns: [],
+        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
+        snapshot: { title: 'MNL Service', PreacherNotes: 'SecretSermonText about Advent' },
+        snapshotSummary: 'Renamed; notes say SecretSermonText',
+      });
+
+      expect(capturedBody.p_snapshot_summary).toBeNull();
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
+    });
+
+    it('keeps a caller snapshotSummary when no restricted change is present', async () => {
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [],
+        deletedItemIds: [],
+        columns: [],
+        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
+        snapshotSummary: '  Renamed opening  ',
+      });
+
+      expect(capturedBody.p_snapshot_summary).toBe('Renamed opening');
+    });
   });
 
   it('saves to Rock and reports unconfigured when URL and key are set but the table prefix is unset', async () => {
