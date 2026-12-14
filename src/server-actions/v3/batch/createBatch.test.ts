@@ -324,6 +324,20 @@ describe('createBatch: failures and Try again', () => {
     expect(createdTitles()).toEqual(['MNL Crowne // January 10, 2027 // 9AM']);
   });
 
+  it.each([1, 13, undefined])('refuses a retry with a count of %p and creates nothing', async (count) => {
+    asEditor();
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: count as number, only: ['55:2026-12-20'] }));
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { count: 'Enter a number from 2 to 12.' } });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('refuses a retry key past the requested count and creates nothing', async () => {
+    asEditor();
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 2, only: ['55:2027-01-03'] }));
+    expect(result).toEqual({ ok: false, code: 'validation', fieldErrors: { rows: BATCH_ERRORS.rows } });
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it('refuses to retry a row that is not in the batch', async () => {
     asEditor();
     const result = await createBatch(sundayBatch({ only: ['55:2026-12-27'] }));
