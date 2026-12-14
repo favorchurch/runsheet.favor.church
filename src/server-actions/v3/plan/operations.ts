@@ -302,6 +302,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   try {
     return await saveFieldLocked(ctx, input, key, release);
   } catch (error) {
+    // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
     if (error instanceof FieldLeaseLost) {
       if (error.kind) {
         try {

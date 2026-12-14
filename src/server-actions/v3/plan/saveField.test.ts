@@ -218,6 +218,83 @@ describe('saveField concurrency', () => {
       expect(fakeRock.dataWrites()).toHaveLength(1);
     } finally { unblock(); fakeRock.get = originalGet; jest.useRealTimers(); }
   });
+  it('makes one Rock read after a failed renewal to name their value, then writes nothing more', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') {
+        if (holder) return null;
+        holder = String(cmd[2]);
+        return 'OK' as never;
+      }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const originalGet = fakeRock.get;
+    let paused = false;
+    let counting = false;
+    const readsAfterLoss: string[] = [];
+    fakeRock.get = async (url, params) => {
+      if (counting) readsAfterLoss.push(url);
+      if (!paused && url === '/AttributeValues') { paused = true; entered(); await waiting; }
+      return originalGet(url, params);
+    };
+    try {
+      const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>' };
+      const first = saveField({ ...input, value: '<p>First</p>' });
+      await reading;
+      holder = '';
+      expect(await saveField({ ...input, value: '<p>Second</p>' })).toMatchObject({ status: 'saved' });
+      const writesBeforeLoss = fakeRock.dataWrites().length;
+      counting = true;
+      unblock();
+      expect(await first).toMatchObject({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p>Second</p>' });
+      expect(readsAfterLoss).toEqual(['/ContentChannelItems/1']);
+      expect(fakeRock.dataWrites()).toHaveLength(writesBeforeLoss);
+      expect(writesBeforeLoss).toBe(1);
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Second</p>');
+    } finally { unblock(); fakeRock.get = originalGet; }
+  });
+
+  it('stops before any Rock read or write when the lease is lost before the field is resolved', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') { holder = String(cmd[2]); return 'OK' as never; }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const originalGet = fakeRock.get;
+    let paused = false;
+    let counting = false;
+    const readsAfterLoss: string[] = [];
+    fakeRock.get = async (url, params) => {
+      if (counting) readsAfterLoss.push(url);
+      if (!paused && url === '/ContentChannelItems/1') { paused = true; entered(); await waiting; }
+      return originalGet(url, params);
+    };
+    try {
+      const pending = saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Mine</p>' });
+      await reading;
+      holder = '';
+      counting = true;
+      unblock();
+      expect(await pending).toMatchObject({ status: 'failed', reason: 'rock-error', error: expect.stringMatching(/try again/i) });
+      expect(readsAfterLoss).toEqual([]);
+      expect(fakeRock.dataWrites()).toEqual([]);
+    } finally { unblock(); fakeRock.get = originalGet; }
+  });
+
   it.each([false, true])('serializes concurrent saves with Redis enabled: %s', async (redis) => {
     jest.mocked(isRedisEnabled).mockReturnValue(redis);
     const held = new Map<string, string>();
