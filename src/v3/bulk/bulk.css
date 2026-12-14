@@ -5,7 +5,7 @@
 .v3 .v3-bk {
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--row-min) - var(--s1) - 1px);
+  height: calc(100dvh - var(--bar-offset));
 }
 .v3 .v3-bk-wrap {
   flex: 1;
@@ -106,7 +106,7 @@
 .v3 .v3-bk-grid textarea:focus-visible,
 .v3 .v3-bk-view:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: calc(var(--ring-offset) * -1);
   border-radius: 0;
 }
 /* a cell that did not save: tinted, and it says so to screen readers */
@@ -124,7 +124,7 @@
   font-size: var(--t-m);
   line-height: 1.4;
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: calc(var(--ring-offset) * -1);
 }
 .v3 .v3-bk-grid .v3-note {
   margin: var(--s1);
