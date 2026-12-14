@@ -10,10 +10,24 @@ import { templateUpdated, type TemplateView } from '@/v3/templates/model';
 import { formatShortDate, serviceRowTitle } from './model';
 import type { ServiceSource, ServicesPageData } from './types';
 
-/** Activity counts are read for this many templates at most. */
-const COUNT_LIMIT = 24;
+/** Activity counts are read for every template, this many Rock reads at a time. */
+export const COUNT_CONCURRENCY = 6;
 /** Services offered as "Copy of" sources in New template. */
 const SOURCE_LIMIT = 20;
+
+/** Maps every item with at most `limit` calls in flight, keeping the input order. */
+async function mapBounded<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 async function activityCount(id: number): Promise<number | null> {
   try {
@@ -57,9 +71,7 @@ export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData
     const result = await listTemplates();
     if (result.success) {
       const defaults = new Set(result.defaults.map((d) => d.templateId));
-      const counts = await Promise.all(
-        result.templates.map((t, i) => (i < COUNT_LIMIT ? activityCount(t.id) : Promise.resolve(null))),
-      );
+      const counts = await mapBounded(result.templates, COUNT_CONCURRENCY, (t) => activityCount(t.id));
       templates = result.templates.map((t, i) => ({
         id: t.id,
         name: t.name,
