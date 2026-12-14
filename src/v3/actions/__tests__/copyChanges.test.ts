@@ -40,6 +40,23 @@ describe('buildCopyCandidates (M41)', () => {
   });
 });
 
+describe('song changes', () => {
+  it('offers a changed song and skips targets already on it', () => {
+    const sermon = source.activities.find((a) => a.id === ACT.sermon)!;
+    const withSong = (plan: ServicePlan, id: number): ServicePlan => ({
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === sermon.id ? { ...a, songItemId: id, fields: { ...a.fields, SONGITEMID: String(id) } } : a)),
+    });
+    const here = withSong(source, 41);
+    const log = { ...CHANGE_LOG[0], id: 30, revision: 30, itemId: sermon.id, fieldKey: 'SONGITEMID', beforeValue: '40', afterValue: '41' };
+    const [song] = buildCopyCandidates(here, [log]);
+    expect(song).toMatchObject({ fieldKey: 'SONGITEMID', fieldKind: 'song', before: '40', after: '41', summary: 'Sermon: song' });
+    const target = laterPlan(2292, SERVICES[1].name);
+    expect(planCopyToTarget([song], withSong(target, 40)).writes[0]).toMatchObject({ baseValue: '40', replacesOwn: false });
+    expect(planCopyToTarget([song], withSong(target, 41)).skipped[0].reason).toBe('already');
+  });
+});
+
 describe('renamed activities', () => {
   const twoSongs = (plan: ServicePlan, secondTitle: string): ServicePlan => {
     const sermon = plan.activities.find((a) => a.id === ACT.sermon)!;
