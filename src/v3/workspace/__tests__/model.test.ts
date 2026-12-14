@@ -6,6 +6,7 @@ import {
   formatDuration,
   formatFileSize,
   insertAfter,
+  lastActivityId,
   isRelevant,
   moveLocal,
   peopleNames,
@@ -136,6 +137,11 @@ describe('local structural changes', () => {
     expect(insertAfter(rows, 1, extra).map((r) => r.id)).toEqual([1, 9, 2, 3]);
     expect(insertAfter(rows, null, extra).map((r) => r.id)).toEqual([9, 1, 2, 3]);
     expect(insertAfter(rows, 77, extra).map((r) => r.id)).toEqual([1, 2, 3, 9]);
+  });
+
+  it('adds at the end after the last row, and after nothing on an empty runsheet', () => {
+    expect(lastActivityId([{ id: 4 }, { id: 2 }, { id: 9 }])).toBe(9);
+    expect(lastActivityId([])).toBeNull();
   });
 
   it('re-walks planned times from the service start', () => {
