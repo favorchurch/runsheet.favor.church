@@ -103,6 +103,28 @@ describe('comparePlans (D11)', () => {
     expect(comparePlans(here, empty).differenceCount).toBe(comparePlans(here, there).differenceCount);
   });
 
+  it('reports activities linked to different songs, or to a song on one side only', () => {
+    const withSong = (plan: typeof there, id: number | null) => ({
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, songItemId: id, fields: { ...a.fields, SONGITEMID: id ? String(id) : '' } } : a)),
+    });
+    const baseline = comparePlans(here, there).differenceCount;
+    const different = comparePlans(withSong(here, 41), withSong(there, 42));
+    const field = different.differences.find((d) => d.title === 'Sermon')!.fields.find((f) => f.key === 'SONGITEMID')!;
+    expect(field).toMatchObject({ label: 'Song', before: 'Song #42', after: 'Song #41' });
+    expect(field.parts).toEqual([
+      { kind: 'del', text: 'Song #42' },
+      { kind: 'ins', text: 'Song #41' },
+    ]);
+    expect(different.differenceCount).toBe(baseline + 1);
+    const oneSide = comparePlans(withSong(here, 41), withSong(there, null)).differences.find((d) => d.title === 'Sermon')!.fields.find((f) => f.key === 'SONGITEMID')!;
+    expect(oneSide.parts).toEqual([{ kind: 'ins', text: 'Song #41' }]);
+    // The same song on both sides is not a difference, however the id is stored.
+    expect(comparePlans(withSong(here, 41), withSong(there, 41)).differenceCount).toBe(baseline);
+    const unstored = { ...withSong(there, 41), activities: withSong(there, 41).activities.map((a) => ({ ...a, fields: Object.fromEntries(Object.entries(a.fields).filter(([key]) => key !== 'SONGITEMID')) })) };
+    expect(comparePlans(withSong(here, 41), unstored).differenceCount).toBe(baseline);
+  });
+
   it('pairs repeated titles in order', () => {
     const twice = { ...here, activities: [...here.activities.filter((a) => a.id === ACT.sermon), ...here.activities.filter((a) => a.id === ACT.sermon).map((a) => ({ ...a, id: 99, durationMinutes: 5, fields: { ...a.fields, DURATION: '5' } }))] };
     const other = { ...twice, channelId: 3, activities: twice.activities.map((a, i) => (i === 1 ? { ...a, durationMinutes: 6, fields: { ...a.fields, DURATION: '6' } } : a)) };
