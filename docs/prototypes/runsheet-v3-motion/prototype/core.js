@@ -34,7 +34,7 @@ function tag(status){
   if(status==='confirmed') return `<span class="tag ok">${icon('check-circle')}Confirmed</span>`;
   if(status==='pending') return `<span class="tag warn">${icon('question-mark-circle')}Needs response</span>`;
   if(status==='declined') return `<span class="tag quiet">${icon('xcircle')}Declined</span>`;
-  if(status==='sending') return `<span class="tag quiet">${icon('arrow-path','spin')}Sending to Rock</span>`;
+  if(status==='sending') return `<span class="tag quiet">${icon('arrow-path','spin')}Sending<span class="rk"> to Rock</span></span>`;
   if(status==='failed') return `<span class="tag bad">${icon('exclamation-triangle')}Response not sent</span>`;
   return '';
 }
@@ -51,9 +51,11 @@ function shell(){ const p=me(), who=person(p.person); if(S.route.name==='signin'
   return `<button class="skip" data-act="skip">Skip to content</button><div class="shell ${S.railMin?'rail-min':''}">
   <aside class="rail"><div class="brand-row"><div class="brand">${typeof brandMark==='function'?brandMark('brand-mark',true):''}<span class="lbl">Runsheet</span></div><button class="rail-tog" data-act="rail" data-fid="railtog" aria-expanded="${!S.railMin}" aria-label="${S.railMin?'Expand sidebar':'Collapse sidebar'}" title="${S.railMin?'Expand sidebar':'Collapse sidebar'}">${icon('sidebar')}</button></div><nav aria-label="Main">${navLinks()}</nav>
     <button class="me" data-act="pop" data-arg="acct" aria-haspopup="menu"><span class="avatar">${who.initials}</span><span class="lbl"><span class="n">${esc(who.name)}</span><br><span class="c">${p.campus}</span></span></button></aside>
-  <main class="main" id="main">${S.net==='offline'&&S.route.name!=='service'&&S.route.name!=='live'?offlineStrip():''}${routeView()}</main>
+  <main class="main" id="main">${pageWithStrip()}</main>
   <nav class="tabbar" aria-label="Main">${navLinks()}</nav>
   ${overlays()}</div>`; }
+// On a phone the offline notice sits under the top bar, so the bar itself never moves. At 900 and up it stays above the page heading.
+function pageWithStrip(){ const v=routeView(); if(!(S.net==='offline'&&S.route.name!=='service'&&S.route.name!=='live')) return v; const s=offlineStrip(); const i=v.indexOf('</header>'); const under=s.replace('class="strip"','class="strip s-under"'), over=s.replace('class="strip"','class="strip s-over"'); return i<0 ? s+v : over+v.slice(0,i+9)+under+v.slice(i+9); }
 function offlineStrip(extra){ return `<div class="strip" role="status">${icon('signal-slash','ic-s')}<span>Offline. Showing what was last confirmed at ${S.lastSync}.${extra?' '+extra:''}</span></div>`; }
 function pageTop(title, sub, right){ const who=person(me().person);
   return `<header class="top"><div class="top-row"><div class="top-l">${typeof brandMark==='function'?brandMark('top-mark',true):''}<h1>${title}</h1></div><div class="top-r">${right||''}<button class="avatar" data-act="pop" data-arg="acct" aria-label="Account: ${esc(who.name)}" aria-haspopup="menu">${who.initials}</button></div></div>${sub?`<p class="sub">${sub}</p>`:''}</header>`; }

@@ -82,6 +82,7 @@ D19-services-templates {"err":[],"over":0,"small":[]}
 M56-runsheet-earlier-collapsed {"err":[],"over":0,"small":[]}
 M57-runsheet-earlier-shown {"err":[],"over":0,"small":[]}
 D20-runsheet-earlier-collapsed {"err":[],"over":0,"small":[]}
+[0 "runsheet motion design" ready: p1 "Runsheet V3 motion and gestures prototype"]
 R6-P01-running-read-first-opens-at-now {"err":[],"over":0,"small":[]}
 R6-P02-running-read-first-top {"err":[],"over":0,"small":[]}
 R6-P03-read-first-activity-expanded-no-edit-actions {"err":[],"over":0,"small":[]}
@@ -158,6 +159,7 @@ R6-E04-batch-result-entry {"err":[],"over":0,"small":[]}
 R6-E05-batch-result-opens-workspace {"err":[],"over":0,"small":[]}
 R6-P27-clock-after-next-service-live {"err":[],"over":0,"small":[]}
 R6-P28-clock-before-all-upcoming {"err":[],"over":0,"small":[]}
+[0 "runsheet motion design" ready: p1 "Runsheet V3 motion and gestures prototype"]
 MG-01-swipe-right-reveals-edit {"err":[],"over":0,"small":[]}
 MG-02-swipe-left-reveals-duplicate-delete {"err":[],"over":0,"small":[]}
 MG-03-swipe-on-expanded-activity {"err":[],"over":0,"small":[]}
@@ -217,3 +219,4 @@ MG-D3-desktop-drag-by-handle {"err":[],"over":0,"small":[]}
 MG-D4-desktop-more-menu-reorder {"err":[],"over":0,"small":[]}
 MG-D5-desktop-roster-buttons {"err":[],"over":0,"small":[]}
 MG-D6-desktop-editor-row-selected {"err":[],"over":0,"small":[]}
+[0 "runsheet motion design" ready: p1 "Runsheet V3 motion and gestures prototype"]

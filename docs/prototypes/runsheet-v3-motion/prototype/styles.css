@@ -544,19 +544,15 @@ col.c-act{width:var(--g-act)} col.c-start{width:var(--g-start)} col.c-min{width:
 /* ================= motion and gestures revision (on top of revision 6). See SPEC section 14. ================= */
 /* The motion layer (motion.js) drives every enter and exit, so the older keyframes on overlays are switched off. */
 .pop,.scrim,.sheet,.toast,.sheet.full,.sheet:not(.full){animation:none}
-.main.lifting{position:relative;z-index:1}
 .route-ghost{position:fixed;inset:0;z-index:25;overflow:hidden;pointer-events:none}
 @media (max-width:899px){.route-ghost{bottom:calc(var(--tab-h) + env(safe-area-inset-bottom))} .route-ghost .signin{min-height:100dvh}}
 .ghost,.ghost-w{pointer-events:none}
 .flipping{position:relative;z-index:2}
-.fly{position:fixed;z-index:80;pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font:700 16px/22px var(--f-ui);color:var(--ink)}
 [data-motion=reduced] *,[data-motion=reduced] *::before,[data-motion=reduced] *::after{animation:none !important;transition:none !important}
 /* press feedback: controls give under the finger and spring back */
-.btn{transition:background .14s var(--ease),scale var(--sp-fast-d,.3s) var(--sp-fast,ease-out)}
+.btn{transition:scale var(--sp-fast-d,.3s) var(--sp-fast,ease-out)}
 .btn:active{transform:none;scale:.96}
-.tab .ic{transition:scale var(--sp-fast-d,.3s) var(--sp-fast,ease-out)} .tab:active .ic{scale:.84}
 .lens-fab{transition:scale var(--sp-fast-d,.3s) var(--sp-fast,ease-out)} .lens-fab:active{scale:.95}
-.row-link:active,.act-h:active,.opt:active,.cf-o:active{background:var(--sunk)}
 .act-h .chev,.disc-h .chev{transition:none}
 /* swipe rows */
 .sw{position:relative;overflow:hidden}
@@ -578,8 +574,7 @@ col.c-act{width:var(--g-act)} col.c-start{width:var(--g-start)} col.c-min{width:
 .sw[data-sw=asg] .sw-a{flex-direction:row;align-items:center;gap:var(--s2);padding:0 20px;font-size:var(--t-m);white-space:nowrap}
 .sw[data-sw=asg] .sw-l .sw-a{justify-content:flex-start} .sw[data-sw=asg] .sw-r .sw-a{justify-content:flex-end}
 .sw[data-arm] .sw-a .ic{width:24px;height:24px}
-.wash{position:absolute;inset:0;z-index:2;display:flex;align-items:center;gap:var(--s2);padding:0 20px;background:var(--ok);color:#eef3ea;font-weight:700;font-size:var(--t-m)}
-.act.flash{animation:none} .act.flash>.sw-c{animation:flash2 1.6s var(--ease)} @keyframes flash2{0%{background:var(--accent-soft)}}
+.flash,.act.flash,.act.flash>.sw-c{animation:none}
 @media (min-width:600px){.act.is-editing>.sw-c{background:var(--sunk)}}
 @media (min-width:900px){.rows .sw-c{background:var(--surface)}}
 /* first-use tip: the text equivalent of the animated hint */
@@ -591,7 +586,6 @@ col.c-act{width:var(--g-act)} col.c-start{width:var(--g-start)} col.c-min{width:
 .grip,.grip-z,.act-was:empty{display:none}
 .act-was{display:flex;gap:4px;align-items:center;font-size:var(--t-s);font-weight:700;color:var(--accent-text);line-height:1.4}
 .act.t-chg .act-time .s{color:var(--accent-text)}
-.tl.sorting{background:var(--sunk)}
 .tl.sorting>.act{position:relative;overflow:visible}
 .tl.sorting .act-b,.tl.sorting .act-sub,.tl.sorting .act-lens,.tl.sorting .act-chg,.tl.sorting .act-h .fstate,.tl.sorting .pres-line,.tl.sorting .chev,.tl.sorting .sw-acts,.is-sorting .add-row{display:none !important}
 .tl.sorting .grip{display:block;color:var(--muted);margin-top:2px}
@@ -600,16 +594,16 @@ col.c-act{width:var(--g-act)} col.c-start{width:var(--g-start)} col.c-min{width:
 .tl.sorting .act-h{min-height:56px;padding-top:var(--s2);padding-bottom:var(--s2)}
 .tl.sorting .act-ppl{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted);font-size:var(--t-s)}
 .tl.sorting .act.t-chg .act-ppl{display:none !important}
-.tl.sorting .act.sel>.sw-c{background:var(--surface);box-shadow:inset 0 0 0 2px var(--ink)}
+.tl.sorting .act.sel>.sw-c{box-shadow:inset 0 0 0 2px var(--ink)}
 .tl.dragging>li{transition:translate var(--sp-fast-d,.3s) var(--sp-fast,ease-out)}
 .tl.dragging>li.lifted,.tl>li.settling{transition:none;z-index:5}
-.tl.sorting .act.lifted>.sw-c{scale:.97;border-radius:var(--r2);background:var(--surface);box-shadow:0 14px 36px rgba(24,41,31,.3),0 2px 6px rgba(24,41,31,.18),inset 0 0 0 1px var(--ink)}
+.tl.sorting .act.lifted>.sw-c{scale:.97;border-radius:var(--r2);box-shadow:0 14px 36px rgba(24,41,31,.3),0 2px 6px rgba(24,41,31,.18),inset 0 0 0 1px var(--ink)}
 @media (min-width:900px){.tl.sorting .act.lifted>.sw-c{scale:1.02}}
 [data-motion=reduced] .tl.sorting .act.lifted>.sw-c{scale:1}
 .srt-msg{color:var(--ink);font-size:var(--t-m)} .srt-held{color:var(--warn);font-weight:700}
 .svc-top.cancel-zone::after{content:"Drop here to cancel";position:absolute;inset:0;z-index:2;display:grid;place-items:center;background:var(--nav-bg);color:var(--nav-ink);font-size:var(--t-m);font-weight:700;box-shadow:inset 0 0 0 2px var(--nav-muted)}
-.svc-top.cancel-zone.hot::after{content:"Release to cancel";background:var(--bad);color:#fff7f5;box-shadow:none}
-@media (min-width:900px){.svc-top.cancel-zone::after{background:var(--sunk);color:var(--ink);box-shadow:inset 0 0 0 2px var(--rule-2)}}
+.svc-top.cancel-zone.hot::after{content:"Release to cancel";box-shadow:inset 0 0 0 4px #ffb4a8}
+@media (min-width:900px){.svc-top.cancel-zone::after{background:var(--bg);color:var(--ink);box-shadow:inset 0 0 0 2px var(--rule-2)} .svc-top.cancel-zone.hot::after{box-shadow:inset 0 0 0 4px var(--bad)}}
 @media (min-width:900px) and (max-width:1179px){.ws-bar[data-state=sort] .srt-msg{display:block}}
 /* bottom sheets: a grabber, drag down to close, and cover for the spring overshoot */
 .toast button{min-height:44px;min-width:44px;margin:-10px -8px -10px 0;padding:0 var(--s2);flex:none}
@@ -624,3 +618,27 @@ col.c-act{width:var(--g-act)} col.c-start{width:var(--g-start)} col.c-min{width:
 /* decline reason list */
 .reasons{margin-top:var(--s4)} .reasons .pick{border-top:1px solid var(--rule);padding:10px 0} .reasons .pick:last-child{border-bottom:1px solid var(--rule)}
 .reasons.is-err .pick{border-color:var(--bad)}
+
+/* ---- review changes 2026-12-14: no flicker, constant backgrounds, static bars. See SPEC 14.20. ---- */
+/* Bars: nothing inside the top bar, the tab bar or the rail scales, fades or changes colour over time. */
+.top .btn,.svc-top .btn,.top .btn:active,.svc-top .btn:active{transition:none;scale:1}
+.bl-go{transition:none}
+@media (min-width:900px){.rail .rail-tog{transition:opacity .16s var(--ease)}}
+/* The one moving part of the workspace bar: the mark under the current view. */
+.ws-bar .seg button{position:relative;isolation:isolate;z-index:1}
+.ws-bar .seg button[aria-pressed=true]{z-index:0}
+.ws-bar .seg button[aria-pressed=true]{background:transparent;box-shadow:none}
+.ws-bar .seg button[aria-pressed=true]::before{content:"";position:absolute;inset:0;z-index:-1;background:var(--sunk);box-shadow:inset 0 -3px 0 var(--ink)}
+/* Nothing may widen the page while it moves: a wider page makes a phone zoom out for a moment. */
+.shell{overflow-x:clip}
+/* The bars keep one height on a phone, whatever they hold. */
+@media (max-width:899px){
+  .top{min-height:104px}
+  .ws-bar{min-height:55px}
+  .srt-msg{white-space:nowrap}
+}
+@media (max-width:419px){.srt-msg .hide-360{display:none}}
+@media (max-width:479px){.tag .rk{display:none}}
+@media (max-width:899px){.strip.s-over{display:none}}
+@media (min-width:900px){.strip.s-under{display:none}}
+@media (min-width:900px){.svc-bar .ws-bar{min-height:46px}}

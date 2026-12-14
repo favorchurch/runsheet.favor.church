@@ -20,14 +20,15 @@ function swArm(li, x){ const d=swDims(li); if(!d.asg||d.off) return; const arm =
 function swOpen(li, dir, v){ const d=swDims(li); const to=dir==='r'?d.wl:-d.wr; M.swipeOpen=true; G.open=li; G.openY=scrollY; li.dataset.swOpen=dir; const {l,r}=swParts(li); if(l) l.inert=dir!=='r'; if(r) r.inert=dir!=='l';
   G.spring&&G.spring.stop(); G.spring=M.springTo({from:li._x||0, to, v0:v||0, name:'spatialFast', set:x=>swSet(li,x)}); }
 function swClose(li, v, then){ li=li||G.open; if(!li){ then&&then(); return; } const {l,r}=swParts(li); if(l) l.inert=true; if(r) r.inert=true; delete li.dataset.swOpen; delete li.dataset.arm; if(G.open===li) G.open=null; M.swipeOpen=false;
-  G.spring&&G.spring.stop(); G.spring=M.springTo({from:li._x||0, to:0, v0:v||0, name:'spatialFast', set:x=>{ if(li.isConnected) swSet(li,x); }, done:()=>{ then&&then(); M.release(); }}); }
+  const sgn=Math.sign(li._x||0);   // a closing row stops at rest: it never overshoots and shows the action on the other side
+  G.spring&&G.spring.stop(); G.spring=M.springTo({from:li._x||0, to:0, v0:v||0, name:'spatialFast', set:x=>{ if(li.isConnected) swSet(li, sgn>0?Math.max(0,x):sgn<0?Math.min(0,x):0); }, done:()=>{ then&&then(); M.release(); }}); }
 function velocity(s){ if(s.length<2) return [0,0]; const a=s[0], b=s[s.length-1], dt=Math.max(1,b.t-a.t); return [(b.x-a.x)/dt*1000, (b.y-a.y)/dt*1000]; }
 function track(p, e){ p.s.push({x:e.clientX, y:e.clientY, t:e.timeStamp}); while(p.s.length>2 && e.timeStamp-p.s[0].t>90) p.s.shift(); }
 function swEnd(p, cancel){ const li=p.li, d=swDims(li), x=li._x||0; const [vx]=velocity(p.s); M.swiping=false; const id=li.dataset.id;
   if(cancel){ return li.dataset.swOpen ? swOpen(li, li.dataset.swOpen) : swClose(li); }
   if(d.asg){ if(d.off){ return swClose(li, vx); }
-    if(x>=d.T || (vx>900 && x>80)){ M.haptic([8,40,14]); M.swiping=true; delete li.dataset.swOpen; G.spring&&G.spring.stop();
-      return G.spring=M.springTo({from:x, to:d.W, v0:Math.max(vx,600), name:'effectsSlow', set:v=>swSet(li,v), done:()=>{ M.swiping=false; M.swipeOpen=false; G.open=null; M.intent={type:'accept', id, flip:true}; A.respond(id+':confirmed'); }}); }
+    if(x>=d.T || (vx>900 && x>80)){ M.haptic([8,40,14]); S.resp[id]='sending';   // the row springs back over the green track, then shows Sending. No colour wash.
+      return swClose(li, Math.min(vx,0), ()=>{ M.intent={type:'accept', id, flip:true}; A.respond(id+':confirmed'); }); }
     if(x<=-d.T || (vx<-900 && x<-80)){ M.haptic(8); swClose(li, vx); return A.declineAsk(id); } }
   const openR = x>0 && (x>d.wl*.45 ? vx>-250 : vx>350), openL = x<0 && (-x>d.wr*.45 ? vx<250 : vx<-350);
   if(openR && swParts(li).l) return swOpen(li,'r',vx); if(openL && swParts(li).r) return swOpen(li,'l',vx); swClose(li, vx); }
@@ -128,7 +129,7 @@ Object.assign(A, {
   remoteMove(){ S.sheet=null; if(!(S.route.name==='service'&&S.route.id==='sun9') && !(S.route.name==='live'&&cid()==='sun9')){ toast('Open Sunday Service 9:00 AM first, then use this control.'); return render(); }
     const apply=()=>{ const p=plan('sun9'), i=p.findIndex(a=>a.id==='a10'); if(i<0) return; const [x]=p.splice(i,1); const j=p.findIndex(a=>a.id==='a9'); p.splice(j,0,x); S.changes=Object.assign({a10:{when:'just now', who:'hannah', text:'Moved before MC2'}}, S.changes); S.flash='a10'; toast('Hannah Lim moved Just A Minute.'); render({keep:true}); };
     if(S.sort || M.busy()){ S.held=S.held||[]; S.held.push(apply); const h=document.querySelector('.srt-held'); if(h){ h.hidden=false; h.textContent=' · '+S.held.length+' update'+(S.held.length===1?'':'s')+' waiting'; } else render({keep:true}); } else apply(); },
-  pose(arg){ const [k,id,n]=String(arg).split(':'); const li=document.querySelector('.sw[data-id="'+id+'"]')||document.querySelector('.act[data-id="'+id+'"]'); if(!li) return;
+  pose(arg){ const [k,id,n]=String(arg).split(':'); if(k==='drop') return dragEnd(false); if(k==='hot'){ if(G.p){ G.p.ly=20; dragMove(); } return; } const li=document.querySelector('.sw[data-id="'+id+'"]')||document.querySelector('.act[data-id="'+id+'"]'); if(!li) return;
     if(k==='swR') swOpen(li,'r'); else if(k==='swL') swOpen(li,'l'); else if(k==='part'){ swSet(li, Number(n)); swArm(li, Number(n)); }
     else if(k==='press'){ li.querySelector('.sw-c').classList.add('pressing'); }
     else if(k==='drag'){ const tl=li.closest('.tl'); if(!tl.classList.contains('sorting')) sortEnterLive(li); const r=li.getBoundingClientRect(); dragBegin(li, r.left+40, r.top+20, 1); G.p.ly=G.p.y0+Number(n); dragMove(); cancelAnimationFrame(G.auto); }
@@ -140,8 +141,8 @@ function hintAbort(){ G.peekWait=null; clearTimeout(G.peekT); if(G.hint){ clearT
 function hintKind(){ if(S.sheet||S.pop||S.edit||S.sort||S.pstate!=='ok'||!touchLike()) return null; const r=S.route.name;
   if((r==='home'||r==='calendar') && document.querySelector('.sw[data-sw=asg]:not([data-off])')) return 'asg';
   if(inWs() && S.mode==='timeline' && canEditNow(cid()) && phase(cid())!=='running' && document.querySelector('.sw[data-sw=act]')) return 'act'; return null; }
-function hintMaybe(){ clearTimeout(G.hintT); const k=hintKind(); if(!k||S.hints[k]) return; G.hintT=setTimeout(()=>{ if(hintKind()!==k||G.p||M.busy()) return; S.hints[k]=true; hintsSave(); S.tip=k; M.intent={type:'tip', flip:true}; render({keep:true}); hintPeek(k); }, 700); }
+function hintMaybe(){ clearTimeout(G.hintT); const k=hintKind(); if(!k||S.hints[k]) return; G.hintT=setTimeout(()=>M.whenQuiet(()=>{ if(hintKind()!==k||G.p||M.busy()) return; S.hints[k]=true; hintsSave(); S.tip=k; M.intent={type:'tip', flip:true}; render({keep:true}); hintPeek(k); }), 700); }
 function hintPeek(k){ if(M.mode()==='reduced') return; const li=[...document.querySelectorAll('.sw[data-sw='+k+']:not([data-off])')].find(el=>{ const r=el.getBoundingClientRect(); return r.top>110 && r.top<innerHeight-190 && el.dataset.open!=='true'; }); if(!li){ G.peekWait=k; return; } G.peekWait=null;
-  const h=G.hint={li}; const go=(to,then)=>{ if(h.dead||!li.isConnected) return; G.spring&&G.spring.stop(); G.spring=M.springTo({from:li._x||0, to, name:'spatial', set:x=>{ if(!h.dead&&li.isConnected) swSet(li,x); }, done:()=>{ if(!h.dead) h.t=setTimeout(then, to?460:140); }}); };
+  const h=G.hint={li}; const go=(to,then)=>{ if(h.dead||!li.isConnected) return; G.spring&&G.spring.stop(); G.spring=M.springTo({from:li._x||0, to, name:'spatial', set:x=>{ if(!h.dead&&li.isConnected) swSet(li, to===0 ? ((li._x||0)>0?Math.max(0,x):Math.min(0,x)) : x); }, done:()=>{ if(!h.dead) h.t=setTimeout(then, to?460:140); }}); };
   const d=swDims(li), a=d.asg?d.wl:88, b=d.asg?d.wr:80; h.t=setTimeout(()=>go(a, ()=>go(0, ()=>go(-b, ()=>go(0, ()=>{ if(G.hint===h) G.hint=null; })))), 350); }
 M.onAfter=function(it){ if(it && (it.type==='route'||it.type==='boot'||it.type==='liveEdit'||it.type==='role')) hintMaybe(); };

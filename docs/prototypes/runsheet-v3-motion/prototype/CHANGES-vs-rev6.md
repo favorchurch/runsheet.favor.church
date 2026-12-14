@@ -31,3 +31,24 @@ Not changed: data.js, icons.js, logo.js, signin.js, manage.js, logo/, fonts/, op
 - Toast with Undo: the button is 44 px tall (was 32).
 - Rows moved, duplicated or restored by you no longer flash orange.
 Everything else is identical at rest. The differences are in motion and in states that did not exist before.
+
+## Review changes, 2026-12-14 (after Rico's first review of revision 889d1ab8)
+
+Rico: "Animations have some flickering. Background colors changing shouldn't be distracting or shouldn't change at all when transitioning states. I want top bar and bottom bar esp on mobile to be more static and only the active pane indicators animating for them." Full detail: SPEC 14.20.
+
+| File | Change |
+|---|---|
+| motion.js | Screen changes are one fade through of the body. Bars are never animated and are not part of the outgoing ghost. Tab, rail and workspace-view marks slide. Editor opens and closes as one clipped panel, no flying title. No colour washes. Save state changes in place. Scroll shift taken out of row movement. `quiet()` and `whenQuiet()` hold timed re-renders until nothing is in flight |
+| gestures.js | A closing swipe row stops at rest. Accept springs the row back, no wash. Hint waits for quiet. Pose helper fix for the cancel-zone render |
+| main.js | View switch, loading, role and service picker use the fade through. Rock replies wait for quiet |
+| core.js | Offline strip sits under the page bar under 900. "Sending" under 480 px |
+| styles.css | Block "review changes 2026-12-14": no transitions in bars, fixed bar heights, sliding view mark, page cannot be widened, colour changes removed |
+| SPEC.md | 14.20 added, earlier lines in 14 rewritten to agree |
+
+Screens that look different at rest from revision 889d1ab8:
+- Services page bar under 900 is 104 px tall like the other tabs (was 77).
+- Workspace bar is the same height in every state (1 to 2 px taller in read-first and reordering).
+- Offline strip on Home, Roster and Services under 900 is below the page bar.
+- Reordering: no sunk background behind the list, no white fill on the selected or lifted row. Cancel zone keeps the bar colour and shows a ring when active.
+- "Reordering" count hidden under 420 px. "Sending" tag short under 480 px.
+- A row changed by someone else no longer tints orange for 1.6 s (revision 6 behaviour removed). Dot, change line and toast stay.

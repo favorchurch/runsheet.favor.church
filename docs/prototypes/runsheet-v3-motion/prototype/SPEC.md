@@ -573,8 +573,8 @@ Springs are defined by stiffness and damping ratio at mass 1. Durations are deri
 | spatial-slow | 200 | 0.75 | 196 ms | 650 ms | 2.3% | Sign-in screen leaving |
 | effects-fast | 3800 | 1 | 67 ms | 250 ms | none | Outgoing content, popover and toast fade |
 | effects | 1600 | 1 | 100 ms | 329 ms | none | Incoming content fade, scrims, text swaps |
-| effects-slow | 800 | 1 | 142 ms | 417 ms | none | Header fade on entry, remote time change, row settle tint |
-| exit | cubic-bezier(.3, 0, .8, .15) | | | 200 ms | none | Sheets and side panels leaving, accept wash leaving |
+| effects-slow | 800 | 1 | 142 ms | 417 ms | none | Remote time change |
+| exit | cubic-bezier(.3, 0, .8, .15) | | | 200 ms | none | Sheets and side panels leaving |
 
 Modes, chosen automatically:
 
@@ -585,7 +585,7 @@ Modes, chosen automatically:
 | Reduced | System "reduce motion" is on | Spatial motion is removed: things are at their end state at once. Effect fades are 100 ms linear. Finger-following stays direct. Release snaps |
 
 Rules:
-- Only transform-type properties (translate, scale, rotate), clip-path and opacity animate. One exception: a 0.4 s background fade on a row that was just edited (14.6).
+- Only transform-type properties (translate, scale, rotate), clip-path and opacity animate. No background, border or text colour is ever animated (14.20).
 - Exits are faster than entrances and never overshoot.
 - Stagger is 16 to 50 ms per item and stops after 10 items.
 - Rows keep their identity across any change. A row that stays moves from its old place to its new place (spatial). A row that appears scales from 96% and fades in. A row that leaves fades out at 96% in place while the rows below close the gap.
@@ -596,23 +596,23 @@ Rules:
 
 | Code | Surface | Trigger | What happens | Tokens | Reduced |
 |---|---|---|---|---|---|
-| C1 | Sign-in to app | Sign-in succeeds | Sign-in screen scales to 104% and fades. Header fades in. Sections rise 28 px one after another (50 ms apart). Tab bar slides up from the bottom edge. On desktop the rail slides in 24 px | spatial-slow, spatial, effects | Fade only |
-| C2 | Tab to tab (under 900) | Tap a tab | The dark header bar stays. Its content crossfades. The page body moves 28 px in the direction of the tab (right for a later tab) while the old one moves out the other way. The orange tab mark slides from the old tab to the new one and the icon springs from 80% | spatial-fast, effects | Crossfade |
-| C3 | Open a service (under 900) | Tap a service row | The workspace grows out of the tapped row (rounded 12 px clip expanding to the screen) while its content fades in and the list behind dims to 35% | spatial, effects | Crossfade |
-| C4 | Back to Services (under 900) | Back arrow | The workspace collapses into its row and fades. The list returns at the scroll position it was left at. If the row is not on screen, a 28 px slide back instead | spatial, effects | Crossfade |
-| C5 | Desktop navigation (900 and up) | Rail link | Content fades through with an 8 px rise. The rail's orange mark slides to the new item | spatial-fast, effects | Crossfade |
+| C1 | Sign-in to app | Sign-in succeeds | The app bars are in place at once and do not move. The sign-in screen fades out, then the Home body fades in (fade through, 14.20) | timed fade | Fade, 100 ms |
+| C2 | Tab to tab (under 900) | Tap a tab | The top bar and the tab bar do not move, fade or resize. The title text changes in place. The page body fades through: old body out in 90 ms, new body in over 200 ms starting at 70 ms. Nothing travels sideways. The orange tab mark slides from the old tab to the new one. It is the only motion in the bar | timed fade, spatial-fast for the mark | Fade, 100 ms. Mark jumps |
+| C3 | Open a service (under 900) | Tap a service row | Same fade through as C2. The workspace bar replaces the page bar in place, at once. The tab mark slides to Runsheet | timed fade, spatial-fast for the mark | Fade, 100 ms |
+| C4 | Back to Services (under 900) | Back arrow | Same fade through. The list returns at the scroll position it was left at | timed fade | Fade, 100 ms |
+| C5 | Desktop navigation (900 and up) | Rail link | Same fade through, no rise. The rail does not move. Its orange mark slides to the new item | timed fade, spatial-fast for the mark | Fade, 100 ms |
 | C6 | Expand or collapse an activity, Key roles, Earlier | Tap | Rows below slide to make or close the space. The body fades in at 96% scale. The chevron turns with a spring | spatial | Instant |
-| C7 | Team view | Pick a view | The menu grows from the View button (86% to 100%, items rise 6 px, 16 ms apart). The button label rolls. Rows that change height reflow. The team line fades in | spatial-fast, effects | Instant, fades |
+| C7 | Team view | Pick a view | The menu grows from the View button (94% to 100%, one 90 ms fade, no item stagger). The button label rolls. Rows that change height reflow. The team line fades in | spatial-fast, effects | Instant, fades |
 | C8 | Bottom sheet (under 600) | Open, close | Rises from the bottom edge with a small overshoot, scrim fades. Leaves downward on the exit curve. Can be dragged down by its header: past 30% of its height or a fast flick closes it, otherwise it springs back | spatial, exit | Fade |
 | C9 | Dialog (600 and up) | Open, close | Scales from 92% and fades in. Leaves to 96% | spatial-fast, effects-fast | Fade |
-| C10 | Popover menu | Open, close | Scales from 86% from the corner nearest its button | spatial-fast, effects-fast | Fade |
+| C10 | Popover menu | Open, close | Scales from 94% from the corner nearest its button with one 90 ms fade | spatial-fast, effects-fast | Fade |
 | C11 | Toast | Shows, times out | Rises 20 px from 96%. Leaves down 12 px | spatial-fast | Fade |
 | C12 | Insert, duplicate, delete, Undo, Move up, Move down | Your action | Insert: rows below open the space, the new row scales in. Duplicate: the copy slides out from under its source. Delete: after confirmation the row fades in place and rows below close up. Undo: the reverse of delete. Move: the two rows pass each other | spatial | Instant. The toast or announcement carries the change |
-| C13 | Loading to content | Data arrives | First 10 rows rise 12 px, 24 ms apart. Error and empty panels fade in | spatial-fast, effects | Fade |
-| C14 | Roster month | Arrows | Month grid slides 24 px in the direction pressed | spatial-fast | Instant |
-| C15 | Sync chip | State changes | New state rolls up 5 px. Only "Saving" to "Saved" gets a check mark that springs in | spatial-fast | Fade |
-| C16 | Offline and conflict strips | State changes | Strip is revealed downward from the header | spatial-fast | Instant |
-| C17 | Press feedback | Finger or mouse down | Buttons, tab icons and the View button scale to 96%, 84% and 95% and spring back. Rows and menu items darken to the sunk colour | spatial-fast | Colour only |
+| C13 | Loading to content | Data arrives | Fade through, as C2: placeholders out, content in. No stagger | timed fade | Fade, 100 ms |
+| C14 | Roster month | Arrows | Month grid fades in. No travel | effects | Instant |
+| C15 | Sync chip | State changes | The words and icon change in place. No motion in the top bar | none | Same |
+| C16 | Offline and conflict strips | State changes | The strip appears under the top bar, at once. The bar above it does not move. Under 900 the offline strip on Home, Roster and Services sits below the bar (revision 6 had it above) | none | Same |
+| C17 | Press feedback | Finger or mouse down | Buttons in the page body and the View button scale to 96% and 95% and spring back. Buttons in the top bar and tabs in the tab bar do not scale. No background colour change on press | spatial-fast | None |
 
 ### 14.4 Activity swipe (planner, service workspace)
 
@@ -633,14 +633,14 @@ Entry, all with the same result:
 - Row menu: "Reorder activities" (under Move up and Move down). Workspace More menu: "Reorder activities".
 
 Reordering state:
-- The workspace bar changes to: "Reordering", the count moved, Move up, Move down, Undo, Done. Rows condense to two lines (time and duration, title and people), expanded bodies close, and each row shows a handle at the right. Add activity is hidden. The timeline sits on the sunk colour so an open slot reads as a well.
+- The workspace bar changes to: "Reordering", the count moved, Move up, Move down, Undo, Done. Rows condense to two lines (time and duration, title and people), expanded bodies close, and each row shows a handle at the right. Add activity is hidden. The timeline background does not change: the open slot is shown by the gap and the lifted row is shown by its shadow and ring.
 - Drag: after the long press the same finger drags the row. Later, drag by the handle (64 px wide zone) with no wait, or long press a row again. The rest of the row scrolls the page as usual.
 - Lifted row: white surface, 12 px radius, 1 px ink line, deep shadow. Under 900, where rows run edge to edge, it detaches to 97% so its corners and shadow clear the screen edges. At 900 and up it grows to 102%. It follows the finger exactly.
 - Neighbours slide to open the slot under the lifted row's centre (spatial-fast).
 - Start times update while dragging for every row that would change. A changed time turns accent-text colour and shows an arrow and "Was 9:15 AM" (up arrow means earlier, down arrow means later). Durations never change.
 - Near the top or bottom edge the page scrolls, up to 14 px a frame.
 - Drop: the row settles into the slot with the finger's speed carried in, the change is saved through the normal sync path at once, the changed times pulse in order, and "Was" stays until the next move or Done.
-- Cancel a drag: release over the header, which reads "Drop here to cancel" and turns red with "Release to cancel" when the finger is on it. Or press Escape. The row returns. Nothing is saved.
+- Cancel a drag: release over the header, which reads "Drop here to cancel" and reads "Release to cancel" with a 4 px ring when the finger is on it (words and ring change at once; the background stays the bar colour). Or press Escape. The row returns. Nothing is saved.
 - Undo reverts the last move, repeatedly. Done leaves the state and rows return to their normal size. Leaving the workspace also leaves the state.
 - Without dragging: tap a row to select it (white surface, 2 px ink ring), then Move up or Move down in the bar. Keyboard: Tab to a row, Space or Enter selects, Arrow keys move it, Escape deselects, Escape again finishes. Each move is announced: "MC1 moved to position 2 of 13. Starts 8:10 AM."
 - Team views: reordering works in every view and always changes the one real service order. Rows less relevant to the chosen team stay muted and move like any other.
@@ -648,10 +648,10 @@ Reordering state:
 
 ### 14.6 Editor as the same object
 
-- Phones (under 600, full-screen editor): the editor grows out of the activity row (12 px rounded clip from the row's rectangle to the full screen, spatial). The activity title travels from the row to the Title field. The rest of the editor fades in 70 ms later.
-- Return: the editor collapses back into the row at its current place, the title travels back, and the timeline is where it was left, same scroll position, same expanded rows.
+- Phones (under 600, full-screen editor): the editor grows out of the activity row (12 px rounded clip from the row's rectangle to the full screen, spatial). The editor content sits still at its final place and is uncovered by the growing clip, with a 70 ms fade at the start. No separate flying title: it read as a doubled title in frame checks.
+- Return: the editor collapses back into the row at its current place, fading out over 110 ms part-way, and the timeline is where it was left, same scroll position, same expanded rows.
 - Return unchanged (the cancel case, since edits save as you type): no further feedback.
-- Return changed: the row shows the new text and briefly settles from the sunk colour. If the duration changed, later start times roll in order. The sync chip shows Saving, then Saved or Not saved. The row carries its own "Saving", "Saved on this device, not synced" or "Not saved" mark as in revision 6.
+- Return changed: the row shows the new text with no colour change. If the duration changed, later start times roll in order. The sync chip shows Saving, then Saved or Not saved. The row carries its own "Saving", "Saved on this device, not synced" or "Not saved" mark as in revision 6.
 - New activity (Add below, Add activity): the space opens in the timeline and the editor grows from the new row.
 - Tablet (600 to 1179): the editor panel slides in from the right edge and the activity being edited is held on the sunk colour so the two read as one object. Desktop 1180 and up: the editor replaces the context column with a 12 px rise and fade, and the row is held the same way.
 
@@ -661,7 +661,7 @@ Eligible rows: a personal assignment that needs a response and is not already se
 
 - Swipe right, partial: reveals Accept (104 px, green `#24583f`, check and word). Release past 45% leaves it open. Tap it to accept.
 - Swipe right, full: past half the row width (at least 150 px), or a fast flick, the row is armed: the label reads "Release to accept" and the check grows. Release accepts at once. No dialog and no second tap. Moving back before release disarms it.
-- After release: the row leaves to the right, a green "Accepting" panel covers it for about a third of a second and slides away, and the row shows "Sending to Rock". Only when Rock confirms does the tag change to Confirmed (the check springs in) with the toast "Accepted. Rock confirmed your response." If Rock does not confirm, the row stays "Needs response" with "Response not sent" and the buttons remain.
+- After release: the row springs back over the green track without overshooting, and shows "Sending to Rock" ("Sending" under 480 px so the row keeps its height). Only when Rock confirms does the tag change to Confirmed (the check springs in) with the toast "Accepted. Rock confirmed your response." If Rock does not confirm, the row stays "Needs response" with "Response not sent" and the buttons remain.
 - Swipe left: reveals Decline (104 px, red). Tap it, or swipe past half the row and release ("Release to decline"), to open the confirmation. A swipe never declines.
 - Confirmation: "Decline this assignment?" with the role, service and date, what happens next, and Keep assignment and Decline. When the Rock team asks for a reason it is a list of five choices (was a drop-down), each a 44 px row. Decline without a choice is refused with "Choose a reason to decline." and the list nudges sideways once. Keep assignment, the close button, the scrim, Escape and dragging the sheet down all leave the assignment unchanged.
 - The visible Accept and Decline buttons stay and use the same paths.
@@ -679,10 +679,10 @@ Eligible rows: a personal assignment that needs a response and is not already se
 ### 14.9 Your changes and other people's changes
 
 - Yours: physical, as in 14.3 to 14.7. No orange tint.
-- Theirs: unchanged from revision 6. Orange dot, the change line, a 1.6 s tint on the row, a toast naming who changed what, and "is editing" on the row. Their start-time changes fade, they do not roll.
+- Theirs: as revision 6 except that the 1.6 s row tint is removed (14.20). Orange dot, the change line, a toast naming who changed what, and "is editing" on the row. Their start-time changes fade, they do not roll.
 - Reading: a remote change is applied at once. The first visible row is held at the same place on screen, so the activity being read does not move. Rows do not travel for a remote change.
 - A finger is down (swipe or drag), or a swiped row is open: nothing is applied until it ends.
-- Reordering state: remote text and duration changes apply as above. A remote change to the order, an insert or a delete waits: the bar shows "1 update waiting", and it applies when Done is pressed, with the usual tint and toast.
+- Reordering state: remote text and duration changes apply as above. A remote change to the order, an insert or a delete waits: the bar shows "1 update waiting", and it applies when Done is pressed, with the usual dot and toast.
 - Editing an activity: revision 6 rules (the field conflict note).
 
 ### 14.10 Live service
@@ -695,10 +695,10 @@ Eligible rows: a personal assignment that needs a response and is not already se
 
 | State | Shown as | Motion |
 |---|---|---|
-| Saving | Chip "Saving" with spinner, row mark "Saving" | Chip rolls in |
-| Saved | Chip "Saved" and time | Check springs in, only from Saving |
-| Offline, queued | Chip "Offline, n waiting", strip under the header, row mark "Saved on this device, not synced" | Strip reveals downward. No check, no success motion |
-| Failed | Chip "n not saved, Retry", row mark "Not saved" | Chip rolls in. No success motion |
+| Saving | Chip "Saving" with spinner, row mark "Saving" | Changes in place |
+| Saved | Chip "Saved" and time | Changes in place |
+| Offline, queued | Chip "Offline, n waiting", strip under the header, row mark "Saved on this device, not synced" | Strip appears at once. No check, no success motion |
+| Failed | Chip "n not saved, Retry", row mark "Not saved" | Changes in place. No success motion |
 | Conflicts | Strip "Back online... need your decision", chip "3 to review", review sheet | As revision 6, sheet motion per C8 or C9 |
 
 Reordering offline is queued like any other edit and reconciled by the existing rules ("Moved to different places"). No sync policy is added or changed.
@@ -809,6 +809,11 @@ Designer's choices:
 - R8 Bottom sheets get a grabber and can be dragged down.
 - R9 Calm mode applies to anyone looking at a running service, not only to read-first.
 
+- Q-S (open for Rico) Modal sheets and the phone editor still cover or dim the bars: the scrim fades over them and a bottom sheet rises over the tab bar. This is revision 6 behaviour and was kept, because a modal that leaves the tab bar live lets a person leave a half-made decision. If the bars must stay fully clear even then, sheets would sit between the bars with the scrim on the body only.
+- R10 Under 900 the offline strip on Home, Roster and Services moved from above the page bar to below it, so the bar does not shift when the connection drops (S1).
+- R11 The orange row tint on someone else's change (revision 6) is removed (S2). The dot, the change line and the toast remain.
+- R12 The separate flying title in the editor transition is removed (S3). The row still opens into the editor and the editor still closes into the row.
+
 ### 14.18 Out of scope
 
 - Production code, real Rock or API calls, real save or conflict logic. The prototype simulates them.
@@ -820,3 +825,46 @@ Designer's choices:
 ### 14.19 Fixture versus required structure
 
 Names, songs, times and the 13 activities are fixtures. Required: the thresholds, sizes, colours, words on controls, spring tokens, the order of each choreography, the states in 14.15, and the rules in 14.9 to 14.13. The poses used for renders (`?do=pose:...`) and the Prototype controls are not part of the design.
+
+### 14.20 Review changes, 2026-12-14 (Rico)
+
+Rico's review, verbatim: "Animations have some flickering. Background colors changing shouldn't be distracting or shouldn't change at all when transitioning states. I want top bar and bottom bar esp on mobile to be more static and only the active pane indicators animating for them."
+
+Three rules were added. Where an earlier line in section 14 disagreed, that line was rewritten to match. The revision 6 base, the gesture rules of Q1-A and the stamped decline-reason rule are unchanged.
+
+**S1 Static bars.** The top bar (page bar and workspace bar), the bottom tab bar and the desktop rail never slide, fade, scale, resize or change colour over time.
+
+- Their content changes in place, at once: title, subtitle, save state, workspace controls.
+- The only motion inside them is the mark of the current item: the orange mark under the current tab (rail: beside the current link) and the mark under the current workspace view (Timeline or Bulk edit). Each slides from the old item to the new one on spatial-fast.
+- Heights are fixed so a change of screen or state cannot resize a bar. Under 900: page bar 104 px on every tab, workspace bar one height in every state (edit, read-first, live editing, reordering), tab bar 60 px. At 900 and up the workspace bar keeps one height in every state.
+- A notice strip (offline, conflicts) appears under the bar. It does not push the bar.
+- Controls inside the bars do not scale on press.
+- Sheets, the full-screen editor and the scrim still cover the bars, as in revision 6. See Q-S in 14.17.
+
+**S2 Constant backgrounds.** No background, border or text colour is animated anywhere, and a change of state does not recolour a surface.
+
+- Removed: the green "Accepting" wash on a swiped assignment, the sunk-colour settle on an edited row, the 1.6 s orange tint on a row someone else changed (revision 6), the sunk well behind the timeline while reordering, the white fill on a selected or lifted row, the red fill of the cancel zone, the sunk press colour on rows and menu items, the background transition on buttons.
+- Kept, because they are information and they switch at once: the swipe action colours under a row (visible only while the row is pulled aside), the elapsed band of a running service, the row being edited beside the tablet and desktop editor panel, the scrim behind a modal sheet.
+- Someone else's change is still marked by the orange dot, the change line and the toast.
+
+**S3 No flicker.** Checked frame by frame at 390 x 844 in 4x slow motion over 29 transitions, and at 768 and 1440 over 6. Causes found and removed:
+
+| Cause | Fix |
+|---|---|
+| Screen bodies moved 28 px sideways. On a phone this widened the page for a moment and the browser zoomed out by about 4% | No sideways travel. The page can no longer be widened by anything in motion |
+| Old and new screens were both readable during a change (double text) | Fade through: the old body is gone in 90 ms, the new one starts at 70 ms. Measured overlap: 7% opacity at most |
+| The top bar faded and the tab bar slid on entry and on tab change | S1 |
+| The editor title flew separately and landed 6 px off, showing two titles | The editor opens and closes as one clipped panel |
+| A closing swipe row overshot rest and flashed the action colour of the other side | A closing row stops at rest |
+| The loading placeholders vanished before rows staggered in | Fade through |
+| Menu items faded in one by one | One fade for the menu |
+| The save state rolled in the top bar | Changes in place |
+| The workspace bar was 1 to 2 px shorter in read-first and reordering, and the page bar 27 px shorter on Services | Fixed heights (S1) |
+| The mark under the workspace view covered the label next to it while moving | The mark sits behind both labels |
+| "Reordering · 1 moved" wrapped to two lines on a phone | The count is hidden under 420 px. Undo shows there is a move |
+| "Sending to Rock" wrapped the row title on a phone, so the row jumped twice | "Sending" under 480 px |
+| A timed re-render (hint, Rock reply, save) could cut an animation short | Timed re-renders wait until nothing is in flight |
+| When the page got shorter under a reader at its end, keyed rows animated against the browser's own shift while the rest jumped | That shift is taken out of the row movement |
+| Details overlapped the next row while rows spread out after reordering | Details fade in 120 ms after the rows start moving |
+
+New checks: journeys M46 to M52 (bars never move over 24 transitions, no colour animated, page never widened, bar heights constant, the tab mark is the only motion in the tab bar, a closing row never overshoots, fade-through overlap). Frame sheets are in `checks/frames/` on the design branch.

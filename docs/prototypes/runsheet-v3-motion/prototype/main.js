@@ -36,7 +36,7 @@ document.addEventListener('click', e=>{ const b=e.target.closest('[data-kb]'); i
 if(window.visualViewport) visualViewport.addEventListener('resize', kbFit);
 function isEditing(){ return S.route.name==='service'||S.route.name==='live'; }
 function softTl(){ clearTimeout(softTl.t); const tl=document.getElementById('tl-region'); if(!tl||!inWs()) return; const ae=document.activeElement; const fid=ae&&tl.contains(ae)&&ae.dataset?ae.dataset.fid:null;
-  if(M.busy()||tl.getAnimations({subtree:true}).some(a=>a.playState==='running')){ softTl.t=setTimeout(softTl,160); return; } tl.outerHTML=timeline(cid());
+  if(!M.quiet()){ softTl.t=setTimeout(softTl,160); return; } tl.outerHTML=timeline(cid());
   if(fid){ const el=document.querySelector('[data-fid="'+fid+'"]'); if(el) el.focus({preventScroll:true}); } }   // the timeline holds buttons only, so focus is restored by id
 function softRefresh(){ const id=cid(); const sc0=document.getElementById('syncchip'); const prev=sc0?sc0.className+'|'+sc0.textContent:null; patch('#syncchip', syncChip(id)); M.syncAfter(prev);
   softTl();
@@ -57,7 +57,7 @@ const A={
   asg(id){ S.sheet='asg:'+id; S.formErr=false; render({focus:'#sh-h',sheetTop:true}); },
   respond(arg, el){ const [id,status]=arg.split(':'); const a=myAsg().find(x=>x.id===id); S.resp[id]='sending'; if(S.sheet&&S.sheet.startsWith('decline')) S.sheet=S.declineFrom==='sheet'?'asg:'+id:null;
     if(!M.intent && status==='confirmed' && el && el.classList && el.classList.contains('sw-a')) M.intent={type:'accept', id, flip:true}; if(!M.intent) M.intent={type:'respond', flip:true}; render();
-    setTimeout(()=>{ const fail=S.scen.respFail; if(fail){ S.resp[id]='failed'; } else { delete S.resp[id]; a.status=status; toast(status==='confirmed'?'Accepted. Rock confirmed your response.':'Declined. Rock confirmed your response.'); } M.defer(()=>{ M.intent={type:'resp', flip:true, id, ok:!fail&&status==='confirmed'}; render(); }); }, 1100); },
+    setTimeout(()=>{ const fail=S.scen.respFail; if(fail){ S.resp[id]='failed'; } else { delete S.resp[id]; a.status=status; toast(status==='confirmed'?'Accepted. Rock confirmed your response.':'Declined. Rock confirmed your response.'); } M.defer(()=>M.whenQuiet(()=>{ M.intent={type:'resp', flip:true, id, ok:!fail&&status==='confirmed'}; render(); })); }, 1100); },
   retryResp(id){ const a=myAsg().find(x=>x.id===id); S.scen.respFail=false; A.respond(id+':'+(S.lastTry&&S.lastTry[id]||'confirmed')); },
   declineAsk(id){ S.declineFrom=S.sheet&&S.sheet.startsWith('asg')?'sheet':'row'; S.formErr=false; S.reason=''; S.sheet='decline:'+id; render({focus:'#sh-h',sheetTop:true}); },
   declineKeep(id){ if(S.declineFrom==='sheet') return A.asg(id); A.close(); },
@@ -66,16 +66,16 @@ const A={
   calDay(d){ S.calDay = S.calDay===d||!d ? null : d; render(); },
   calClear(){ S.calFilter='all'; S.calDay=null; render(); },
   svcClear(){ S.kind='All'; S.q=''; render(); },
-  pstate(v){ M.intent={type:v==='ok'&&S.pstate!=='ok'?'loaded':'state'}; S.pstate=v; render(); }, role(v){ S.sort=null; S.tip=null; M.intent={type:'role'}; S.role=v; S.campus=null; S.edit=null; S.liveEdit=null; S.mode='timeline'; render(); }, clock(v){ S.clock=v; render(); },
+  pstate(v){ M.intent={type:'state', dissolve:true}; S.pstate=v; render(); }, role(v){ S.sort=null; S.tip=null; M.intent={type:'role', dissolve:true}; S.role=v; S.campus=null; S.edit=null; S.liveEdit=null; S.mode='timeline'; render(); }, clock(v){ S.clock=v; render(); },
   scen(k){ S.scen[k]=!S.scen[k]; render(); }, scenR(v){ S.scen.reconnect=v; render(); },
   pastTog(){ S.pastHide=!S.pastHide; render(); },
   rail(){ S.railMin=!S.railMin; const sh=document.querySelector('.shell'); if(!sh) return render(); sh.classList.toggle('rail-min',S.railMin); const b=sh.querySelector('.rail-tog'), l=S.railMin?'Expand sidebar':'Collapse sidebar'; b.setAttribute('aria-expanded',String(!S.railMin)); b.setAttribute('aria-label',l); b.title=l; },
-  campus(c){ S.campus=c; S.pop=null; render(); }, livePick(x){ S.liveId=x; S.pop=null; S.liveEdit=null; S.mode='timeline'; S.edit=null; render({top:true, focus:'[data-fid=svcpick]'}); openAtNow(); },
+  campus(c){ S.campus=c; S.pop=null; render(); }, livePick(x){ S.liveId=x; S.pop=null; S.liveEdit=null; S.mode='timeline'; S.edit=null; M.intent={type:'livePick', dissolve:true}; render({top:true, focus:'[data-fid=svcpick]'}); openAtNow(); },
   toggle(aid){ S.open.has(aid)?S.open.delete(aid):S.open.add(aid); if(S.changes[aid]&&!S.open.has(aid)===false){ S.seenRow=S.seenRow||{}; S.seenRow[aid]=true; } render(); },
   disc(k){ S.disc[k]=!S.disc[k]; render(); },
   lens(l){ S.lens=l; S.pop=null; render({keep:true, focus:'[data-fid=lensfab]'}); gridLocate(); },
   seen(){ S.changes={}; toast('Marked as seen.'); render({keep:true}); },
-  mode(m){ if(m===S.mode) return; if(m==='bulk') S.tlY=scrollY; S.mode=m; S.edit=null; S.pop=null; S.sort=null; M.intent={type:'mode'}; render({focus:'[data-fid=seg-'+(m==='bulk'?'bulk':'tl')+']'}); if(m==='bulk'){ window.scrollTo(0,0); gridLocate(true); } else window.scrollTo(0,S.tlY||0); },
+  mode(m){ if(m===S.mode) return; if(m==='bulk') S.tlY=scrollY; S.mode=m; S.edit=null; S.pop=null; S.sort=null; M.intent={type:'mode', dissolve:true}; render({focus:'[data-fid=seg-'+(m==='bulk'?'bulk':'tl')+']'}); if(m==='bulk'){ window.scrollTo(0,0); gridLocate(true); } else window.scrollTo(0,S.tlY||0); },
   // revision 6: live read-first gate. One tap on, one tap off, held for this visit to this service only.
   liveEdit(v){ const id=cid(); S.pop=null; S.sort=null; M.intent={type:'liveEdit', flip:true}; if(v==='on'){ S.liveEdit=id; S.say='Editing is on.'; return render({keep:true, focus:'[data-fid=wsedit]'}); }
     const was=S.mode; S.liveEdit=null; S.mode='timeline'; S.edit=null; const n=S.queue.filter(q=>q.sid===id).length; S.say='Editing is off.';
@@ -137,5 +137,5 @@ document.addEventListener('keydown', e=>{
 window.addEventListener('hashchange', route);
 window.addEventListener('resize', ()=>{ if(S.pop){ S.pop=null; render(); } gridSync(); kbFit(); });
 // motion revision: local actions carry an intent so rows keep their identity and move, instead of jumping
-(function(){ const FLIP={toggle:1,disc:1,pastTog:1,lens:1,move:1,dupAct:1,delActGo:1,undoDel:1,addEnd:1,addBelow:1,calDay:1,calClear:1,svcClear:1,seen:1,net:1,cfApply:0};
+(function(){ const FLIP={toggle:1,disc:1,pastTog:1,lens:1,move:1,dupAct:1,delActGo:1,undoDel:1,addEnd:1,addBelow:1,calDay:1,calClear:1,svcClear:1,seen:1,net:0,cfApply:0};
   Object.keys(FLIP).forEach(k=>{ const fn=A[k]; if(!fn) return; A[k]=function(arg){ let mine=null; if(!M.intent){ mine=M.intent={type:k, flip:!!FLIP[k], id:typeof arg==='string'?arg.split(':')[0]:null}; } const r=fn.apply(A, arguments); if(mine && M.intent===mine) M.intent=null; return r; }; }); })();
