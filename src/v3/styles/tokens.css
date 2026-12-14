@@ -1,0 +1,130 @@
+/*
+ * Runsheet V3 design tokens: the "Green room" scheme from SPEC.md section 3 (Gold Stamp revision 5).
+ * This is the only file under src/v3 allowed to hold raw colour values or sizes; everything else
+ * reads these variables (CSS) or the matching Tailwind theme keys (tailwind.config.js, "v3" names).
+ * src/v3/ui/__tests__/tokens.test.ts enforces both rules.
+ */
+:root {
+  /* colour: SPEC section 3 */
+  --bg: #e8eee5;
+  --sunk: #d8e2d4;
+  --surface: #ffffff;
+  --ink: #121411;
+  --muted: #485347;
+  --rule: #c6d1c1;
+  --rule-2: #8e9c88;
+  --accent: #f45500;
+  --accent-text: #a53400;
+  --link: #005f79;
+  --focus: #005eb8;
+  --ok: #24583f;
+  --warn: #8a4b00;
+  --bad: #a8261c;
+  --ok-soft: #d3e6da;
+  --warn-soft: #ffeacc;
+  --bad-soft: #fde3df;
+  --nav-bg: #18291f;
+  --nav-ink: #eef3ea;
+  --nav-muted: #a7b9a8;
+  --nav-cur: #284033;
+
+  /* colour: supporting values from the stamped prototype styles.css */
+  --accent-soft: #ffe2d2;
+  --nav-mark: var(--accent);
+  --nav-rule: #18291f;
+  --p-hover: #2c3a30;
+  --scrim: rgba(18, 20, 17, 0.45);
+  --shadow: 0 6px 24px rgba(24, 41, 31, 0.16), 0 1px 2px rgba(24, 41, 31, 0.12);
+  /* on the deep green chrome (SPEC section 4, revision 5) */
+  --focus-on-dark: #9cc8ff;
+  --warn-on-dark: #ffc46b;
+  --bad-on-dark: #ffb4a8;
+  --link-on-dark: #9fd8ea;
+
+  /* type: Favorvetica Bold for h1 and date numerals only, Favor Sans 400/700 elsewhere.
+     Font stacks are set on .v3 below, where next/font defines --font-favor-sans and --font-favorvetica. */
+  --t-xs: 12px;
+  --t-s: 13px;
+  --t-m: 15px;
+  --t-b: 16px;
+  --t-l: 18px;
+  --t-xl: 22px;
+  --t-2xl: 28px;
+  --t-3xl: 36px;
+  /* letter spacing: tight for titles and the wordmark, open for small caps labels */
+  /* sub-scale sizes from the stamped prototype: small avatar initials and the nav count badge */
+  --t-2xs: 10px;
+  --t-badge: 11px;
+  /* gap between the rail wordmark and its "Studio" subtitle, as stamped */
+  --brand-sub-gap: 2px;
+  --track-tight: -0.01em;
+  --track-caps: 0.04em;
+
+  /* spacing 4 8 12 16 24 32 48 */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 24px;
+  --s6: 32px;
+  --s7: 48px;
+
+  /* radius: 6 controls, 12 surfaces, round for avatars and the floating view selector */
+  --r1: 6px;
+  --r2: 12px;
+  --r-round: 999px;
+
+  /* sizes */
+  --touch: 44px;
+  --cell: 40px;
+  --ring: 3px;
+  --ring-offset: 2px;
+  --ic: 20px;
+  --ic-s: 16px;
+  --ic-l: 24px;
+  --av: 44px;
+  --av-s: 24px;
+  --row-min: 64px;
+  --row-quiet: 52px;
+  --time-col: 92px;
+  --rail: 240px;
+  --rail-min: 72px;
+  --tab-h: 60px;
+  --side: 400px;
+  --pop-min: 200px;
+  --badge: 18px;
+  /* off-scale insets from the stamped prototype: input padding and the rail's current-tab mark */
+  --inp-pad-y: 10px;
+  --mark-inset: 10px;
+  /* sticky offset below the workspace bar: bar height plus its 1px rule */
+  --bar-offset: calc(var(--row-min) + var(--s1) + 1px);
+  --mark: 3px;
+  /* prose (notes): reading measure, list indent and paragraph gap from the stamped prototype .prose */
+  --measure: 62ch;
+  --prose-indent: 1.3em;
+  --prose-gap: 0.35em;
+
+  /* motion: hover, press and disclosure 120 to 220 ms ease-out; one 1.6 s tint for remote changes */
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --d-press: 100ms;
+  --d-fast: 140ms;
+  --d-base: 160ms;
+  --d-slow: 220ms;
+  --d-rail: 240ms;
+  --d-flash: 1.6s;
+
+  /* layers */
+  --z-fab: 20;
+  --z-bar: 30;
+  --z-scrim: 40;
+  --z-sheet: 50;
+  --z-pop: 60;
+  --z-toast: 70;
+}
+
+/* var() resolves where the custom property is declared, so the stacks live on the element that
+   carries the next/font variable classes (the V3 root, see src/app/dev/v3/layout.tsx). */
+.v3 {
+  --f-display: var(--font-favorvetica), Arial, sans-serif;
+  --f-ui: var(--font-favor-sans), Arial, sans-serif;
+}
