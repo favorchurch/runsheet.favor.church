@@ -75,15 +75,15 @@ describe('getScheduleChoices', () => {
 
   it('lists Grow topics for a Grow editor and offers no New schedule', async () => {
     session.mockResolvedValue(growEditor as never);
-    jest.mocked(fetchGrowSchedules).mockResolvedValue([
-      { id: 477, name: 'MNL Grow - Basics', iCalendarContent: SATURDAY_5PM, effectiveEndDate: null },
-    ]);
+    schedules = [{ Id: 477, Name: 'MNL Grow - Basics', CategoryId: 483, iCalendarContent: SATURDAY_5PM }];
     expect(await getScheduleChoices({ campus: 'MNL', type: 'grow', date: '2026-12-19' })).toEqual({
       ok: true,
       choices: [{ id: 477, name: 'MNL Grow - Basics', time: '5PM', categoryId: 483 }],
       canAddSchedule: false,
       timeZone: 'Asia/Manila',
     });
+    expect(scheduleFilter()).toBe('CategoryId eq 483 and IsActive eq true');
+    expect(fetchGrowSchedules).not.toHaveBeenCalled();
   });
 
   it.each([
