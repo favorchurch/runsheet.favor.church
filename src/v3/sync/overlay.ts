@@ -43,7 +43,10 @@ export function shownValue(entry: FieldEntry | undefined, activity: PlanActivity
 }
 
 function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string | undefined): PlanActivity {
-  const { field, value } = entry;
+  const { field } = entry;
+  // A duration that fails a client check keeps the last good one, so the times do not jump; other
+  // fields show what is typed (an empty title reads empty until it is fixed).
+  const value = field === DURATION_FIELD_KEY ? (entry.lastValid ?? entry.value) : entry.value;
   if (field === TITLE_FIELD_KEY) return { ...activity, title: value, titleText: htmlToPlainText(value) };
   if (field === DURATION_FIELD_KEY) return { ...activity, durationMinutes: normalizeDuration(value) };
   if (field === SONG_FIELD_KEY) {

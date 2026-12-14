@@ -112,6 +112,13 @@ export interface OfflineReview {
   decisions: Record<string, ConflictChoice>;
   /** Cards whose "mine" side already reached Rock (a restored activity), so Try again skips them. */
   applied: string[];
+  /**
+   * Cards whose restore was sent without an answer recorded yet. Rock may hold the activity, so the
+   * card stays "mine": sending it again finds that row by its op marker instead of adding another.
+   */
+  restoring?: string[];
+  /** Activities brought back so far, deleted id to the new id, so a move can still sit after them on Try again. */
+  restoredIds?: Record<string, number>;
 }
 
 /**

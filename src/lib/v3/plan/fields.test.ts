@@ -45,6 +45,13 @@ describe('fieldValuesEqual', () => {
     ['richText', '<p>a</p> ', '<p>a</p>', true],
     ['richText', null, '', true],
     ['richText', '<p>a</p>', '<p>b</p>', false],
+    ['richText', '<P><b>a</b></P>', '<p><strong>a</strong></p>', true],
+    ['richText', "<span style='color: red'>a &amp; b</span>", '<span style="color: red">a & b</span>', true],
+    ['richText', '<p>a</p>\n<p>b</p>', '<p>a</p><p>b</p>', true],
+    ['richText', '<p><strong>a</strong></p>', '<p>a</p>', false],
+    ['richText', '<p style="color: red">a</p>', '<p style="color: blue">a</p>', false],
+    ['title', '<p>A&nbsp;B</p>', '<p>A B</p>', true],
+    ['person', 'A  B', 'A B', false],
   ] as Array<[PlanFieldKind, string | null, string, boolean]>)('%s %j vs %j -> %s', (kind, a, b, equal) => expect(fieldValuesEqual(kind, a, b)).toBe(equal));
 });
 

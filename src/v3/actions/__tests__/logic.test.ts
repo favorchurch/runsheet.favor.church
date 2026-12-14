@@ -85,6 +85,24 @@ describe('comparePlans (D11)', () => {
     expect(reverse.differences.find((d) => d.title === 'Sermon')?.kind).toBe('only-there');
   });
 
+  it('reports a populated column that only the other service has', () => {
+    const extra = { key: 'OTHER_ONLY_NOTES', name: 'Lights', kind: 'richText' as const };
+    const sermon = there.activities.find((a) => a.id === ACT.sermon)!;
+    const withColumn = {
+      ...there,
+      columns: [...there.columns, extra],
+      activities: there.activities.map((a) => (a.id === sermon.id ? { ...a, teamNotes: [...a.teamNotes, { key: extra.key, label: extra.name, value: '<p>Blackout at the altar call</p>' }], fields: { ...a.fields, [extra.key]: '<p>Blackout at the altar call</p>' } } : a)),
+    };
+    const result = comparePlans(here, withColumn);
+    const field = result.differences.find((d) => d.title === 'Sermon')!.fields.find((f) => f.key === extra.key)!;
+    expect(field).toMatchObject({ label: 'Lights', before: 'Blackout at the altar call', after: '' });
+    expect(field.parts).toEqual([{ kind: 'del', text: 'Blackout at the altar call' }]);
+    expect(result.differenceCount).toBe(comparePlans(here, there).differenceCount + 1);
+    // An empty column on the other service is not a difference.
+    const empty = { ...withColumn, activities: there.activities.map((a) => ({ ...a, teamNotes: [...a.teamNotes, { key: extra.key, label: extra.name, value: '' }] })) };
+    expect(comparePlans(here, empty).differenceCount).toBe(comparePlans(here, there).differenceCount);
+  });
+
   it('pairs repeated titles in order', () => {
     const twice = { ...here, activities: [...here.activities.filter((a) => a.id === ACT.sermon), ...here.activities.filter((a) => a.id === ACT.sermon).map((a) => ({ ...a, id: 99, durationMinutes: 5, fields: { ...a.fields, DURATION: '5' } }))] };
     const other = { ...twice, channelId: 3, activities: twice.activities.map((a, i) => (i === 1 ? { ...a, durationMinutes: 6, fields: { ...a.fields, DURATION: '6' } } : a)) };
