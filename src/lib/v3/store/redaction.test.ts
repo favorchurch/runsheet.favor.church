@@ -6,6 +6,8 @@ import {
   PREACHER_NOTES_CHANGE_SUMMARY,
   sanitizeChangeEntry,
   sanitizeSnapshotForStorage,
+  sanitizeSnapshotSummary,
+  sanitizeSnapshotWithRedactions,
 } from './redaction';
 
 describe('V3 store preacher-note redaction and summaries', () => {
@@ -128,6 +130,69 @@ describe('V3 store preacher-note redaction and summaries', () => {
       summary: 'Extended worship to 8 minutes',
     });
     expect(explicit).toBe('Extended worship to 8 minutes');
+  });
+
+  it('matches snapshot metadata property names case-insensitively, including PascalCase and nested Attribute', () => {
+    const clean = sanitizeSnapshotForStorage({
+      list: [
+        { AttributeKey: 'PreacherNotes', Value: 's1' },
+        { KEY: 'preacher_notes', Value: 's2' },
+        { attribute_guid: PREACHER_NOTES_ATTRIBUTE_GUID, Value: 's3' },
+        { Attribute: { Guid: PREACHER_NOTES_ATTRIBUTE_GUID }, Value: 's4' },
+        { AttributeKey: 'Title', Value: 'kept' },
+      ],
+      single: { FieldKey: 'PreacherNotes', Value: 's5' },
+    });
+    expect(clean).toEqual({ list: [{ AttributeKey: 'Title', Value: 'kept' }] });
+  });
+
+  it('keeps siblings of a restricted entry in keyed dictionaries and wrapper objects', () => {
+    const clean = sanitizeSnapshotForStorage({
+      AttributeValues: {
+        '55': { AttributeKey: 'PreacherNotes', Value: 's' },
+        '56': { AttributeKey: 'Title', Value: 'kept' },
+      },
+      layout: { notesColumn: { key: 'preacherNotes' }, other: { key: 'Title' } },
+      meta: { Key: 'Title' },
+    });
+    expect(clean).toEqual({
+      AttributeValues: { '56': { AttributeKey: 'Title', Value: 'kept' } },
+      layout: { other: { key: 'Title' } },
+      meta: { Key: 'Title' },
+    });
+  });
+
+  it('empties a snapshot whose root is itself a restricted attribute record', () => {
+    expect(sanitizeSnapshotForStorage({ AttributeKey: 'PreacherNotes', Value: 'secret' })).toEqual({});
+  });
+
+  it('reports whether restricted content was removed so any caller summary is dropped', () => {
+    const redactedResult = sanitizeSnapshotWithRedactions({
+      title: 'MNL',
+      PreacherNotes: JSON.stringify([{ name: 'Secret Sermon Advent Outline.pdf' }]),
+    });
+    expect(redactedResult).toEqual({ snapshot: { title: 'MNL' }, redacted: true });
+    expect(sanitizeSnapshotWithRedactions({ AttributeKey: 'PreacherNotes', Value: 's' })).toEqual({
+      snapshot: {},
+      redacted: true,
+    });
+    expect(sanitizeSnapshotWithRedactions({ title: 'MNL' })).toEqual({ snapshot: { title: 'MNL' }, redacted: false });
+    // A partial quote of the removed note must not survive.
+    expect(sanitizeSnapshotSummary('Attached Secret Sermon Advent Outline', [{ fieldKey: 'Title' }], true)).toBeNull();
+    expect(sanitizeSnapshotSummary('Renamed opening', [{ fieldKey: 'Title' }], false)).toBe('Renamed opening');
+  });
+
+  it('replaces snapshot summaries when any change touches preacher notes', () => {
+    expect(sanitizeSnapshotSummary('secret text', [{ fieldKey: 'Title' }, { fieldKey: 'PreacherNotes' }])).toBe(
+      PREACHER_NOTES_CHANGE_SUMMARY,
+    );
+    expect(sanitizeSnapshotSummary('secret', [{ fieldKey: `${'a'.repeat(130)}PreacherNotes` }])).toBe(
+      PREACHER_NOTES_CHANGE_SUMMARY,
+    );
+    expect(sanitizeSnapshotSummary('  ok  ', [{ fieldKey: 'Title' }])).toBe('ok');
+    expect(sanitizeSnapshotSummary('   ', [{ fieldKey: 'Title' }])).toBeNull();
+    expect(sanitizeSnapshotSummary(null, [{ fieldKey: 'Title' }])).toBeNull();
+    expect(sanitizeSnapshotSummary('x'.repeat(600), [{ fieldKey: 'Title' }])).toHaveLength(500);
   });
 
   it('recursively strips restricted preacher-note keys from version snapshots', () => {

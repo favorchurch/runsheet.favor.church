@@ -1,5 +1,6 @@
 import type {
   V3AwarenessActionResult,
+  V3ChangeLogEntry,
   V3GetChangeLogResult,
   V3PresenceActionResult,
   V3PresenceMode,
@@ -13,8 +14,15 @@ import type {
 export interface AwarenessClient {
   /** Current revision and the caller's seen marker (`v3GetChannelAwareness`). */
   getAwareness(channelId: number): Promise<V3AwarenessActionResult>;
-  /** Change log entries newer than `sinceRevision`, newest first (`v3GetChangeLog`). */
-  getChanges(channelId: number, sinceRevision: number): Promise<V3GetChangeLogResult>;
+  /**
+   * Every change log entry newer than `sinceRevision`, newest first (`v3GetChangeLog`, paged).
+   * With `wanted`, older pages stop once an entry fails it (the rest would be discarded).
+   */
+  getChanges(
+    channelId: number,
+    sinceRevision: number,
+    wanted?: (entry: V3ChangeLogEntry) => boolean,
+  ): Promise<V3GetChangeLogResult>;
   /** Presence heartbeat; returns the caller's entry and everyone active (`v3HeartbeatPresence`). */
   heartbeat(input: { channelId: number; mode: V3PresenceMode; editingItemId: number | null }): Promise<V3PresenceActionResult>;
   /** Moves the caller's seen marker to `revision` (`v3MarkChannelSeen`). */

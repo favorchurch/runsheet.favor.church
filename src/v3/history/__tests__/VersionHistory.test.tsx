@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveFieldInput, SaveFieldResult } from '@/lib/v3/plan/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { HISTORY_ENTRIES, HISTORY_NOW, HISTORY_TIME_ZONE } from '../fixtures/data';
@@ -78,6 +78,27 @@ describe('the list', () => {
   it('says when the store is not configured', async () => {
     setup({ client: client({ listChanges: jest.fn(async () => ({ success: true, available: false })) }) });
     expect(await screen.findByText(/not available for this runsheet yet/)).toBeInTheDocument();
+  });
+
+  it('keeps the latest read when an older, slower read finishes after it', async () => {
+    let finishStale: (value: unknown) => void = () => undefined;
+    const stale = new Promise((resolve) => {
+      finishStale = resolve;
+    });
+    const listChanges = jest
+      .fn()
+      .mockReturnValueOnce(stale)
+      .mockResolvedValueOnce({ success: true, available: true, entries: HISTORY_ENTRIES });
+    const props = { onClose: jest.fn(), plan, client: client({ listChanges }), now: HISTORY_NOW, timeZone: HISTORY_TIME_ZONE };
+    const view = render(<VersionHistory open {...props} />);
+    view.rerender(<VersionHistory open={false} {...props} />);
+    view.rerender(<VersionHistory open {...props} />);
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    await act(async () => {
+      finishStale({ success: true, available: true, entries: HISTORY_ENTRIES.slice(0, 2) });
+      await stale;
+    });
+    expect(versions()).toHaveLength(5);
   });
 
   it('offers Try again when loading fails', async () => {
