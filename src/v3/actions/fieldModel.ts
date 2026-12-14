@@ -1,11 +1,13 @@
 import { htmlToPlainText } from '@/lib/richText';
 import {
   DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
   TITLE_FIELD_KEY,
   type PlanActivity,
   type PlanFieldKind,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { normalizeFieldValue } from '@/lib/v3/plan/fields';
 import { formatDuration } from '@/v3/workspace/model';
 
 /** Rock attribute keys that hold an activity's free-text detail (planModel reads the same two). */
@@ -29,13 +31,15 @@ export function plainText(html: string): string {
 }
 
 /**
- * The compared fields of an activity: title, duration, then every plan column (people, detail, team
- * notes). Songs are not compared here: a song is an id, and the workspace shows songs on their own.
- * The stored value comes from `activity.fields` when the plan carries it, else it is rebuilt from
+ * The compared fields of an activity: title, duration, the linked song, then every plan column (people,
+ * detail, team notes). A song is only its id here (the plan carries no song titles), so two
+ * activities linked to different songs differ and read "Song #id". The stored value comes from `activity.fields` when the plan carries it, else it is rebuilt from
  * the activity's own members.
  */
 export function planFieldValues(plan: Pick<ServicePlan, 'columns'>, activity: PlanActivity): PlanFieldValue[] {
   const fields = activity.fields ?? {};
+  const songRaw = fields[SONG_FIELD_KEY] ?? (activity.songItemId ? String(activity.songItemId) : '');
+  const songId = normalizeFieldValue('song', songRaw);
   const out: PlanFieldValue[] = [
     { key: TITLE_FIELD_KEY, label: 'Title', kind: 'title', raw: fields[TITLE_FIELD_KEY] ?? activity.title, text: plainText(activity.title) || activity.titleText },
     {
@@ -45,6 +49,7 @@ export function planFieldValues(plan: Pick<ServicePlan, 'columns'>, activity: Pl
       raw: fields[DURATION_FIELD_KEY] ?? String(activity.durationMinutes),
       text: formatDuration(Number(fields[DURATION_FIELD_KEY] ?? activity.durationMinutes) || 0),
     },
+    { key: SONG_FIELD_KEY, label: 'Song', kind: 'song', raw: songRaw, text: songId ? `Song #${songId}` : '' },
   ];
   const detailKey = plan.columns.find((col) => DETAIL_KEYS.includes(col.key))?.key;
   const personColumns = plan.columns.filter((col) => col.kind === 'person');
