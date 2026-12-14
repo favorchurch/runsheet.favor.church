@@ -68,6 +68,7 @@ export const CREATE_SERVICE_ERRORS = {
   runsheetFailed: 'The runsheet could not be created in Rock. Try again.',
   runsheetFailedAfterSchedule:
     'The schedule was added to Rock, but the runsheet could not be created. Try again; the schedule will not be added twice.',
+  serviceExists: 'A runsheet for this name, date and time already exists. Open it from Services, or use another name.',
   inProgress: 'This service is already being created. Wait a moment, then check Services.',
   unavailable: 'Could not start creating this service right now. Nothing was changed. Try again.',
 } as const;
