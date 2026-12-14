@@ -314,7 +314,7 @@ describe('saveField concurrency', () => {
     ]);
   });
 
-  it('returns a conflict when the read-back differs from the submitted value', async () => {
+  it('accepts a re-encoded read-back after writing', async () => {
     const originalPatch = fakeRock.patch;
     fakeRock.patch = async (url, body) => {
       await originalPatch(url, body);
@@ -323,6 +323,7 @@ describe('saveField concurrency', () => {
     try {
       const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><span style="color: red">typed</span></p>' });
       expect(result).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">typed</span></p>' });
+      expect(fakeRock.dataWrites()).toHaveLength(1);
     } finally {
       fakeRock.patch = originalPatch;
     }
@@ -490,7 +491,7 @@ describe('saveField when Rock normalises the value it stores', () => {
     }
   });
 
-  it('treats a retry as saved when Rock re-encoded it beyond the markup comparison, using the change log', async () => {
+  it('conflicts on a stale same-actor formatting edit and writes nothing', async () => {
     const store = configureStore();
     const originalPatch = fakeRock.patch;
     fakeRock.patch = async (url, body) => {
@@ -504,20 +505,30 @@ describe('saveField when Rock normalises the value it stores', () => {
       expect(first).toMatchObject({ status: 'saved', value: '<p><span style="color:#ff0000;">Off</span></p>', history: { recorded: true } });
       fakeRock.writes = [];
 
-      const retry = await saveField(input);
+      const retry = await saveField({ ...input, value: '<p><strong>Off</strong></p>' });
 
-      expect(retry).toEqual({
-        status: 'saved',
-        itemId: 1,
-        field: 'AUDIO',
-        value: '<p><span style="color:#ff0000;">Off</span></p>',
-        history: { recorded: true, revision: 1 },
-      });
+      expect(retry).toMatchObject({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p><span style="color:#ff0000;">Off</span></p>' });
       expect(fakeRock.dataWrites()).toEqual([]);
       expect(store.appended).toHaveLength(1);
     } finally {
       fakeRock.patch = originalPatch;
     }
+  });
+
+  it('writes a bold-only edit based on the current value', async () => {
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><strong>Mics on</strong></p>' });
+    expect(result).toMatchObject({ status: 'saved', value: '<p><strong>Mics on</strong></p>' });
+    expect(fakeRock.dataWrites()).toEqual([
+      { method: 'PATCH', url: expect.stringMatching(/^\/AttributeValues\/\d+$/), body: { Value: '<p><strong>Mics on</strong></p>' } },
+    ]);
+  });
+
+  it('returns saved without writing for an exact retry', async () => {
+    const input = { channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p><strong>Mics on</strong></p>' };
+    expect(await saveField(input)).toMatchObject({ status: 'saved' });
+    fakeRock.writes = [];
+    expect(await saveField(input)).toMatchObject({ status: 'saved', value: input.value });
+    expect(fakeRock.dataWrites()).toEqual([]);
   });
 
   it('reports a conflict, without writing again, when a competing V3 write lands between the write and the read-back', async () => {
