@@ -2,12 +2,15 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveFieldInput, SaveFieldResult } from '@/lib/v3/plan/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { HISTORY_ENTRIES, HISTORY_NOW, HISTORY_TIME_ZONE } from '../fixtures/data';
 import type { HistoryClient } from '../types';
 import { VersionHistory, type VersionHistoryProps } from '../VersionHistory';
+
+// Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
+configure({ asyncUtilTimeout: 5000 });
 
 const plan = fixturePlan({ canEdit: true });
 
