@@ -52,3 +52,22 @@ Screens that look different at rest from revision 889d1ab8:
 - Reordering: no sunk background behind the list, no white fill on the selected or lifted row. Cancel zone keeps the bar colour and shows a ring when active.
 - "Reordering" count hidden under 420 px. "Sending" tag short under 480 px.
 - A row changed by someone else no longer tints orange for 1.6 s (revision 6 behaviour removed). Dot, change line and toast stay.
+
+## Review changes, 2026-12-15 (after Rico's review of revision 6fdf5e42)
+
+Rico: "Top bar in home/roster/services should be sticky on top. Then services should not have empty space by the bottom of its top bar." and "\"Editing is off during service\" I need you to hide this when scrolled (not sticky on top),and add an edit button also within the runsheet dotted menu before Share". Full detail: SPEC 14.21.
+
+| File | Change |
+|---|---|
+| styles.css | Two blocks "review changes 2026-12-15": the page bar is sticky at every width, the offline strip sticks under it under 900, the reading row under the header |
+| screens.js | Services second line for people with several campuses |
+| service.js | Reading row is also rendered under the header for widths under 900 |
+| overlays.js | "Edit" as the first item of the More menu while reading a running service |
+| core.js, main.js | Focus goes to the copy of a control that is on screen |
+| SPEC.md | 14.21 added, the workspace bar table in section 13 updated |
+
+Screens that look different at rest from revision 6fdf5e42:
+- Services, several campuses: a second line under the title, every width.
+- Home, Roster, Services at 900 and up: a 1 px rule under the title block.
+- Running service, reading, under 900, opened at the current activity: the header is one row. The reading row is at the top of the runsheet.
+- More menu while reading a running service: "Edit" first.

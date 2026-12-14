@@ -37,7 +37,7 @@ if(window.visualViewport) visualViewport.addEventListener('resize', kbFit);
 function isEditing(){ return S.route.name==='service'||S.route.name==='live'; }
 function softTl(){ clearTimeout(softTl.t); const tl=document.getElementById('tl-region'); if(!tl||!inWs()) return; const ae=document.activeElement; const fid=ae&&tl.contains(ae)&&ae.dataset?ae.dataset.fid:null;
   if(!M.quiet()){ softTl.t=setTimeout(softTl,160); return; } tl.outerHTML=timeline(cid());
-  if(fid){ const el=document.querySelector('[data-fid="'+fid+'"]'); if(el) el.focus({preventScroll:true}); } }   // the timeline holds buttons only, so focus is restored by id
+  if(fid){ const el=qVis('[data-fid="'+fid+'"]'); if(el) el.focus({preventScroll:true}); } }   // the timeline holds buttons only, so focus is restored by id
 function softRefresh(){ const id=cid(); const sc0=document.getElementById('syncchip'); const prev=sc0?sc0.className+'|'+sc0.textContent:null; patch('#syncchip', syncChip(id)); M.syncAfter(prev);
   softTl();
   if(S.edit){ patch('#ripple', ripple(id,S.edit)); document.querySelectorAll('.fstate[data-fs]').forEach(el=>{ el.outerHTML=fstate(id,S.edit,el.dataset.fs); }); }

@@ -411,7 +411,7 @@ One bar holds workspace mode. It is the only new chrome.
 |---|---|
 | Volunteer, view only | no bar at all |
 | Planner, upcoming, past or template | Timeline / Bulk edit switch, then other editors' initials |
-| Planner, running, reading | "Editing is off during the service", other editors, outline button "Edit" (pencil icon) |
+| Planner, running, reading | "Editing is off during the service", other editors, outline button "Edit" (pencil icon). Under 900 this row is not part of the fixed header: it sits under it and scrolls away, and Edit is also the first item of the More menu (14.21) |
 | Planner, running, editing | Timeline / Bulk edit switch, other editors, filled button "Finish editing" |
 
 - Switch labels have icons at 1180 and up only. The sync chip shows the time at 1180 and up only. Under 360 the button reads "Finish" and other editors are left out of the bar.
@@ -868,3 +868,22 @@ Three rules were added. Where an earlier line in section 14 disagreed, that line
 | Details overlapped the next row while rows spread out after reordering | Details fade in 120 ms after the rows start moving |
 
 New checks: journeys M46 to M52 (bars never move over 24 transitions, no colour animated, page never widened, bar heights constant, the tab mark is the only motion in the tab bar, a closing row never overshoots, fade-through overlap). Frame sheets are in `checks/frames/` on the design branch.
+
+### 14.21 Review changes, 2026-12-15 (Rico)
+
+Rico, in the design pane: "Top bar in home/roster/services should be sticky on top. Then services should not have empty space by the bottom of its top bar." and "\"Editing is off during service\" I need you to hide this when scrolled (not sticky on top),and add an edit button also within the runsheet dotted menu before Share".
+
+| Code | Rule | Detail |
+|---|---|---|
+| T1 | The page bar of Home, Roster and Services stays at the top while the page scrolls | Every width. Under 900 it is the dark bar, 104 px. At 900 and up it is the title block on the page ground, 115 px, spanning the pane beside the rail, with a 1 px rule under it. The empty Runsheet tab and the no-access page use the same bar. Nothing in it moves (S1 still holds) |
+| T2 | The offline strip stays with the bar | Under 900 it sticks directly under the page bar. At 900 and up it is above the title as before and scrolls away |
+| T3 | Services has a second line like Home and Roster | With one campus: "Manila campus" (revision 6). With several: "8 services you can open", the count of services in the chosen campus that are not archived. Loading, empty and error keep "Manila campus". The bar is 104 px on every tab, with no empty band |
+| T4 | Under 900, "Editing is off during the service" is not part of the fixed header | The row (message, other editors, Edit) sits directly under the header and scrolls away with the runsheet. A running service opens at the current activity, so the row is usually already out of view. The header while reading is one row, 61 px. At 900 and up nothing changes: Edit stays in the header row, which costs no extra height |
+| T5 | Edit is in the More menu | First item, before Share, pencil icon, label "Edit". Shown to a planner while reading a running service, at every width. It does what the Edit button does: editing turns on, the reading position is kept, focus moves to Finish editing. It is not shown while editing, for upcoming or past services, for templates or for volunteers. "Turn on Edit for more actions." stays at the foot of the menu |
+| T6 | Turning editing on or off changes the header height in one step on a phone | 61 px while reading, 128 px while editing (title row plus the Timeline / Bulk edit row). There is no tween. The reading position of the runsheet is kept. This is the one place a bar changes size, and it follows from T4 |
+
+Order under 900 with a strip showing: header, offline or conflict strip (both fixed), then the reading row (scrolls).
+
+Markup note for engineering: the prototype renders the reading row twice, once in the header (shown at 900 and up) and once under it (shown under 900), and focus goes to the copy that is on screen. A build may render one.
+
+New checks: journeys M53 to M56. M46 and M49 were rewritten for T6.

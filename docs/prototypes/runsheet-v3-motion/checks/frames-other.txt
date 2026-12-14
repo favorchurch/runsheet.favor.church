@@ -1,14 +1,14 @@
-768x1024
-01-tab-home-roster {"err":[],"ghosts":0,".top":["0|104|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
-04-open-service {"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
-09-editor-open {"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
-10-editor-done {"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
-16-sort-start {"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
-19-mode-bulk {"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
-1440x900
-01-tab-home-roster {"err":[],"ghosts":0,".top":["280|115|rgba(0, 0, 0, 0)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
-04-open-service {"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
-09-editor-open {"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
-10-editor-done {"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
-16-sort-start {"err":[],"ghosts":0,".svc-top":["240|69|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
-19-mode-bulk {"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+01-tab-home-roster {"n":691,"err":[],"ghosts":0,".top":["0|104|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
+04-open-service {"n":695,"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
+09-editor-open {"n":701,"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
+10-editor-done {"n":689,"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
+16-sort-start {"n":693,"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
+19-mode-bulk {"n":697,"err":[],"ghosts":0,".svc-top":["0|128|rgb(24, 41, 31)|1|"],".tabbar":["0|60|rgb(24, 41, 31)|1|"]}
+[0 "runsheet motion design" ready: p1 "Runsheet V3 motion and gestures prototype"]
+01-tab-home-roster {"n":697,"err":[],"ghosts":0,".top":["240|115|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+04-open-service {"n":718,"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+09-editor-open {"n":704,"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+10-editor-done {"n":707,"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+16-sort-start {"n":706,"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+19-mode-bulk {"n":712,"err":[],"ghosts":0,".svc-top":["240|71|rgb(232, 238, 229)|1|"],".rail":["0|900|rgb(24, 41, 31)|1|"]}
+[0 "runsheet motion design" ready: p1 "Runsheet V3 motion and gestures prototype"]

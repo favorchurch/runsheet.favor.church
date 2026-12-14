@@ -83,7 +83,8 @@ function Calendar(){ const all=myAsg(); const sub='Your Rock roster assignments'
 
 function Services(){ const p=me(); const campus=S.campus||p.campus;
   const campusCtl = p.campuses.length>1 ? `<button class="btn" data-act="pop" data-arg="campus" aria-haspopup="menu">${icon('building-office2')}${campus}${icon('chevron-down','ic-s')}</button>` : '';
-  const top=pageTop('Services', p.campuses.length>1?'':campus+' campus', campusCtl);
+  const nSvc=visibleServices().filter(s=>!s.archived).length;
+  const top=pageTop('Services', p.campuses.length>1?(S.pstate==='ok'?nSvc+(nSvc===1?' service':' services')+' you can open':campus+' campus'):campus+' campus', campusCtl);
   if(S.pstate==='loading') return top+`<div class="page"><div class="sk" style="height:44px;margin-top:16px"></div><div style="margin-top:24px">${skRows(5)}</div></div>`;
   if(S.pstate==='error') return top+`<div class="page"><div class="sec">${errPanel('Services')}</div></div>`;
   let list=S.pstate==='empty'?[]:visibleServices().filter(s=>S.archived||!s.archived).filter(s=>S.kind==='All'||s.kind===S.kind).filter(s=>!S.q||(s.name+' '+s.time).toLowerCase().includes(S.q.toLowerCase()));

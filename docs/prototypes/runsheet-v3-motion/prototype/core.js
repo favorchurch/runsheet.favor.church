@@ -59,6 +59,8 @@ function pageWithStrip(){ const v=routeView(); if(!(S.net==='offline'&&S.route.n
 function offlineStrip(extra){ return `<div class="strip" role="status">${icon('signal-slash','ic-s')}<span>Offline. Showing what was last confirmed at ${S.lastSync}.${extra?' '+extra:''}</span></div>`; }
 function pageTop(title, sub, right){ const who=person(me().person);
   return `<header class="top"><div class="top-row"><div class="top-l">${typeof brandMark==='function'?brandMark('top-mark',true):''}<h1>${title}</h1></div><div class="top-r">${right||''}<button class="avatar" data-act="pop" data-arg="acct" aria-label="Account: ${esc(who.name)}" aria-haspopup="menu">${who.initials}</button></div></div>${sub?`<p class="sub">${sub}</p>`:''}</header>`; }
+// The first match that is on screen. The reading notice exists twice, one copy per width.
+function qVis(sel){ const all=[...document.querySelectorAll(sel)]; return all.find(e=>e.getClientRects().length)||all[0]||null; }
 function routeView(){ const r=S.route.name; return r==='home'?Home():r==='calendar'?Calendar():r==='services'?Services():r==='service'?ServicePage(S.route.id):r==='live'?RunsheetTab():Home(); }
 function skRows(n){ return `<ul class="rows" aria-busy="true" aria-label="Loading">${Array.from({length:n},(_,i)=>`<li><div class="row"><div class="sk" style="width:48px;height:52px"></div><div><div class="sk" style="height:16px;width:${60-i*7}%"></div><div class="sk" style="height:12px;width:${40+i*5}%;margin-top:8px"></div></div><span></span></div></li>`).join('')}</ul>`; }
 function errPanel(what){ return `<div class="note bad" role="alert">${icon('exclamation-triangle')}<div><div class="b">${what} could not be loaded.</div><div>Rock did not respond. Nothing was changed.</div><button class="btn" style="margin-top:12px" data-act="pstate" data-arg="ok">${icon('arrow-path')}Try again</button></div></div>`; }
@@ -70,7 +72,7 @@ function render(opts){ opts=opts||{}; const a = opts.keep ? anchor() : null; con
   document.getElementById('app').innerHTML = shell();
   if(a){ const el=document.querySelector('.act[data-id="'+a.id+'"]'); if(el) window.scrollBy(0, el.getBoundingClientRect().top - a.y); } else if(!opts.top) window.scrollTo(0,y); else window.scrollTo(0,0);
   const inner2=document.querySelector('.sheet-b'); if(inner2&&!opts.sheetTop) inner2.scrollTop=iy; const gw2=document.querySelector('.grid-wrap'); if(gw2&&gx){ gw2.scrollLeft=gx[0]; gw2.scrollTop=gx[1]; }
-  if(opts.focus){ const el=document.querySelector(opts.focus); if(el) el.focus({preventScroll:true}); } else if(f){ const el=document.querySelector('[data-fid="'+f+'"]'); if(el) el.focus({preventScroll:true}); }
+  if(opts.focus){ const el=qVis(opts.focus); if(el) el.focus({preventScroll:true}); } else if(f){ const el=qVis('[data-fid="'+f+'"]'); if(el) el.focus({preventScroll:true}); }
   placePop(); autosize(); gridInit(); S.flash=null; if(opts.then) opts.then(); M.after(snap, opts); }
 function autosize(){ document.querySelectorAll('.grid textarea').forEach(t=>{ t.style.height='auto'; t.style.height=t.scrollHeight+'px'; }); }
 function patch(sel, html){ const el=document.querySelector(sel); if(el) el.outerHTML=html; }
