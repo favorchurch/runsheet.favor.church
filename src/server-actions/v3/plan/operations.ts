@@ -379,7 +379,8 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
       await checkLease();
       if (committed?.ContentChannelId === ctx.channelId) {
         const stored = storedValue(committed, kind, key);
-        if (reflectsThisWrite(stored)) return finishSavedField(ctx, item, kind, key, current.display, committed);
+        const partialTitle = kind === 'title' && confirmed.length === 1;
+        if (!partialTitle && reflectsThisWrite(stored)) return finishSavedField(ctx, item, kind, key, current.display, committed);
         if (!stored.candidates.some((candidate) => fieldValuesEqual(kind, current.display, candidate))) {
           return fieldConflict(ctx, item.Id, kind, key, stored);
         }

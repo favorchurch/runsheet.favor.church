@@ -91,6 +91,19 @@ describe('saveField authorization', () => {
 });
 
 describe('saveField concurrency', () => {
+  it('does not report a partial title write as saved when the rich title PATCH fails', async () => {
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) throw new Error('attribute write failed');
+      await originalPatch(url, body);
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'title', baseValue: '<p>Welcome</p>', value: '<p><strong>Welcome</strong></p>' });
+      expect(result).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(fakeRock.value(1, 'ACTIVITYTITLE')).toBe('<p>Welcome</p>');
+      expect(fakeRock.dataWrites()).toHaveLength(1);
+    } finally { fakeRock.patch = originalPatch; }
+  });
   it('records the confirmed title PATCH and stops when the lease is lost before the attribute write', async () => {
     const store = configureStore();
     jest.mocked(isRedisEnabled).mockReturnValue(true);
