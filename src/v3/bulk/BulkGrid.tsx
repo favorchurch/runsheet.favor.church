@@ -503,7 +503,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
 
   const nowRow = (rowIndex: number) =>
     // Before the first upcoming row; after the last row once every row is past.
-    now && now.before === rowIndex && rowIndex > 0 ? (
+    now && rows.length > 0 && now.before === rowIndex ? (
       <tr className="v3-bk-now">
         <td colSpan={table.length}>
           <span>

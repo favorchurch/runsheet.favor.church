@@ -398,11 +398,14 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             ? await syncDraft(sent, server, prepare)
             : await applyDecisions(sent, server, prepare, (progress) => {
                 if (discarded()) return;
-                // Kept by the editor too, so a change typed meanwhile is recorded on top of it.
-                draftRef.current = progress;
-                draftSync.setDraft(progress);
+                // Only the review moves on here. Changes typed since Apply stay on the editor's draft
+                // (settle sends them after the apply), so the decisions are recorded on top of them.
+                const typed = draftSync.getDraft();
+                const next = typed ? { ...typed, status: progress.status, review: progress.review, updatedAt: progress.updatedAt } : progress;
+                draftRef.current = next;
+                draftSync.setDraft(next);
                 // Awaited: a restore goes out only once the device knows it was sent.
-                return persist(progress).then(() => undefined);
+                return persist(next).then(() => undefined);
               }, discarded);
         // Discarded meanwhile: what was discarded stays gone. Show what Rock holds now.
         if (discarded()) server.actions.refresh?.();

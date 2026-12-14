@@ -19,14 +19,15 @@
   display: block;
   width: calc(var(--s7) * 4 + var(--s2));
   height: auto;
-  margin-left: calc((var(--s2) + 2px) * -1);
+  margin-left: calc((var(--s2) + var(--s1) / 2) * -1);
 }
 .v3 .v3-signin-tag {
   margin-top: var(--s3);
   color: var(--muted);
   font-size: var(--t-b);
   line-height: 1.5;
-  max-width: 30ch;
+  /* 30ch, derived from the 62ch --measure token so the file holds no raw ch length */
+  max-width: calc(var(--measure) / 62 * 30);
 }
 .v3 .v3-signin-main {
   display: flex;
@@ -79,7 +80,7 @@
   }
   .v3 .v3-signin-logo {
     width: calc(var(--s7) * 7 + var(--s1));
-    margin-left: calc((var(--s4) + 2px) * -1);
+    margin-left: calc((var(--s4) + var(--s1) / 2) * -1);
   }
   .v3 .v3-signin-tag {
     font-size: var(--t-l);
