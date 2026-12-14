@@ -1,0 +1,141 @@
+/**
+ * The Services list: which group a runsheet sits in, its row flags, and the
+ * search, type and campus filters. Pure; the server action supplies runsheets
+ * that already passed the access checks.
+ */
+import { GROW_VIEWER_ROLE, ROSTERED_VIEWER_ROLE } from '@/lib/permissions';
+import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { ChannelAccessSession } from '@/lib/runsheetChannelAccess';
+import { channelRosterKey } from '@/lib/rosterAccess';
+import { growOccurrenceKey, matchGrowRunsheet, type GrowSchedule } from '@/lib/growRunsheets';
+import { extractChannelTime, extractChannelTitleDisplay, parseTimeToSortSignature } from '@/lib/runsheetDate';
+import { getRunsheetDateKey } from '@/lib/runsheetLiveProgress';
+import { getRunsheetKind, type RunsheetKind } from '@/lib/runsheetKind';
+import { addDays } from '@/lib/v3/schedule/scheduleRule';
+import { campusToday } from '@/lib/v3/schedule/campusTime';
+
+export type ServiceGroupKey = 'today' | 'week' | 'later' | 'archived';
+
+export const SERVICE_GROUP_ORDER: readonly ServiceGroupKey[] = ['today', 'week', 'later', 'archived'];
+
+export const SERVICE_GROUP_LABELS: Record<ServiceGroupKey, string> = {
+  today: 'Today',
+  week: 'This week',
+  later: 'Later',
+  archived: 'Archived',
+};
+
+export interface ServiceFlags {
+  /** The signed-in person is rostered on this service. */
+  youServe: boolean;
+  /** Unseen changes; filled from the caller's seen markers. */
+  changed: boolean;
+  /** Planners only: a key role row on the runsheet is empty. */
+  keyRolesUnfilled: boolean;
+  /** Kids and Grow runsheets are shown only to their teams; the row says so. */
+  teamOnly: 'Kids' | 'Grow' | null;
+}
+
+export interface ServiceRow {
+  id: number;
+  /** The Rock channel name. */
+  title: string;
+  /** The part before the date, e.g. "MNL Crowne". */
+  name: string;
+  campus: RunsheetCampusCode | null;
+  kind: RunsheetKind;
+  /** YYYY-MM-DD, null for an undated runsheet. */
+  date: string | null;
+  time: string;
+  group: ServiceGroupKey;
+  canEdit: boolean;
+  flags: ServiceFlags;
+}
+
+export interface ServiceGroup {
+  key: ServiceGroupKey;
+  label: string;
+  services: ServiceRow[];
+}
+
+export interface ServiceFilter {
+  campus?: RunsheetCampusCode | null;
+  type?: RunsheetKind | null;
+  query?: string | null;
+}
+
+/**
+ * Today, This week (the rest of the Sunday-to-Saturday week), Later, or
+ * Archived (before today). An undated runsheet is never past, so it sits
+ * in Later.
+ */
+export function serviceGroup(date: string | null, today: string): ServiceGroupKey {
+  if (!date) return 'later';
+  if (date < today) return 'archived';
+  if (date === today) return 'today';
+  const saturday = addDays(today, 6 - new Date(`${today}T00:00:00Z`).getUTCDay());
+  return date <= saturday ? 'week' : 'later';
+}
+
+function youServe(session: ChannelAccessSession, title: string, growSchedules: GrowSchedule[]): boolean {
+  const grow = matchGrowRunsheet(title, growSchedules);
+  if (grow) {
+    return (session?.rolesMap?.[GROW_VIEWER_ROLE] || []).includes(growOccurrenceKey(grow.scheduleId, grow.date));
+  }
+  const key = channelRosterKey(title);
+  return key !== null && (session?.rolesMap?.[ROSTERED_VIEWER_ROLE] || []).includes(key);
+}
+
+export function buildServiceRow(input: {
+  id: number;
+  title: string;
+  canEdit: boolean;
+  session: ChannelAccessSession;
+  growSchedules: GrowSchedule[];
+  now: Date;
+}): ServiceRow {
+  const { title } = input;
+  const campus = extractRunsheetCampus(title);
+  const kind = getRunsheetKind(title);
+  const date = getRunsheetDateKey(title);
+  // Each runsheet's day is read on its own campus's clock.
+  const today = campusToday(campus ?? 'MNL', input.now);
+  return {
+    id: input.id,
+    title,
+    name: extractChannelTitleDisplay(title),
+    campus,
+    kind,
+    date,
+    time: extractChannelTime(title),
+    group: serviceGroup(date, today),
+    canEdit: input.canEdit,
+    flags: {
+      youServe: youServe(input.session, title, input.growSchedules),
+      changed: false,
+      keyRolesUnfilled: false,
+      teamOnly: kind === 'kids' ? 'Kids' : kind === 'grow' ? 'Grow' : null,
+    },
+  };
+}
+
+export function matchesServiceFilter(row: ServiceRow, filter: ServiceFilter): boolean {
+  if (filter.campus && row.campus !== filter.campus) return false;
+  if (filter.type && row.kind !== filter.type) return false;
+  const query = filter.query?.trim().toLowerCase();
+  return !query || `${row.title} ${row.time}`.toLowerCase().includes(query);
+}
+
+const sortKey = (row: ServiceRow) =>
+  `${row.date ?? '9999-99-99'}_${parseTimeToSortSignature(row.time) || '99:99:99'}_${row.name.toLowerCase()}`;
+
+/** Non-empty groups in display order; Archived runs newest first, the rest soonest first. */
+export function groupServices(rows: ServiceRow[]): ServiceGroup[] {
+  return SERVICE_GROUP_ORDER.map((key) => {
+    const services = rows
+      .filter((row) => row.group === key)
+      .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.id - b.id);
+    if (key === 'archived') services.reverse();
+    return { key, label: SERVICE_GROUP_LABELS[key], services };
+  }).filter((group) => group.services.length > 0);
+}
