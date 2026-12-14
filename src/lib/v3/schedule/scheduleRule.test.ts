@@ -160,7 +160,7 @@ describe('helpers', () => {
     expect(scheduleTimeLabel({ startTime: '00:00' })).toBe('12AM');
   });
 
-  it('matches a stored midnight UNTIL to the same rule, but not to a different last date', () => {
+  it('does not match a stored midnight UNTIL to the end-of-day form of the same rule', () => {
     const rule: ScheduleRule = {
       kind: 'weekly',
       date: '2026-12-13',
@@ -170,9 +170,7 @@ describe('helpers', () => {
       lastDate: '2027-01-31',
     };
     const legacy = 'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20261213T090000\r\nDTEND:20261213T100000\r\nRRULE:FREQ=WEEKLY;UNTIL=20270131T000000;BYDAY=SU\r\nEND:VEVENT\r\nEND:VCALENDAR';
-    expect(icalTimingLines(legacy)).toEqual(icalTimingLines(buildScheduleICal(rule)));
-    const otherEnd = legacy.replace('UNTIL=20270131T000000', 'UNTIL=20270130T000000');
-    expect(icalTimingLines(otherEnd)).not.toEqual(icalTimingLines(buildScheduleICal(rule)));
+    expect(icalTimingLines(legacy)).not.toEqual(icalTimingLines(buildScheduleICal(rule)));
   });
 
   it('compares only the timing lines of stored iCalendar text', () => {

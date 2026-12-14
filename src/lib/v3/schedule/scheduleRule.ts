@@ -6,8 +6,8 @@
  * (rsvp.favor.church src/lib/rock/scheduleRules.ts): CRLF lines, floating
  * campus wall-clock DTSTART and DTEND (no Z, no TZID), and for weekly rules
  * `RRULE:FREQ=WEEKLY[;UNTIL=YYYYMMDDT235959];BYDAY=..`. The one difference is
- * UNTIL. RSVP still writes T000000 until runsheet.favor.church#171 covers its
- * half, and both forms name the same last date. Extracting one shared package
+ * UNTIL. RSVP still writes T000000, which leaves out the last date's later
+ * occurrence in Rock (runsheet.favor.church#171). Extracting one shared package
  * is a follow-up.
  */
 import { formatIcalTime } from '@/lib/scheduleOccurrences';
@@ -175,7 +175,6 @@ export function buildScheduleICal(rule: ScheduleRule): string {
   if (rule.kind === 'weekly') {
     const parts = ['FREQ=WEEKLY'];
     // UNTIL runs to the end of the last date, so a service later that day is kept.
-    // A midnight UNTIL from RSVP or earlier Runsheet versions still lists the last date.
     if (rule.lastDate) parts.push(`UNTIL=${compactDate(rule.lastDate)}T235959`);
     parts.push(`BYDAY=${rule.days.join(',')}`);
     lines.push(`RRULE:${parts.join(';')}`);
@@ -187,14 +186,14 @@ export function buildScheduleICal(rule: ScheduleRule): string {
 /**
  * The lines that decide when a schedule occurs (DTSTART, DTEND, RRULE), so a
  * stored schedule can be recognised whatever else Rock adds to its text. A
- * midnight UNTIL and the end-of-day UNTIL name the same last date, so they match.
+ * midnight UNTIL is a different rule from the end-of-day form: Rock drops the
+ * last date's later occurrence under it, so the two never match.
  */
 export function icalTimingLines(ical: string): string[] {
   return (ical || '')
     .split(/\r?\n/)
     .map((line) => line.trim().toUpperCase())
     .filter((line) => /^(DTSTART|DTEND|RRULE)[:;]/.test(line))
-    .map((line) => line.replace(/UNTIL=(\d{8})T(?:000000|235959)(?=;|$)/, 'UNTIL=$1T235959'))
     .sort();
 }
 
