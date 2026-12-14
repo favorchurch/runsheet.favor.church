@@ -39,6 +39,24 @@ describe('offline draft', () => {
     expect(recordField(same, { itemId: 1, field: 'AUDIO', value: 'x', loaded: 'x' })).toBe(same);
   });
 
+  it('after a failed send, keeps an undone field and move so Rock is set back too', () => {
+    let draft = recordField(fresh(), { itemId: ACT.sermon, field: 'LIGHTING', value: 'B', loaded: 'A' });
+    draft = recordMove(draft, ACT.mc2, 'down', order);
+    // The send failed: Rock may already hold B and the move.
+    draft = { ...draft, status: 'failed', failedStage: 'sync' };
+    draft = recordField(draft, { itemId: ACT.sermon, field: 'LIGHTING', value: 'A', loaded: 'B' });
+    draft = recordMove(draft, ACT.mc2, 'up', orderAfterMoves(order, draft.moves));
+    expect(draft.fields).toEqual([expect.objectContaining({ field: 'LIGHTING', base: 'A', value: 'A' })]);
+    expect(draft.moves.map((m) => [m.itemId, m.direction])).toEqual([
+      [ACT.mc2, 'down'],
+      [ACT.mc2, 'up'],
+    ]);
+    // The order shown is back where it started, and the undo goes out against the moved order.
+    expect(orderAfterMoves(order, draft.moves)).toEqual(order);
+    expect(draft.moves[1].baseAfterItemId).toBe(ACT.justAMinute);
+    expect(isDraftEmpty(draft)).toBe(false);
+  });
+
   it('records a move with the activity that was above it, and folds a move straight back', () => {
     let draft = recordMove(fresh(), ACT.mc2, 'down', order);
     expect(draft.moves).toEqual([expect.objectContaining({ itemId: ACT.mc2, direction: 'down', baseAfterItemId: ACT.slowSongs })]);
@@ -190,10 +208,12 @@ describe('draft field engine', () => {
     expect(sync.getSnapshot().entries.get(`${ACT.sermon}|${DURATION_FIELD_KEY}`)?.lastValid).toBeUndefined();
   });
 
-  it('sends nothing and forgets nothing: retain, retry and flush leave the draft alone', () => {
+  it('sends nothing and forgets nothing: retain, settle, retry and flush leave the draft alone', () => {
     const sync = createDraftSync({ start: fresh, onChange: () => undefined });
     sync.edit(ACT.sermon, DURATION_FIELD_KEY, '46', '45');
     sync.retain(new Set());
+    // A reload that moved past the loaded value does not end an offline change: only a sync does.
+    sync.settle(() => true);
     sync.retry();
     sync.flush();
     expect(sync.getDraft()?.fields).toHaveLength(1);
