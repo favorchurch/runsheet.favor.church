@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { useMemo } from 'react';
-import type { SaveFieldResult } from '@/lib/v3/plan/types';
+import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -42,13 +42,16 @@ function Harness({
   initial,
   offline = false,
   services = SERVICES,
+  plan: given,
 }: {
   save: UseActivityEditingOptions['save'];
   initial?: UseActivityEditingOptions['initial'];
   offline?: boolean;
   services?: UseActivityEditingOptions['services'];
+  plan?: ServicePlan;
 }) {
-  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
+  const fallback = useMemo(() => fixturePlan({ canEdit: true }), []);
+  const plan = given ?? fallback;
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, initial, services, debounceMs: 10 });
   return (
@@ -226,6 +229,36 @@ describe('activity editor', () => {
     expect(within(editor()).queryByText('Song from the library')).not.toBeInTheDocument();
     expect(within(editor()).queryByRole('button', { name: /^Remove (Song from the library|Way Maker)$/ })).not.toBeInTheDocument();
     expect(within(editor()).getByRole('button', { name: 'Add song' })).toBeInTheDocument();
+  });
+
+  it('after a reload shows my saved title, a later revert by someone else shows instead of my value', async () => {
+    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
+    const original = fixturePlan({ canEdit: true });
+    const withTitle = (title: string): ServicePlan => ({
+      ...original,
+      activities: original.activities.map((a) => (a.id === ACT.sermon ? { ...a, title, titleText: title } : a)),
+    });
+    const { rerender } = render(<Harness save={save} plan={original} initial={{ editingId: ACT.sermon }} />);
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Message' } });
+    await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
+
+    rerender(<Harness save={save} plan={withTitle('Message')} initial={{ editingId: ACT.sermon }} />);
+    expect(row('Message')).toBeInTheDocument();
+    // Paolo sets it back to the title first loaded.
+    rerender(<Harness save={save} plan={withTitle('Sermon')} initial={{ editingId: ACT.sermon }} />);
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(within(editor()).getByLabelText('Title')).toHaveValue('Sermon');
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('a reload from before my save landed keeps my confirmed title', async () => {
+    const save = jest.fn(async (r: FieldSaveRequest): Promise<SaveFieldResult> => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
+    const original = fixturePlan({ canEdit: true });
+    const { rerender } = render(<Harness save={save} plan={original} initial={{ editingId: ACT.sermon }} />);
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Message' } });
+    await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
+    rerender(<Harness save={save} plan={{ ...original, activities: [...original.activities] }} initial={{ editingId: ACT.sermon }} />);
+    expect(row('Message')).toBeInTheDocument();
   });
 
   it('Keep mine sends my text over theirs on purpose', async () => {
