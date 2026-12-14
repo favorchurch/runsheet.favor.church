@@ -274,7 +274,7 @@ export function useServiceUpdates({
   const markSeen = useCallback(() => {
     setUnseen([]);
     if (started.current) writeSeen(channelId, revision.current);
-  }, [channelId, client, writeSeen]);
+  }, [channelId, writeSeen]);
 
   const changes = useMemo(
     () => toWorkspaceChanges(unseen, activities, nowMs, markSeen),
