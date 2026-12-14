@@ -242,6 +242,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       {
         start: () => createDraft(identityRef.current, channelId, baseRef.current),
         onChange: (next) => keepRef.current(next),
+        keepEmpty: () => syncingRef.current,
       },
       props.initialDraft ?? null,
     ),

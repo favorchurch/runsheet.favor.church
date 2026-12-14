@@ -228,6 +228,48 @@ describe('v3 service worker', () => {
     expect(sw.fetch).not.toHaveBeenCalled();
     await sw.dispatch('message', { type: 'cache-shell', force: true });
     expect(sw.fetch).toHaveBeenCalledTimes(1);
+    sw.fetch.mockClear();
+    const now = Date.now();
+    const later = jest.spyOn(Date, 'now').mockReturnValue(now + 7 * 60 * 60 * 1000);
+    try {
+      await sw.dispatch('message', { type: 'cache-shell' });
+    } finally {
+      later.mockRestore();
+    }
+    expect(sw.fetch).toHaveBeenCalledWith('/offline', expect.anything());
+  });
+
+  it('keeps the previous shell when one of the new shell assets cannot be fetched', async () => {
+    let html = SHELL_HTML;
+    let broken = '';
+    const sw = boot(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/offline') return new FakeResponse(html);
+      return url === broken ? new FakeResponse('down', { status: 500 }) : new FakeResponse('asset');
+    });
+    await sw.dispatch('install');
+    html = SHELL_HTML.replace('page-3.js', 'page-4.js');
+    broken = '/_next/static/chunks/app/(v3)/offline/page-4.js';
+    await sw.dispatch('message', { type: 'cache-shell', force: true });
+    // The page that cannot start is not stored: the old shell and its assets stay.
+    const shell = await sw.caches.match('/offline', { cacheName: 'runsheet-v3-shell-v1' });
+    expect(await shell!.text()).toBe(SHELL_HTML);
+    expect(sw.caches.urls()).toContain(`${ORIGIN}/_next/static/chunks/app/(v3)/offline/page-3.js`);
+  });
+
+  it('stores no shell on a first install when an asset fails, and completes it on the next request', async () => {
+    let down = true;
+    const sw = boot(async (input) => {
+      const url = typeof input === 'string' ? input : input.url;
+      if (url === '/offline') return new FakeResponse(SHELL_HTML);
+      return down && url === SHELL_ASSETS[1] ? new FakeResponse('down', { status: 503 }) : new FakeResponse('asset');
+    });
+    await sw.dispatch('install');
+    expect(sw.caches.urls()).not.toContain(`${ORIGIN}/offline`);
+    // Not marked fresh: an ordinary request (not forced) tries again within the six hours.
+    down = false;
+    await sw.dispatch('message', { type: 'cache-shell' });
+    expect(sw.caches.urls().sort()).toEqual([`${ORIGIN}/offline`, ...SHELL_ASSETS.map((url) => new URL(url, ORIGIN).href)].sort());
   });
 
   it('serves static assets from the cache after the first load', async () => {

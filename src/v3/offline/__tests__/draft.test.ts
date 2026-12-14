@@ -185,6 +185,26 @@ describe('draft field engine', () => {
     expect(sync.getDraft()?.fields).toHaveLength(1);
   });
 
+  it('starts the next change on the plan as it is then, once every change was undone', () => {
+    let base = plan;
+    const sync = createDraftSync({ start: () => createDraft(MARA, plan.channelId, base), onChange: () => undefined });
+    sync.edit(ACT.sermon, DURATION_FIELD_KEY, '46', '45');
+    sync.edit(ACT.sermon, DURATION_FIELD_KEY, '45', '45');
+    expect(sync.getDraft()).toBeNull();
+    // Back online for a while: the plan moved on (an activity is gone) before the next offline change.
+    base = { ...plan, activities: plan.activities.filter((a) => a.id !== ACT.sermon) };
+    sync.edit(ACT.fastSongs, 'LIGHTING', 'Warm', '');
+    expect(sync.getDraft()?.base.activities.map((a) => a.id)).toEqual(base.activities.map((a) => a.id));
+  });
+
+  it('keeps an emptied draft while a sync is on its way, so the undo is sent after it', () => {
+    const sync = createDraftSync({ start: fresh, onChange: () => undefined, keepEmpty: () => true });
+    sync.edit(ACT.sermon, DURATION_FIELD_KEY, '46', '45');
+    sync.edit(ACT.sermon, DURATION_FIELD_KEY, '45', '45');
+    expect(sync.getDraft()).not.toBeNull();
+    expect(sync.getDraft() && isDraftEmpty(sync.getDraft()!)).toBe(true);
+  });
+
   it('setDraft replaces the draft without reporting it as a change', () => {
     const onChange = jest.fn();
     const sync = createDraftSync({ start: fresh, onChange });
