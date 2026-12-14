@@ -11,7 +11,7 @@ import { existsSync } from 'fs';
 import { mkdir, readFile, rm, writeFile } from 'fs/promises';
 import { join } from 'path';
 import { chromium, type BrowserContext, type Page } from 'playwright';
-import { comparePngBuffers, type DiffMetrics } from './diff';
+import { comparePngBuffers, DimensionMismatchError, type DiffMetrics } from './diff';
 import {
   assertReferenceDirsExist,
   buildRenderManifest,
@@ -53,10 +53,11 @@ export interface RenderCaptureRecord {
 export interface PrototypeCompareRecord {
   id: string;
   refFile: string;
-  status: 'compared' | 'missing-rev6';
+  status: 'compared' | 'missing-rev6' | 'error';
   diffRatio: number | null;
   exactDiffPixels: number | null;
   maxChannelDiff: number | null;
+  error?: string;
 }
 
 export interface VisualRunSummary {
@@ -183,12 +184,22 @@ export function classifyHttpFailure(httpStatus: number | null, routeId: string |
   return 'error';
 }
 
-/** Returns exit code 1 when any capture errored, missed its reference, or raised a runtime pageerror. */
-export function computeExitCode(summary: Pick<VisualRunSummary, 'captures'>): number {
-  const hasFailure = summary.captures.some(
-    (c) => c.status === 'error' || c.status === 'missing-reference' || c.pageErrors.length > 0,
+/** Returns true when a capture failed, missed its reference, had a dimension/aspect mismatch, or raised a pageerror. */
+export function isCaptureFailure(record: RenderCaptureRecord): boolean {
+  return (
+    record.status === 'error' ||
+    record.status === 'missing-reference' ||
+    record.sizeMismatch ||
+    record.pageErrors.length > 0
   );
-  return hasFailure ? 1 : 0;
+}
+
+/** Returns exit code 1 when any capture errored, missed its reference, had a dimension/aspect mismatch, raised a runtime pageerror, or when a prototype comparison errored. */
+export function computeExitCode(
+  summary: Pick<VisualRunSummary, 'captures'> & { prototypeRev5VsRev6?: PrototypeCompareRecord[] },
+): number {
+  const hasPrototypeFailure = summary.prototypeRev5VsRev6?.some((p) => p.status === 'error') ?? false;
+  return summary.captures.some(isCaptureFailure) || hasPrototypeFailure ? 1 : 0;
 }
 
 /** Closes all contexts and the browser without letting a single context failure leak the browser process. */
@@ -248,6 +259,21 @@ function baseRecord(
   };
 }
 
+async function removeTargetOutputs(outDir: string, id: string): Promise<void> {
+  await Promise.all([
+    rm(join(outDir, 'actual', `${id}.png`), { force: true }),
+    rm(join(outDir, 'diff', `${id}.png`), { force: true }),
+    rm(join(outDir, 'side-by-side', `${id}.png`), { force: true }),
+  ]);
+}
+
+async function removePrototypeOutputs(outDiffDir: string, outSbsDir: string, id: string): Promise<void> {
+  await Promise.all([
+    rm(join(outDiffDir, `${id}.png`), { force: true }),
+    rm(join(outSbsDir, `${id}.png`), { force: true }),
+  ]);
+}
+
 export async function captureTarget(
   page: Page,
   target: RenderTarget,
@@ -255,11 +281,13 @@ export async function captureTarget(
 ): Promise<RenderCaptureRecord> {
   const vpLabel = `${target.viewport.width}x${target.viewport.height}@${target.viewport.deviceScaleFactor}x`;
   if (!target.routeId) {
+    await removeTargetOutputs(opts.outDir, target.id);
     return baseRecord(target, vpLabel, 'missing-route', { aliasNote: 'Not registered in fixtureRegistry' });
   }
 
   const refPath = join(refDirForSuite(target.suite, opts.refs), target.refFile);
   if (!existsSync(refPath)) {
+    await removeTargetOutputs(opts.outDir, target.id);
     return baseRecord(target, vpLabel, 'missing-reference', { error: `Missing reference PNG: ${refPath}` });
   }
 
@@ -273,6 +301,7 @@ export async function captureTarget(
     const response = await page.goto(url, { waitUntil: 'networkidle', timeout: 30000 });
     httpStatus = response?.status() ?? null;
     if (!httpStatus || httpStatus >= 400) {
+      await removeTargetOutputs(opts.outDir, target.id);
       return baseRecord(target, vpLabel, classifyHttpFailure(httpStatus, target.routeId), {
         httpStatus,
         pageErrors,
@@ -293,9 +322,13 @@ export async function captureTarget(
     if (target.suite === 'rev5') {
       const rev6Path = join(opts.refs.rev6, target.refFile);
       if (existsSync(rev6Path)) {
-        const rev6Ref = await readFile(rev6Path);
-        const rev6Diff = await comparePngBuffers(actualPng, rev6Ref, { threshold: opts.threshold });
-        rev6DiffRatio = rev6Diff.metrics.diffRatio;
+        try {
+          const rev6Ref = await readFile(rev6Path);
+          const rev6Diff = await comparePngBuffers(actualPng, rev6Ref, { threshold: opts.threshold });
+          rev6DiffRatio = rev6Diff.metrics.diffRatio;
+        } catch {
+          rev6DiffRatio = null;
+        }
       }
     }
 
@@ -313,9 +346,11 @@ export async function captureTarget(
       sizeMismatch: diff.metrics.sizeMismatch,
     });
   } catch (err) {
+    await removeTargetOutputs(opts.outDir, target.id);
     return baseRecord(target, vpLabel, 'error', {
       httpStatus,
       pageErrors,
+      sizeMismatch: err instanceof DimensionMismatchError,
       error: err instanceof Error ? err.message : String(err),
     });
   } finally {
@@ -337,6 +372,7 @@ export async function comparePrototypes(
     const rev5Path = join(opts.refs.rev5, target.refFile);
     const rev6Path = join(opts.refs.rev6, target.refFile);
     if (!existsSync(rev5Path) || !existsSync(rev6Path)) {
+      await removePrototypeOutputs(outDiffDir, outSbsDir, target.id);
       results.push({
         id: target.id,
         refFile: target.refFile,
@@ -348,27 +384,37 @@ export async function comparePrototypes(
       continue;
     }
 
-    const [rev5Png, rev6Png] = await Promise.all([readFile(rev5Path), readFile(rev6Path)]);
-    const diff = await comparePngBuffers(rev6Png, rev5Png, { threshold: opts.threshold });
-    const metrics: DiffMetrics = diff.metrics;
-    if (metrics.diffRatio > 0) {
-      await writeFile(join(outDiffDir, `${target.id}.png`), diff.diffPng);
-      await writeFile(join(outSbsDir, `${target.id}.png`), diff.sideBySidePng);
-    } else {
-      await Promise.all([
-        rm(join(outDiffDir, `${target.id}.png`), { force: true }),
-        rm(join(outSbsDir, `${target.id}.png`), { force: true }),
-      ]);
-    }
+    try {
+      const [rev5Png, rev6Png] = await Promise.all([readFile(rev5Path), readFile(rev6Path)]);
+      const diff = await comparePngBuffers(rev6Png, rev5Png, { threshold: opts.threshold });
+      const metrics: DiffMetrics = diff.metrics;
+      if (metrics.diffRatio > 0) {
+        await writeFile(join(outDiffDir, `${target.id}.png`), diff.diffPng);
+        await writeFile(join(outSbsDir, `${target.id}.png`), diff.sideBySidePng);
+      } else {
+        await removePrototypeOutputs(outDiffDir, outSbsDir, target.id);
+      }
 
-    results.push({
-      id: target.id,
-      refFile: target.refFile,
-      status: 'compared',
-      diffRatio: metrics.diffRatio,
-      exactDiffPixels: metrics.exactDiffPixels,
-      maxChannelDiff: metrics.maxChannelDiff,
-    });
+      results.push({
+        id: target.id,
+        refFile: target.refFile,
+        status: 'compared',
+        diffRatio: metrics.diffRatio,
+        exactDiffPixels: metrics.exactDiffPixels,
+        maxChannelDiff: metrics.maxChannelDiff,
+      });
+    } catch (err) {
+      await removePrototypeOutputs(outDiffDir, outSbsDir, target.id);
+      results.push({
+        id: target.id,
+        refFile: target.refFile,
+        status: 'error',
+        diffRatio: null,
+        exactDiffPixels: null,
+        maxChannelDiff: null,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
   }
 
   return results;
@@ -474,11 +520,9 @@ export async function runCapture(
 async function main(): Promise<void> {
   const opts = parseCaptureArgs(process.argv.slice(2));
   const summary = await runCapture(opts);
-  const ok = summary.captures.filter((c) => c.status === 'ok').length;
+  const ok = summary.captures.filter((c) => c.status === 'ok' && !c.sizeMismatch).length;
   const missing = summary.captures.filter((c) => c.status === 'missing-route').length;
-  const errors = summary.captures.filter(
-    (c) => c.status === 'error' || c.status === 'missing-reference' || c.pageErrors.length > 0,
-  ).length;
+  const errors = summary.captures.filter(isCaptureFailure).length;
   console.log(`Done: ${ok} ok, ${missing} missing-route, ${errors} errors. Summary: ${join(opts.outDir, 'summary.json')}`);
   process.exitCode = computeExitCode(summary);
 }

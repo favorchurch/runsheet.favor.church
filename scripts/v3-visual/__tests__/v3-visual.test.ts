@@ -187,6 +187,7 @@ describe('v3-visual CLI parsing, exit codes, and browser cleanup', () => {
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-route', routeId: null, diffRatio: null }] })).toBe(0);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'error' }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, status: 'missing-reference' }] })).toBe(1);
+    expect(computeExitCode({ captures: [{ ...okRecord, sizeMismatch: true }] })).toBe(1);
     expect(computeExitCode({ captures: [{ ...okRecord, pageErrors: ['ReferenceError: x'] }] })).toBe(1);
   });
 
@@ -345,17 +346,51 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       expect(noRev6Res.status).toBe('ok');
       expect(noRev6Res.rev6DiffRatio).toBeNull();
 
+      const mismatchedPng = await solidPng(20, 10, [10, 20, 30]);
+      const mismatchTarget: RenderTarget = { ...target, id: 'M02', refFile: 'M01-home-volunteer.png', routeId: 'M02' };
+      writeFileSync(join(outDir, 'actual', 'M02.png'), actPng);
+      writeFileSync(join(outDir, 'diff', 'M02.png'), actPng);
+      writeFileSync(join(outDir, 'side-by-side', 'M02.png'), actPng);
+      const mismatchCapture = await captureTarget(
+        makeMockPage({ status: 200, screenshotPng: mismatchedPng }).page,
+        mismatchTarget,
+        opts,
+      );
+      expect(mismatchCapture.status).toBe('error');
+      expect(mismatchCapture.sizeMismatch).toBe(true);
+      expect(mismatchCapture.diffRatio).toBeNull();
+      expect(mismatchCapture.error).toMatch(/Incompatible image dimensions/);
+      expect(existsSync(join(outDir, 'actual', 'M02.png'))).toBe(false);
+      expect(existsSync(join(outDir, 'diff', 'M02.png'))).toBe(false);
+      expect(existsSync(join(outDir, 'side-by-side', 'M02.png'))).toBe(false);
+      expect(computeExitCode({ captures: [mismatchCapture] })).toBe(1);
+
+      // Secondary rev6Ref dimension mismatch must not invalidate a valid rev5 capture
+      const badRev6Target: RenderTarget = { ...target, id: 'M03', refFile: 'M03-bad-rev6.png', routeId: 'M03' };
+      writeFileSync(join(refs.rev5, 'M03-bad-rev6.png'), refPng);
+      writeFileSync(join(refs.rev6, 'M03-bad-rev6.png'), mismatchedPng);
+      const badRev6Res = await captureTarget(makeMockPage({ status: 200, screenshotPng: actPng }).page, badRev6Target, opts);
+      expect(badRev6Res.status).toBe('ok');
+      expect(badRev6Res.sizeMismatch).toBe(false);
+      expect(badRev6Res.diffRatio).toBe(0);
+      expect(badRev6Res.rev6DiffRatio).toBeNull();
+
       mkdirSync(join(outDir, 'rev5-vs-rev6', 'diff'), { recursive: true });
       mkdirSync(join(outDir, 'rev5-vs-rev6', 'side-by-side'), { recursive: true });
       writeFileSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D01.png'), Buffer.from('stale'));
       writeFileSync(join(outDir, 'rev5-vs-rev6', 'side-by-side', 'D01.png'), Buffer.from('stale'));
+      writeFileSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D16.png'), Buffer.from('stale'));
+      writeFileSync(join(outDir, 'rev5-vs-rev6', 'side-by-side', 'D16.png'), Buffer.from('stale'));
 
       writeFileSync(join(refs.rev5, 'D01-home.png'), refPng);
       writeFileSync(join(refs.rev6, 'D01-home.png'), refPng);
+      writeFileSync(join(refs.rev5, 'D02-mismatch.png'), refPng);
+      writeFileSync(join(refs.rev6, 'D02-mismatch.png'), mismatchedPng);
       const protoResults = await comparePrototypes(
         [
           { ...target, id: 'D01', refFile: 'D01-home.png' },
           { ...target, id: 'M01', refFile: 'M01-home-volunteer.png' },
+          { ...target, id: 'D02', refFile: 'D02-mismatch.png' },
           { ...target, id: 'D16', refFile: 'D16-missing.png' },
         ],
         opts,
@@ -363,11 +398,15 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       expect(protoResults.map((r) => [r.id, r.status, r.diffRatio])).toEqual([
         ['D01', 'compared', 0],
         ['M01', 'compared', 1],
+        ['D02', 'error', null],
         ['D16', 'missing-rev6', null],
       ]);
+      expect(protoResults[2].error).toMatch(/Incompatible image dimensions/);
       expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D01.png'))).toBe(false);
       expect(existsSync(join(outDir, 'rev5-vs-rev6', 'side-by-side', 'D01.png'))).toBe(false);
+      expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'D16.png'))).toBe(false);
       expect(existsSync(join(outDir, 'rev5-vs-rev6', 'diff', 'M01.png'))).toBe(true);
+      expect(computeExitCode({ captures: [okRes], prototypeRev5VsRev6: protoResults })).toBe(1);
     } finally {
       rmSync(tmp, { recursive: true, force: true });
     }
@@ -590,8 +629,16 @@ describe('v3-visual image diff', () => {
     expect(diffRaw[unchangedOffset]).not.toBe(235);
 
     const oddSize = await solidPng(12, 10, [100, 120, 140]);
-    const mismatch = await comparePngBuffers(oddSize, ref, { threshold: 16 });
-    expect(mismatch.metrics.sizeMismatch).toBe(true);
+    await expect(comparePngBuffers(oddSize, ref, { threshold: 16 })).rejects.toThrow(/Incompatible image dimensions: actual 12x10/);
+
+    const stretchedAspect = await solidPng(20, 10, [100, 120, 140]);
+    await expect(comparePngBuffers(stretchedAspect, ref, { threshold: 16 })).rejects.toThrow(/Incompatible image dimensions: actual 20x10/);
+
+    const smallerSameAspect = await solidPng(5, 5, [100, 120, 140]);
+    await expect(comparePngBuffers(smallerSameAspect, ref, { threshold: 16 })).rejects.toThrow(/Incompatible image dimensions: actual 5x5/);
+
+    const fractionalScale = await solidPng(15, 15, [100, 120, 140]);
+    await expect(comparePngBuffers(fractionalScale, ref, { threshold: 16 })).rejects.toThrow(/Incompatible image dimensions: actual 15x15/);
 
     const transparent = await sharp({
       create: { width: 10, height: 10, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } },
@@ -664,6 +711,7 @@ describe('v3-visual parity report formatter', () => {
     };
 
     const md = generateRenderParityMarkdown(summary);
+    expect(md).toContain('**Captured & diffed**: 1');
     expect(md).toContain('**Missing routes in `fixtureRegistry`**: 0');
     expect(md).not.toContain('(`D17`, `D21`');
     expect(md).toContain('**Horizontal overflow (> 0px)**: 1');
@@ -673,8 +721,16 @@ describe('v3-visual parity report formatter', () => {
     expect(md).toContain('**Unchanged (≤ 0.50% pixel diff)**: 1 screens (`D02`)');
     expect(md).toContain('**Missing in Rev6 re-renders**: 1 (`D16`; `D16` was not in `shot-rev5-screens.mjs`)');
     expect(md).toContain('Focus ring emulation on sheet heading');
-    expect(md).toContain('Additional targets above threshold');
+    expect(md).toContain('Additional targets above threshold**: `D99`, `M99`');
     expect(md).not.toContain('Real CSS cascade defect (`T02`');
+
+    const sizeMismatchOnlyMd = generateRenderParityMarkdown({
+      ...summary,
+      captures: [{ ...base, id: 'D99', routeId: 'D99', diffRatio: 0.05, sizeMismatch: true }],
+    });
+    expect(sizeMismatchOnlyMd).toContain('**Captured & diffed**: 0');
+    expect(sizeMismatchOnlyMd).toContain('**Page / runtime errors**: 1');
+    expect(sizeMismatchOnlyMd).toContain('Additional targets above threshold**: `D99`');
 
     const skippedMd = generateRenderParityMarkdown({ ...summary, prototypeRev5VsRev6: [] });
     expect(skippedMd).toContain('comparison was skipped (`--skip-prototype-compare`)');
