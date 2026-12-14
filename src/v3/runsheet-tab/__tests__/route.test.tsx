@@ -143,12 +143,38 @@ describe('/runsheet', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
     expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2291 }));
 
+    // Flipped: the 11AM plan now starts last, so it opens although it is the second row.
     jest.clearAllMocks();
+    document.body.innerHTML = '';
     mockPlan.mockImplementation(async (id: number) => planFor(id, false, id === 2291 ? 8 * 60 : 9 * 60 + 30));
     mockSongs.mockResolvedValue({});
-    document.body.innerHTML = '';
     await open();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11:00 AM');
     expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2292 }));
+  });
+
+  it('leaves out a service whose plan read throws, even when it would be the one running', async () => {
+    jest.setSystemTime(new Date('2026-12-13T03:20:00Z')); // 11:20 AM: only 11:00 AM would be running
+    mockPlan.mockImplementation(async (id: number) => {
+      if (id === 2292) throw new Error('Rock timed out');
+      return planFor(id);
+    });
+    await open();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent(/^Ended/);
+    expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['throws', () => Promise.reject(new Error('Rock timed out'))],
+    ['fails', () => Promise.resolve({ success: false as const, error: 'Could not load this service plan right now.' })],
+  ])('shows a retryable error, keeping the address, when the requested service read %s', async (_, read) => {
+    window.history.replaceState(null, '', '/runsheet?service=2292');
+    mockPlan.mockImplementation(async (id: number) => (id === 2292 ? (read() as never) : planFor(id)));
+    await open({ service: '2292' });
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText(/9:00 AM/)).not.toBeInTheDocument();
+    expect(window.location.search).toBe('?service=2292');
   });
 
   it('opens the service asked for with ?service when it is one of today', async () => {
@@ -227,6 +253,31 @@ describe('/runsheet', () => {
     await open();
     expect(screen.getByRole('heading', { level: 1, name: 'No access' })).toBeInTheDocument();
     expect(screen.queryByText(/Sunday Service/)).not.toBeInTheDocument();
+  });
+
+  it('shows a retryable error, not No access, when every read throws or one throws beside a refusal', async () => {
+    mockPlan.mockRejectedValue(new Error('Rock timed out'));
+    await open();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+
+    document.body.innerHTML = '';
+    mockPlan.mockImplementation(async (id: number) => {
+      if (id === 2292) throw new Error('Rock timed out');
+      return { success: false as const, error: 'You do not have access to this runsheet.' };
+    });
+    await open();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'No access' })).not.toBeInTheDocument();
+
+    document.body.innerHTML = '';
+    mockPlan.mockImplementation(async (id: number) =>
+      id === 2291
+        ? { success: false as const, error: 'You do not have access to this runsheet.' }
+        : { success: false as const, error: 'Could not load this service plan right now.' },
+    );
+    await open();
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1, name: 'No access' })).not.toBeInTheDocument();
   });
 
   it('shows a retryable error when no plan of today could be read', async () => {

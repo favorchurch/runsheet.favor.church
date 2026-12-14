@@ -208,6 +208,9 @@
     opacity: 0;
     pointer-events: none;
   }
+  .v3 .v3-rail-min .v3-rail .v3-brand {
+    overflow: hidden;
+  }
   .v3 .v3-rail .v3-brand-row {
     position: relative;
   }

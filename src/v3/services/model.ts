@@ -7,6 +7,7 @@ import { RUNSHEET_KIND_LABELS, RUNSHEET_KIND_ORDER, type RunsheetKind } from '@/
 import { SERVICE_TYPE_LABELS, type ServiceType } from '@/lib/v3/schedule/scheduleCategory';
 import {
   WEEKDAYS,
+  firstScheduleDate,
   isIsoDate,
   nextScheduleDates,
   type ScheduleRule,
@@ -63,7 +64,8 @@ export function filterGroups(groups: ServiceGroupView[], filter: ListFilter): Se
       ...group,
       services: group.services.filter(
         (row) =>
-          (!filter.campus || row.campus === filter.campus) &&
+          // A runsheet whose title names no campus shows under every campus rather than none.
+          (!filter.campus || !row.campus || row.campus === filter.campus) &&
           (!filter.type || row.kind === filter.type) &&
           (!query || `${row.title} ${row.name} ${serviceRowTitle(row)}`.toLowerCase().includes(query)),
       ),
@@ -217,17 +219,24 @@ export function firstErrorField(errors: CreateServiceFieldErrors): ErrorField | 
 
 /** The "Next dates" preview for the new schedule, or [] until it has a date (and a day, for Weekly). */
 export function nextDatesPreview(form: NewServiceForm, limit = 4): string[] {
-  if (!isIsoDate(form.date)) return [];
+  const rule = newScheduleRule(form);
+  return rule ? nextScheduleDates(rule, limit).map(formatShortDate) : [];
+}
+
+/** The new schedule's rule as entered, or null until it has a date (and a day, for Weekly). */
+function newScheduleRule(form: NewServiceForm): ScheduleRule | null {
+  if (!isIsoDate(form.date)) return null;
   const times = { startTime: form.startTime, endTime: form.endTime, date: form.date };
-  let rule: ScheduleRule;
-  if (form.repeats === 'weekly') {
-    if (form.days.length === 0) return [];
-    const lastDate = isIsoDate(form.lastDate) ? form.lastDate : undefined;
-    rule = { kind: 'weekly', ...times, days: WEEKDAYS.filter((d) => form.days.includes(d)), ...(lastDate ? { lastDate } : {}) };
-  } else {
-    rule = { kind: 'once', ...times };
-  }
-  return nextScheduleDates(rule, limit).map(formatShortDate);
+  if (form.repeats !== 'weekly') return { kind: 'once', ...times };
+  if (form.days.length === 0) return null;
+  const lastDate = isIsoDate(form.lastDate) ? form.lastDate : undefined;
+  return { kind: 'weekly', ...times, days: WEEKDAYS.filter((d) => form.days.includes(d)), ...(lastDate ? { lastDate } : {}) };
+}
+
+/** The date Rock's new schedule first falls on, which is the date its runsheet is for. */
+export function newScheduleFirstDate(form: NewServiceForm): string | null {
+  const rule = newScheduleRule(form);
+  return rule ? firstScheduleDate(rule) : null;
 }
 
 /** A Rock schedule as a radio label: its name, plus its start when the name does not say it. */
