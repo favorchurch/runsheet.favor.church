@@ -7,6 +7,8 @@ const MAX_FIELD_KEY_LENGTH = 120;
 const MAX_VALUE_LENGTH = 10_000;
 const MAX_SUMMARY_LENGTH = 500;
 const PREVIEW_VALUE_LENGTH = 80;
+/** Shorter removed strings are too generic to flag a summary as quoting restricted text. */
+const MIN_REMOVED_TEXT_LENGTH = 3;
 
 const NORMALIZED_PREACHER_NOTES_KEY = normalizeKeyToken(PREACHER_NOTES_ATTRIBUTE_KEY);
 const NORMALIZED_PREACHER_NOTES_GUID = normalizeKeyToken(PREACHER_NOTES_ATTRIBUTE_GUID);
@@ -100,17 +102,23 @@ export function isRestrictedChangeFieldKey(rawFieldKey: string): boolean {
 /**
  * Sanitizes a caller-supplied version snapshot summary. When any change in the save touches
  * restricted preacher notes the summary is replaced with `"Preacher notes changed"`, since a
- * free-text summary could carry note content.
+ * free-text summary could carry note content. A summary that quotes text removed from the
+ * snapshot (`removedSnapshotText`, from `sanitizeSnapshotWithRemovedText`) is dropped.
  */
 export function sanitizeSnapshotSummary(
   summary: string | null | undefined,
   entries: readonly Pick<V3ChangeEntryInput, 'fieldKey'>[],
+  removedSnapshotText: ReadonlySet<string> = new Set(),
 ): string | null {
   if (entries.some((entry) => isRestrictedChangeFieldKey(entry.fieldKey))) {
     return PREACHER_NOTES_CHANGE_SUMMARY;
   }
   const trimmed = typeof summary === 'string' ? summary.trim() : '';
   if (!trimmed) return null;
+  const lowered = trimmed.toLowerCase();
+  for (const removed of removedSnapshotText) {
+    if (lowered.includes(removed)) return null;
+  }
   return trimmed.length > MAX_SUMMARY_LENGTH ? `${trimmed.slice(0, MAX_SUMMARY_LENGTH - 1)}…` : trimmed;
 }
 
@@ -156,66 +164,91 @@ export function sanitizeChangeEntry(input: V3ChangeEntryInput): V3SanitizedChang
 
 /** Metadata property names (normalized: lowercase alphanumerics) that identify an attribute. */
 const SNAPSHOT_METADATA_PROPS = new Set(['key', 'fieldkey', 'attributekey', 'guid', 'attributeguid']);
+/** Wrapper property that carries attribute metadata one level down, as in Rock's `{ Attribute: { Key }, Value }`. */
+const SNAPSHOT_ATTRIBUTE_WRAPPER_PROP = 'attribute';
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value) && !(value instanceof Date);
+}
 
 /**
- * True when a record identifies a restricted attribute through a metadata property, matched
- * case-insensitively (`key`, `Key`, `AttributeKey`, `attribute_guid`, ...). Also looks one
- * level into object-valued properties, e.g. Rock's `{ Attribute: { Key }, Value }`.
+ * True when a record identifies a restricted attribute through its own metadata properties,
+ * matched case-insensitively (`key`, `Key`, `AttributeKey`, `attribute_guid`, ...), or through
+ * an `Attribute` wrapper. Other nested records are judged on their own during recursion, so a
+ * container holding one restricted entry keeps its other entries.
  */
-function refersToRestrictedAttribute(record: Record<string, unknown>, depth = 1): boolean {
-  for (const [prop, propValue] of Object.entries(record)) {
-    if (
-      typeof propValue === 'string' &&
-      SNAPSHOT_METADATA_PROPS.has(normalizeKeyToken(prop)) &&
-      isRestrictedPreacherNoteField(propValue)
-    ) {
+function isRestrictedRecord(value: unknown, allowWrapper = true): boolean {
+  if (!isPlainRecord(value)) return false;
+  for (const [prop, propValue] of Object.entries(value)) {
+    const name = normalizeKeyToken(prop);
+    if (typeof propValue === 'string' && SNAPSHOT_METADATA_PROPS.has(name) && isRestrictedPreacherNoteField(propValue)) {
       return true;
     }
-    if (
-      depth > 0 &&
-      propValue !== null &&
-      typeof propValue === 'object' &&
-      !Array.isArray(propValue) &&
-      refersToRestrictedAttribute(propValue as Record<string, unknown>, depth - 1)
-    ) {
+    if (allowWrapper && name === SNAPSHOT_ATTRIBUTE_WRAPPER_PROP && isRestrictedRecord(propValue, false)) {
       return true;
     }
   }
   return false;
 }
 
-function isRestrictedRecord(value: unknown): boolean {
-  return (
-    value !== null &&
-    typeof value === 'object' &&
-    !Array.isArray(value) &&
-    !(value instanceof Date) &&
-    refersToRestrictedAttribute(value as Record<string, unknown>)
-  );
+/** Collects lowercase string leaves of a removed subtree, descending into JSON-encoded strings. */
+function collectRemovedText(value: unknown, out: Set<string>, depth = 0): void {
+  if (depth > 20) return;
+  if (typeof value === 'string') {
+    const text = value.trim();
+    if (text.length >= MIN_REMOVED_TEXT_LENGTH) out.add(text.toLowerCase());
+    if (/^[[{]/.test(text)) {
+      try {
+        collectRemovedText(JSON.parse(text), out, depth + 1);
+      } catch {
+        // not JSON: the raw string is already collected
+      }
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const entry of value) collectRemovedText(entry, out, depth + 1);
+    return;
+  }
+  if (isPlainRecord(value)) {
+    for (const nested of Object.values(value)) collectRemovedText(nested, out, depth + 1);
+  }
 }
 
-function sanitizeSnapshotNode(value: unknown, seen: WeakSet<object>): unknown {
+interface SnapshotSanitizeContext {
+  seen: WeakSet<object>;
+  removedText: Set<string>;
+}
+
+function sanitizeSnapshotNode(value: unknown, ctx: SnapshotSanitizeContext): unknown {
   if (value instanceof Date) {
     return Number.isFinite(value.getTime()) ? value.toISOString() : null;
   }
 
   if (Array.isArray(value)) {
-    if (seen.has(value)) return [];
-    seen.add(value);
-    return value
-      .filter((entry) => !isRestrictedRecord(entry))
-      .map((entry) => sanitizeSnapshotNode(entry, seen));
+    if (ctx.seen.has(value)) return [];
+    ctx.seen.add(value);
+    const out: unknown[] = [];
+    for (const entry of value) {
+      if (isRestrictedRecord(entry)) {
+        collectRemovedText(entry, ctx.removedText);
+        continue;
+      }
+      out.push(sanitizeSnapshotNode(entry, ctx));
+    }
+    return out;
   }
 
   if (value !== null && typeof value === 'object') {
-    if (seen.has(value)) return null;
-    seen.add(value);
+    if (ctx.seen.has(value)) return null;
+    ctx.seen.add(value);
     const out: Record<string, unknown> = {};
     for (const [key, nested] of Object.entries(value as Record<string, unknown>)) {
       if (isRestrictedPreacherNoteField(key) || isRestrictedRecord(nested)) {
+        collectRemovedText(nested, ctx.removedText);
         continue;
       }
-      out[key] = sanitizeSnapshotNode(nested, seen);
+      out[key] = sanitizeSnapshotNode(nested, ctx);
     }
     return out;
   }
@@ -224,9 +257,23 @@ function sanitizeSnapshotNode(value: unknown, seen: WeakSet<object>): unknown {
 }
 
 /**
+ * Recursively removes restricted preacher-note keys/values from a version snapshot payload
+ * before it is persisted, and reports the text it removed so a caller-supplied summary that
+ * quotes it can be dropped. A root that is itself a restricted record becomes `{}`.
+ */
+export function sanitizeSnapshotWithRemovedText<T>(value: T): { snapshot: T; removedText: Set<string> } {
+  const ctx: SnapshotSanitizeContext = { seen: new WeakSet<object>(), removedText: new Set<string>() };
+  if (isRestrictedRecord(value)) {
+    collectRemovedText(value, ctx.removedText);
+    return { snapshot: {} as T, removedText: ctx.removedText };
+  }
+  return { snapshot: sanitizeSnapshotNode(value, ctx) as T, removedText: ctx.removedText };
+}
+
+/**
  * Recursively removes restricted preacher-note keys/values from a version snapshot
  * payload before it is persisted to the store.
  */
 export function sanitizeSnapshotForStorage<T>(value: T): T {
-  return sanitizeSnapshotNode(value, new WeakSet<object>()) as T;
+  return sanitizeSnapshotWithRemovedText(value).snapshot;
 }

@@ -7,6 +7,7 @@ import {
   sanitizeChangeEntry,
   sanitizeSnapshotForStorage,
   sanitizeSnapshotSummary,
+  sanitizeSnapshotWithRemovedText,
 } from './redaction';
 
 describe('V3 store preacher-note redaction and summaries', () => {
@@ -143,6 +144,37 @@ describe('V3 store preacher-note redaction and summaries', () => {
       single: { FieldKey: 'PreacherNotes', Value: 's5' },
     });
     expect(clean).toEqual({ list: [{ AttributeKey: 'Title', Value: 'kept' }] });
+  });
+
+  it('keeps siblings of a restricted entry in keyed dictionaries and wrapper objects', () => {
+    const clean = sanitizeSnapshotForStorage({
+      AttributeValues: {
+        '55': { AttributeKey: 'PreacherNotes', Value: 's' },
+        '56': { AttributeKey: 'Title', Value: 'kept' },
+      },
+      layout: { notesColumn: { key: 'preacherNotes' }, other: { key: 'Title' } },
+      meta: { Key: 'Title' },
+    });
+    expect(clean).toEqual({
+      AttributeValues: { '56': { AttributeKey: 'Title', Value: 'kept' } },
+      layout: { other: { key: 'Title' } },
+      meta: { Key: 'Title' },
+    });
+  });
+
+  it('empties a snapshot whose root is itself a restricted attribute record', () => {
+    expect(sanitizeSnapshotForStorage({ AttributeKey: 'PreacherNotes', Value: 'secret' })).toEqual({});
+  });
+
+  it('reports removed text, including JSON-encoded values, so quoting summaries are dropped', () => {
+    const { snapshot, removedText } = sanitizeSnapshotWithRemovedText({
+      title: 'MNL',
+      PreacherNotes: JSON.stringify([{ name: 'Secret Sermon.pdf' }]),
+    });
+    expect(snapshot).toEqual({ title: 'MNL' });
+    expect(removedText.has('secret sermon.pdf')).toBe(true);
+    expect(sanitizeSnapshotSummary('Attached SECRET SERMON.PDF', [{ fieldKey: 'Title' }], removedText)).toBeNull();
+    expect(sanitizeSnapshotSummary('Renamed opening', [{ fieldKey: 'Title' }], removedText)).toBe('Renamed opening');
   });
 
   it('replaces snapshot summaries when any change touches preacher notes', () => {

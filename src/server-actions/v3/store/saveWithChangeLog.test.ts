@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { PREACHER_NOTES_ATTRIBUTE_GUID } from '@/lib/preacherNotes';
 import { v3SaveRunsheetWithHistory } from './saveWithChangeLog';
 
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({
@@ -282,6 +283,35 @@ describe('v3SaveRunsheetWithHistory', () => {
       });
 
       expect(capturedBody.p_snapshot_summary).toBe('Preacher notes changed');
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
+    });
+
+    it('replaces the summary for a GUID or over-long preacher-notes field key', async () => {
+      for (const fieldKey of [PREACHER_NOTES_ATTRIBUTE_GUID, `${'a'.repeat(130)}PreacherNotes`]) {
+        await v3SaveRunsheetWithHistory({
+          channelId: 42,
+          items: [],
+          deletedItemIds: [],
+          columns: [],
+          changes: [{ itemId: null, fieldKey, beforeValue: 'x', afterValue: 'y' }],
+          snapshotSummary: 'SecretSermonText',
+        });
+        expect(capturedBody.p_snapshot_summary).toBe('Preacher notes changed');
+      }
+    });
+
+    it('drops a summary that quotes preacher-note text from the snapshot when notes were not edited', async () => {
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [],
+        deletedItemIds: [],
+        columns: [],
+        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
+        snapshot: { title: 'MNL Service', PreacherNotes: 'SecretSermonText' },
+        snapshotSummary: 'Renamed; notes say SecretSermonText',
+      });
+
+      expect(capturedBody.p_snapshot_summary).toBeNull();
       expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
     });
 
