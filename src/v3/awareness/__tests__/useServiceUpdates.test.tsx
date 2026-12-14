@@ -215,6 +215,25 @@ describe('opening a service', () => {
       expect(hook.result.current.changes?.items.map((c) => c.itemId)).toEqual([ACT.mc2]);
     });
 
+    it('keeps a first visit unmarked until a failed catch-up read is retried and lands', async () => {
+      const s = store({ lastSeen: null, failChanges: true });
+      land(s, { ...entry(3, PAOLO, ACT.mc2), changedAt: after });
+      const { client, onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
+      // A written marker is what the next getAwareness reports.
+      client.markSeen.mockImplementation(async () => {
+        s.lastSeen = s.current;
+        return { success: true, available: true, seenMarker: null } as const;
+      });
+      await flush();
+      expect(client.markSeen).not.toHaveBeenCalled();
+      expect(onRemoteChange).not.toHaveBeenCalled();
+      s.failChanges = false;
+      await advance(POLL_HIDDEN_MS * 4);
+      expect(onRemoteChange).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+      expect(client.markSeen).toHaveBeenCalledWith({ channelId: 7, revision: 3 });
+    });
+
     it('only marks when nothing was saved after the plan', async () => {
       const s = store({ lastSeen: 1 });
       land(s, { ...entry(2, PAOLO, ACT.sermon), changedAt: before });
@@ -224,6 +243,27 @@ describe('opening a service', () => {
       expect(hook.result.current.toast).toBeNull();
       expect(hook.result.current.changes?.items).toHaveLength(1);
     });
+  });
+
+  it('sends a later seen marker only after a slow first-visit one finished, so it cannot be overwritten', async () => {
+    const s = store({ lastSeen: null });
+    land(s, entry(4, PAOLO, ACT.mc2));
+    const { client, hook } = setup(s);
+    let finishFirst: () => void = () => undefined;
+    client.markSeen.mockImplementationOnce(
+      () => new Promise((resolve) => (finishFirst = () => resolve({ success: true, available: true, seenMarker: null }))),
+    );
+    await flush();
+    expect(client.markSeen).toHaveBeenCalledTimes(1);
+    land(s, entry(5, PAOLO, ACT.sermon));
+    await advance(POLL_VISIBLE_MS);
+    act(() => hook.result.current.markSeen());
+    await flush();
+    // The revision-5 write waits for the revision-4 one, so the store ends on 5.
+    expect(client.markSeen).toHaveBeenCalledTimes(1);
+    await act(async () => finishFirst());
+    await flush();
+    expect(client.markSeen.mock.calls.map((call) => (call as unknown as [{ revision: number }])[0].revision)).toEqual([4, 5]);
   });
 
   it('marks nothing on a first ever visit and records it as seen', async () => {
