@@ -93,14 +93,17 @@ export function buildChangeSummary(input: V3ChangeEntryInput): string {
  * summary is fixed to `"Preacher notes changed"`.
  */
 export function sanitizeChangeEntry(input: V3ChangeEntryInput): V3SanitizedChangeEntry {
-  const fieldKey = input.fieldKey.trim().slice(0, MAX_FIELD_KEY_LENGTH);
+  const fullFieldKey = input.fieldKey.trim();
+  const fieldKey = fullFieldKey.slice(0, MAX_FIELD_KEY_LENGTH);
   if (!fieldKey) {
     throw new Error('Change log entry fieldKey must be non-empty.');
   }
 
   const itemId = normalizeItemId(input.itemId);
 
-  if (isRestrictedPreacherNoteField(fieldKey)) {
+  // Check both keys: truncation can cut a restricted marker off, or leave one behind
+  // (e.g. a GUID that only matches exactly once trailing characters are cut).
+  if (isRestrictedPreacherNoteField(fullFieldKey) || isRestrictedPreacherNoteField(fieldKey)) {
     return {
       itemId,
       fieldKey,
