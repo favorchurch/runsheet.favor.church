@@ -3,6 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+import { MAX_PAGES, PAGE_SIZE } from './rockMyRoster';
 import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -95,7 +96,11 @@ function fakeGet(url: string, params?: any): Promise<any> {
     const aliases = idsIn(filter, 'PersonAliasId');
     rows = rows.filter((r) => aliases.includes(r.PersonAliasId));
   } else if (idsIn(filter, 'Id').length) rows = rows.filter((r) => idsIn(filter, 'Id').includes(r.Id));
-  return Promise.resolve(JSON.parse(JSON.stringify(rows)));
+  // Rock pages with $orderby/$skip/$top and sends no continuation link.
+  if (params?.$orderby === 'Id asc') rows = [...rows].sort((a, b) => a.Id - b.Id);
+  const skip = Number(params?.$skip ?? 0);
+  const top = params?.$top !== undefined ? Number(params.$top) : rows.length;
+  return Promise.resolve(JSON.parse(JSON.stringify(rows.slice(skip, skip + top))));
 }
 
 function fakePut(url: string, params?: any): Promise<any> {
@@ -204,6 +209,38 @@ describe('getMyAssignments', () => {
   it('asks a signed-out caller to sign in', async () => {
     mockSession.mockRejectedValue(new Error('FORBIDDEN'));
     expect(await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' })).toMatchObject({ success: false, error: 'Sign in to see your roster.' });
+  });
+});
+
+describe('paging past one Rock page', () => {
+  it('reads every alias, so an assignment on an alias past the first page is listed and can be answered', async () => {
+    for (let i = 0; i < PAGE_SIZE + 50; i++) db.PersonAlias.push({ Id: 50000 + i, PersonId: ME });
+    const lastAlias = 50000 + PAGE_SIZE + 49;
+    db.Attendances.push({ Id: 520, OccurrenceId: 902, PersonAliasId: lastAlias, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-04T17:30:00' });
+
+    const { assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(assignments.map((a) => a.attendanceId)).toContain(520);
+    const res = await respondToAssignment({ attendanceId: 520, response: 'accept' });
+    expect(res).toEqual({ success: true, status: 'confirmed', declineReasonId: null });
+  });
+
+  it('reads every attendance page for one alias', async () => {
+    const extra = PAGE_SIZE + 25;
+    for (let i = 0; i < extra; i++) {
+      db.Attendances.push({ Id: 10000 + i, OccurrenceId: 902, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-04T17:30:00' });
+    }
+    const { success, assignments } = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(success).toBe(true);
+    expect(assignments).toHaveLength(3 + extra);
+    expect(assignments.map((a) => a.attendanceId)).toContain(10000 + extra - 1);
+  });
+
+  it('fails closed instead of returning a partial list past the page ceiling', async () => {
+    for (let i = 0; i < PAGE_SIZE * MAX_PAGES; i++) {
+      db.Attendances.push({ Id: 100000 + i, OccurrenceId: 902, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false, StartDateTime: '2099-01-04T17:30:00' });
+    }
+    const res = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(res).toMatchObject({ success: false, assignments: [] });
   });
 });
 
