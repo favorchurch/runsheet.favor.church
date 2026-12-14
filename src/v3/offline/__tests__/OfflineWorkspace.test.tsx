@@ -70,7 +70,8 @@ function setup({
   };
   const view = render(<OfflineWorkspace {...props} offline={offline} />);
   const goOnline = () => view.rerender(<OfflineWorkspace {...props} offline={false} />);
-  return { store, server: srv, view, goOnline, plan };
+  const goOffline = () => view.rerender(<OfflineWorkspace {...props} offline={true} />);
+  return { store, server: srv, view, goOnline, goOffline, plan };
 }
 
 async function typeTitleOffline(store: OfflineStore, value = 'Sermon part 3') {
@@ -196,6 +197,27 @@ describe('reconnect', () => {
     ]);
     await waitFor(async () => expect(await store.loadDraft(MARA, 2291)).toBeNull());
     expect(screen.queryByRole('dialog', { name: 'Review offline changes' })).not.toBeInTheDocument();
+  });
+
+  it('while decisions wait, a change saved live is what the next offline change is made against', async () => {
+    const { store, server: srv, goOnline, goOffline } = setup({ offline: true, editingId: ACT.sermon, reply: conflict });
+    await typeTitleOffline(store);
+    goOnline();
+    fireEvent.click(await screen.findByRole('button', { name: 'Review' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Decide later' }));
+
+    // Online with the review waiting: the title is edited live and Rock confirms it.
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon live' } });
+    await waitFor(() => expect(srv.saveField).toHaveBeenCalledWith(expect.objectContaining({ value: 'Sermon live' })));
+
+    // The connection drops: the confirmed title stays on screen and on the device, not the older one.
+    await waitFor(async () =>
+      expect((await store.loadDraft(MARA, 2291))?.base.activities.find((a) => a.id === ACT.sermon)?.fields.ACTIVITYTITLE).toBe(
+        'Sermon live',
+      ),
+    );
+    goOffline();
+    expect(await within(flow()).findByText('Sermon live')).toBeInTheDocument();
   });
 
   it('Decide later keeps the changes on the device and the strip in place, across a reload', async () => {
