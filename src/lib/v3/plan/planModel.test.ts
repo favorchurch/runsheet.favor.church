@@ -55,6 +55,67 @@ describe('buildServicePlan', () => {
     expect(plan.columns.map((c) => c.key)).toEqual(['PLATFORM', 'DESCRIPTION', 'AUDIO']);
   });
 
+  it.each([
+    ['the PreacherNotes key', { id: 9, key: 'PreacherNotes', name: 'Notes' }],
+    ['a preacher notes column name', { id: 9, key: 'SERMONFILE', name: 'Preacher Notes' }],
+  ])('drops an item column holding %s from viewer and editor plans and their exports', (_label, column) => {
+    const withNotes: RunsheetDetails = {
+      ...details,
+      columns: [...details.columns, column],
+      items: details.items.map((item) => ({ ...item, attributeValues: { ...item.attributeValues, [column.key]: '<p>Restricted sermon text</p>' } })),
+    };
+    for (const canEdit of [false, true]) {
+      const built = buildServicePlan({ details: withNotes, canEdit, roster: null });
+      const payloads = [built, toServicePlanExport(built)];
+      for (const payload of payloads) {
+        expect(JSON.stringify(payload)).not.toContain('Restricted sermon text');
+        expect(payload.columns.map((c) => c.key)).not.toContain(column.key);
+        for (const activity of payload.activities) expect(Object.keys(activity.fields)).not.toContain(column.key);
+      }
+    }
+  });
+
+  it('drops the detail when the detail attribute itself is named as preacher notes', () => {
+    const restrictedDetail: RunsheetDetails = {
+      ...details,
+      columns: details.columns.map((col) => (col.key === 'DESCRIPTION' ? { ...col, name: 'Preacher Notes' } : col)),
+      items: details.items.map((item) => ({ ...item, detail: '<p>Restricted sermon text</p>' })),
+    };
+    const built = buildServicePlan({ details: restrictedDetail, canEdit: false, roster: null });
+    expect(built.activities.map((a) => a.detail)).toEqual(['', '']);
+    expect(JSON.stringify(toServicePlanExport(built))).not.toContain('Restricted sermon text');
+    // An unrestricted runsheet with no detail column still shows the row detail.
+    const noDetailColumn = buildServicePlan({ details: { ...details, columns: details.columns.filter((c) => c.key !== 'DESCRIPTION'), items: restrictedDetail.items }, canEdit: false, roster: null });
+    expect(noDetailColumn.activities[0].detail).toBe('<p>Restricted sermon text</p>');
+  });
+
+  it('never reads a key role value from a preacher notes column, even when it is the first person column', () => {
+    const notesFirst: RunsheetDetails = {
+      ...details,
+      columns: [{ id: 9, key: 'PreacherNotes', name: 'Preacher Notes' }, ...details.columns],
+      items: details.items.map((item) =>
+        item.id === 12 ? { ...item, attributeValues: { ...item.attributeValues, PreacherNotes: 'Restricted sermon text' } } : item,
+      ),
+    };
+    const built = buildServicePlan({ details: notesFirst, canEdit: false, roster: null });
+    expect(built.keyRoles.find((r) => r.role === 'Service Director')?.value).toBe('Stored Director');
+    expect(JSON.stringify(built)).not.toContain('Restricted sermon text');
+  });
+
+  it('keeps a restricted field out of the export even if a plan carries one', () => {
+    const tampered = {
+      ...plan,
+      columns: [...plan.columns, { key: 'PreacherNotes', name: 'Notes', kind: 'richText' as const }],
+      activities: plan.activities.map((a) => ({
+        ...a,
+        teamNotes: [...a.teamNotes, { key: 'PreacherNotes', label: 'Notes', value: 'Restricted sermon text' }],
+        people: [...a.people, { key: 'PreacherNotes', label: 'Notes', names: ['Restricted sermon text'] }],
+        fields: { ...a.fields, PreacherNotes: 'Restricted sermon text' },
+      })),
+    };
+    expect(JSON.stringify(toServicePlanExport(tampered))).not.toContain('Restricted sermon text');
+  });
+
   it('derives the start from the runsheet title when none is stored', () => {
     const derived = buildServicePlan({ details: { ...details, startTime: '' }, canEdit: false, roster: null });
     expect(derived.serviceStartMinutes).toBe(9 * 60);

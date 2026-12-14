@@ -1,3 +1,5 @@
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { isRestrictedColumn } from './planModel';
 import type { ServicePlan, ServicePlanExport } from './types';
 
 /**
@@ -12,12 +14,12 @@ export function toServicePlanExport(plan: ServicePlan): ServicePlanExport {
     serviceStart: plan.serviceStart,
     serviceStartMinutes: plan.serviceStartMinutes,
     plannedEndMinutes: plan.plannedEndMinutes,
-    columns: plan.columns.map((col) => ({ ...col })),
+    columns: plan.columns.filter((col) => !isRestrictedColumn(col)).map((col) => ({ ...col })),
     activities: plan.activities.map((activity) => ({
       ...activity,
-      people: activity.people.map((cell) => ({ ...cell, names: [...cell.names] })),
-      teamNotes: activity.teamNotes.map((note) => ({ ...note })),
-      fields: { ...activity.fields },
+      people: activity.people.filter((cell) => !isRestrictedColumn({ key: cell.key, name: cell.label })).map((cell) => ({ ...cell, names: [...cell.names] })),
+      teamNotes: activity.teamNotes.filter((note) => !isRestrictedColumn({ key: note.key, name: note.label })).map((note) => ({ ...note })),
+      fields: Object.fromEntries(Object.entries(activity.fields).filter(([key]) => !isRestrictedPreacherNoteField(key))),
     })),
     keyRoles: plan.keyRoles.map((role) => ({ ...role })),
     loadedAt: plan.loadedAt,
