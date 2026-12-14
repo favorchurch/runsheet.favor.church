@@ -7,7 +7,7 @@ import {
   sanitizeChangeEntry,
   sanitizeSnapshotForStorage,
   sanitizeSnapshotSummary,
-  sanitizeSnapshotWithRemovedText,
+  sanitizeSnapshotWithRedactions,
 } from './redaction';
 
 describe('V3 store preacher-note redaction and summaries', () => {
@@ -166,15 +166,20 @@ describe('V3 store preacher-note redaction and summaries', () => {
     expect(sanitizeSnapshotForStorage({ AttributeKey: 'PreacherNotes', Value: 'secret' })).toEqual({});
   });
 
-  it('reports removed text, including JSON-encoded values, so quoting summaries are dropped', () => {
-    const { snapshot, removedText } = sanitizeSnapshotWithRemovedText({
+  it('reports whether restricted content was removed so any caller summary is dropped', () => {
+    const redactedResult = sanitizeSnapshotWithRedactions({
       title: 'MNL',
-      PreacherNotes: JSON.stringify([{ name: 'Secret Sermon.pdf' }]),
+      PreacherNotes: JSON.stringify([{ name: 'Secret Sermon Advent Outline.pdf' }]),
     });
-    expect(snapshot).toEqual({ title: 'MNL' });
-    expect(removedText.has('secret sermon.pdf')).toBe(true);
-    expect(sanitizeSnapshotSummary('Attached SECRET SERMON.PDF', [{ fieldKey: 'Title' }], removedText)).toBeNull();
-    expect(sanitizeSnapshotSummary('Renamed opening', [{ fieldKey: 'Title' }], removedText)).toBe('Renamed opening');
+    expect(redactedResult).toEqual({ snapshot: { title: 'MNL' }, redacted: true });
+    expect(sanitizeSnapshotWithRedactions({ AttributeKey: 'PreacherNotes', Value: 's' })).toEqual({
+      snapshot: {},
+      redacted: true,
+    });
+    expect(sanitizeSnapshotWithRedactions({ title: 'MNL' })).toEqual({ snapshot: { title: 'MNL' }, redacted: false });
+    // A partial quote of the removed note must not survive.
+    expect(sanitizeSnapshotSummary('Attached Secret Sermon Advent Outline', [{ fieldKey: 'Title' }], true)).toBeNull();
+    expect(sanitizeSnapshotSummary('Renamed opening', [{ fieldKey: 'Title' }], false)).toBe('Renamed opening');
   });
 
   it('replaces snapshot summaries when any change touches preacher notes', () => {
