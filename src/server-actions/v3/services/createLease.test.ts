@@ -88,6 +88,15 @@ describe('claimLease with Redis', () => {
     await claim.lease.release();
   });
 
+  it.each(['SET', 'EXISTS'])('returns unavailable after its retries when Redis rejects %s', async (failing) => {
+    jest.mocked(redisCommand).mockImplementation((async (cmd: Array<string | number>) => {
+      if (cmd[0] === failing) throw new Error('ECONNRESET');
+      return cmd[0] === 'SET' ? null : redis.command(cmd);
+    }) as never);
+    expect(await claimLease('k')).toEqual({ status: 'unavailable' });
+    expect(jest.mocked(redisCommand).mock.calls.filter(([cmd]) => cmd[0] === 'SET')).toHaveLength(3);
+  });
+
   it('retries a claim while the Redis client is still connecting', async () => {
     redis.state.down = true;
     setTimeout(() => {

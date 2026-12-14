@@ -70,9 +70,12 @@ export async function claimLease(key: string): Promise<LeaseClaim> {
   const token = newToken();
   if (isRedisEnabled()) {
     for (let attempt = 1; ; attempt++) {
-      if ((await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS])) === 'OK') break;
+      // A rejected command counts as no answer: retried, then unavailable, never thrown to the caller.
+      const set = await redisCommand<string>(['SET', key, token, 'NX', 'PX', LEASE_TTL_MS]).catch(() => null);
+      if (set === 'OK') break;
       // SET NX answers null both when the key is held and when Redis is down; EXISTS tells them apart.
-      if (Number(await redisCommand<number>(['EXISTS', key])) === 1) return { status: 'busy' };
+      const exists = await redisCommand<number>(['EXISTS', key]).catch(() => null);
+      if (Number(exists) === 1) return { status: 'busy' };
       if (attempt >= CLAIM_ATTEMPTS) return { status: 'unavailable' };
       await pause(CLAIM_RETRY_MS);
     }
