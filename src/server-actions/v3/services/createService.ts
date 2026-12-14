@@ -27,7 +27,7 @@ import {
 import { canAddSchedules, creatableServiceTypes } from '@/lib/v3/services/servicePermissions';
 import { buildServiceTitle } from '@/lib/v3/services/serviceTitle';
 import type { RunsheetItemRow } from '@/types/Runsheet';
-import { claimLease, type Lease } from './createLease';
+import { claimLease, type Lease, type RenewResult } from './createLease';
 import { loadScheduleChoices } from './scheduleChoices';
 
 export type { CreateServiceInput, CreateServiceFieldErrors };
@@ -57,11 +57,20 @@ export type CreateServiceResult =
   | { ok: false; code: 'schedule_rejected'; message: string }
   /**
    * The runsheet could not be created. When the schedule was added first,
-   * `scheduleId` names it so a retry chooses it instead of adding another.
+   * `scheduleId` and `date` (its first occurrence, the runsheet's date) name it
+   * so a retry chooses it instead of adding another.
    */
-  | { ok: false; code: 'runsheet_failed'; message: string; scheduleId?: number };
+  | { ok: false; code: 'runsheet_failed'; message: string; scheduleId?: number; date?: string };
 
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
+
+/** A schedule to add to Rock; `date` is its first occurrence, the runsheet's date. */
+interface NewRockSchedule {
+  name: string;
+  rule: ScheduleRule;
+  categoryId: number;
+  date: string;
+}
 
 const fieldError = (fieldErrors: CreateServiceFieldErrors): CreateServiceResult => ({
   ok: false,
@@ -193,7 +202,7 @@ export async function createService(input: CreateServiceInput): Promise<CreateSe
 
     let title: string;
     let scheduleId: number | null = null;
-    let newSchedule: { name: string; rule: ScheduleRule; categoryId: number } | null = null;
+    let newSchedule: NewRockSchedule | null = null;
 
     if (value.schedule.kind === 'existing') {
       const wanted = value.schedule.scheduleId;
@@ -226,7 +235,7 @@ export async function createService(input: CreateServiceInput): Promise<CreateSe
       });
       if (!built.ok) return fieldError({ name: built.error });
       title = built.title;
-      newSchedule = { name, rule, categoryId };
+      newSchedule = { name, rule, categoryId, date: first };
     }
 
     // The same gate every runsheet write passes, on the exact title.
@@ -253,14 +262,18 @@ async function writeService(
   lease: Lease,
   title: string,
   existingScheduleId: number | null,
-  newSchedule: { name: string; rule: ScheduleRule; categoryId: number } | null,
+  newSchedule: NewRockSchedule | null,
   startRows: RunsheetItemRow[] | null,
 ): Promise<CreateServiceResult> {
-  const leaseLost = (): CreateServiceResult => ({ ok: false, code: 'in_progress', message: CREATE_SERVICE_ERRORS.inProgress });
+  const leaseLost = (renewed: RenewResult): CreateServiceResult =>
+    renewed === 'unknown'
+      ? { ok: false, code: 'unavailable', message: CREATE_SERVICE_ERRORS.unavailable }
+      : { ok: false, code: 'in_progress', message: CREATE_SERVICE_ERRORS.inProgress };
   let scheduleId = existingScheduleId;
   let scheduleCreated = false;
   if (newSchedule) {
-    if (!(await lease.renew())) return leaseLost();
+    const renewed = await lease.renew();
+    if (renewed !== 'ok') return leaseLost(renewed);
     // A new schedule must not be added for a service whose runsheet already exists.
     if (await runsheetExists(title)) return fieldError({ name: CREATE_SERVICE_ERRORS.serviceExists });
     try {
@@ -275,14 +288,17 @@ async function writeService(
 
   const runsheetFailed = (): CreateServiceResult =>
     newSchedule
-      ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
+      ? {
+          ok: false,
+          code: 'runsheet_failed',
+          message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule,
+          scheduleId: scheduleId!,
+          date: newSchedule.date,
+        }
       : { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailed };
 
-  if (!(await lease.renew())) {
-    return newSchedule
-      ? { ok: false, code: 'runsheet_failed', message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule, scheduleId: scheduleId! }
-      : leaseLost();
-  }
+  const renewed = await lease.renew();
+  if (renewed !== 'ok') return newSchedule ? runsheetFailed() : leaseLost(renewed);
   let created: Awaited<ReturnType<typeof rockCreateServiceRunsheet>>;
   try {
     created = await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });

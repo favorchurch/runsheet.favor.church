@@ -209,10 +209,53 @@ describe('createService with a new schedule', () => {
       code: 'runsheet_failed',
       message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule,
       scheduleId: 901,
+      date: '2026-12-24',
     });
     expect(create).not.toHaveBeenCalled();
     // The other request's lease is untouched.
     expect([...redis.state.store.values()]).toEqual(['other']);
+  });
+
+  it.each([
+    ['Redis stops answering', 'unknown', 'unavailable', CREATE_SERVICE_ERRORS.unavailable],
+    ['another request takes the service', 'lost', 'in_progress', CREATE_SERVICE_ERRORS.inProgress],
+  ])('writes nothing when, before the schedule write, %s', async (_label, how, code, message) => {
+    asEditor();
+    const redis = fakeRedis();
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    jest.mocked(redisCommand).mockImplementation((async (cmd: Array<string | number>) => {
+      const answer = await redis.command(cmd);
+      if (cmd[0] === 'SET') {
+        if (how === 'unknown') redis.state.down = true;
+        else redis.state.store.set(String(cmd[1]), 'other');
+      }
+      return answer;
+    }) as never);
+    const result = await createService({ campus: 'MNL', type: 'events', date: '2026-12-24', newSchedule: once });
+    expect(result).toEqual({ ok: false, code, message });
+    expect(post).not.toHaveBeenCalled();
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('names the new schedule and its first date when the runsheet fails, so a retry can choose it', async () => {
+    asEditor('BNE');
+    create.mockResolvedValue({ success: false } as never);
+    const request = {
+      campus: 'BNE',
+      type: 'youth',
+      date: '2026-12-13',
+      newSchedule: { name: 'Friday Night', repeats: 'weekly' as const, startTime: '19:00', endTime: '21:00', days: ['FR'] },
+    };
+    const failed = await createService(request);
+    expect(failed).toMatchObject({ ok: false, code: 'runsheet_failed', scheduleId: 901, date: '2026-12-18' });
+
+    // The retry chooses that schedule on that date and creates the runsheet.
+    create.mockResolvedValue({ success: true, id: 7001 } as never);
+    schedules = [{ Id: 901, Name: 'Friday Night', CategoryId: 478, iCalendarContent: post.mock.calls[0][1].iCalendarContent }];
+    if (failed.ok || failed.code !== 'runsheet_failed' || !failed.date) throw new Error('expected the failed schedule and date');
+    const retried = await createService({ campus: 'BNE', type: 'youth', date: failed.date, scheduleId: 901 });
+    expect(retried).toMatchObject({ ok: true, title: 'BNE Friday Night Youth // December 18, 2026 // 7PM', scheduleId: 901 });
+    expect(post).toHaveBeenCalledTimes(1);
   });
 
   it('returns a typed error and creates nothing when Rock rejects the schedule', async () => {
@@ -241,6 +284,7 @@ describe('createService with a new schedule', () => {
       code: 'runsheet_failed',
       message: CREATE_SERVICE_ERRORS.runsheetFailedAfterSchedule,
       scheduleId: 901,
+      date: '2026-12-24',
     });
   });
 });
