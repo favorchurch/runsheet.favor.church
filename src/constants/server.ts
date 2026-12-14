@@ -53,3 +53,16 @@ export const ROCK_CONTENT_TYPE_ID = process.env.ROCK_CONTENT_TYPE_ID || '';
 export const CHECKIN_NOTES = 'Checked-in via Connect Portal';
 export const BLOB_READ_WRITE_TOKEN = process.env.BLOB_READ_WRITE_TOKEN || '';
 export const BLOB_URL_PREFIX = process.env.BLOB_URL_PREFIX || '';
+
+/**
+ * Supabase settings for the event suggestion store. Server-only: none of these
+ * may ever be exposed as `NEXT_PUBLIC_`. Read per call, so a deployment without
+ * them only disables suggestions instead of failing at import.
+ */
+export function readSupabaseEnv(): { url: string; serviceRoleKey: string; prefix: string } {
+  return {
+    url: process.env.SUPABASE_URL || '',
+    serviceRoleKey: process.env.SUPABASE_SERVICE_ROLE_KEY || '',
+    prefix: process.env.SUPABASE_PREFIX || '',
+  };
+}
