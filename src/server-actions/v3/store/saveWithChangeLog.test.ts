@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
-import { PREACHER_NOTES_ATTRIBUTE_GUID } from '@/lib/preacherNotes';
 import { v3SaveRunsheetWithHistory } from './saveWithChangeLog';
 
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({
@@ -37,6 +36,25 @@ function makeJsonResponse(payload: unknown, status = 200): Response {
   } as Response;
 }
 
+/** A Rock `ContentChannelItem` as `loadAttributes=simple` returns it. */
+function rockItem(id: number, title: string, values: Record<string, string> = {}, order = 0) {
+  return {
+    Id: id,
+    Title: title,
+    Order: order,
+    AttributeValues: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { Value: value }])),
+  };
+}
+
+function configureStore() {
+  process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
+  process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
+  process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
+}
+
+/** Successive Rock item reads: the first is before the save, the last repeats for later reads. */
+let rockReads: unknown[][] = [];
+
 describe('v3SaveRunsheetWithHistory', () => {
   let mockFetch: jest.MockedFunction<typeof fetch>;
 
@@ -53,10 +71,14 @@ describe('v3SaveRunsheetWithHistory', () => {
       access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
     } as any);
 
-    mockRockGet.mockResolvedValue({
-      Name: 'MNL Service // October 11, 2026 // 10AM',
-      ContentChannelTypeId: 13,
-    });
+    rockReads = [];
+    mockRockGet.mockImplementation((async (url: string) => {
+      if (url === '/ContentChannelItems') {
+        if (rockReads.length === 0) throw new Error('unexpected Rock item read');
+        return rockReads.length > 1 ? rockReads.shift() : rockReads[0];
+      }
+      return { Name: 'MNL Service // October 11, 2026 // 10AM', ContentChannelTypeId: 13 };
+    }) as any);
   });
 
   afterEach(() => {
@@ -91,241 +113,228 @@ describe('v3SaveRunsheetWithHistory', () => {
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
-  it('saves to Rock and records redacted change log when the V3 store is configured', async () => {
-    process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
-    process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
-    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
 
-    mockBulkSave.mockResolvedValue({
-      success: true,
-      results: [{ clientId: 10, rockId: 10, ok: true }],
+  describe('with the V3 store configured', () => {
+    let capturedBody: any;
+
+    beforeEach(() => {
+      configureStore();
+      mockBulkSave.mockResolvedValue({ success: true, results: [{ clientId: 10, rockId: 10, ok: true }] });
+      capturedBody = null;
+      mockFetch.mockImplementation(async (_rawUrl, init) => {
+        capturedBody = JSON.parse(String(init?.body));
+        return makeJsonResponse([
+          {
+            id: 1,
+            channel_id: 42,
+            revision: 7,
+            entry_index: 0,
+            actor_person_id: 505,
+            actor_display_name: 'Rico Tan',
+            changed_at: '2026-10-11T02:00:00.000Z',
+            item_id: 10,
+            field_key: 'Title',
+            before_value: 'A',
+            after_value: 'B',
+            summary: 'Updated Title',
+          },
+        ]);
+      });
     });
 
-    let capturedBody: any = null;
-    mockFetch.mockImplementation(async (_rawUrl, init) => {
-      capturedBody = JSON.parse(String(init?.body));
-      return makeJsonResponse([
+    it('records entries diffed from Rock before and after the save, redacting preacher notes', async () => {
+      rockReads = [
+        [rockItem(10, 'A', { PreacherNotes: 'SecretOld.pdf', Lighting: 'Warm' })],
+        [rockItem(10, 'B', { PreacherNotes: 'SecretNew.pdf', Lighting: 'Warm' })],
+      ];
+
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.storeAvailable).toBe(true);
+      expect(result.historyRecorded).toBe(true);
+      expect(result.revision).toBe(7);
+      expect(mockFetch).toHaveBeenCalledTimes(1);
+      expect(capturedBody.p_entries).toEqual([
+        { item_id: 10, field_key: 'Title', before_value: 'A', after_value: 'B', summary: 'Updated Title on "B"' },
         {
-          id: 1,
-          channel_id: 42,
-          revision: 7,
-          entry_index: 0,
-          actor_person_id: 505,
-          actor_display_name: 'Rico Tan',
-          changed_at: '2026-10-11T02:00:00.000Z',
           item_id: 10,
-          field_key: 'Title',
-          before_value: 'A',
-          after_value: 'B',
-          summary: 'Updated Title',
-        },
-        {
-          id: 2,
-          channel_id: 42,
-          revision: 7,
-          entry_index: 1,
-          actor_person_id: 505,
-          actor_display_name: 'Rico Tan',
-          changed_at: '2026-10-11T02:00:00.000Z',
-          item_id: null,
           field_key: 'PreacherNotes',
           before_value: null,
           after_value: null,
           summary: 'Preacher notes changed',
         },
       ]);
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretOld');
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretNew');
     });
 
-    const result = await v3SaveRunsheetWithHistory({
-      channelId: 42,
-      items: [],
-      deletedItemIds: [],
-      columns: [],
-      changes: [
-        { itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' },
-        {
-          itemId: null,
-          fieldKey: 'PreacherNotes',
-          beforeValue: 'SecretOld.pdf',
-          afterValue: 'SecretNew.pdf',
-          summary: 'Uploaded SecretNew.pdf',
-        },
-      ],
-      snapshot: {
-        title: 'MNL Service',
-        PreacherNotes: [{ name: 'SecretNew.pdf', path: 'BinaryFile/deadbeef' }],
-      },
-    });
+    it('ignores caller-authored changes, snapshots and summaries that Rock does not hold', async () => {
+      rockReads = [[rockItem(10, 'A')], [rockItem(10, 'B')]];
 
-    expect(result.success).toBe(true);
-    expect(result.storeAvailable).toBe(true);
-    expect(result.historyRecorded).toBe(true);
-    expect(result.revision).toBe(7);
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-    expect(capturedBody.p_entries[1]).toEqual({
-      item_id: null,
-      field_key: 'PreacherNotes',
-      before_value: null,
-      after_value: null,
-      summary: 'Preacher notes changed',
-    });
-    expect(JSON.stringify(capturedBody)).not.toContain('SecretOld');
-    expect(JSON.stringify(capturedBody)).not.toContain('SecretNew');
-    expect(JSON.stringify(capturedBody)).not.toContain('deadbeef');
-  });
-
-  it('does not touch the V3 store when the Rock save fails', async () => {
-    process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
-    process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
-    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
-
-    mockBulkSave.mockResolvedValue({
-      success: false,
-      results: [],
-      error: 'Unauthorized: Only runsheet editors can perform this action.',
-    });
-
-    const result = await v3SaveRunsheetWithHistory({
-      channelId: 42,
-      items: [],
-      deletedItemIds: [],
-      columns: [],
-      changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
-    });
-
-    expect(result.success).toBe(false);
-    expect(result.historyRecorded).toBe(false);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('keeps the Rock save successful if the V3 store returns an HTTP error', async () => {
-    process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
-    process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
-    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
-
-    mockBulkSave.mockResolvedValue({
-      success: true,
-      results: [{ clientId: 10, rockId: 10, ok: true }],
-    });
-
-    mockFetch.mockResolvedValue(makeJsonResponse({ message: 'db down' }, 503));
-
-    const result = await v3SaveRunsheetWithHistory({
-      channelId: 42,
-      items: [],
-      deletedItemIds: [],
-      columns: [],
-      changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.storeAvailable).toBe(true);
-    expect(result.historyRecorded).toBe(false);
-    expect(result.storeError).toBeTruthy();
-  });
-
-  describe('restricted preacher notes in snapshots and snapshot summaries', () => {
-    let capturedBody: any;
-
-    beforeEach(() => {
-      process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
-      process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
-      process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
-      mockBulkSave.mockResolvedValue({ success: true, results: [{ clientId: 10, rockId: 10, ok: true }] });
-      capturedBody = null;
-      mockFetch.mockImplementation(async (_rawUrl, init) => {
-        capturedBody = JSON.parse(String(init?.body));
-        return makeJsonResponse([]);
-      });
-    });
-
-    it('strips Rock-shaped PascalCase attribute records from the RPC snapshot payload', async () => {
       const result = await v3SaveRunsheetWithHistory({
         channelId: 42,
-        items: [],
-        deletedItemIds: [],
-        columns: [],
-        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
-        snapshot: {
-          title: 'MNL Service',
-          AttributeValues: [
-            { AttributeKey: 'PreacherNotes', Value: 'SecretRockValue' },
-            { Attribute: { Key: 'PreacherNotes' }, Value: 'SecretNestedValue' },
-            { AttributeKey: 'Title', Value: 'Opening Worship' },
-          ],
-          Notes: { Key: 'PreacherNotes', Value: 'SecretObjectValue' },
-        },
-      });
-
-      expect(result.historyRecorded).toBe(true);
-      const body = JSON.stringify(capturedBody);
-      expect(body).not.toContain('SecretRockValue');
-      expect(body).not.toContain('SecretNestedValue');
-      expect(body).not.toContain('SecretObjectValue');
-      expect(capturedBody.p_snapshot).toEqual({
-        title: 'MNL Service',
-        AttributeValues: [{ AttributeKey: 'Title', Value: 'Opening Worship' }],
-      });
-    });
-
-    it('replaces a caller snapshotSummary with the fixed text when a preacher-note change is present', async () => {
-      await v3SaveRunsheetWithHistory({
-        channelId: 42,
-        items: [],
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {} }],
         deletedItemIds: [],
         columns: [],
         changes: [
-          { itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' },
-          { itemId: null, fieldKey: 'PreacherNotes', beforeValue: 'x', afterValue: 'y' },
+          { itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'SecretSermonText', summary: 'SecretSermonText' },
+          { itemId: 11, fieldKey: 'Lighting', beforeValue: '', afterValue: 'SecretSermonText' },
         ],
-        snapshot: { title: 'MNL Service' },
+        snapshot: { title: 'SecretSermonText', items: [{ Title: 'SecretSermonText' }] },
+        snapshotSummary: 'SecretSermonText',
+      });
+
+      expect(result.historyRecorded).toBe(true);
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
+      expect(capturedBody.p_entries).toEqual([
+        { item_id: 10, field_key: 'Title', before_value: 'A', after_value: 'B', summary: 'Updated Title on "B"' },
+      ]);
+      expect(capturedBody.p_snapshot).toEqual({ items: [{ id: 10, title: 'B', order: 0, attributeValues: {} }] });
+      expect(capturedBody.p_snapshot_summary).toBeNull();
+    });
+
+    it('records created and deleted items and leaves items the save did not touch out', async () => {
+      mockBulkSave.mockResolvedValue({
+        success: true,
+        results: [{ clientId: 'tmp-1', rockId: 12, ok: true }],
+      });
+      rockReads = [
+        [rockItem(10, 'Old row'), rockItem(20, 'Other editor before')],
+        [rockItem(12, 'New row'), rockItem(20, 'Other editor after')],
+      ];
+
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 'tmp-1', isNew: true, title: 'New row', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [10],
+        columns: [],
+      });
+
+      expect(capturedBody.p_entries.map((entry: any) => [entry.item_id, entry.before_value, entry.after_value])).toEqual([
+        [10, 'Old row', null],
+        [12, null, 'New row'],
+      ]);
+      expect(JSON.stringify(capturedBody)).not.toContain('Other editor');
+    });
+
+    it('skips the store write when Rock shows no change', async () => {
+      rockReads = [[rockItem(10, 'A')]];
+
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'A', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.storeAvailable).toBe(true);
+      expect(result.historyRecorded).toBe(false);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps the Rock save successful and skips history when Rock cannot be read before the save', async () => {
+      mockRockGet.mockImplementation((async (url: string) => {
+        if (url === '/ContentChannelItems') throw new Error('Rock down');
+        return { Name: 'MNL Service // October 11, 2026 // 10AM', ContentChannelTypeId: 13 };
+      }) as any);
+
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+      });
+
+      expect(mockBulkSave).toHaveBeenCalledTimes(1);
+      expect(result.success).toBe(true);
+      expect(result.historyRecorded).toBe(false);
+      expect(result.storeError).toBeTruthy();
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('keeps the Rock save successful if the V3 store returns an HTTP error', async () => {
+      rockReads = [[rockItem(10, 'A')], [rockItem(10, 'B')]];
+      mockFetch.mockResolvedValue(makeJsonResponse({ message: 'db down' }, 503));
+
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+      });
+
+      expect(result.success).toBe(true);
+      expect(result.storeAvailable).toBe(true);
+      expect(result.historyRecorded).toBe(false);
+      expect(result.storeError).toBeTruthy();
+    });
+
+    it('does not touch the V3 store when the Rock save fails', async () => {
+      rockReads = [[rockItem(10, 'A')]];
+      mockBulkSave.mockResolvedValue({
+        success: false,
+        results: [],
+        error: 'Unauthorized: Only runsheet editors can perform this action.',
+      });
+
+      const result = await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+      });
+
+      expect(result.success).toBe(false);
+      expect(result.historyRecorded).toBe(false);
+      expect(mockFetch).not.toHaveBeenCalled();
+    });
+
+    it('builds the snapshot from Rock and strips preacher-note attributes from it', async () => {
+      rockReads = [
+        [rockItem(10, 'A', { PreacherNotes: 'SecretRockValue', Lighting: 'Warm' })],
+        [rockItem(10, 'B', { PreacherNotes: 'SecretRockValue', Lighting: 'Warm' })],
+      ];
+
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'B', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+        snapshot: {},
+      });
+
+      expect(JSON.stringify(capturedBody)).not.toContain('SecretRockValue');
+      expect(capturedBody.p_snapshot).toEqual({
+        items: [{ id: 10, title: 'B', order: 0, attributeValues: { Lighting: 'Warm' } }],
+      });
+      expect(capturedBody.p_snapshot_summary).toBeNull();
+    });
+
+    it('uses the fixed snapshot summary when a preacher-note change is recorded', async () => {
+      rockReads = [
+        [rockItem(10, 'A', { PreacherNotes: 'SecretOld' })],
+        [rockItem(10, 'A', { PreacherNotes: 'SecretNew' })],
+      ];
+
+      await v3SaveRunsheetWithHistory({
+        channelId: 42,
+        items: [{ id: 10, title: 'A', order: 0, duration: 5, attributeValues: {} }],
+        deletedItemIds: [],
+        columns: [],
+        snapshot: {},
         snapshotSummary: 'Sermon note: SecretSermonText',
       });
 
       expect(capturedBody.p_snapshot_summary).toBe('Preacher notes changed');
-      expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
-    });
-
-    it('replaces the summary for a GUID or over-long preacher-notes field key', async () => {
-      for (const fieldKey of [PREACHER_NOTES_ATTRIBUTE_GUID, `${'a'.repeat(130)}PreacherNotes`]) {
-        await v3SaveRunsheetWithHistory({
-          channelId: 42,
-          items: [],
-          deletedItemIds: [],
-          columns: [],
-          changes: [{ itemId: null, fieldKey, beforeValue: 'x', afterValue: 'y' }],
-          snapshotSummary: 'SecretSermonText',
-        });
-        expect(capturedBody.p_snapshot_summary).toBe('Preacher notes changed');
-      }
-    });
-
-    it('drops a summary that quotes preacher-note text from the snapshot when notes were not edited', async () => {
-      await v3SaveRunsheetWithHistory({
-        channelId: 42,
-        items: [],
-        deletedItemIds: [],
-        columns: [],
-        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
-        snapshot: { title: 'MNL Service', PreacherNotes: 'SecretSermonText about Advent' },
-        snapshotSummary: 'Renamed; notes say SecretSermonText',
-      });
-
-      expect(capturedBody.p_snapshot_summary).toBeNull();
-      expect(JSON.stringify(capturedBody)).not.toContain('SecretSermonText');
-    });
-
-    it('keeps a caller snapshotSummary when no restricted change is present', async () => {
-      await v3SaveRunsheetWithHistory({
-        channelId: 42,
-        items: [],
-        deletedItemIds: [],
-        columns: [],
-        changes: [{ itemId: 10, fieldKey: 'Title', beforeValue: 'A', afterValue: 'B' }],
-        snapshotSummary: '  Renamed opening  ',
-      });
-
-      expect(capturedBody.p_snapshot_summary).toBe('Renamed opening');
+      expect(JSON.stringify(capturedBody)).not.toMatch(/Secret/);
     });
   });
 
@@ -378,30 +387,6 @@ describe('v3SaveRunsheetWithHistory', () => {
     expect(result.success).toBe(true);
     expect(result.storeAvailable).toBe(false);
     expect(result.storeUnavailableReason).toBe('unconfigured');
-    expect(result.historyRecorded).toBe(false);
-    expect(mockFetch).not.toHaveBeenCalled();
-  });
-
-  it('skips store write when changes is empty', async () => {
-    process.env.RUNSHEET_V3_STORE_URL = 'https://store.test.invalid';
-    process.env.RUNSHEET_V3_STORE_SERVICE_ROLE_KEY = 'service-role-secret';
-    process.env.RUNSHEET_V3_STORE_TABLE_PREFIX = 'test_v3_';
-
-    mockBulkSave.mockResolvedValue({
-      success: true,
-      results: [],
-    });
-
-    const result = await v3SaveRunsheetWithHistory({
-      channelId: 42,
-      items: [],
-      deletedItemIds: [],
-      columns: [],
-      changes: [],
-    });
-
-    expect(result.success).toBe(true);
-    expect(result.storeAvailable).toBe(true);
     expect(result.historyRecorded).toBe(false);
     expect(mockFetch).not.toHaveBeenCalled();
   });

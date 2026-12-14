@@ -244,6 +244,42 @@ export async function fetchChannelChangeLog(
     .sort((a, b) => b.revision - a.revision || b.entryIndex - a.entryIndex);
 }
 
+/**
+ * The most recently recorded `after_value` per `(itemId, fieldKey)` for the given items, keyed
+ * `${itemId}:${fieldKey}`. Recorded values were checked against Rock when written, so they are
+ * the trusted "before" for a later change that Rock alone can no longer show.
+ */
+export async function fetchLatestRecordedFieldValues(
+  config: V3StoreConfig,
+  channelId: number,
+  itemIds: number[],
+): Promise<Map<string, string | null>> {
+  const latest = new Map<string, string | null>();
+  const ids = [...new Set(itemIds)].filter((id) => Number.isSafeInteger(id) && id > 0);
+  if (ids.length === 0) return latest;
+
+  const names = buildV3StoreNames(config.tablePrefix);
+  const rows = await postgrestRequest<Pick<RawChangeLogRow, 'item_id' | 'field_key' | 'after_value'>[] | null>(
+    config,
+    {
+      method: 'GET',
+      path: names.changeLog,
+      query: {
+        channel_id: `eq.${channelId}`,
+        item_id: `in.(${ids.join(',')})`,
+        select: 'item_id,field_key,after_value',
+        order: 'revision.desc,entry_index.desc',
+        limit: 5000,
+      },
+    },
+  );
+  for (const row of asRowArray(rows)) {
+    const key = `${row.item_id}:${row.field_key}`;
+    if (!latest.has(key)) latest.set(key, row.after_value ?? null);
+  }
+  return latest;
+}
+
 export async function fetchChannelVersionHistory(
   config: V3StoreConfig,
   channelId: number,

@@ -67,6 +67,19 @@ function clearStoreEnv() {
   delete process.env.SUPABASE_SERVICE_ROLE_KEY;
 }
 
+/** A Rock `ContentChannelItem` as `loadAttributes=simple` returns it. */
+function rockItem(id: number, title: string, values: Record<string, string> = {}, order = 0) {
+  return {
+    Id: id,
+    Title: title,
+    Order: order,
+    AttributeValues: Object.fromEntries(Object.entries(values).map(([key, value]) => [key, { Value: value }])),
+  };
+}
+
+/** What Rock returns for the channel's items. */
+let rockItems: unknown[] = [];
+
 describe('V3 store change log and version history server actions', () => {
   let mockFetch: jest.MockedFunction<typeof fetch>;
 
@@ -77,7 +90,9 @@ describe('V3 store change log and version history server actions', () => {
     mockFetch = jest.fn() as jest.MockedFunction<typeof fetch>;
     global.fetch = mockFetch;
 
+    rockItems = [];
     mockRockGet.mockImplementation(async (url: string) => {
+      if (url === '/ContentChannelItems') return rockItems;
       if (url === '/ContentChannels/42') {
         return { Name: 'MNL Service // October 11, 2026 // 10AM', ContentChannelTypeId: 13 };
       }
@@ -230,6 +245,11 @@ describe('V3 store change log and version history server actions', () => {
         throw new Error(`Unexpected fetch URL: ${url}`);
       });
 
+      rockItems = [
+        rockItem(10, 'Opening Welcome', { Duration: '5' }, 0),
+        rockItem(11, 'Worship', { Notes: 'Bring acoustic guitar' }, 1),
+      ];
+
       const first = await v3RecordChanges({
         channelId: 42,
         entries: [
@@ -272,7 +292,7 @@ describe('V3 store change log and version history server actions', () => {
         actorDisplayName: 'Rico Tan',
         itemId: 11,
         fieldKey: 'Notes',
-        beforeValue: '',
+        beforeValue: null,
         afterValue: 'Bring acoustic guitar',
       });
 
@@ -343,6 +363,88 @@ describe('V3 store change log and version history server actions', () => {
       expect(serializedBody).not.toContain('NewSecret');
       expect(serializedBody).not.toContain('11111111-1111-1111-1111-111111111111');
       expect(serializedBody).not.toContain('22222222-2222-2222-2222-222222222222');
+    });
+  });
+
+  describe('entries are checked against Rock and recorded history', () => {
+    let rpcBodies: any[];
+    let latestValueRows: any[];
+
+    beforeEach(() => {
+      mockGetRockSession.mockResolvedValue(makeSession({ campus: 'MNL', editor: true }));
+      rpcBodies = [];
+      latestValueRows = [];
+      mockFetch.mockImplementation(async (rawUrl, init) => {
+        const url = String(rawUrl);
+        if (url.includes('/rest/v1/test_v3_change_log')) return makeJsonResponse(latestValueRows);
+        rpcBodies.push(JSON.parse(String(init?.body)));
+        return makeJsonResponse([]);
+      });
+    });
+
+    it('rejects preacher-note text relabelled as an ordinary field that Rock does not hold', async () => {
+      rockItems = [rockItem(10, 'Welcome', { Lighting: 'Warm' })];
+
+      for (const entry of [
+        { itemId: 10, fieldKey: 'Title', beforeValue: 'Welcome', afterValue: 'SecretSermonText' },
+        { itemId: 10, fieldKey: 'Lighting', afterValue: 'SecretSermonText' },
+        { itemId: 10, fieldKey: 'MadeUpField', afterValue: 'SecretSermonText' },
+        { itemId: null, fieldKey: 'Title', afterValue: 'SecretSermonText' },
+        { itemId: 77, fieldKey: 'Title', afterValue: 'SecretSermonText' },
+      ]) {
+        const res = await v3RecordChanges({ channelId: 42, entries: [entry] });
+        expect(res).toEqual({ success: false, available: true, error: 'Change entries do not match the saved runsheet.' });
+      }
+      expect(rpcBodies).toEqual([]);
+    });
+
+    it('records Rock values and the last recorded before value, ignoring caller text and snapshots', async () => {
+      rockItems = [rockItem(10, 'Opening Welcome', { PreacherNotes: 'SecretRockNote' })];
+      latestValueRows = [{ item_id: 10, field_key: 'Title', after_value: 'Welcome' }];
+
+      const res = await v3RecordChanges({
+        channelId: 42,
+        entries: [
+          {
+            itemId: 10,
+            fieldKey: 'Title',
+            beforeValue: 'SecretSermonText',
+            afterValue: 'Opening Welcome',
+            summary: 'SecretSermonText',
+            itemLabel: 'SecretSermonText',
+          },
+        ],
+        snapshot: { title: 'SecretSermonText' },
+        snapshotSummary: 'SecretSermonText',
+      });
+
+      expect(res.success).toBe(true);
+      expect(rpcBodies).toHaveLength(1);
+      const body = rpcBodies[0];
+      expect(JSON.stringify(body)).not.toMatch(/Secret/);
+      expect(body.p_entries).toEqual([
+        {
+          item_id: 10,
+          field_key: 'Title',
+          before_value: 'Welcome',
+          after_value: 'Opening Welcome',
+          summary: 'Updated Title on "Opening Welcome"',
+        },
+      ]);
+      expect(body.p_snapshot).toEqual({ items: [{ id: 10, title: 'Opening Welcome', order: 0, attributeValues: {} }] });
+      expect(body.p_snapshot_summary).toBeNull();
+    });
+
+    it('records a deleted item with no after value, and rejects one that claims a value', async () => {
+      rockItems = [];
+      latestValueRows = [{ item_id: 12, field_key: 'Title', after_value: 'Old row' }];
+
+      expect((await v3RecordChanges({ channelId: 42, entries: [{ itemId: 12, fieldKey: 'Title', afterValue: 'x' }] })).success).toBe(false);
+      const res = await v3RecordChanges({ channelId: 42, entries: [{ itemId: 12, fieldKey: 'Title', afterValue: null }] });
+
+      expect(res.success).toBe(true);
+      expect(rpcBodies).toHaveLength(1);
+      expect(rpcBodies[0].p_entries[0]).toMatchObject({ item_id: 12, before_value: 'Old row', after_value: null });
     });
   });
 
@@ -455,9 +557,10 @@ describe('V3 store change log and version history server actions', () => {
       expect(logRes.entries).toEqual([]);
 
       mockFetch.mockResolvedValue(makeJsonResponse({ message: 'db down' }, 503));
+      rockItems = [rockItem(10, 'X')];
       const writeErr = await v3RecordChanges({
         channelId: 42,
-        entries: [{ fieldKey: 'Title', afterValue: 'X' }],
+        entries: [{ itemId: 10, fieldKey: 'Title', afterValue: 'X' }],
       });
       const logErr = await v3GetChangeLog(42);
       const histErr = await v3GetVersionHistory(42);
