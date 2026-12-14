@@ -439,6 +439,15 @@
   }
 }
 
+/* 600-899: the editor is a right-hand drawer (editor.css sets its width). The
+   under-900 rule above sets inset: 0, so release the left edge here, whatever
+   order the two stylesheets load in. */
+@media (min-width: 600px) and (max-width: 899px) {
+  .v3 .v3-ws-editor {
+    left: auto;
+  }
+}
+
 @media (min-width: 900px) and (max-width: 1179px) {
   .v3 .v3-ws-editor {
     position: fixed;
