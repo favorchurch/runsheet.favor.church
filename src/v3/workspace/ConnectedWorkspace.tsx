@@ -169,6 +169,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     client: awarenessClient,
     onRemoteChange: router.refresh,
     editingItemId,
+    loadedAt: plan.loadedAt,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyItems = useMemo<MenuItem[]>(
