@@ -405,6 +405,47 @@ describe('saveField change history', () => {
     expect(store.appended).toHaveLength(0);
   });
 
+  it('reports and records a write Rock committed even when the save then fails', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      await originalPatch(url, body);
+      // Rock applied the PATCH, then the save failed afterwards (lost response or a post-write check).
+      if (url.startsWith('/AttributeValues/')) throw new Error('lease lost after PATCH');
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' });
+
+      expect(result).toEqual({ status: 'saved', itemId: 1, field: 'AUDIO', value: '<p>Off</p>', history: { recorded: true, revision: 1 } });
+      expect(store.appended).toHaveLength(1);
+      expect(store.appended[0].p_entries).toEqual([
+        expect.objectContaining({ item_id: 1, field_key: 'AUDIO', before_value: '<p>Mics on</p>', after_value: '<p>Off</p>' }),
+      ]);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
+  it('still fails, recording nothing, when the failed save did not reach Rock', async () => {
+    const store = configureStore();
+    const originalPatch = fakeRock.patch;
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) throw new Error('Rock unavailable');
+      return originalPatch(url, body);
+    };
+    try {
+      const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Off</p>' }).catch(
+        (error: unknown) => ({ thrown: error }),
+      );
+
+      expect(result).not.toMatchObject({ status: 'saved' });
+      expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Mics on</p>');
+      expect(store.appended).toHaveLength(0);
+    } finally {
+      fakeRock.patch = originalPatch;
+    }
+  });
+
   it('rejects malformed input before touching Rock', async () => {
     const result = await saveField({ channelId: -1, itemId: 1, field: 'AUDIO', baseValue: '', value: '' });
     expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });

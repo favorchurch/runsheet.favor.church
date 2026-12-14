@@ -334,8 +334,27 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
     };
   }
 
-  const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)]);
-  if (!write.ok) return write.failure;
+  const reflectsThisWrite = (stored: { candidates: string[] }) =>
+    stored.candidates.some((candidate) => fieldValuesEqual(kind, input.value, candidate) || sameRenderedText(kind, input.value, candidate));
+
+  let writeFailure: PlanActionFailure | null = null;
+  let writeError: unknown = null;
+  try {
+    const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)]);
+    if (!write.ok) writeFailure = write.failure;
+  } catch (error) {
+    writeError = error;
+  }
+  if (writeFailure || writeError) {
+    // The write can fail or throw after Rock already committed it (a lost response, or a check that
+    // runs after the PATCH). Read Rock back: a committed value is a save, reported and recorded as one.
+    const committed = await readItem(item.Id).catch(() => null);
+    if (committed?.ContentChannelId === ctx.channelId && reflectsThisWrite(storedValue(committed, kind, key))) {
+      return finishSavedField(ctx, item, kind, key, current.display, committed);
+    }
+    if (writeFailure) return writeFailure;
+    throw writeError;
+  }
 
   const readBack = await readItem(item.Id);
   if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
@@ -343,10 +362,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
 
   // Rock's value either reflects this write (possibly re-encoded) or another writer replaced it
   // between the write and the read-back. Report the latter as a conflict and do not write again.
-  const reflectsThisWrite = saved.candidates.some(
-    (candidate) => fieldValuesEqual(kind, input.value, candidate) || sameRenderedText(kind, input.value, candidate),
-  );
-  if (!reflectsThisWrite) {
+  if (!reflectsThisWrite(saved)) {
     const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
     const producedSaved = entry !== null && saved.candidates.some((candidate) => fieldValuesEqual(kind, entry.afterValue, candidate));
     return {
@@ -358,18 +374,24 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
     };
   }
 
-  const history = fieldValuesEqual(kind, current.display, saved.display)
+  return finishSavedField(ctx, item, kind, key, current.display, readBack);
+}
+
+/** A field write Rock committed: returns Rock's read-back and records the change set. */
+async function finishSavedField(
+  ctx: PlanWriteContext,
+  item: RockItem,
+  kind: PlanFieldKind,
+  key: string,
+  before: string,
+  readBack: RockItem,
+): Promise<SaveFieldResult> {
+  const saved = storedValue(readBack, kind, key);
+  const history = fieldValuesEqual(kind, before, saved.display)
     ? ({ recorded: false, reason: 'unchanged' } as const)
     : await recordPlanChanges(ctx, [
-        {
-          itemId: item.Id,
-          fieldKey: key,
-          beforeValue: current.display,
-          afterValue: saved.display,
-          itemLabel: htmlToPlainText(itemTitle(readBack)),
-        },
+        { itemId: item.Id, fieldKey: key, beforeValue: before, afterValue: saved.display, itemLabel: htmlToPlainText(itemTitle(readBack)) },
       ]);
-
   return { status: 'saved', itemId: item.Id, field: key, value: saved.display, history };
 }
 
