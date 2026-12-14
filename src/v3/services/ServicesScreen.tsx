@@ -1,0 +1,306 @@
+'use client';
+
+import {
+  BuildingOffice2Icon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ExclamationCircleIcon,
+  LockClosedIcon,
+  PlusIcon,
+  UserIcon,
+} from '@heroicons/react/24/outline';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useId, useMemo, useState } from 'react';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { RunsheetKind } from '@/lib/runsheetKind';
+import { PageHeader } from '@/v3/shell/PageHeader';
+import { Button, DateTile, Dot, Menu, Note, cx } from '@/v3/ui';
+import { TemplatesSection } from '@/v3/templates/TemplatesSection';
+import { TemplateFormDialog } from '@/v3/templates/TemplateDialogs';
+import { templateHref } from '@/v3/templates/model';
+import type { TemplateActions, TemplateCampusOptions } from '@/v3/templates/types';
+import {
+  CAMPUS_NAMES,
+  KIND_FILTERS,
+  dateTileParts,
+  filterGroups,
+  serviceRowMeta,
+  serviceRowTitle,
+  type ServiceRowView,
+} from './model';
+import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
+import type { ServiceActions, ServicesPageData } from './types';
+
+export interface ServicesScreenProps {
+  data: ServicesPageData;
+  serviceActions: ServiceActions;
+  templateActions: TemplateActions;
+  /** Fixtures: open with a sheet showing. */
+  initialSheet?: 'newService' | 'newTemplate' | null;
+  /** Fixtures: extra New service sheet state (entries, errors, alert, loaded schedules). */
+  sheetProps?: Partial<NewServiceSheetProps>;
+  /** Clock for date defaults and "updated" labels; fixtures pin it. */
+  now?: Date;
+}
+
+/**
+ * Services (SPEC section 6, M12, D04, D19): search, type filter, a campus switcher for people with
+ * several campuses, and Today, This week, Later and Archived groups with row flags. Planners also
+ * get New service, the archived toggle and Templates; nobody else sees those controls.
+ */
+export function ServicesScreen({
+  data,
+  serviceActions,
+  templateActions,
+  initialSheet = null,
+  sheetProps,
+  now,
+}: ServicesScreenProps) {
+  const router = useRouter();
+  const searchId = useId();
+  const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
+  const [query, setQuery] = useState('');
+  const [type, setType] = useState<RunsheetKind | ''>('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [sheet, setSheet] = useState(initialSheet);
+
+  const multiCampus = data.campuses.length > 1;
+  const filtering = Boolean(query.trim() || type);
+  const groups = useMemo(
+    () => filterGroups(data.groups, { campus, type: type || null, query, showArchived: data.canPlan && showArchived }),
+    [data.groups, campus, type, query, showArchived, data.canPlan],
+  );
+  const templateCampuses: TemplateCampusOptions[] = data.planning.map((p) => ({ campus: p.campus, types: p.types }));
+  const canCreate = data.canPlan && data.planning.length > 0;
+
+  const header = (
+    <PageHeader
+      title="Services"
+      actions={
+        multiCampus && campus ? (
+          <Menu
+            label={`Campus: ${CAMPUS_NAMES[campus]}`}
+            triggerClassName="v3-btn v3-campus-btn"
+            selectable
+            trigger={
+              <>
+                <BuildingOffice2Icon aria-hidden="true" className="v3-ic" />
+                <span>{CAMPUS_NAMES[campus]}</span>
+                <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
+              </>
+            }
+            items={data.campuses.map((c) => ({
+              id: c,
+              label: CAMPUS_NAMES[c],
+              selected: c === campus,
+              onSelect: () => setCampus(c),
+            }))}
+          />
+        ) : campus && data.canPlan ? (
+          <span className="v3-campus-label">
+            <BuildingOffice2Icon aria-hidden="true" className="v3-ic" />
+            {CAMPUS_NAMES[campus]}
+          </span>
+        ) : null
+      }
+    />
+  );
+
+  if (data.error) {
+    return (
+      <>
+        {header}
+        <div className="v3-page v3-svcs">
+          <div className="v3-svcs-err" role="alert">
+            <Note tone="bad">
+              <span>{data.error}</span>
+            </Note>
+            <Button onClick={() => router.refresh()}>Try again</Button>
+          </div>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <>
+      {header}
+      <div className="v3-page v3-svcs">
+        <div className="v3-svcs-tools">
+          <label className="v3-vh" htmlFor={searchId}>
+            Search services
+          </label>
+          <input
+            id={searchId}
+            className="v3-inp v3-svcs-search"
+            type="search"
+            placeholder="Search services"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <select
+            aria-label="Type"
+            className="v3-inp v3-svcs-type"
+            value={type}
+            onChange={(e) => setType(e.target.value as RunsheetKind | '')}
+          >
+            <option value="">All types</option>
+            {KIND_FILTERS.map((k) => (
+              <option key={k.value} value={k.value}>
+                {k.label}
+              </option>
+            ))}
+          </select>
+          {canCreate ? (
+            <Button
+              variant="primary"
+              className="v3-svcs-new"
+              icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+              onClick={() => setSheet('newService')}
+            >
+              New service
+            </Button>
+          ) : null}
+        </div>
+        {data.canPlan && data.planningError ? (
+          <div role="alert">
+            <Note tone="bad">
+              <span>{data.planningError}</span>
+            </Note>
+          </div>
+        ) : null}
+        {data.canPlan ? (
+          <label className="v3-pick v3-svcs-arch">
+            <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
+            <span>Show archived services</span>
+          </label>
+        ) : null}
+
+        {groups.length === 0 ? (
+          <div className="v3-svcs-empty">
+            {filtering ? (
+              <>
+                <p className="v3-b">No services match.</p>
+                <Button
+                  variant="quiet"
+                  onClick={() => {
+                    setQuery('');
+                    setType('');
+                  }}
+                >
+                  Clear search and type
+                </Button>
+              </>
+            ) : (
+              <>
+                <p className="v3-b">No upcoming services{campus ? ` for ${CAMPUS_NAMES[campus]}` : ''}.</p>
+                <p className="v3-small v3-muted">
+                  {canCreate ? 'New service plans one from a Rock schedule.' : 'Services you can view appear here.'}
+                </p>
+              </>
+            )}
+          </div>
+        ) : (
+          groups.map((group) => (
+            <section key={group.key} className="v3-svcs-grp" aria-labelledby={`${searchId}-${group.key}`}>
+              <h2 id={`${searchId}-${group.key}`} className="v3-svcs-grp-h">
+                {group.label}
+              </h2>
+              <ul className="v3-list">
+                {group.services.map((row) => (
+                  <ServiceListRow key={row.id} row={row} today={group.key === 'today'} />
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
+
+        {data.canPlan ? (
+          <TemplatesSection
+            campus={campus}
+            templates={data.templates}
+            error={data.templatesError}
+            onNew={canCreate ? () => setSheet('newTemplate') : undefined}
+            currentYear={(now ?? new Date()).getFullYear()}
+          />
+        ) : null}
+      </div>
+
+      {canCreate ? (
+        <>
+          <NewServiceSheet
+            open={sheet === 'newService'}
+            onClose={() => setSheet(null)}
+            planning={data.planning}
+            templates={data.templates}
+            initialCampus={campus}
+            actions={serviceActions}
+            now={now}
+            {...sheetProps}
+          />
+          <TemplateFormDialog
+            open={sheet === 'newTemplate'}
+            mode="new"
+            onClose={() => setSheet(null)}
+            campuses={templateCampuses}
+            initialCampus={campus}
+            templates={data.templates}
+            serviceSources={data.serviceSources}
+            actions={templateActions}
+            onSaved={(template) => router.push(templateHref(template.id))}
+          />
+        </>
+      ) : null}
+    </>
+  );
+}
+
+/** One service: date tile, title, meta line and flags; opens the service workspace. */
+export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boolean }) {
+  const tile = dateTileParts(row.date, today);
+  const { youServe, changed, keyRolesUnfilled, teamOnly } = row.flags;
+  const hasFlags = youServe || changed || keyRolesUnfilled || teamOnly;
+  return (
+    <li>
+      <Link href={`/services/${row.id}`} className="v3-lrow">
+        <span className={cx('v3-svc-dt', today && 'v3-svc-dt-today')}>
+          {tile ? <DateTile weekday={tile.weekday} day={tile.day} month={tile.month} label={tile.label} /> : null}
+        </span>
+        <span className="v3-lrow-main">
+          <span className="v3-row-t">{serviceRowTitle(row)}</span>
+          <span className="v3-row-m">{serviceRowMeta(row)}</span>
+          {hasFlags ? (
+            <span className="v3-flags">
+              {youServe ? (
+                <span className="v3-flag">
+                  <UserIcon aria-hidden="true" className="v3-ic-s" />
+                  {row.youServeRole ? `You serve: ${row.youServeRole}` : 'You serve'}
+                </span>
+              ) : null}
+              {changed ? (
+                <span className="v3-flag v3-flag-chg">
+                  <Dot />
+                  {row.changedLabel ?? 'Changed'}
+                </span>
+              ) : null}
+              {keyRolesUnfilled ? (
+                <span className="v3-flag v3-flag-warn">
+                  <ExclamationCircleIcon aria-hidden="true" className="v3-ic-s" />
+                  {row.keyRolesLabel ?? 'Key roles unfilled'}
+                </span>
+              ) : null}
+              {teamOnly ? (
+                <span className="v3-flag">
+                  <LockClosedIcon aria-hidden="true" className="v3-ic-s" />
+                  {teamOnly} team only
+                </span>
+              ) : null}
+            </span>
+          ) : null}
+        </span>
+        <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
+      </Link>
+    </li>
+  );
+}

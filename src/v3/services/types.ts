@@ -1,0 +1,43 @@
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { CreateServiceInput, CreateServiceResult } from '@/server-actions/v3/services/createService';
+import type { GetScheduleChoicesResult } from '@/server-actions/v3/services/getScheduleChoices';
+import type { CampusPlanningOptions } from '@/server-actions/v3/services/planningOptions';
+import type { TemplateView } from '@/v3/templates/model';
+import type { ServiceGroupView } from './model';
+
+export type { CampusPlanningOptions, CreateServiceResult, GetScheduleChoicesResult };
+
+/**
+ * Server actions the New service sheet calls. The page passes the real ones; fixtures and tests
+ * pass fakes, so nothing under src/v3/services reaches Rock on its own.
+ */
+export interface ServiceActions {
+  getScheduleChoices: (input: { campus: string; type: string; date: string }) => Promise<GetScheduleChoicesResult>;
+  createService: (input: CreateServiceInput) => Promise<CreateServiceResult>;
+}
+
+/** A service a new template may copy (planners, services they may edit). */
+export interface ServiceSource {
+  id: number;
+  campus: RunsheetCampusCode;
+  label: string;
+}
+
+/** Everything the Services screen renders, loaded on the server per request. */
+export interface ServicesPageData {
+  /** Set when the list could not be loaded; the screen shows it with Try again. */
+  error?: string;
+  groups: ServiceGroupView[];
+  /** Campuses with services or planning rights; the switcher shows when there are several. */
+  campuses: RunsheetCampusCode[];
+  /** The campus the screen opens on. */
+  initialCampus: RunsheetCampusCode | null;
+  /** Planners see New service, the archived toggle and Templates. */
+  canPlan: boolean;
+  planning: CampusPlanningOptions[];
+  /** Set when Rock's planning options could not be read: New service and New template are not offered. */
+  planningError?: string;
+  templates: TemplateView[];
+  templatesError?: string;
+  serviceSources: ServiceSource[];
+}
