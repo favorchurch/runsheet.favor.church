@@ -367,6 +367,51 @@ describe('J7 and J8: no bypass', () => {
   });
 });
 
+describe('bulk edit gate after the T14 restack', () => {
+  const BEFORE = at(7, 15); // the 9:00 AM service has not started: no read-first
+  const emptyPlan = (canEdit: boolean) => ({ ...fixturePlan({ canEdit, startMinutes: 480 }), channelId: 2291, activities: [] });
+
+  it('C14: an editable plan with no actions to save with gets no grid, even asked for Bulk edit', () => {
+    render(<Harness clock={BEFORE} layout="bulk" extra={{ actions: undefined }} />);
+    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+  });
+
+  it('J8: a viewer on an empty runsheet asked for Bulk edit gets the empty state, no grid', () => {
+    render(<Harness canEdit={false} layout="bulk" extra={{ plan: emptyPlan(false) }} />);
+    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+  });
+
+  it('J7: reading first, an empty runsheet asked for Bulk edit shows no grid until Edit', () => {
+    render(<Harness layout="bulk" extra={{ plan: emptyPlan(true) }} />);
+    expect(screen.getByText('Turn on Edit to add the first activity.')).toBeInTheDocument();
+    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    fireEvent.click(editButton());
+    expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
+  });
+
+  it('opens the side editor for an add from the timeline when Bulk edit has no grid to show', async () => {
+    render(<Harness clock={BEFORE} layout="bulk" extra={{ renderBulk: undefined }} />);
+    const adds = screen.getAllByRole('button', { name: 'Add activity' });
+    fireEvent.click(adds[adds.length - 1]);
+    expect(await screen.findByText('Editing New activity')).toBeInTheDocument();
+  });
+
+  it('an add that lands after switching to Bulk edit queues no hidden side editor', async () => {
+    let land: (value: { status: 'saved'; itemId: number }) => void = () => undefined;
+    const plan = { ...fixturePlan({ canEdit: true, startMinutes: 480 }), channelId: 2291 };
+    const actions = { ...fixtureActions(plan), addActivity: jest.fn(() => new Promise<{ status: 'saved'; itemId: number }>((r) => (land = r))) };
+    render(<Harness clock={BEFORE} extra={{ actions }} />);
+    const adds = screen.getAllByRole('button', { name: 'Add activity' });
+    fireEvent.click(adds[adds.length - 1]);
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    await act(async () => land({ status: 'saved', itemId: 4242 }));
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    expect(screen.queryByText('Editing New activity')).not.toBeInTheDocument();
+  });
+});
+
 describe('C5 and J9: menus under read-first', () => {
   it('C5: More shows Share, Export PDF, Version history, Duplicate, Compare, then the caption', () => {
     render(<Harness withMenu entry="link" />);

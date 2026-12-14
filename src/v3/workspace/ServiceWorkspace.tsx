@@ -301,9 +301,12 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
   // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
-  // layout or open activity was asked for.
-  const editorAllowed = plan.canEdit && !readFirst;
+  // layout or open activity was asked for, and never without the actions to save with.
+  const editorAllowed = canEdit;
   const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // An add resolves later: the layout shown then decides whether its side editor opens.
+  const bulkRef = useRef(bulk);
+  bulkRef.current = bulk;
   // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
   const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
   useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
@@ -450,7 +453,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
     // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
-    if (renderEditor && !bulk) setEditingId(id);
+    if (renderEditor && !bulkRef.current) setEditingId(id);
     actions?.refresh?.();
   };
 
