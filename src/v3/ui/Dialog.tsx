@@ -6,8 +6,23 @@ import { IconButton } from './Button';
 import { cx } from './cx';
 import { getTabbable } from './focus';
 
-/** Open dialogs, innermost last. Only the innermost one handles Escape and traps Tab. */
-const openStack: object[] = [];
+/** Panels of open dialogs, in the order their effects ran. */
+const openPanels: HTMLElement[] = [];
+
+/**
+ * The dialog that owns Escape and the Tab trap: the most recently opened panel that has no other
+ * open panel inside it. Containment wins over effect order, because React runs a nested dialog's
+ * effect before its parent's when both open in the same commit.
+ */
+function topmostPanel(): HTMLElement | undefined {
+  const leaves = openPanels.filter((panel) => !openPanels.some((other) => other !== panel && panel.contains(other)));
+  return leaves[leaves.length - 1];
+}
+
+function focusInto(panel: HTMLElement, preferred?: HTMLElement | null) {
+  const tabbable = getTabbable(panel);
+  (preferred ?? tabbable[1] ?? tabbable[0] ?? panel).focus();
+}
 
 export interface DialogProps {
   open: boolean;
@@ -51,21 +66,19 @@ export function Dialog({
   returnFocusTarget.current = returnFocusRef;
 
   useEffect(() => {
-    if (!open) return;
-    const token = {};
-    openStack.push(token);
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const panel = panelRef.current;
-    if (panel) {
-      const tabbable = getTabbable(panel);
-      const target = initialFocusRef?.current ?? tabbable[1] ?? tabbable[0] ?? panel;
-      target.focus();
-    }
+    if (!open || !panel) return;
+    // A nested dialog that opened in the same commit already holds focus: leave it there.
+    const hasOpenChild = openPanels.some((other) => panel.contains(other));
+    const opener =
+      !hasOpenChild && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    openPanels.push(panel);
+    if (!hasOpenChild) focusInto(panel, initialFocusRef?.current);
 
     // Bubble phase on document: widgets inside the dialog (a Menu) see Escape first and mark it
     // handled with preventDefault, so one Escape closes only the innermost layer.
     const onKeyDown = (event: KeyboardEvent) => {
-      if (openStack[openStack.length - 1] !== token) return;
+      if (topmostPanel() !== panel) return;
       if (event.key === 'Escape') {
         if (event.defaultPrevented) return;
         event.preventDefault();
@@ -95,9 +108,12 @@ export function Dialog({
 
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      openStack.splice(openStack.indexOf(token), 1);
+      openPanels.splice(openPanels.indexOf(panel), 1);
       const back = returnFocusTarget.current?.current ?? opener;
-      if (back && back.isConnected) back.focus();
+      const top = topmostPanel();
+      // Focus never lands behind a dialog that is still open.
+      if (back && back.isConnected && (!top || top.contains(back))) back.focus();
+      else if (top) focusInto(top);
     };
     // Focus handling runs once per open; refs are read at open and close time.
     // eslint-disable-next-line react-hooks/exhaustive-deps
