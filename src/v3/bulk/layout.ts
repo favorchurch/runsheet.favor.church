@@ -86,8 +86,10 @@ export function locateLeft(columnLeft: number, stickyWidth: number): number {
 }
 
 /** The thin campus time row of a running service in the grid (SPEC 13.5, R8). */
-export function gridTimeLine(minutes: number, campusName: string): string {
-  return `${formatClock(Math.floor(minutes))} ${campusName} time. Rows above were planned for earlier.`;
+export function gridTimeLine(minutes: number, campusName: string, rowsAbove = true): string {
+  const time = `${formatClock(Math.floor(minutes))} ${campusName} time.`;
+  // Before the first row nothing is above it to speak of.
+  return rowsAbove ? `${time} Rows above were planned for earlier.` : time;
 }
 
 /** What tapping a view-only cell explains (SPEC 13.5, R6-G15). */

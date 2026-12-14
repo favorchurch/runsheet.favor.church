@@ -60,4 +60,7 @@ describe('gridTimeLine', () => {
   it('says the campus time and that rows above were planned for earlier', () => {
     expect(gridTimeLine(9 * 60 + 47.6, 'Manila')).toBe('9:47 AM Manila time. Rows above were planned for earlier.');
   });
+  it('says only the campus time before the first row', () => {
+    expect(gridTimeLine(8 * 60 + 5, 'Manila', false)).toBe('8:05 AM Manila time.');
+  });
 });

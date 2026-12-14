@@ -42,6 +42,35 @@ function cssVar(name: string): string | undefined {
   return match?.[1].trim();
 }
 
+/** Absolute and font-relative lengths (viewport units and % are layout, not the size scale). */
+const RAW_LENGTH = /(?<![\w-])-?\d*\.?\d+(?:px|r?em|ch|ex|pt|pc|cm|mm|in)\b/gi;
+
+/**
+ * Literal lengths in CSS outside @media preludes. 1px and 2px pass only as hairlines or optical
+ * nudges: never as a type size and never inside calc(), where they would bend a scale token.
+ */
+function rawCssLengths(css: string): string[] {
+  const body = css.replace(/@media[^{]*/g, '');
+  return [...body.matchAll(RAW_LENGTH)]
+    .filter((match) => {
+      if (!/^[12]px$/i.test(match[0])) return true;
+      const index = match.index ?? 0;
+      const declStart = Math.max(...[';', '{', '}'].map((ch) => body.lastIndexOf(ch, index))) + 1;
+      const decl = body.slice(declStart, index);
+      return /^\s*(?:font|line-height)\b/i.test(decl) || /calc\(/i.test(decl);
+    })
+    .map((match) => match[0]);
+}
+
+const BREAKPOINTS = ['599px', '600px', '899px', '900px', '1179px', '1180px'];
+
+/** Media queries cannot read variables, so every length in a query must be a SPEC section 4 width. */
+function offScaleBreakpoints(css: string): string[] {
+  return (css.match(/@media[^{]*/g) ?? [])
+    .flatMap((query) => query.match(/\d*\.?\d+[a-z]+/gi) ?? [])
+    .filter((len) => !BREAKPOINTS.includes(len));
+}
+
 function walk(dir: string): string[] {
   return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const full = path.join(dir, entry.name);
@@ -70,6 +99,10 @@ describe('V3 tokens (SPEC section 3)', () => {
       expect(cssVar(`s${index + 1}`)).toBe(`${px}px`);
       expect(tailwind.theme.extend.spacing[`v3-${index + 1}`]).toBe(`var(--s${index + 1})`);
     });
+    // Prose lengths are font-relative in the prototype, so they live here rather than as raw em/ch.
+    expect(cssVar('measure')).toBe('62ch');
+    expect(cssVar('prose-indent')).toBe('1.3em');
+    expect(cssVar('prose-gap')).toBe('0.35em');
     expect(cssVar('r1')).toBe('6px');
     expect(cssVar('r2')).toBe('12px');
     expect(tailwind.theme.extend.borderRadius['v3-control']).toBe('var(--r1)');
@@ -105,6 +138,28 @@ describe('V3 tokens (SPEC section 3)', () => {
   });
 });
 
+describe('raw length scan', () => {
+  it('flags em, rem, ch and px spacing but allows hairlines, tokens, viewport units and breakpoints', () => {
+    const sample = `.a { padding: 0 1.3em; margin-top: 0.35em; gap: 1rem; max-width: 62ch; top: -12px; left: 3EM; }
+      .b { border: 1px solid; outline-width: 2px; width: 100vw; height: 92dvh; gap: var(--s2); }
+      @media (min-width: 900px) { .c { flex: 1; } }`;
+    expect(rawCssLengths(sample)).toEqual(['1.3em', '0.35em', '1rem', '62ch', '-12px', '3EM']);
+  });
+
+  it('rejects 1px and 2px as type sizes or inside calc() but keeps hairlines and nudges', () => {
+    const sample = `.a { padding: calc(var(--s2) + 2px) var(--s3); font-size: calc(var(--t-xs) - 1px); }
+      .b { font-size: 2px; top: calc(var(--row-min) + 1px); }
+      .c { border-top: 1px solid; margin-top: 2px; gap: 2px; transform: translateY(1px); width: 1px; }`;
+    expect(rawCssLengths(sample)).toEqual(['2px', '1px', '2px', '1px']);
+  });
+
+  it('flags breakpoints off the SPEC widths in any unit', () => {
+    const sample = `@media (min-width: 900px) and (max-width: 1179px) {} @media (min-width: 56.25em) {}
+      @media (max-width: 640px) {} @media (prefers-reduced-motion: reduce) {}`;
+    expect(offScaleBreakpoints(sample)).toEqual(['56.25em', '640px']);
+  });
+});
+
 describe('no raw values outside tokens.css', () => {
   const files = walk(V3).filter((file) => /\.(css|tsx?|jsx?)$/.test(file) && file !== TOKENS_FILE);
 
@@ -119,18 +174,16 @@ describe('no raw values outside tokens.css', () => {
     // Tailwind arbitrary values bypass the theme.
     expect(source.match(/-\[[^\]]*\d(?:px|rem|em)\]/g) ?? []).toEqual([]);
     if (rel.endsWith('.css')) {
-      // Media queries cannot read variables, so breakpoints must be the SPEC section 4 widths.
-      const media = source.match(/@media[^{]*/g) ?? [];
-      for (const query of media) {
-        for (const width of query.match(/\d+px/g) ?? []) {
-          expect(['599px', '600px', '899px', '900px', '1179px', '1180px']).toContain(width);
-        }
-      }
-      // Outside media queries only hairlines may be literal; every other length comes from a token.
-      const lengths = (source.replace(/@media[^{]*/g, '').match(/(?<![\w-])\d*\.?\d+(?:px|rem)\b/g) ?? []).filter(
-        (len) => len !== '1px' && len !== '2px',
-      );
-      expect(lengths).toEqual([]);
+      expect(offScaleBreakpoints(source)).toEqual([]);
+      // Outside media queries only hairlines and nudges may be literal; every other length is a token.
+      expect(rawCssLengths(source)).toEqual([]);
+    } else {
+      // Inline style strings in components must not carry lengths either.
+      expect(source.match(/['"`][^'"`\n]*?\d(?:px|r?em|ch|ex|pt|pc|cm|mm|in)\b[^'"`\n]*['"`]/gi) ?? []).toEqual([]);
+    }
+    // --f-display is read only by the permitted rules in v3.css (and declared in tokens.css).
+    if (!rel.endsWith('v3.css')) {
+      expect(source).not.toMatch(/--f-display|font-v3-display/);
     }
   });
 });
