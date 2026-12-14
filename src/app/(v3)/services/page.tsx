@@ -10,8 +10,9 @@ import {
   duplicateTemplate,
   updateTemplateSettings,
 } from '@/server-actions/v3/templates/templateActions';
+import { eventAccess } from '@/v3/events/access';
 import { loadServicesPage } from '@/v3/services/loadServicesPage';
-import { ServicesScreen } from '@/v3/services/ServicesScreen';
+import { ServicesPageClient } from '@/v3/services/ServicesPageClient';
 import { requireV3User } from '@/v3/signin/gate';
 
 // Access and the list are read per request, never from a build-time snapshot.
@@ -21,8 +22,9 @@ export default async function ServicesPage() {
   const user = await requireV3User('/services');
   const data = await loadServicesPage(user);
   return (
-    <ServicesScreen
+    <ServicesPageClient
       data={data}
+      eventAccess={eventAccess(user)}
       serviceActions={{ getScheduleChoices, createService, getBatchOptions, createBatch }}
       templateActions={{ createTemplate, updateTemplateSettings, duplicateTemplate, deleteTemplate }}
     />

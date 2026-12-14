@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import { canUserEditRunsheet } from '@/lib/permissions';
 import '@/v3/home/home.css';
+import { eventAccess } from '@/v3/events/access';
 import { HomePageClient } from '@/v3/home/HomePageClient';
 import { loadHomeSections } from '@/v3/home/loadHome';
 import '@/v3/roster/roster.css';
@@ -30,6 +31,7 @@ export default async function HomePage() {
       services={sections.services}
       changes={sections.changes}
       loadedAt={roster.loadedAt}
+      eventAccess={eventAccess(user)}
     />
   );
 }

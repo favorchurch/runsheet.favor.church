@@ -68,6 +68,17 @@
   width: var(--s7);
 }
 
+/* #149 event entries: Suggest an event, pending suggestions */
+.v3 .v3-home-events {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  margin-top: var(--s4);
+}
+.v3 .v3-home-events:empty {
+  display: none;
+}
+
 /* planners who serve, under 900: compact serving line first (M02) */
 .v3 .v3-serve-strip {
   display: grid;
