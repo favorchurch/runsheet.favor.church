@@ -5,7 +5,7 @@ import { computePresenceExpiry, filterActivePresence } from '@/lib/v3/store/pres
 import {
   sanitizeChangeEntry,
   sanitizeSnapshotSummary,
-  sanitizeSnapshotWithRemovedText,
+  sanitizeSnapshotWithRedactions,
 } from '@/lib/v3/store/redaction';
 import type {
   V3ChangeEntryInput,
@@ -165,10 +165,10 @@ export async function appendChannelChanges(
     };
   });
 
-  const { snapshot: sanitizedSnapshot, removedText } =
+  const { snapshot: sanitizedSnapshot, redacted } =
     params.snapshot != null
-      ? sanitizeSnapshotWithRemovedText(params.snapshot)
-      : { snapshot: null, removedText: new Set<string>() };
+      ? sanitizeSnapshotWithRedactions(params.snapshot)
+      : { snapshot: null, redacted: false };
 
   const rawRows = await postgrestRequest<RawChangeLogRow[] | null>(config, {
     method: 'POST',
@@ -179,7 +179,7 @@ export async function appendChannelChanges(
       p_actor_display_name: params.actor.displayName,
       p_entries: sanitizedEntries,
       p_snapshot: sanitizedSnapshot,
-      p_snapshot_summary: sanitizeSnapshotSummary(params.snapshotSummary, params.entries, removedText),
+      p_snapshot_summary: sanitizeSnapshotSummary(params.snapshotSummary, params.entries, redacted),
     },
   });
 
