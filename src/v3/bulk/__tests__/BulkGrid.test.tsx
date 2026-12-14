@@ -8,7 +8,7 @@ import path from 'path';
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
-import { Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
+import { DURING, Harness, MANILA, UPCOMING, clearMedia, failed, mockMedia, never, ok } from '../__fixtures__/harness';
 
 const FIXTURE = fixturePlan({ canEdit: true });
 /** A reload from Rock: an activity added at the top, or one removed. */
@@ -374,6 +374,16 @@ describe('C12 running service', () => {
     const now = grid().querySelector('tr.v3-bk-now')!;
     expect(now.previousElementSibling).toContainElement(title(13));
     expect(now.nextElementSibling).toBeNull();
+  });
+
+  it('puts the time row before the first row of a running service while no row is past yet', () => {
+    // 8:05 AM: the service started at 8:00 AM and Runsheet Huddle runs until 8:10 AM.
+    render(<Harness schedule={MANILA} editing clock={{ ...DURING, minutes: 8 * 60 + 5 }} />);
+    const now = grid().querySelector('tr.v3-bk-now')!;
+    expect(now).toHaveTextContent('8:05 AM Manila time.');
+    expect(now.previousElementSibling).toBeNull();
+    expect(now.nextElementSibling).toContainElement(title(1));
+    expect(grid().querySelectorAll('tr.v3-bk-now')).toHaveLength(1);
   });
 
   it('shows no time row on an upcoming service', () => {

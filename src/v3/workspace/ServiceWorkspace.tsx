@@ -356,7 +356,8 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const view = teamView(viewId);
   const campusName = live?.schedule.campusName ?? props.campus;
   // T22: what the bulk grid needs from this visit.
-  const gridNow = running && elapsed > 0 && clock ? gridTimeLine(clock.minutes, campusName ?? '') : null;
+  // A running service shows the time row from its start, before the first row while none is past (C12).
+  const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '') : null;
   const gridContext = useMemo<BulkGridContextValue>(
     () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
     [viewId, gridNow, elapsed, offline],

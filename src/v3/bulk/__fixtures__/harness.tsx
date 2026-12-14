@@ -26,6 +26,8 @@ export interface HarnessProps {
   offline?: boolean;
   /** A dated service on the fixture clock; without it the service has no live marks. */
   schedule?: ServiceSchedule;
+  /** The campus clock; defaults to 9:47 AM during the fixture service. */
+  clock?: CampusClock;
   editing?: boolean;
   view?: TeamViewId;
   /** The plan as Rock returns it (a reload with other activities). Defaults to the fixture plan. */
@@ -35,7 +37,7 @@ export interface HarnessProps {
 /** The workspace with the real editing engine and grid, optionally on a running service. */
 const FIXTURE = fixturePlan({ canEdit: true });
 
-export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE }: HarnessProps) {
+export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING }: HarnessProps) {
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10 });
   const live = useLiveService({
@@ -43,7 +45,7 @@ export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = fal
     canEdit: true,
     schedule: schedule ?? MANILA,
     window: serviceWindow(plan.activities, plan.serviceStartMinutes),
-    clock: DURING,
+    clock,
     frozenClock: true,
     initialEditing: editing,
   });
