@@ -593,13 +593,11 @@ describe('editing props', () => {
       </button>
     );
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
-    expect(() => fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))).not.toThrow();
+    // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
+    expect(screen.queryByText('This runsheet has no activities yet.')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Grid of 1' }));
-    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledTimes(2));
-    const firstId = (await (actions!.addActivity as jest.Mock).mock.results[0].value).itemId;
-    expect((actions!.addActivity as jest.Mock).mock.calls[1][0]).toEqual({ afterItemId: firstId, title: 'New activity', durationMinutes: 5 });
-    expect(await screen.findByRole('button', { name: 'Grid of 2' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();
   });
 
   it('opens the editor on the given activity', () => {

@@ -409,6 +409,18 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     </header>
   );
 
+  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
+  // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
+  if (props.layout === 'bulk' && props.renderBulk) {
+    return (
+      <div className="v3-ws v3-ws-bulk">
+        {header}
+        {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+        {toastEl}
+      </div>
+    );
+  }
+
   if (rows.length === 0) {
     return (
       <div className="v3-ws">
@@ -431,17 +443,6 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
         </div>
-        {toastEl}
-      </div>
-    );
-  }
-
-  // T11: bulk edit under the same header; the view selector and context column belong to the timeline.
-  if (props.layout === 'bulk' && props.renderBulk) {
-    return (
-      <div className="v3-ws v3-ws-bulk">
-        {header}
-        {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
         {toastEl}
       </div>
     );
