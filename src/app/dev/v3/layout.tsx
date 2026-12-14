@@ -1,0 +1,14 @@
+import type { Metadata } from 'next';
+import type { ReactNode } from 'react';
+import '@/v3/styles/tokens.css';
+import '@/v3/styles/v3.css';
+import { v3FontVariables } from '@/v3/styles/fonts';
+
+export const metadata: Metadata = {
+  title: 'Runsheet Studio · fixture gallery',
+  robots: { index: false, follow: false },
+};
+
+export default function V3DevLayout({ children }: { children: ReactNode }) {
+  return <div className={`v3 ${v3FontVariables}`}>{children}</div>;
+}

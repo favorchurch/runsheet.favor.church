@@ -1,0 +1,235 @@
+import { readCampusClock } from '@/lib/runsheetLiveProgress';
+import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
+import {
+  chooseService,
+  describeService,
+  formatServiceDate,
+  nextService,
+  parseServiceParam,
+  servicesToday,
+  toTabService,
+} from '../schedule';
+
+// 9:47 AM Sunday 13 Dec 2026 in Manila (UTC+8), which is 1:47 AM UTC the same day.
+const SUNDAY_947 = new Date('2026-12-13T01:47:00Z');
+
+const CHANNELS = [
+  { id: 1, name: 'MNL Sunday Service // December 13, 2026 // 9AM' },
+  { id: 2, name: 'MNL Sunday Service // December 13, 2026 // 11AM' },
+  { id: 3, name: 'MNL Sunday Service // December 20, 2026 // 9AM' },
+  { id: 4, name: 'MNL Sunday Service // December 6, 2026 // 9AM' },
+  { id: 5, name: 'BNE Sunday Service // December 13, 2026 // 9:30AM' },
+  { id: 6, name: 'MNL Master Template' },
+];
+
+describe('toTabService', () => {
+  it('reads title, time, date and campus from the runsheet name', () => {
+    expect(toTabService(CHANNELS[0])).toEqual({
+      id: 1,
+      name: CHANNELS[0].name,
+      title: 'MNL Sunday Service',
+      time: '9:00 AM',
+      startMinutes: 540,
+      dateKey: '2026-12-13',
+      timeZone: 'Asia/Manila',
+      campusName: 'Manila',
+    });
+    expect(toTabService(CHANNELS[4])).toMatchObject({ timeZone: 'Australia/Brisbane', campusName: 'Brisbane', startMinutes: 570 });
+  });
+
+  it('is null for a runsheet with no date, which is not a service on a day', () => {
+    expect(toTabService(CHANNELS[5])).toBeNull();
+  });
+});
+
+describe('servicesToday', () => {
+  it("lists only the services dated today on the person's campus, earliest first", () => {
+    expect(servicesToday([...CHANNELS].reverse(), SUNDAY_947, 'MNL').map((s) => s.id)).toEqual([1, 2]);
+  });
+
+  it('judges today on each runsheet campus calendar, not the server calendar', () => {
+    // 9:30 PM Saturday 12 Dec UTC is already Sunday 13 Dec in Manila and Brisbane (UTC+10).
+    const saturdayNight = new Date('2026-12-12T21:30:00Z');
+    expect(servicesToday(CHANNELS, saturdayNight, 'BNE').map((s) => s.id)).toEqual([5]);
+    // 3:30 PM UTC Saturday is 11:30 PM Saturday in Manila: nothing is dated today yet.
+    expect(servicesToday(CHANNELS, new Date('2026-12-12T15:30:00Z'), 'MNL')).toEqual([]);
+  });
+
+  it('shows everything the access check let through when the home campus is unknown', () => {
+    expect(servicesToday(CHANNELS, SUNDAY_947, null).map((s) => s.id)).toEqual([1, 5, 2]);
+  });
+});
+
+describe('nextService', () => {
+  it('names the nearest later service of the campus, skipping today and earlier days', () => {
+    expect(nextService(CHANNELS, SUNDAY_947, 'MNL')?.id).toBe(3);
+  });
+
+  it('is null when nothing later is scheduled', () => {
+    expect(nextService(CHANNELS.filter((c) => c.id !== 3), SUNDAY_947, 'MNL')).toBeNull();
+  });
+
+  it('orders same-day later services by start time', () => {
+    const channels = [
+      { id: 10, name: 'MNL Sunday Service // December 27, 2026 // 11AM' },
+      { id: 11, name: 'MNL Sunday Service // December 27, 2026 // 9AM' },
+      { id: 12, name: 'MNL Sunday Service // January 3, 2027 // 8AM' },
+    ];
+    expect(nextService(channels, SUNDAY_947, 'MNL')?.id).toBe(11);
+  });
+});
+
+describe('chooseService (R10)', () => {
+  // 9:00 runs 8:00 to 10:46, 11:00 runs 10:00 to 12:46 (first activity start to planned end).
+  const windows: Record<number, { start: number; end: number }> = { 1: { start: 480, end: 646 }, 2: { start: 600, end: 766 } };
+  const today = servicesToday(CHANNELS, SUNDAY_947, 'MNL').map((s) => ({ ...s, window: windows[s.id] }));
+  const at = (iso: string) => new Date(iso);
+
+  it('opens the one asked for when it is one of today', () => {
+    expect(chooseService(today, 2, SUNDAY_947)?.id).toBe(2);
+  });
+
+  it("ignores a request for a service that is not today's", () => {
+    expect(chooseService(today, 3, SUNDAY_947)?.id).toBe(1);
+    expect(chooseService(today, 999, SUNDAY_947)?.id).toBe(1);
+  });
+
+  it('opens the service running now, by its first activity and planned end, not its name', () => {
+    expect(chooseService(today, null, at('2026-12-13T00:10:00Z'))?.id).toBe(1); // 8:10 AM, before the 9:00 start time
+    expect(chooseService(today, null, SUNDAY_947)?.id).toBe(1);
+    expect(chooseService(today, null, at('2026-12-13T03:20:00Z'))?.id).toBe(2); // 11:20 AM: 9:00 has ended
+  });
+
+  it('opens the one that started last when two run at once', () => {
+    expect(chooseService(today, null, at('2026-12-13T02:30:00Z'))?.id).toBe(2); // 10:30 AM: both running
+  });
+
+  it('opens the next one today when none is running, else the last one', () => {
+    expect(chooseService(today, null, at('2026-12-12T23:15:00Z'))?.id).toBe(1); // 7:15 AM
+    expect(chooseService(today, null, at('2026-12-13T05:00:00Z'))?.id).toBe(2); // 1:00 PM, both ended
+  });
+
+  it('is null when there is no service today', () => {
+    expect(chooseService([], 1, SUNDAY_947)).toBeNull();
+  });
+
+  describe('with planned windows that disagree with the names', () => {
+    // Named 9AM and 11AM, but the plans say the 9AM runsheet starts at 10:00 and the 11AM one at 9:00.
+    const withWindows = (byId: Record<number, { start: number; end: number }>) =>
+      servicesToday(CHANNELS, SUNDAY_947, 'MNL').map((s) => ({ ...s, window: byId[s.id] }));
+    const disagreeing = withWindows({ 1: { start: 600, end: 720 }, 2: { start: 540, end: 720 } });
+    const TEN_FIFTEEN = at('2026-12-13T02:15:00Z'); // 10:15 AM Manila
+    const ELEVEN_FIFTEEN = at('2026-12-13T03:15:00Z'); // both names have started
+
+    it('opens the running service whose planned window starts last, whatever the row order', () => {
+      expect(chooseService(disagreeing, null, ELEVEN_FIFTEEN)?.id).toBe(1);
+      expect(chooseService([...disagreeing].reverse(), null, ELEVEN_FIFTEEN)?.id).toBe(1);
+    });
+
+    it('keeps the first row when two running windows start together', () => {
+      const tied = withWindows({ 1: { start: 540, end: 600 }, 2: { start: 540, end: 600 } });
+      expect(chooseService(tied, null, SUNDAY_947)?.id).toBe(1);
+      expect(chooseService([...tied].reverse(), null, SUNDAY_947)?.id).toBe(2);
+    });
+
+    it('prefers a running service over a later-starting one that has ended', () => {
+      const ended = withWindows({ 1: { start: 540, end: 720 }, 2: { start: 570, end: 600 } });
+      expect(chooseService(ended, null, ELEVEN_FIFTEEN)?.id).toBe(1);
+    });
+
+    it('opens the latest-starting one when all have ended, whatever the row order', () => {
+      const allEnded = withWindows({ 1: { start: 500, end: 540 }, 2: { start: 480, end: 520 } });
+      expect(chooseService(allEnded, null, TEN_FIFTEEN)?.id).toBe(1);
+      expect(chooseService([...allEnded].reverse(), null, TEN_FIFTEEN)?.id).toBe(1);
+    });
+
+    it('opens the earliest planned start when none has started, whatever the row order', () => {
+      const early = at('2026-12-12T22:00:00Z'); // 6:00 AM Manila
+      expect(chooseService(disagreeing, null, early)?.id).toBe(2);
+      expect(chooseService([...disagreeing].reverse(), null, early)?.id).toBe(2);
+    });
+
+    it('keeps the first row on a tie when none has started or all have ended', () => {
+      const tied = withWindows({ 1: { start: 480, end: 520 }, 2: { start: 480, end: 520 } });
+      for (const when of [at('2026-12-12T22:00:00Z'), TEN_FIFTEEN]) {
+        expect(chooseService(tied, null, when)?.id).toBe(1);
+        expect(chooseService([...tied].reverse(), null, when)?.id).toBe(2);
+      }
+    });
+
+    it('still honors a request for one of today', () => {
+      expect(chooseService(disagreeing, 2, TEN_FIFTEEN)?.id).toBe(2);
+    });
+  });
+});
+
+describe('parseServiceParam', () => {
+  it.each([
+    ['42', 42],
+    [['7', '8'], 7],
+    ['0', null],
+    ['007', null],
+    ['-4', null],
+    ['4.5', null],
+    ['1234567890', null],
+    ['abc', null],
+    ['', null],
+    [undefined, null],
+  ])('%j -> %j', (raw, expected) => {
+    expect(parseServiceParam(raw as string | string[] | undefined)).toBe(expected);
+  });
+});
+
+describe('elapsedCount', () => {
+  const day = '2026-12-13';
+  const block = (start: number, end: number) => ({ plannedStartMinutes: start, plannedEndMinutes: end });
+  const plan = [block(480, 490), block(490, 505), block(505, 530)];
+  const at = (minutes: number, dateKey = day) => ({ dateKey, minutes });
+
+  it('counts the activities whose planned end has passed', () => {
+    expect(elapsedCount(plan, day, at(479))).toBe(0);
+    expect(elapsedCount(plan, day, at(495))).toBe(1);
+    expect(elapsedCount(plan, day, at(520))).toBe(2);
+    expect(elapsedCount(plan, day, at(531))).toBe(3);
+  });
+
+  it('treats an activity as elapsed the minute its planned end arrives', () => {
+    expect(elapsedCount(plan, day, at(489.9))).toBe(0);
+    expect(elapsedCount(plan, day, at(490))).toBe(1);
+  });
+
+  it('marks nothing when the clock is not on the runsheet date', () => {
+    expect(elapsedCount(plan, day, at(600, '2026-12-14'))).toBe(0);
+    expect(elapsedCount(plan, day, null)).toBe(0);
+  });
+
+  it('is zero for an empty runsheet', () => {
+    expect(elapsedCount([], day, at(600))).toBe(0);
+  });
+});
+
+describe('labels', () => {
+  it('summarises the Earlier band', () => {
+    expect(earlierSummary([block(480, 490), block(490, 584)])).toBe('2 activities, 8:00 AM to 9:44 AM');
+    expect(earlierSummary([block(480, 490)])).toBe('1 activity, 8:00 AM to 8:10 AM');
+  });
+
+  it('words the campus time line and floors to the minute', () => {
+    expect(campusTimeLine(587.9, 'Manila')).toBe('9:47 AM Manila time. Activities above were planned for earlier.');
+  });
+
+  it('formats the next service for the empty state', () => {
+    expect(formatServiceDate('2026-12-20')).toBe('Sun 20 Dec');
+    expect(formatServiceDate('2027-01-01')).toBe('Fri 1 Jan');
+    expect(describeService({ title: 'Sunday Service', dateKey: '2026-12-20', time: '9:00 AM' })).toBe('Sunday Service, Sun 20 Dec, 9:00 AM');
+    expect(describeService({ title: 'Youth Night', dateKey: '2026-12-18' })).toBe('Youth Night, Fri 18 Dec');
+  });
+
+  it('reads the campus clock the tab starts from', () => {
+    expect(readCampusClock(SUNDAY_947, 'Asia/Manila')).toEqual({ dateKey: '2026-12-13', minutes: 587 });
+  });
+});
+
+function block(start: number, end: number) {
+  return { plannedStartMinutes: start, plannedEndMinutes: end };
+}

@@ -1,0 +1,927 @@
+'use client';
+
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  ClockIcon,
+  EllipsisHorizontalIcon,
+  PencilIcon,
+  PlusIcon,
+  SignalIcon,
+  SignalSlashIcon,
+  TrashIcon,
+} from '@heroicons/react/24/outline';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import {
+  DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
+  TITLE_FIELD_KEY,
+  type ActivitySnapshot,
+  type PlanActivity,
+  type ServicePlan,
+} from '@/lib/v3/plan/types';
+import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
+import { gridTimeLine } from '@/v3/bulk/layout';
+import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
+import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
+import { ServicePicker } from '@/v3/live-edit/ServicePicker';
+import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
+import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { detailColumnKey } from '@/v3/sync/overlay';
+import { useViewportFlags } from '@/v3/live-edit/useViewport';
+import { WorkspaceBar, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
+import { ActivityRow, Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { ActivityBody } from './ActivityBody';
+import { ChangeBar, RecentChangesSection } from './Changes';
+import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
+import {
+  collapsedLine,
+  formatClock,
+  formatDuration,
+  insertAfter,
+  isRelevant,
+  lastActivityId,
+  moveLocal,
+  peopleNames,
+  retime,
+  teamView,
+  type TeamViewId,
+} from './model';
+import { PreacherNotesDisclosure, PreacherNotesSection } from './PreacherNotes';
+import { BackLink } from './states';
+import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
+import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
+import { useOnline } from './useOnline';
+import { ViewSelector } from './ViewSelector';
+
+/** Title and length of an activity added with Add below or Add activity, before it is edited. */
+export const NEW_ACTIVITY_TITLE = 'New activity';
+export const NEW_ACTIVITY_MINUTES = 5;
+const TOAST_MS = 10_000;
+/** A running service opens with this much of the last earlier activity above the campus time line. */
+const ONE_EARLIER_ROW = 56;
+
+// T11: editing layouts. Bulk edit replaces the timeline under the same header.
+export type WorkspaceLayout = 'timeline' | 'bulk';
+
+/** Another service of today, for the Runsheet tab's title picker. */
+export interface TodayChoice {
+  id: number;
+  title: string;
+  time?: string;
+  window: ServiceWindow;
+}
+
+export interface ServiceWorkspaceProps {
+  plan: ServicePlan;
+  /** Service name, e.g. "Sunday Service". */
+  title: string;
+  /** Start time label, e.g. "9:00 AM": joins the title at 1180 and up, the sub line below. */
+  time?: string;
+  /** Date, campus and place, e.g. "Sun 13 Dec · Manila · Main Auditorium". */
+  sub: string;
+  campus?: string;
+  backHref?: string;
+  // T21 (revision 6): one workspace per service, read-first while live.
+  /** How the workspace was opened: the Runsheet tab has no Back and its title is the picker. Default link. */
+  entry?: 'tab' | 'link';
+  /** Lifecycle and the edit visit (src/v3/live-edit). Without it the service shows no live marks. */
+  live?: LiveService;
+  /** "Sun 13 Dec": joins the sub line, left out while running under 600 and from 900 to 1179. */
+  date?: string;
+  /** Today's services on the campus (tab entry). The title becomes a picker when there are two or more. */
+  services?: readonly TodayChoice[];
+  onPickService?: (id: number) => void;
+  /** This service was just chosen in the picker: start at its top (or its time line) with focus on the picker. */
+  picked?: boolean;
+  /** Other editors' initials, in the workspace bar (planners only). */
+  presence?: ReactNode;
+  /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
+  onLayoutChange?: (layout: WorkspaceLayout) => void;
+  /** Work still on its way to Rock, for the Finish editing toast. */
+  pending?: PendingWork;
+  /** Sends values still waiting out their typing pause (before another service replaces this one). */
+  flushSaves?: () => void;
+  // end T21
+  /** Time of the last confirmed save, e.g. "9:46 AM". */
+  savedAt?: string;
+  /** Songs per activity id, with key and BPM when Rock has them. */
+  songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
+  changes?: WorkspaceChanges;
+  /** Structural plan writes. Editors only; without them the timeline is read-only. */
+  actions?: WorkspaceActions;
+  /** The activity editor. Edit is offered only when one is given. */
+  renderEditor?: (activity: PlanActivity, close: () => void) => ReactNode;
+  /** Header "More actions" menu (share, export, history...). Not rendered when empty. */
+  moreItems?: MenuItem[];
+  /** Extra header controls owned by other features (presence, layout switch, share). */
+  headerTools?: ReactNode;
+  onChangeRole?: (role: string, value: string) => void;
+  roleOptions?: Readonly<Record<string, readonly string[]>>;
+  /** Forces the connection state (fixtures). Defaults to the browser's. */
+  offline?: boolean;
+  /** Initial UI state (fixtures and deep links). */
+  initial?: {
+    expanded?: number[];
+    view?: TeamViewId;
+    disclosures?: Array<'roles' | 'notes'>;
+    confirmDelete?: number;
+    /** T21: the Earlier band starts folded. */
+    hideEarlier?: boolean;
+  };
+  // T12: change awareness (src/v3/awareness). Optional; without them the timeline is unchanged.
+  /** Activities to tint once (1.6 s) because someone else's change just landed on them. */
+  flash?: ReadonlySet<number>;
+  /** Activity id -> who else has it open in the editor, shown as "<name> is editing". */
+  editing?: Readonly<Record<number, string>>;
+  /** The activity open in this person's editor (null when closed), announced to others. */
+  onEditingChange?: (itemId: number | null) => void;
+  // end T12
+
+  // T11: editor, save states and bulk edit. All optional: without them the workspace is as above.
+  /** Replaces the planner's header save chip (SPEC sync table). Viewers keep "Updated". */
+  sync?: ReactNode;
+  /** Save marks per activity row: Saving, Saved on this device, Not saved. */
+  rowSync?: Readonly<Record<number, RowSyncState>>;
+  /** `bulk` renders renderBulk in place of the timeline and context column. */
+  layout?: WorkspaceLayout;
+  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean }) => ReactNode;
+  /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
+  overlay?: (rows: PlanActivity[]) => PlanActivity[];
+  /** Told which activities the plan holds after every structural change or reload. */
+  onRowsChange?: (rows: readonly PlanActivity[]) => void;
+  /** Opens the editor on this activity at first render (fixtures and deep links). */
+  initialEditingId?: number;
+}
+
+interface UndoState {
+  snapshot: ActivitySnapshot;
+  activity: PlanActivity;
+}
+
+function has(rows: readonly PlanActivity[], id: number): boolean {
+  return rows.some((row) => row.id === id);
+}
+
+function neighbourId(rows: readonly PlanActivity[], id: number, direction: 'up' | 'down'): number | undefined {
+  const index = rows.findIndex((row) => row.id === id);
+  return index < 0 ? undefined : rows[direction === 'up' ? index - 1 : index + 1]?.id;
+}
+
+function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
+  const next = new Set(set);
+  if (next.has(key)) next.delete(key);
+  else next.add(key);
+  return next;
+}
+
+function changeLine(change: WorkspaceChange): string {
+  return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
+}
+
+function blankActivity(plan: ServicePlan, id: number): PlanActivity {
+  const fields: Record<string, string> = {
+    [TITLE_FIELD_KEY]: NEW_ACTIVITY_TITLE,
+    [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES),
+    [SONG_FIELD_KEY]: '',
+  };
+  for (const col of plan.columns) fields[col.key] = '';
+  const detailKey = detailColumnKey(plan.columns);
+  return {
+    id,
+    order: 0,
+    title: NEW_ACTIVITY_TITLE,
+    titleText: NEW_ACTIVITY_TITLE,
+    durationMinutes: NEW_ACTIVITY_MINUTES,
+    plannedStartMinutes: 0,
+    plannedEndMinutes: 0,
+    songItemId: null,
+    detail: '',
+    people: plan.columns.filter((c) => c.kind === 'person').map((c) => ({ key: c.key, label: c.name, names: [] })),
+    teamNotes: plan.columns
+      .filter((c) => c.kind === 'richText' && c.key !== detailKey)
+      .map((c) => ({ key: c.key, label: c.name, value: '' })),
+    fields,
+  };
+}
+
+/**
+ * The service workspace (SPEC "Service workspace", "Views", revision 6 section 13): sticky service
+ * header, the timeline with collapsed and expanded activities, the floating team view selector, key
+ * roles and restricted preacher notes (a 400 context column at 1180 and up, disclosures below), and
+ * the planner controls. A service link and the Runsheet tab render this same workspace; only the
+ * entry differs. A running service shows the Earlier band and the campus time line, and a planner
+ * reads it first: no edit controls until Edit is tapped (13.4). Controls a person cannot use are
+ * not rendered: viewers and volunteers get no edit controls and no workspace bar.
+ */
+export function ServiceWorkspace(props: ServiceWorkspaceProps) {
+  const { plan, actions, changes, songs, renderEditor, initial, live } = props;
+  const online = useOnline();
+  const offline = props.offline ?? !online;
+  // T21: a planner is someone who may edit this runsheet; while reading a running service they
+  // still get no edit control until Edit is tapped.
+  const planner = plan.canEdit && Boolean(actions);
+  const phase = live?.phase ?? 'upcoming';
+  const running = phase === 'running';
+  const readFirst = planner && Boolean(live?.readFirst);
+  const canEdit = planner && !readFirst;
+
+  const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
+  const [expanded, setExpanded] = useState<Set<number>>(() => new Set(initial?.expanded ?? []));
+  const [viewId, setViewId] = useState<TeamViewId>(initial?.view ?? 'all');
+  const [disclosures, setDisclosures] = useState(() => new Set(initial?.disclosures ?? []));
+  const [hideEarlier, setHideEarlier] = useState(initial?.hideEarlier ?? false);
+  const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
+    () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
+  );
+  const [editingId, setEditingId] = useState<number | null>(props.initialEditingId ?? null); // T11: initialEditingId
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
+  const [announcement, setAnnouncement] = useState('');
+  const viewport = useViewportFlags();
+
+  const headerRef = useRef<HTMLElement>(null);
+  const rowRefs = useRef(new Map<number, HTMLButtonElement>());
+  const pendingAnchor = useRef<ReadingAnchor | null>(null);
+  const pendingFocus = useRef<number | null>(null);
+  const emptyAddRef = useRef<HTMLButtonElement>(null);
+  const focusEmpty = useRef(false);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const focusToggle = useRef(false);
+  const nowRef = useRef<HTMLLIElement>(null);
+  const earlierRef = useRef<HTMLLIElement>(null);
+  const timelineY = useRef(0);
+
+  // A reload from Rock replaces the local copy; expanded rows and the view are kept.
+  useEffect(() => setRows(plan.activities), [plan.activities]);
+
+  useEffect(() => {
+    if (!toast || busy) return;
+    const timer = window.setTimeout(() => setToast(null), TOAST_MS);
+    return () => window.clearTimeout(timer);
+  }, [toast, busy]);
+
+  // A view change, Edit or Finish editing keeps the activity being read where it was (13.2).
+  useLayoutEffect(() => {
+    const anchor = pendingAnchor.current;
+    pendingAnchor.current = null;
+    if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+    if (focusToggle.current) {
+      focusToggle.current = false;
+      toggleRef.current?.focus();
+    }
+  });
+
+  useEffect(() => {
+    if (focusEmpty.current && rows.length === 0) emptyAddRef.current?.focus();
+    focusEmpty.current = false;
+    const id = pendingFocus.current;
+    if (id === null) return;
+    pendingFocus.current = null;
+    rowRefs.current.get(id)?.focus();
+  }, [rows]);
+
+  // T12: with change awareness on, a reload from Rock (a remote change) keeps the reader where
+  // they were. The anchor is read while the old rows are still on screen, then applied once the
+  // new rows render, so rows above that grew or shrank do not move the one being read.
+  const awareness = props.flash !== undefined;
+  const reloadAnchor = useRef<ReadingAnchor | null>(null);
+  useLayoutEffect(() => {
+    if (!awareness) return;
+    const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
+      .filter((row) => row.el)
+      .sort((a, b) => a.el!.getBoundingClientRect().top - b.el!.getBoundingClientRect().top);
+    reloadAnchor.current = captureReadingAnchor(onScreen, headerRef.current?.getBoundingClientRect().bottom ?? 0);
+  }, [plan.activities, awareness]);
+  useLayoutEffect(() => {
+    const anchor = reloadAnchor.current;
+    reloadAnchor.current = null;
+    if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
+  }, [rows]);
+  const onEditingChange = useRef(props.onEditingChange);
+  onEditingChange.current = props.onEditingChange;
+  // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
+  // layout or open activity was asked for. Field edits save through their own transport, so the
+  // editor and grid need the edit right, not the structural actions.
+  const editorAllowed = plan.canEdit && !readFirst;
+  const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // An add resolves later: the layout shown then decides whether its side editor opens.
+  const bulkRef = useRef(bulk);
+  bulkRef.current = bulk;
+  // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
+  const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
+  // end T12
+
+  // A reload that no longer has the activity being confirmed closes the confirmation.
+  useEffect(() => {
+    setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
+  }, [plan.activities]);
+
+  // T11: what is shown includes local values; structural writes keep working on `rows`.
+  const { overlay, onRowsChange } = props;
+  const shownRows = useMemo(() => (overlay ? overlay(rows) : rows), [overlay, rows]);
+  useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
+
+  // T21: the Earlier band and the campus time line of a running service (13.2), by planned times.
+  const clock = live?.clock ?? null;
+  const elapsed = running ? elapsedCount(shownRows, live?.schedule.dateKey ?? null, clock) : 0;
+  const earlier = shownRows.slice(0, elapsed);
+
+  // Leaving Bulk edit returns to where the timeline was read.
+  const wasBulk = useRef(bulk);
+  useLayoutEffect(() => {
+    if (wasBulk.current && !bulk) window.scrollTo(0, timelineY.current);
+    wasBulk.current = bulk;
+  }, [bulk]);
+
+  // A running service opens at the campus time line, with one earlier activity in view (to the
+  // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
+  const picked = props.picked;
+  useLayoutEffect(() => {
+    const line = hideEarlier ? earlierRef.current : nowRef.current;
+    if (line) {
+      const header = headerRef.current?.offsetHeight ?? 0;
+      window.scrollTo(0, Math.max(0, line.getBoundingClientRect().top + window.scrollY - header - (hideEarlier ? 0 : ONE_EARLIER_ROW)));
+    } else if (picked) {
+      window.scrollTo(0, 0);
+    }
+    if (picked) headerRef.current?.querySelector<HTMLElement>('.v3-ws-pick')?.focus();
+    // Once, on open.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const view = teamView(viewId);
+  const campusName = live?.schedule.campusName ?? props.campus;
+  // T22: what the bulk grid needs from this visit.
+  // A running service shows the time row from its start, before the first row while none is past (C12).
+  const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
+  const gridContext = useMemo<BulkGridContextValue>(
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
+    [viewId, gridNow, elapsed, offline],
+  );
+  const changeByItem = useMemo(() => {
+    const map = new Map<number, WorkspaceChange>();
+    for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
+    return map;
+  }, [changes]);
+
+  const captureAnchor = () =>
+    captureReadingAnchor(
+      rows.map((row) => ({ id: row.id, el: rowRefs.current.get(row.id)?.closest('li') })),
+      headerRef.current?.getBoundingClientRect().bottom ?? 0,
+    );
+
+  const changeView = (next: TeamViewId) => {
+    if (next === viewId) return;
+    pendingAnchor.current = captureAnchor();
+    setViewId(next);
+  };
+
+  const changeLayout = (next: WorkspaceLayout) => {
+    if (next === 'bulk' && !bulk) timelineY.current = window.scrollY;
+    props.onLayoutChange?.(next);
+  };
+
+  // T21: Edit is one tap with no dialog; the timeline keeps its shape and the reader's place, and
+  // focus stays on the same spot, now Finish editing.
+  const startEditing = () => {
+    pendingAnchor.current = captureAnchor();
+    focusToggle.current = true;
+    live?.setEditing(true);
+    setAnnouncement(EDITING_ON);
+  };
+
+  // Finish editing returns to reading and discards nothing: unsaved work keeps saving and the toast
+  // says where it is. Bulk edit returns to the timeline.
+  const finishEditing = () => {
+    if (!bulk) pendingAnchor.current = captureAnchor();
+    focusToggle.current = true;
+    live?.setEditing(false);
+    setEditingId(null);
+    if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
+    setToast({ message: finishEditingMessage(props.pending) });
+    setAnnouncement(EDITING_OFF);
+  };
+
+  // Another service replaces this one: what was typed is sent first, never left in its typing pause.
+  const pickService = (id: number) => {
+    if (id === plan.channelId) return;
+    props.flushSaves?.();
+    props.onPickService?.(id);
+  };
+
+  const toggle = (id: number) => setExpanded((prev) => toggled(prev, id));
+  const toggleDisclosure = (key: 'roles' | 'notes') => setDisclosures((prev) => toggled(prev, key));
+
+  const apply = (update: (prev: PlanActivity[]) => PlanActivity[]) =>
+    setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
+
+  /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
+  const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
+    setToast((current) => {
+      const undoState = current?.undo ?? opts?.keepUndo;
+      return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
+    });
+
+  /**
+   * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
+   * have reached Rock, so the plan reloads before the planner tries again.
+   */
+  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState) => {
+    if (!actions || busyRef.current) return null;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      const result = await work();
+      if (result.status !== 'saved') {
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
+        return null;
+      }
+      return result;
+    } catch {
+      fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
+      actions.refresh?.();
+      return null;
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
+    }
+  };
+
+  const label = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
+
+  const addAfter = async (afterItemId: number | null) => {
+    const result = await write(
+      () => actions!.addActivity({ afterItemId, title: NEW_ACTIVITY_TITLE, durationMinutes: NEW_ACTIVITY_MINUTES }),
+      'Could not add an activity.',
+    );
+    if (!result || !('itemId' in result)) return;
+    const id = result.itemId as number;
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
+    setExpanded((prev) => new Set(prev).add(id));
+    pendingFocus.current = id;
+    // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
+    if (renderEditor && !bulkRef.current) setEditingId(id);
+    actions?.refresh?.();
+  };
+
+  /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
+  const addAtEnd = () => void addAfter(lastActivityId(rows));
+
+  const move = async (activity: PlanActivity, direction: 'up' | 'down') => {
+    const expectedNeighbour = neighbourId(rows, activity.id, direction);
+    const result = await write(
+      () => actions!.moveActivity({ itemId: activity.id, direction }),
+      `Could not move "${label(activity)}".`,
+    );
+    if (!result) return;
+    apply((prev) =>
+      expectedNeighbour !== undefined && neighbourId(prev, activity.id, direction) === expectedNeighbour
+        ? moveLocal(prev, activity.id, direction)
+        : prev,
+    );
+    pendingFocus.current = activity.id;
+    actions?.refresh?.();
+  };
+
+  const duplicate = async (activity: PlanActivity) => {
+    const result = await write(
+      () => actions!.duplicateActivity({ itemId: activity.id }),
+      `Could not duplicate "${label(activity)}".`,
+    );
+    if (!result || !('itemId' in result)) return;
+    const id = result.itemId as number;
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })));
+    pendingFocus.current = id;
+    actions?.refresh?.();
+  };
+
+  const remove = async (activity: PlanActivity) => {
+    setConfirmDelete(null);
+    const index = rows.findIndex((row) => row.id === activity.id);
+    const result = await write(
+      () => actions!.deleteActivity({ itemId: activity.id }),
+      `Could not delete "${label(activity)}".`,
+    );
+    if (!result || !('restore' in result)) return;
+    const neighbour = index < 0 ? undefined : (rows[index + 1] ?? rows[index - 1]);
+    apply((prev) => prev.filter((row) => row.id !== activity.id));
+    if (editingId === activity.id) setEditingId(null);
+    pendingFocus.current = neighbour ? neighbour.id : null;
+    focusEmpty.current = !neighbour;
+    setToast({
+      message: `"${label(activity)}" deleted.`,
+      undo: { snapshot: result.restore as ActivitySnapshot, activity },
+    });
+    actions?.refresh?.();
+  };
+
+  const undo = async (state: UndoState) => {
+    if (busyRef.current) return;
+    const result = await write(
+      () => actions!.restoreActivity({ snapshot: state.snapshot }),
+      `Could not bring back "${label(state.activity)}".`,
+      state,
+    );
+    if (!result || !('itemId' in result)) return;
+    setToast((current) => (current?.undo === state ? null : current));
+    const id = result.itemId as number;
+    const restored = { ...state.activity, id };
+    apply((prev) => {
+      if (has(prev, id)) return prev;
+      const after = state.snapshot.afterItemId;
+      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
+      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
+      return [...prev.slice(0, at), restored, ...prev.slice(at)];
+    });
+    pendingFocus.current = id;
+    actions?.refresh?.();
+  };
+
+  const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
+  const entitledNotes = plan.preacherNotes;
+  const roleProps = {
+    roles: plan.keyRoles,
+    // T21: key roles are plain text while reading a running service.
+    canEdit: plan.canEdit && !readFirst,
+    offline,
+    campus: campusName,
+    onChangeRole: props.onChangeRole,
+    roleOptions: props.roleOptions,
+  };
+
+  const syncChip = offline ? (
+    <span className="v3-sync v3-ws-sync-warn" role="status">
+      <SignalSlashIcon aria-hidden="true" className="v3-ic-s" />
+      Offline
+    </span>
+  ) : plan.canEdit ? (
+    <span className="v3-sync" role="status">
+      <CheckIcon aria-hidden="true" className="v3-ic-s" />
+      Saved
+      {props.savedAt ? <span className="v3-ws-desk"> · {props.savedAt}</span> : null}
+    </span>
+  ) : (
+    <span className="v3-sync" role="status">
+      <CheckIcon aria-hidden="true" className="v3-ic-s" />
+      Updated{props.savedAt ? ` ${props.savedAt}` : ''}
+    </span>
+  );
+
+  const toastEl = toast ? (
+    <Toast
+      action={
+        toast.undo ? (
+          <button
+            type="button"
+            className="v3-ws-toast-act"
+            disabled={busy}
+            onClick={() => toast.undo && void undo(toast.undo)}
+          >
+            Undo
+          </button>
+        ) : undefined
+      }
+    >
+      {toast.message}
+    </Toast>
+  ) : null;
+
+  // T21: the sub line leads with Live or Ended (a word, never colour alone). While running the
+  // date steps aside under 600 and from 900 to 1179 so campus and venue stay visible (13.2).
+  const word = phaseWord(phase);
+  const template = phase === 'template' && Boolean(live?.schedule.template);
+  const trail = (more: boolean) => (more ? ' · ' : '');
+  const sub = template ? (
+    <>Template · {campusName}. New services start from this.</>
+  ) : (
+    <>
+      {word === 'Live' ? (
+        <span className="v3-ws-live">
+          <SignalIcon aria-hidden="true" className="v3-ic-s" />
+          Live
+        </span>
+      ) : word === 'Ended' ? (
+        <span className="v3-ws-ended">Ended</span>
+      ) : null}
+      {word ? trail(Boolean(props.time || props.date || props.sub)) : null}
+      {props.time ? <span className="v3-ws-narrow">{props.time}{trail(Boolean(props.date || props.sub))}</span> : null}
+      {props.date ? <span className={running ? 'v3-ws-date-live' : undefined}>{props.date}{trail(Boolean(props.sub))}</span> : null}
+      {props.sub}
+    </>
+  );
+
+  const titleText = (
+    <>
+      <span>{props.title}</span>
+      {props.time ? <span className="v3-ws-wide"> · {props.time}</span> : null}
+    </>
+  );
+  const tab = props.entry === 'tab';
+  const choices =
+    tab && props.services && props.onPickService
+      ? props.services.map((service) => ({
+          id: service.id,
+          title: service.title,
+          time: service.time,
+          phase: service.id === plan.channelId ? phase : servicePhase(live?.schedule.dateKey ?? null, service.window, clock),
+        }))
+      : null;
+
+  // T21: the workspace bar (13.3). Planners only; never for volunteers or view-only people.
+  const barState: WorkspaceBarState | null = !planner ? null : readFirst ? 'read' : running && live?.editing ? 'live-edit' : 'edit';
+  const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
+  const bar =
+    barState && (barState !== 'edit' || layoutSwitch || props.presence) ? (
+      <WorkspaceBar
+        state={barState}
+        presence={props.presence}
+        layout={bulk ? 'bulk' : 'timeline'}
+        onLayoutChange={layoutSwitch}
+        onEdit={startEditing}
+        onFinish={finishEditing}
+        toggleRef={toggleRef}
+      />
+    ) : null;
+
+  const header = (
+    <header
+      className="v3-svc-top v3-ws-top"
+      ref={headerRef}
+      data-tiny={viewport.tiny || undefined}
+      data-landscape={viewport.landscape || undefined}
+    >
+      <div className={tab ? 'v3-svc-bar v3-ws-tab' : 'v3-svc-bar'}>
+        {tab ? null : <BackLink href={props.backHref} />}
+        <div className="v3-svc-ttl">
+          <h1>
+            {choices && campusName ? (
+              <ServicePicker services={choices} selectedId={plan.channelId} campusName={campusName} onPick={pickService}>
+                {titleText}
+              </ServicePicker>
+            ) : (
+              titleText
+            )}
+          </h1>
+          <p className="v3-svc-sub v3-ws-sub">{sub}</p>
+        </div>
+        <div className="v3-svc-tools">
+          {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
+          {bar}
+          {props.headerTools}
+          {props.moreItems && props.moreItems.length > 0 ? (
+            <Menu
+              label="More actions"
+              trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />}
+              items={props.moreItems}
+            />
+          ) : null}
+        </div>
+      </div>
+      {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
+    </header>
+  );
+
+  // T11: bulk edit under the same header. T22: on every width, with the same View button and team
+  // selection as the timeline (13.6) and the campus time row of a running service (13.5).
+  // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
+  if (bulk && props.renderBulk) {
+    return (
+      <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
+        {header}
+        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+        {changes ? <ChangeBar changes={changes} /> : null}
+        <BulkGridContext.Provider value={gridContext}>
+          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+        </BulkGridContext.Provider>
+        <ViewSelector value={viewId} onChange={changeView} />
+        {toastEl}
+      </div>
+    );
+  }
+
+  if (rows.length === 0) {
+    return (
+      <div className="v3-ws">
+        {header}
+        <div className="v3-ws-page">
+          <div className="v3-ws-empty">
+            <p className="v3-ws-empty-t">This runsheet has no activities yet.</p>
+            <p>
+              {canEdit
+                ? 'Add the first activity, or start again from a template.'
+                : readFirst
+                  ? 'Turn on Edit to add the first activity.'
+                  : 'The planner has not added the service flow yet.'}
+            </p>
+            {canEdit ? (
+              <Button
+                ref={emptyAddRef}
+                variant="primary"
+                icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+                busy={busy}
+                busyLabel="Adding"
+                onClick={addAtEnd}
+              >
+                Add activity
+              </Button>
+            ) : null}
+          </div>
+        </div>
+        {toastEl}
+      </div>
+    );
+  }
+
+  const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
+    const activitySongs = songs?.[activity.id] ?? [];
+    let line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
+    // Elapsed activities go quiet but keep the team's note and the songs: only the detail preview is dropped.
+    if (past && line?.kind === 'detail') line = null;
+    const open = expanded.has(activity.id);
+    const change = changeByItem.get(activity.id);
+    const names = peopleNames(activity);
+    const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+    // T12: "<name> is editing" beside the title of an activity someone else has open.
+    const editor = props.editing?.[activity.id];
+    const title = editor ? (
+      <>
+        {plainTitle}{' '}
+        <Tag tone="quiet" icon={<PencilIcon aria-hidden="true" className="v3-ic-s" />}>
+          {editor} is editing
+        </Tag>
+      </>
+    ) : (
+      plainTitle
+    );
+    return (
+      <ActivityRow
+        key={activity.id}
+        ref={(el) => {
+          if (el) rowRefs.current.set(activity.id, el);
+          else rowRefs.current.delete(activity.id);
+        }}
+        start={formatClock(activity.plannedStartMinutes)}
+        duration={formatDuration(activity.durationMinutes)}
+        title={
+          open && change ? (
+            <span className="v3-ws-ttl">
+              <Dot />
+              {title}
+            </span>
+          ) : (
+            title
+          )
+        }
+        people={names.length > 0 ? names.join(', ') : undefined}
+        sub={
+          line?.kind === 'team' ? (
+            <span className="v3-ws-lens">
+              <b>{line.label}:</b> {line.text}
+            </span>
+          ) : (
+            line?.text
+          )
+        }
+        change={!open && change ? changeLine(change) : undefined}
+        expanded={open}
+        onToggle={() => toggle(activity.id)}
+        past={past}
+        quiet={past || !isRelevant(activity, view)}
+        flash={props.flash?.has(activity.id)}
+        sync={props.rowSync?.[activity.id]}
+      >
+        <ActivityBody
+          activity={activity}
+          view={view}
+          songs={activitySongs}
+          change={change}
+          edit={
+            canEdit
+              ? {
+                  onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
+                  onAddBelow: () => void addAfter(activity.id),
+                  onMove: (direction) => void move(activity, direction),
+                  onDuplicate: () => void duplicate(activity),
+                  onDelete: () => setConfirmDelete(activity),
+                  isFirst: index === 0,
+                  isLast: index === rows.length - 1,
+                  busy,
+                }
+              : undefined
+          }
+        />
+      </ActivityRow>
+    );
+  };
+
+  const earlierHeader =
+    elapsed > 0 ? (
+      <li className="v3-ws-earlier" ref={earlierRef}>
+        <button type="button" aria-expanded={!hideEarlier} onClick={() => setHideEarlier((hidden) => !hidden)}>
+          {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
+          <span>
+            <b>Earlier</b> · {earlierSummary(earlier)}
+          </span>
+          <span className="v3-ws-tog">{hideEarlier ? 'Show' : 'Hide'}</span>
+        </button>
+      </li>
+    ) : null;
+
+  const nowLine =
+    elapsed > 0 && clock ? (
+      <li className="v3-ws-now" ref={nowRef}>
+        <ClockIcon aria-hidden="true" className="v3-ic-s" />
+        <span>{campusTimeLine(clock.minutes, campusName ?? '')}</span>
+      </li>
+    ) : null;
+
+  return (
+    <div className="v3-ws" data-phase={phase}>
+      {header}
+      <div className="v3-svc-body v3-ws-body">
+        <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <div className="v3-ws-inline">
+            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            {entitledNotes ? (
+              <PreacherNotesDisclosure
+                channelId={plan.channelId}
+                notes={entitledNotes}
+                open={disclosures.has('notes')}
+                onToggle={() => toggleDisclosure('notes')}
+              />
+            ) : null}
+          </div>
+          {changes ? <ChangeBar changes={changes} /> : null}
+          <ul className="v3-ws-list" aria-label="Service flow">
+            {earlierHeader}
+            {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}
+            {nowLine}
+            {shownRows.slice(elapsed).map((activity, index) => renderRow(activity, elapsed + index, false))}
+          </ul>
+          {canEdit ? (
+            <div className="v3-ws-add">
+              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
+                Add activity
+              </Button>
+            </div>
+          ) : null}
+          <p className="v3-ws-end">Planned end {formatClock(plannedEnd)}</p>
+        </section>
+
+        {editing && renderEditor ? (
+          <aside className="v3-svc-side v3-ws-editor" aria-label="Edit activity">
+            {renderEditor(editing, () => {
+              setEditingId(null);
+              rowRefs.current.get(editing.id)?.focus();
+            })}
+          </aside>
+        ) : (
+          <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
+            <KeyRolesSection {...roleProps} />
+            {entitledNotes ? <PreacherNotesSection channelId={plan.channelId} notes={entitledNotes} /> : null}
+            {changes ? <RecentChangesSection changes={changes} /> : null}
+          </aside>
+        )}
+      </div>
+
+      <ViewSelector value={viewId} onChange={changeView} />
+
+      <Dialog
+        open={confirmDelete !== null}
+        onClose={() => setConfirmDelete(null)}
+        title="Delete this activity?"
+        footer={
+          <>
+            <Button onClick={() => setConfirmDelete(null)}>Cancel</Button>
+            <Button
+              variant="danger"
+              icon={<TrashIcon aria-hidden="true" className="v3-ic" />}
+              onClick={() => confirmDelete && void remove(confirmDelete)}
+            >
+              Delete activity
+            </Button>
+          </>
+        }
+      >
+        {confirmDelete ? (
+          <>
+            <p>
+              <b>{label(confirmDelete)}</b>, {formatDuration(confirmDelete.durationMinutes)}.
+              {rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
+                ? ` Activities after it move ${formatDuration(confirmDelete.durationMinutes)} earlier.`
+                : ''}
+            </p>
+            <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>
+          </>
+        ) : null}
+      </Dialog>
+
+      {toastEl}
+    </div>
+  );
+}

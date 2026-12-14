@@ -1,0 +1,148 @@
+import { isPersonColumn, RESERVED_RUNSHEET_COLUMN_KEYS } from '@/constants/runsheetColumns';
+import { getVitalRoleValue, parsePeopleString, VITAL_ROLES } from '@/lib/eventTeamRoster';
+import { htmlToPlainText } from '@/lib/richText';
+import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
+import type { PreacherNote } from '@/types/PreacherNotes';
+import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
+import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { computePlannedTimes, normalizeDuration } from './timeline';
+import {
+  DURATION_FIELD_KEY,
+  SONG_FIELD_KEY,
+  TITLE_FIELD_KEY,
+  type KeyRoleState,
+  type PlanActivity,
+  type PlanColumn,
+  type PlanKeyRole,
+  type ServicePlan,
+} from './types';
+
+const ROSTER_TITLE_PREFIX = 'Roster:';
+const DETAIL_KEYS = ['DESCRIPTION', 'DETIAL'];
+
+/** Rows titled `Roster: <role>` store key-role values; they are not activities. */
+export function isRosterRow(row: { title?: string | null }): boolean {
+  return typeof row.title === 'string' && row.title.startsWith(ROSTER_TITLE_PREFIX);
+}
+
+/** The Rock roster read for this service (shape of `rockGetRosterAssignments`). */
+export interface PlanRosterSource {
+  success: boolean;
+  rockManaged: boolean;
+  linked: boolean;
+  roles: { roleTitle: string; people: { name: string }[] }[];
+}
+
+export interface BuildServicePlanInput {
+  details: RunsheetDetails;
+  canEdit: boolean;
+  /** Pass only what was read for an entitled caller; ignored unless `canEdit`. */
+  preacherNotes?: PreacherNote[] | null;
+  /** Null when the roster could not be asked at all. */
+  roster: PlanRosterSource | null;
+  now?: Date;
+}
+
+function keyRoleState(role: string, roster: PlanRosterSource | null): KeyRoleState {
+  if (!roster) return 'unavailable';
+  if (!roster.success) return 'unavailable';
+  if (!roster.rockManaged || !roster.linked) return 'not-linked';
+  return roster.roles.some((r) => r.roleTitle === `Roster: ${role}`) ? 'linked' : 'not-linked';
+}
+
+function buildKeyRoles(details: RunsheetDetails, roster: PlanRosterSource | null): PlanKeyRole[] {
+  const source = roster
+    ? { linked: roster.linked, readFailed: !roster.success, roles: roster.roles }
+    : undefined;
+  return VITAL_ROLES.map((role) => ({
+    role,
+    state: keyRoleState(role, roster),
+    value: getVitalRoleValue(role, details.items, details.columns.filter((col) => !isRestrictedColumn(col)), source),
+  }));
+}
+
+export function isRestrictedColumn(col: { key: string; name?: string }): boolean {
+  return isRestrictedPreacherNoteField(col.key) || isRestrictedPreacherNoteField(col.name);
+}
+
+function buildActivity(
+  row: RunsheetItemRow & { id: number },
+  columns: PlanColumn[],
+  times: { plannedStartMinutes: number; plannedEndMinutes: number },
+  detailRestricted: boolean,
+): PlanActivity {
+  const values = row.attributeValues || {};
+  const title = values[TITLE_FIELD_KEY] || row.title || '';
+  const durationMinutes = normalizeDuration(row.duration);
+  const songItemId = typeof row.songItemId === 'number' && row.songItemId > 0 ? row.songItemId : null;
+  const detailKey = columns.find((col) => DETAIL_KEYS.includes(col.key))?.key;
+
+  const fields: Record<string, string> = {
+    [TITLE_FIELD_KEY]: title,
+    [DURATION_FIELD_KEY]: String(durationMinutes),
+    [SONG_FIELD_KEY]: songItemId ? String(songItemId) : '',
+  };
+  for (const col of columns) fields[col.key] = values[col.key] ?? '';
+
+  return {
+    id: row.id,
+    order: row.order,
+    title,
+    titleText: htmlToPlainText(title),
+    durationMinutes,
+    plannedStartMinutes: times.plannedStartMinutes,
+    plannedEndMinutes: times.plannedEndMinutes,
+    songItemId,
+    // row.detail is read from Rock's DESCRIPTION/DETIAL attribute, so it is dropped with a restricted one.
+    detail: detailKey ? fields[detailKey] : detailRestricted ? '' : row.detail || '',
+    people: columns
+      .filter((col) => col.kind === 'person')
+      .map((col) => ({ key: col.key, label: col.name, names: parsePeopleString(fields[col.key]).map((p) => p.name) })),
+    teamNotes: columns
+      .filter((col) => col.kind === 'richText' && col.key !== detailKey)
+      .map((col) => ({ key: col.key, label: col.name, value: fields[col.key] })),
+    fields,
+  };
+}
+
+/**
+ * Turns a runsheet read from Rock into the V3 plan view model. Preacher notes are attached only
+ * for a caller who may edit the runsheet (the same entitlement the preacher-notes actions use).
+ */
+export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
+  const { details } = input;
+  const serviceStart = details.startTime?.trim() || parseStartTimeFromRunsheetName(details.name);
+  const serviceStartMinutes = parseTimeToMinutes(serviceStart);
+
+  // A Rock item attribute holding preacher notes never reaches a plan, whatever the caller's role:
+  // only the entitled top-level preacherNotes carries them.
+  const columns: PlanColumn[] = details.columns
+    .filter((col) => !RESERVED_RUNSHEET_COLUMN_KEYS.includes(col.key.toUpperCase()))
+    .filter((col) => !isRestrictedColumn(col))
+    .map((col) => ({ key: col.key, name: col.name, kind: isPersonColumn(col) ? 'person' : 'richText' }));
+
+  const rows = details.items
+    .filter((row): row is RunsheetItemRow & { id: number } => typeof row.id === 'number' && !isRosterRow(row))
+    .sort((a, b) => a.order - b.order || a.id - b.id);
+  const times = computePlannedTimes(
+    rows.map((row) => ({ id: row.id, durationMinutes: normalizeDuration(row.duration) })),
+    serviceStartMinutes,
+  );
+  const detailRestricted = details.columns.some((col) => DETAIL_KEYS.includes(col.key) && isRestrictedColumn(col));
+  const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted));
+
+  return {
+    channelId: details.channelId,
+    name: details.name,
+    subtitle: details.subtitle || '',
+    serviceStart,
+    serviceStartMinutes,
+    plannedEndMinutes: times.length > 0 ? times[times.length - 1].plannedEndMinutes : serviceStartMinutes,
+    canEdit: input.canEdit,
+    columns,
+    activities,
+    keyRoles: buildKeyRoles(details, input.roster),
+    ...(input.canEdit && input.preacherNotes ? { preacherNotes: input.preacherNotes } : {}),
+    loadedAt: (input.now ?? new Date()).toISOString(),
+  };
+}

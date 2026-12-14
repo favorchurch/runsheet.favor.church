@@ -1,0 +1,174 @@
+'use client';
+
+import {
+  ChevronRightIcon,
+  ExclamationCircleIcon,
+  LockClosedIcon,
+  PlusIcon,
+  UserIcon,
+} from '@heroicons/react/24/outline';
+import Link from 'next/link';
+import { Dot, Tag } from '@/v3/ui';
+import { LoadError } from '@/v3/roster/LoadError';
+import { AssignmentDate } from '@/v3/roster/parts';
+import { LATER_LIMIT, type HomeChange, type HomeService, type SectionData } from './types';
+
+
+function ServiceRow({ service: s, today }: { service: HomeService; today: string }) {
+  const flags = [
+    s.youServe !== undefined ? (
+      <Tag key="serve" tone="quiet" icon={<UserIcon aria-hidden="true" className="v3-ic-s" />}>
+        {s.youServe ? `You serve: ${s.youServe}` : 'You serve'}
+      </Tag>
+    ) : null,
+    s.changed ? (
+      <span key="chg" className="v3-home-chg">
+        <Dot />
+        {s.changed}
+      </span>
+    ) : null,
+    s.unfilled ? (
+      <Tag key="unf" tone="warn" icon={<ExclamationCircleIcon aria-hidden="true" className="v3-ic-s" />}>
+        {s.unfilled === true
+          ? 'Key roles unfilled'
+          : s.unfilled === 1
+            ? '1 key role unfilled'
+            : `${s.unfilled} key roles unfilled`}
+      </Tag>
+    ) : null,
+    s.teamOnly ? (
+      <Tag key="lock" tone="quiet" icon={<LockClosedIcon aria-hidden="true" className="v3-ic-s" />}>
+        {s.teamOnly} team only
+      </Tag>
+    ) : null,
+  ].filter(Boolean);
+  return (
+    <li>
+      <Link className="v3-row v3-row-link" href={s.href}>
+        <AssignmentDate date={s.date} today={today} />
+        <span className="v3-asg-body">
+          <span className="v3-row-t">{s.title}</span>
+          {s.meta ? <span className="v3-row-m">{s.meta}</span> : null}
+          {flags.length ? <span className="v3-home-flags">{flags}</span> : null}
+        </span>
+        <ChevronRightIcon aria-hidden="true" className="v3-ic v3-row-chev" />
+      </Link>
+    </li>
+  );
+}
+
+/** "Services you plan" (planners, with New service) or "Services you can view" (everyone else). */
+export function ServicesSection({
+  services,
+  canPlan,
+  today,
+  newServiceHref,
+  onReload,
+}: {
+  services: SectionData<HomeService>;
+  canPlan: boolean;
+  today: string;
+  newServiceHref: string;
+  onReload?: () => void;
+}) {
+  const heading = canPlan ? 'Services you plan' : 'Services you can view';
+  const list = services.state === 'ready' ? services.items.filter((s) => s.date >= today) : [];
+  const todays = list.filter((s) => s.date === today);
+  const later = list.filter((s) => s.date > today).slice(0, LATER_LIMIT);
+
+  let body;
+  if (services.state === 'error') {
+    body = <LoadError what="Services" onRetry={onReload} />;
+  } else if (!list.length) {
+    body = (
+      <div className="v3-empty">
+        <p className="v3-empty-t">No upcoming services.</p>
+        <p>
+          {canPlan
+            ? 'Create one from a template to start planning.'
+            : 'Runsheets for your campus show here when a planner creates them.'}
+        </p>
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        {todays.length ? (
+          <>
+            <h3 className="v3-group-h v3-group-first">Today</h3>
+            <ul className="v3-rows v3-asg-rows">
+              {todays.map((s) => (
+                <ServiceRow key={s.id} service={s} today={today} />
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {later.length ? (
+          <>
+            <h3 className={todays.length ? 'v3-group-h' : 'v3-group-h v3-group-first'}>Coming up</h3>
+            <ul className="v3-rows v3-asg-rows">
+              {later.map((s) => (
+                <ServiceRow key={s.id} service={s} today={today} />
+              ))}
+            </ul>
+          </>
+        ) : null}
+      </>
+    );
+  }
+
+  return (
+    <section className="v3-asg-sec" aria-labelledby="home-services">
+      <div className="v3-sec-h">
+        <h2 id="home-services">{heading}</h2>
+        {canPlan ? (
+          <Link className="v3-btn" href={newServiceHref}>
+            <PlusIcon aria-hidden="true" className="v3-ic" />
+            New service
+          </Link>
+        ) : (
+          <Link className="v3-sec-link" href="/services">
+            All services
+          </Link>
+        )}
+      </div>
+      {body}
+    </section>
+  );
+}
+
+/**
+ * "Changed since you last looked": shown when there is something unseen, or when the changes could
+ * not all be read, so a failed read is never shown as "nothing changed".
+ */
+export function ChangesSection({ changes, onReload }: { changes: SectionData<HomeChange>; onReload?: () => void }) {
+  const failed = changes.state === 'error' || changes.incomplete;
+  const items = changes.state === 'ready' ? changes.items : [];
+  if (!failed && items.length === 0) return null;
+  return (
+    <section className="v3-asg-sec" aria-labelledby="home-changes">
+      <div className="v3-sec-h">
+        <h2 id="home-changes">Changed since you last looked</h2>
+      </div>
+      {failed ? <LoadError what={items.length ? 'Changes for some services' : 'Changes'} onRetry={onReload} /> : null}
+      {items.length ? (
+        <ul className="v3-rows v3-asg-rows">
+          {items.map((c) => (
+            <li key={c.id}>
+              <Link className="v3-row v3-row-link" href={c.href}>
+                <span className="v3-home-chg-dot">
+                  <Dot />
+                </span>
+                <span className="v3-asg-body">
+                  <span className="v3-row-t">{c.title}</span>
+                  <span className="v3-row-m">{c.summary}</span>
+                </span>
+                <ChevronRightIcon aria-hidden="true" className="v3-ic v3-row-chev" />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </section>
+  );
+}

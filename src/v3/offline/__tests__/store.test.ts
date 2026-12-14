@@ -1,0 +1,160 @@
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { createDraft, recordField } from '../draft';
+import { OFFLINE_DB_NAME, OfflineStore, createMemoryArea, offlineKey, openIndexedDbArea, toCachedServicePlan } from '../store';
+import { createFakeIndexedDb } from '../__fixtures__/fakeIndexedDb';
+
+const MARA = { personId: 4021, campus: 'MNL' };
+const BEA = { personId: 5150, campus: 'MNL' };
+
+function entitledPlan(): ServicePlan {
+  const plan = fixturePlan({ canEdit: true, entitled: true });
+  // A restricted field that slipped into an activity must not be kept either.
+  plan.activities[0] = { ...plan.activities[0], fields: { ACTIVITYTITLE: 'Runsheet Huddle', PreacherNotes: 'secret outline' } };
+  return plan;
+}
+
+function entry(plan: ServicePlan) {
+  return { channelId: plan.channelId, plan, title: 'Sunday Service', sub: 'Sun 13 Dec · Manila', songs: {}, confirmedAt: plan.loadedAt };
+}
+
+describe('offline store', () => {
+  it('keeps a plan per person and campus, without preacher notes or restricted fields', async () => {
+    const area = createMemoryArea();
+    const store = new OfflineStore(area);
+    await store.ensureIdentity(MARA.personId);
+    const plan = entitledPlan();
+    expect(plan.preacherNotes).toHaveLength(1);
+
+    await store.savePlan(MARA, entry(plan));
+
+    expect(await area.keys('plans')).toEqual([offlineKey(MARA, plan.channelId)]);
+    expect(offlineKey(MARA, plan.channelId)).toBe('4021|MNL|2291');
+    const raw = JSON.stringify(await area.get('plans', offlineKey(MARA, plan.channelId)));
+    expect(raw).not.toContain('preacherNotes');
+    expect(raw).not.toContain('rooted-3.pdf');
+    expect(raw).not.toContain('secret outline');
+    const cached = await store.loadPlan(MARA, plan.channelId);
+    expect(cached?.plan.activities).toHaveLength(plan.activities.length);
+    expect(cached?.plan.activities[0].fields).toEqual({ ACTIVITYTITLE: 'Runsheet Huddle' });
+    // Another campus is another key.
+    expect(await store.loadPlan({ ...MARA, campus: 'BNE' }, plan.channelId)).toBeNull();
+  });
+
+  it('never caches preacher notes kept in an offline draft base', async () => {
+    const area = createMemoryArea();
+    const store = new OfflineStore(area);
+    await store.ensureIdentity(MARA.personId);
+    const plan = entitledPlan();
+    const draft = recordField(createDraft(MARA, plan.channelId, plan as never), {
+      itemId: 1,
+      field: 'DESCRIPTION',
+      value: 'x',
+      loaded: '',
+    });
+    await store.saveDraft({ ...draft, fields: [...draft.fields, { ...draft.fields[0], key: '1|PREACHERNOTES', field: 'PREACHERNOTES' }] });
+    const raw = JSON.stringify(await area.get('drafts', offlineKey(MARA, plan.channelId)));
+    expect(raw).not.toContain('rooted-3.pdf');
+    expect(raw).not.toContain('PREACHERNOTES');
+    expect((await store.loadDraft(MARA, plan.channelId))?.fields).toHaveLength(1);
+  });
+
+  it('clears every plan and draft when a different person signs in', async () => {
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    const plan = fixturePlan({ canEdit: true });
+    await store.savePlan(MARA, entry(plan));
+    await store.saveDraft(
+      recordField(createDraft(MARA, plan.channelId, plan), { itemId: 1, field: 'DESCRIPTION', value: 'x', loaded: '' }),
+    );
+
+    expect(await store.ensureIdentity(MARA.personId)).toBe(false);
+    expect(await store.loadPlan(MARA, plan.channelId)).not.toBeNull();
+
+    expect(await store.ensureIdentity(BEA.personId)).toBe(true);
+    expect(await store.currentPersonId()).toBe(BEA.personId);
+    expect(await store.listPlans(MARA.personId)).toEqual([]);
+    expect(await store.loadPlan(MARA, plan.channelId)).toBeNull();
+    // Even read back as Bea, nothing of Mara's is left.
+    await store.ensureIdentity(MARA.personId);
+    expect(await store.loadPlan(MARA, plan.channelId)).toBeNull();
+    expect(await store.loadDraft(MARA, plan.channelId)).toBeNull();
+  });
+
+  it('ignores writes and reads for anyone but the current person', async () => {
+    const store = new OfflineStore(createMemoryArea());
+    const plan = fixturePlan({ canEdit: false });
+    // Nobody signed in on this device yet.
+    await store.savePlan(MARA, entry(plan));
+    await store.ensureIdentity(MARA.personId);
+    expect(await store.loadPlan(MARA, plan.channelId)).toBeNull();
+
+    await store.savePlan(BEA, entry(plan));
+    await store.saveDraft(createDraft(BEA, plan.channelId, plan));
+    expect(await store.listPlans(BEA.personId)).toEqual([]);
+    expect(await store.loadDraft(BEA, plan.channelId)).toBeNull();
+  });
+
+  it('clear() removes everything, including whose copy it was (sign-out)', async () => {
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    const plan = fixturePlan({ canEdit: true });
+    await store.savePlan(MARA, entry(plan));
+    await store.clear();
+    expect(await store.currentPersonId()).toBeNull();
+    await store.ensureIdentity(MARA.personId);
+    expect(await store.listPlans(MARA.personId)).toEqual([]);
+  });
+
+  it("lists plans newest confirmation first, only the person's own", async () => {
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    const older = fixturePlan({ canEdit: true, channelId: 11 });
+    const newer = fixturePlan({ canEdit: true, channelId: 12 });
+    await store.savePlan(MARA, { ...entry(older), confirmedAt: '2026-12-12T01:00:00.000Z' });
+    await store.savePlan(MARA, { ...entry(newer), confirmedAt: '2026-12-13T01:00:00.000Z' });
+    expect((await store.listPlans(MARA.personId)).map((p) => p.channelId)).toEqual([12, 11]);
+  });
+
+  it('toCachedServicePlan drops preacher notes and keeps the rest', () => {
+    const plan = fixturePlan({ canEdit: true, entitled: true });
+    const cached = toCachedServicePlan(plan);
+    expect('preacherNotes' in cached).toBe(false);
+    expect(cached.activities).toEqual(plan.activities);
+    expect(plan.preacherNotes).toBeDefined();
+  });
+});
+
+describe('IndexedDB area', () => {
+  it('creates its stores and reads back what it wrote, in the shared database', async () => {
+    const factory = createFakeIndexedDb();
+    const area = await openIndexedDbArea(factory);
+    expect(area).not.toBeNull();
+    expect(factory.opened).toEqual([OFFLINE_DB_NAME]);
+    await area!.put('plans', 'a', { n: 1 });
+    await area!.put('plans', 'b', { n: 2 });
+    expect(await area!.get('plans', 'a')).toEqual({ n: 1 });
+    expect(await area!.keys('plans')).toEqual(['a', 'b']);
+    await area!.delete('plans', 'a');
+    expect(await area!.get('plans', 'a')).toBeUndefined();
+    await area!.clear('plans');
+    expect(await area!.keys('plans')).toEqual([]);
+  });
+
+  it('opens a new connection after another tab deletes the database (sign-out), so writes still land', async () => {
+    const factory = createFakeIndexedDb();
+    const area = await openIndexedDbArea(factory);
+    await area!.put('drafts', 'a', { n: 1 });
+    // Another tab signs out: this connection is asked to close and does.
+    factory.versionChange();
+    await area!.put('drafts', 'b', { n: 2 });
+    expect(await area!.get('drafts', 'b')).toEqual({ n: 2 });
+    expect(await area!.keys('drafts')).toEqual(['a', 'b']);
+    expect(factory.opened).toEqual([OFFLINE_DB_NAME, OFFLINE_DB_NAME]);
+  });
+
+  it('resolves null when IndexedDB is missing or refuses to open', async () => {
+    expect(await openIndexedDbArea(undefined)).toBeNull();
+    expect(await openIndexedDbArea(createFakeIndexedDb({ refuse: true }))).toBeNull();
+  });
+});

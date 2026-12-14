@@ -1,0 +1,116 @@
+/*
+ * Home (SPEC sections 4 to 6; renders M01-M04, M10, D01, D02, T01, S01). Builds on the shared
+ * assignment styles in src/v3/roster/roster.css. Tokens only; the only literal lengths are 1px and
+ * 2px hairlines.
+ */
+
+.v3 .v3-cols > * {
+  min-width: 0;
+}
+
+/* next assignment card */
+.v3 .v3-next {
+  border-top: 2px solid var(--ink);
+  border-bottom: 1px solid var(--rule);
+  margin: 0 calc(var(--s4) * -1);
+  padding: var(--s4);
+}
+.v3 .v3-next-k {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--t-s);
+}
+.v3 .v3-next h3 {
+  font-size: var(--t-xl);
+  line-height: 1.15;
+  font-weight: 700;
+  margin-top: var(--s2);
+}
+.v3 .v3-next-role {
+  font-size: var(--t-b);
+  margin-top: 2px;
+}
+.v3 .v3-next-meta {
+  color: var(--muted);
+  font-size: var(--t-m);
+  margin-top: var(--s2);
+  display: grid;
+  gap: 2px;
+}
+.v3 .v3-next-meta span {
+  display: flex;
+  gap: var(--s1);
+  align-items: center;
+}
+.v3 .v3-next-btns {
+  margin-top: var(--s4);
+  align-items: center;
+}
+.v3 .v3-next-btns .v3-btn-quiet {
+  color: var(--link);
+  text-decoration: underline;
+}
+
+/* service and change rows */
+.v3 .v3-home-chg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.v3 .v3-home-chg-dot {
+  display: grid;
+  place-items: center;
+  width: var(--s7);
+}
+
+/* planners who serve, under 900: compact serving line first (M02) */
+.v3 .v3-serve-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2);
+  align-items: center;
+  margin-top: var(--s4);
+  text-decoration: none;
+  color: inherit;
+}
+.v3 .v3-serve-strip-l {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s2);
+  align-items: center;
+  margin: 2px 0;
+}
+
+@media (max-width: 899px) {
+  .v3 .v3-only-desk {
+    display: none;
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-only-mob {
+    display: none;
+  }
+  .v3 .v3-cols {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--s7) * 7 + var(--s5));
+    gap: var(--s6);
+    align-items: start;
+  }
+  .v3 .v3-side {
+    position: sticky;
+    top: var(--s5);
+  }
+  .v3 .v3-next {
+    margin: 0;
+    border: 1px solid var(--rule);
+    border-top: 2px solid var(--ink);
+    background: var(--surface);
+    border-radius: 0 0 var(--r2) var(--r2);
+    padding: var(--s5);
+  }
+}

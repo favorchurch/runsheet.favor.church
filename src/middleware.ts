@@ -4,6 +4,7 @@ import {
   setCurrentMajorVersionCookie,
 } from '@/lib/appVersionCookie';
 import { CLEAR_ALL_COOKIES_QUERY_PARAM } from '@/lib/logoutCookies';
+import { REQUEST_PATH_HEADER } from '@/v3/signin/returnTo';
 import { NextRequest, NextResponse } from 'next/server';
 
 export const config = {
@@ -49,7 +50,8 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
 export function middleware(req: NextRequest) {
   // This middleware performs no authentication or authorization; authentication
   // and route access gates are enforced by page components and server actions via
-  // requireServerSession() / getRockSession().
+  // requireServerSession() / getRockSession() and the (v3) layout gate. /dev/v3 gets no extra
+  // gate here: its own guard (isFixtureGalleryEnabled) answers notFound() in production.
   const expectedUrl = getExpectedUrl();
 
   const canonicalRedirect = maybeRedirectToCanonicalHost(req, expectedUrl);
@@ -63,7 +65,12 @@ export function middleware(req: NextRequest) {
     return NextResponse.redirect(buildLogoutUrl(req, expectedUrl), 307);
   }
 
-  const response = NextResponse.next();
+  // Server layouts cannot read the URL, so pass the requested path on for the sign-in return path.
+  // Always overwritten here: a client-sent value is never trusted.
+  const requestHeaders = new Headers(req.headers);
+  requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
+
+  const response = NextResponse.next({ request: { headers: requestHeaders } });
   setCurrentMajorVersionCookie(response);
 
   return response;

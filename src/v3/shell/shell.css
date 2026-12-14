@@ -1,0 +1,254 @@
+/*
+ * App shell: rail (900 and up), bottom tab bar (under 900), page header and the deep green top bar
+ * under 900 (SPEC sections 4 and 5, revision 5). Builds on the .v3-shell, .v3-rail and .v3-tab
+ * rules in src/v3/styles/v3.css. Values come only from tokens.css; the only literal lengths are
+ * 1px and 2px hairlines. Selectors start at .v3 so they outrank v3.css whatever the load order.
+ */
+
+.v3 {
+  --page-max: calc(var(--side) + var(--s7) * 6 + var(--s6));
+  --page-max-wide: calc(var(--side) * 2 + var(--s7) * 6 + var(--s6));
+}
+
+.v3 .v3-main {
+  min-width: 0;
+}
+.v3 .v3-main:focus {
+  outline: 0;
+}
+
+/* ---------- page header ---------- */
+.v3 .v3-top {
+  padding: var(--s5) var(--s4) var(--s3);
+  max-width: var(--page-max);
+  margin: 0 auto;
+}
+.v3 .v3-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s3);
+  min-height: var(--touch);
+}
+.v3 .v3-top-l {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.v3 .v3-top-mark {
+  width: calc(var(--s6) + var(--s1));
+  height: calc(var(--s6) + var(--s1));
+  margin-left: calc(var(--s1) * -1);
+}
+.v3 .v3-top-sub {
+  color: var(--muted);
+  font-size: var(--t-m);
+  line-height: 1.45;
+  margin-top: var(--s1);
+}
+.v3 .v3-top-r {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+}
+.v3 .v3-top-av {
+  display: grid;
+  place-items: center;
+  width: var(--av);
+  height: var(--av);
+  border-radius: 50%;
+  border: 1px solid var(--ink);
+  background: var(--surface);
+  font-size: var(--t-s);
+  font-weight: 700;
+  text-align: center;
+}
+
+/* content column under the header */
+.v3 .v3-page {
+  padding: 0 var(--s4) var(--s6);
+  max-width: var(--page-max);
+  margin: 0 auto;
+}
+
+/* ---------- account sheet ---------- */
+.v3 .v3-acct {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  margin-bottom: var(--s4);
+}
+.v3 .v3-acct-who {
+  min-width: 0;
+}
+.v3 .v3-acct-n {
+  font-weight: 700;
+  font-size: var(--t-b);
+}
+.v3 .v3-acct-e {
+  overflow-wrap: anywhere;
+}
+
+/* ---------- under 900: tab bar, and deep green top bars edge to edge ---------- */
+@media (max-width: 899px) {
+  .v3 .v3-shell {
+    display: block;
+    padding-bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
+  }
+  .v3 .v3-shell > .v3-rail {
+    display: none;
+  }
+  .v3 .v3-tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--z-bar);
+    height: calc(var(--tab-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom);
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    background: var(--nav-bg);
+    border-top: 1px solid var(--nav-rule);
+  }
+  .v3 .v3-tabbar .v3-tab {
+    flex-direction: column;
+    justify-content: center;
+    gap: 2px;
+    min-height: calc(var(--touch) + var(--s2));
+    padding: 0;
+    font-size: var(--t-xs);
+    line-height: 1.2;
+    border-radius: 0;
+    background: transparent;
+  }
+  .v3 .v3-tabbar .v3-tab:focus-visible {
+    outline-offset: calc(var(--ring) * -1);
+  }
+  .v3 .v3-tabbar .v3-tab[aria-current='page']::before {
+    top: calc(var(--s1) * -0.25);
+    bottom: auto;
+    left: 50%;
+    width: var(--s6);
+    height: var(--mark);
+    margin-left: calc(var(--s4) * -1);
+    border-radius: 0;
+  }
+  .v3 .v3-tabbar .v3-count {
+    position: absolute;
+    top: calc(var(--s1) * 1.5);
+    left: 50%;
+    margin-left: var(--s2);
+  }
+
+  /* Revision 5: the page header and the service header are deep green under 900. */
+  .v3 .v3-top,
+  .v3 .v3-svc-top {
+    --ink: var(--nav-ink);
+    --muted: var(--nav-muted);
+    --sunk: var(--nav-cur);
+    --focus: var(--focus-on-dark);
+    --warn: var(--warn-on-dark);
+    --bad: var(--bad-on-dark);
+    --link: var(--link-on-dark);
+    color: var(--nav-ink);
+  }
+  .v3 .v3-top :focus-visible,
+  .v3 .v3-svc-top :focus-visible {
+    outline-color: var(--focus-on-dark);
+  }
+  .v3 .v3-top {
+    max-width: none;
+    background: var(--nav-bg);
+    padding: var(--s4) max(var(--s4), calc(50% - var(--page-max) / 2 + var(--s4))) var(--s4);
+    border-bottom: 1px solid var(--nav-rule);
+  }
+  .v3 .v3-top .v3-top-av {
+    background: var(--nav-ink);
+    color: var(--nav-bg);
+    border-color: transparent;
+  }
+  .v3 .v3-svc-top {
+    background: var(--nav-bg);
+    border-bottom-color: var(--nav-rule);
+  }
+}
+
+/* ---------- 900 and up: rail, headers on the sage ground ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-tabbar {
+    display: none;
+  }
+  .v3 .v3-top-mark,
+  .v3 .v3-top-av {
+    display: none;
+  }
+  .v3 .v3-top,
+  .v3 .v3-page {
+    max-width: var(--page-max-wide);
+    padding-left: var(--s6);
+    padding-right: var(--s6);
+  }
+  .v3 .v3-top {
+    padding-top: var(--s6);
+  }
+
+  /* Collapse: width over 240ms, labels fade over 160ms, both on the product ease. Icons keep their
+     x position because neither the rail nor the tab padding changes. */
+  .v3 .v3-shell.v3-rail-min {
+    --rail: var(--rail-min);
+  }
+  .v3 .v3-rail .v3-lbl {
+    white-space: nowrap;
+    transition: opacity var(--d-base) var(--ease);
+  }
+  .v3 .v3-rail-min .v3-rail .v3-lbl {
+    opacity: 0;
+    pointer-events: none;
+  }
+  .v3 .v3-rail-min .v3-rail .v3-brand {
+    overflow: hidden;
+  }
+  .v3 .v3-rail .v3-brand-row {
+    position: relative;
+  }
+  .v3 .v3-rail .v3-rail-tog {
+    transition:
+      opacity var(--d-base) var(--ease),
+      background-color var(--d-base) var(--ease);
+  }
+  .v3 .v3-rail .v3-brand-mark {
+    transition: opacity var(--d-base) var(--ease);
+  }
+  .v3 .v3-rail .v3-me {
+    transition: padding var(--d-rail) var(--ease);
+  }
+  .v3 .v3-rail-min .v3-rail .v3-me {
+    padding: var(--s2) 2px;
+  }
+  .v3 .v3-rail-min .v3-rail .v3-count {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    margin: 0;
+  }
+  /* Collapsed, the expand button folds into the logo: it shows on hover or keyboard focus. */
+  .v3 .v3-rail-min .v3-rail .v3-rail-tog {
+    position: absolute;
+    left: 2px;
+    top: calc(var(--s1) * -0.5);
+    opacity: 0;
+    color: var(--nav-ink);
+  }
+  .v3 .v3-rail-min .v3-rail .v3-brand-row:hover .v3-rail-tog,
+  .v3 .v3-rail-min .v3-rail .v3-rail-tog:focus-visible {
+    opacity: 1;
+    background: var(--nav-cur);
+  }
+  .v3 .v3-rail-min .v3-rail .v3-brand-row:hover .v3-brand-mark,
+  .v3 .v3-rail-min .v3-rail .v3-brand-row:has(.v3-rail-tog:focus-visible) .v3-brand-mark {
+    opacity: 0;
+  }
+}
