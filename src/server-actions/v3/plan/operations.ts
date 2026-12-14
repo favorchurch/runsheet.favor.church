@@ -22,7 +22,6 @@ import {
   type ActivityActionResult,
   type ActivitySnapshot,
   type DeleteActivityResult,
-  type LastEditor,
   type MoveDirection,
   type PlanActionFailure,
   type PlanFieldKind,
@@ -30,7 +29,7 @@ import {
   type SaveFieldInput,
   type SaveFieldResult,
 } from '@/lib/v3/plan/types';
-import type { V3ChangeEntryInput, V3StoreActor } from '@/lib/v3/store/types';
+import type { V3ChangeEntryInput, V3ChangeLogEntry, V3StoreActor } from '@/lib/v3/store/types';
 import { rockGet, rockPatch } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
@@ -227,25 +226,13 @@ export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3Change
   }
 }
 
-/**
- * Who last changed this field, from the V3 change log (Rock only knows the API user). The newest
- * entry counts only if it produced the value Rock holds now: an edit made outside V3 since then
- * leaves the editor unknown rather than naming the wrong person.
- */
-async function findLastEditor(
-  channelId: number,
-  itemId: number,
-  key: string,
-  kind: PlanFieldKind,
-  current: string[],
-): Promise<LastEditor | null> {
+/** The newest V3 change-log entry for one field, or null (no store, no entry, or the store failed). */
+async function latestFieldEntry(channelId: number, itemId: number, key: string): Promise<V3ChangeLogEntry | null> {
   const config = getV3StoreConfig();
   if (!config) return null;
   try {
     const entries = await fetchChannelChangeLog(config, channelId, { limit: LAST_EDITOR_LOOKBACK });
-    const entry = entries.find((e) => e.itemId === itemId && e.fieldKey === key);
-    if (!entry || !current.some((value) => fieldValuesEqual(kind, entry.afterValue, value))) return null;
-    return { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt };
+    return entries.find((e) => e.itemId === itemId && e.fieldKey === key) ?? null;
   } catch (error) {
     log.warn('Could not read the V3 change log for a conflict:', error instanceof Error ? error.message : error);
     return null;
@@ -310,16 +297,21 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   const current = storedValue(item, kind, key);
   const matchesCurrent = (value: string | null) => current.candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
   if (!matchesCurrent(input.baseValue)) {
-    // Someone else already made this exact change: nothing to write and nothing to resolve.
+    // This exact change is already in Rock: a retry of the caller's own save that landed (even if Rock
+    // re-encoded the markup), or someone else making the same edit. Nothing to write or resolve.
     if (matchesCurrent(input.value)) {
       return { status: 'saved', itemId: item.Id, field: key, value: current.display, history: { recorded: false, reason: 'unchanged' } };
     }
+    // The newest change only counts if it produced the value Rock holds now: an edit made outside
+    // V3 since then leaves the editor unknown rather than naming the wrong person.
+    const entry = await latestFieldEntry(ctx.channelId, item.Id, key);
+    const producedCurrent = entry !== null && matchesCurrent(entry.afterValue);
     return {
       status: 'conflict',
       itemId: item.Id,
       field: key,
       theirs: current.display,
-      by: await findLastEditor(ctx.channelId, item.Id, key, kind, current.candidates),
+      by: producedCurrent ? { personId: entry.actorPersonId, displayName: entry.actorDisplayName, changedAt: entry.changedAt } : null,
     };
   }
 
