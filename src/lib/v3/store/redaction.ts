@@ -101,8 +101,9 @@ export function sanitizeChangeEntry(input: V3ChangeEntryInput): V3SanitizedChang
 
   const itemId = normalizeItemId(input.itemId);
 
-  // Check the full key: truncation could cut a restricted marker past the length limit.
-  if (isRestrictedPreacherNoteField(fullFieldKey)) {
+  // Check both keys: truncation can cut a restricted marker off, or leave one behind
+  // (e.g. a GUID that only matches exactly once trailing characters are cut).
+  if (isRestrictedPreacherNoteField(fullFieldKey) || isRestrictedPreacherNoteField(fieldKey)) {
     return {
       itemId,
       fieldKey,

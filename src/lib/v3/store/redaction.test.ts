@@ -62,6 +62,34 @@ describe('V3 store preacher-note redaction and summaries', () => {
     });
   });
 
+  it('redacts when truncation leaves a key that matches the preacher-notes GUID exactly', () => {
+    const fieldKey = `${'-'.repeat(84)}${PREACHER_NOTES_ATTRIBUTE_GUID}X`;
+    const sanitized = sanitizeChangeEntry({
+      itemId: 1,
+      fieldKey,
+      beforeValue: 'Secret.pdf',
+      afterValue: 'New.pdf',
+    });
+    expect(sanitized.beforeValue).toBeNull();
+    expect(sanitized.afterValue).toBeNull();
+    expect(sanitized.summary).toBe(PREACHER_NOTES_CHANGE_SUMMARY);
+  });
+
+  it('redacts long keys with the marker straddling the cut or after leading whitespace', () => {
+    for (const fieldKey of [`${'a'.repeat(115)}PreacherNotes`, `   ${'a'.repeat(130)}PreacherNotes`]) {
+      const sanitized = sanitizeChangeEntry({ itemId: 1, fieldKey, beforeValue: 'x', afterValue: 'y' });
+      expect(sanitized.beforeValue).toBeNull();
+      expect(sanitized.afterValue).toBeNull();
+      expect(sanitized.summary).toBe(PREACHER_NOTES_CHANGE_SUMMARY);
+      expect(sanitized.fieldKey).toHaveLength(120);
+    }
+  });
+
+  it('keeps values for an ordinary long key and cuts it to 120 characters', () => {
+    const sanitized = sanitizeChangeEntry({ itemId: 1, fieldKey: 'a'.repeat(200), beforeValue: 'x', afterValue: 'y' });
+    expect(sanitized).toMatchObject({ fieldKey: 'a'.repeat(120), beforeValue: 'x', afterValue: 'y' });
+  });
+
   it('preserves values and builds human summaries for non-restricted fields', () => {
     const created = sanitizeChangeEntry({
       itemId: 101,
