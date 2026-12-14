@@ -60,16 +60,25 @@ function canonicalRichText(html: string): string {
     .trim();
 }
 
-/** The comparable form of a stored or submitted value. */
+/** Prefix that keeps a malformed stored number distinct from every valid one: valid forms are String(Number) output, which never holds ':'. */
+const MALFORMED = 'malformed:';
+
+/**
+ * The comparable form of a stored or submitted value. A malformed duration or song id compares only
+ * with the same text, never with the empty or zero value it would display as, so a concurrent change
+ * to a malformed value is still a conflict. A value already malformed when the plan loaded conflicts
+ * once with Rock's raw text as theirs; resending from that text writes.
+ */
 export function normalizeFieldValue(kind: PlanFieldKind, value: string | null | undefined): string {
   const raw = (value ?? '').trim();
   if (kind === 'duration') {
     const num = Number(raw || '0');
-    return Number.isFinite(num) && num > 0 ? String(num) : '0';
+    return Number.isFinite(num) && num >= 0 ? String(num) : MALFORMED + raw;
   }
   if (kind === 'song') {
+    if (!raw) return '';
     const num = Number(raw);
-    return Number.isSafeInteger(num) && num > 0 ? String(num) : '';
+    return Number.isSafeInteger(num) && num > 0 ? String(num) : MALFORMED + raw;
   }
   return kind === 'title' || kind === 'richText' ? canonicalRichText(raw) : raw;
 }
