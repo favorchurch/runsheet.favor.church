@@ -14,6 +14,7 @@ import { liveEditFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
+import { rev5Fixtures } from './gallery/rev5';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -37,4 +38,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...offlineFixtures,
   ...bulkFixtures,
   ...homeRosterFixtures,
+  ...rev5Fixtures,
 };
