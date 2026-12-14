@@ -184,12 +184,12 @@ describe('Page Auth Gates', () => {
       ).rejects.toThrow('NEXT_REDIRECT: /services/42?view=Band&a=1&a=2');
     });
 
-    it.each(['1', '999999999'])('redirects the boundary channel id %p', async (id) => {
+    it.each(['1', '999999999', '1000000000', '2147483647'])('redirects the boundary channel id %p', async (id) => {
       mockRequireServerSession.mockResolvedValueOnce({ user: { sub: 'auth0|123' } } as any);
       await expect(DirectRunsheetPage(pageParams(id))).rejects.toThrow(`NEXT_REDIRECT: /services/${id}`);
     });
 
-    it.each(['abc', '0', '042', '42abc', '-1', '1.5', '', '1234567890'])('answers notFound for the non-channel id %p without a session lookup', async (id) => {
+    it.each(['abc', '0', '042', '42abc', '-1', '1.5', '', '2147483648', '9999999999', '12345678901'])('answers notFound for the non-channel id %p without a session lookup', async (id) => {
       await expect(DirectRunsheetPage(pageParams(id))).rejects.toThrow('NEXT_NOT_FOUND');
       expect(mockNotFound).toHaveBeenCalledTimes(1);
       expect(mockRequireServerSession).not.toHaveBeenCalled();

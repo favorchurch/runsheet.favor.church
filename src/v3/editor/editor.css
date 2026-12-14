@@ -122,17 +122,17 @@
 .v3 .v3-rte-c ul,
 .v3 .v3-bk-view ul {
   list-style: disc;
-  padding-left: 1.3em;
+  padding-left: var(--prose-indent);
 }
 .v3 .v3-rte-c ol,
 .v3 .v3-bk-view ol {
   list-style: decimal;
-  padding-left: 1.3em;
+  padding-left: var(--prose-indent);
 }
 .v3 .v3-rte-c p + p,
 .v3 .v3-rte-c p + ul,
 .v3 .v3-rte-c p + ol {
-  margin-top: 0.35em;
+  margin-top: var(--prose-gap);
 }
 
 /* formatting bar: five joined buttons and More */
