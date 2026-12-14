@@ -12,7 +12,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, globalEditor, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { createService } from './createService';
-import { CATEGORY_TREE, fakeRedis, SUNDAY_9AM } from './testRock';
+import { CATEGORY_TREE, fakeRedis, SATURDAY_5PM, SUNDAY_9AM } from './testRock';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn() }));
@@ -271,6 +271,30 @@ describe('createService validation', () => {
       code: 'validation',
       fieldErrors: { schedule: 'Choose a schedule.' },
     });
+  });
+});
+
+describe('createService for a Grow course Rock just extended', () => {
+  // Saturdays 5PM from 5 Dec; the cached copy ends on 19 Dec, Rock now runs it to 9 Jan.
+  const stale = SATURDAY_5PM.replace('BYDAY=SA', 'UNTIL=20261219T000000;BYDAY=SA');
+  const fresh = SATURDAY_5PM.replace('BYDAY=SA', 'UNTIL=20270109T000000;BYDAY=SA');
+
+  beforeEach(() => {
+    session.mockResolvedValue(growEditor as never);
+    jest.mocked(fetchGrowSchedules).mockResolvedValue([
+      { id: 477, name: 'MNL Grow - Basics', iCalendarContent: fresh, effectiveEndDate: null },
+    ]);
+    get.mockImplementation((async (url: string, params?: { $filter?: string }, noCache?: boolean) => {
+      if (url !== '/Schedules' || !params?.$filter?.includes('CategoryId eq 483')) return null;
+      return [{ Id: 477, Name: 'MNL Grow - Basics', CategoryId: 483, iCalendarContent: noCache ? fresh : stale }];
+    }) as never);
+  });
+
+  it('reads Grow schedules fresh, so a new date past the cached end is accepted', async () => {
+    const result = await createService({ campus: 'MNL', type: 'grow', date: '2026-12-26', scheduleId: 477 });
+    expect(result).toMatchObject({ ok: true, title: 'MNL Grow - Basics // December 26, 2026 // 5PM', scheduleId: 477 });
+    const growRead = get.mock.calls.find(([url, p]) => url === '/Schedules' && String(p?.$filter).includes('483'));
+    expect(growRead?.[2]).toBe(true);
   });
 });
 
