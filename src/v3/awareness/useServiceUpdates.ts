@@ -116,7 +116,8 @@ export function useServiceUpdates({
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    let flashTimer: ReturnType<typeof setTimeout> | undefined;
+    // One timer per tinted row, so a later batch never cuts an earlier row's tint short.
+    const flashTimers = new Map<number, ReturnType<typeof setTimeout>>();
     let failures = 0;
     let inFlight = false;
     let self: number | null = null;
@@ -145,11 +146,22 @@ export function useServiceUpdates({
       const rows = activitiesRef.current;
       setUnseen((prev) => mergeEntries(prev, remote));
       const ids = flashIds(remote, rows);
-      if (ids.size > 0) {
-        setFlash(ids);
-        clearTimeout(flashTimer);
-        flashTimer = setTimeout(() => setFlash(NO_IDS), FLASH_MS);
+      for (const id of ids) {
+        clearTimeout(flashTimers.get(id));
+        flashTimers.set(
+          id,
+          setTimeout(() => {
+            flashTimers.delete(id);
+            setFlash((prev) => {
+              if (!prev.has(id)) return prev;
+              const next = new Set(prev);
+              next.delete(id);
+              return next.size === 0 ? NO_IDS : next;
+            });
+          }, FLASH_MS),
+        );
       }
+      if (ids.size > 0) setFlash((prev) => new Set([...prev, ...ids]));
       const text = landedMessage(remote, rows);
       setToast(text === null ? null : { text });
       onRemoteChangeRef.current?.();
@@ -258,7 +270,7 @@ export function useServiceUpdates({
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      clearTimeout(flashTimer);
+      for (const t of flashTimers.values()) clearTimeout(t);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', leave);
       leave();
