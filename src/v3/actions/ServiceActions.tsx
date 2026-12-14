@@ -78,7 +78,9 @@ export interface ServiceActionsHostProps {
 }
 
 const TOAST_MS = 6000;
-const WIDE_QUERY = '(min-width: 1180px)';
+/** The wide layout breakpoint (SPEC section 4). */
+const WIDE_MIN_WIDTH = 1180;
+const WIDE_QUERY = `(min-width: ${WIDE_MIN_WIDTH}px)`;
 const NARROW_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px)`;
 export const TURN_ON_EDIT = 'Turn on Edit for more actions.';
 const NEEDS_CONNECTION = 'Needs a connection';

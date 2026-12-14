@@ -63,6 +63,15 @@ describe('the list', () => {
     expect(screen.getByText(/Restoring adds a new version on top. Nothing is erased./)).toBeInTheDocument();
   });
 
+  it('shows the versions as one card from the panel tokens, rows edge to edge', async () => {
+    setup();
+    await waitFor(() => expect(versions()).toHaveLength(5));
+    const list = screen.getByRole('list', { name: 'Versions' });
+    expect(list).toHaveClass('v3-rows', 'v3-panel');
+    expect(list).toHaveStyle({ padding: '0px', overflow: 'hidden' });
+    expect(list.getAttribute('style') ?? '').not.toMatch(/\dpx solid|#[0-9a-f]{3}/i);
+  });
+
   it('gives viewers the list without Restore', async () => {
     setup({ plan: fixturePlan({ canEdit: false }) });
     await waitFor(() => expect(versions()).toHaveLength(5));
