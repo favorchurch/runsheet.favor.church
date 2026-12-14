@@ -331,6 +331,12 @@ describe('createBatch: failures and Try again', () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it.each([8, 12])('accepts a retry with a first-run count of %p past what Rock lists now', async (count) => {
+    asEditor();
+    const result = await createBatch(sundayBatch({ mode: 'upcoming', count, only: ['55:2026-12-20'] }));
+    expect(statuses(result)).toEqual(['created']);
+  });
+
   it('refuses a retry key past the requested count and creates nothing', async () => {
     asEditor();
     const result = await createBatch(sundayBatch({ mode: 'upcoming', count: 2, only: ['55:2027-01-03'] }));
