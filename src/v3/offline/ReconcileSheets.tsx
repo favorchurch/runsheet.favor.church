@@ -323,7 +323,7 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
             index={index}
             total={cards.length}
             choice={review?.decisions[card.id]}
-            disabled={busy}
+            disabled={busy || Boolean(review?.restoring?.includes(card.id))}
             onChoose={(choice) => onDecide(card.id, choice)}
           />
         ))}
@@ -331,7 +331,7 @@ export function ReviewSheet({ open, draft, busy, onClose, onDecide, onApply, onC
       <DiscardDialog
         open={open && confirming}
         pending={pending}
-        synced={review?.synced ?? 0}
+        synced={(review?.synced ?? 0) + (review?.applied.length ?? 0) + (review?.restoring?.length ?? 0)}
         onCancel={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);

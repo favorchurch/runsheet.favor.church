@@ -168,6 +168,14 @@ describe('draft field engine', () => {
     expect(seen).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the value a field had as its last good one while what is typed fails a check', () => {
+    const sync = createDraftSync({ start: fresh, onChange: () => undefined });
+    sync.edit(ACT.sermon, DURATION_FIELD_KEY, 'abc', '45');
+    expect(sync.getSnapshot().entries.get(`${ACT.sermon}|${DURATION_FIELD_KEY}`)).toMatchObject({ state: 'invalid', value: 'abc', lastValid: '45' });
+    sync.edit(ACT.sermon, DURATION_FIELD_KEY, '50', '45');
+    expect(sync.getSnapshot().entries.get(`${ACT.sermon}|${DURATION_FIELD_KEY}`)?.lastValid).toBeUndefined();
+  });
+
   it('sends nothing and forgets nothing: retain, retry and flush leave the draft alone', () => {
     const sync = createDraftSync({ start: fresh, onChange: () => undefined });
     sync.edit(ACT.sermon, DURATION_FIELD_KEY, '46', '45');

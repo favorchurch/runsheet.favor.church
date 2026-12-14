@@ -36,15 +36,22 @@ export default async function RunsheetTabPage({ searchParams }: { searchParams: 
   const today = servicesToday(list.channels, now, campus);
   if (today.length === 0) return <NoServiceToday next={nextService(list.channels, now, campus)} />;
 
-  const loaded = await Promise.all(today.map(async (service) => ({ service, result: await getServicePlan(service.id) })));
-  const open = loaded.flatMap(({ service, result }) =>
-    result.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
+  // A plan that cannot be read, or whose read throws, is left out of the choice and the picker.
+  const loaded = await Promise.all(
+    today.map(async (service) => ({ service, result: await getServicePlan(service.id).catch(() => null) })),
   );
-  const chosen = chooseService(open, parseServiceParam(requested), now);
-  if (!chosen) {
-    const refused = loaded.every(({ result }) => !result.success && planLoadState(result) === 'no-access');
-    return refused ? <WorkspaceNoAccess /> : <RunsheetTabError />;
-  }
+  const open = loaded.flatMap(({ service, result }) =>
+    result?.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
+  );
+  const refused = ({ result }: (typeof loaded)[number]) => result !== null && !result.success && planLoadState(result) === 'no-access';
+  const requestedId = parseServiceParam(requested);
+  // A requested service that could not be read is an error to retry, never a quiet switch to
+  // another service: the address keeps naming it. A refused one is not offered (C14).
+  const requestedRead = loaded.find(({ service }) => service.id === requestedId);
+  if (requestedRead && !requestedRead.result?.success && !refused(requestedRead)) return <RunsheetTabError />;
+
+  const chosen = chooseService(open, requestedId, now);
+  if (!chosen) return loaded.every(refused) ? <WorkspaceNoAccess /> : <RunsheetTabError />;
 
   const { plan } = chosen;
   const schedule = serviceSchedule(plan.name);

@@ -25,7 +25,6 @@ function setup(offline: boolean) {
     saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: HISTORY })),
     actions: { ...fixtureActions(plan), refresh: jest.fn() },
     applyBatch: jest.fn(async () => ({ success: true, results: [] })),
-    restore: jest.fn(async () => ({ status: 'saved' as const, itemId: 3001, history: HISTORY })),
     loadPlan: jest.fn(async () => plan),
   };
   const store = new OfflineStore(createMemoryArea());
