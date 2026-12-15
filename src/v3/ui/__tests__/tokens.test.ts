@@ -63,7 +63,7 @@ function rawCssLengths(css: string): string[] {
     .map((match) => match[0]);
 }
 
-const BREAKPOINTS = ['599px', '600px', '899px', '900px', '1179px', '1180px'];
+const BREAKPOINTS = ['599px', '600px', '899px', '900px', '1179px', '1180px', '500px'];
 
 /** Media queries cannot read variables, so every length in a query must be a SPEC section 4 width. */
 function offScaleBreakpoints(css: string): string[] {
