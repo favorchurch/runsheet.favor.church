@@ -710,6 +710,42 @@ describe('rockResolveAccess', () => {
 
     warnSpy.mockRestore();
   });
+
+  describe('when Rock never answers', () => {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    let timeoutSpy: ReturnType<typeof jest.spyOn>;
+
+    beforeEach(() => {
+      timeoutSpy = jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(10));
+    });
+    afterEach(() => timeoutSpy.mockRestore());
+
+    /** A request that settles only when its signal aborts, like a hung socket. */
+    const hang = (init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+
+    it('gives up on the signed-in person after 15 s instead of stalling the page', async () => {
+      mockFetch.mockImplementation((_input, init) => hang(init));
+
+      await expect(rockResolveAccess([101])).rejects.toMatchObject({ name: 'TimeoutError' });
+      expect(timeoutSpy).toHaveBeenCalledWith(15000);
+    });
+
+    it('keeps team access and marks the result partial when only the roster read hangs', async () => {
+      mockFetch.mockImplementation(async (input, init) => {
+        const url = new URL(String(input));
+        const path = url.pathname.replace(/^\/api/, '');
+        if (path === '/PersonAlias') return hang(init);
+        return rockResponse(responseFor(path, url));
+      });
+
+      const result = await rockResolveAccess([101]);
+
+      expect(result.rolesMap.editor).toEqual(['32879']);
+      expect(result.rosterLookupFailed).toBe(true);
+      expect(result.partial).toBe(true);
+    });
+  });
 });
-
-

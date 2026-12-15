@@ -27,6 +27,9 @@ import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedule
 
 const ROCK_RECORD_STATUS_ACTIVE = 3;
 
+/** Same limit as rockFetch: a hung Rock socket must fail the access check, not stall the page. */
+const ROCK_ACCESS_TIMEOUT_MS = 15000;
+
 export class NoRockPersonError extends Error {
   constructor() {
     super('NO_ROCK_PERSON');
@@ -84,6 +87,7 @@ async function rawRockGet(path: string, params?: Record<string, string | number 
       Accept: 'application/json',
       'User-Agent': 'RockRoster/1.0',
     },
+    signal: AbortSignal.timeout(ROCK_ACCESS_TIMEOUT_MS),
     next: {
       revalidate: ROCK_FETCH_REVALIDATE_SECONDS,
       tags: ['rock'],
