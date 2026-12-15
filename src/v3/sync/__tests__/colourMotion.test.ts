@@ -3,21 +3,8 @@ import path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 
-/**
- * Folders scanned, relative to the repo root. Data, not logic: the lane fix widens this list to every
- * src/v3 folder at compose. src/v3/styles/v3.css is shared and not in this list: its sections have
- * owners, so it is not checked here.
- */
-const SCANNED_PATHS = [
-  'src/v3/events',
-  'src/v3/history',
-  'src/v3/cell-bar',
-  'src/v3/offline',
-  'src/v3/sync',
-  'src/v3/bulk',
-  'src/v3/templates',
-  'src/v3/batch',
-];
+/** Folders scanned, relative to the repo root. Data, not logic: every V3 stylesheet and component, shared ones included. */
+const SCANNED_PATHS = ['src/v3'];
 
 /** Colour properties (SPEC 14.20 S2). `all` animates them too. */
 const COLOUR_PROPERTY =
@@ -94,6 +81,18 @@ function colourMotion(source: string): string[] {
   ];
 }
 
+/** A React inline style set to a string: `transition: 'color .2s'`, `transitionProperty: "color"` or a template. */
+const INLINE_TRANSITION = /(?<![\w$.])(transition|transitionProperty)\s*:\s*(['"`])([^'"`]*)\2/g;
+
+/** Colour each string-valued inline transition animates, as `line label`. */
+function inlineColourMotion(source: string): string[] {
+  return [...source.matchAll(INLINE_TRANSITION)].flatMap((match) => {
+    const line = source.slice(0, match.index ?? 0).split('\n').length;
+    const declaration = `${match[1].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${match[3]};`;
+    return colourMotion(`.inline { ${declaration} }`).map((finding) => `${line} ${finding}`);
+  });
+}
+
 /** Rules whose selector matches, with their declaration block. */
 function rulesMatching(source: string, selector: RegExp): { selector: string; body: string }[] {
   return [...stripComments(source).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
@@ -108,27 +107,35 @@ function walk(dir: string): string[] {
   });
 }
 
-/** Every CSS file under the scanned paths, relative to the repo root. */
-function ownedCss(): string[] {
-  return SCANNED_PATHS.flatMap((entry) => {
-    const full = path.join(ROOT, entry);
-    return (full.endsWith('.css') ? [full] : walk(full)).filter((file) => file.endsWith('.css'));
-  })
+/** Files under the scanned paths whose repo-relative path matches `kind`, sorted. */
+function ownedFiles(kind: RegExp): string[] {
+  return SCANNED_PATHS.flatMap((entry) => walk(path.join(ROOT, entry)))
     .map((file) => path.relative(ROOT, file))
+    .filter((file) => kind.test(file))
     .sort();
 }
+
+/** Every CSS file under the scanned paths, relative to the repo root. */
+const ownedCss = (): string[] => ownedFiles(/\.css$/);
+
+/** Every TS and TSX source under the scanned paths, tests excluded: they quote the patterns this guard looks for. */
+const ownedSource = (): string[] => ownedFiles(/\.tsx?$/).filter((file) => !/__tests__|\.test\./.test(file));
 
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('no colour is animated in the owned V3 CSS (SPEC 14.20 S2)', () => {
   const files = ownedCss();
 
-  it('finds the owned stylesheets', () => {
+  it('finds every V3 stylesheet, shared and feature sheets alike', () => {
     expect(files).toEqual(
       expect.arrayContaining([
         'src/v3/bulk/bulk.css',
         'src/v3/offline/offline.css',
+        'src/v3/services/services.css',
+        'src/v3/shell/shell.css',
+        'src/v3/styles/v3.css',
         'src/v3/sync/sync.css',
+        'src/v3/workspace/workspace.css',
       ]),
     );
   });
@@ -138,11 +145,39 @@ describe('no colour is animated in the owned V3 CSS (SPEC 14.20 S2)', () => {
   });
 });
 
+describe('no inline style animates a colour in the owned V3 source (SPEC 14.20 S2)', () => {
+  const files = ownedSource();
+
+  it('finds the V3 components and their inline styles', () => {
+    expect(files).toEqual(
+      expect.arrayContaining(['src/v3/bulk/BulkGrid.tsx', 'src/v3/cell-bar/CellBar.tsx', 'src/v3/shell/AppShell.tsx']),
+    );
+  });
+
+  it('sets no inline transition that animates a colour', () => {
+    expect(files.flatMap((rel) => inlineColourMotion(read(rel)).map((finding) => `${rel}:${finding}`))).toEqual([]);
+  });
+});
+
 describe('C15 sync chip and C16 conflict strip change in place with no motion', () => {
   it('declare no transition or animation on the chip and strip rules', () => {
     const rules = ownedCss().flatMap((rel) => rulesMatching(read(rel), /\.v3-(?:sync|off-strip)/));
     expect(rules.length).toBeGreaterThan(5);
     expect(rules.filter((rule) => MOTION_DECLARATION.test(rule.body)).map((rule) => rule.selector)).toEqual([]);
+  });
+});
+
+describe('inline colour motion detector', () => {
+  it.each([
+    ["const s = { transition: 'background-color .2s ease' };", ['1 transition: background-color']],
+    ["const s = { transitionProperty: 'color', transitionDuration: '1s' };", ['1 transition: color']],
+    ["const s = { transition: 'transform .2s, opacity .2s' };", []],
+    ["const s = { transition: 'none' };", []],
+    ['const s = { transition: `border-color ${d}` };', ['1 transition: border-color']],
+    ['const s = { transition: `transform ${d}` };', []],
+    ["const s = {\n  transition: 'fill 1s',\n};", ['2 transition: fill']],
+  ])('%s', (source, expected) => {
+    expect(inlineColourMotion(source)).toEqual(expected);
   });
 });
 
