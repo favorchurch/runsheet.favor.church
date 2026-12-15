@@ -4,7 +4,7 @@ import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
-import { editorFixtures } from '@/v3/editor/fixtures';
+import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
 import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
@@ -34,6 +34,7 @@ describe('fixture registry', () => {
     rev5Fixtures,
     motionFixtures,
     workspaceMotionFixtures,
+    editorMotionFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -50,6 +51,12 @@ describe('fixture registry', () => {
     const ids = ['MG-01', 'MG-02', 'MG-03', 'MG-04', 'MG-05', 'MG-06', 'MG-17', 'MG-39', 'MG-40', 'MG-41', 'MG-42', 'MG-47', 'MG-48'];
     expect(Object.keys(workspaceMotionFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(workspaceMotionFixtures[id]);
+  });
+
+  it('serves the editor motion renders MG-32 to MG-34, MG-D6 and MG-T3', () => {
+    const ids = ['MG-32', 'MG-33', 'MG-34', 'MG-D6', 'MG-T3'];
+    expect(Object.keys(editorMotionFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(editorMotionFixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {

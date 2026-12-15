@@ -130,6 +130,28 @@ export function D12FieldConflict() {
   );
 }
 
+/**
+ * Editor-as-the-same-object renders (SPEC 14.6, 14.15): Fast Songs open beside or over the timeline.
+ * The transition is drawn as one frozen frame (a pose), so a screenshot never catches it moving.
+ * The widths come from the capture: under 600 the clip, 600 to 1179 the panel and scrim, 1180 and up the column.
+ */
+const FAST_SONGS = { editingId: ACT.fastSongs } as const;
+
+/** MG-32 "Editor growing from the row, mid-transition". */
+export function MG32EditorGrowMid() {
+  return <EditingWorkspace mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 0.63, opacity: 1 } }} />;
+}
+
+/** MG-33, MG-D6, MG-T3 "Editor open", the row held on the sunk colour beside the panel or column. */
+export function MG33EditorOpen() {
+  return <EditingWorkspace mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 1, opacity: 1 } }} />;
+}
+
+/** MG-34 "Editor collapsing back into the row, mid-transition", content already fading. */
+export function MG34EditorReturnMid() {
+  return <EditingWorkspace mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'collapse', progress: 0.8, opacity: 0.35 } }} />;
+}
+
 /** D07 "Bulk edit": the same plan as a grid, everything saved. */
 export function D07BulkEdit() {
   return <EditingWorkspace mode="ok" initial={{ layout: 'bulk' }} />;

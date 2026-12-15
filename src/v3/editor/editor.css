@@ -200,6 +200,36 @@
   }
 }
 
+/* The row being edited is held on the sunk colour beside a panel or column (SPEC 14.6). It switches at once:
+   nothing recolours over time (14.20 S2), and useEditorMorph sets data-held on the row. */
+@media (min-width: 600px) {
+  .v3 .v3-ws-item[data-held] .v3-ws-slide {
+    background: var(--sunk);
+  }
+}
+
+/* Under 1180 the editor moves or clips on its own, so the column it sits in must not paint behind it
+   (v3.css gives .v3-svc-side the page colour, which would show beside a clip or a sliding panel). */
+@media (max-width: 1179px) {
+  .v3 .v3-ws-editor:has(> .v3-ed) {
+    background: transparent;
+  }
+}
+
+/* 600 to 1179: the panel's edge and shadow sit on the editor itself, so the editor slides on its own
+   (a transformed parent would carry the fixed scrim along with it) while the scrim stays put. */
+@media (min-width: 600px) and (max-width: 1179px) {
+  .v3 .v3-ws-editor:has(> .v3-ed) {
+    overflow: visible;
+    border-left: 0;
+    box-shadow: none;
+  }
+  .v3 .v3-ed {
+    border-left: 1px solid var(--ink);
+    box-shadow: var(--shadow);
+  }
+}
+
 /* 600 to 899: a 480 drawer with a scrim (under 600 the editor is full screen, workspace.css) */
 @media (min-width: 600px) and (max-width: 899px) {
   .v3 .v3-ws-editor {

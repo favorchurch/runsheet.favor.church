@@ -9,7 +9,7 @@ import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
-import { editorFixtures } from '@/v3/editor/fixtures';
+import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
 import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
@@ -42,4 +42,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...rev5Fixtures,
   ...motionFixtures,
   ...workspaceMotionFixtures,
+  ...editorMotionFixtures,
 };

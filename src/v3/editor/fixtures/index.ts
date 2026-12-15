@@ -15,3 +15,12 @@ export const editorFixtures: Record<string, ComponentType> = {
   D07: dynamic(() => screens().then((m) => m.D07BulkEdit)),
   D08: dynamic(() => screens().then((m) => m.D08BulkSaveFailed)),
 };
+
+/** Motion renders (SPEC 14.6, 14.15, renders/MG-*) for the editor as the same object. */
+export const editorMotionFixtures: Record<string, ComponentType> = {
+  'MG-32': dynamic(() => screens().then((m) => m.MG32EditorGrowMid)),
+  'MG-33': dynamic(() => screens().then((m) => m.MG33EditorOpen)),
+  'MG-34': dynamic(() => screens().then((m) => m.MG34EditorReturnMid)),
+  'MG-D6': dynamic(() => screens().then((m) => m.MG33EditorOpen)),
+  'MG-T3': dynamic(() => screens().then((m) => m.MG33EditorOpen)),
+};
