@@ -330,6 +330,25 @@ describe('a change landing while open', () => {
     expect(hook.result.current.toast).toBeNull();
   });
 
+  it('keeps the toast back while the order is rearranged, and shows it for its whole time afterwards (14.9)', async () => {
+    const s = store();
+    const { hook } = setup(s, { toastMs: 3_000 });
+    await flush();
+    hook.rerender({ hold: true });
+    land(s, entry(1, PAOLO, ACT.mc2));
+    await advance(POLL_VISIBLE_MS);
+    // Far past the toast's time: it has not been shown, and it has not run out either.
+    await advance(10_000);
+    expect(hook.result.current.toast).toBeNull();
+    hook.rerender({ hold: false });
+    await advance(0);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    await advance(2_500);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    await advance(1_000);
+    expect(hook.result.current.toast).toBeNull();
+  });
+
   it('lets the toast go after its time', async () => {
     const s = store();
     const { hook } = setup(s, { toastMs: 3_000 });

@@ -877,3 +877,171 @@
     align-items: center;
   }
 }
+
+/* ================= reordering (SPEC 14.5, 14.20 S1 and S2) ================= */
+
+/* ---------- the bar: Reordering, the count moved, Move up, Move down, Undo, Done. One fixed height, like every state. ---------- */
+.v3 .v3-wsbar[data-state='reorder'] {
+  gap: var(--s1);
+}
+.v3 .v3-wsbar-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-s);
+}
+.v3 .v3-wsbar-title b {
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-wait {
+  color: var(--warn);
+  font-weight: 700;
+}
+/* Under 420 the count is left out: Undo shows there is a move (S3). The header says so; a media query cannot. */
+.v3 .v3-ws-top[data-slim] .v3-wsbar-count {
+  display: none;
+}
+/* Under 420 the words do not fit beside four buttons: "Reordering" over the waiting line, which may take two lines. */
+.v3 .v3-ws-top[data-slim] .v3-wsbar-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  white-space: normal;
+}
+.v3 .v3-ws-top[data-slim] .v3-wsbar-dot {
+  display: none;
+}
+.v3 .v3-ws-top[data-slim] .v3-wsbar-wait {
+  font-size: var(--t-xs);
+  line-height: 1.1;
+}
+.v3 .v3-wsbar-ic {
+  flex: none;
+}
+
+/* ---------- the header is the cancel zone while a row is carried (words and ring change at once, the ground stays) ---------- */
+.v3 .v3-ws-cancel {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--nav-bg);
+  color: var(--ink);
+  font-size: var(--t-s);
+  font-weight: 700;
+  pointer-events: none;
+}
+.v3 .v3-ws-cancel[data-over] {
+  box-shadow: inset 0 0 0 var(--s1) var(--bad);
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-cancel {
+    background: var(--bg);
+  }
+}
+
+/* ---------- rows in the reordering state: two lines, a handle on the right, nothing expanded ---------- */
+.v3 .v3-act-condensed .v3-act-sub,
+.v3 .v3-act-condensed .v3-act-chg,
+.v3 .v3-act-condensed .v3-act-state,
+.v3 .v3-act-condensed .v3-chev {
+  display: none;
+}
+.v3 .v3-ws .v3-act-condensed .v3-act-h {
+  grid-template-columns: var(--time-col) minmax(0, 1fr) calc(var(--s7) + var(--s3) + var(--s1));
+  min-height: var(--row-quiet);
+}
+.v3 .v3-ws .v3-act-condensed .v3-act-h {
+  padding-top: var(--s2);
+  padding-bottom: var(--s2);
+}
+.v3 .v3-act-condensed .v3-act-ppl {
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+/* a changed start time is accent text with an arrow and the old time: colour switches at once, it is not animated */
+.v3 .v3-act-changed .v3-act-start {
+  color: var(--accent-text);
+}
+.v3 .v3-act-was {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.v3 .v3-act-was .v3-ic-s {
+  flex: none;
+}
+/* the handle: a 64 px zone that drags with no wait */
+.v3 .v3-act-grip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: calc(var(--s7) + var(--s3) + var(--s1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  touch-action: none;
+  cursor: grab;
+}
+/* a selected row: a 2 px ink ring and no fill (S2) */
+.v3 .v3-ws-item[data-selected] .v3-ws-slide {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+/* the lifted row: a 1 px ink line, 12 px corners and a deep shadow. Its ground does not change (S2). */
+.v3 .v3-ws-item[data-lifted] {
+  z-index: 3;
+  overflow: visible;
+}
+.v3 .v3-ws-item[data-lifted] .v3-ws-slide {
+  border-radius: var(--r2);
+  box-shadow: var(--shadow), 0 0 0 1px var(--ink);
+}
+.v3 .v3-ws-list[data-reordering] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ---------- 14.8: the first-use tip line above the list ---------- */
+.v3 .v3-ws-tip {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s5);
+  background: var(--sunk);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+.v3 .v3-ws-tip > span {
+  flex: 1;
+  min-width: 0;
+}
+.v3 .v3-ws-tip .v3-ic {
+  flex: none;
+}
+.v3 .v3-ws-tip-ok {
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--s1);
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws-tip {
+    padding-left: var(--s4);
+    padding-right: var(--s4);
+  }
+}

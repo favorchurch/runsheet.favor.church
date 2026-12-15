@@ -31,6 +31,11 @@ export interface ServiceUpdatesOptions {
   pollMs?: number;
   /** When the shown plan was read (ISO). Changes saved after it land on opening: the plan lacks them. */
   loadedAt?: string;
+  /**
+   * The order is being rearranged (SPEC 14.9): a landed change waits. Its toast is kept and shows, for its
+   * whole time, when the hold ends.
+   */
+  hold?: boolean;
 }
 
 export interface ServiceUpdates {
@@ -72,6 +77,7 @@ export function useServiceUpdates({
   toastMs = LANDED_TOAST_MS,
   pollMs,
   loadedAt,
+  hold = false,
 }: ServiceUpdatesOptions): ServiceUpdates {
   const [available, setAvailable] = useState(false);
   const [unseen, setUnseen] = useState<V3ChangeLogEntry[]>([]);
@@ -250,10 +256,10 @@ export function useServiceUpdates({
   }, [channelId, client, pollMs, writeSeen]);
 
   useEffect(() => {
-    if (toast === null || !Number.isFinite(toastMs)) return;
+    if (toast === null || hold || !Number.isFinite(toastMs)) return;
     const timer = setTimeout(() => setToast(null), toastMs);
     return () => clearTimeout(timer);
-  }, [toast, toastMs]);
+  }, [toast, toastMs, hold]);
 
   const markSeen = useCallback(() => {
     setUnseen([]);
@@ -267,5 +273,5 @@ export function useServiceUpdates({
   const editing = useMemo(() => editingByItem(presence, selfId), [presence, selfId]);
   const others = useMemo(() => otherPeople(presence, selfId), [presence, selfId]);
 
-  return { available, changes, editing, others, toast: toast?.text ?? null, markSeen };
+  return { available, changes, editing, others, toast: hold ? null : (toast?.text ?? null), markSeen };
 }

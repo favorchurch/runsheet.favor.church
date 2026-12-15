@@ -3,6 +3,7 @@
 import {
   ArrowDownIcon,
   ArrowUpIcon,
+  ArrowsUpDownIcon,
   DocumentDuplicateIcon,
   EllipsisHorizontalIcon,
   MusicalNoteIcon,
@@ -22,6 +23,8 @@ export interface ActivityEditControls {
   onEdit?: () => void;
   onAddBelow: () => void;
   onMove: (direction: 'up' | 'down') => void;
+  /** Starts the reordering state with this activity selected (14.5). Absent when there is nothing to reorder. */
+  onReorder?: () => void;
   onDuplicate: () => void;
   onDelete: () => void;
   isFirst: boolean;
@@ -142,6 +145,17 @@ export function ActivityBody({
                 disabled: edit.isLast || edit.busy,
                 onSelect: () => edit.onMove('down'),
               },
+              ...(edit.onReorder
+                ? [
+                    {
+                      id: 'reorder',
+                      label: 'Reorder activities',
+                      icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />,
+                      disabled: edit.busy,
+                      onSelect: edit.onReorder,
+                    },
+                  ]
+                : []),
               {
                 id: 'duplicate',
                 label: 'Duplicate',
