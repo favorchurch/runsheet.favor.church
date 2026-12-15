@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
@@ -12,6 +13,8 @@ import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
 import { planLoadState, workspaceHeading } from '@/v3/workspace/heading';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import { WorkspaceNoAccess } from '@/v3/workspace/states';
+
+export const metadata: Metadata = { title: 'Runsheet' };
 
 // Access, the clock and the plan are read per request, never from a build-time snapshot.
 export const dynamic = 'force-dynamic';

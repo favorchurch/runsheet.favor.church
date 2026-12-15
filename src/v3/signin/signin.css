@@ -1,93 +1,193 @@
 /*
- * Sign-in and access gate (SPEC section 5, renders M43 to M45 and D15). Phone: the sage brand panel
- * sits on top. 900 and up: brand panel left (5 parts, at least 360 wide), the action right (7 parts).
+ * Sign-in and access gate (runsheet-login-design-1215 SPEC). One centered column on the sage ground.
+ * From 600px the column becomes a white card. Short landscape phones swap the lockup for the icon.
  * Values come only from tokens.css; the only literal lengths are 1px and 2px hairlines.
  */
 .v3 .v3-signin {
   min-height: 100dvh;
-  display: grid;
-  grid-template-rows: auto 1fr;
-  background: var(--bg);
-}
-.v3 .v3-signin-brand {
-  background: var(--sunk);
-  color: var(--ink);
-  padding: var(--s6) var(--s5) var(--s5);
-  border-bottom: 1px solid var(--rule);
-}
-.v3 .v3-signin-logo {
-  display: block;
-  width: calc(var(--s7) * 4 + var(--s2));
-  height: auto;
-  margin-left: calc((var(--s2) + var(--s1) / 2) * -1);
-}
-.v3 .v3-signin-tag {
-  margin-top: var(--s3);
-  color: var(--muted);
-  font-size: var(--t-b);
-  line-height: 1.5;
-  /* 30ch, derived from the 62ch --measure token so the file holds no raw ch length */
-  max-width: calc(var(--measure) / 62 * 30);
-}
-.v3 .v3-signin-main {
   display: flex;
   flex-direction: column;
-  justify-content: space-between;
-  padding: var(--s6) var(--s5) var(--s5);
-  gap: var(--s6);
+  background: var(--bg);
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+.v3 .v3-signin-main {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s6) var(--s4) var(--s4);
 }
 .v3 .v3-signin-main:focus {
   outline: 0;
 }
-.v3 .v3-signin-box {
+.v3 .v3-signin-card {
+  width: 100%;
+  max-width: var(--side);
   display: grid;
   gap: var(--s4);
-  max-width: var(--side);
-  width: 100%;
+  text-align: center;
+  animation: v3-signin-rise var(--d-slow) var(--ease) both;
 }
-.v3 .v3-signin-box .v3-page-title {
+@keyframes v3-signin-rise {
+  from {
+    opacity: 0;
+    transform: translateY(calc(var(--s1) * 1.5));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-signin-card {
+    animation: none;
+  }
+}
+
+.v3 .v3-signin-brand {
+  display: flex;
+  justify-content: center;
+  margin-bottom: var(--s3);
+}
+.v3 .v3-signin-lockup {
+  display: block;
+  /* 148 = 3 x 48 + 4 */
+  width: calc(var(--s7) * 3 + var(--s1));
+  height: auto;
+}
+.v3 .v3-signin-mark {
+  display: none;
+  width: var(--s7);
+  height: var(--s7);
+}
+.v3 .v3-signin-card .v3-page-title {
   font-size: var(--t-2xl);
   line-height: 1.1;
 }
+.v3 .v3-signin-card .v3-page-title:focus {
+  outline: 0;
+}
+.v3 .v3-signin-card .v3-page-title:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: var(--ring-offset);
+}
 .v3 .v3-signin-lead {
   font-size: var(--t-b);
-  color: var(--muted);
   line-height: 1.5;
+  color: var(--muted);
+  text-wrap: pretty;
 }
-.v3 .v3-signin-email {
+.v3 .v3-signin-actions {
+  display: grid;
+  gap: var(--s2);
+  margin-top: var(--s2);
+}
+.v3 .v3-signin-actions .v3-btn-primary {
+  min-height: var(--s7);
+  font-size: var(--t-b);
+}
+.v3 .v3-signin-aside {
+  display: flex;
+  gap: var(--s2);
+  align-items: flex-start;
+  justify-content: center;
+  font-size: var(--t-s);
+  line-height: 1.45;
+  color: var(--muted);
+  text-align: left;
+}
+.v3 .v3-signin-aside .v3-ic-s {
+  margin-top: 1px;
+}
+.v3 .v3-signin-who {
+  display: grid;
+  gap: var(--nudge);
+  padding: var(--s2) var(--s3);
+  border-radius: var(--r1);
+  background: var(--sunk);
+  font-size: var(--t-s);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.v3 .v3-signin-who b {
   color: var(--ink);
-  font-weight: 700;
+  font-size: var(--t-m);
   overflow-wrap: anywhere;
+}
+.v3 .v3-signin-card .v3-note {
+  text-align: left;
+}
+.v3 .v3-signin-card .v3-note .v3-ic {
+  margin-top: 1px;
+}
+.v3 .v3-signin-card .v3-note-warn .v3-ic {
+  color: var(--warn);
 }
 .v3 .v3-signin-foot {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: var(--s2);
+  padding: var(--s4) var(--s4) var(--s5);
+  color: var(--muted);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+}
+.v3 .v3-signin-foot img {
+  width: var(--ic);
+  height: var(--ic);
+  opacity: 0.75;
 }
 
-@media (min-width: 900px) {
-  .v3 .v3-signin {
-    grid-template-rows: none;
-    grid-template-columns: minmax(calc(var(--s7) * 7 + var(--s5)), 5fr) 7fr;
+@media (min-width: 600px) {
+  .v3 .v3-signin-main {
+    padding: var(--s7) var(--s5) var(--s4);
+  }
+  .v3 .v3-signin-card {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r2);
+    box-shadow:
+      0 1px 2px color-mix(in srgb, var(--nav-bg) 6%, transparent),
+      0 var(--s2) var(--s6) color-mix(in srgb, var(--nav-bg) 8%, transparent);
+    padding: var(--s7) var(--s6) var(--s6);
+  }
+  .v3 .v3-signin-lockup {
+    /* 168 = 3 x 48 + 24 */
+    width: calc(var(--s7) * 3 + var(--s5));
+  }
+}
+
+/* Short landscape phones: keep the action on screen. */
+@media (max-height: 500px) and (orientation: landscape) {
+  .v3 .v3-signin-main {
+    align-items: flex-start;
+    padding-top: var(--s4);
   }
   .v3 .v3-signin-brand {
-    display: flex;
-    flex-direction: column;
-    justify-content: flex-end;
-    padding: var(--s7);
-    border-bottom: 0;
-    border-right: 1px solid var(--rule);
+    margin-bottom: 0;
   }
-  .v3 .v3-signin-logo {
-    width: calc(var(--s7) * 7 + var(--s1));
-    margin-left: calc((var(--s4) + var(--s1) / 2) * -1);
+  .v3 .v3-signin-lockup {
+    display: none;
   }
-  .v3 .v3-signin-tag {
-    font-size: var(--t-l);
+  .v3 .v3-signin-mark {
+    display: block;
   }
-  .v3 .v3-signin-main {
-    padding: var(--s7);
-    justify-content: center;
-    gap: var(--s7);
+  .v3 .v3-signin-card {
+    gap: var(--s3);
+    padding: var(--s5) var(--s6);
+  }
+  .v3 .v3-signin-card .v3-page-title {
+    font-size: var(--t-xl);
+  }
+  .v3 .v3-signin-actions {
+    grid-template-columns: 1fr 1fr;
+    margin-top: 0;
+  }
+  .v3 .v3-signin-actions > :only-child {
+    grid-column: 1 / -1;
+  }
+  .v3 .v3-signin-foot {
+    padding-top: var(--s2);
+    padding-bottom: var(--s3);
   }
 }

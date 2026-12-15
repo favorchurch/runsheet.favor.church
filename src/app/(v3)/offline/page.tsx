@@ -9,7 +9,7 @@ import '@/v3/sync/sync.css';
 import { OfflinePage } from '@/v3/offline/OfflinePage';
 
 export const metadata: Metadata = {
-  title: 'Offline · Runsheet Studio',
+  title: 'Offline',
   robots: { index: false, follow: false },
 };
 

@@ -1,5 +1,5 @@
 import { NextRequest } from 'next/server';
-import { APP_MAJOR_VERSION_COOKIE } from '@/lib/appVersionCookie';
+import { APP_MAJOR_VERSION_COOKIE, CURRENT_APP_MAJOR_VERSION } from '@/lib/appVersionCookie';
 import { REQUEST_PATH_HEADER } from '@/v3/signin/returnTo';
 import { config, middleware } from './middleware';
 
@@ -64,6 +64,32 @@ describe('middleware', () => {
     const location = new URL(res.headers.get('location')!);
     expect(location.pathname).toBe('/api/auth/logout');
     expect(location.searchParams.get('returnTo')).toBe('/services');
+  });
+
+  it('refreshes the version cookie on the logout redirect so a stale cookie cannot loop', () => {
+    const first = middleware(
+      req('https://runsheet.example.test/services', { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=1` } }),
+    );
+    expect(first.status).toBe(307);
+    const setCookie = first.headers.get('set-cookie') ?? '';
+    expect(setCookie).toContain(`${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}`);
+
+    // The browser keeps that cookie, so the request that returns from logout passes through.
+    const returned = middleware(
+      req('https://runsheet.example.test/services', {
+        headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}` },
+      }),
+    );
+    expect(returned.status).toBe(200);
+    expect(returned.headers.get('location')).toBeNull();
+  });
+
+  it('treats an unreadable version cookie as stale and replaces it once', () => {
+    const res = middleware(
+      req('https://runsheet.example.test/', { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=garbage` } }),
+    );
+    expect(res.status).toBe(307);
+    expect(res.headers.get('set-cookie')).toContain(`${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}`);
   });
 
   it('does not run on API routes, so Auth0 login and logout are untouched', () => {
