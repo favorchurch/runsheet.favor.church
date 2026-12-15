@@ -4,6 +4,7 @@ import { SignInScreen } from './SignInScreen';
 import './signin.css';
 
 const EMAIL = 'bea.villanueva@example.org';
+const LONG_EMAIL = 'bernadette.villanueva-santiago.worship@favorchurch-volunteers.example.org';
 
 /** M43 / D15: signed out. */
 export function SignInSignedOut() {
@@ -25,7 +26,22 @@ export function SignInAccessCheckFailed() {
   return <SignInScreen state="failed" email={EMAIL} />;
 }
 
+/** Access check retrying: Try again is busy and reads "Checking again". */
+export function SignInChecking() {
+  return <SignInScreen state="failed" email={EMAIL} initialChecking />;
+}
+
 /** M45: no access (ineligible). */
 export function SignInNoAccess() {
   return <SignInScreen state="ineligible" email={EMAIL} />;
+}
+
+/** Access check failed with an email too long for one line. */
+export function SignInAccessCheckFailedLongEmail() {
+  return <SignInScreen state="failed" email={LONG_EMAIL} />;
+}
+
+/** No access with an email too long for one line. */
+export function SignInNoAccessLongEmail() {
+  return <SignInScreen state="ineligible" email={LONG_EMAIL} />;
 }
