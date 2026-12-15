@@ -21,6 +21,8 @@ Required environment variables (`.env.local`):
 | `ROCK_API_KEY` | Rock API key. **Never commit this.** |
 | `AUTH0_*` | Auth0 config — see `auth0.config.js` |
 | `REDIS_URL` | Optional; the Rock object cache is skipped when unset |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Server-only access to the shared-apps Supabase project that stores event suggestions. **Never commit the key or expose it as `NEXT_PUBLIC_`.** |
+| `SUPABASE_PREFIX` | Table prefix: `runsheet_` in production, `runsheet_preview_` on preview. Suggestions are disabled (fail closed) when it is unset or invalid |
 
 ```bash
 pnpm build            # production build (lint + typecheck included)
@@ -84,6 +86,33 @@ Each runsheet supports attaching preacher notes (PDFs) uploaded to Rock RMS Asse
 - **4.4 MB cap**: File sizes are validated on both client and server to strictly enforce the 4.4 MB maximum limit per PDF.
 - **Unlink-only**: Removing a note removes its entry from the runsheet's attribute list, but the underlying file stays preserved in Rock's Asset Manager.
 
+## Non-Sunday events
+
+Runsheets are not only for Sunday services. A special event (a prayer night,
+Good Friday, a conference) gets one runsheet per session, all named
+`<CAMPUS> <Title> // <Month D, YYYY> // <time>` like any other runsheet.
+
+- **Editors create** special events from the create page: a date, a title, one
+  or more session times and an optional venue. The venue goes in the channel
+  Description, never the name, so the duplicate check still matches.
+- **Find before create.** While the title is typed, the form checks existing
+  runsheets first, then the campus's scheduled Rock event occurrences, and
+  lists matches so an editor opens the existing runsheet instead of making a
+  duplicate. Rock is only read here; nothing is written to Rock calendars or
+  RSVP.
+- **Viewers suggest.** "Can't find an event? Suggest one" on the home page runs
+  the same check, then saves a suggestion for the campus editors. A pending
+  suggestion for the same event is not duplicated.
+- **Editors accept** suggestions for their own campus from the suggestions
+  panel; accepting creates the runsheets through the normal create flow.
+- Sessions of one special event on the same day are grouped as one card on the
+  home list. Sunday services are not grouped.
+
+Suggestions live in the shared-apps Supabase project, in
+`<SUPABASE_PREFIX>event_suggestions` (DDL in `supabase/`). Row-level
+security is on with no anon or authenticated access; only the server, with the
+service-role key, reads or writes it.
+
 ## Known gaps
 
 - **The runsheet list is hardcoded.** `RunsheetManager` lists a fixed set of
@@ -95,3 +124,6 @@ Each runsheet supports attaching preacher notes (PDFs) uploaded to Rock RMS Asse
   lists. They are inherited from the Connect portal this app was split out of.
 - **Saving is chatty.** `rockBulkSaveRunsheetItems` issues a handful of Rock
   requests per row, so saving a long runsheet takes a few seconds.
+- **Concurrent special-event creates can duplicate.** Two editors creating the
+  same new event at the same moment can both create a channel; Rock does not
+  enforce unique names. Sequential re-submits are caught.

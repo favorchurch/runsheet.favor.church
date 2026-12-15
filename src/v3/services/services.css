@@ -71,6 +71,15 @@
   grid-column: 1 / -1;
   justify-self: start;
 }
+.v3 .v3-svcs-acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-events-panel {
+  margin-top: var(--s4);
+}
 .v3 .v3-svcs-arch {
   margin-top: var(--s1);
 }
@@ -308,6 +317,9 @@
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
   .v3 .v3-svcs-new {
+    grid-column: auto;
+  }
+  .v3 .v3-svcs-acts {
     grid-column: auto;
   }
 }
