@@ -472,7 +472,7 @@ export function RunsheetManager({
   };
 
   return (
-    <div className="w-full max-w-none space-y-4">
+    <div className="w-full max-w-none space-y-4 overflow-x-clip">
       {/* Sticky App Header — always visible, even while editing */}
       <header
         ref={appHeaderRef}
