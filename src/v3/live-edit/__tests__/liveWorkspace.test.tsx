@@ -596,6 +596,39 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
     expect(document.activeElement).toBe(finishButton());
   });
 
+  it('returns focus to the reading row Edit button after Finish editing under 900', () => {
+    mockNarrow();
+    render(<Harness />);
+    fireEvent.click(editButton());
+    fireEvent.click(finishButton());
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+    expect(document.querySelector('.v3-ws-reading')).toContainElement(screen.getByRole('button', { name: 'Edit' }));
+  });
+
+  it('before the browser has said how wide it is, both Edit buttons are rendered for the stylesheet to choose between', () => {
+    // react-dom/server wants MessageChannel and TextEncoder, which jsdom does not carry.
+    const { MessageChannel } = jest.requireActual('worker_threads') as typeof import('worker_threads');
+    const { TextEncoder } = jest.requireActual('util') as typeof import('util');
+    Object.assign(globalThis, { MessageChannel, TextEncoder });
+    const { renderToString } = jest.requireActual('react-dom/server') as typeof import('react-dom/server');
+    const html = renderToString(<Harness />);
+    expect(html.match(/v3-wsbar-edit/g)).toHaveLength(2);
+    expect(html).toContain('v3-ws-reading');
+  });
+
+  it('shows the reading row in the empty-plan state too', () => {
+    mockNarrow();
+    render(<Harness extra={{ plan: { ...fixturePlan({ canEdit: true }), activities: [] } }} />);
+    expect(document.querySelector('.v3-ws-reading')).toBeInTheDocument();
+  });
+
+  it('the reading row scrolls away: it is not sticky or fixed and is shown under 900 only', () => {
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
+    const rule = css.match(/\.v3 \.v3-ws-reading \{[^}]*\}/g)!.join('\n');
+    expect(rule).not.toMatch(/position:\s*(sticky|fixed)/);
+    expect(css).toMatch(/@media \(max-width: 899px\) \{\s*\.v3 \.v3-ws-reading \{\s*display: flex/);
+  });
+
   it('T5: a planner reading a running service finds Edit first in More, at every width, and it turns editing on', () => {
     for (const narrow of [false, true]) {
       if (narrow) mockNarrow();

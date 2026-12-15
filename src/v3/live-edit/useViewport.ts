@@ -20,9 +20,10 @@ const LANDSCAPE = `(min-width: ${LANDSCAPE_MIN_WIDTH}px) and (max-width: ${NARRO
 function subscribe(onChange: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
   const queries = [window.matchMedia(TINY), window.matchMedia(LANDSCAPE), window.matchMedia(NARROW)];
-  for (const query of queries) query.addEventListener('change', onChange);
+  // Safari before 14 only has the deprecated addListener.
+  for (const query of queries) (query.addEventListener ? query.addEventListener('change', onChange) : query.addListener(onChange));
   return () => {
-    for (const query of queries) query.removeEventListener('change', onChange);
+    for (const query of queries) (query.removeEventListener ? query.removeEventListener('change', onChange) : query.removeListener(onChange));
   };
 }
 

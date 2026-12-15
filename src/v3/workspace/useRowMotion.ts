@@ -128,7 +128,8 @@ export function useRowMotion(listRef: RefObject<HTMLElement | null>, signature: 
   const lastSignature = useRef(signature);
   if (lastSignature.current !== signature) {
     lastSignature.current = signature;
-    if (!pending.current) mark();
+    // A reload from someone else that moves the time line stays quiet (14.9): only your own changes spring.
+    if (!pending.current && !remoteNext.current) mark();
   }
 
   useLayoutEffect(() => {

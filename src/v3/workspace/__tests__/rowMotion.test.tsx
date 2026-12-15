@@ -161,13 +161,41 @@ describe('what others change (14.9)', () => {
   const reordered = { ...plan, activities: [plan.activities[1], plan.activities[0], ...plan.activities.slice(2)] };
   const shorter = { ...plan, activities: retime(plan.activities.map((a, i) => (i === 0 ? { ...a, durationMinutes: 30 } : a)), plan.serviceStartMinutes) };
 
-  it('a remote reorder, insert or delete moves no row', () => {
+  const order = () => Array.from(flow().querySelectorAll('.v3-act-title')).map((el) => el.textContent);
+
+  it('a remote reorder, insert or delete is applied and moves no row', () => {
     const { rerender } = render(ui());
+    const first = order();
     played = [];
     rerender(ui(reordered));
-    expect(translates()).toEqual([]);
+    expect(order().slice(0, 2)).toEqual([first[1], first[0]]);
+    expect(translates().filter((p) => !p.target.classList.contains('v3-act-start'))).toEqual([]);
     rerender(ui({ ...plan, activities: plan.activities.slice(1) }));
+    expect(order()).toHaveLength(first.length - 1);
+    expect(played.filter((p) => p.frames.some((f) => has(f, 'scale') || (f.opacity === 1 && p.frames[1]?.opacity === 0)))).toEqual([]);
+    expect(document.querySelector('.v3-ws-ghost')).toBeNull();
+  });
+
+  it('a remote change that moves the campus time line (Earlier grows) stays as quiet as any other', () => {
+    const live = {
+      phase: 'running',
+      readFirst: false,
+      editing: false,
+      setEditing: () => undefined,
+      schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
+      clock: { dateKey: '2026-12-13', minutes: 9 * 60 + 47 },
+    } as unknown as ServiceWorkspaceProps['live'];
+    const first = plan.activities[0];
+    const longer = { ...plan, activities: retime([{ ...first, id: 999, title: 'Early arrival', titleText: 'Early arrival', durationMinutes: 5 }, ...plan.activities], plan.serviceStartMinutes) };
+    const { rerender } = render(ui(plan, { live }));
+    const before = order().length;
+    played = [];
+    rerender(ui(longer, { live }));
+    expect(order().length).toBe(before + 1);
+    // Rows are where they are at once: no spring, no scale-in, no ghost. Start times only fade.
+    expect(translates().filter((p) => !p.target.classList.contains('v3-act-start'))).toEqual([]);
     expect(played.filter((p) => p.frames.some((f) => has(f, 'scale')))).toEqual([]);
+    expect(played.filter((p) => p.target.classList.contains('v3-act-start') && p.frames.some((f) => has(f, 'translate')))).toEqual([]);
   });
 
   it('a start time someone else changed only fades (effects-slow), with no roll and no stagger', () => {

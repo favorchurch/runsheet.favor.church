@@ -21,6 +21,8 @@ export interface SwipeRows {
   start(id: number): void;
   touch(down: boolean): void;
   close(): void;
+  /** Closes the open row when it is no longer on the page (filtered out, folded away, deleted, Bulk edit). */
+  prune(rendered: ReadonlySet<number>): void;
 }
 
 /**
@@ -34,6 +36,7 @@ export function useSwipeRows(enabled: boolean, initial?: OpenRow): SwipeRows {
   const current = enabled ? open : null;
 
   const close = useCallback(() => setOpen(null), []);
+  const prune = useCallback((rendered: ReadonlySet<number>) => setOpen((now) => (now && !rendered.has(now.id) ? null : now)), []);
   const set = useCallback(
     (id: number, side: SwipeSide | null) => setOpen((now) => (side ? { id, side } : now?.id === id ? null : now)),
     [],
@@ -73,7 +76,7 @@ export function useSwipeRows(enabled: boolean, initial?: OpenRow): SwipeRows {
     };
   }, [isOpen]);
 
-  return { open: current, touching: enabled && touching, holding: isOpen || (enabled && touching), set, start, touch: setTouching, close };
+  return { open: current, touching: enabled && touching, holding: isOpen || (enabled && touching), set, start, touch: setTouching, close, prune };
 }
 
 /**

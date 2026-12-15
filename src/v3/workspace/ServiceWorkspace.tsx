@@ -362,6 +362,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // layout effect must come after the reading-position ones above: it measures where rows ended up.
   const listRef = useRef<HTMLUListElement>(null);
   const { mark: markRows, remote: markRemote } = useRowMotion(listRef, elapsed);
+  // An open row that is no longer on the page must not keep holding updates.
+  const { prune } = swipe;
+  useEffect(() => {
+    prune(new Set(bulk ? [] : (hideEarlier ? shownRows.slice(elapsed) : shownRows).map((row) => row.id)));
+  }, [prune, bulk, hideEarlier, shownRows, elapsed]);
   useEffect(() => {
     if (swipe.holding || appliedPlan.current === plan.activities) return;
     appliedPlan.current = plan.activities;

@@ -181,8 +181,14 @@ export function ActivityItem(props: ActivityItemProps) {
 
   // The parent closed this row (another row, a tap elsewhere, Escape, a scroll) or it lost its buttons.
   useEffect(() => {
-    const next = swipeable ? open : null;
-    if (next !== target.current) settle(next, 0);
+    if (!swipeable) {
+      // The buttons are gone (editing ended mid-gesture): drop the gesture and put the row back.
+      if (drag.current) callbacks.current.onHold(false);
+      drag.current = null;
+      if (target.current !== null || offset.current !== 0) settle(null, 0);
+      return;
+    }
+    if (open !== target.current) settle(open, 0);
   }, [open, swipeable, settle]);
   useEffect(
     () => () => {
@@ -193,11 +199,19 @@ export function ActivityItem(props: ActivityItemProps) {
     [],
   );
 
+  /** A press that did not become a swipe (a tap, a scroll, a cancel) leaves the row at rest, even if it caught the row mid-spring. */
+  const rest = () => {
+    if (offset.current !== restOffset(target.current)) settle(target.current, 0);
+  };
+
   const release = (velocity: number) => {
     const d = drag.current;
     drag.current = null;
     callbacks.current.onHold(false);
-    if (!d?.locked || !d.side) return;
+    if (!d?.locked || !d.side) {
+      rest();
+      return;
+    }
     const amount = Math.abs(offset.current);
     const next = releaseDecision({ offset: amount, velocity, actionWidth: SWIPE_WIDTH[d.side] }) === 'open' ? d.side : null;
     settle(next, velocity * sign(d.side));
@@ -227,7 +241,7 @@ export function ActivityItem(props: ActivityItemProps) {
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     const d = drag.current;
-    if (!d || d.pointerId !== event.pointerId) return;
+    if (!d || d.pointerId !== event.pointerId || !swipeable) return;
     const dx = event.clientX - d.x0;
     const dy = event.clientY - d.y0;
     if (!d.locked) {
@@ -238,7 +252,7 @@ export function ActivityItem(props: ActivityItemProps) {
         // The page scrolls (or there is nothing on this side): the row stays where it was.
         drag.current = null;
         callbacks.current.onHold(false);
-        if (target.current === null) settle(null, 0);
+        rest();
         return;
       }
       d.locked = true;
