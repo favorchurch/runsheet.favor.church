@@ -138,6 +138,11 @@ describe('landed changes', () => {
     expect(landedMessage([entry({ itemId: null })], activities)).toBe('Paolo Reyes changed the runsheet.');
     expect(landedMessage([], activities)).toBeNull();
   });
+
+  it('says "moved" when the change is to the order, and "changed" as soon as anything else is in with it', () => {
+    expect(landedMessage([entry({ fieldKey: 'ORDER', actorDisplayName: 'Hannah Lim', itemId: ACT.justAMinute })], activities)).toBe('Hannah Lim moved Just A Minute.');
+    expect(landedMessage([entry({ fieldKey: 'ORDER', revision: 2 }), entry({ fieldKey: 'DESCRIPTION' })], activities)).toBe('Paolo Reyes changed MC2.');
+  });
 });
 
 describe('presence', () => {

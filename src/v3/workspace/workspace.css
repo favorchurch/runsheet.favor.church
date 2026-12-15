@@ -903,6 +903,20 @@
 .v3 .v3-ws-top[data-slim] .v3-wsbar-count {
   display: none;
 }
+/* Under 420 the words do not fit beside four buttons: "Reordering" over the waiting line, which may take two lines. */
+.v3 .v3-ws-top[data-slim] .v3-wsbar-title {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  white-space: normal;
+}
+.v3 .v3-ws-top[data-slim] .v3-wsbar-dot {
+  display: none;
+}
+.v3 .v3-ws-top[data-slim] .v3-wsbar-wait {
+  font-size: var(--t-xs);
+  line-height: 1.1;
+}
 .v3 .v3-wsbar-ic {
   flex: none;
 }

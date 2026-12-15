@@ -135,7 +135,15 @@ function ReorderBar({ moved, waiting, canMoveUp, canMoveDown, canUndo, onMoveUp,
       <span className="v3-wsbar-title">
         <b>Reordering</b>
         {moved > 0 ? <span className="v3-wsbar-count"> · {moved} moved</span> : null}
-        {waiting > 0 ? <span className="v3-wsbar-wait"> · {updatesWaiting(waiting)}</span> : null}
+        {waiting > 0 ? (
+          <span className="v3-wsbar-wait">
+            <span className="v3-wsbar-dot" aria-hidden="true">
+              {' '}
+              ·{' '}
+            </span>
+            {updatesWaiting(waiting)}
+          </span>
+        ) : null}
       </span>
       <span className="v3-wsbar-gap" />
       <IconButton className="v3-wsbar-ic" label="Move up" icon={<ArrowUpIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveUp} onClick={onMoveUp} />

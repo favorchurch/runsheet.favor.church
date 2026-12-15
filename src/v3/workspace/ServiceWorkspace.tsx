@@ -470,7 +470,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // SPEC 14.8: the tip line and the peek, once for each person, on a touch layout, never during a running service.
   const hint = useActivitiesHint({
     personId: props.personId ?? personFromRoute,
-    ready: viewport.narrow !== undefined,
+    // Without a person the one showing cannot be remembered, so there is no hint (fixtures show it with `tip`).
+    ready: viewport.narrow !== undefined && (props.personId ?? personFromRoute) !== undefined,
     facts: () => ({
       touchLayout: viewport.narrow === true || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches),
       overlayOpen: editingId !== null || confirmDelete !== null,
