@@ -21,9 +21,15 @@ function subscribe(onChange: () => void): () => void {
   if (typeof window.matchMedia !== 'function') return () => undefined;
   const queries = [window.matchMedia(TINY), window.matchMedia(LANDSCAPE), window.matchMedia(NARROW)];
   // Safari before 14 only has the deprecated addListener.
-  for (const query of queries) (query.addEventListener ? query.addEventListener('change', onChange) : query.addListener(onChange));
+  for (const query of queries) {
+    if (query.addEventListener) query.addEventListener('change', onChange);
+    else query.addListener(onChange);
+  }
   return () => {
-    for (const query of queries) (query.removeEventListener ? query.removeEventListener('change', onChange) : query.removeListener(onChange));
+    for (const query of queries) {
+      if (query.removeEventListener) query.removeEventListener('change', onChange);
+      else query.removeListener(onChange);
+    }
   };
 }
 
