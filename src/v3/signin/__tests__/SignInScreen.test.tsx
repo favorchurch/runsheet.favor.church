@@ -30,7 +30,12 @@ beforeEach(() => {
   setOnline(true);
 });
 
-describe('SignInScreen', () => {
+/** The always-mounted polite live region (the one that is not the offline note). */
+function liveRegion(container: HTMLElement) {
+  return container.querySelector('.v3-vh[role="status"]');
+}
+
+describe('SignInScreen layout and landmarks', () => {
   it('shows the Runsheet Studio lockup, one h1, a main landmark and the skip link first', () => {
     const { container } = render(<SignInScreen state="signedOut" />);
     expect(screen.getByRole('img', { name: 'Runsheet Studio' })).toBeInTheDocument();
@@ -39,23 +44,59 @@ describe('SignInScreen', () => {
     expect(getTabbable(container)[0]).toHaveTextContent('Skip to content');
   });
 
-  it('signed out: one action that opens Auth0 with the return path, then reads "Opening sign-in"', () => {
-    render(<SignInScreen state="signedOut" returnTo="/services/42" />);
+  it('is one column: no brand panel or tagline, the card holds the content, the footer sits outside it', () => {
+    const { container } = render(<SignInScreen state="signedOut" />);
+    expect(container.querySelector('.v3-signin-tag')).toBeNull();
+    expect(screen.queryByText(/Service plans and serving schedules/)).toBeNull();
+    const card = container.querySelector('.v3-signin-card') as HTMLElement;
+    expect(card).toContainElement(screen.getByRole('heading', { level: 1 }));
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).toHaveTextContent('Favor Church');
+    expect(card).not.toContainElement(footer);
+    expect(screen.getByRole('main')).not.toContainElement(footer);
+    expect(footer.querySelector('img')).toHaveAttribute('width', '20');
+  });
+
+  it('carries the 48px icon for short landscape as a decorative image next to the lockup', () => {
+    const { container } = render(<SignInScreen state="signedOut" />);
+    const mark = container.querySelector('.v3-signin-mark');
+    expect(mark).toHaveAttribute('alt', '');
+    expect(container.querySelector('.v3-signin-lockup')).toHaveAttribute('alt', 'Runsheet Studio');
+    expect(screen.getAllByRole('img', { name: 'Runsheet Studio' })).toHaveLength(1);
+  });
+});
+
+describe('SignInScreen signed out', () => {
+  it('uses the SPEC copy and one primary action plus the passwordless line', () => {
+    render(<SignInScreen state="signedOut" />);
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
-    const button = screen.getByRole('button', { name: 'Sign in with Rock' });
+    expect(screen.getByText('Use your Favor Church Rock account.')).toBeInTheDocument();
     expect(screen.getAllByRole('button')).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toHaveClass('v3-btn-primary');
+    const aside = screen.getByText('We email you a one-time code. No password.').closest('p') as HTMLElement;
+    expect(aside).toHaveClass('v3-signin-aside');
+    expect(aside.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(aside.querySelector('svg')).toHaveClass('v3-ic-s');
+  });
+
+  it('opens Auth0 with the return path, then reads "Opening sign-in" and announces it', () => {
+    const { container } = render(<SignInScreen state="signedOut" returnTo="/services/42" />);
+    const button = screen.getByRole('button', { name: 'Sign in with Rock' });
+    expect(liveRegion(container)).toBeEmptyDOMElement();
 
     fireEvent.click(button);
     expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Fservices%2F42');
     expect(button).toHaveTextContent('Opening sign-in');
     expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(liveRegion(container)).toHaveAttribute('aria-live', 'polite');
+    expect(liveRegion(container)).toHaveTextContent('Opening sign-in');
 
     fireEvent.click(button);
     expect(assign).toHaveBeenCalledTimes(1);
   });
 
   it('unlocks the busy button when Back restores the page from the cache, and only then', () => {
-    render(<SignInScreen state="signedOut" />);
+    const { container } = render(<SignInScreen state="signedOut" />);
     const button = screen.getByRole('button', { name: 'Sign in with Rock' });
     fireEvent.click(button);
     expect(button).toHaveAttribute('aria-busy', 'true');
@@ -70,6 +111,7 @@ describe('SignInScreen', () => {
     });
     expect(button).not.toHaveAttribute('aria-busy');
     expect(button).toHaveTextContent('Sign in with Rock');
+    expect(liveRegion(container)).toBeEmptyDOMElement();
   });
 
   it('never sends Auth0 an off-site return path', () => {
@@ -78,45 +120,113 @@ describe('SignInScreen', () => {
     expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2F');
   });
 
-  it('offline: says so and disables the action, and recovers when the connection returns', () => {
+  it('offline: warns in a status note, disables the action, announces it, and recovers when online returns', () => {
     setOnline(false);
-    render(<SignInScreen state="signedOut" />);
-    expect(screen.getByRole('status')).toHaveTextContent('You are offline. Signing in needs a connection.');
+    const { container } = render(<SignInScreen state="signedOut" />);
+    const note = screen.getByText('You are offline. Sign in when you are back online.');
+    expect(note.closest('[role="status"]')).not.toBeNull();
+    expect(note.closest('.v3-note')).toHaveClass('v3-note-warn');
     expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeDisabled();
+    expect(liveRegion(container)).toHaveTextContent('You are offline');
 
     setOnline(true);
     act(() => {
       window.dispatchEvent(new Event('online'));
     });
-    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/You are offline/)).toBeNull();
     expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeEnabled();
+    expect(liveRegion(container)).toBeEmptyDOMElement();
   });
 
-  it('access check failed: names the account, retries in place, and offers Sign out', () => {
+  it('goes offline while open: the button disables on the offline event', () => {
+    render(<SignInScreen state="signedOut" />);
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeEnabled();
+    setOnline(false);
+    act(() => {
+      window.dispatchEvent(new Event('offline'));
+    });
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeDisabled();
+  });
+});
+
+describe('SignInScreen access check failed', () => {
+  it('uses the SPEC copy, names the account on its own line, and offers Try again and Sign out', () => {
     render(<SignInScreen state="failed" email="bea@example.test" />);
     expect(screen.getByRole('heading', { level: 1, name: 'We could not check your access' })).toBeInTheDocument();
-    expect(screen.getByText('bea@example.test')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(reload).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByText('Rock did not answer when we looked up your teams. Your account is fine.'),
+    ).toBeInTheDocument();
+    const who = screen.getByText('Signed in as').closest('p') as HTMLElement;
+    expect(who).toHaveClass('v3-signin-who');
+    expect(who.querySelector('b')).toHaveTextContent('bea@example.test');
+    expect(screen.getByRole('button', { name: 'Try again' })).toHaveClass('v3-btn-primary');
     expect(screen.getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/api/auth/logout');
     expect(screen.queryByRole('button', { name: 'Sign in with Rock' })).toBeNull();
+    expect(screen.queryByText('We email you a one-time code. No password.')).toBeNull();
   });
 
-  it('no access: explains why and offers a different email, with no retry', () => {
+  it('Try again reloads, shows "Checking again" as busy and announces it', () => {
+    const { container } = render(<SignInScreen state="failed" email="bea@example.test" />);
+    const button = screen.getByRole('button', { name: 'Try again' });
+    expect(button).not.toHaveAttribute('aria-busy');
+
+    fireEvent.click(button);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(button).toHaveTextContent('Checking again');
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    expect(liveRegion(container)).toHaveTextContent('Checking your access again');
+
+    fireEvent.click(button);
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves out the "Signed in as" box when the email is unknown', () => {
+    render(<SignInScreen state="failed" />);
+    expect(screen.queryByText(/Signed in as/)).toBeNull();
+  });
+});
+
+describe('SignInScreen no access', () => {
+  it('uses the SPEC copy, shows the account and the team-leader note, and offers a different email with no retry', () => {
     render(<SignInScreen state="ineligible" email="jun@example.test" />);
-    expect(screen.getByRole('heading', { level: 1, name: 'This account has no Runsheet Studio access' })).toBeInTheDocument();
-    expect(screen.getByText(/^Runsheet Studio is for people on a Favor Church ministry team\./)).toBeInTheDocument();
-    expect(screen.getByText('jun@example.test')).toBeInTheDocument();
-    expect(screen.getByText(/ask your team leader/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1, name: 'No Runsheet Studio access' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Your sign-in worked, but this email is not on a Favor Church ministry team in Rock.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('jun@example.test').tagName).toBe('B');
+    const note = screen.getByText(
+      'If you serve on a team, ask your team leader to check the email on your Rock profile, then sign in again.',
+    );
+    expect(note.closest('.v3-note')).not.toHaveClass('v3-note-warn');
     expect(screen.getByRole('link', { name: 'Sign in with a different email' })).toHaveAttribute(
       'href',
       '/api/auth/logout',
     );
-    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('SignInScreen focus', () => {
+  it('does not move focus on first render', () => {
+    render(<SignInScreen state="failed" email="bea@example.test" />);
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
+    expect(document.body).toHaveFocus();
   });
 
-  it('leaves out the "Signed in as" line when the email is unknown', () => {
-    render(<SignInScreen state="failed" />);
-    expect(screen.queryByText(/Signed in as/)).toBeNull();
+  it('moves focus to the h1 when a new state replaces the content, and not for an unchanged state', () => {
+    const { rerender } = render(<SignInScreen state="failed" email="bea@example.test" />);
+    rerender(<SignInScreen state="failed" email="bea@example.test" />);
+    expect(screen.getByRole('heading', { level: 1 })).not.toHaveFocus();
+
+    rerender(<SignInScreen state="ineligible" email="bea@example.test" />);
+    const heading = screen.getByRole('heading', { level: 1, name: 'No Runsheet Studio access' });
+    expect(heading).toHaveFocus();
+    expect(heading).toHaveAttribute('tabindex', '-1');
+  });
+
+  it('keeps focus order: skip link, then the action', () => {
+    const { container } = render(<SignInScreen state="failed" email="bea@example.test" />);
+    const order = getTabbable(container).map((el) => el.textContent);
+    expect(order).toEqual(['Skip to content', 'Try again', 'Sign out']);
   });
 });
