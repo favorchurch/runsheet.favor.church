@@ -224,6 +224,21 @@ describe('SignInScreen focus', () => {
     expect(heading).toHaveAttribute('tabindex', '-1');
   });
 
+  it('drops a stale busy flag when the state changes in place', () => {
+    const { rerender } = render(<SignInScreen state="signedOut" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Rock' }));
+    expect(screen.getByRole('button', { name: 'Opening sign-in' })).toHaveAttribute('aria-busy', 'true');
+
+    rerender(<SignInScreen state="failed" email="bea@example.test" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Checking again' })).toHaveAttribute('aria-busy', 'true');
+
+    rerender(<SignInScreen state="signedOut" />);
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).not.toHaveAttribute('aria-busy');
+    rerender(<SignInScreen state="failed" email="bea@example.test" />);
+    expect(screen.getByRole('button', { name: 'Try again' })).not.toHaveAttribute('aria-busy');
+  });
+
   it('keeps focus order: skip link, then the action', () => {
     const { container } = render(<SignInScreen state="failed" email="bea@example.test" />);
     const order = getTabbable(container).map((el) => el.textContent);

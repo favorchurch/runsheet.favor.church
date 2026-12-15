@@ -81,11 +81,13 @@ export function SignInScreen({
     return () => window.removeEventListener('pageshow', reset);
   }, []);
 
-  // A new state replaces the content, so keyboard and screen reader users land on its heading.
-  // The first render keeps the browser's own focus start.
+  // A new state replaces the content: drop any busy flag from the old one and put keyboard and screen
+  // reader users on the heading. The first render keeps the browser's own focus start.
   useEffect(() => {
     if (shownState.current === state) return;
     shownState.current = state;
+    setOpening(false);
+    setChecking(false);
     cardRef.current?.querySelector('h1')?.focus();
   }, [state]);
 
