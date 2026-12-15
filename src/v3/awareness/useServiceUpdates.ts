@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
+import { reportActionError } from '@/v3/recovery/appUpdate';
 import type { WorkspaceChanges } from '@/v3/workspace/types';
 import {
   FLASH_MS,
@@ -120,6 +121,7 @@ export function useServiceUpdates({
     const flashTimers = new Map<number, ReturnType<typeof setTimeout>>();
     let failures = 0;
     let inFlight = false;
+    let outdated = false;
     let self: number | null = null;
     started.current = false;
     revision.current = 0;
@@ -227,11 +229,11 @@ export function useServiceUpdates({
 
     const schedule = () => {
       clearTimeout(timer);
-      if (!cancelled) timer = setTimeout(() => void tick(), pollMs ?? pollDelay(isVisible(), failures));
+      if (!cancelled && !outdated) timer = setTimeout(() => void tick(), pollMs ?? pollDelay(isVisible(), failures));
     };
 
     const tick = async () => {
-      if (cancelled || inFlight) return;
+      if (cancelled || inFlight || outdated) return;
       inFlight = true;
       try {
         if (started.current) {
@@ -241,7 +243,9 @@ export function useServiceUpdates({
         }
         failures = 0;
         if (!cancelled) setNowMs(Date.now());
-      } catch {
+      } catch (error) {
+        // A new version was deployed: this tab's actions are gone, so polling again cannot work.
+        if (reportActionError(error)) outdated = true;
         failures += 1;
       } finally {
         inFlight = false;
