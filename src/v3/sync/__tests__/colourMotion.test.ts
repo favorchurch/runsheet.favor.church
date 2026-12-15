@@ -3,8 +3,29 @@ import path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 
-/** Folders scanned, relative to the repo root. Data, not logic: every V3 stylesheet and component, shared ones included. */
-const SCANNED_PATHS = ['src/v3'];
+/**
+ * Folders the guard scans, relative to the repo root: the folders T8 owns. Data, not logic, so the lane
+ * fix can widen it to all of src/v3 at compose.
+ */
+const SCANNED_PATHS = [
+  'src/v3/events',
+  'src/v3/history',
+  'src/v3/cell-bar',
+  'src/v3/offline',
+  'src/v3/sync',
+  'src/v3/bulk',
+  'src/v3/templates',
+  'src/v3/batch',
+];
+
+/** The shared stylesheet that holds the base chip rule (.v3-sync, C15). It is outside the owned folders, so C15 reads it on its own. */
+const CHIP_SHEET = 'src/v3/styles/v3.css';
+
+/** The chip and strip components. They change in place, so their source starts no animation and sets no transition. */
+const CHIP_COMPONENTS = ['src/v3/sync/SyncChip.tsx', 'src/v3/offline/Strips.tsx'];
+
+/** A line that starts an animation or sets a transition in component source. */
+const MOTION_SOURCE = /\.animate\(|(?<![\w$])(?:transition|animation)\w*\s*[:=]/i;
 
 /** Colour properties (SPEC 14.20 S2). `all` animates them too. */
 const COLOUR_PROPERTY =
@@ -113,6 +134,13 @@ const ownedSource = (): string[] =>
 /** Blanks line and block comments in TS or TSX, keeping line numbers. */
 function blankComments(source: string): string {
   return source.replace(/\/\*[\s\S]*?\*\/|(?<=^|\s)\/\/[^\n]*/gm, (comment) => comment.replace(/[^\n]/g, ' '));
+}
+
+/** Lines of component source that start an animation or set a transition, as 'line text'. Comments are blank. */
+function motionLines(source: string): string[] {
+  return blankComments(source)
+    .split('\n')
+    .flatMap((text, index) => (MOTION_SOURCE.test(text) ? [`${index + 1} ${text.trim()}`] : []));
 }
 
 /** Where a transition value starts: an object key or assignment (transition:, 'transition':, .style.transition =, vendor prefix allowed), or setProperty('transition', */
@@ -244,26 +272,13 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 describe('no colour is animated in the owned V3 CSS (SPEC 14.20 S2)', () => {
   const files = ownedCss();
 
-  it('finds every V3 stylesheet, shared and feature sheets alike', () => {
-    expect(files).toEqual(
-      expect.arrayContaining([
-        'src/v3/actions/actions.css',
+  it('finds every stylesheet in the owned folders', () => {
+    expect(files).toEqual(expect.arrayContaining([
         'src/v3/bulk/bulk.css',
-        'src/v3/editor/editor.css',
-        'src/v3/home/home.css',
         'src/v3/offline/offline.css',
-        'src/v3/roster/roster.css',
-        'src/v3/services/services.css',
-        'src/v3/shell/fixtures/m01.css',
-        'src/v3/shell/shell.css',
-        'src/v3/signin/signin.css',
-        'src/v3/styles/tokens.css',
-        'src/v3/styles/v3.css',
         'src/v3/sync/sync.css',
         'src/v3/templates/templates.css',
-        'src/v3/workspace/workspace.css',
-      ]),
-    );
+    ]));
   });
 
   it.each(files)('%s has no transition or keyframe that animates a colour', (rel) => {
@@ -274,13 +289,13 @@ describe('no colour is animated in the owned V3 CSS (SPEC 14.20 S2)', () => {
 describe('no inline style animates a colour in the owned V3 source (SPEC 14.20 S2)', () => {
   const files = ownedSource();
 
-  it('finds the V3 components and their inline styles', () => {
+  it('finds the owned components and their inline styles', () => {
     expect(files).toEqual(
       expect.arrayContaining([
         'src/v3/bulk/BulkGrid.tsx',
         'src/v3/cell-bar/CellBar.tsx',
-        'src/v3/shell/AppShell.tsx',
-        'src/v3/ui/uiMotion.ts',
+        'src/v3/offline/OfflineWorkspace.tsx',
+        'src/v3/sync/SyncChip.tsx',
       ]),
     );
   });
@@ -293,9 +308,25 @@ describe('no inline style animates a colour in the owned V3 source (SPEC 14.20 S
 
 describe('C15 sync chip and C16 conflict strip change in place with no motion', () => {
   it('declare no transition or animation on the chip and strip rules', () => {
-    const rules = ownedCss().flatMap((rel) => rulesMatching(read(rel), /\.v3-(?:sync|off-strip)/));
+    const rules = [...ownedCss(), CHIP_SHEET].flatMap((rel) => rulesMatching(read(rel), /\.v3-(?:sync|off-strip)/));
     expect(rules.length).toBeGreaterThan(5);
     expect(rules.filter((rule) => MOTION_DECLARATION.test(rule.body)).map((rule) => rule.selector)).toEqual([]);
+  });
+
+  it.each(CHIP_COMPONENTS)('%s starts no animation and sets no transition', (rel) => {
+    expect(motionLines(read(rel))).toEqual([]);
+  });
+});
+
+describe('component motion detector', () => {
+  it.each([
+    ['el.animate([{ opacity: 0 }], 200);', ['1 el.animate([{ opacity: 0 }], 200);']],
+    ["const s = { transition: 'opacity 1s' };", ['1 const s = { transition: \'opacity 1s\' };']],
+    ["el.style.transitionProperty = 'color';", ['1 el.style.transitionProperty = \'color\';']],
+    ["const TabTransition = lazy(() => import('./TabTransition'));", []],
+    ["// el.animate(frames, 200);\nconst a = 1;", []],
+  ])('%s', (source, expected) => {
+    expect(motionLines(source)).toEqual(expected);
   });
 });
 
