@@ -101,6 +101,12 @@
   .v3 .v3-only-desk {
     display: none;
   }
+  /* The deep green page bar stays pinned while the page scrolls under it. */
+  .v3 .v3-home-screen > .v3-top {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-bar);
+  }
 }
 @media (min-width: 900px) {
   .v3 .v3-only-mob {

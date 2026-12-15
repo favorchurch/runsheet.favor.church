@@ -10,6 +10,7 @@ import { TemplateMoreMenu } from '@/v3/templates/TemplateMoreMenu';
 import { EMPTY_START, NEW_SCHEDULE, templateValue, validateNewService, type NewServiceForm } from '../model';
 import { ROCK_REJECTED_ALERT, type NewServiceSheetProps } from '../NewServiceSheet';
 import { ServicesScreen } from '../ServicesScreen';
+import type { ServicesPageData } from '../types';
 import {
   FIXTURE_NOW,
   FIXTURE_TEMPLATES,
@@ -43,12 +44,14 @@ function Screen({
   form,
   sheetProps,
   scrollTo,
+  campuses,
 }: {
   canAddSchedules?: boolean;
   sheet?: 'newService' | 'newTemplate' | null;
   form?: Partial<NewServiceForm>;
   sheetProps?: Partial<NewServiceSheetProps>;
   scrollTo?: 'templates' | 'bottom';
+  campuses?: ServicesPageData['campuses'];
 }) {
   useEffect(() => {
     if (scrollTo === 'bottom') window.scrollTo(0, document.body.scrollHeight);
@@ -58,7 +61,7 @@ function Screen({
   return (
     <AppShell user={PLANNER} rosterCount={1} current="services">
       <ServicesScreen
-        data={fixtureData(canAddSchedules)}
+        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null) }}
         serviceActions={fixtureServiceActions(canAddSchedules)}
         templateActions={fixtureTemplateActions}
         initialSheet={sheet}
@@ -76,6 +79,8 @@ function Screen({
 
 /** M12 and D04: Services, planner who also serves, Manila. */
 export const ServicesList = () => <Screen />;
+/** Services for a planner with one campus: the second line reads "Manila campus" and there is no campus picker (T3). */
+export const ServicesOneCampus = () => <Screen campuses={['MNL']} />;
 /** M51: the Templates section. */
 export const TemplatesList = () => <Screen scrollTo="templates" />;
 /** D19: Services scrolled to Templates, desktop. */

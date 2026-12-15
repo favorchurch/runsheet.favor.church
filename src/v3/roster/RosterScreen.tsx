@@ -60,7 +60,7 @@ export const ROSTER_SUB = 'Your Rock roster assignments';
 export function RosterScreen(props: RosterScreenProps) {
   const online = useOnline(props.online);
   return (
-    <>
+    <div className="v3-roster-screen">
       {online ? null : <OfflineStrip loadedAt={props.loadedAt} />}
       <PageHeader title="Roster" sub={ROSTER_SUB} />
       <div className="v3-page">
@@ -72,7 +72,7 @@ export function RosterScreen(props: RosterScreenProps) {
           <RosterBody {...props} assignments={props.data.assignments} offline={!online} />
         )}
       </div>
-    </>
+    </div>
   );
 }
 

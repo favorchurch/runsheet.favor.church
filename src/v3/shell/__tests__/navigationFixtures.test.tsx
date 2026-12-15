@@ -73,7 +73,8 @@ describe('navigation stills MG-35 and MG-36 (SPEC 14.3 C2, C3)', () => {
     expect(held.length).toBeGreaterThanOrEqual(3);
     held.forEach((animation) => expect(animation.currentTime).toBe(TAB_TRANSITION_MS));
     held.forEach((animation) => expect(animation.effect.target.closest('header, .v3-tab')).toBeNull());
-    expect(container.querySelector('.v3-main > .v3-page')).toHaveAttribute('data-fade');
+    expect(container.querySelector('.v3-main .v3-page')).toHaveAttribute('data-fade');
+    expect(container.querySelector('.v3-main > .v3-roster-screen')).not.toHaveAttribute('data-fade');
     // The first-use hint does not play over the still.
     expect(container.querySelector('.v3-tip')).toBeNull();
   });
