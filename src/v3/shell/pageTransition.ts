@@ -6,6 +6,13 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObje
 export const LEAVE_GIVE_UP_MS = 4000;
 
 const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE', 'NOSCRIPT']);
+/** Sheets, dialogs, menus and toasts live in main too, and animate themselves. Their ghosts while closing are inert. */
+const OVERLAY = '.v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role="dialog"], [role="alertdialog"], [inert]';
+
+const isOverlay = (el: Element) => el.matches(OVERLAY);
+const isBar = (el: Element) => el.tagName === 'HEADER' || el.classList.contains('v3-offline-strip');
+/** A page, or a loading state standing in for one: not a bar, not an overlay. */
+const isPage = (node: Node): node is Element => node instanceof Element && !SKIPPED_TAGS.has(node.tagName) && !isBar(node) && !isOverlay(node);
 
 /**
  * The elements of a page that fade through on navigation (SPEC 14.3 C2). The page bar, the workspace
@@ -13,23 +20,23 @@ const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE', 'NOSCRIPT']
  * header and fades what is under it.
  */
 function pageBodyElements(added: Element): Element[] {
-  if (SKIPPED_TAGS.has(added.tagName) || added.tagName === 'HEADER' || added.classList.contains('v3-offline-strip')) return [];
   if (added.classList.contains('v3-ws')) return Array.from(added.children).filter((child) => child.tagName !== 'HEADER');
   return [added];
 }
 
 /**
  * Marks each page body element React puts into main with data-fade, which shell.css turns into the
- * fade in. It runs before paint, so a body never shows at full opacity first. Only elements that
- * were inserted get it, so a page that is already showing is never faded again. The marker stays:
- * once the fade has played it changes nothing.
+ * fade in. It runs before paint, so a body never shows at full opacity first. Only a page that
+ * replaces another (a new route, or content replacing its loading state) is faded: a sheet, menu or
+ * toast opening in main, or a section appearing, is not, and neither is a page already showing.
+ * The marker stays: once the fade has played it changes nothing.
  */
 function watchPageBody(main: HTMLElement): () => void {
   const observer = new MutationObserver((records) => {
+    if (!records.some((record) => Array.from(record.removedNodes).some(isPage))) return;
     for (const record of records) {
       for (const node of Array.from(record.addedNodes)) {
-        if (!(node instanceof Element) || node.parentElement !== main) continue;
-        pageBodyElements(node).forEach((el) => el.setAttribute('data-fade', ''));
+        if (isPage(node) && node.parentElement === main) pageBodyElements(node).forEach((el) => el.setAttribute('data-fade', ''));
       }
     }
   });
@@ -37,19 +44,13 @@ function watchPageBody(main: HTMLElement): () => void {
   return () => observer.disconnect();
 }
 
-/** The path a plain click on this link takes inside the app, or null for anything else (new tab, download, other site, API). */
-export function appNavigationPath(event: MouseEvent<HTMLElement>, from: Location = window.location): string | null {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return null;
+/** Whether a plain click opens another page of the app: not a new tab, a download, another site, an API route or the same path. */
+function opensAnotherPage(event: MouseEvent<HTMLElement>, from: Location = window.location): boolean {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return null;
-  let url: URL;
-  try {
-    url = new URL(anchor.getAttribute('href') ?? '', from.href);
-  } catch {
-    return null;
-  }
-  if (url.origin !== from.origin || url.pathname.startsWith('/api/') || url.pathname === from.pathname) return null;
-  return url.pathname;
+  if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return false;
+  const url = new URL(anchor.href, from.href);
+  return url.origin === from.origin && !url.pathname.startsWith('/api/') && url.pathname !== from.pathname;
 }
 
 /**
@@ -69,11 +70,19 @@ export function usePageTransition(pathname: string | null, mainRef: RefObject<HT
   // Derived, so the body is handed back in the same render that commits the new path.
   const leaving = leavingFrom !== null && leavingFrom === pathname;
 
+  // The path has changed, so this tap is over. Coming back to the old path later (the Back button) is a
+  // new navigation and must not find the old tap still waiting.
+  useEffect(() => {
+    if (leavingFrom === null || leavingFrom === pathname) return;
+    window.clearTimeout(timer.current);
+    setLeavingFrom(null);
+  }, [leavingFrom, pathname]);
+
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const onClick = useCallback(
     (event: MouseEvent<HTMLElement>) => {
-      if (!appNavigationPath(event)) return;
+      if (!opensAnotherPage(event)) return;
       setLeavingFrom(pathname);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setLeavingFrom(null), LEAVE_GIVE_UP_MS);

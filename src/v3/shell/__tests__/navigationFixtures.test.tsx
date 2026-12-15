@@ -36,6 +36,12 @@ function stubAnimations() {
       const animation: FakeAnimation = { effect: { target }, paused: false, currentTime: 0, pause() { this.paused = true; held.push(this); } };
       seen.set(target, animation);
     }
+    // Bars have animations too in this stub, so a fixture that held them would show up.
+    for (const target of Array.from(document.querySelectorAll('.v3-top, .v3-svc-top, .v3-tab'))) {
+      if (seen.has(target)) continue;
+      const animation: FakeAnimation = { effect: { target }, paused: false, currentTime: 0, pause() { this.paused = true; held.push(this); } };
+      seen.set(target, animation);
+    }
     return Array.from(seen.values());
   };
   return held;
@@ -81,7 +87,9 @@ describe('navigation stills MG-35 and MG-36 (SPEC 14.3 C2, C3)', () => {
 
     container.querySelectorAll<HTMLElement>('.v3-mark').forEach((mark) => expect(mark.style.getPropertyValue('--i')).toBe('3'));
     expect(container.querySelector('[data-held="true"]')).not.toBeNull();
+    expect(held.length).toBeGreaterThanOrEqual(3);
     held.forEach((animation) => expect(animation.currentTime).toBe(OPEN_SERVICE_MS));
+    held.forEach((animation) => expect(animation.effect.target.closest('header, .v3-tab')).toBeNull());
     // The workspace bar is not faded.
     expect(container.querySelector('.v3-ws > header')).not.toHaveAttribute('data-fade');
     expect(container.querySelector('.v3-ws > [data-fade]')).not.toBeNull();

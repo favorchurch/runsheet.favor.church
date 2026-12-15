@@ -47,8 +47,10 @@ export function useServicesScrollReturn(pathname: string | null): void {
   const previous = useRef<string | null>(null);
 
   useEffect(() => {
+    // The address, not the path this component last saw: when the page is replaced it scrolls itself to
+    // the top, and that scroll must not be taken for the person's own. The address is already the new one.
     const onScroll = () => {
-      if (current.current === LIST) position.current = window.scrollY;
+      if (window.location.pathname === LIST) position.current = window.scrollY;
     };
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
@@ -57,6 +59,12 @@ export function useServicesScrollReturn(pathname: string | null): void {
   useEffect(() => {
     previous.current = current.current;
     current.current = pathname;
-    if (pathname === LIST && isDeeper(previous.current) && position.current > 0) return restoreScroll(position.current);
+    if (pathname !== LIST) return;
+    if (!isDeeper(previous.current)) {
+      // Arriving from anywhere else starts at the top, so nothing from an earlier visit is kept.
+      position.current = 0;
+      return;
+    }
+    if (position.current > 0) return restoreScroll(position.current);
   }, [pathname]);
 }

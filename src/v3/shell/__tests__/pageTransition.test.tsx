@@ -26,11 +26,20 @@ function Page({ title }: { title: string }) {
           New tab
         </a>
         <a href="/api/auth/logout">Sign out</a>
+        <a href="/exports/plan.pdf" download>
+          Download
+        </a>
         <a href="#top">Top</a>
       </div>
     </>
   );
 }
+
+/** The address follows the path, as it does in a browser, and the shell reads both. */
+const goto = (path: string) => {
+  mockPathname.mockReturnValue(path);
+  window.history.pushState({}, '', path);
+};
 
 const shell = (children: React.ReactNode, props: Partial<Parameters<typeof AppShell>[0]> = {}) => (
   <AppShell user={USER} {...props}>
@@ -45,7 +54,7 @@ const tab = (name: string) => within(document.querySelector('.v3-tabbar') as HTM
 const stopNavigation = (event: Event) => event.preventDefault();
 
 beforeEach(() => {
-  mockPathname.mockReturnValue('/');
+  goto('/');
   jest.useFakeTimers();
   document.addEventListener('click', stopNavigation);
 });
@@ -84,7 +93,7 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
   });
 
   it('hides the mark where no destination is current', () => {
-    mockPathname.mockReturnValue('/create');
+    goto('/create');
     const { container } = render(shell(<Page title="Create" />));
     container.querySelectorAll('.v3-mark').forEach((mark) => expect(mark).toHaveAttribute('data-none'));
   });
@@ -103,7 +112,7 @@ describe('the old body fades out from the tap (SPEC 14.3 C2)', () => {
     fireEvent.click(tab('Roster'));
     expect(main()).toHaveAttribute('data-leaving');
 
-    mockPathname.mockReturnValue('/roster');
+    goto('/roster');
     rerender(shell(<Page title="Roster" />));
     expect(main()).not.toHaveAttribute('data-leaving');
   });
@@ -114,6 +123,20 @@ describe('the old body fades out from the tap (SPEC 14.3 C2)', () => {
     expect(main()).toHaveAttribute('data-leaving');
   });
 
+  it('is over once the path has changed: coming back to the old path later does not blank its body', () => {
+    const { rerender } = render(shell(<Page title="Home" />));
+    fireEvent.click(tab('Roster'));
+    goto('/roster');
+    rerender(shell(<Page title="Roster" />));
+    // The browser's Back button: no tap, the path is simply the old one again, within the give-up time.
+    act(() => jest.advanceTimersByTime(500));
+    goto('/');
+    rerender(shell(<Page title="Home" />));
+    expect(main()).not.toHaveAttribute('data-leaving');
+    act(() => jest.advanceTimersByTime(LEAVE_GIVE_UP_MS));
+    expect(main()).not.toHaveAttribute('data-leaving');
+  });
+
   it('does not start for a tap that opens nothing new in the app', () => {
     render(shell(<Page title="Home" />));
     fireEvent.click(tab('Home'));
@@ -121,10 +144,12 @@ describe('the old body fades out from the tap (SPEC 14.3 C2)', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
     fireEvent.click(screen.getByRole('link', { name: 'New tab' }));
     fireEvent.click(screen.getByRole('link', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Download' }));
     fireEvent.click(screen.getByRole('link', { name: 'Top' }));
     fireEvent.click(tab('Roster'), { metaKey: true });
     fireEvent.click(tab('Roster'), { ctrlKey: true });
     fireEvent.click(tab('Roster'), { shiftKey: true });
+    fireEvent.click(tab('Roster'), { altKey: true });
     fireEvent.click(tab('Roster'), { button: 1 });
     expect(main()).not.toHaveAttribute('data-leaving');
   });
@@ -192,6 +217,41 @@ describe('the new body fades in (SPEC 14.3 C2, C13)', () => {
     expect(main().querySelector('.v3-fab')).toHaveAttribute('data-fade');
   });
 
+  it('does not fade a sheet, menu, toast or closing ghost that opens in main, nor a section that appears', async () => {
+    const { rerender } = render(shell(<Page title="Home" />));
+    rerender(
+      shell(
+        <>
+          <Page title="Home" />
+          <div className="v3-scrim" />
+          <div className="v3-sheet" role="dialog" aria-label="Details" />
+          <div className="v3-pop" role="menu" aria-label="More" />
+          <div className="v3-toast" role="status">
+            Saved
+          </div>
+          <div className="v3-ghost" inert />
+          <section className="v3-more" />
+        </>,
+      ),
+    );
+    await act(async () => undefined);
+    expect(faded()).toEqual([]);
+  });
+
+  it('fades the new page when an overlay is closing in the same commit', async () => {
+    const { rerender } = render(
+      shell(
+        <>
+          <Page title="Home" />
+          <div className="v3-sheet" role="dialog" aria-label="Details" />
+        </>,
+      ),
+    );
+    rerender(shell(<section className="v3-page v3-next" />));
+    await act(async () => undefined);
+    expect(faded()).toEqual(['v3-page v3-next']);
+  });
+
   it('fades a body that replaces a loading state, and not one that is only updated', async () => {
     const { rerender } = render(shell(<div className="v3-page v3-loading" />));
     rerender(shell(<div className="v3-page v3-loaded" />));
@@ -226,14 +286,14 @@ describe('Services returns at its scroll position (SPEC 14.3 C4)', () => {
   afterEach(() => jest.restoreAllMocks());
 
   function leaveAndReturn(returnPath: string) {
-    mockPathname.mockReturnValue('/services');
+    goto('/services');
     const { rerender } = render(shell(<Page title="Services" />));
     scrollAt(640);
-    mockPathname.mockReturnValue('/services/12');
+    goto('/services/12');
     rerender(shell(<Page title="Workspace" />));
     // The new page scrolls itself to the top, which must not be what is remembered.
     scrollAt(0);
-    mockPathname.mockReturnValue(returnPath);
+    goto(returnPath);
     rerender(shell(<Page title="Services" />));
   }
 
@@ -259,19 +319,52 @@ describe('Services returns at its scroll position (SPEC 14.3 C4)', () => {
     expect(scrollTo).toHaveBeenCalledWith(0, 100);
   });
 
-  it('gives way to the person: a touch or key press ends the wait', () => {
+  it.each([
+    ['touchStart', fireEvent.touchStart],
+    ['keyDown', fireEvent.keyDown],
+    ['wheel', fireEvent.wheel],
+    ['pointerDown', fireEvent.pointerDown],
+  ] as const)('gives way to the person: %s ends the wait', (_name, fire) => {
     height = 900;
     leaveAndReturn('/services');
-    fireEvent.touchStart(window);
+    fire(window);
     height = 3000;
     act(() => jest.advanceTimersByTime(200));
     expect(scrollTo).not.toHaveBeenCalled();
   });
 
-  it('does not restore for a first visit or from another tab', () => {
-    mockPathname.mockReturnValue('/roster');
-    const { rerender } = render(shell(<Page title="Roster" />));
-    mockPathname.mockReturnValue('/services');
+  it('does not carry an earlier visit to the list into a later one that did not scroll', () => {
+    goto('/services');
+    const { rerender } = render(shell(<Page title="Services" />));
+    scrollAt(640);
+    goto('/roster');
+    rerender(shell(<Page title="Roster" />));
+    // Back on the list from a tab, at the top: no scroll happens, so nothing updates the position.
+    goto('/services');
+    rerender(shell(<Page title="Services" />));
+    goto('/services/12');
+    rerender(shell(<Page title="Workspace" />));
+    goto('/services');
+    rerender(shell(<Page title="Services" />));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('does not restore on a first visit, or when the list is reached from another tab', () => {
+    goto('/services');
+    const { rerender } = render(shell(<Page title="Services" />));
+    // Nothing was left behind yet: a first arrival at the list stays at the top.
+    goto('/roster');
+    rerender(shell(<Page title="Roster" />));
+    goto('/services');
+    rerender(shell(<Page title="Services" />));
+    expect(scrollTo).not.toHaveBeenCalled();
+
+    // A position was left, but the person comes from Roster, not from a service under the list.
+    scrollAt(640);
+    goto('/roster');
+    rerender(shell(<Page title="Roster" />));
+    scrollAt(0);
+    goto('/services');
     rerender(shell(<Page title="Services" />));
     expect(scrollTo).not.toHaveBeenCalled();
   });

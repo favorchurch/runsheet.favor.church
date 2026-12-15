@@ -40,6 +40,9 @@ describe('static bars (SPEC 14.20 S1, 14.21 T1)', () => {
   it('fixes the page bar at 104 under 900 and 115 from 900, and the tab bar at 60', () => {
     expect(sum(declared('page-bar-h'))).toBe(104);
     expect(sum(declared('page-bar-h-wide'))).toBe(115);
+    // Only additions of scale tokens, so the sum above is the height.
+    expect(declared('page-bar-h')).toBe('var(--row-min) + var(--cell)');
+    expect(declared('page-bar-h-wide')).toBe('var(--row-min) + var(--s7) + var(--mark)');
     expect(token('tab-h')).toBe(60);
     expect(rule(shellCss, '.v3')).toMatch(/--bar-h: var\(--page-bar-h\)/);
     expect(rule(wide, '.v3')).toMatch(/--bar-h: var\(--page-bar-h-wide\)/);
@@ -114,9 +117,19 @@ describe('page fade through (SPEC 14.3 C2)', () => {
     }
   });
 
-  it('leaves the bars out of the fade', () => {
-    for (const selector of shellCss.match(/\.v3 \.v3-main\[data-leaving\][^{]*/g) ?? []) {
-      expect(selector).toMatch(/:not\(header(, \.v3-offline-strip, \.v3-ws)?\)/);
+  it('leaves the bars out of the fade: the page bar, the workspace bar and the offline strip', () => {
+    const BODY = '.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws)';
+    const UNDER_WORKSPACE = '.v3 .v3-main[data-leaving] > .v3-ws > :not(header)';
+    // Once in the main block and once in the reduced-motion block, each with both selectors.
+    const reduced = media(shellCss, 'prefers-reduced-motion: reduce');
+    for (const css of [shellCss.replace(reduced, ''), reduced]) {
+      const leaving = [...css.matchAll(/([^{}]+)\{([^{}]*animation: v3-body-out[^{}]*)\}/g)];
+      expect(leaving).toHaveLength(1);
+      expect(leaving[0][1].split(',\n').map((s) => s.trim())).toEqual([BODY, UNDER_WORKSPACE]);
+    }
+    // No rule that fades anything leaves with a wildcard, which would take the bars along.
+    for (const [, selectors] of shellCss.matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)) {
+      expect(selectors).not.toMatch(/>\s*\*/);
     }
     expect(shellCss).not.toMatch(/\.v3-top[^{]*\{[^}]*animation/);
   });
