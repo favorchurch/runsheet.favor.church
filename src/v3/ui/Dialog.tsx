@@ -1,10 +1,21 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { IconButton } from './Button';
 import { cx } from './cx';
 import { getTabbable } from './focus';
+import { useSheetDrag } from './sheetDrag';
+import {
+  enterPanel,
+  enterScrim,
+  exitPanel,
+  exitScrim,
+  ghostOut,
+  isWideViewport,
+  overlayKind,
+  uiMotion,
+} from './uiMotion';
 
 /** Panels of open dialogs, in the order their effects ran. */
 const openPanels: HTMLElement[] = [];
@@ -43,7 +54,8 @@ export interface DialogProps {
 
 /**
  * Modal dialog (SPEC section 8): focus moves in on open, Tab and Shift+Tab stay inside,
- * Escape closes, and focus returns to the opener on close.
+ * Escape closes, and focus returns to the opener on close. Under 600 it is a bottom sheet with a
+ * grabber that can be dragged down by its header (C8). From 600 it is a dialog (C9).
  */
 export function Dialog({
   open,
@@ -59,11 +71,54 @@ export function Dialog({
 }: DialogProps) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   // Read at close time, so a target that mounts after open is still honoured.
   const returnFocusTarget = useRef(returnFocusRef);
   returnFocusTarget.current = returnFocusRef;
+  const dismissedByDrag = useRef(false);
+  const sheetDrag = useSheetDrag({
+    open,
+    enabled: () => size !== 'full' && !isWideViewport(),
+    panelRef,
+    scrimRef,
+    onDismiss: onClose,
+    dismissedRef: dismissedByDrag,
+  });
+
+  // The panel and scrim come in before first paint. Size and viewport are read as the dialog opens.
+  useLayoutEffect(() => {
+    if (!open) return;
+    const kind = overlayKind(size, isWideViewport());
+    const scrim = enterScrim(uiMotion, scrimRef.current);
+    const panel = enterPanel(uiMotion, kind, panelRef.current);
+    return () => {
+      scrim.cancel();
+      panel.cancel();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // React has removed the panel by the time this cleanup runs, so a copy plays the exit. A panel
+  // that is still attached was only re-run (not closed), and one dragged off screen has left already.
+  useEffect(() => {
+    const panel = panelRef.current;
+    const scrim = scrimRef.current;
+    if (!open || !panel) return;
+    const host = panel.parentElement;
+    return () => {
+      if (panel.isConnected) return;
+      if (dismissedByDrag.current) {
+        dismissedByDrag.current = false;
+        return;
+      }
+      const kind = overlayKind(size, isWideViewport());
+      if (scrim) ghostOut(scrim, host, (ghost) => exitScrim(uiMotion, ghost));
+      ghostOut(panel, host, (ghost) => exitPanel(uiMotion, kind, ghost));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     const panel = panelRef.current;
@@ -123,7 +178,7 @@ export function Dialog({
 
   return (
     <>
-      <div className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? onClose : undefined} />
+      <div ref={scrimRef} className="v3-scrim" aria-hidden="true" onClick={closeOnScrim ? onClose : undefined} />
       <div
         ref={panelRef}
         role="dialog"
@@ -132,7 +187,8 @@ export function Dialog({
         tabIndex={-1}
         className={cx('v3-sheet', size === 'wide' && 'v3-sheet-wide', size === 'full' && 'v3-sheet-full')}
       >
-        <div className="v3-sheet-h">
+        <div className="v3-sheet-h" {...sheetDrag}>
+          {size === 'full' ? null : <span className="v3-grab" aria-hidden="true" />}
           <h2 id={titleId}>{title}</h2>
           <IconButton label={closeLabel} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={onClose} />
         </div>
