@@ -49,6 +49,24 @@ describe('overlays animate through the motion tokens, not CSS keyframes', () => 
   });
 });
 
+describe('no row tint for a remote change (S2)', () => {
+  it('styles .v3-flash with nothing and defines no flash keyframes, and rows do not add the class', () => {
+    expect(fs.readFileSync(path.resolve(__dirname, '../Rows.tsx'), 'utf8')).not.toMatch(/v3-flash/);
+    expect(css).not.toMatch(/\.v3-flash\s*[{,:]/);
+    expect(css).not.toMatch(/@keyframes v3-flash\b/);
+  });
+
+  it('transitions no colour property anywhere in v3.css', () => {
+    const transitions = [...css.matchAll(/transition:\s*([^;]+);/g)].map((match) => match[1]);
+    for (const value of transitions) expect(value).not.toMatch(/background|border|outline|(?:^|[\s,])color|fill|stroke|\ball\b/);
+  });
+
+  it('animates no background in any keyframes', () => {
+    const blocks = [...css.matchAll(/@keyframes[^{]*\{((?:[^{}]*\{[^}]*\})*)\s*\}/g)].map((match) => match[1]);
+    for (const block of blocks) expect(block).not.toMatch(/background|border-color|(?:^|[^-])color\s*:/);
+  });
+});
+
 describe('sheet and toast surfaces', () => {
   it('shows the grabber and stops the header scrolling the page only under 600', () => {
     expect(all('.v3-grab')).toMatch(/display:\s*none;/);
