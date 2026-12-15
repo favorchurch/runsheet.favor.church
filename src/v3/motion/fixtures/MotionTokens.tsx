@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { MotionProvider, useMotion, type MotionPreference, NO_MOTION, TOKEN_NAMES, type MotionHandle, type TokenName } from '@/v3/motion';
+import { MotionProvider, NO_MOTION, SPRING_TOKENS, TOKEN_NAMES, useMotion, type MotionHandle, type MotionPreference, type TokenName } from '@/v3/motion';
 
 const USED_FOR: Record<TokenName, string> = {
   spatialFast: 'Press and release, swipe release, row lift and settle, list reflow, popovers, tab indicator',
@@ -52,7 +52,7 @@ function TokenRow({ name }: { name: TokenName }) {
           handle = motion.animate(blockEl, [{ translate: at(distance), opacity: 0 }, { translate: at(0), opacity: 1 }], 'spatial');
           rest(0, 1);
         }
-      } else if (TOKEN_KIND_EFFECTS.has(name)) {
+      } else if (SPRING_TOKENS[name].kind === 'effects') {
         const opacityTo = forward ? DIMMED : 1;
         handle = motion.animate(blockEl, [{ opacity: forward ? 1 : DIMMED }, { opacity: opacityTo }], name);
         rest(0, opacityTo);
@@ -80,7 +80,7 @@ function TokenRow({ name }: { name: TokenName }) {
         </button>
       </div>
       <p className="text-v3-s text-v3-muted" data-testid={`${name}-spec`}>
-        {describe(name, token)}
+        {describe(token)}
       </p>
       <p className="text-v3-xs text-v3-muted">{USED_FOR[name]}</p>
       <div ref={track} className="mt-v3-3 h-v3-6 rounded-v3-control bg-v3-sunk">
@@ -90,11 +90,9 @@ function TokenRow({ name }: { name: TokenName }) {
   );
 }
 
-const TOKEN_KIND_EFFECTS = new Set<TokenName>(['effectsFast', 'effects', 'effectsSlow']);
-
-function describe(name: TokenName, token: ReturnType<ReturnType<typeof useMotion>['token']>): string {
+function describe(token: ReturnType<ReturnType<typeof useMotion>['token']>): string {
   if (!token) return 'Reduced: no spatial motion, the block is at its end state at once.';
-  if (!token.spring) return `${token.easing === 'linear' ? 'linear' : 'cubic-bezier(.3, 0, .8, .15)'}, ${token.durationMs} ms`;
+  if (!token.spring) return `${token.easing}, ${token.durationMs} ms`;
   const profile = token.profile;
   const spring = `stiffness ${token.spring.stiffness}, damping ${token.spring.damping}`;
   if (!profile) return `${spring}, linear ${token.durationMs} ms`;
