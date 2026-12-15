@@ -1,0 +1,426 @@
+/*
+ * Services screen, list rows and the New service sheet (SPEC sections 4 and 6). Tokens only; the
+ * only literal lengths are 1px and 2px hairlines. Shared form pieces used by the template forms
+ * too (.v3-pick, .v3-two, .v3-list, .v3-lrow) live here: load this file wherever those render.
+ */
+
+/*
+ * Under 900 the page and service headers redefine --ink, --muted and the status colours for the
+ * deep green bar (shell.css). Menus and dialogs opened from a control in that bar sit on light
+ * surfaces, so they get the light-ground values back. The aliases resolve on .v3, above the bar.
+ */
+.v3 {
+  --ground-ink: var(--ink);
+  --ground-muted: var(--muted);
+  --ground-sunk: var(--sunk);
+  --ground-focus: var(--focus);
+  --ground-warn: var(--warn);
+  --ground-bad: var(--bad);
+  --ground-link: var(--link);
+}
+.v3 .v3-top :is(.v3-pop, .v3-sheet, .v3-toast),
+.v3 .v3-svc-top :is(.v3-pop, .v3-sheet, .v3-toast) {
+  --ink: var(--ground-ink);
+  --muted: var(--ground-muted);
+  --sunk: var(--ground-sunk);
+  --focus: var(--ground-focus);
+  --warn: var(--ground-warn);
+  --bad: var(--ground-bad);
+  --link: var(--ground-link);
+  color: var(--ink);
+}
+.v3 .v3-top :is(.v3-pop, .v3-sheet) :focus-visible,
+.v3 .v3-svc-top :is(.v3-pop, .v3-sheet) :focus-visible {
+  outline-color: var(--ground-focus);
+}
+.v3 .v3-toast {
+  color: var(--bg);
+}
+
+/* ---------- header campus control ---------- */
+.v3 .v3-campus-btn {
+  gap: var(--s2);
+  padding: 0 var(--s3);
+  font-weight: 700;
+}
+.v3 .v3-campus-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  font-weight: 700;
+  font-size: var(--t-m);
+}
+
+/* ---------- toolbar ---------- */
+.v3 .v3-svcs {
+  padding-top: var(--s4);
+}
+.v3 .v3-svcs-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s2);
+  align-items: center;
+}
+.v3 .v3-svcs-type {
+  width: auto;
+  font-weight: 700;
+  padding-right: var(--s6);
+}
+.v3 .v3-svcs-new {
+  grid-column: 1 / -1;
+  justify-self: start;
+}
+.v3 .v3-svcs-acts {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-events-panel {
+  margin-top: var(--s4);
+}
+.v3 .v3-svcs-arch {
+  margin-top: var(--s1);
+}
+.v3 .v3-svcs-err {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+}
+.v3 .v3-svcs-empty {
+  padding: var(--s6) 0;
+  display: grid;
+  gap: var(--s2);
+  justify-items: start;
+}
+.v3 .v3-b {
+  font-weight: 700;
+}
+.v3 .v3-med {
+  font-size: var(--t-m);
+  line-height: 1.45;
+}
+
+/* ---------- groups and rows ---------- */
+.v3 .v3-svcs-grp {
+  margin-top: var(--s4);
+}
+.v3 .v3-svcs-grp-h {
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--muted);
+  padding: var(--s2) 0;
+}
+.v3 .v3-list {
+  border-top: 1px solid var(--rule);
+  margin: 0 calc(var(--s4) * -1);
+}
+.v3 .v3-list > li {
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-lrow {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: var(--s3);
+  align-items: center;
+  min-height: var(--row-min);
+  padding: var(--s3) var(--s4);
+  color: inherit;
+  text-decoration: none;
+  transition: background-color var(--d-fast) var(--ease);
+}
+.v3 .v3-lrow:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-lrow:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-lrow-main {
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.v3 .v3-lrow-chev {
+  color: var(--muted);
+}
+.v3 .v3-svc-dt .v3-dt {
+  display: block;
+}
+.v3 .v3-svc-dt-today .v3-dt-w {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.v3 .v3-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--s3);
+  margin-top: 2px;
+}
+.v3 .v3-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  color: var(--muted);
+  line-height: 1.4;
+}
+.v3 .v3-flag-chg {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+.v3 .v3-flag-warn {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* ---------- shared form pieces ---------- */
+.v3 .v3-two {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--s3);
+}
+.v3 .v3-two > .v3-field + .v3-field {
+  margin-top: 0;
+}
+.v3 .v3-pick {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  min-height: var(--touch);
+  padding: var(--s2) var(--s1);
+  cursor: pointer;
+  font-size: var(--t-m);
+  line-height: 1.4;
+}
+.v3 .v3-pick input {
+  width: var(--ic);
+  height: var(--ic);
+  margin: 2px 0 0;
+  flex: none;
+  accent-color: var(--ink);
+}
+.v3 .v3-pick input:disabled + span {
+  color: var(--muted);
+}
+.v3 .v3-pick-t {
+  display: block;
+  font-weight: 700;
+  font-size: var(--t-b);
+}
+.v3 .v3-pick-h {
+  display: block;
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-pick-row {
+  display: flex;
+  gap: var(--s5);
+  flex-wrap: wrap;
+}
+
+/* ---------- New service sheet ---------- */
+.v3 .v3-ns > * + *,
+.v3 .v3-subform > * + * {
+  margin-top: var(--s4);
+}
+.v3 .v3-ns > .v3-err,
+.v3 .v3-subform > .v3-err {
+  margin-top: var(--s1);
+}
+.v3 .v3-ns-alert:focus {
+  outline: 0;
+}
+.v3 .v3-ns-alert-t {
+  display: block;
+}
+.v3 .v3-ns-sched > legend {
+  width: 100%;
+  padding: 0;
+}
+.v3 .v3-ns-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex-wrap: wrap;
+  font-size: var(--t-m);
+  padding: var(--s2) 0;
+}
+.v3 .v3-ns-none {
+  font-size: var(--t-m);
+  font-weight: 700;
+  color: var(--muted);
+  padding: var(--s1) 0 var(--s2);
+}
+.v3 .v3-ns-perm {
+  padding: var(--s1) 0;
+}
+.v3 .v3-subform {
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--sunk);
+  padding: var(--s4);
+}
+.v3 .v3-subform .v3-pick {
+  font-size: var(--t-b);
+}
+.v3 .v3-days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--s1);
+}
+.v3 .v3-days button {
+  min-height: var(--touch);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+.v3 .v3-days button[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--bg);
+}
+/* Cancel takes its own width so "Create schedule and runsheet" fits at 320. */
+.v3 .v3-sheet:has(.v3-ns) .v3-sheet-f .v3-btn {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+.v3 .v3-subform > .v3-ns-help {
+  margin-top: var(--s1);
+}
+
+@media (min-width: 600px) {
+  .v3 .v3-list {
+    margin: 0;
+    border: 1px solid var(--rule);
+    border-radius: var(--r2);
+    background: var(--surface);
+    overflow: hidden;
+  }
+  .v3 .v3-list > li:last-child {
+    border-bottom: 0;
+  }
+  .v3 .v3-lrow {
+    padding: var(--s3) var(--s5);
+  }
+}
+
+@media (min-width: 900px) {
+  .v3 .v3-svcs {
+    padding-top: var(--s2);
+  }
+  .v3 .v3-svcs-tools {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+  .v3 .v3-svcs-new {
+    grid-column: auto;
+  }
+  .v3 .v3-svcs-acts {
+    grid-column: auto;
+  }
+}
+
+/* ---------- batch create (T18; src/v3/batch) ---------- */
+.v3 .v3-ns > .v3-bt-n,
+.v3 .v3-ns > .v3-bt-prev {
+  margin-top: var(--s4);
+}
+.v3 .v3-bt-n .v3-stepper {
+  /* 180 wide, as the prototype's duration stepper in this sheet. */
+  max-width: calc(var(--s7) * 3 + var(--s6) + var(--s1));
+}
+.v3 .v3-stepper button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.v3 .v3-bt-n .v3-stepper:has(input[aria-invalid='true']) {
+  border-color: var(--bad);
+  box-shadow: inset 0 0 0 1px var(--bad);
+}
+.v3 .v3-bt-first {
+  margin-top: var(--s1);
+}
+.v3 .v3-bt .v3-pick input:disabled {
+  cursor: not-allowed;
+}
+.v3 .v3-bt .v3-pick input:disabled + span > .v3-pick-t {
+  opacity: 0.5;
+}
+.v3 .v3-bt-sum {
+  margin-top: var(--s1);
+}
+.v3 .v3-bt-prev .v3-note {
+  margin-top: var(--s2);
+}
+
+.v3 .v3-blist {
+  margin-top: var(--s2);
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--surface);
+  overflow: hidden;
+}
+.v3 .v3-blist > li,
+.v3 .v3-bl-go {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  min-height: var(--touch);
+  padding: calc(var(--s2) + var(--nudge)) var(--s3);
+  font-size: var(--t-m);
+  line-height: 1.4;
+}
+.v3 .v3-blist > li {
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-blist > li:last-child {
+  border-bottom: 0;
+}
+.v3 .v3-blist > li:has(.v3-bl-go) {
+  padding: 0;
+}
+.v3 .v3-bl-go {
+  width: 100%;
+  text-align: left;
+  transition: background-color var(--d-fast) var(--ease);
+}
+.v3 .v3-bl-go:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-bl-go:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-bl-r {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+}
+.v3 .v3-blist .v3-tag {
+  flex: none;
+}
+.v3 .v3-bt-run > * + * {
+  margin-top: var(--s3);
+}
+.v3 .v3-bt-alert:focus {
+  outline: 0;
+}
+.v3 .v3-sheet:has(.v3-bt-running) .v3-sheet-h {
+  min-height: calc(var(--touch) + var(--s4));
+}
+/* While creating, the sheet cannot be closed: its close button is hidden (BatchRunBody). */
+.v3 .v3-sheet-h > [hidden] {
+  display: none;
+}
+/* The heading takes focus programmatically on Creating and the result; it is not a control. */
+.v3 .v3-sheet:has(.v3-bt-run) .v3-sheet-h h2:focus {
+  outline: 0;
+}

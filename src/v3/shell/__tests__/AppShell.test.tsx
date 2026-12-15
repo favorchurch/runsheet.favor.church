@@ -1,0 +1,228 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { usePathname } from 'next/navigation';
+import { getTabbable } from '@/v3/ui';
+import { AppShell } from '../AppShell';
+import { PageHeader } from '../PageHeader';
+import { RAIL_COOKIE } from '../railPreference';
+import { useShellDestination } from '../ShellContext';
+
+jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
+const mockPathname = jest.mocked(usePathname);
+
+const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
+
+function renderShell(props: Partial<Parameters<typeof AppShell>[0]> = {}) {
+  return render(
+    <AppShell user={USER} {...props}>
+      <PageHeader title="Home" sub="Sunday 13 December · Manila" />
+      <p>Page body</p>
+    </AppShell>,
+  );
+}
+
+function clearRailCookie() {
+  document.cookie = `${RAIL_COOKIE}=; path=/; max-age=0`;
+}
+
+beforeEach(() => {
+  mockPathname.mockReturnValue('/');
+  clearRailCookie();
+});
+
+describe('AppShell navigation', () => {
+  it('renders the four destinations in the rail and in the tab bar', () => {
+    renderShell();
+    const navs = screen.getAllByRole('navigation', { name: 'Main' });
+    expect(navs).toHaveLength(2);
+    for (const nav of navs) {
+      expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+        ['Home', '/'],
+        ['Roster', '/roster'],
+        ['Services', '/services'],
+        ['Runsheet', '/runsheet'],
+      ]);
+    }
+  });
+
+  it('keeps Services current for a template, which is not a service, until the template closes', () => {
+    mockPathname.mockReturnValue('/services/900');
+    function Template({ id }: { id: 'services' | undefined }) {
+      useShellDestination(id);
+      return <p>Template</p>;
+    }
+    const current = () =>
+      screen.getAllByRole('navigation', { name: 'Main' }).map((nav) =>
+        within(nav)
+          .getAllByRole('link')
+          .filter((link) => link.getAttribute('aria-current') === 'page')
+          .map((link) => link.textContent),
+      );
+    const { rerender } = render(
+      <AppShell user={USER}>
+        <Template id="services" />
+      </AppShell>,
+    );
+    expect(current()).toEqual([['Services'], ['Services']]);
+    rerender(
+      <AppShell user={USER}>
+        <Template id={undefined} />
+      </AppShell>,
+    );
+    expect(current()).toEqual([['Runsheet'], ['Runsheet']]);
+  });
+
+  it.each([
+    ['/', 'Home'],
+    ['/roster', 'Roster'],
+    // Revision 6 (SPEC 13.1): an open service highlights the Runsheet tab, whichever entry was used.
+    ['/services/42', 'Runsheet'],
+    ['/services', 'Services'],
+    ['/runsheet', 'Runsheet'],
+  ])('marks only the destination for %p as the current page', (path, label) => {
+    mockPathname.mockReturnValue(path);
+    renderShell();
+    for (const nav of screen.getAllByRole('navigation', { name: 'Main' })) {
+      const current = within(nav)
+        .getAllByRole('link')
+        .filter((link) => link.getAttribute('aria-current') === 'page');
+      expect(current.map((link) => link.textContent)).toEqual([label]);
+    }
+  });
+
+  it('marks nothing current on a path outside the four destinations', () => {
+    mockPathname.mockReturnValue('/create');
+    renderShell();
+    expect(document.querySelectorAll('[aria-current]')).toHaveLength(0);
+  });
+
+  it('lets a fixture override the current destination', () => {
+    mockPathname.mockReturnValue('/dev/v3/M01');
+    renderShell({ current: 'roster' });
+    const current = document.querySelectorAll('[aria-current="page"]');
+    expect(Array.from(current, (el) => el.textContent?.replace(/\d+$/, ''))).toEqual(['Roster', 'Roster']);
+  });
+
+  it('shows the Roster count with a spoken label, and no badge when nothing needs a response', () => {
+    const { unmount } = renderShell({ rosterCount: 3 });
+    const badges = screen.getAllByLabelText('3 need a response');
+    expect(badges).toHaveLength(2);
+    badges.forEach((badge) => expect(badge.closest('a')).toHaveAttribute('href', '/roster'));
+    unmount();
+
+    renderShell({ rosterCount: 1 });
+    expect(screen.getAllByLabelText('1 needs a response')).toHaveLength(2);
+  });
+
+  it('renders no badge for a zero count', () => {
+    renderShell({ rosterCount: 0 });
+    expect(document.querySelector('.v3-count')).toBeNull();
+  });
+});
+
+describe('AppShell landmarks and focus order', () => {
+  it('makes the skip link the first Tab stop, pointing at the one main landmark', () => {
+    const { container } = renderShell();
+    const first = getTabbable(container)[0];
+    expect(first).toHaveTextContent('Skip to content');
+    expect(first).toHaveAttribute('href', '#main');
+    const main = screen.getByRole('main');
+    expect(main).toHaveAttribute('id', 'main');
+    expect(screen.getAllByRole('main')).toHaveLength(1);
+    expect(screen.getByRole('complementary', { name: 'Sidebar' })).toBeInTheDocument();
+  });
+
+  it('has exactly one h1, from the page header inside main', () => {
+    renderShell();
+    const h1s = screen.getAllByRole('heading', { level: 1 });
+    expect(h1s).toHaveLength(1);
+    expect(h1s[0]).toHaveTextContent('Home');
+    expect(screen.getByRole('main')).toContainElement(h1s[0]);
+  });
+});
+
+describe('AppShell rail collapse (SPEC section 5)', () => {
+  it('collapses and expands with the right name, state and class, keeping focus on the button', () => {
+    const { container } = renderShell();
+    const shell = container.querySelector('.v3-shell')!;
+    const button = screen.getByRole('button', { name: 'Collapse sidebar' });
+    expect(button).toHaveAttribute('aria-expanded', 'true');
+    expect(shell).not.toHaveClass('v3-rail-min');
+
+    button.focus();
+    fireEvent.click(button);
+    expect(button).toHaveAccessibleName('Expand sidebar');
+    expect(button).toHaveAttribute('title', 'Expand sidebar');
+    expect(button).toHaveAttribute('aria-expanded', 'false');
+    expect(shell).toHaveClass('v3-rail-min');
+    expect(document.activeElement).toBe(button);
+
+    fireEvent.click(button);
+    expect(button).toHaveAccessibleName('Collapse sidebar');
+    expect(shell).not.toHaveClass('v3-rail-min');
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('saves the collapsed state for this device and clears it on expand', () => {
+    renderShell();
+    const button = screen.getByRole('button', { name: 'Collapse sidebar' });
+    fireEvent.click(button);
+    expect(document.cookie).toContain(`${RAIL_COOKIE}=collapsed`);
+    fireEvent.click(button);
+    expect(document.cookie).not.toContain(`${RAIL_COOKIE}=collapsed`);
+  });
+
+  it('starts collapsed when the server read the saved state', () => {
+    const { container } = renderShell({ initialCollapsed: true });
+    expect(container.querySelector('.v3-shell')).toHaveClass('v3-rail-min');
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false');
+  });
+
+  it('keeps destination labels for screen readers and as tooltips when collapsed', () => {
+    renderShell({ initialCollapsed: true });
+    const rail = screen.getByRole('complementary', { name: 'Sidebar' });
+    for (const label of ['Home', 'Roster', 'Services', 'Runsheet']) {
+      const link = within(rail).getByRole('link', { name: label });
+      expect(link).toHaveAttribute('title', label);
+    }
+  });
+});
+
+describe('product name (SPEC section 13)', () => {
+  it('names the product Runsheet Studio on the rail, with Studio on its own line under Runsheet', () => {
+    const { container } = renderShell();
+    const word = container.querySelector('.v3-rail .v3-brand-word');
+    expect(word).toHaveTextContent(/^Runsheet Studio$/);
+    expect(word?.querySelector('.v3-brand-sub')).toHaveTextContent(/^Studio$/);
+  });
+});
+
+describe('Account', () => {
+  it('opens from the rail and from the header avatar, and offers Sign out', () => {
+    renderShell();
+    const [railButton, headerButton] = screen.getAllByRole('button', { name: 'Account: Bea Villanueva' });
+    act(() => railButton.click());
+    let dialog = screen.getByRole('dialog', { name: 'Account' });
+    expect(within(dialog).getByRole('link', { name: 'Sign out' })).toHaveAttribute('href', '/api/auth/logout');
+    expect(within(dialog).getByText('bea@example.test')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    act(() => headerButton.click());
+    dialog = screen.getByRole('dialog', { name: 'Account' });
+    expect(dialog).toBeInTheDocument();
+  });
+});
+
+describe('PageHeader outside the shell', () => {
+  it('renders the title and sub line without an account avatar', () => {
+    render(<PageHeader title="Services" sub="Manila" actions={<button type="button">New service</button>} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Services' })).toBeInTheDocument();
+    expect(screen.getByText('Manila')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New service' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Account/ })).toBeNull();
+  });
+});

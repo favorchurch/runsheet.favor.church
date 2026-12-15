@@ -1,0 +1,98 @@
+import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { sourcePlan } from '../fixtures/data';
+import { buildExportPayload } from '../exportPayload';
+import { payloadToExportModel } from '../exportModel';
+
+const plan = sourcePlan();
+const PREACHER_FILE = 'Rooted-part-3-deep-water-notes.pdf';
+
+describe('export payload (never preacher notes)', () => {
+  it('has no preacher notes, by name or by content, in any view', () => {
+    expect(plan.preacherNotes?.[0].name).toBe(PREACHER_FILE);
+    for (const view of ['all', 'platform', 'band', 'screens', 'broadcast', 'lighting', 'audio'] as const) {
+      const json = JSON.stringify(buildExportPayload(plan, { view, includeKeyRoles: true }));
+      expect(json).not.toContain('preacherNotes');
+      expect(json).not.toContain(PREACHER_FILE);
+      expect(json).not.toContain('fixture/rooted-3.pdf');
+    }
+  });
+
+  it('drops a column whose key is a restricted preacher note field', () => {
+    const leaky: ServicePlan = {
+      ...plan,
+      columns: [...plan.columns, { key: 'PREACHERNOTES', name: 'Preacher notes', kind: 'richText' }],
+      activities: plan.activities.map((a) => ({
+        ...a,
+        teamNotes: [...a.teamNotes, { key: 'PREACHERNOTES', label: 'Preacher notes', value: 'SECRET SERMON' }],
+        fields: { ...a.fields, PREACHERNOTES: 'SECRET SERMON' },
+      })),
+    };
+    const payload = buildExportPayload(leaky, { view: 'all', includeKeyRoles: true });
+    expect(JSON.stringify(payload)).not.toContain('SECRET SERMON');
+    expect(JSON.stringify(payload)).not.toContain('PREACHERNOTES');
+    expect(JSON.stringify(payloadToExportModel(payload))).not.toContain('SECRET SERMON');
+  });
+
+  it('is built from the field by field export, so a field added to the plan later is not exported', () => {
+    const withExtra = { ...plan, secretFutureField: 'x' } as ServicePlan;
+    expect(JSON.stringify(buildExportPayload(withExtra, { view: 'all', includeKeyRoles: true }))).not.toContain('secretFutureField');
+    expect(Object.keys(toServicePlanExport(plan))).not.toContain('preacherNotes');
+  });
+
+  it('includes the key roles only when asked', () => {
+    expect(buildExportPayload(plan, { view: 'all', includeKeyRoles: true }).plan.keyRoles).toHaveLength(10);
+    const without = buildExportPayload(plan, { view: 'all', includeKeyRoles: false });
+    expect(without.plan.keyRoles).toEqual([]);
+    expect(payloadToExportModel(without).roster).toBeNull();
+    expect(payloadToExportModel(buildExportPayload(plan, { view: 'all', includeKeyRoles: true })).roster?.serviceRoles).toHaveLength(10);
+  });
+
+  it('cuts the page to the selected team view', () => {
+    const lighting = buildExportPayload(plan, { view: 'lighting', includeKeyRoles: false });
+    expect(lighting.view).toEqual({ id: 'lighting', label: 'Lighting' });
+    expect(lighting.plan.columns.map((c) => c.key)).toEqual(['LIGHTING']);
+    for (const activity of lighting.plan.activities) {
+      expect(activity.teamNotes.map((n) => n.key)).toEqual(['LIGHTING']);
+      expect(activity.people).toEqual([]);
+      expect(activity.detail).toBe('');
+      expect(Object.keys(activity.fields).sort()).toEqual(['ACTIVITYTITLE', 'DURATION', 'LIGHTING', 'SONGITEMID']);
+    }
+    const model = payloadToExportModel(lighting);
+    expect(model.columns.map((c) => c.name)).toEqual(['Lighting']);
+    expect(model.rows.find((r) => r.activityTitle === 'Fast Songs')!.values.LIGHTING).toBe('High energy looks, haze on');
+    expect(JSON.stringify(model)).not.toContain('Full band mix');
+
+    const platform = buildExportPayload(plan, { view: 'platform', includeKeyRoles: false });
+    expect(platform.plan.columns.map((c) => c.key)).toEqual(['PLATFORM', 'DESCRIPTION']);
+  });
+
+  it('keeps every column in the All view', () => {
+    const all = buildExportPayload(plan, { view: 'all', includeKeyRoles: true });
+    expect(all.plan.columns).toHaveLength(plan.columns.length);
+    expect(all.plan.activities).toHaveLength(plan.activities.length);
+  });
+});
+
+describe('export model', () => {
+  it('carries the title, date, time, scope, rows and clock the PDF reads', () => {
+    const model = payloadToExportModel(buildExportPayload(plan, { view: 'all', includeKeyRoles: true }));
+    expect(model).toMatchObject({ channelId: 2291, title: 'MNL Sunday Service // December 13, 2026 // 9AM', campus: 'MNL', time: '9AM', totalDuration: '02:46:00' });
+    expect(model.scope).toBe('Service: MNL Sunday Service 9AM');
+    expect(model.rows).toHaveLength(plan.activities.length);
+    expect(model.rows[0]).toMatchObject({ activityTitle: 'Runsheet Huddle', start: '8:00:00 AM', duration: '00:10:00' });
+    expect(model.rows[0].values.PLATFORM).toBe('Mara Santos');
+  });
+
+  it('names the view in the scope line', () => {
+    const model = payloadToExportModel(buildExportPayload(plan, { view: 'audio', includeKeyRoles: false }));
+    expect(model.scope).toBe('Service: MNL Sunday Service 9AM (Audio view)');
+  });
+
+  it('renders a PDF', async () => {
+    const { renderRunsheetPdf } = await import('@/lib/runsheetExport');
+    const pdf = await renderRunsheetPdf(payloadToExportModel(buildExportPayload(plan, { view: 'lighting', includeKeyRoles: true })));
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    expect(pdf.length).toBeGreaterThan(1000);
+  });
+});

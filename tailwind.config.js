@@ -1,3 +1,17 @@
+// Runsheet V3 tokens (SPEC section 3). Values live in src/v3/styles/tokens.css; the theme only
+// points at those CSS variables, so the two cannot drift. src/v3/ui/__tests__/tokens.test.ts checks both.
+const v3Var = (names) => Object.fromEntries(names.map(([key, cssVar]) => [key, `var(--${cssVar})`]));
+
+const V3_COLORS = v3Var(
+  [
+    'bg', 'sunk', 'surface', 'ink', 'muted', 'rule', 'rule-2', 'accent', 'accent-text', 'accent-soft', 'link',
+    'focus', 'focus-on-dark', 'ok', 'warn', 'bad', 'ok-soft', 'warn-soft', 'bad-soft', 'nav-bg', 'nav-ink',
+    'nav-muted', 'nav-cur', 'nav-rule', 'p-hover', 'warn-on-dark', 'bad-on-dark', 'link-on-dark',
+  ].map((name) => [name, name]),
+);
+const V3_FONT_SIZE = v3Var(['xs', 's', 'm', 'b', 'l', 'xl', '2xl', '3xl'].map((k) => [`v3-${k}`, `t-${k}`]));
+const V3_SPACING = v3Var(['1', '2', '3', '4', '5', '6', '7'].map((k) => [`v3-${k}`, `s${k}`]));
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   mode: 'jit',
@@ -18,7 +32,18 @@ module.exports = {
       sans: ['Manrope', 'Helvetica', 'Arial', 'system-ui', 'sans-serif'],
     },
     extend: {
+      fontFamily: {
+        'v3-display': 'var(--f-display)',
+        'v3-ui': 'var(--f-ui)',
+      },
+      fontSize: V3_FONT_SIZE,
+      spacing: { ...V3_SPACING, 'v3-touch': 'var(--touch)' },
+      borderRadius: { 'v3-control': 'var(--r1)', 'v3-surface': 'var(--r2)', 'v3-round': 'var(--r-round)' },
+      outlineWidth: { 'v3-ring': 'var(--ring)' },
+      outlineOffset: { 'v3-ring': 'var(--ring-offset)' },
+      boxShadow: { v3: 'var(--shadow)' },
       colors: {
+        v3: V3_COLORS,
         // Standard Design System Nomenclature
         indigo: { DEFAULT: '#4036d2', light: '#646cff' },
         steel: { DEFAULT: '#525252' },

@@ -38,6 +38,15 @@ describe('expandIcalOccurrences', () => {
     ]);
   });
 
+  it.each(['20261227T235959', '20261227T000000'])('keeps the last date for UNTIL=%s', (until) => {
+    const ical = wrap(`DTSTART:20261213T173000\r\nRRULE:FREQ=WEEKLY;UNTIL=${until};BYDAY=SU`);
+    expect(expandIcalOccurrences(ical, '2026-12-01')).toEqual([
+      { date: '2026-12-13', time: '5:30PM' },
+      { date: '2026-12-20', time: '5:30PM' },
+      { date: '2026-12-27', time: '5:30PM' },
+    ]);
+  });
+
   it('honours COUNT, INTERVAL and multi-day BYDAY', () => {
     const ical = wrap('DTSTART:20261005T190000\r\nRRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=4;BYDAY=MO,WE');
     expect(expandIcalOccurrences(ical, '2026-01-01').map((o) => o.date)).toEqual([
