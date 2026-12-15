@@ -184,6 +184,22 @@ async function fetchDeclineReasons(): Promise<DeclineReasonOption[]> {
     .filter((r) => r.id > 0 && r.label);
 }
 
+/**
+ * A read that only decorates an assignment (role name, place, decline-reason
+ * labels). The runsheet's Rock REST key can be refused (401) on these
+ * controllers while the assignment itself reads fine, and one refused lookup
+ * must not blank the whole roster. A failure is logged and the fallback used;
+ * the attendance, occurrence and group reads stay fail-closed.
+ */
+async function readOptional<T>(label: string, read: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    console.warn(`[v3-roster] optional lookup unavailable: ${label}`, error instanceof Error ? error.message.slice(0, 80) : error);
+    return fallback;
+  }
+}
+
 /** An assignment before the runsheet link is resolved, plus what linking needs. */
 export interface HydratedAssignment {
   assignment: MyAssignment;
@@ -215,9 +231,9 @@ export async function hydrateAssignments(
 
   const [groups, locations, schedules, reasons] = await Promise.all([
     readChunked('/Groups', occurrences.map((o) => Number(o.GroupId)), 'Id,Name,GroupTypeId,CampusId'),
-    readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'),
+    readOptional('locations', () => readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'), [] as any[]),
     readChunked('/Schedules', occurrences.map((o) => Number(o.ScheduleId)), 'Id,Name,iCalendarContent,WeeklyTimeOfDay'),
-    fetchDeclineReasons(),
+    readOptional('decline reasons', fetchDeclineReasons, [] as DeclineReasonOption[]),
   ]);
   const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
   const locationById = new Map<number, any>(locations.map((l) => [Number(l.Id), l]));
@@ -225,7 +241,7 @@ export async function hydrateAssignments(
 
   const [groupTypes, parents] = await Promise.all([
     readChunked('/GroupTypes', groups.map((g) => Number(g.GroupTypeId)), 'Id,RequiresReasonIfDeclineSchedule'),
-    readChunked('/Locations', locations.map((l) => Number(l.ParentLocationId)), 'Id,Name'),
+    readOptional('parent locations', () => readChunked('/Locations', locations.map((l) => Number(l.ParentLocationId)), 'Id,Name'), [] as any[]),
   ]);
   const requiresReasonByType = new Map<number, boolean>(
     groupTypes.map((t) => [Number(t.Id), t.RequiresReasonIfDeclineSchedule === true]),

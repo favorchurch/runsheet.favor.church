@@ -62,7 +62,12 @@ export function middleware(req: NextRequest) {
 
   const cookieMajorVersion = req.cookies.get(APP_MAJOR_VERSION_COOKIE)?.value;
   if (hasMajorVersionMismatch(cookieMajorVersion)) {
-    return NextResponse.redirect(buildLogoutUrl(req, expectedUrl), 307);
+    // Refresh the version cookie on the redirect itself. Logout never touches it, and this branch
+    // is the only place it is rewritten, so without this the request that comes back from logout
+    // still carries the stale value and redirects to logout again, forever.
+    const logout = NextResponse.redirect(buildLogoutUrl(req, expectedUrl), 307);
+    setCurrentMajorVersionCookie(logout);
+    return logout;
   }
 
   // Server layouts cannot read the URL, so pass the requested path on for the sign-in return path.
