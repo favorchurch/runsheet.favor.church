@@ -43,8 +43,8 @@ describe('gallery renders N01-N07 (SPEC section 13)', () => {
   });
 
   it.each([
-    ['N04', 'This account has no Runsheet Studio access'],
-    ['N06', 'This account has no Runsheet Studio access'],
+    ['N04', 'No Runsheet Studio access'],
+    ['N06', 'No Runsheet Studio access'],
     ['N05', 'Sign in'],
   ])('%s renders the sign-in state for %s', async (id, heading) => {
     const Fixture = shellFixtures[id];
