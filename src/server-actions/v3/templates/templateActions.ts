@@ -7,6 +7,7 @@
  * write; Grow templates also need the Grow editor role. Storage is described
  * in src/lib/v3/templates/model.ts.
  */
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { GROW_EDITOR_ROLE, hasGrowRole } from '@/lib/permissions';
@@ -174,6 +175,7 @@ async function createWithRows(input: {
     }
   }
 
+  revalidatePath('/', 'layout');
   const template = await readRecord(id);
   if (!template) return invalid(FAILED);
   return { success: true, template, ...(copyFailed ? { copyFailed: true as const } : {}), ...(defaultFailed ? { defaultFailed: true as const } : {}) };
@@ -303,6 +305,7 @@ export async function updateTemplateSettings(
 
     // A default template keeps being the default of its (new) type unless told otherwise.
     if (input.isDefault ?? record.isDefault) await setSoleDefault(rock, { id: record.id, campus: record.campus, type });
+    revalidatePath('/', 'layout');
 
     const template = await readRecord(record.id);
     return template ? { success: true, template } : invalid(FAILED);
@@ -357,6 +360,7 @@ export async function deleteTemplate(
 
     const deleted = await rockDeleteServiceRunsheet(record.id);
     if (!deleted.success) return invalid(deleted.error || FAILED);
+    revalidatePath('/', 'layout');
     return { success: true, wasDefault: record.isDefault, campus: record.campus, type: record.type };
   } catch (error) {
     console.error('[v3-templates] delete failed', error instanceof Error ? error.message : error);
@@ -376,6 +380,7 @@ export async function setDefaultTemplate(templateId: number): Promise<TemplateRe
       await applyAttributeWrites(rock, [{ channelId: record.id, key: TEMPLATE_ATTRIBUTES.type.key, value: record.type }]);
     }
     await setSoleDefault(rock, record);
+    revalidatePath('/', 'layout');
 
     const template = await readRecord(record.id);
     return template ? { success: true, template } : invalid(FAILED);

@@ -11,6 +11,7 @@ import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheet
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, globalEditor, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
+import { revalidatePath } from 'next/cache';
 import { createService } from './createService';
 import { CATEGORY_TREE, fakeRedis, SATURDAY_5PM, SUNDAY_9AM } from './testRock';
 
@@ -21,6 +22,7 @@ jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSched
 jest.mock('@/server-actions/rockCreateServiceRunsheet', () => ({ rockCreateServiceRunsheet: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: jest.fn() }));
+jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
 
 const session = jest.mocked(getRockSession);
 const get = jest.mocked(rockGet);
@@ -28,6 +30,7 @@ const post = jest.mocked(rockPost);
 const create = jest.mocked(rockCreateServiceRunsheet);
 const details = jest.mocked(rockGetRunsheetDetails);
 const bulkSave = jest.mocked(rockBulkSaveRunsheetItems);
+const revalidate = jest.mocked(revalidatePath);
 
 let schedules: Array<Record<string, unknown>>;
 let sameNamed: Array<Record<string, unknown>>;
@@ -518,5 +521,45 @@ describe('createService with an existing schedule', () => {
     const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55, empty: true });
     expect(bulkSave).toHaveBeenCalledWith(7001, [], [91]);
     expect(result).toMatchObject({ ok: true, startApplied: false });
+  });
+});
+
+
+describe('createService refreshes cached tabs after its own write', () => {
+  beforeEach(() => {
+    asEditor();
+    schedules = [{ Id: 55, Name: 'MNL Crowne 9AM', CategoryId: 416, iCalendarContent: SUNDAY_9AM }];
+  });
+
+  it('revalidates the layout once the runsheet is created on an existing schedule', async () => {
+    const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55 });
+    expect(result).toMatchObject({ ok: true, existed: false });
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates when it adds a schedule and then the runsheet', async () => {
+    const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-24', newSchedule: once });
+    expect(result).toMatchObject({ ok: true, scheduleCreated: true });
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('does not revalidate when the runsheet already existed', async () => {
+    create.mockResolvedValue({ success: true, id: 7001, skipped: true } as never);
+    const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55 });
+    expect(result).toMatchObject({ ok: true, existed: true });
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('does not revalidate when Rock rejects the schedule', async () => {
+    post.mockRejectedValue(new Error('Rock API error: 400 Bad Request') as never);
+    const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-24', newSchedule: once });
+    expect(result).toMatchObject({ ok: false, code: 'schedule_rejected' });
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('does not revalidate a request refused before any write', async () => {
+    const result = await createService({ campus: 'MNL', type: 'sunday', date: 'not-a-date', scheduleId: 55 });
+    expect(result.ok).toBe(false);
+    expect(revalidate).not.toHaveBeenCalled();
   });
 });

@@ -6,6 +6,7 @@ import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules'
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { hasGrowRole } from '@/lib/permissions';
+import { timed } from '@/lib/perfTiming';
 import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import { RUNSHEET_KIND_ORDER, type RunsheetKind } from '@/lib/runsheetKind';
@@ -86,6 +87,10 @@ const KEY_ROLE_CHECK_LIMIT = 12;
  * campuses never appear.
  */
 export async function listServices(input: ListServicesInput = {}): Promise<ListServicesResult> {
+  return timed('services-list', () => loadServices(input));
+}
+
+async function loadServices(input: ListServicesInput): Promise<ListServicesResult> {
   try {
     const session = await getRockSession();
     const access = assertRunsheetViewAccess(session);
