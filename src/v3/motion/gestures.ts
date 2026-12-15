@@ -43,6 +43,9 @@ export const PRESS_SCALE = 0.985;
 /** Scrolling more than this closes an open row. */
 export const SCROLL_CLOSE_DISTANCE = 12;
 
+/** A release with no time between the last move and the lift measures 0/0: read it as not moving. */
+const finiteOrZero = (value: number) => (Number.isFinite(value) ? value : 0);
+
 export type LockResult = 'pending' | 'swipe' | 'scroll';
 
 /**
@@ -84,13 +87,15 @@ export interface ReleaseInput {
 
 /**
  * Release rule for an activity row: stays open when past 45% of the action width and not moving
- * back faster than 250 px/s, or when flicked open faster than 350 px/s. Otherwise closes.
+ * back faster than 250 px/s (exactly 250 still opens), or when flicked open faster than 350 px/s.
+ * Otherwise closes. A non-finite velocity counts as still.
  * A full swipe never runs an action: this only decides open or closed.
  */
 export function releaseDecision({ offset, velocity, actionWidth }: ReleaseInput): 'open' | 'close' {
-  if (offset <= 0) return 'close';
+  if (!(offset > 0)) return 'close';
+  const v = finiteOrZero(velocity);
   const past = offset > actionWidth * OPEN_FRACTION;
-  return (past && velocity > -CLOSE_SPEED) || velocity > FLICK_SPEED ? 'open' : 'close';
+  return (past && v >= -CLOSE_SPEED) || v > FLICK_SPEED ? 'open' : 'close';
 }
 
 /** The travel that arms an assignment row: half the row width, at least 150 px. */
@@ -122,12 +127,13 @@ export type AssignmentRelease = 'accept' | 'decline-confirm' | 'open-accept' | '
  */
 export function assignmentRelease(offset: number, velocity: number, rowWidth: number, offline: boolean): AssignmentRelease {
   if (offline) return 'close';
+  const v = finiteOrZero(velocity);
   const armed = assignmentArmed(offset, rowWidth);
-  if (armed === 'accept' || (velocity > ARM_FLICK_SPEED && offset > ARM_FLICK_MIN_TRAVEL)) return 'accept';
-  if (armed === 'decline' || (velocity < -ARM_FLICK_SPEED && offset < -ARM_FLICK_MIN_TRAVEL)) return 'decline-confirm';
-  if (offset > 0) return releaseDecision({ offset, velocity, actionWidth: ACCEPT_WIDTH }) === 'open' ? 'open-accept' : 'close';
+  if (armed === 'accept' || (v > ARM_FLICK_SPEED && offset > ARM_FLICK_MIN_TRAVEL)) return 'accept';
+  if (armed === 'decline' || (v < -ARM_FLICK_SPEED && offset < -ARM_FLICK_MIN_TRAVEL)) return 'decline-confirm';
+  if (offset > 0) return releaseDecision({ offset, velocity: v, actionWidth: ACCEPT_WIDTH }) === 'open' ? 'open-accept' : 'close';
   if (offset < 0) {
-    return releaseDecision({ offset: -offset, velocity: -velocity, actionWidth: DECLINE_WIDTH }) === 'open' ? 'open-decline' : 'close';
+    return releaseDecision({ offset: -offset, velocity: -v, actionWidth: DECLINE_WIDTH }) === 'open' ? 'open-decline' : 'close';
   }
   return 'close';
 }

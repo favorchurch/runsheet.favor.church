@@ -32,6 +32,133 @@ function Probe() {
   );
 }
 
+function Animator({ onReady }: { onReady: (api: ReturnType<typeof useMotion>) => void }) {
+  onReady(useMotion());
+  return null;
+}
+
+function fakeAnimatable() {
+  const calls: { keyframes: unknown[]; options: KeyframeAnimationOptions }[] = [];
+  const el = {
+    animate: jest.fn((keyframes: Keyframe[], options: KeyframeAnimationOptions) => {
+      calls.push({ keyframes, options });
+      return { finished: Promise.resolve(), cancel: () => undefined } as unknown as Animation;
+    }),
+  };
+  return { el, calls };
+}
+
+describe('MotionProvider modes on the DOM', () => {
+  const marked = (props: { preference?: 'system' | 'expressive' | 'reduced'; serviceRunning?: boolean }) => {
+    const { container, unmount } = render(<MotionProvider {...props}>x</MotionProvider>);
+    const value = container.firstElementChild?.getAttribute('data-motion');
+    const root = document.documentElement.dataset.motion;
+    unmount();
+    return [value, root];
+  };
+
+  it('marks the wrapper and the document element with the mode', () => {
+    expect(marked({})).toEqual(['expressive', 'expressive']);
+    expect(marked({ serviceRunning: true })).toEqual(['calm', 'calm']);
+    expect(marked({ preference: 'reduced' })).toEqual(['reduced', 'reduced']);
+    expect(marked({ preference: 'reduced', serviceRunning: true })).toEqual(['reduced', 'reduced']);
+    reduced = true;
+    expect(marked({})).toEqual(['reduced', 'reduced']);
+    expect(marked({ serviceRunning: true })).toEqual(['reduced', 'reduced']);
+    expect(marked({ preference: 'expressive' })).toEqual(['expressive', 'expressive']);
+  });
+
+  it('clears the document element mark on unmount and restores an earlier one', () => {
+    const { unmount } = render(<MotionProvider>x</MotionProvider>);
+    unmount();
+    expect(document.documentElement.dataset.motion).toBeUndefined();
+    document.documentElement.dataset.motion = 'calm';
+    render(<MotionProvider>x</MotionProvider>).unmount();
+    expect(document.documentElement.dataset.motion).toBe('calm');
+    delete document.documentElement.dataset.motion;
+  });
+
+  it('works where matchMedia is missing, as expressive', () => {
+    (window as unknown as { matchMedia?: unknown }).matchMedia = undefined;
+    const { container } = render(
+      <MotionProvider>
+        <Probe />
+      </MotionProvider>,
+    );
+    expect(container.firstElementChild).toHaveAttribute('data-motion', 'expressive');
+  });
+
+  it('subscribes through addListener where addEventListener does not exist', () => {
+    const added = jest.fn();
+    const removed = jest.fn();
+    window.matchMedia = jest.fn(() => ({ matches: false, addListener: added, removeListener: removed })) as unknown as typeof window.matchMedia;
+    const { unmount } = render(<MotionProvider>x</MotionProvider>);
+    expect(added).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(removed).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('useMotion helpers use the resolved mode', () => {
+  const grab = (props: { serviceRunning?: boolean }) => {
+    let api!: ReturnType<typeof useMotion>;
+    render(
+      <MotionProvider {...props}>
+        <Animator onReady={(value) => (api = value)} />
+      </MotionProvider>,
+    );
+    return api;
+  };
+
+  it('plays spatial springs in expressive mode and nothing under reduced motion', () => {
+    const expressive = fakeAnimatable();
+    grab({}).animate(expressive.el, [{ translate: '0 0' }, { translate: '9px 0' }], 'spatial');
+    expect(expressive.calls[0].options.duration).toBe(487);
+
+    reduced = true;
+    const none = fakeAnimatable();
+    grab({}).animate(none.el, [{ translate: '0 0' }, { translate: '9px 0' }], 'spatial');
+    expect(none.el.animate).not.toHaveBeenCalled();
+  });
+
+  it('fades effects for 100 ms linear under reduced motion', () => {
+    reduced = true;
+    const { el, calls } = fakeAnimatable();
+    grab({}).animate(el, [{ opacity: 0 }, { opacity: 1 }], 'effects');
+    expect(calls[0].options).toMatchObject({ duration: 100, easing: 'linear' });
+    const faded = fakeAnimatable();
+    grab({}).fade(faded.el, 0, 1, 400);
+    expect(faded.calls[0].options.duration).toBe(100);
+  });
+
+  it('runs spatial springs at damping 1 for a running service', () => {
+    const { el, calls } = fakeAnimatable();
+    grab({ serviceRunning: true }).animate(el, [{ translate: '0 0' }, { translate: '9px 0' }], 'spatialFast');
+    expect(calls[0].options.duration).toBe(417);
+  });
+
+  it('passes a delay through', () => {
+    const { el, calls } = fakeAnimatable();
+    grab({}).animate(el, [{ opacity: 0 }, { opacity: 1 }], 'effects', { delayMs: 40 });
+    expect(calls[0].options.delay).toBe(40);
+  });
+
+  it('snaps springTo under reduced motion and springs otherwise', () => {
+    reduced = true;
+    const set = jest.fn();
+    const done = jest.fn();
+    grab({}).springTo({ from: 0, to: 50, set, done });
+    expect(set).toHaveBeenCalledWith(50);
+    expect(done).toHaveBeenCalledTimes(1);
+
+    reduced = false;
+    const live = jest.fn();
+    const handle = grab({}).springTo({ from: 0, to: 50, set: live, scheduler: { now: () => 0, request: () => 1, cancel: () => undefined } });
+    expect(live).not.toHaveBeenCalled();
+    handle.stop();
+  });
+});
+
 describe('MotionProvider', () => {
   it('marks the subtree with the resolved mode and exposes it', () => {
     const { container } = render(

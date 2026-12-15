@@ -87,7 +87,11 @@ export function stepSpring(state: SpringState, target: number, stiffness: number
   return { position, velocity };
 }
 
-/** A live spring has settled when it is within 0.4 px of the target and slower than 8 px/s. */
-export function isAtRest(state: SpringState, target: number): boolean {
-  return Math.abs(target - state.position) < 0.4 && Math.abs(state.velocity) < 8;
+/** Default rest thresholds for a live spring in px: within 0.4 px of the target and slower than 8 px/s. */
+export const REST_DELTA_PX = 0.4;
+export const REST_SPEED_PX = 8;
+
+/** A live spring has settled when it is within restDelta of the target and slower than restSpeed (per second). */
+export function isAtRest(state: SpringState, target: number, restDelta = REST_DELTA_PX, restSpeed = REST_SPEED_PX): boolean {
+  return Math.abs(target - state.position) < restDelta && Math.abs(state.velocity) < restSpeed;
 }

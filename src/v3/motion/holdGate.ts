@@ -3,6 +3,10 @@
  * progress, or a swiped row is open, incoming updates wait and apply when it ends. While the
  * order is being rearranged, remote text and duration changes still apply, but a change to the
  * order, an insert or a delete waits ("1 update waiting") until Done.
+ *
+ * Queued updates apply in arrival order, one kind at a time: a content update that depends on a
+ * queued structural one (text for an item that is not inserted yet) must be deferred as
+ * 'structural' by the caller, or it will apply first.
  */
 export type HoldReason = 'finger' | 'open-row' | 'reordering';
 
@@ -34,25 +38,28 @@ export interface HoldGate {
 
 export function createHoldGate(): HoldGate {
   const holds: Record<HoldReason, number> = { finger: 0, 'open-row': 0, reordering: 0 };
-  let queue: Deferred[] = [];
+  const queue: Deferred[] = [];
   const listeners = new Set<() => void>();
 
   const blocked = (kind: UpdateKind) => (Object.keys(holds) as HoldReason[]).some((r) => holds[r] > 0 && BLOCKS[r].includes(kind));
   const notify = () => listeners.forEach((listener) => listener());
 
+  /** Apply the oldest unblocked update, one at a time, re-checking the holds before each one. */
   function flush() {
-    const ready = queue.filter((item) => !blocked(item.kind));
-    if (ready.length === 0) return;
-    queue = queue.filter((item) => blocked(item.kind));
-    notify();
     let failure: { error: unknown } | undefined;
-    for (const item of ready) {
+    let applied = false;
+    for (;;) {
+      const index = queue.findIndex((item) => !blocked(item.kind));
+      if (index < 0) break;
+      const [item] = queue.splice(index, 1);
+      applied = true;
       try {
         item.apply();
       } catch (error) {
         failure ??= { error };
       }
     }
+    if (applied) notify();
     if (failure) throw failure.error;
   }
 

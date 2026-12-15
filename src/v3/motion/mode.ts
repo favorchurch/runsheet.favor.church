@@ -23,7 +23,9 @@ export interface MotionModeInput {
  * Reduced wins over calm. An explicit Expressive pick ignores the system setting for the spring
  * tokens (as the stamped prototype does) but a running service is still calm.
  */
-export function resolveMotionMode({ preference = 'system', systemReduced, serviceRunning }: MotionModeInput): MotionMode {
-  if (preference === 'reduced' || (preference === 'system' && systemReduced)) return 'reduced';
+export function resolveMotionMode({ preference, systemReduced, serviceRunning }: MotionModeInput): MotionMode {
+  // A missing, null or unknown stored value follows the system rather than ignoring it.
+  const pick = preference === 'expressive' || preference === 'reduced' ? preference : 'system';
+  if (pick === 'reduced' || (pick === 'system' && systemReduced)) return 'reduced';
   return serviceRunning ? 'calm' : 'expressive';
 }

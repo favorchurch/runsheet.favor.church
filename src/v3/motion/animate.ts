@@ -1,5 +1,5 @@
 import type { MotionMode } from './mode';
-import { isAtRest, stepSpring, type SpringState } from './spring';
+import { isAtRest, REST_DELTA_PX, REST_SPEED_PX, stepSpring, type SpringState } from './spring';
 import { REDUCED_FADE_MS, resolveToken, SPRING_TOKENS, type SpringTokenName, type TokenName } from './tokens';
 
 /**
@@ -8,6 +8,8 @@ import { REDUCED_FADE_MS, resolveToken, SPRING_TOKENS, type SpringTokenName, typ
  * text colour, and no layout property, ever. Anything else throws so a violation fails in tests.
  */
 export const ANIMATABLE_PROPERTIES: ReadonlySet<string> = new Set(['opacity', 'translate', 'scale', 'rotate', 'transform', 'clipPath']);
+/** Spatial properties: removed in reduced mode, where only opacity still fades. */
+const SPATIAL_PROPERTIES: ReadonlySet<string> = new Set(['translate', 'scale', 'rotate', 'transform', 'clipPath']);
 /** Keyframe keys that are not CSS properties. */
 const KEYFRAME_CONTROL_KEYS: ReadonlySet<string> = new Set(['offset', 'easing', 'composite']);
 
@@ -67,15 +69,24 @@ function run(el: Animatable | null | undefined, keyframes: MotionKeyframe[], opt
   }
 }
 
+/** Reduced motion keeps only the opacity of each frame. null when no frame fades. */
+function withoutSpatial(keyframes: MotionKeyframe[]): MotionKeyframe[] | null {
+  const kept = keyframes.map((frame) => Object.fromEntries(Object.entries(frame).filter(([key]) => !SPATIAL_PROPERTIES.has(key)))) as MotionKeyframe[];
+  return kept.some((frame) => frame.opacity !== undefined) ? kept : null;
+}
+
 /**
  * Play keyframes on a token. Spatial tokens do not run in reduced mode: the element is simply at
- * its end state. Effect tokens fade for 100 ms linear.
+ * its end state. Effect tokens and exit fade for 100 ms linear, and any spatial property in their
+ * keyframes (translate, scale, rotate, transform, clip-path) is dropped.
  */
 export function animate(el: Animatable | null | undefined, keyframes: MotionKeyframe[], name: TokenName, options: AnimateOptions): MotionHandle {
   assertAnimatable(keyframes);
   const token = resolveToken(name, options.mode);
   if (!token) return NO_MOTION;
-  return run(el, keyframes, {
+  const frames = options.mode === 'reduced' ? withoutSpatial(keyframes) : keyframes;
+  if (!frames) return NO_MOTION;
+  return run(el, frames, {
     duration: Math.max(1, token.durationMs),
     easing: token.easing,
     delay: options.mode === 'reduced' ? 0 : (options.delayMs ?? 0),
@@ -87,12 +98,14 @@ export function animate(el: Animatable | null | undefined, keyframes: MotionKeyf
 export function fade(el: Animatable | null | undefined, from: number, to: number, ms: number, options: AnimateOptions): MotionHandle {
   const reduced = options.mode === 'reduced';
   return run(el, [{ opacity: from }, { opacity: to }], {
-    duration: Math.max(1, reduced ? Math.min(ms, REDUCED_FADE_MS) : ms),
+    duration: Math.max(1, reduced ? REDUCED_FADE_MS : ms),
     delay: reduced ? 0 : (options.delayMs ?? 0),
     easing: 'linear',
     fill: options.fill ?? 'backwards',
   });
 }
+
+const MAX_RUN_MS = 3000;
 
 export interface Scheduler {
   now(): number;
@@ -113,6 +126,9 @@ export interface SpringToOptions {
   velocity?: number;
   /** Defaults to spatialFast. */
   name?: SpringTokenName;
+  /** Rest thresholds in the animated unit. Defaults are px: pass small ones for scale or opacity. */
+  restDelta?: number;
+  restSpeed?: number;
   mode: MotionMode;
   /** Receives each position. The caller writes it to a transform. */
   set(position: number): void;
@@ -125,8 +141,9 @@ export interface SpringToOptions {
  * Calm mode runs it at damping ratio 1.
  */
 export function springTo(options: SpringToOptions): { stop(): void } {
-  const { to, mode, set, done } = options;
-  if (mode === 'reduced') {
+  const { to, mode, set, done, restDelta = REST_DELTA_PX, restSpeed = REST_SPEED_PX } = options;
+  // An unusable start (NaN from a 0/0 measurement) snaps rather than looping forever.
+  if (mode === 'reduced' || !Number.isFinite(options.from) || !Number.isFinite(to)) {
     set(to);
     done?.();
     return { stop() {} };
@@ -134,8 +151,9 @@ export function springTo(options: SpringToOptions): { stop(): void } {
   const { stiffness, damping: base } = SPRING_TOKENS[options.name ?? 'spatialFast'];
   const damping = mode === 'calm' ? 1 : base;
   const scheduler = options.scheduler ?? browserScheduler();
-  let state: SpringState = { position: options.from, velocity: options.velocity ?? 0 };
-  let last = scheduler.now();
+  let state: SpringState = { position: options.from, velocity: Number.isFinite(options.velocity) ? (options.velocity as number) : 0 };
+  const startedAt = scheduler.now();
+  let last = startedAt;
   let frame = 0;
   let stopped = false;
 
@@ -144,7 +162,8 @@ export function springTo(options: SpringToOptions): { stop(): void } {
     const dt = Math.min(0.032, Math.max(0.001, (time - last) / 1000));
     last = time;
     state = stepSpring(state, to, stiffness, damping, dt);
-    if (isAtRest(state, to)) {
+    // Whatever the inputs, a release never runs longer than the slowest spring takes to settle.
+    if (isAtRest(state, to, restDelta, restSpeed) || time - startedAt > MAX_RUN_MS) {
       set(to);
       done?.();
       return;

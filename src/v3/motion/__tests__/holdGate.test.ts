@@ -32,6 +32,67 @@ describe('hold gate (SPEC 14.2, 14.9)', () => {
     expect(apply).toHaveBeenCalledTimes(1);
   });
 
+  it('holds a structural update while a swiped row is open and applies it when the row closes', () => {
+    const gate = createHoldGate();
+    const structural = jest.fn();
+    const content = jest.fn();
+    const release = gate.hold('open-row');
+    gate.defer(structural, 'structural');
+    gate.defer(content, 'content');
+    expect(structural).not.toHaveBeenCalled();
+    expect(content).not.toHaveBeenCalled();
+    expect(gate.waiting('structural')).toBe(1);
+    expect(gate.waiting('content')).toBe(1);
+    release();
+    expect(structural).toHaveBeenCalledTimes(1);
+    expect(content).toHaveBeenCalledTimes(1);
+  });
+
+  it('applies content when the open row closes while still reordering, keeping structural waiting', () => {
+    const gate = createHoldGate();
+    const structural = jest.fn();
+    const content = jest.fn();
+    const reorder = gate.hold('reordering');
+    const row = gate.hold('open-row');
+    gate.defer(structural, 'structural');
+    gate.defer(content, 'content');
+    row();
+    expect(content).toHaveBeenCalledTimes(1);
+    expect(structural).not.toHaveBeenCalled();
+    reorder();
+    expect(structural).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops applying the rest when an update takes a hold, and resumes on its release', () => {
+    const gate = createHoldGate();
+    const order: string[] = [];
+    let release: () => void = () => undefined;
+    const hold = gate.hold('finger');
+    gate.defer(() => {
+      order.push('first');
+      release = gate.hold('open-row');
+    });
+    gate.defer(() => order.push('second'));
+    hold();
+    expect(order).toEqual(['first']);
+    expect(gate.waiting()).toBe(1);
+    release();
+    expect(order).toEqual(['first', 'second']);
+  });
+
+  it('applies queued updates even when a subscriber throws', () => {
+    const gate = createHoldGate();
+    const apply = jest.fn();
+    gate.subscribe(() => {
+      throw new Error('listener');
+    });
+    const release = gate.hold('finger');
+    expect(() => gate.defer(apply)).toThrow('listener');
+    expect(gate.waiting()).toBe(1);
+    expect(() => release()).toThrow('listener');
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
   it('while reordering, applies content changes at once and holds order, insert and delete', () => {
     const gate = createHoldGate();
     const content = jest.fn();

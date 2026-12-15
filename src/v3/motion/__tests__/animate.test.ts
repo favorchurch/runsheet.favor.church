@@ -44,8 +44,9 @@ describe('only transform-type properties, clip-path and opacity animate (SPEC 14
 
   it('has no stylesheet or transition declarations of its own in the module sources', () => {
     const dir = path.resolve(__dirname, '..');
-    const files = fs.readdirSync(dir).filter((f) => /\.(ts|tsx)$/.test(f));
-    expect(files.length).toBeGreaterThan(5);
+    const files = (fs.readdirSync(dir, { recursive: true }) as string[]).filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes('__tests__'));
+    expect(files.length).toBeGreaterThan(8);
+    expect(files).toContain(path.join('fixtures', 'MotionTokens.tsx'));
     for (const file of files) {
       const source = fs.readFileSync(path.join(dir, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
       expect(source).not.toMatch(/@keyframes|\btransition\b|will-change|background-color|backgroundColor|borderColor|border-color/);
@@ -80,6 +81,41 @@ describe('animate', () => {
     const { el, calls } = fakeElement();
     animate(el, [{ opacity: 0 }, { opacity: 1 }], 'effects', { mode: 'reduced', delayMs: 120 });
     expect(calls[0].options).toMatchObject({ duration: REDUCED_FADE_MS, easing: 'linear', delay: 0 });
+  });
+
+  it('drops spatial properties from effect and exit keyframes in reduced mode, keeping the fade', () => {
+    for (const name of ['exit', 'effects', 'effectsFast'] as const) {
+      const { el, calls } = fakeElement();
+      animate(
+        el,
+        [
+          { translate: '0 0', scale: 1, rotate: '0deg', transform: 'none', clipPath: 'inset(0)', opacity: 1 },
+          { translate: '300px 0', scale: 0.9, rotate: '5deg', transform: 'none', clipPath: 'inset(10%)', opacity: 0 },
+        ],
+        name,
+        { mode: 'reduced' },
+      );
+      expect(calls[0].keyframes).toEqual([{ opacity: 1 }, { opacity: 0 }]);
+      expect(calls[0].options).toMatchObject({ duration: 100, easing: 'linear' });
+    }
+  });
+
+  it('plays nothing in reduced mode when the keyframes carry no fade', () => {
+    const { el } = fakeElement();
+    expect(animate(el, [{ translate: '0 0' }, { translate: '9px 0' }], 'effects', { mode: 'reduced' })).toBe(NO_MOTION);
+    expect(el.animate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the spatial properties in expressive and calm mode', () => {
+    for (const mode of ['expressive', 'calm'] as const) {
+      const { el, calls } = fakeElement();
+      animate(el, [{ translate: '0 0', opacity: 0 }, { translate: '9px 0', opacity: 1 }], 'exit', { mode });
+      expect(calls[0].keyframes[1]).toEqual({ translate: '9px 0', opacity: 1 });
+    }
+  });
+
+  it('rejects the hyphenated clip-path key, which Web Animations would ignore', () => {
+    expect(() => assertAnimatable([{ 'clip-path': 'inset(0)' }])).toThrow(/clip-path/);
   });
 
   it('returns NO_MOTION for a missing element or one without the Web Animations API', () => {
@@ -121,10 +157,10 @@ describe('fade', () => {
     expect(calls[0].options).toMatchObject({ duration: 100, delay: 0 });
   });
 
-  it('keeps a shorter fade as it is in reduced mode', () => {
+  it('is 100 ms linear in reduced mode whatever length was asked for', () => {
     const { el, calls } = fakeElement();
     fade(el, 0, 1, 70, { mode: 'reduced' });
-    expect(calls[0].options.duration).toBe(70);
+    expect(calls[0].options).toMatchObject({ duration: 100, easing: 'linear' });
   });
 });
 
@@ -209,6 +245,48 @@ describe('springTo (gesture release)', () => {
     expect(positions).toHaveLength(seen);
     expect(done).not.toHaveBeenCalled();
     expect(manual.isPending()).toBe(false);
+  });
+
+  it('uses the spring named by the caller', () => {
+    const slow = run({ mode: 'expressive', name: 'spatialSlow' });
+    const fast = run({ mode: 'expressive' });
+    expect(slow.frames).toBeGreaterThan(fast.frames);
+    const peak = (positions: number[]) => Math.max(...positions);
+    expect(peak(slow.positions)).toBeGreaterThan(100);
+    expect(peak(slow.positions)).toBeLessThan(peak(fast.positions));
+  });
+
+  it('reads a NaN release velocity as still and finishes', () => {
+    const { positions, done } = run({ mode: 'expressive', velocity: NaN });
+    expect(positions.every(Number.isFinite)).toBe(true);
+    expect(positions[positions.length - 1]).toBe(100);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it('snaps to the target when the start is not a number', () => {
+    const manual = manualScheduler();
+    const set = jest.fn();
+    const done = jest.fn();
+    springTo({ from: NaN, to: 100, mode: 'expressive', set, done, scheduler: manual.scheduler });
+    expect(set).toHaveBeenCalledWith(100);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(manual.isPending()).toBe(false);
+  });
+
+  it('never runs longer than 3 s even if it cannot settle', () => {
+    // Rest thresholds nothing can meet: only the time cap ends it.
+    const { positions, done, frames } = run({ mode: 'expressive', restDelta: 0, restSpeed: 0 });
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(positions[positions.length - 1]).toBe(100);
+    expect(frames).toBeLessThanOrEqual(200);
+  });
+
+  it('animates a small travel such as a press-in scale when given matching rest thresholds', () => {
+    const coarse = run({ mode: 'expressive', from: 0.985, to: 1 });
+    expect(coarse.positions).toEqual([1]);
+    const fine = run({ mode: 'expressive', from: 0.985, to: 1, restDelta: 0.001, restSpeed: 0.05 });
+    expect(fine.positions.length).toBeGreaterThan(5);
+    expect(fine.positions[fine.positions.length - 1]).toBe(1);
   });
 
   it('is already at rest when started on the target', () => {

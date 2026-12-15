@@ -29,6 +29,12 @@ describe('direction lock (SPEC 14.4)', () => {
     expect(lockDirection(12, 11)).toBe('scroll');
   });
 
+  it('settles a 10 px tie as pending and 11 px vertical as a scroll', () => {
+    expect(lockDirection(10, 10)).toBe('pending');
+    expect(lockDirection(11, 10)).toBe('pending');
+    expect(lockDirection(10, 11)).toBe('scroll');
+  });
+
   it('stays pending while neither axis has travelled 10 px', () => {
     expect(lockDirection(8, 8)).toBe('pending');
     expect(lockDirection(-9, 2)).toBe('pending');
@@ -66,9 +72,27 @@ describe('release decision (SPEC 14.4: 45% / 250 px/s / 350 px/s)', () => {
     expect(releaseDecision({ offset: past, velocity: -249, actionWidth: width })).toBe('open');
   });
 
-  it('closes when past 45% but moving back at 250 px/s or faster', () => {
-    expect(releaseDecision({ offset: past, velocity: -250, actionWidth: width })).toBe('close');
+  it('closes when past 45% but moving back faster than 250 px/s, and stays open at exactly 250', () => {
+    expect(releaseDecision({ offset: past, velocity: -250, actionWidth: width })).toBe('open');
+    expect(releaseDecision({ offset: past, velocity: -251, actionWidth: width })).toBe('close');
     expect(releaseDecision({ offset: width, velocity: -900, actionWidth: width })).toBe('close');
+  });
+
+  it('pins the 45% line: 36 of 80 closes, just past it opens', () => {
+    expect(releaseDecision({ offset: 36, velocity: 0, actionWidth: 80 })).toBe('close');
+    expect(releaseDecision({ offset: 36.1, velocity: 0, actionWidth: 80 })).toBe('open');
+    expect(releaseDecision({ offset: 35.9, velocity: 0, actionWidth: 80 })).toBe('close');
+  });
+
+  it('reads a release with no measured velocity (NaN) as still', () => {
+    expect(releaseDecision({ offset: 60, velocity: NaN, actionWidth: 88 })).toBe('open');
+    expect(releaseDecision({ offset: 20, velocity: NaN, actionWidth: 88 })).toBe('close');
+    expect(assignmentRelease(60, NaN, 400, false)).toBe('open-accept');
+    expect(assignmentRelease(-60, NaN, 400, false)).toBe('open-decline');
+  });
+
+  it('closes for a NaN offset', () => {
+    expect(releaseDecision({ offset: NaN, velocity: 1000, actionWidth: 88 })).toBe('close');
   });
 
   it('closes at or short of 45% unless flicked open', () => {
@@ -120,6 +144,20 @@ describe('assignment gestures (SPEC 14.7)', () => {
     expect(assignmentRelease(46, 0, 400, false)).toBe('close');
     expect(assignmentRelease(-48, 0, 400, false)).toBe('open-decline');
     expect(assignmentRelease(-46, 0, 400, false)).toBe('close');
+  });
+
+  it('reads the left side with the velocity flipped: moving back closes, flicked open opens', () => {
+    expect(assignmentRelease(-60, 300, 400, false)).toBe('close');
+    expect(assignmentRelease(-20, -400, 400, false)).toBe('open-decline');
+    expect(assignmentRelease(-20, -350, 400, false)).toBe('close');
+    expect(assignmentRelease(60, -300, 400, false)).toBe('close');
+    expect(assignmentRelease(20, 400, 400, false)).toBe('open-accept');
+  });
+
+  it('pins the 80 px flick travel on both sides', () => {
+    expect(assignmentRelease(81, 901, 400, false)).toBe('accept');
+    expect(assignmentRelease(-81, -901, 400, false)).toBe('decline-confirm');
+    expect(assignmentRelease(-80, -901, 400, false)).toBe('open-decline');
   });
 
   it('never acts when offline', () => {

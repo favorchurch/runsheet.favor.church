@@ -1,4 +1,4 @@
-import { createHintStore, HINT_DELAY_MS, HINT_STORAGE_KEY, HINT_TIPS, planHint, type HintEnvironment } from '../hints';
+import { createHintStore, HINT_STORAGE_KEY, HINT_TIPS, planHint, scheduleHint, type HintEnvironment } from '../hints';
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const data = { ...initial };
@@ -119,9 +119,93 @@ describe('hint plan (SPEC 14.8)', () => {
     expect(planHint({ ...ready, ...change })).toBeNull();
   });
 
-  it('waits 0.7 s and carries the two tip lines', () => {
-    expect(HINT_DELAY_MS).toBe(700);
+  it('carries the two tip lines', () => {
     expect(HINT_TIPS.assignments).toBe('Swipe right to accept. Swipe left to decline.');
     expect(HINT_TIPS.activities).toBe('Swipe a row for Edit, Duplicate and Delete. Hold a row to reorder.');
+  });
+});
+
+describe('scheduleHint (SPEC 14.8: 0.7 s after arriving, claimed when shown)', () => {
+  const ready: HintEnvironment = {
+    context: 'assignments',
+    touchLayout: true,
+    overlayOpen: false,
+    reordering: false,
+    serviceRunning: false,
+    roleHasGesture: true,
+    hasEligibleRow: true,
+    mode: 'expressive',
+  };
+
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('shows nothing before 700 ms, then shows once and claims it', () => {
+    const store = createHintStore({ storage: memoryStorage() });
+    const show = jest.fn();
+    scheduleHint({ store, getEnvironment: () => ready, show });
+    jest.advanceTimersByTime(699);
+    expect(show).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(show).toHaveBeenCalledWith({ tip: true, peek: true }, 'assignments');
+    expect(store.hasSeen('assignments')).toBe(true);
+  });
+
+  it('does not show a second time for the same person', () => {
+    const storage = memoryStorage();
+    const show = jest.fn();
+    scheduleHint({ store: createHintStore({ storage }), getEnvironment: () => ready, show });
+    jest.advanceTimersByTime(700);
+    scheduleHint({ store: createHintStore({ storage }), getEnvironment: () => ready, show });
+    jest.advanceTimersByTime(700);
+    expect(show).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not use up the hint when it was not allowed to show', () => {
+    const store = createHintStore({ storage: memoryStorage() });
+    const show = jest.fn();
+    scheduleHint({ store, getEnvironment: () => ({ ...ready, touchLayout: false }), show });
+    jest.advanceTimersByTime(1000);
+    expect(show).not.toHaveBeenCalled();
+    expect(store.hasSeen('assignments')).toBe(false);
+  });
+
+  it('rechecks when the delay ends: a sheet that opened meanwhile stops it without claiming', () => {
+    const store = createHintStore({ storage: memoryStorage() });
+    const show = jest.fn();
+    let overlayOpen = false;
+    scheduleHint({ store, getEnvironment: () => ({ ...ready, overlayOpen }), show });
+    overlayOpen = true;
+    jest.advanceTimersByTime(700);
+    expect(show).not.toHaveBeenCalled();
+    expect(store.hasSeen('assignments')).toBe(false);
+  });
+
+  it('stops when the screen changes context during the delay', () => {
+    const store = createHintStore({ storage: memoryStorage() });
+    const show = jest.fn();
+    let context: HintEnvironment['context'] = 'assignments';
+    scheduleHint({ store, getEnvironment: () => ({ ...ready, context }), show });
+    context = 'activities';
+    jest.advanceTimersByTime(700);
+    expect(show).not.toHaveBeenCalled();
+  });
+
+  it('cancel stops it', () => {
+    const store = createHintStore({ storage: memoryStorage() });
+    const show = jest.fn();
+    const cancel = scheduleHint({ store, getEnvironment: () => ready, show });
+    cancel();
+    jest.advanceTimersByTime(1000);
+    expect(show).not.toHaveBeenCalled();
+    expect(store.hasSeen('assignments')).toBe(false);
+  });
+
+  it('under reduced motion shows the tip line only', () => {
+    const show = jest.fn();
+    scheduleHint({ store: createHintStore({ storage: memoryStorage() }), getEnvironment: () => ({ ...ready, mode: 'reduced' }), show });
+    jest.advanceTimersByTime(700);
+    expect(show).toHaveBeenCalledWith({ tip: true, peek: false }, 'assignments');
   });
 });

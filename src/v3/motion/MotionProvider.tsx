@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useCallback, useContext, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
 import {
   animate as animateToken,
   fade as fadeElement,
@@ -15,12 +15,20 @@ import { resolveToken, type ResolvedToken, type TokenName } from './tokens';
 
 const REDUCED_QUERY = '(prefers-reduced-motion: reduce)';
 
+const canMatchMedia = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function';
+
 function subscribeReduced(onChange: () => void) {
+  if (!canMatchMedia()) return () => undefined;
   const query = window.matchMedia(REDUCED_QUERY);
-  query.addEventListener('change', onChange);
-  return () => query.removeEventListener('change', onChange);
+  // Safari 13 and earlier only have the deprecated addListener.
+  if (query.addEventListener) {
+    query.addEventListener('change', onChange);
+    return () => query.removeEventListener('change', onChange);
+  }
+  query.addListener(onChange);
+  return () => query.removeListener(onChange);
 }
-const reducedSnapshot = () => window.matchMedia(REDUCED_QUERY).matches;
+const reducedSnapshot = () => canMatchMedia() && window.matchMedia(REDUCED_QUERY).matches;
 const reducedServerSnapshot = () => false;
 
 export interface MotionApi {
@@ -36,7 +44,8 @@ const MotionContext = createContext<MotionApi | null>(null);
 /**
  * Resolves the mode (system reduce-motion, the account preference, a running service) and marks
  * the subtree with data-motion so tokens.css switches the --m-* variables with it. The wrapper
- * is display: contents and adds no box.
+ * is display: contents and adds no box. The same attribute is set on the document element once
+ * mounted, so menus and dialogs portaled outside the wrapper follow the mode too.
  */
 export function MotionProvider({
   preference = 'system',
@@ -49,6 +58,15 @@ export function MotionProvider({
 }) {
   const systemReduced = useSyncExternalStore(subscribeReduced, reducedSnapshot, reducedServerSnapshot);
   const mode = resolveMotionMode({ preference, systemReduced, serviceRunning });
+  useEffect(() => {
+    const root = document.documentElement;
+    const before = root.dataset.motion;
+    root.dataset.motion = mode;
+    return () => {
+      if (before === undefined) delete root.dataset.motion;
+      else root.dataset.motion = before;
+    };
+  }, [mode]);
   const token = useCallback((name: TokenName) => resolveToken(name, mode), [mode]);
   const api = useMemo<MotionApi>(
     () => ({

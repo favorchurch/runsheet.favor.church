@@ -25,6 +25,17 @@ describe('spring tokens (SPEC 14.2)', () => {
     expect(resolveToken(name, 'expressive')?.durationMs).toBe(profile.settleMs);
   });
 
+  it('reproduces the derived times of the SPEC table exactly', () => {
+    for (const [name, , , t90, settle] of SPEC_TABLE) {
+      const { stiffness, damping } = SPRING_TOKENS[name];
+      const profile = simulateSpring(stiffness, damping);
+      expect([name, profile.t90Ms, profile.settleMs]).toEqual([name, t90, settle]);
+    }
+    expect(simulateSpring(800, 1)).toMatchObject({ t90Ms: 142, settleMs: 417 });
+    expect(simulateSpring(380, 1)).toMatchObject({ t90Ms: 200, settleMs: 542 });
+    expect(simulateSpring(200, 1)).toMatchObject({ t90Ms: 279, settleMs: 704 });
+  });
+
   it('marks spatial springs as the ones that may overshoot and effect springs as never overshooting', () => {
     for (const name of TOKEN_NAMES) {
       if (name === 'exit') continue;

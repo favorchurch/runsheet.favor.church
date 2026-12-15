@@ -24,6 +24,12 @@ describe('resolveMotionMode', () => {
     expect(resolveMotionMode({ preference: 'reduced', systemReduced: false, serviceRunning: false })).toBe('reduced');
   });
 
+  it.each([null, undefined, 'calm', 'Reduced', ''])('follows the system for an unknown stored preference %p', (stored) => {
+    const preference = stored as never;
+    expect(resolveMotionMode({ preference, systemReduced: true, serviceRunning: false })).toBe('reduced');
+    expect(resolveMotionMode({ preference, systemReduced: false, serviceRunning: false })).toBe('expressive');
+  });
+
   it('honours an explicit Expressive pick over the system setting', () => {
     expect(resolveMotionMode({ preference: 'expressive', systemReduced: true, serviceRunning: false })).toBe('expressive');
   });

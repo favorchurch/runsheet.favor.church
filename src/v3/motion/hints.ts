@@ -107,6 +107,31 @@ export interface HintPlan {
   peek: boolean;
 }
 
+export interface ScheduleHintOptions {
+  store: HintStore;
+  /** Read the live environment. It is read when scheduling and again when the delay ends. */
+  getEnvironment(): HintEnvironment;
+  /** Show the hint. Runs only after the once-only claim succeeded. */
+  show(plan: HintPlan, context: HintContext): void;
+  delayMs?: number;
+}
+
+/**
+ * Show a hint once, 0.7 s after arriving, if it is still allowed then. The claim is taken at
+ * show time, so a hint that was never shown (desktop layout, running service, screen left)
+ * does not use up the person's one showing. Returns a cancel for leaving the screen.
+ */
+export function scheduleHint({ store, getEnvironment, show, delayMs = HINT_DELAY_MS }: ScheduleHintOptions): () => void {
+  const first = getEnvironment();
+  if (!planHint(first) || store.hasSeen(first.context)) return () => undefined;
+  const timer = setTimeout(() => {
+    const now = getEnvironment();
+    const plan = now.context === first.context ? planHint(now) : null;
+    if (plan && store.claim(now.context)) show(plan, now.context);
+  }, delayMs);
+  return () => clearTimeout(timer);
+}
+
 /** What to show for a context in an environment, before the once-only claim. null: show nothing. */
 export function planHint(env: HintEnvironment): HintPlan | null {
   if (!env.touchLayout || env.overlayOpen || env.reordering || env.serviceRunning || env.mode === 'calm' || !env.roleHasGesture || !env.hasEligibleRow) return null;
