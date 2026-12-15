@@ -30,7 +30,10 @@ export interface ActivityRowProps {
   quiet?: boolean;
   /** Runsheet tab: planned time has passed. */
   past?: boolean;
-  /** 1.6 s tint when a remote change lands. */
+  /**
+   * Accepted so existing callers compile, and ignored: the orange row tint for a remote change was
+   * removed (SPEC 14.20 S2). The dot, the change line and the toast say it instead.
+   */
   flash?: boolean;
   children?: ReactNode;
 }
@@ -40,14 +43,14 @@ export interface ActivityRowProps {
  * expanded state turns the chevron. The header is one button with aria-expanded.
  */
 export const ActivityRow = forwardRef<HTMLButtonElement, ActivityRowProps>(function ActivityRow(
-  { start, duration, title, people, sub, change, expanded, onToggle, sync, quiet, past, flash, children },
+  { start, duration, title, people, sub, change, expanded, onToggle, sync, quiet, past, children },
   ref,
 ) {
   const bodyId = useId();
   const syncInfo = sync ? ROW_SYNC[sync] : null;
   return (
     <li
-      className={cx('v3-act', quiet && 'v3-act-quiet', past && 'v3-act-past', flash && 'v3-flash')}
+      className={cx('v3-act', quiet && 'v3-act-quiet', past && 'v3-act-past')}
       data-open={expanded}
     >
       <button
