@@ -5,10 +5,10 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { serverLog } from '@/lib/serverLog';
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
-import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
+import { readSharedPlanDetails } from '@/server-actions/v3/internal/planCache';
+import { SharedPlanNotFoundError, type SharedPlanEntry } from '@/server-actions/v3/internal/sharedPlanSource';
 import type { PreacherNote } from '@/types/PreacherNotes';
-import type { RunsheetDetails } from '@/types/Runsheet';
 
 const log = serverLog('v3GetServicePlan');
 
@@ -20,8 +20,10 @@ const LOAD_FAILED = 'Could not load this service plan right now.';
 
 /**
  * Loads the V3 plan view model for one runsheet. Requires view access to the channel (the same
- * campus, Grow and Kids rules as the runsheet page). Restricted preacher notes are read and
- * returned only for a caller who may edit this runsheet, the entitlement the notes actions use.
+ * campus, Grow and Kids rules as the runsheet page), checked on every request. The runsheet itself
+ * comes from a shared cache entry per channel that holds nothing person-specific (see
+ * `readSharedPlanDetails`). Restricted preacher notes are read per request and returned only for a
+ * caller who may edit this runsheet, the entitlement the notes actions use.
  */
 export async function getServicePlan(channelId: number): Promise<GetServicePlanResult> {
   const access = await requireV3ChannelViewAccess(channelId);
@@ -29,13 +31,17 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
     return { success: false, error: access.error, ...(access.notFound ? { notFound: true } : {}) };
   }
 
-  const details = (await rockGetRunsheetDetails(channelId)) as { success: boolean; error?: string; data?: RunsheetDetails };
-  if (!details.success || !details.data) {
-    return { success: false, error: details.error || LOAD_FAILED };
+  let shared: SharedPlanEntry;
+  try {
+    shared = await readSharedPlanDetails(channelId, access);
+  } catch (error) {
+    if (error instanceof SharedPlanNotFoundError) return { success: false, error: error.message };
+    log.error('Plan read failed:', error instanceof Error ? error.message : error);
+    return { success: false, error: LOAD_FAILED };
   }
 
   const [roster, preacherNotes] = await Promise.all([
-    rockGetRosterAssignments(details.data.name).then(
+    rockGetRosterAssignments(shared.details.name).then(
       (result): PlanRosterSource => result,
       (error: unknown): null => {
         log.warn('Roster read failed:', error instanceof Error ? error.message : error);
@@ -52,6 +58,7 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
 
   return {
     success: true,
-    plan: buildServicePlan({ details: details.data, canEdit: access.canEdit, preacherNotes, roster }),
+    // loadedAt is when Rock was read for the shared entry, so a change saved after it is known to be missing.
+    plan: buildServicePlan({ details: shared.details, canEdit: access.canEdit, preacherNotes, roster, now: new Date(shared.loadedAt) }),
   };
 }

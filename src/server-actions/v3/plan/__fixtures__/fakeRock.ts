@@ -53,8 +53,11 @@ class FakeRock {
   values: FakeAttributeValue[] = [];
   nextId = 1000;
   writes: Array<{ method: string; url: string; body?: unknown }> = [];
+  /** Every GET url, to prove which reads a request made. */
+  reads: string[] = [];
 
   reset() {
+    this.reads = [];
     this.channels.clear();
     this.items.clear();
     this.values = [];
@@ -107,6 +110,7 @@ class FakeRock {
   }
 
   get = async (url: string, params?: Record<string, any>): Promise<any> => {
+    this.reads.push(url);
     const channelMatch = /^\/ContentChannels\/(\d+)$/.exec(url);
     if (channelMatch) {
       const channel = this.channels.get(Number(channelMatch[1]));
@@ -196,6 +200,7 @@ export const fakeRock = new FakeRock();
 
 export const rockFetchMock = {
   rockGet: (url: string, params?: Record<string, any>) => fakeRock.get(url, params),
+  rockGetPublic: (url: string, params?: Record<string, any>) => fakeRock.get(url, params),
   rockPost: (url: string, body?: unknown) => fakeRock.post(url, body),
   rockPatch: (url: string, body?: unknown) => fakeRock.patch(url, body),
   rockDelete: (url: string) => fakeRock.del(url),

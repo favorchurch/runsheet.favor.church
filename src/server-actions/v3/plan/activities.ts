@@ -7,6 +7,7 @@ import type {
   MoveDirection,
   PlanActionFailure,
 } from '@/lib/v3/plan/types';
+import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import {
   failure,
   gateEdit,
@@ -36,7 +37,9 @@ async function guarded<T extends { channelId: number }, R>(
   if (!gate.ok) return gate.failure;
 
   try {
-    return await run(gate.ctx, parsed.data);
+    const result = await run(gate.ctx, parsed.data);
+    if ((result as { status?: string }).status === 'saved') invalidatePlanCache(parsed.data.channelId);
+    return result;
   } catch (error) {
     console.error('[v3-plan] activity change failed:', error instanceof Error ? error.message : error);
     return failure('rock-error', 'Failed to save changes to Rock.');
