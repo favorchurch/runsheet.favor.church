@@ -37,8 +37,10 @@ export function readSharedPlanDetails(channelId: number, _access: AllowedChannel
 
 /**
  * Drops a channel's shared plan entry and the client router cache, so the next read after a plan
- * write loads from Rock. Call only after a write succeeded. A failure to invalidate is logged and
- * not thrown: the write already happened, and the entry still expires on its own.
+ * write loads from Rock. rockBulkSaveRunsheetItems is the only caller: every V3 plan write goes
+ * through it and it purges once per save that sent a Rock write, even a partly failed one. A failure
+ * to invalidate is logged and not thrown: the write already happened, and the entry still expires
+ * on its own.
  */
 export function invalidatePlanCache(channelId: number): void {
   for (const invalidate of [

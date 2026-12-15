@@ -237,7 +237,7 @@ describe('plan writes invalidate the shared entry', () => {
     expect(fakeDataCache.invalidatedTags).toEqual([]);
   });
 
-  it('invalidates nothing when a write fails', async () => {
+  it('invalidates nothing when the save is refused or conflicts before any write reaches Rock', async () => {
     await plan();
     const cached = fakeDataCache.entries.size;
     const cases: Array<() => Promise<{ status?: string; success?: boolean }>> = [
@@ -265,7 +265,16 @@ describe('plan writes invalidate the shared entry', () => {
       const result = await run();
       expect(result.status === 'saved' || result.success === true).toBe(false);
     }
-    // A Rock write that throws is reported as a failure too.
+
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeDataCache.invalidatedTags).toEqual([]);
+    expect(fakeDataCache.invalidatedPaths).toEqual([]);
+    expect(fakeDataCache.entries.size).toBe(cached);
+    expect(await audioOf(1)).toBe('<p>Mics on</p>');
+  });
+
+  it('invalidates once when a write reached Rock and then failed, because Rock may have applied it', async () => {
+    await plan();
     const originalPatch = fakeRock.patch;
     fakeRock.patch = async () => {
       throw new Error('Rock API error: 500 boom');
@@ -277,10 +286,23 @@ describe('plan writes invalidate the shared entry', () => {
       fakeRock.patch = originalPatch;
     }
 
-    expect(fakeDataCache.invalidatedTags).toEqual([]);
-    expect(fakeDataCache.invalidatedPaths).toEqual([]);
-    expect(fakeDataCache.entries.size).toBe(cached);
-    expect(await audioOf(1)).toBe('<p>Mics on</p>');
+    expect(fakeDataCache.invalidatedTags).toEqual([planCacheTag(MNL_CHANNEL)]);
+    expect(fakeDataCache.invalidatedPaths).toEqual([`/services/${MNL_CHANNEL}`, '/runsheet']);
+    expect(fakeDataCache.entries.size).toBe(0);
+  });
+
+  it('keeps an offline op marker (the row ForeignKey patched after the save) out of the shared entry', async () => {
+    await plan();
+
+    const result = await applyOfflineBatch({
+      channelId: MNL_CHANNEL,
+      ops: [{ opId: 'marker-op-1', kind: 'add', clientId: 'c1', afterItemId: null, title: '<p>Marked</p>' }],
+    });
+
+    expect(result.success).toBe(true);
+    expect(fakeRock.writes.some((w) => w.method === 'PATCH' && JSON.stringify(w.body).includes('marker-op-1'))).toBe(true);
+    expect((await plan()).activities.some((a) => a.title === '<p>Marked</p>')).toBe(true);
+    expect(fakeDataCache.contents()).not.toContain('marker-op-1');
   });
 
   it('still returns the saved result when invalidation itself fails', async () => {

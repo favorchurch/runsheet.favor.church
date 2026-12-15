@@ -2,7 +2,6 @@
 
 import { coalesceFieldEdits } from '@/lib/v3/plan/offline';
 import type { ApplyOfflineBatchResult, OfflineItemRef, OfflineOp, OfflineOpResult } from '@/lib/v3/plan/types';
-import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import {
   failure,
   gateEdit,
@@ -75,7 +74,7 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
  * by add or duplicate are found by their op marker, and moves carrying `baseAfterItemId` are skipped
  * as conflicts once the order no longer matches. Successive edits to one field are folded into one
  * save (first base, last value), so replaying them does not conflict with the user's own last edit.
- * Once any op saved, the channel's shared plan cache is dropped.
+ * Each op writes through rockBulkSaveRunsheetItems, which drops the channel's shared plan cache.
  */
 export async function applyOfflineBatch(input: { channelId: number; ops: OfflineOp[] }): Promise<ApplyOfflineBatchResult> {
   const parsed = ApplyOfflineBatchInputSchema.safeParse(input);
@@ -105,6 +104,5 @@ export async function applyOfflineBatch(input: { channelId: number; ops: Offline
 
   // One result per queued op, in the order sent; folded edits share their chain's result.
   const results = parsed.data.ops.map((op) => ({ opId: op.opId, result: resultById.get(op.opId)! }));
-  if (results.some((r) => r.result.status === 'saved')) invalidatePlanCache(parsed.data.channelId);
   return { success: results.every((r) => r.result.status === 'saved'), results };
 }
