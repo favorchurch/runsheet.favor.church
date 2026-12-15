@@ -189,7 +189,7 @@ export function useAssignmentSwipe(options: AssignmentSwipeOptions): AssignmentS
     if (!d?.locked) return;
     const o = latest.current;
     slideRef.current?.removeAttribute('data-swiping');
-    o.host?.suppressClick();
+    o.host?.suppressClick(boxRef.current);
     const velocity = releaseSpeed(d.samples);
     const decision = cancel ? 'close' : assignmentRelease(x.current, velocity, width(), o.offline);
     switch (decision) {

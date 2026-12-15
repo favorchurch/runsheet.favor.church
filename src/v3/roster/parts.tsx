@@ -10,7 +10,7 @@ import {
   XCircleIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from 'react';
 import { ACCEPT_WIDTH, DECLINE_WIDTH } from '@/v3/motion';
 import { Button, cx, DateTile, Tag } from '@/v3/ui';
 import { uiMotion } from '@/v3/ui/uiMotion';
@@ -64,13 +64,23 @@ const STATUS_TONE = {
  * "Sending" in a narrow row so the row keeps its height (the swap is in roster.css). When Rock
  * confirms, the check springs in (SPEC 14.7).
  */
-export function StatusTag({ status, sending = false }: { status: AssignmentStatus; sending?: boolean }) {
+export function StatusTag({
+  status,
+  sending = false,
+  springIn = false,
+}: {
+  status: AssignmentStatus;
+  sending?: boolean;
+  /** This tag appeared because Rock just confirmed (a row moves its tag when the buttons go). */
+  springIn?: boolean;
+}) {
   const iconRef = useRef<SVGSVGElement>(null);
-  const before = useRef(status);
+  const before = useRef<AssignmentStatus | null>(null);
   useLayoutEffect(() => {
-    const was = before.current;
+    const first = before.current === null;
+    const was = before.current ?? status;
     before.current = status;
-    if (status === 'confirmed' && was !== 'confirmed') {
+    if (status === 'confirmed' && (first ? springIn : was !== 'confirmed')) {
       uiMotion.animate(iconRef.current, [{ scale: CHECK_SCALE_FROM }, { scale: 1 }], 'spatialFast');
     }
   }, [status]);
@@ -221,6 +231,12 @@ export function AssignmentItem({
   const host = useSwipeHost();
   const sending = ui?.phase === 'sending';
   const failed = ui?.phase === 'failed';
+  // The row's tag moves to the right once the buttons are gone, so the row says when it was Rock that just confirmed.
+  const was = useRef(a.status);
+  const justConfirmed = a.status === 'confirmed' && was.current !== 'confirmed';
+  useEffect(() => {
+    was.current = a.status;
+  }, [a.status]);
   const actions = withActions && (a.status === 'needs-response' || sending || failed);
   const offline = Boolean(offlineReasonId);
   // Eligible rows: a personal assignment that needs a response and is not already sending.
@@ -300,7 +316,7 @@ export function AssignmentItem({
                 </span>
               ) : null}
             </span>
-            {actions ? <span aria-hidden="true" /> : <StatusTag status={a.status} sending={sending} />}
+            {actions ? <span aria-hidden="true" /> : <StatusTag status={a.status} sending={sending} springIn={justConfirmed} />}
           </button>
           {buttons ? <div className="v3-asg-actions">{buttons}</div> : null}
         </div>

@@ -34,8 +34,8 @@ export interface SwipeHost {
   setOpen(row: SwipeRowHandle | null): void;
   /** Rows in page order. */
   rows(): SwipeRowHandle[];
-  /** The next click is the end of a gesture, not a tap. */
-  suppressClick(): void;
+  /** The next click inside `scope` (anywhere, when omitted) is the end of a gesture, not a tap. */
+  suppressClick(scope?: Element | null): void;
   /** True once for the pointerdown that only closed an open row, so no new swipe starts on it. */
   consume(event: Event): boolean;
 }
@@ -60,6 +60,7 @@ export function useSwipeHostController(gate: HoldGate, poses: Readonly<Record<nu
     open: null as SwipeRowHandle | null,
     openY: 0,
     noClickUntil: 0,
+    noClickScope: null as Element | null,
     consumed: null as Event | null,
   });
 
@@ -89,8 +90,9 @@ export function useSwipeHostController(gate: HoldGate, poses: Readonly<Record<nu
           a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
         );
       },
-      suppressClick() {
+      suppressClick(scope) {
         state.current.noClickUntil = performance.now() + CLICK_GUARD_MS;
+        state.current.noClickScope = scope ?? null;
       },
       consume(event) {
         if (state.current.consumed !== event) return false;
@@ -110,10 +112,15 @@ export function useSwipeHostController(gate: HoldGate, poses: Readonly<Record<nu
       if (event.target instanceof Element && event.target.closest('.v3-asg-trk')) return;
       s.consumed = event;
       s.noClickUntil = performance.now() + CLICK_GUARD_MS;
+      s.noClickScope = null;
       open.close();
     };
     const onClick = (event: MouseEvent) => {
       if (performance.now() >= s.noClickUntil) return;
+      // A tap on a revealed action is the point of opening the row, even right after the swipe.
+      if (event.target instanceof Element && event.target.closest('.v3-asg-trk')) return;
+      // After a swipe only a click on the swiped row is its end; elsewhere (a dialog the swipe opened) a click is a tap.
+      if (s.noClickScope && !(event.target instanceof Node && s.noClickScope.contains(event.target))) return;
       s.noClickUntil = 0;
       event.preventDefault();
       event.stopPropagation();
