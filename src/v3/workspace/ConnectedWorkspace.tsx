@@ -24,7 +24,7 @@ import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
 import { createServerBindings } from '@/v3/offline/serverBindings';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
-import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
+import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
@@ -241,7 +241,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
             presence: <PresenceAvatars people={awareness.others} />,
             headerTools: parts.headerTools,
             changes: awareness.changes,
-            flash: awareness.flash,
+            flash: CHANGE_AWARENESS_ON,
             editing: awareness.editing,
             onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,

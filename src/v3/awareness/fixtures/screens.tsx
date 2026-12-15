@@ -1,7 +1,7 @@
 'use client';
 
 import { ClockIcon } from '@heroicons/react/24/outline';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import type { SaveFieldResult } from '@/lib/v3/plan/types';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
@@ -13,8 +13,8 @@ import '@/v3/shell/shell.css';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import '@/v3/sync/sync.css';
 import { Toast, type MenuItem } from '@/v3/ui';
-import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
-import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { CHANGE_AWARENESS_ON, ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
+import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import '@/v3/workspace/workspace.css';
 import { PresenceAvatars } from '../PresenceAvatars';
 import { useServiceUpdates } from '../useServiceUpdates';
@@ -31,8 +31,12 @@ const fixtureSave: FieldSaveTransport = async (request): Promise<SaveFieldResult
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
-/** D14 "Remote change arrives": the MC2 row tints, the toast names who changed it, the bar counts 4. */
-export function D14RemoteChangeArrives() {
+/**
+ * D14 "Remote change arrives": MC2 gets its dot and change line, the toast names who changed it, the
+ * bar counts 4. Nothing tints and no row moves (SPEC 14.9). reveal scrolls that activity under the
+ * header (MG-17).
+ */
+export function D14RemoteChangeArrives({ reveal }: { reveal?: number } = {}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const client = useMemo(() => d14Client(Date.now()), []);
@@ -43,6 +47,15 @@ export function D14RemoteChangeArrives() {
   const editing = useActivityEditing({ plan, save: fixtureSave, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline: false });
   const historyClient = useMemo(() => fixtureHistoryClient(), []);
   const [historyOpen, setHistoryOpen] = useState(false);
+  useEffect(() => {
+    if (reveal === undefined) return;
+    const timer = window.setTimeout(() => {
+      const row = document.querySelector<HTMLElement>(`[data-flip="a${reveal}"]`);
+      const header = document.querySelector<HTMLElement>('.v3-ws-top')?.offsetHeight ?? 0;
+      if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header);
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [reveal]);
   const moreItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
     [],
@@ -60,7 +73,7 @@ export function D14RemoteChangeArrives() {
         actions={actions}
         {...editing}
         changes={updates.changes}
-        flash={updates.flash}
+        flash={CHANGE_AWARENESS_ON}
         editing={updates.editing}
         presence={<PresenceAvatars people={updates.others} />}
         moreItems={moreItems}
@@ -71,4 +84,9 @@ export function D14RemoteChangeArrives() {
       <VersionHistory open={historyOpen} onClose={() => setHistoryOpen(false)} plan={plan} client={historyClient} />
     </AppShell>
   );
+}
+
+/** MG-17 "Remote change while reading, quiet": MC1 is the first row under the header, so it does not move. */
+export function MG17RemoteChangeQuiet() {
+  return <D14RemoteChangeArrives reveal={ACT.fastSongs + 1} />;
 }

@@ -1,12 +1,10 @@
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import {
-  FLASH_MS,
   POLL_HIDDEN_MS,
   POLL_MAX_MS,
   POLL_VISIBLE_MS,
   editingByItem,
-  flashIds,
   initials,
   landedMessage,
   mergeEntries,
@@ -65,10 +63,6 @@ describe('poll cadence', () => {
     expect(pollDelay(true, 2)).toBe(20_000);
     expect(pollDelay(true, 10)).toBe(POLL_MAX_MS);
     expect(pollDelay(false, 3)).toBe(POLL_HIDDEN_MS);
-  });
-
-  it('tints for 1.6 s', () => {
-    expect(FLASH_MS).toBe(1_600);
   });
 });
 
@@ -143,10 +137,6 @@ describe('landed changes', () => {
     ).toBe('Paolo Reyes and Hannah Lim changed MC2 and 2 more.');
     expect(landedMessage([entry({ itemId: null })], activities)).toBe('Paolo Reyes changed the runsheet.');
     expect(landedMessage([], activities)).toBeNull();
-  });
-
-  it('tints only activities still in the plan', () => {
-    expect(Array.from(flashIds([entry({}), entry({ itemId: 99_999 }), entry({ itemId: null })], activities))).toEqual([ACT.mc2]);
   });
 });
 

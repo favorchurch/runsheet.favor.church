@@ -60,3 +60,24 @@ export const liveEditFixtures: Record<string, ComponentType> = {
   'R6-P18': dynamic(() => screens().then((m) => m.R6NoServiceToday)),
   'R6-P19': dynamic(() => screens().then((m) => m.R6Loading)),
 };
+
+/**
+ * Motion renders (SPEC 14.15, renders/MG-*) for the activity swipe, quiet remote changes and the live
+ * workspace. The swipe renders open a row by initial state, so they hold still for a screenshot. The
+ * viewport sizes (320, landscape) come from the capture, not the fixture.
+ */
+export const workspaceMotionFixtures: Record<string, ComponentType> = {
+  'MG-01': screen({ service: 'sun9b', swiped: { id: ACT.fastSongs, side: 'start' } }),
+  'MG-02': screen({ service: 'sun9b', swiped: { id: ACT.fastSongs, side: 'end' } }),
+  'MG-03': screen({ service: 'sun9b', expanded: [ACT.fastSongs], swiped: { id: ACT.fastSongs, side: 'end' }, reveal: ACT.fastSongs }),
+  'MG-04': screen({ service: 'sun9b', confirmDelete: ACT.fastSongs }),
+  'MG-05': screen({ service: 'sun9b', swiped: { id: ACT.fastSongs, side: 'end' }, act: 'delete' }),
+  'MG-06': screen({ service: 'sun9b', swiped: { id: ACT.fastSongs, side: 'end' }, act: 'duplicate' }),
+  'MG-17': dynamic(() => import('@/v3/awareness/fixtures/screens').then((m) => m.MG17RemoteChangeQuiet)),
+  'MG-39': screen({ entry: 'tab' }),
+  'MG-40': screen({ entry: 'tab', editing: true, swiped: { id: ACT.ministry, side: 'end' } }),
+  'MG-41': screen({ entry: 'tab', hideEarlier: true }),
+  'MG-42': screen({ role: 'volunteer', service: 'sun9', expanded: [ACT.ministry] }),
+  'MG-47': screen({ service: 'sun9b', swiped: { id: 4, side: 'end' } }),
+  'MG-48': screen({ service: 'sun9b', swiped: { id: 3, side: 'end' } }),
+};
