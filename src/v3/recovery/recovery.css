@@ -8,7 +8,7 @@
   color: var(--bg);
   border-color: var(--bg);
 }
-@media (max-width: 899.98px) {
+@media (max-width: 899px) {
   .v3 .v3-recovery-note {
     margin-top: var(--s4);
   }
