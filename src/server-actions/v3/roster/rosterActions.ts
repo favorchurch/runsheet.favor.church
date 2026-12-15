@@ -211,7 +211,8 @@ export async function respondToAssignment(input: {
     writeFailed = true;
     console.error('[v3-roster] Rock rejected the response', error instanceof Error ? error.message : error);
   }
-  if (!writeFailed) revalidatePath('/', 'layout');
+  // A PUT that threw may still have been applied by Rock, so cached tabs refresh whether or not it succeeded.
+  revalidatePath('/roster');
 
   // Rock is the source of truth: report what it now holds, never the request.
   let after: AttendanceRow | null | undefined;

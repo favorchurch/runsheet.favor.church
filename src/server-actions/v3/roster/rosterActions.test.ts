@@ -466,20 +466,45 @@ describe('getMyAssignments runsheet lookup', () => {
 });
 
 describe('respondToAssignment refreshes cached tabs', () => {
-  it('revalidates the layout once Rock accepts the response', async () => {
+  it('revalidates the roster once Rock accepts the response', async () => {
     const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
     expect(res.success).toBe(true);
-    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+    expect(revalidate).not.toHaveBeenCalledWith('/', 'layout');
   });
 
   it('revalidates once Rock accepts a decline with its reason', async () => {
     const res = await respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 729 });
     expect(res.success).toBe(true);
-    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+    expect(revalidate).not.toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates once when Rock rejects the write, since a failed PUT may still have been applied', async () => {
+    mockPut.mockRejectedValueOnce(new Error('400 Bad Request') as never);
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res.success).toBe(false);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+    expect(revalidate).not.toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates once when a PUT that threw was applied and the read-back confirms it', async () => {
+    mockPut.mockImplementationOnce(async (url: any, params: any) => {
+      await fakePut(url, params);
+      throw new Error('timed out');
+    });
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
   });
 
   it('does not revalidate a response refused before any write', async () => {
     await respondToAssignment({ attendanceId: 601, response: 'accept' });
+    expect(mockPut).not.toHaveBeenCalled();
     expect(revalidate).not.toHaveBeenCalled();
   });
 
@@ -487,13 +512,6 @@ describe('respondToAssignment refreshes cached tabs', () => {
     const res = await respondToAssignment({ attendanceId: 502, response: 'accept' });
     expect(res.success).toBe(true);
     expect(mockPut).not.toHaveBeenCalled();
-    expect(revalidate).not.toHaveBeenCalled();
-  });
-
-  it('does not revalidate when Rock refuses the write', async () => {
-    mockPut.mockRejectedValueOnce(new Error('400 Bad Request') as never);
-    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
-    expect(res.success).toBe(false);
     expect(revalidate).not.toHaveBeenCalled();
   });
 });
