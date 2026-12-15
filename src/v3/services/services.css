@@ -319,6 +319,9 @@
   .v3 .v3-svcs-new {
     grid-column: auto;
   }
+  .v3 .v3-svcs-acts {
+    grid-column: auto;
+  }
 }
 
 /* ---------- batch create (T18; src/v3/batch) ---------- */
