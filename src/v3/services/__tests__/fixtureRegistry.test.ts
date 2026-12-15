@@ -14,6 +14,7 @@ import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
 import { motionFixtures } from '@/v3/motion/fixtures';
+import { reorderFixtures } from '@/v3/live-edit/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -34,6 +35,7 @@ describe('fixture registry', () => {
     rev5Fixtures,
     motionFixtures,
     workspaceMotionFixtures,
+    reorderFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -50,6 +52,15 @@ describe('fixture registry', () => {
     const ids = ['MG-01', 'MG-02', 'MG-03', 'MG-04', 'MG-05', 'MG-06', 'MG-17', 'MG-39', 'MG-40', 'MG-41', 'MG-42', 'MG-47', 'MG-48'];
     expect(Object.keys(workspaceMotionFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(workspaceMotionFixtures[id]);
+  });
+
+  it('serves the reordering renders MG-07 to MG-16, MG-18, MG-43, MG-46 and MG-D1 to MG-D4', () => {
+    const ids = [
+      ...['07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '18', '43', '46'].map((n) => `MG-${n}`),
+      ...['D1', 'D2', 'D3', 'D4'].map((n) => `MG-${n}`),
+    ];
+    expect(Object.keys(reorderFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(reorderFixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {

@@ -26,6 +26,7 @@ import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from './types';
+import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
 import { PresenceAvatars, useServiceUpdates } from '@/v3/awareness';
 import { awarenessClient } from '@/v3/awareness/client';
@@ -189,6 +190,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
   const [editingItemId, setEditingItemId] = useState<number | null>(null);
+  // SPEC 14.9: while the order is being rearranged the toast for someone else's change waits for Done.
+  const [reordering, setReordering] = useState(false);
   const awareness = useServiceUpdates({
     channelId,
     activities: plan.activities,
@@ -196,6 +199,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     onRemoteChange: router.refresh,
     editingItemId,
     loadedAt: plan.loadedAt,
+    hold: reordering,
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const historyItems = useMemo<MenuItem[]>(
@@ -210,7 +214,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
   const navigate = useCallback((href: string) => router.push(href), [router]);
 
   return (
-    <>
+    <PersonContext.Provider value={identity?.personId}>
+    <ReorderingContext.Provider value={setReordering}>
       <ServiceActionsHost
         plan={plan}
         api={api}
@@ -273,6 +278,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
         readFirst={live.readFirst}
       />
       {/* end T12 */}
-    </>
+    </ReorderingContext.Provider>
+    </PersonContext.Provider>
   );
 }
