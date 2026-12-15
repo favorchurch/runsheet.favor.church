@@ -327,34 +327,36 @@ export function HomeScreen({
 
   return (
     <SwipeScope host={swiping.host}>
-      {online ? null : <OfflineStrip loadedAt={loadedAt} />}
-      <PageHeader title="Home" sub={sub} />
-      <div className="v3-page">
-        {events && (events.permissions.suggestCampuses.length || events.permissions.reviewCampuses.length) ? (
-          <div className="v3-home-events">
-            <events.ui.SuggestEventEntry permissions={events.permissions} />
-            <events.ui.PendingSuggestionsLink permissions={events.permissions} />
+      <div className="v3-home-screen">
+        {online ? null : <OfflineStrip loadedAt={loadedAt} />}
+        <PageHeader title="Home" sub={sub} />
+        <div className="v3-page">
+          {events && (events.permissions.suggestCampuses.length || events.permissions.reviewCampuses.length) ? (
+            <div className="v3-home-events">
+              <events.ui.SuggestEventEntry permissions={events.permissions} />
+              <events.ui.PendingSuggestionsLink permissions={events.permissions} />
+            </div>
+          ) : null}
+          {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}
+          <div className="v3-cols">
+            {canPlan ? (
+              <>
+                <div>
+                  {planning}
+                  {changed}
+                </div>
+                <div className="v3-side">{servingSection(stripNext ? 'v3-only-desk' : undefined)}</div>
+              </>
+            ) : (
+              <>
+                <div>
+                  {servingSection()}
+                  {changed}
+                </div>
+                <div className="v3-side">{planning}</div>
+              </>
+            )}
           </div>
-        ) : null}
-        {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}
-        <div className="v3-cols">
-          {canPlan ? (
-            <>
-              <div>
-                {planning}
-                {changed}
-              </div>
-              <div className="v3-side">{servingSection(stripNext ? 'v3-only-desk' : undefined)}</div>
-            </>
-          ) : (
-            <>
-              <div>
-                {servingSection()}
-                {changed}
-              </div>
-              <div className="v3-side">{planning}</div>
-            </>
-          )}
         </div>
       </div>
       <AssignmentSheets responses={responses} actions={actions} offline={!online} />

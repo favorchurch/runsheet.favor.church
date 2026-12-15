@@ -67,6 +67,15 @@ describe('no row tint for a remote change (S2)', () => {
   });
 });
 
+describe('popover surface', () => {
+  it('is an opaque surface with a border and shadow, with no resting opacity', () => {
+    expect(all('.v3-pop')).toMatch(/background:\s*var\(--surface\);/);
+    expect(all('.v3-pop')).toMatch(/border:\s*1px solid var\(--ink\);/);
+    expect(all('.v3-pop')).toMatch(/box-shadow:\s*var\(--shadow\);/);
+    expect(all('.v3-pop')).not.toMatch(/opacity|rgba|color-mix|backdrop/);
+  });
+});
+
 describe('sheet and toast surfaces', () => {
   it('shows the grabber and stops the header scrolling the page only under 600', () => {
     expect(all('.v3-grab')).toMatch(/display:\s*none;/);

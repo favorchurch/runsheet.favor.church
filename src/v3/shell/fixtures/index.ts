@@ -7,6 +7,7 @@ const shell = () => import('./M01');
 const signin = () => import('@/v3/signin/fixtures');
 const rail = () => import('./N');
 const transition = () => import('./TabTransition');
+const services = () => import('@/v3/services/fixtures/ServicesFixtures');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
@@ -17,6 +18,11 @@ export const shellFixtures: Record<string, ComponentType> = {
   M45: dynamic(() => signin().then((m) => m.SignInNoAccess)),
   'signin-opening': dynamic(() => signin().then((m) => m.SignInOpening)),
   'signin-offline': dynamic(() => signin().then((m) => m.SignInOffline)),
+  'signin-checking': dynamic(() => signin().then((m) => m.SignInChecking)),
+  'signin-failed-long-email': dynamic(() => signin().then((m) => m.SignInAccessCheckFailedLongEmail)),
+  'signin-no-access-long-email': dynamic(() => signin().then((m) => m.SignInNoAccessLongEmail)),
+  // Services for a planner with one campus: the second line reads "Manila campus" (T3).
+  'services-one-campus': dynamic(() => services().then((m) => m.ServicesOneCampus)),
   N01: dynamic(() => rail().then((m) => m.N01RailHome)),
   N02: dynamic(() => rail().then((m) => m.N02RailRoster)),
   N03: dynamic(() => rail().then((m) => m.N03RailCollapsed)),

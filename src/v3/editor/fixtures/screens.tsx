@@ -69,11 +69,22 @@ function fixtureSave(mode: SaveMode): FieldSaveTransport {
   };
 }
 
-function EditingWorkspace({ mode, offline = false, initial }: { mode: SaveMode; offline?: boolean; initial: UseActivityEditingOptions['initial'] }) {
-  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
+function EditingWorkspace({
+  mode,
+  offline = false,
+  quiet = false,
+  initial,
+}: {
+  mode: SaveMode;
+  offline?: boolean;
+  /** The timeline as the motion renders draw it: changes already seen, no preacher notes row. */
+  quiet?: boolean;
+  initial: UseActivityEditingOptions['initial'];
+}) {
+  const plan = useMemo(() => fixturePlan({ canEdit: true, entitled: !quiet }), [quiet]);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const save = useMemo(() => fixtureSave(mode), [mode]);
-  const [seen, setSeen] = useState(false);
+  const [seen, setSeen] = useState(quiet);
   const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, services: SERVICES, initial });
   return (
     <AppShell user={MARA} rosterCount={1} current="services">
@@ -139,17 +150,17 @@ const FAST_SONGS = { editingId: ACT.fastSongs } as const;
 
 /** MG-32 "Editor growing from the row, mid-transition". */
 export function MG32EditorGrowMid() {
-  return <EditingWorkspace mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 0.63, opacity: 1 } }} />;
+  return <EditingWorkspace quiet mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 0.63, opacity: 1 } }} />;
 }
 
 /** MG-33, MG-D6, MG-T3 "Editor open", the row held on the sunk colour beside the panel or column. */
 export function MG33EditorOpen() {
-  return <EditingWorkspace mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 1, opacity: 1 } }} />;
+  return <EditingWorkspace quiet mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 1, opacity: 1 } }} />;
 }
 
 /** MG-34 "Editor collapsing back into the row, mid-transition", content already fading. */
 export function MG34EditorReturnMid() {
-  return <EditingWorkspace mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'collapse', progress: 0.8, opacity: 0.35 } }} />;
+  return <EditingWorkspace quiet mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'collapse', progress: 0.8, opacity: 0.35 } }} />;
 }
 
 /** D07 "Bulk edit": the same plan as a grid, everything saved. */

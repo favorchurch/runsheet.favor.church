@@ -5,18 +5,20 @@ import { M38Share } from '@/v3/actions/fixtures/screens';
 import { MotionProvider } from '@/v3/motion';
 import { M16ViewPopover } from '@/v3/workspace/fixtures/screens';
 import { holdAnimationsAt } from './hold';
-
-/** Where each still is held: a sheet part way up, a popover part way through its fade. */
-export const SHEET_RISING_MS = 110;
-export const POPOVER_OPENING_MS = 45;
+import { POPOVER_OPENING_MS, SHEET_RISING_MS } from './holdTimes';
 
 /** How long a fixture waits for its overlay to appear before it stops looking. */
 const GIVE_UP_MS = 4000;
 
 function AfterMount({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  // The provider marks the page with its mode in an effect of its own, which runs after this one.
-  useEffect(() => setReady(true), []);
+  // While hydrating, the provider still reads the server's answer for the system reduce-motion
+  // setting, so an overlay that opens on mount would play in the wrong mode. One frame later the
+  // setting is read and the provider has marked the page with its mode.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => setReady(true));
+    return () => cancelAnimationFrame(frame);
+  }, []);
   return ready ? <>{children}</> : null;
 }
 
@@ -46,7 +48,7 @@ function HeldFrame({ children, overlay, atMs, prepare }: { children: ReactNode; 
   }, [atMs, overlay, prepare]);
 
   return (
-    <MotionProvider preference="expressive">
+    <MotionProvider>
       <AfterMount>
         <div ref={root} className="contents">
           {children}

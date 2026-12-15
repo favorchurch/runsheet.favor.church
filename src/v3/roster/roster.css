@@ -393,6 +393,14 @@
 }
 
 /* ---------- Roster ---------- */
+/* Under 900 the deep green page bar stays pinned while the calendar and list scroll under it. */
+@media (max-width: 899px) {
+  .v3 .v3-roster-screen > .v3-top {
+    position: sticky;
+    top: 0;
+    z-index: var(--z-bar);
+  }
+}
 .v3 .v3-roster {
   display: flex;
   flex-direction: column;

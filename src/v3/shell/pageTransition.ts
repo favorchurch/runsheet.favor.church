@@ -20,7 +20,9 @@ const isPage = (node: Node): node is Element => node instanceof Element && !SKIP
  * header and fades what is under it.
  */
 function pageBodyElements(added: Element): Element[] {
-  if (added.classList.contains('v3-ws')) return Array.from(added.children).filter((child) => child.tagName !== 'HEADER');
+  // A screen root that holds its own bars (a workspace, or the Roster wrapper) keeps them and fades what is under them.
+  const holdsBars = added.classList.contains('v3-ws') || Array.from(added.children).some(isBar);
+  if (holdsBars) return Array.from(added.children).filter((child) => !isBar(child));
   return [added];
 }
 
