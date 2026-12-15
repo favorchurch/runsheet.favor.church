@@ -66,6 +66,19 @@ describe('editor motion fixtures (MG-32, MG-33, MG-34, MG-D6, MG-T3)', () => {
     expect(animate()).toEqual([]);
   });
 
+  it.each([
+    ['MG-32', MG32EditorGrowMid],
+    ['MG-33', MG33EditorOpen],
+    ['MG-34', MG34EditorReturnMid],
+  ])('%s draws the timeline behind the editor without the change strip or the preacher notes row, so nothing crosses the clip edge', (_id, Screen) => {
+    const { section } = frame();
+    const { container } = render(<Screen />);
+    expect(section()).toBeInTheDocument();
+    expect(container.querySelector('.v3-chg-bar')).toBeNull();
+    expect(container).not.toHaveTextContent(/changes since you last opened/i);
+    expect(container).not.toHaveTextContent('Preacher notes');
+  });
+
   it('MG-34 draws the editor mostly collapsed into the row with its content fading', () => {
     const { animate, section } = frame();
     render(<MG34EditorReturnMid />);
