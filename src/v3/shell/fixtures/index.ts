@@ -6,6 +6,7 @@ import type { ComponentType } from 'react';
 const shell = () => import('./M01');
 const signin = () => import('@/v3/signin/fixtures');
 const rail = () => import('./N');
+const transition = () => import('./TabTransition');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
@@ -23,4 +24,7 @@ export const shellFixtures: Record<string, ComponentType> = {
   N05: dynamic(() => signin().then((m) => m.SignInSignedOut)),
   N06: dynamic(() => signin().then((m) => m.SignInNoAccess)),
   N07: dynamic(() => shell().then((m) => m.M01HomeVolunteer)),
+  // Navigation stills (SPEC 14.3 C2, C3): the real fade through and mark slide, held part way.
+  'MG-35': dynamic(() => transition().then((m) => m.TabTransitionMid)),
+  'MG-36': dynamic(() => transition().then((m) => m.OpenServiceMid)),
 };

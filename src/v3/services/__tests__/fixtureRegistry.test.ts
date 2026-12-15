@@ -15,6 +15,7 @@ import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
 import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
+import { uiFixtures } from '@/v3/ui/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -36,6 +37,7 @@ describe('fixture registry', () => {
     motionFixtures,
     workspaceMotionFixtures,
     reorderFixtures,
+    uiFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
