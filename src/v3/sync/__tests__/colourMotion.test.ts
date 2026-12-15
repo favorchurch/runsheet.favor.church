@@ -276,7 +276,12 @@ describe('no inline style animates a colour in the owned V3 source (SPEC 14.20 S
 
   it('finds the V3 components and their inline styles', () => {
     expect(files).toEqual(
-      expect.arrayContaining(['src/v3/bulk/BulkGrid.tsx', 'src/v3/cell-bar/CellBar.tsx', 'src/v3/shell/AppShell.tsx']),
+      expect.arrayContaining([
+        'src/v3/bulk/BulkGrid.tsx',
+        'src/v3/cell-bar/CellBar.tsx',
+        'src/v3/shell/AppShell.tsx',
+        'src/v3/ui/uiMotion.ts',
+      ]),
     );
   });
 
