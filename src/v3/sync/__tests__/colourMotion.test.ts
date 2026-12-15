@@ -119,8 +119,8 @@ function blankComments(source: string): string {
 const INLINE_TRANSITION =
   /(?:(?<![\w$.])|\.style\.)(?:Webkit|Moz|ms)?([Tt]ransition(?:-?[Pp]roperty)?)['"]?\s*[:=]|\.setProperty\(\s*['"]([Tt]ransition(?:-?[Pp]roperty)?)['"]\s*,/g;
 
-/** The source from 'start' to the end of its value: the first , ; ) ] or } outside brackets and strings. */
-function valueSpan(source: string, start: number): string {
+/** The source from 'start' to the end of its value: the first ; ) ] or } outside brackets and strings, and the first comma too when 'commas' is set. */
+function valueSpan(source: string, start: number, commas = true): string {
   let depth = 0;
   let quote: string | undefined;
   let end = start;
@@ -136,7 +136,7 @@ function valueSpan(source: string, start: number): string {
     } else if (')]}'.includes(char)) {
       if (depth === 0) break;
       depth--;
-    } else if ((char === ',' || char === ';') && depth === 0) {
+    } else if ((char === ';' || (commas && char === ',')) && depth === 0) {
       break;
     }
   }
@@ -184,8 +184,60 @@ function templateColourMotion(source: string): string[] {
   });
 }
 
-/** Colour a source file animates through an inline transition or a stylesheet in a template literal. */
-const sourceMotion = (source: string): string[] => [...inlineColourMotion(source), ...templateColourMotion(source)];
+/** Names an animate call receives in one source: element.animate arguments and motion wrapper arguments alike. */
+function animateArguments(source: string): Set<string> {
+  const code = blankComments(source);
+  return new Set(
+    [...code.matchAll(/\.animate\(/g)].flatMap((match) =>
+      [...valueSpan(code, (match.index ?? 0) + match[0].length, false).matchAll(/[A-Za-z_$][\w$]*/g)].map((name) => name[0]),
+    ),
+  );
+}
+
+/** Colour keys in a keyframe list that starts at 'bodyStart' in code, as 'line animate keyframe: property'. */
+function keyframeColours(code: string, bodyStart: number, list: string): string[] {
+  return [...list.matchAll(/['"]?([A-Za-z-]+)['"]?\s*:/g)].flatMap((key) => {
+    const property = key[1].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+    return COLOUR_PROPERTY.test(property)
+      ? [`${lineAt(code, bodyStart + (key.index ?? 0))} animate keyframe: ${property}`]
+      : [];
+  });
+}
+
+/** Colour keys in the keyframe lists written inside animate calls. */
+function animateLiteralColours(source: string): string[] {
+  const code = blankComments(source);
+  return [...code.matchAll(/\.animate\(/g)].flatMap((match) => {
+    const start = (match.index ?? 0) + match[0].length;
+    const args = valueSpan(code, start, false);
+    return [...args.matchAll(/\[/g)].flatMap((open) => {
+      const bodyStart = start + (open.index ?? 0) + 1;
+      return keyframeColours(code, bodyStart, valueSpan(code, bodyStart, false));
+    });
+  });
+}
+
+/** Colour keys in array constants that an animate call receives by name, such as OPAQUE or GONE. */
+function keyframeConstantColours(source: string, animated: Set<string>): string[] {
+  const code = blankComments(source);
+  return [...code.matchAll(/\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*(?::[^=;]*)?=\s*\[/g)].flatMap((match) => {
+    if (!animated.has(match[1])) return [];
+    const bodyStart = (match.index ?? 0) + match[0].length;
+    return keyframeColours(code, bodyStart, valueSpan(code, bodyStart, false));
+  });
+}
+
+/** Colour keyframes an animate call receives: the lists it contains, and the array constants it names. */
+function animateColourMotion(source: string, animated: Set<string> = animateArguments(source)): string[] {
+  return [...animateLiteralColours(source), ...keyframeConstantColours(source, animated)];
+}
+
+/** Colour a source file animates through an inline transition, a stylesheet in a template literal or a keyframe. */
+const sourceMotion = (source: string, animated: Set<string> = animateArguments(source)): string[] => [
+  ...inlineColourMotion(source),
+  ...templateColourMotion(source),
+  ...animateColourMotion(source, animated),
+];
 
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
@@ -228,8 +280,9 @@ describe('no inline style animates a colour in the owned V3 source (SPEC 14.20 S
     );
   });
 
-  it('sets no inline transition or template-literal stylesheet that animates a colour', () => {
-    expect(files.flatMap((rel) => sourceMotion(read(rel)).map((finding) => `${rel}:${finding}`))).toEqual([]);
+  it('sets no inline transition, template stylesheet or keyframe that animates a colour', () => {
+    const animated = new Set(files.flatMap((rel) => [...animateArguments(read(rel))]));
+    expect(files.flatMap((rel) => sourceMotion(read(rel), animated).map((finding) => `${rel}:${finding}`))).toEqual([]);
   });
 });
 
@@ -269,6 +322,25 @@ describe('inline colour motion detector', () => {
   });
 });
 
+describe('animate call detector', () => {
+  it.each([
+    ["el.animate([{ backgroundColor: 'red' }, { backgroundColor: 'blue' }], 300);", ['1 animate keyframe: background-color', '1 animate keyframe: background-color']],
+    ["el.animate([{ transform: 'none', opacity: 0 }], 200);", []],
+    ['el.animate(frames, 200);', []],
+    ["motion.animate(panel, [{ color: 'red' }], 'effects');", ['1 animate keyframe: color']],
+    ["motion.animate(panel, OPAQUE, 'effects', { fill: 'both' });", []],
+    ["el.animate(\n  [{ fill: 'red' }],\n  300,\n);", ['2 animate keyframe: fill']],
+    ["const FADE = [{ color: 'red' }, { color: 'blue' }];\nmotion.animate(el, FADE, 'effects');", ['1 animate keyframe: color', '1 animate keyframe: color']],
+    ["const FADE = [{ color: 'red' }];\nconst unused = FADE;", []],
+    ["const BOTH = { fill: 'both' } as const;\nel.animate([{ opacity: 0 }], BOTH);", []],
+    ["const FADE = [{ 'background-color': 'red' }];\nel.animate(FADE, 300);", ['1 animate keyframe: background-color']],
+    ["el.animate([{ borderTopColor: 'red' }, { outlineColor: 'blue' }, { boxShadow: '0 0 1px red' }], 200);", ['1 animate keyframe: border-top-color', '1 animate keyframe: outline-color', '1 animate keyframe: box-shadow']],
+    ["const OPAQUE = [{ opacity: 0 }, { opacity: 1 }];\nmotion.animate(scrim, OPAQUE, 'effects');", []],
+  ])('%s', (source, expected) => {
+    expect(animateColourMotion(source)).toEqual(expected);
+  });
+});
+
 describe('stylesheet in a template literal detector', () => {
   it.each([
     ['const css = `.row { transition: background-color 1s; }`;', ['1 transition: background-color']],
@@ -279,9 +351,10 @@ describe('stylesheet in a template literal detector', () => {
   });
 
   it('sourceMotion reads inline transitions and template stylesheets alike', () => {
-    expect(sourceMotion('const a = { transition: `color 1s` };\nconst css = `.row { transition: fill 1s; }`;')).toEqual([
+    expect(sourceMotion("const a = { transition: `color 1s` };\nconst css = `.row { transition: fill 1s; }`;\nel.animate([{ color: 'red' }], 300);")).toEqual([
       '1 transition: color',
       '2 transition: fill',
+      '3 animate keyframe: color',
     ]);
   });
 });
