@@ -1,0 +1,278 @@
+/**
+ * @jest-environment jsdom
+ */
+/* eslint-disable @next/next/no-html-link-for-pages -- plain anchors stand in for the app's links, some deliberately not internal pages */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { usePathname } from 'next/navigation';
+import { AppShell } from '../AppShell';
+import { PageHeader } from '../PageHeader';
+import { LEAVE_GIVE_UP_MS } from '../pageTransition';
+import { RESTORE_GIVE_UP_MS } from '../scrollMemory';
+
+jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
+const mockPathname = jest.mocked(usePathname);
+
+const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
+
+function Page({ title }: { title: string }) {
+  return (
+    <>
+      <PageHeader title={title} sub="Sub" />
+      <div className="v3-page">
+        <a href="/services/12">Open a service</a>
+        <a href="https://example.org/x">Elsewhere</a>
+        <a href="/services/12" target="_blank" rel="noreferrer">
+          New tab
+        </a>
+        <a href="/api/auth/logout">Sign out</a>
+        <a href="#top">Top</a>
+      </div>
+    </>
+  );
+}
+
+const shell = (children: React.ReactNode, props: Partial<Parameters<typeof AppShell>[0]> = {}) => (
+  <AppShell user={USER} {...props}>
+    {children}
+  </AppShell>
+);
+
+const main = () => screen.getByRole('main');
+const tab = (name: string) => within(document.querySelector('.v3-tabbar') as HTMLElement).getByRole('link', { name });
+
+// jsdom cannot navigate: stop the browser's own part of a click, which the shell never depends on.
+const stopNavigation = (event: Event) => event.preventDefault();
+
+beforeEach(() => {
+  mockPathname.mockReturnValue('/');
+  jest.useFakeTimers();
+  document.addEventListener('click', stopNavigation);
+});
+afterEach(() => {
+  document.removeEventListener('click', stopNavigation);
+  jest.useRealTimers();
+});
+
+describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
+  it.each([
+    ['/', 0],
+    ['/roster', 1],
+    ['/services', 2],
+    ['/runsheet', 3],
+    ['/services/9', 3],
+  ])('puts the mark in both bars at destination %p, index %p', (path, index) => {
+    mockPathname.mockReturnValue(path);
+    const { container } = render(shell(<Page title="Home" />));
+    const marks = container.querySelectorAll<HTMLElement>('.v3-mark');
+    expect(marks).toHaveLength(2);
+    expect(Array.from(marks, (m) => m.parentElement?.className)).toEqual(['v3-nav', 'v3-tabbar v3-chrome']);
+    marks.forEach((mark) => {
+      expect(mark.style.getPropertyValue('--i')).toBe(String(index));
+      expect(mark).toHaveAttribute('aria-hidden', 'true');
+      expect(mark).not.toHaveAttribute('data-none');
+    });
+  });
+
+  it('keeps one mark element across a change of destination, so it can slide', () => {
+    const { container, rerender } = render(shell(<Page title="Home" />, { current: 'home' }));
+    const before = Array.from(container.querySelectorAll('.v3-mark'));
+    rerender(shell(<Page title="Roster" />, { current: 'roster' }));
+    const after = Array.from(container.querySelectorAll<HTMLElement>('.v3-mark'));
+    expect(after).toEqual(before);
+    after.forEach((mark) => expect(mark.style.getPropertyValue('--i')).toBe('1'));
+  });
+
+  it('hides the mark where no destination is current', () => {
+    mockPathname.mockReturnValue('/create');
+    const { container } = render(shell(<Page title="Create" />));
+    container.querySelectorAll('.v3-mark').forEach((mark) => expect(mark).toHaveAttribute('data-none'));
+  });
+
+  it('leaves the bars as they were: the same links, no extra controls', () => {
+    render(shell(<Page title="Home" />));
+    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(4);
+    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(4);
+  });
+});
+
+describe('the old body fades out from the tap (SPEC 14.3 C2)', () => {
+  it('marks main as leaving when a tab is tapped, and hands the body back when the path changes', () => {
+    const { rerender } = render(shell(<Page title="Home" />));
+    expect(main()).not.toHaveAttribute('data-leaving');
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+
+    mockPathname.mockReturnValue('/roster');
+    rerender(shell(<Page title="Roster" />));
+    expect(main()).not.toHaveAttribute('data-leaving');
+  });
+
+  it('does the same for a link in the page, such as a service row or the back arrow', () => {
+    render(shell(<Page title="Services" />));
+    fireEvent.click(screen.getByRole('link', { name: 'Open a service' }));
+    expect(main()).toHaveAttribute('data-leaving');
+  });
+
+  it('does not start for a tap that opens nothing new in the app', () => {
+    render(shell(<Page title="Home" />));
+    fireEvent.click(tab('Home'));
+    expect(main()).not.toHaveAttribute('data-leaving');
+    fireEvent.click(screen.getByRole('link', { name: 'Elsewhere' }));
+    fireEvent.click(screen.getByRole('link', { name: 'New tab' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Sign out' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Top' }));
+    fireEvent.click(tab('Roster'), { metaKey: true });
+    fireEvent.click(tab('Roster'), { ctrlKey: true });
+    fireEvent.click(tab('Roster'), { shiftKey: true });
+    fireEvent.click(tab('Roster'), { button: 1 });
+    expect(main()).not.toHaveAttribute('data-leaving');
+  });
+
+  it('gives the body back if the new page never comes', () => {
+    render(shell(<Page title="Home" />));
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    act(() => jest.advanceTimersByTime(LEAVE_GIVE_UP_MS - 1));
+    expect(main()).toHaveAttribute('data-leaving');
+    act(() => jest.advanceTimersByTime(2));
+    expect(main()).not.toHaveAttribute('data-leaving');
+  });
+
+  it('does not change the bars: the page bar and tab bar carry no leaving state', () => {
+    render(shell(<Page title="Home" />));
+    fireEvent.click(tab('Roster'));
+    expect(document.querySelector('.v3-top')).not.toHaveAttribute('data-leaving');
+    expect(document.querySelector('.v3-tabbar')).not.toHaveAttribute('data-leaving');
+    expect(document.querySelector('.v3-top')?.closest('[data-leaving]')).toBe(main());
+  });
+});
+
+describe('the new body fades in (SPEC 14.3 C2, C13)', () => {
+  const faded = () => Array.from(main().querySelectorAll('[data-fade]'), (el) => el.className || el.tagName);
+
+  it('marks a body put into main, and never the page bar or the offline strip', async () => {
+    const { rerender } = render(shell(<Page title="Home" />));
+    // The page that was there from the start is not faded.
+    expect(faded()).toEqual([]);
+
+    rerender(
+      shell(
+        <>
+          <div className="v3-offline-strip" role="status">
+            Offline
+          </div>
+          <Page title="Roster" key="roster" />
+        </>,
+      ),
+    );
+    await act(async () => undefined);
+    expect(main().querySelector('.v3-top')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-offline-strip')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-page')).toHaveAttribute('data-fade');
+  });
+
+  it('marks what is under a workspace bar and leaves the bar alone', async () => {
+    const { rerender } = render(shell(<Page title="Services" />));
+    rerender(
+      shell(
+        <div className="v3-ws">
+          <header className="v3-svc-top">Bar</header>
+          <div className="v3-ws-page">Body</div>
+          <button type="button" className="v3-fab">
+            View
+          </button>
+        </div>,
+      ),
+    );
+    await act(async () => undefined);
+    expect(main().querySelector('.v3-ws')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('header')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-ws-page')).toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-fab')).toHaveAttribute('data-fade');
+  });
+
+  it('fades a body that replaces a loading state, and not one that is only updated', async () => {
+    const { rerender } = render(shell(<div className="v3-page v3-loading" />));
+    rerender(shell(<div className="v3-page v3-loaded" />));
+    await act(async () => undefined);
+    // React reuses the div for the same position and type, so a re-render alone adds nothing to fade.
+    expect(faded()).toEqual([]);
+    rerender(shell(<section className="v3-page v3-content" />));
+    await act(async () => undefined);
+    expect(faded()).toEqual(['v3-page v3-content']);
+  });
+});
+
+describe('Services returns at its scroll position (SPEC 14.3 C4)', () => {
+  const scrollTo = jest.fn();
+  let height = 3000;
+  const scrollAt = (y: number) => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+    act(() => {
+      window.dispatchEvent(new Event('scroll'));
+    });
+  };
+
+  beforeEach(() => {
+    scrollTo.mockReset();
+    window.scrollTo = scrollTo as unknown as typeof window.scrollTo;
+    height = 3000;
+    Object.defineProperty(document.documentElement, 'scrollHeight', { configurable: true, get: () => height });
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 800 });
+    jest.spyOn(window, 'requestAnimationFrame').mockImplementation((cb) => window.setTimeout(() => cb(performance.now()), 16));
+    jest.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => window.clearTimeout(id));
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  function leaveAndReturn(returnPath: string) {
+    mockPathname.mockReturnValue('/services');
+    const { rerender } = render(shell(<Page title="Services" />));
+    scrollAt(640);
+    mockPathname.mockReturnValue('/services/12');
+    rerender(shell(<Page title="Workspace" />));
+    // The new page scrolls itself to the top, which must not be what is remembered.
+    scrollAt(0);
+    mockPathname.mockReturnValue(returnPath);
+    rerender(shell(<Page title="Services" />));
+  }
+
+  it('puts the list back where it was left when the person comes back from a service', () => {
+    leaveAndReturn('/services');
+    expect(scrollTo).toHaveBeenCalledWith(0, 640);
+  });
+
+  it('waits for a list that is still loading to be tall enough, then scrolls once', () => {
+    height = 900;
+    leaveAndReturn('/services');
+    expect(scrollTo).not.toHaveBeenCalled();
+    height = 3000;
+    act(() => jest.advanceTimersByTime(40));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    expect(scrollTo).toHaveBeenCalledWith(0, 640);
+  });
+
+  it('scrolls as far as it can when the list never gets tall enough', () => {
+    height = 900;
+    leaveAndReturn('/services');
+    act(() => jest.advanceTimersByTime(RESTORE_GIVE_UP_MS + 40));
+    expect(scrollTo).toHaveBeenCalledWith(0, 100);
+  });
+
+  it('gives way to the person: a touch or key press ends the wait', () => {
+    height = 900;
+    leaveAndReturn('/services');
+    fireEvent.touchStart(window);
+    height = 3000;
+    act(() => jest.advanceTimersByTime(200));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('does not restore for a first visit or from another tab', () => {
+    mockPathname.mockReturnValue('/roster');
+    const { rerender } = render(shell(<Page title="Roster" />));
+    mockPathname.mockReturnValue('/services');
+    rerender(shell(<Page title="Services" />));
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});

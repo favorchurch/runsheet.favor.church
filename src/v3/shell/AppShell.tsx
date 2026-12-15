@@ -2,11 +2,13 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { AccountDialog } from './AccountDialog';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
+import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
+import { useServicesScrollReturn } from './scrollMemory';
 import { ShellContext, type ShellContextValue } from './ShellContext';
 import type { ShellUser } from './shellUser';
 
@@ -23,6 +25,15 @@ export interface AppShellProps {
 
 function countLabel(count: number): string {
   return count === 1 ? '1 needs a response' : `${count} need a response`;
+}
+
+/**
+ * The mark of the current destination (SPEC 14.3 C2, C5). One element per bar slides to the current
+ * link on spatial-fast, and is the only thing in the bar that moves. The stylesheet reads --i.
+ */
+function NavMark({ current }: { current: DestinationId | null }) {
+  const index = DESTINATIONS.findIndex(({ id }) => id === current);
+  return <span className="v3-mark" aria-hidden="true" data-none={index < 0 ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
 }
 
 function NavLinks({ current, rosterCount }: { current: DestinationId | null; rosterCount: number }) {
@@ -56,6 +67,9 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
  */
 export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current }: AppShellProps) {
   const pathname = usePathname();
+  const mainRef = useRef<HTMLElement>(null);
+  const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
+  useServicesScrollReturn(pathname);
   const [override, setOverride] = useState<DestinationId | null>(null);
   const active = current === undefined ? (override ?? destinationFor(pathname)) : current;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
@@ -73,7 +87,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   return (
     <ShellContext.Provider value={shell}>
       <SkipLink />
-      <div className={cx('v3-shell', collapsed && 'v3-rail-min')}>
+      {/* The click handler only reads the tap, to start the old body fading out. It does not act on it. */}
+      {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
+      <div className={cx('v3-shell', collapsed && 'v3-rail-min')} onClick={onNavigate}>
         <aside className="v3-rail v3-chrome" aria-label="Sidebar">
           <div className="v3-brand-row">
             <span className="v3-brand">
@@ -96,6 +112,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           </div>
           <nav className="v3-nav" aria-label="Main">
             <NavLinks current={active} rosterCount={rosterCount} />
+            <NavMark current={active} />
           </nav>
           <button
             type="button"
@@ -112,12 +129,13 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           </button>
         </aside>
 
-        <main id="main" tabIndex={-1} className="v3-main">
+        <main id="main" ref={mainRef} tabIndex={-1} className="v3-main" data-leaving={leaving ? '' : undefined}>
           {children}
         </main>
 
         <nav className="v3-tabbar v3-chrome" aria-label="Main">
           <NavLinks current={active} rosterCount={rosterCount} />
+          <NavMark current={active} />
         </nav>
       </div>
       <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} />
