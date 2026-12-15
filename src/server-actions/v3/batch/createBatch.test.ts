@@ -478,7 +478,6 @@ describe('getBatchOptions', () => {
   });
 });
 
-
 describe('createBatch refreshes cached tabs after its own writes', () => {
   beforeEach(() => {
     asEditor();

@@ -54,6 +54,18 @@ describe('getMyAssignments reads in parallel', () => {
     expect(await pending).toEqual({ success: true, assignments: [] });
   });
 
+  it('logs nothing when RUNSHEET_PERF_LOG is unset', async () => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    delete process.env.RUNSHEET_PERF_LOG;
+    try {
+      jest.mocked(rockGet).mockResolvedValue([] as any);
+      await getMyAssignments(WINDOW);
+      expect(infoSpy).not.toHaveBeenCalled();
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
   it('times the roster read with its label only when RUNSHEET_PERF_LOG=1', async () => {
     const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
     process.env.RUNSHEET_PERF_LOG = '1';

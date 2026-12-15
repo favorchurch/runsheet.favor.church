@@ -405,7 +405,6 @@ describe('create, duplicate and delete', () => {
   });
 });
 
-
 describe('template edits refresh cached tabs', () => {
   beforeEach(() => {
     mockSession.mockResolvedValue(editor('MNL'));
@@ -439,6 +438,28 @@ describe('template edits refresh cached tabs', () => {
     const result = await deleteTemplate(mnlYouth);
     expect(result.success).toBe(true);
     expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('create refreshes cached tabs when copying fails after the channel exists', async () => {
+    mockBulkSave.mockRejectedValueOnce(new Error('Rock down') as never);
+    const result = await createTemplate({ name: 'Copy', campus: 'MNL', type: 'events', startFrom: { kind: 'template', templateId: mnlYouth } });
+    expect(result.success).toBe(false);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('settings refresh cached tabs when a write fails after the rename is saved', async () => {
+    jest.mocked(rockPost).mockRejectedValueOnce(new Error('Rock API error: 500') as never);
+    const result = await updateTemplateSettings(mnlYouth, { name: 'Renamed' });
+    expect(result.success).toBe(false);
+    expect(jest.mocked(rockPatch)).toHaveBeenCalledWith('/ContentChannels/' + mnlYouth, expect.objectContaining({ Name: expect.any(String) }));
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('delete does not refresh cached tabs when Rock refuses the delete', async () => {
+    jest.mocked(rockDelete).mockRejectedValueOnce(new Error('Rock API error: 500') as never);
+    const result = await deleteTemplate(mnlYouth);
+    expect(result.success).toBe(false);
+    expect(revalidate).not.toHaveBeenCalled();
   });
 
   it.each([

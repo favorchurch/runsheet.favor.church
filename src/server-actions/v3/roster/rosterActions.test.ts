@@ -444,7 +444,6 @@ describe('getRosterCounts', () => {
   });
 });
 
-
 describe('getMyAssignments runsheet lookup', () => {
   const rosterWindow = { from: '2099-01-01', to: '2099-01-31' };
   const lookupDown = (url: string, params?: any) =>

@@ -42,6 +42,19 @@ describe('listServices reads in parallel', () => {
     expect(await pending).toMatchObject({ ok: true, groups: [] });
   });
 
+  it('logs nothing when RUNSHEET_PERF_LOG is unset', async () => {
+    const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
+    delete process.env.RUNSHEET_PERF_LOG;
+    try {
+      jest.mocked(rockGet).mockResolvedValue([] as never);
+      jest.mocked(fetchGrowSchedules).mockResolvedValue([]);
+      await listServices();
+      expect(infoSpy).not.toHaveBeenCalled();
+    } finally {
+      infoSpy.mockRestore();
+    }
+  });
+
   it('times the services list with its label only when RUNSHEET_PERF_LOG=1', async () => {
     const infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
     process.env.RUNSHEET_PERF_LOG = '1';

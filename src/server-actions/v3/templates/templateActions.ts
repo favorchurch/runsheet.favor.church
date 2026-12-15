@@ -144,6 +144,8 @@ async function createWithRows(input: {
 }): Promise<TemplateResult<{ template: TemplateRecord; copyFailed?: true; defaultFailed?: true }>> {
   await ensureTemplateAttributes(rock);
   const id = await createRunsheetChannel(rock, input.channelName);
+  // The channel exists in Rock from here on, so cached tabs refresh even when a later step throws.
+  revalidatePath('/', 'layout');
   await applyAttributeWrites(rock, [
     { channelId: id, key: TEMPLATE_ATTRIBUTES.type.key, value: input.type },
     { channelId: id, key: TEMPLATE_ATTRIBUTES.name.key, value: input.name },
@@ -175,7 +177,6 @@ async function createWithRows(input: {
     }
   }
 
-  revalidatePath('/', 'layout');
   const template = await readRecord(id);
   if (!template) return invalid(FAILED);
   return { success: true, template, ...(copyFailed ? { copyFailed: true as const } : {}), ...(defaultFailed ? { defaultFailed: true as const } : {}) };
@@ -287,25 +288,29 @@ export async function updateTemplateSettings(
     }
 
     await ensureTemplateAttributes(rock);
-    const writes: AttributeWrite[] = [];
-    if (renamedTo !== null) {
-      // The legacy master keeps its exact Name so masterTemplateName lookups still find it.
-      if (!record.isLegacyMaster) {
-        await rock.patch(`/ContentChannels/${record.id}`, { Name: buildTemplateChannelName(record.campus, renamedTo) });
+    try {
+      const writes: AttributeWrite[] = [];
+      if (renamedTo !== null) {
+        // The legacy master keeps its exact Name so masterTemplateName lookups still find it.
+        if (!record.isLegacyMaster) {
+          await rock.patch(`/ContentChannels/${record.id}`, { Name: buildTemplateChannelName(record.campus, renamedTo) });
+        }
+        writes.push({ channelId: record.id, key: TEMPLATE_ATTRIBUTES.name.key, value: renamedTo });
       }
-      writes.push({ channelId: record.id, key: TEMPLATE_ATTRIBUTES.name.key, value: renamedTo });
-    }
-    const typeChanged = type !== record.type;
-    if (typeChanged || !record.migrated) {
-      writes.push({ channelId: record.id, key: TEMPLATE_ATTRIBUTES.type.key, value: type });
-    }
-    // Leave the old type's default first, so the new type never briefly has two.
-    if (record.isDefault && (typeChanged || input.isDefault === false)) await clearDefault(rock, record.id, record);
-    await applyAttributeWrites(rock, writes);
+      const typeChanged = type !== record.type;
+      if (typeChanged || !record.migrated) {
+        writes.push({ channelId: record.id, key: TEMPLATE_ATTRIBUTES.type.key, value: type });
+      }
+      // Leave the old type's default first, so the new type never briefly has two.
+      if (record.isDefault && (typeChanged || input.isDefault === false)) await clearDefault(rock, record.id, record);
+      await applyAttributeWrites(rock, writes);
 
-    // A default template keeps being the default of its (new) type unless told otherwise.
-    if (input.isDefault ?? record.isDefault) await setSoleDefault(rock, { id: record.id, campus: record.campus, type });
-    revalidatePath('/', 'layout');
+      // A default template keeps being the default of its (new) type unless told otherwise.
+      if (input.isDefault ?? record.isDefault) await setSoleDefault(rock, { id: record.id, campus: record.campus, type });
+    } finally {
+      // Rock keeps the writes that landed before a later one failed, so cached tabs refresh either way.
+      revalidatePath('/', 'layout');
+    }
 
     const template = await readRecord(record.id);
     return template ? { success: true, template } : invalid(FAILED);
@@ -376,11 +381,15 @@ export async function setDefaultTemplate(templateId: number): Promise<TemplateRe
     const { record } = gate;
 
     await ensureTemplateAttributes(rock);
-    if (!record.migrated) {
-      await applyAttributeWrites(rock, [{ channelId: record.id, key: TEMPLATE_ATTRIBUTES.type.key, value: record.type }]);
+    try {
+      if (!record.migrated) {
+        await applyAttributeWrites(rock, [{ channelId: record.id, key: TEMPLATE_ATTRIBUTES.type.key, value: record.type }]);
+      }
+      await setSoleDefault(rock, record);
+    } finally {
+      // Rock keeps the type write when setSoleDefault then fails, so cached tabs refresh either way.
+      revalidatePath('/', 'layout');
     }
-    await setSoleDefault(rock, record);
-    revalidatePath('/', 'layout');
 
     const template = await readRecord(record.id);
     return template ? { success: true, template } : invalid(FAILED);

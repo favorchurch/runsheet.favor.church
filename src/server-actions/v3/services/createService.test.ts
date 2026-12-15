@@ -524,7 +524,6 @@ describe('createService with an existing schedule', () => {
   });
 });
 
-
 describe('createService refreshes cached tabs after its own write', () => {
   beforeEach(() => {
     asEditor();
@@ -534,12 +533,22 @@ describe('createService refreshes cached tabs after its own write', () => {
   it('revalidates the layout once the runsheet is created on an existing schedule', async () => {
     const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 55 });
     expect(result).toMatchObject({ ok: true, existed: false });
+    expect(revalidate).toHaveBeenCalledTimes(1);
     expect(revalidate).toHaveBeenCalledWith('/', 'layout');
   });
 
   it('revalidates when it adds a schedule and then the runsheet', async () => {
     const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-24', newSchedule: once });
     expect(result).toMatchObject({ ok: true, scheduleCreated: true });
+    expect(revalidate).toHaveBeenCalledTimes(2);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates for the schedule it added even when the runsheet then fails', async () => {
+    create.mockResolvedValue({ success: false, error: 'Rock down' } as never);
+    const result = await createService({ campus: 'MNL', type: 'sunday', date: '2026-12-24', newSchedule: once });
+    expect(result).toMatchObject({ ok: false, code: 'runsheet_failed' });
+    expect(revalidate).toHaveBeenCalledTimes(1);
     expect(revalidate).toHaveBeenCalledWith('/', 'layout');
   });
 
