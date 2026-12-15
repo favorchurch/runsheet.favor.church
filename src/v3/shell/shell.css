@@ -3,11 +3,34 @@
  * under 900 (SPEC sections 4 and 5, revision 5). Builds on the .v3-shell, .v3-rail and .v3-tab
  * rules in src/v3/styles/v3.css. Values come only from tokens.css; the only literal lengths are
  * 1px and 2px hairlines. Selectors start at .v3 so they outrank v3.css whatever the load order.
+ *
+ * Static bars (SPEC 14.20 S1): the page bar, the tab bar and the rail never slide, fade, scale,
+ * resize or recolour over time. The only motion in them is the mark of the current item, which
+ * slides on spatial-fast. The page body fades through on navigation (14.3 C1 to C5 and C13).
  */
 
 .v3 {
   --page-max: calc(var(--side) + var(--s7) * 6 + var(--s6));
   --page-max-wide: calc(var(--side) * 2 + var(--s7) * 6 + var(--s6));
+  /* Fixed page bar heights (14.21 T1), built from scale tokens: 104 under 900, 115 from 900. */
+  --page-bar-h: calc(var(--row-min) + var(--cell));
+  --page-bar-h-wide: calc(var(--row-min) + var(--s7) + var(--mark));
+  --bar-h: var(--page-bar-h);
+  /* Fade through (14.3 C2): the old body is out in 90 ms, the new one takes 200 ms from 70 ms. */
+  --nav-out: 90ms;
+  --nav-in: 200ms;
+  --nav-in-delay: 70ms;
+}
+.v3 [data-motion='reduced'],
+[data-motion='reduced'] .v3 {
+  --nav-out: 100ms;
+  --nav-in: 100ms;
+  --nav-in-delay: 0ms;
+}
+
+/* Nothing in motion may widen the page: a wider page makes a phone zoom out for a moment. */
+.v3 .v3-shell {
+  overflow-x: clip;
 }
 
 .v3 .v3-main {
@@ -19,6 +42,10 @@
 
 /* ---------- page header ---------- */
 .v3 .v3-top {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-fab);
+  height: var(--bar-h);
   padding: var(--s5) var(--s4) var(--s3);
   max-width: var(--page-max);
   margin: 0 auto;
@@ -36,6 +63,9 @@
   gap: var(--s2);
   min-width: 0;
 }
+.v3 .v3-top-l > .v3-page-title {
+  min-width: 0;
+}
 .v3 .v3-top-mark {
   width: calc(var(--s6) + var(--s1));
   height: calc(var(--s6) + var(--s1));
@@ -46,6 +76,16 @@
   font-size: var(--t-m);
   line-height: 1.45;
   margin-top: var(--s1);
+  /* One line, so a long sub line cannot resize the bar. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v3 .v3-top .v3-page-title {
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .v3 .v3-top-r {
   display: flex;
@@ -71,6 +111,41 @@
   padding: 0 var(--s4) var(--s6);
   max-width: var(--page-max);
   margin: 0 auto;
+}
+
+/* ---------- loading placeholders (Home, Roster, Services) ---------- */
+.v3 .v3-pg-sk {
+  display: grid;
+  gap: var(--s2);
+  padding-top: var(--s3);
+}
+.v3 .v3-pg-sk li {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: var(--row-min);
+}
+.v3 .v3-pg-sk-tile {
+  flex: none;
+  width: var(--touch);
+  height: var(--touch);
+  border-radius: var(--r1);
+  background: var(--sunk);
+}
+.v3 .v3-pg-sk-lines {
+  display: grid;
+  gap: var(--s2);
+  flex: 1;
+  min-width: 0;
+}
+.v3 .v3-pg-sk-line {
+  display: block;
+  height: var(--s3);
+  border-radius: var(--r1);
+  background: var(--sunk);
+}
+.v3 .v3-pg-sk-short {
+  width: 60%;
 }
 
 /* ---------- account sheet ---------- */
@@ -127,14 +202,19 @@
   .v3 .v3-tabbar .v3-tab:focus-visible {
     outline-offset: calc(var(--ring) * -1);
   }
-  .v3 .v3-tabbar .v3-tab[aria-current='page']::before {
+  /* The mark moves along the bar, one quarter of the bar per destination. */
+  .v3 .v3-tabbar .v3-mark {
     top: calc(var(--s1) * -0.25);
-    bottom: auto;
+    left: 0;
+    width: 25%;
+    height: var(--mark);
+    transform: translateX(calc(var(--i) * 100%));
+  }
+  .v3 .v3-tabbar .v3-mark::before {
     left: 50%;
     width: var(--s6);
-    height: var(--mark);
+    height: 100%;
     margin-left: calc(var(--s4) * -1);
-    border-radius: 0;
   }
   .v3 .v3-tabbar .v3-count {
     position: absolute;
@@ -165,6 +245,25 @@
     padding: var(--s4) max(var(--s4), calc(50% - var(--page-max) / 2 + var(--s4))) var(--s4);
     border-bottom: 1px solid var(--nav-rule);
   }
+
+  /* Page bar slot (14.3 C16, 14.21 T2): a page that shows the offline strip gets it directly
+     under the page bar, stuck there. Pages write the strip before the bar, so the slot orders it. */
+  .v3 .v3-main:has(> .v3-offline-strip) {
+    display: flex;
+    flex-direction: column;
+  }
+  .v3 .v3-main:has(> .v3-offline-strip) > * {
+    width: 100%;
+  }
+  .v3 .v3-main:has(> .v3-offline-strip) > .v3-top {
+    order: -2;
+  }
+  .v3 .v3-main:has(> .v3-offline-strip) > .v3-offline-strip {
+    order: -1;
+    position: sticky;
+    top: var(--bar-h);
+    z-index: calc(var(--z-fab) - 1);
+  }
   .v3 .v3-top .v3-top-av {
     background: var(--nav-ink);
     color: var(--nav-bg);
@@ -185,14 +284,22 @@
   .v3 .v3-top-av {
     display: none;
   }
-  .v3 .v3-top,
   .v3 .v3-page {
     max-width: var(--page-max-wide);
     padding-left: var(--s6);
     padding-right: var(--s6);
   }
+  /* The page bar is a title block on the page ground that spans the pane, with a 1px rule under
+     it. Its content keeps the wide column. The offline strip stays above it and scrolls away. */
+  .v3 {
+    --bar-h: var(--page-bar-h-wide);
+  }
   .v3 .v3-top {
-    padding-top: var(--s6);
+    max-width: none;
+    margin: 0;
+    padding: var(--s6) max(var(--s6), calc(50% - var(--page-max-wide) / 2 + var(--s6))) var(--s3);
+    background: var(--bg);
+    border-bottom: 1px solid var(--rule);
   }
 
   /* Collapse: width over 240ms, labels fade over 160ms, both on the product ease. Icons keep their
@@ -215,9 +322,7 @@
     position: relative;
   }
   .v3 .v3-rail .v3-rail-tog {
-    transition:
-      opacity var(--d-base) var(--ease),
-      background-color var(--d-base) var(--ease);
+    transition: opacity var(--d-base) var(--ease);
   }
   .v3 .v3-rail .v3-brand-mark {
     transition: opacity var(--d-base) var(--ease);
@@ -250,5 +355,82 @@
   .v3 .v3-rail-min .v3-rail .v3-brand-row:hover .v3-brand-mark,
   .v3 .v3-rail-min .v3-rail .v3-brand-row:has(.v3-rail-tog:focus-visible) .v3-brand-mark {
     opacity: 0;
+  }
+}
+
+/* ---------- the mark of the current destination (SPEC 14.3 C2, C5) ---------- */
+.v3 .v3-nav {
+  position: relative;
+}
+/* A tab no longer draws its own mark. One element slides between them instead. */
+.v3 .v3-tab[aria-current='page']::before {
+  content: none;
+}
+.v3 .v3-mark {
+  position: absolute;
+  pointer-events: none;
+  transition: transform var(--m-spatial-fast-d) var(--m-spatial-fast);
+}
+.v3 .v3-mark::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  background: var(--nav-mark);
+}
+.v3 .v3-mark[data-none] {
+  display: none;
+}
+.v3 .v3-nav {
+  --nav-gap: 2px;
+  gap: var(--nav-gap);
+}
+/* Rail: beside the current link. The links are one touch target tall with a gap between. */
+.v3 .v3-nav .v3-mark {
+  top: 0;
+  left: 0;
+  width: var(--mark);
+  height: var(--touch);
+  transform: translateY(calc(var(--i) * (var(--touch) + var(--nav-gap))));
+}
+.v3 .v3-nav .v3-mark::before {
+  top: var(--mark-inset);
+  bottom: var(--mark-inset);
+  width: 100%;
+  border-radius: 2px;
+}
+
+/* ---------- navigation fade through (SPEC 14.3 C1 to C5, C13) ---------- */
+/* The bar is not part of the body: the page bar, the workspace bar and the offline strip stay.
+   data-leaving is on main from the tap until the new page is in place. data-fade is put on each
+   body element that is inserted (src/v3/shell/pageTransition.ts). */
+@keyframes v3-body-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes v3-body-out {
+  to {
+    opacity: 0;
+  }
+}
+.v3 .v3-main > [data-fade],
+.v3 .v3-main > .v3-ws > [data-fade] {
+  animation: v3-body-in var(--nav-in) var(--m-effects) var(--nav-in-delay) backwards;
+}
+.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws),
+.v3 .v3-main[data-leaving] > .v3-ws > :not(header) {
+  animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
+}
+
+/* Reduced motion: the body still fades, in 100 ms and linear. The rule in v3.css stops every
+   other animation and transition, so the mark jumps. */
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-main > [data-fade],
+  .v3 .v3-main > .v3-ws > [data-fade] {
+    animation: v3-body-in 100ms linear !important;
+  }
+  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws),
+  .v3 .v3-main[data-leaving] > .v3-ws > :not(header) {
+    animation: v3-body-out 100ms linear forwards !important;
   }
 }

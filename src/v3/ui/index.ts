@@ -17,6 +17,7 @@ export {
 } from './Rows';
 export { SegmentedSwitch, type SegmentOption } from './SegmentedSwitch';
 export { Spinner } from './Spinner';
-export { Dot, LiveRegion, Note, Tag, Toast, type Tone } from './Status';
+export { Dot, LiveRegion, Note, Tag, type Tone } from './Status';
+export { Toast } from './Toast';
 export { Avatar, DateTile, PageTitle, SkipLink } from './Typography';
 export { VisuallyHidden } from './VisuallyHidden';
