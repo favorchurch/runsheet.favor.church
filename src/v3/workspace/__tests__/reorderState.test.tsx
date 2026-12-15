@@ -116,6 +116,51 @@ describe('entering and leaving', () => {
     expect(screen.queryByRole('menuitem', { name: 'Reorder activities' })).not.toBeInTheDocument();
   });
 
+  it('carries the row once the hold completes, but not when the finger has already lifted by then', () => {
+    jest.useFakeTimers();
+    mount();
+    const fire = (type: string, target: Element | Document = header('MC2')) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 50, clientY: 100, button: 0 });
+      Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'touch' }, isPrimary: { value: true } });
+      target.dispatchEvent(event);
+    };
+    act(() => fire('pointerdown'));
+    act(() => {
+      jest.advanceTimersByTime(460);
+    });
+    expect(flow()).toHaveAttribute('data-dragging');
+    act(() => fire('pointerup'));
+    expect(flow()).not.toHaveAttribute('data-dragging');
+
+    // The finger lifts in the same tick the hold completes, before the rows have condensed.
+    act(() => fire('pointerdown'));
+    act(() => {
+      jest.advanceTimersByTime(460);
+      fire('pointerup', document);
+    });
+    expect(bar()).not.toBeNull();
+    expect(flow()).not.toHaveAttribute('data-dragging');
+  });
+
+  it('does not start when the finger wanders more than 8 px or the hold is on a text field', () => {
+    jest.useFakeTimers();
+    mount();
+    const fire = (target: Element, type: string, y: number) => {
+      const event = new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 50, clientY: y, button: 0 });
+      Object.defineProperties(event, { pointerId: { value: 1 }, pointerType: { value: 'touch' }, isPrimary: { value: true } });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+    };
+    fire(header('MC2'), 'pointerdown', 100);
+    fire(header('MC2'), 'pointermove', 125);
+    act(() => {
+      jest.advanceTimersByTime(600);
+    });
+    expect(bar()).toBeNull();
+    fire(header('MC2'), 'pointerup', 125);
+  });
+
   it('starts with a 450 ms hold on a row, and a hold let go early does nothing', () => {
     jest.useFakeTimers();
     mount();
@@ -158,6 +203,10 @@ describe('moving a row', () => {
     expect(actions.moveActivity).toHaveBeenCalledWith({ itemId: ACT.mc2, direction: 'down' });
     expect(screen.getByText(/^MC2 moved to position \d+ of \d+\. Starts \d{1,2}:\d{2} [AP]M\.$/)).toBeInTheDocument();
     expect(within(bar() as HTMLElement).getByText(/1 moved/)).toBeInTheDocument();
+    // Once the save has landed and Rock has been asked again, the row is where it was put and keeps its "Was".
+    await waitFor(() => expect(actions.refresh).toHaveBeenCalledTimes(1));
+    expect(titles()).toEqual(expected);
+    expect(item('MC2')).toHaveTextContent('Was 9:38 AM');
   });
 
   it('Undo reverts the last move, again and again, each one saved', async () => {
@@ -244,6 +293,167 @@ describe('moving a row', () => {
   });
 });
 
+/** A save that waits until the test lets it through, so saves can be seen overlapping. */
+function gated(plan: ServicePlan) {
+  const base = fixtureActions(plan);
+  const open: Array<() => void> = [];
+  const actions = spyActions(plan);
+  (actions.moveActivity as jest.Mock).mockImplementation(
+    (input: Parameters<WorkspaceActions['moveActivity']>[0]) => new Promise((resolve) => open.push(() => resolve(base.moveActivity(input)))),
+  );
+  return { actions, release: () => act(async () => open.shift()?.()) };
+}
+
+describe('saves', () => {
+  it('sends one step at a time, in order', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const { actions, release } = gated(plan);
+    mount({ plan, actions });
+    enter('MC2');
+    fireEvent.click(barButton('Move up'));
+    fireEvent.click(barButton('Move up'));
+    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 80));
+    });
+    expect(actions.moveActivity).toHaveBeenCalledTimes(1);
+    await release();
+    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
+    await release();
+    await waitFor(() => expect(actions.refresh).toHaveBeenCalledTimes(1));
+  });
+
+  it('puts back and reloads when a save throws, saying it may not have saved', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    (actions.moveActivity as jest.Mock).mockRejectedValue(new Error('network'));
+    mount({ plan, actions });
+    enter('MC2');
+    const original = titles();
+    fireEvent.click(barButton('Move down'));
+    await waitFor(() => expect(screen.getByText(/Could not move "MC2"\. It may not have saved\. Reloading from Rock\./)).toBeInTheDocument());
+    await waitFor(() => expect(titles()).toEqual(original));
+    expect(actions.refresh).toHaveBeenCalled();
+  });
+
+  describe('a row moved several places', () => {
+    const base = fixturePlan({ canEdit: true });
+    // Teams Prep was dragged from position 3 to position 6: the plan is shown after that move.
+    const after: ServicePlan = { ...base, activities: retime(moveTo(base.activities, 2, 5), base.serviceStartMinutes) };
+    const start = { reorder: { selected: ACT.teamsPrep, moved: [{ id: ACT.teamsPrep, from: 2, to: 5 }] } };
+
+    it('Undo takes it back the same distance, one saved step each', async () => {
+      const actions = spyActions(after);
+      mount({ plan: after, actions, initial: start });
+      fireEvent.click(barButton('Undo'));
+      expect(titles()).toEqual(base.activities.map((row) => row.titleText));
+      await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(3));
+      expect((actions.moveActivity as jest.Mock).mock.calls.map(([input]) => input)).toEqual(Array(3).fill({ itemId: ACT.teamsPrep, direction: 'up' }));
+    });
+
+    it('stops sending the rest when one step fails, and shows what Rock has', async () => {
+      const actions = spyActions(after);
+      (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'error', error: 'Locked.' });
+      mount({ plan: after, actions, initial: start });
+      fireEvent.click(barButton('Undo'));
+      await waitFor(() => expect(screen.getByText(/Could not move "All Teams Prep, Doors Open"\. Locked\./)).toBeInTheDocument());
+      await waitFor(() => expect(titles()).toEqual(after.activities.map((row) => row.titleText)));
+      expect(actions.moveActivity).toHaveBeenCalledTimes(1);
+      expect(actions.refresh).toHaveBeenCalled();
+      // The two steps that never went out are gone: the next move sends only itself.
+      fireEvent.click(barButton('Move up'));
+      await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(actions.moveActivity).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  it('keeps the state until the saves in flight are done when Done is pressed', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const { actions, release } = gated(plan);
+    mount({ plan, actions });
+    enter('MC2');
+    fireEvent.click(barButton('Move down'));
+    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
+    fireEvent.click(barButton('Done'));
+    expect(bar()).not.toBeNull();
+    await release();
+    await waitFor(() => expect(bar()).toBeNull());
+    expect(screen.getByText('Reordering is off.')).toBeInTheDocument();
+    expect(titles().indexOf('MC2')).toBe(plan.activities.findIndex((row) => row.id === ACT.mc2) + 1);
+  });
+});
+
+describe('more updates from Rock (14.9)', () => {
+  const swapped = (plan: ServicePlan): ServicePlan => ({ ...plan, activities: retime(moveTo(plan.activities, 9, 8), plan.serviceStartMinutes) });
+
+  it('does not land a plan while saves are in flight, and does not count it as waiting', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const { actions, release } = gated(plan);
+    const { update } = mount({ plan, actions });
+    enter('MC2');
+    fireEvent.click(barButton('Move down'));
+    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(1));
+    const shown = titles();
+    update({ ...plan, activities: retime(moveTo(plan.activities, 1, 0), plan.serviceStartMinutes) });
+    expect(titles()).toEqual(shown);
+    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
+    await release();
+    await waitFor(() => expect(actions.refresh).toHaveBeenCalled());
+    // The reload the saves asked for brings that change, and it lands: it is not held as an update.
+    const theirs: ServicePlan = { ...plan, activities: retime(moveTo(plan.activities, 1, 0), plan.serviceStartMinutes) };
+    update(theirs);
+    expect(titles()).toEqual(theirs.activities.map((row) => row.titleText));
+    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
+  });
+
+  it('does not take an earlier order of this device, coming back from a slow reload, for someone else\'s change', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const { update, actions } = mount({ plan });
+    enter('MC2');
+    const at = plan.activities.findIndex((row) => row.id === ACT.mc2);
+    fireEvent.click(barButton('Move down'));
+    fireEvent.click(barButton('Move down'));
+    await waitFor(() => expect(actions.moveActivity).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(actions.refresh).toHaveBeenCalledTimes(1));
+    // Rock answers with the order after the first move only.
+    update({ ...plan, activities: retime(moveTo(plan.activities, at, at + 1), plan.serviceStartMinutes) });
+    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
+    expect(titles().indexOf('MC2')).toBe(at + 2);
+  });
+
+  it('forgets what was waiting once Rock\'s order is the one on screen again', () => {
+    const { plan, update } = mount();
+    enter('MC1');
+    update(swapped(plan));
+    expect(within(bar() as HTMLElement).getByText(/1 update waiting/)).toBeInTheDocument();
+    update({ ...plan, activities: [...plan.activities] });
+    expect(within(bar() as HTMLElement).queryByText(/update/)).toBeNull();
+    fireEvent.click(barButton('Done'));
+    expect(titles()).toEqual(plan.activities.map((row) => row.titleText));
+  });
+
+  it('counts one update for each different order that is waiting, not for each time it was seen', () => {
+    const { plan, update } = mount();
+    enter('MC1');
+    update(swapped(plan));
+    update({ ...swapped(plan), activities: [...swapped(plan).activities] });
+    expect(within(bar() as HTMLElement).getByText(/1 update waiting/)).toBeInTheDocument();
+  });
+
+  it('ends the state, applying what waited, when editing is turned off', () => {
+    const { plan, update } = mount();
+    enter('MC1');
+    update(swapped(plan));
+    update({ ...swapped(plan), canEdit: false });
+    expect(bar()).toBeNull();
+    expect(titles()).toEqual(swapped(plan).activities.map((row) => row.titleText));
+    expect(screen.queryByText('Reordering is off.')).not.toBeInTheDocument();
+  });
+});
+
 describe('updates from Rock while reordering (14.9)', () => {
   const moved = (plan: ServicePlan): ServicePlan => ({ ...plan, activities: retime(moveTo(plan.activities, 9, 8), plan.serviceStartMinutes) });
 
@@ -308,6 +518,45 @@ describe('the first-use hint (14.8)', () => {
     expect(screen.queryByText(HINT_TIPS.activities)).not.toBeInTheDocument();
   });
 
+  it('also peeks: the first row shows Edit, then Duplicate and Delete, and returns; a touch stops it', () => {
+    jest.useFakeTimers();
+    window.matchMedia = ((query: string) => ({
+      matches: query.includes('max-width: 899px'),
+      media: query,
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+      addListener: () => undefined,
+      removeListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    mount({ personId: 9, renderEditor: () => <div /> });
+    const first = () => flow().querySelector<HTMLElement>(':scope > li') as HTMLElement;
+    const side = () => first().getAttribute('data-swipe');
+    act(() => {
+      jest.advanceTimersByTime(800);
+    });
+    expect(screen.getByText(HINT_TIPS.activities)).toBeInTheDocument();
+    act(() => {
+      jest.advanceTimersByTime(10);
+    });
+    expect(side()).toBe('start');
+    act(() => {
+      jest.advanceTimersByTime(700);
+    });
+    expect(side()).toBeNull();
+    act(() => {
+      jest.advanceTimersByTime(350);
+    });
+    expect(side()).toBe('end');
+    act(() => {
+      document.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    });
+    expect(side()).toBeNull();
+    act(() => {
+      jest.advanceTimersByTime(3000);
+    });
+    expect(side()).toBeNull();
+  });
+
   it('is shown once for each person: the next visit does not show it again', () => {
     jest.useFakeTimers();
     narrow();
@@ -317,6 +566,15 @@ describe('the first-use hint (14.8)', () => {
     });
     expect(screen.getByText(HINT_TIPS.activities)).toBeInTheDocument();
     first.unmount();
+    mount({ personId: 7 });
+    act(() => {
+      jest.advanceTimersByTime(2000);
+    });
+    expect(screen.queryByText(HINT_TIPS.activities)).not.toBeInTheDocument();
+  });
+
+  it('does not show on a wide layout with a mouse, even to a planner who has a person on record', () => {
+    jest.useFakeTimers();
     mount({ personId: 7 });
     act(() => {
       jest.advanceTimersByTime(2000);

@@ -371,7 +371,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const applyIncomingRef = useRef<(activities: PlanActivity[]) => void>(() => undefined);
   const freezeTimes = useRef(false);
   const reorder = useReorder({
-    enabled: canEdit && !bulk,
+    enabled: canEdit && !bulk && Boolean(actions),
     rows,
     setRows,
     serviceStartMinutes: plan.serviceStartMinutes,
@@ -396,7 +396,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const holding = swipe.holding || reorder.holding;
   const changes = useHeld(props.changes, holding);
   const editingBy = useHeld(props.editing, holding);
-  const ordered = useMemo(() => reorder.order(rows), [reorder.order, rows]);
+  const { order: orderRows } = reorder;
+  const ordered = useMemo(() => orderRows(rows), [orderRows, rows]);
   // The route's awareness holds its "who changed what" toast while the order is being rearranged.
   useReportReordering(reorder.active);
 

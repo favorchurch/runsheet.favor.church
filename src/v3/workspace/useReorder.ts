@@ -127,11 +127,13 @@ export function useReorder(params: UseReorderParams) {
   });
   const [pending, setPending] = useState<number[] | null>(null);
   const [waiting, setWaiting] = useState(params.initial?.waiting ?? 0);
+  const selectedIdRef = useRef<number | null>(null);
   const [dragTick, setDragTick] = useState(0);
   const [settleTick, setSettleTick] = useState(0);
 
   const p = useRef(params);
   p.current = params;
+  selectedIdRef.current = selectedId;
   const session = useRef<DragSession | null>(null);
   const request = useRef<PendingDrag | null>(null);
   const settle = useRef<{ id: number; visualTop: number; velocity: number; scale: number } | null>(null);
@@ -142,6 +144,15 @@ export function useReorder(params: UseReorderParams) {
   const focusAfter = useRef<number | null>(null);
   /** Orders this device has put on screen or sent in this state: a plan with one of them is our own echo. */
   const own = useRef<Set<string>>(new Set());
+  /** The orders of the plans held for Done: each is one update waiting, and a plan that matches the screen again clears them. */
+  const waitingKeys = useRef<Set<string>>(new Set());
+  /** Done was asked while saves were in flight: it happens when the last one is done, so the plan never lands mid-save. */
+  const finishAsked = useRef(false);
+  /** A plan arrived while saving (dropped) or a save failed: the reload that follows is taken whatever its order. */
+  const takeNext = useRef(false);
+  /** Ends the wait for a finger that lifts between the hold and the drag. */
+  const releaseWatch = useRef<(() => void) | null>(null);
+  const finishRef = useRef<(announce?: boolean) => void>(() => undefined);
 
   // The order on screen: the plan's, or the one a move has just put there while its saves catch up.
   const baseIds = useMemo(() => rows.map((row) => row.id), [rows]);
@@ -174,7 +185,11 @@ export function useReorder(params: UseReorderParams) {
       while (queue.current.length > 0) {
         const step = queue.current.shift() as { id: number; direction: MoveDirection };
         const { actions, busyRef } = p.current;
-        if (!actions) break;
+        if (!actions) {
+          failed = true;
+          queue.current = [];
+          break;
+        }
         while (busyRef.current) await sleep(30);
         busyRef.current = true;
         let saved = false;
@@ -195,6 +210,7 @@ export function useReorder(params: UseReorderParams) {
         })();
         if (!saved) {
           failed = true;
+          takeNext.current = true;
           queue.current = [];
           p.current.onFail(
             thrown
@@ -217,7 +233,13 @@ export function useReorder(params: UseReorderParams) {
         setWas(new Map());
       }
       setPending(null);
-      if (!failed) p.current.actions?.refresh?.();
+      // A failed save or a plan dropped during the saves leaves the screen unsure of Rock's order: reload it.
+      if (failed) takeNext.current = true;
+      p.current.actions?.refresh?.();
+      if (finishAsked.current) {
+        finishAsked.current = false;
+        finishRef.current();
+      }
     }
   }, []);
 
@@ -267,10 +289,10 @@ export function useReorder(params: UseReorderParams) {
   const undo = useCallback(() => {
     const last = moves[moves.length - 1];
     if (!last) return;
-    focusAfter.current = last.id;
     // The moved row is back where it was before: the inverse of its last move, in the order on screen.
     const from = indexOf(last.id);
     if (from < 0) return;
+    focusAfter.current = last.id;
     commit(last.id, from, last.from, 'undo');
   }, [commit, moves]);
 
@@ -295,7 +317,13 @@ export function useReorder(params: UseReorderParams) {
   const finish = useCallback(
     (announce = true) => {
       if (!active) return;
+      if (flight.current) {
+        finishAsked.current = true;
+        return;
+      }
       const current = p.current;
+      const keep = selectedIdRef.current;
+      releaseWatch.current?.();
       session.current?.end();
       session.current = null;
       if (current.listRef.current) clearRowStyles(current.listRef.current);
@@ -307,12 +335,17 @@ export function useReorder(params: UseReorderParams) {
       setMoves([]);
       const held = waitingPlan.current;
       waitingPlan.current = null;
+      waitingKeys.current.clear();
+      takeNext.current = false;
       setWaiting(0);
       if (announce) current.announce(REORDER_OFF);
       if (held) current.applyPlan(held);
+      // The bar's Done goes with the state: focus stays with the row the planner was on.
+      if (keep !== null) current.rowRefs.current?.get(keep)?.focus({ preventScroll: true });
     },
     [active],
   );
+  finishRef.current = finish;
 
   // Editing turned off, Bulk edit, or no rights any more: the state ends with it.
   useEffect(() => {
@@ -321,6 +354,7 @@ export function useReorder(params: UseReorderParams) {
   useEffect(
     () => () => {
       session.current?.end();
+      releaseWatch.current?.();
     },
     [],
   );
@@ -450,6 +484,7 @@ export function useReorder(params: UseReorderParams) {
     const asked = request.current;
     if (!asked || !active) return;
     request.current = null;
+    releaseWatch.current?.();
     beginDrag(asked);
   }, [dragTick, active, beginDrag]);
 
@@ -459,6 +494,20 @@ export function useReorder(params: UseReorderParams) {
       if (!current.enabled) return;
       const id = Number((row.dataset.flip as string).slice(1));
       request.current = { start: startAt, id, grab: startAt.clientY - row.getBoundingClientRect().top };
+      // The drag begins after the next render. A finger that lifts before then must not leave a row stuck in the air.
+      releaseWatch.current?.();
+      const lifted = (event: Event) => {
+        if ((event as PointerEvent).pointerId !== startAt.pointerId) return;
+        request.current = null;
+        releaseWatch.current?.();
+      };
+      document.addEventListener('pointerup', lifted, true);
+      document.addEventListener('pointercancel', lifted, true);
+      releaseWatch.current = () => {
+        document.removeEventListener('pointerup', lifted, true);
+        document.removeEventListener('pointercancel', lifted, true);
+        releaseWatch.current = null;
+      };
       if (!active) start(undefined, false);
       setDragTick((tick) => tick + 1);
     },
@@ -496,15 +545,27 @@ export function useReorder(params: UseReorderParams) {
    */
   const admit = useCallback(
     (incoming: PlanActivity[]): PlanVerdict => {
-      if (flight.current) return 'drop';
+      if (flight.current) {
+        // The saves end with a reload of their own, which brings this change with it.
+        takeNext.current = true;
+        return 'drop';
+      }
       if (session.current) return 'hold';
       if (!active) return 'apply';
       const key = orderKey(incoming.map((row) => row.id));
-      if (key === orderKey(baseIds)) return 'apply';
+      if (takeNext.current || key === orderKey(baseIds)) {
+        takeNext.current = false;
+        waitingPlan.current = null;
+        waitingKeys.current.clear();
+        setWaiting(0);
+        return 'apply';
+      }
       // An older order of ours coming back (a slow reload) is not someone else's change.
       if (own.current.has(key)) return 'drop';
+      // The newest plan is the one held; each different order it has been is one more update waiting.
       waitingPlan.current = incoming;
-      setWaiting((count) => count + 1);
+      waitingKeys.current.add(key);
+      setWaiting(waitingKeys.current.size);
       return 'queue';
     },
     [active, baseIds],
