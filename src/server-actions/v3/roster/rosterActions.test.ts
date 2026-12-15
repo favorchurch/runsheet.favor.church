@@ -144,6 +144,18 @@ describe('getMyAssignments', () => {
     expect(res.assignments.map((a) => a.status)).toEqual(['needs-response', 'confirmed', 'declined']);
   });
 
+  it('still loads the roster when Rock refuses the Locations and DefinedValues lookups (prod 401)', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    mockGet.mockImplementation(((url: string, params?: any) =>
+      url === '/Locations' || url === '/DefinedValues'
+        ? Promise.reject(new Error('Rock API error: 401 '))
+        : fakeGet(url, params)) as any);
+    const res = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
+    expect(res.success).toBe(true);
+    expect(res.assignments.map((a) => a.attendanceId)).toEqual([501, 502, 503]);
+    expect(res.assignments[0]).toMatchObject({ team: 'MNL Worship Team', role: '', place: null, declineReasons: [] });
+  });
+
   it('reads aliases of the resolved person only, never household ids', async () => {
     await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });
     const aliasCalls = mockGet.mock.calls.filter(([url]) => url === '/PersonAlias');
