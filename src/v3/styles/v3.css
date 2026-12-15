@@ -709,7 +709,6 @@ textarea.v3-inp {
   padding: var(--s3) var(--s5);
   align-items: start;
   min-height: var(--row-min);
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-act-h:focus-visible {
   outline-offset: calc(var(--ring-offset) * -1);
@@ -788,17 +787,6 @@ textarea.v3-inp {
   padding: 0 var(--s5) var(--s5) calc(var(--s5) + var(--time-col) + var(--s3));
   display: grid;
   gap: var(--s4);
-}
-.v3-flash {
-  animation: v3-flash var(--d-flash) var(--ease);
-}
-@keyframes v3-flash {
-  0% {
-    background: var(--accent-soft);
-  }
-  100% {
-    background: transparent;
-  }
 }
 
 /* conflict choice */
