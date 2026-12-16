@@ -3,6 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
+import { revalidatePath } from 'next/cache';
 import { TEMPLATE_ATTRIBUTES } from '@/lib/v3/templates/model';
 import { FakeRock } from '@/lib/v3/templates/testing/fakeRock';
 import {
@@ -23,10 +24,12 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
 }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: jest.fn() }));
+jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
 
 const mockSession = jest.mocked(getRockSession);
 const mockDetails = jest.mocked(rockGetRunsheetDetails);
 const mockBulkSave = jest.mocked(rockBulkSaveRunsheetItems);
+const revalidate = jest.mocked(revalidatePath);
 
 const TYPE = TEMPLATE_ATTRIBUTES.type.key;
 const DEFAULT = TEMPLATE_ATTRIBUTES.isDefault.key;
@@ -399,5 +402,76 @@ describe('create, duplicate and delete', () => {
     expect((await createTemplate({ name: 'X', campus: 'MNL', type: 'weekly' as any })).success).toBe(false);
     expect((await setDefaultTemplate(-1)).success).toBe(false);
     expect(fake.writes()).toEqual([]);
+  });
+});
+
+describe('template edits refresh cached tabs', () => {
+  beforeEach(() => {
+    mockSession.mockResolvedValue(editor('MNL'));
+  });
+
+  it('create revalidates the layout', async () => {
+    const result = await createTemplate({ name: 'Christmas', campus: 'MNL', type: 'events' });
+    expect(result.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('settings revalidates after a rename', async () => {
+    const result = await updateTemplateSettings(mnlYouth, { name: 'Renamed' });
+    expect(result.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('duplicate revalidates', async () => {
+    const result = await duplicateTemplate(mnlYouth);
+    expect(result.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('set-default revalidates', async () => {
+    const result = await setDefaultTemplate(mnlYouth);
+    expect(result.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('delete revalidates', async () => {
+    const result = await deleteTemplate(mnlYouth);
+    expect(result.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('create refreshes cached tabs when copying fails after the channel exists', async () => {
+    mockBulkSave.mockRejectedValueOnce(new Error('Rock down') as never);
+    const result = await createTemplate({ name: 'Copy', campus: 'MNL', type: 'events', startFrom: { kind: 'template', templateId: mnlYouth } });
+    expect(result.success).toBe(false);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('settings refresh cached tabs when a write fails after the rename is saved', async () => {
+    jest.mocked(rockPost).mockRejectedValueOnce(new Error('Rock API error: 500') as never);
+    const result = await updateTemplateSettings(mnlYouth, { name: 'Renamed' });
+    expect(result.success).toBe(false);
+    expect(jest.mocked(rockPatch)).toHaveBeenCalledWith('/ContentChannels/' + mnlYouth, expect.objectContaining({ Name: expect.any(String) }));
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('delete does not refresh cached tabs when Rock refuses the delete', async () => {
+    jest.mocked(rockDelete).mockRejectedValueOnce(new Error('Rock API error: 500') as never);
+    const result = await deleteTemplate(mnlYouth);
+    expect(result.success).toBe(false);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['create', () => createTemplate({ name: 'Christmas', campus: 'MNL', type: 'events' })],
+    ['settings', () => updateTemplateSettings(mnlYouth, { name: 'Renamed' })],
+    ['duplicate', () => duplicateTemplate(mnlYouth)],
+    ['set-default', () => setDefaultTemplate(mnlYouth)],
+    ['delete', () => deleteTemplate(mnlYouth)],
+  ])('%s does not revalidate when the caller is refused', async (_action, run) => {
+    mockSession.mockResolvedValue(viewer('MNL') as any);
+    const result = await run();
+    expect(result).toEqual(expect.objectContaining({ success: false, denied: true }));
+    expect(revalidate).not.toHaveBeenCalled();
   });
 });

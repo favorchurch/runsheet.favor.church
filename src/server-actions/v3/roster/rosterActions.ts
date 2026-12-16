@@ -1,8 +1,10 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
+import { timed } from '@/lib/perfTiming';
 import {
   addIsoDays,
   alreadyAnswered,
@@ -23,6 +25,7 @@ import {
   fetchAttendanceRow,
   fetchAttendanceRows,
   hydrateAssignments,
+  loadRunsheetIndex,
   sortAssignments,
   type AttendanceRow,
 } from '@/server-actions/v3/roster/rockMyRoster';
@@ -62,6 +65,10 @@ const rangeSchema = z.object({ from: z.string(), to: z.string() }).strict();
  * are scheduled on, whose service date falls in `[from, to]` (campus-local).
  */
 export async function getMyAssignments(input: { from: string; to: string }): Promise<MyAssignmentsResult> {
+  return timed('my-assignments', () => loadMyAssignments(input));
+}
+
+async function loadMyAssignments(input: { from: string; to: string }): Promise<MyAssignmentsResult> {
   const parsed = rangeSchema.safeParse(input);
   const invalid = parsed.success ? rangeError(parsed.data.from, parsed.data.to) : 'Dates must be YYYY-MM-DD.';
   if (!parsed.success || invalid) return { success: false, assignments: [], error: invalid ?? undefined };
@@ -71,10 +78,14 @@ export async function getMyAssignments(input: { from: string; to: string }): Pro
   if (!who.ok) return { success: false, assignments: [], error: who.error };
 
   try {
+    // The runsheet lookup needs only the session, so it loads alongside the alias ids.
+    const index = loadRunsheetIndex(who.session);
+    // A failed lookup matters only when there is an assignment to link; until then it is not awaited.
+    index.catch(() => undefined);
     const aliasIds = await fetchAliasIds(who.personId);
     const rows = await fetchAttendanceRows(aliasIds, from, to);
     const hydrated = await hydrateAssignments(rows, { from, to });
-    const assignments = await attachRunsheets(who.session, hydrated);
+    const assignments = hydrated.length > 0 ? attachRunsheets(hydrated, await index) : [];
     return { success: true, assignments: sortAssignments(assignments) };
   } catch (error) {
     console.error('[v3-roster] assignments read failed', error instanceof Error ? error.message : error);
@@ -200,6 +211,8 @@ export async function respondToAssignment(input: {
     writeFailed = true;
     console.error('[v3-roster] Rock rejected the response', error instanceof Error ? error.message : error);
   }
+  // A PUT that threw may still have been applied by Rock, so cached tabs refresh whether or not it succeeded.
+  revalidatePath('/roster');
 
   // Rock is the source of truth: report what it now holds, never the request.
   let after: AttendanceRow | null | undefined;

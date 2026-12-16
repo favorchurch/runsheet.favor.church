@@ -311,17 +311,20 @@ export async function hydrateAssignments(
   return out;
 }
 
+/** The runsheets an assignment may be linked to, and the schedule ids that key them. */
+export interface RunsheetIndex {
+  viewableBySlot: Map<string, { channelId: number; title: string }[]>;
+  growScheduleIds: Set<number>;
+  kidsScheduleIds: Set<number>;
+}
+
 /**
- * Attaches a runsheet only when one exists for the assignment's slot AND the
- * caller passes the same per-channel view gate the runsheet itself uses.
- * Channels the caller may not view are dropped before matching, so nothing
- * about them (title or id) can reach the result.
+ * Reads the runsheet channels and schedule ids that attachRunsheets matches
+ * against. Depends only on the session, so it can load while the attendances
+ * are being read. Channels the caller may not view are dropped here, before
+ * matching, so nothing about them (title or id) can reach the result.
  */
-export async function attachRunsheets(
-  session: ChannelAccessSession,
-  hydrated: HydratedAssignment[],
-): Promise<MyAssignment[]> {
-  if (hydrated.length === 0) return [];
+export async function loadRunsheetIndex(session: ChannelAccessSession): Promise<RunsheetIndex> {
   const [channels, growSchedules, kidsScheduleIds] = await Promise.all([
     readAllPages('/ContentChannels', {
       $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`,
@@ -330,7 +333,6 @@ export async function attachRunsheets(
     fetchGrowSchedules(),
     fetchKidsScheduleIds(),
   ]);
-  const growScheduleIds = new Set(growSchedules.map((s) => s.id));
 
   const viewableBySlot = new Map<string, { channelId: number; title: string }[]>();
   // Newest first, so the fallback pick in a slot is the most recent runsheet.
@@ -346,16 +348,25 @@ export async function attachRunsheets(
     viewableBySlot.set(key, list);
   }
 
+  return {
+    viewableBySlot,
+    growScheduleIds: new Set(growSchedules.map((s) => s.id)),
+    kidsScheduleIds,
+  };
+}
+
+/** Attaches a runsheet only when one exists for the assignment's slot. */
+export function attachRunsheets(hydrated: HydratedAssignment[], index: RunsheetIndex): MyAssignment[] {
   return hydrated.map(({ assignment, scheduleId, startSignature }) => {
     const key = assignmentSlotKey({
       campus: assignment.campus,
       date: assignment.date,
       startTime: startSignature,
       scheduleId,
-      growScheduleIds,
-      kidsScheduleIds,
+      growScheduleIds: index.growScheduleIds,
+      kidsScheduleIds: index.kidsScheduleIds,
     });
-    const runsheet = key ? pickRunsheet(viewableBySlot.get(key) ?? [], assignment.service) : null;
+    const runsheet = key ? pickRunsheet(index.viewableBySlot.get(key) ?? [], assignment.service) : null;
     return { ...assignment, runsheet };
   });
 }

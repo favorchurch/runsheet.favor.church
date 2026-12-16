@@ -11,6 +11,7 @@ import { BATCH_ERRORS, BATCH_TIME_BUDGET_MS } from '@/lib/v3/batch/batchInput';
 import { CREATE_SERVICE_ERRORS } from '@/lib/v3/services/createServiceInput';
 import { editorOf, growEditor, viewerOf } from '@/lib/v3/services/testSessions';
 import { CATEGORY_TREE, SATURDAY_5PM, SUNDAY_9AM } from '@/server-actions/v3/services/testRock';
+import { revalidatePath } from 'next/cache';
 import * as createBatchModule from './createBatch';
 import * as getBatchOptionsModule from './getBatchOptions';
 import { createBatch, type CreateBatchInput } from './createBatch';
@@ -23,6 +24,7 @@ jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSched
 jest.mock('@/server-actions/rockCreateServiceRunsheet', () => ({ rockCreateServiceRunsheet: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: jest.fn() }));
+jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
 jest.mock('@/server-actions/runsheetAuthorization', () => {
   const actual = jest.requireActual<typeof import('@/server-actions/runsheetAuthorization')>('@/server-actions/runsheetAuthorization');
   return { ...actual, assertRunsheetEditAccess: jest.fn(actual.assertRunsheetEditAccess) };
@@ -34,6 +36,7 @@ const post = jest.mocked(rockPost);
 const create = jest.mocked(rockCreateServiceRunsheet);
 const details = jest.mocked(rockGetRunsheetDetails);
 const bulkSave = jest.mocked(rockBulkSaveRunsheetItems);
+const revalidate = jest.mocked(revalidatePath);
 const access = jest.mocked(assertRunsheetEditAccess);
 const realAccess = jest.requireActual<typeof import('@/server-actions/runsheetAuthorization')>(
   '@/server-actions/runsheetAuthorization',
@@ -472,5 +475,37 @@ describe('getBatchOptions', () => {
     asEditor();
     const result = await getBatchOptions({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 0 });
     expect(result).toEqual({ ok: false, error: BATCH_ERRORS.choose });
+  });
+});
+
+describe('createBatch refreshes cached tabs after its own writes', () => {
+  beforeEach(() => {
+    asEditor();
+  });
+
+  it('revalidates the layout when sessions are created', async () => {
+    const result = await createBatch(sundayBatch({}));
+    expect(statuses(result)).toEqual(['created', 'created', 'created']);
+    expect(revalidate).toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('does not revalidate when every session already exists', async () => {
+    create.mockResolvedValue({ success: true, id: 7001, skipped: true } as never);
+    const result = await createBatch(sundayBatch({}));
+    expect(statuses(result)).toEqual(['skipped', 'skipped', 'skipped']);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('does not revalidate when Rock fails every session', async () => {
+    create.mockRejectedValue(new Error('Rock down') as never);
+    const result = await createBatch(sundayBatch({}));
+    expect(statuses(result)).toEqual(['failed', 'failed', 'failed']);
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('does not revalidate a batch refused before any write', async () => {
+    const result = await createBatch(sundayBatch({ date: 'not-a-date' }));
+    expect(result.ok).toBe(false);
+    expect(revalidate).not.toHaveBeenCalled();
   });
 });
