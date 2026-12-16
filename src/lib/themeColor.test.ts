@@ -32,7 +32,7 @@ describe('browser theme colour', () => {
     expect(viewport.themeColor).toBe(THEME_COLOR);
   });
 
-  it('is also in the root layout's own markup, not only in the viewport export Next ties to each page', () => {
+  it('is also in the markup of the root layout, not only in the viewport export Next ties to each page', () => {
     const html = renderToStaticMarkup(createElement(RootLayout, null, 'page'));
     const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>'));
     expect(head).toContain(`<meta name="theme-color" content="${THEME_COLOR}"/>`);
