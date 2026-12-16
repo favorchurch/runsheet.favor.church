@@ -73,8 +73,11 @@ describe('navigation stills MG-35 and MG-36 (SPEC 14.3 C2, C3)', () => {
     expect(held.length).toBeGreaterThanOrEqual(3);
     held.forEach((animation) => expect(animation.currentTime).toBe(TAB_TRANSITION_MS));
     held.forEach((animation) => expect(animation.effect.target.closest('header, .v3-tab')).toBeNull());
-    expect(container.querySelector('.v3-main .v3-page')).toHaveAttribute('data-fade');
-    expect(container.querySelector('.v3-main > .v3-roster-screen')).not.toHaveAttribute('data-fade');
+    // The body is among them: its fade is pinned at the same instant as the mark, not left to run.
+    const body = container.querySelector('.v3-main > .v3-page');
+    expect(body).toHaveAttribute('data-fade');
+    expect(held.filter((animation) => animation.effect.target === body).map((animation) => animation.currentTime)).toEqual([TAB_TRANSITION_MS]);
+    expect(held.some((animation) => animation.effect.target.matches('.v3-mark'))).toBe(true);
     // The first-use hint does not play over the still.
     expect(container.querySelector('.v3-tip')).toBeNull();
   });
