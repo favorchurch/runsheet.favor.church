@@ -64,7 +64,8 @@ function rawCssLengths(css: string): string[] {
 }
 
 // SPEC 14.20 S3: the reordering count is hidden under 420 px, so 419px is a breakpoint too.
-const BREAKPOINTS = ['599px', '600px', '899px', '900px', '1179px', '1180px', '500px', '419px'];
+// SPEC line 418: phone landscape is 560 or less high, so 560px is one too.
+const BREAKPOINTS = ['599px', '600px', '899px', '900px', '1179px', '1180px', '500px', '419px', '560px'];
 
 /** Media queries cannot read variables, so every length in a query must be a SPEC section 4 width. */
 function offScaleBreakpoints(css: string): string[] {

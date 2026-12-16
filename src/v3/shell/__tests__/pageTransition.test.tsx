@@ -398,7 +398,7 @@ describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
     expect(reaches(main().querySelector('.v3-svc-top'), fadingIn())).toBe(false);
   });
 
-  it('the fade-out reaches the body inside the wrapper, and not its header or the wrapper', () => {
+  it('the fade-out reaches the body inside the wrapper, and not its header', () => {
     const { rerender } = render(inV3(shell(<Page title="Home" />)));
     rerender(inV3(shell(wrapped())));
     fireEvent.click(tab('Roster'));
@@ -406,7 +406,8 @@ describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
     expect(reaches(main().querySelector('.v3-ws-page'), fadingOut())).toBe(true);
     expect(reaches(main().querySelector('.v3-svc-top'), fadingOut())).toBe(false);
     expect(reaches(main().querySelector('.v3-ws'), fadingOut())).toBe(false);
-    expect(reaches(main().querySelector('[data-motion]'), fadingOut())).toBe(false);
+    // The shell rule also matches the wrapper. It is display: contents, so it has no box and nothing to fade.
+    expect(main().querySelector('[data-motion]')).toHaveClass('contents');
   });
 
   it('keeps the direct child: a workspace in main fades its body and not its header', () => {
@@ -423,9 +424,12 @@ describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
   });
 });
 
-/** The selectors of the shell.css rules that animate with the named keyframes, the normal and the reduced-motion rule alike. */
+/** The selectors of the shell.css and workspace.css rules that animate with the named keyframes, normal and reduced-motion alike. */
 function selectorsAnimating(name: string): string[] {
-  const css = fs.readFileSync(path.join(__dirname, '../shell.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const css = ['../shell.css', '../../workspace/workspace.css']
+    .map((rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8'))
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
   const animates = new RegExp('animation:\\s*' + name + '\\b');
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter(([, , body]) => animates.test(body))

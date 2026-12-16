@@ -1061,3 +1061,14 @@
     padding-right: var(--s4);
   }
 }
+
+/* A workspace inside the MotionProvider wrapper (display: contents). Its body fades out the way shell.css
+   fades a direct child. This belongs in shell.css with that rule later. The wrapper and the header never fade. */
+.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header) {
+  animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header) {
+    animation: v3-body-out 100ms linear forwards !important;
+  }
+}

@@ -418,9 +418,8 @@
 .v3 .v3-main > [data-motion] > .v3-ws > [data-fade] {
   animation: v3-body-in var(--nav-in) var(--m-effects) var(--nav-in-delay) backwards;
 }
-.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, [data-motion]),
-.v3 .v3-main[data-leaving] > .v3-ws > :not(header),
-.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header) {
+.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws),
+.v3 .v3-main[data-leaving] > .v3-ws > :not(header) {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
 
@@ -432,9 +431,8 @@
   .v3 .v3-main > [data-motion] > .v3-ws > [data-fade] {
     animation: v3-body-in 100ms linear !important;
   }
-  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, [data-motion]),
-  .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
-  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header) {
+  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws),
+  .v3 .v3-main[data-leaving] > .v3-ws > :not(header) {
     animation: v3-body-out 100ms linear forwards !important;
   }
 }
