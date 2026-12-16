@@ -13,32 +13,6 @@ html, body {
 }
 
 /*
- * Chrome on Android colours the phone's bottom navigation bar from the page's root background, not
- * from theme-color. On touch phones the root takes the header green (THEME_COLOR in
- * src/lib/theme-color.ts, tested), so the bottom bar matches the top bar. Every screen paints its
- * own light surface at full viewport height (.v3 and the /create shell), so pages look the same.
- * Desktop keeps the light root because macOS rubber-band scrolling shows it, and so does iOS
- * (-webkit-touch-callout is iOS-only), where Safari has no Android nav bar to colour.
- */
-@media (hover: none) and (pointer: coarse) {
-  html, body {
-    background-color: #18291f !important;
-  }
-}
-
-@supports (-webkit-touch-callout: none) {
-  html, body {
-    background-color: #f8fafc !important;
-  }
-}
-
-@media print {
-  html, body {
-    background-color: #f8fafc !important;
-  }
-}
-
-/*
  * Runsheet rich-text cells.
  *
  * Shared by the read-only renderer (RichTextContent) and the Tiptap editor

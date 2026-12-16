@@ -6,8 +6,29 @@
  */
 
 /* ---------- base ---------- */
+/*
+ * Chrome on Android colours the phone's bottom navigation bar from the page's root background, not
+ * from theme-color, so on touch phones the root takes the header green. :has(.v3) waits for the
+ * element that paints the light page over it: Next streams an empty error document first on a
+ * cold-loaded not-found page, and that would flash green. The classic /create editor has no .v3, so
+ * it keeps its light root.
+ * Screen only (print stays light), and not iOS (-webkit-touch-callout is iOS-only): Safari has no
+ * Android nav bar, and its rubber-band scroll would show the green below the page.
+ * :root outranks the globals' html, body rule whatever order the stylesheets load in.
+ */
+@supports not (-webkit-touch-callout: none) {
+  @media screen and (hover: none) and (pointer: coarse) {
+    :root:has(> body > .v3),
+    :root:has(> body > .v3) body {
+      background-color: var(--nav-bg) !important;
+    }
+  }
+}
+
 .v3 {
   min-height: 100dvh;
+  /* A control wider than a 360px phone must not let the page pan sideways onto the green root. */
+  overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
   font: 400 var(--t-b) / 1.5 var(--f-ui);
