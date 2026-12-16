@@ -199,6 +199,24 @@ export async function listEventSuggestions(input: ListEventSuggestionsInput): Pr
   }
 }
 
+export interface CountPendingEventSuggestionsResult {
+  success: boolean;
+  count: number;
+}
+
+/**
+ * How many suggestions are pending across several campuses, in one request. Each campus keeps the
+ * same editor and scope checks as listEventSuggestions; a campus that fails or is refused counts 0.
+ */
+export async function countPendingEventSuggestions(input: { campuses: RunsheetCampusCode[] }): Promise<CountPendingEventSuggestionsResult> {
+  const campuses = [...new Set(Array.isArray(input?.campuses) ? input.campuses : [])].filter(isCampusCode);
+  const results = await Promise.all(campuses.map((campus) => listEventSuggestions({ campus })));
+  return {
+    success: results.some((r) => r.success),
+    count: results.reduce((sum, r) => sum + (r.success ? r.suggestions.length : 0), 0),
+  };
+}
+
 /**
  * Accepts or dismisses a pending suggestion. Only an editor of the
  * suggestion's campus may resolve it. The status moves off `pending` through

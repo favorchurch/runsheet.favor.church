@@ -57,12 +57,19 @@ describe('the Grow date gate reads live schedules', () => {
     expect(scheduleReads()[0][2]).toBe(true);
   });
 
-  it('repeated checks (a poll) add one read per check and never more', async () => {
+  it('repeated page-open checks each make one uncached read and never more', async () => {
     for (let tick = 1; tick <= 3; tick += 1) {
       await requireV3ChannelViewAccess(2291);
       expect(scheduleReads()).toHaveLength(tick);
     }
     expect(scheduleReads().every(([, , noCache]) => noCache === true)).toBe(true);
+  });
+
+  it('a poll check (cachedGrowSchedules) reads the Grow schedules through the cache', async () => {
+    const result = await requireV3ChannelViewAccess(2291, { cachedGrowSchedules: true });
+    expect(result.allowed).toBe(false);
+    expect(scheduleReads()).toHaveLength(1);
+    expect(scheduleReads()[0][2]).toBe(false);
   });
 
   it('a session without a Grow role reads no Grow schedules', async () => {

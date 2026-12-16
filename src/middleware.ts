@@ -1,5 +1,6 @@
 import {
   APP_MAJOR_VERSION_COOKIE,
+  CURRENT_APP_MAJOR_VERSION,
   hasMajorVersionMismatch,
   setCurrentMajorVersionCookie,
 } from '@/lib/appVersionCookie';
@@ -76,7 +77,10 @@ export function middleware(req: NextRequest) {
   requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });
-  setCurrentMajorVersionCookie(response);
+  // Only when the browser lacks the current value. A Set-Cookie on every response made Next treat each
+  // server action as one that changed cookies: its answer carried a fresh render of the page and the
+  // client dropped its router cache, so Home re-ran its mount effects and looped.
+  if (cookieMajorVersion !== CURRENT_APP_MAJOR_VERSION) setCurrentMajorVersionCookie(response);
 
   return response;
 }

@@ -1,7 +1,11 @@
 /**
  * The Runsheet service worker, served at /v3-sw.js by src/app/v3-sw.js/route.ts. It is a template so
- * every release names its caches differently: a new release installs next to the old one, and on
- * activate the old release's caches (and the shell and assets in them) are deleted.
+ * every release names its caches differently: a new release installs next to the old one. A release
+ * registers itself in a small durable meta cache at install, which gives releases an order. Older releases'
+ * caches (and the shell and assets in them) are deleted only once this release's shell is fully stored: at
+ * activate, or, when it was not stored by then, at the next successful cacheShell, which deletes exactly the
+ * older names recorded at activate. Install never deletes a cache, and no worker deletes a newer release's
+ * caches, so a device always has an offline page even while two releases' workers overlap.
  */
 const SERVICE_WORKER_TEMPLATE = String.raw`/*
  * Runsheet Studio service worker (SPEC "Offline and reconciliation").
@@ -15,6 +19,11 @@ const VERSION = '__RELEASE__';
 const PREFIX = 'runsheet-v3-';
 const SHELL_CACHE = PREFIX + 'shell-' + VERSION;
 const STATIC_CACHE = PREFIX + 'static-' + VERSION;
+/** Durable bookkeeping (worker memory is lost on restart): when each release registered, and the old caches this one still has to delete. */
+const META_CACHE = PREFIX + 'meta';
+const RELEASE_KEY = (release) => '/__release/' + encodeURIComponent(release);
+const PENDING_KEY = '/__pending/' + encodeURIComponent(VERSION);
+const RELEASE_OF_CACHE = /^runsheet-v3-(?:shell|static)-(.+)$/;
 const OFFLINE_URL = '/offline';
 /** The /offline page carries this attribute; anything else (a sign-in redirect) is never cached as the shell. */
 const SHELL_MARKER = 'data-v3-offline-shell';
@@ -54,12 +63,87 @@ function shellAssets(html) {
   return [...urls];
 }
 
+async function readMeta(key) {
+  const hit = await (await caches.open(META_CACHE)).match(key);
+  if (!hit) return null;
+  try {
+    return JSON.parse(await hit.text());
+  } catch (error) {
+    return null;
+  }
+}
+
+async function writeMeta(key, value) {
+  await (await caches.open(META_CACHE)).put(key, new Response(JSON.stringify(value), { headers: { 'Content-Type': 'application/json' } }));
+}
+
+/** Gives this release its place in the order: one after the latest registered release. Kept if already there. */
+async function registerRelease() {
+  if (await readMeta(RELEASE_KEY(VERSION))) return;
+  const meta = await caches.open(META_CACHE);
+  let latest = 0;
+  for (const key of await meta.keys()) {
+    const entry = key.url.includes('/__release/') ? await readMeta(new URL(key.url).pathname) : null;
+    if (entry && entry.seq > latest) latest = entry.seq;
+  }
+  await writeMeta(RELEASE_KEY(VERSION), { seq: latest + 1 });
+}
+
+/** The caches of releases that registered before this one (or never registered): the only ones this release may ever delete. */
+async function olderCacheNames() {
+  const mine = await readMeta(RELEASE_KEY(VERSION));
+  if (!mine) return [];
+  const older = [];
+  for (const name of await caches.keys()) {
+    if (!name.startsWith(PREFIX) || name === META_CACHE || name === SHELL_CACHE || name === STATIC_CACHE) continue;
+    const match = RELEASE_OF_CACHE.exec(name);
+    const entry = match && (await readMeta(RELEASE_KEY(match[1])));
+    if (!entry || entry.seq < mine.seq) older.push(name);
+  }
+  return older;
+}
+
+/** Deletes exactly these caches, and the registrations of the releases they belonged to. */
+async function deleteCaches(names) {
+  const meta = await caches.open(META_CACHE);
+  await Promise.all(
+    names.map(async (name) => {
+      await caches.delete(name);
+      const match = RELEASE_OF_CACHE.exec(name);
+      if (match) await meta.delete(RELEASE_KEY(match[1]));
+    }),
+  );
+}
+
+/** Deletes the older caches recorded at activate, now that this release's shell is stored. */
+async function deleteRecordedCaches() {
+  const pending = await readMeta(PENDING_KEY);
+  if (!pending || !Array.isArray(pending.names)) return;
+  await deleteCaches(pending.names.filter((name) => name !== SHELL_CACHE && name !== STATIC_CACHE && name !== META_CACHE));
+  await (await caches.open(META_CACHE)).delete(PENDING_KEY);
+}
+
+/** Every cache this worker family made for a release, this release's first. */
+async function ownedCacheNames() {
+  const names = (await caches.keys()).filter((name) => name.startsWith(PREFIX) && name !== META_CACHE);
+  return [...names.filter((name) => name === SHELL_CACHE || name === STATIC_CACHE), ...names.filter((name) => name !== SHELL_CACHE && name !== STATIC_CACHE)];
+}
+
+/** The first match in this release's caches, then in an older release's (whose shell may be the only one stored). */
+async function matchOwned(request) {
+  for (const cacheName of await ownedCacheNames()) {
+    const hit = await caches.match(request, { cacheName });
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
 async function cacheShell(force) {
   const cache = await caches.open(SHELL_CACHE);
   if (!force) {
     const cached = await cache.match(OFFLINE_URL);
     const at = Number(cached && cached.headers.get('x-v3-cached-at'));
-    if (cached && Date.now() - at < SHELL_MAX_AGE_MS) return;
+    if (cached && Date.now() - at < SHELL_MAX_AGE_MS) return deleteRecordedCaches();
   }
   try {
     const response = await fetch(OFFLINE_URL, {
@@ -94,6 +178,8 @@ async function cacheShell(force) {
     // Assets of an older build are no longer part of the shell.
     const keep = new Set([OFFLINE_URL, ...assets].map((url) => new URL(url, self.location.origin).href));
     for (const key of await cache.keys()) if (!keep.has(key.url)) await cache.delete(key);
+    // The new shell is whole, so the older releases recorded at activate are no longer needed as a fallback.
+    await deleteRecordedCaches();
   } catch (error) {
     // Offline or the server refused: keep whatever shell there is.
   }
@@ -106,8 +192,9 @@ async function trimStatic(cache) {
 }
 
 async function cacheFirst(request) {
-  // The shell's own assets are kept apart (never trimmed); either cache answers.
-  const cached = (await caches.match(request, { cacheName: SHELL_CACHE })) || (await caches.match(request, { cacheName: STATIC_CACHE }));
+  // The shell's own assets are kept apart (never trimmed); any of this worker family's caches answers, so an
+  // older release's shell (kept while the new one is not stored) can still start offline.
+  const cached = await matchOwned(request);
   if (cached) return cached;
   const cache = await caches.open(STATIC_CACHE);
   const response = await fetch(request);
@@ -122,7 +209,7 @@ async function navigate(request) {
   try {
     return await fetch(request);
   } catch (error) {
-    const shell = await caches.match(OFFLINE_URL, { cacheName: SHELL_CACHE });
+    const shell = await matchOwned(OFFLINE_URL);
     return shell || Response.error();
   }
 }
@@ -138,21 +225,30 @@ async function clearAll() {
 }
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(cacheShell(true).then(() => self.skipWaiting()));
+  event.waitUntil(registerRelease().then(() => cacheShell(true)).then(() => self.skipWaiting()));
 });
+
+/**
+ * Older releases' caches present now go when this release's shell is fully stored. If the install could not
+ * store it (offline, a failed asset), they stay and are served offline, their names are recorded durably, and
+ * the next successful cacheShell deletes those names (never anything that appeared later).
+ */
+async function activate() {
+  await registerRelease();
+  const older = await olderCacheNames();
+  if (await caches.match(OFFLINE_URL, { cacheName: SHELL_CACHE })) {
+    await deleteCaches(older);
+    await (await caches.open(META_CACHE)).delete(PENDING_KEY);
+    return;
+  }
+  const pending = await readMeta(PENDING_KEY);
+  const names = new Set([...(pending && Array.isArray(pending.names) ? pending.names : []), ...older]);
+  if (names.size) await writeMeta(PENDING_KEY, { names: [...names] });
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(
-          names
-            .filter((name) => name.startsWith(PREFIX) && name !== SHELL_CACHE && name !== STATIC_CACHE)
-            .map((name) => caches.delete(name)),
-        ),
-      )
-      .then(() => self.clients.claim()),
+    activate().then(() => self.clients.claim()),
   );
 });
 
