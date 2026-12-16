@@ -185,6 +185,85 @@ describe('v3 service worker', () => {
       expect(next.self.clients.claim).toHaveBeenCalled();
     });
 
+    describe('a release whose shell did not download', () => {
+      const OLD = 'runsheet-v3-shell-2.1.0-aaa';
+      const OLD_HTML = SHELL_HTML.replace('page-3.js', 'page-old.js');
+      const OLD_ASSET = `${ORIGIN}/_next/static/chunks/app/(v3)/offline/page-old.js`;
+      let up = true;
+      let broken = '';
+      const network = async (input: string | FakeRequest) => {
+        const url = typeof input === 'string' ? input : input.url;
+        if (!up) return offline();
+        if (url === '/offline') return new FakeResponse(SHELL_HTML);
+        return url === broken ? new FakeResponse('down', { status: 503 }) : new FakeResponse('asset');
+      };
+      const installOld = async () => {
+        const shared = fakeCaches();
+        const oldRelease = boot(async (input) => (input === '/offline' ? new FakeResponse(OLD_HTML) : new FakeResponse('asset')), {
+          release: '2.1.0-aaa',
+          caches: shared,
+        });
+        await oldRelease.dispatch('install');
+        return shared;
+      };
+
+      beforeEach(() => {
+        up = true;
+        broken = '';
+      });
+
+      it('keeps the previous shell and its assets through activate, and serves them offline', async () => {
+        const shared = await installOld();
+        expect(shared.urls()).toContain(OLD_ASSET);
+        up = false;
+        const next = boot(network, { release: '2.1.1-bbb', caches: shared });
+        await next.dispatch('install');
+        await next.dispatch('activate');
+        expect(await shared.keys()).toContain(OLD);
+        const { response } = await next.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+        expect(await response!.text()).toBe(OLD_HTML);
+        const asset = await next.dispatchFetch(request('/_next/static/chunks/app/(v3)/offline/page-old.js'));
+        expect(asset.response!.ok).toBe(true);
+        expect(next.self.clients.claim).toHaveBeenCalled();
+      });
+
+      it('keeps the previous shell when an asset of the new shell fails at install', async () => {
+        const shared = await installOld();
+        broken = SHELL_ASSETS[1];
+        const next = boot(network, { release: '2.1.1-bbb', caches: shared });
+        await next.dispatch('install');
+        await next.dispatch('activate');
+        expect(await shared.keys()).toContain(OLD);
+        expect(await shared.match('/offline', { cacheName: 'runsheet-v3-shell-2.1.1-bbb' })).toBeUndefined();
+        up = false;
+        const { response } = await next.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+        expect(await response!.text()).toBe(OLD_HTML);
+      });
+
+      it('deletes the old release caches when the new shell is later stored', async () => {
+        const shared = await installOld();
+        await shared.open('someone-elses-cache');
+        up = false;
+        const next = boot(network, { release: '2.1.1-bbb', caches: shared });
+        await next.dispatch('install');
+        await next.dispatch('activate');
+        up = true;
+        await next.dispatch('message', { type: 'cache-shell' });
+        expect((await shared.keys()).sort()).toEqual(['runsheet-v3-shell-2.1.1-bbb', 'someone-elses-cache']);
+        up = false;
+        const { response } = await next.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+        expect(await response!.text()).toBe(SHELL_HTML);
+      });
+
+      it('deletes the old release at activate when the new shell stored fine', async () => {
+        const shared = await installOld();
+        const next = boot(network, { release: '2.1.1-bbb', caches: shared });
+        await next.dispatch('install');
+        await next.dispatch('activate');
+        expect(await shared.keys()).toEqual(['runsheet-v3-shell-2.1.1-bbb']);
+      });
+    });
+
     it('keeps its own static cache when it activates', async () => {
       const sw = boot(shellNetwork, { release: '2.1.1-bbb' });
       await sw.dispatchFetch(request('/_next/static/chunks/app-123.js'));

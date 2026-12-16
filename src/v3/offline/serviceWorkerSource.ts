@@ -1,7 +1,8 @@
 /**
  * The Runsheet service worker, served at /v3-sw.js by src/app/v3-sw.js/route.ts. It is a template so
- * every release names its caches differently: a new release installs next to the old one, and on
- * activate the old release's caches (and the shell and assets in them) are deleted.
+ * every release names its caches differently: a new release installs next to the old one. The old
+ * release's caches (and the shell and assets in them) are deleted once the new shell is fully stored
+ * (at activate, or at the later successful cacheShell), never before, so a device always has an offline page.
  */
 const SERVICE_WORKER_TEMPLATE = String.raw`/*
  * Runsheet Studio service worker (SPEC "Offline and reconciliation").
@@ -54,6 +55,27 @@ function shellAssets(html) {
   return [...urls];
 }
 
+/** Every cache this worker family made, this release's first. */
+async function ownedCacheNames() {
+  const names = (await caches.keys()).filter((name) => name.startsWith(PREFIX));
+  return [...names.filter((name) => name === SHELL_CACHE || name === STATIC_CACHE), ...names.filter((name) => name !== SHELL_CACHE && name !== STATIC_CACHE)];
+}
+
+/** The first match in this release's caches, then in an older release's (whose shell may be the only one stored). */
+async function matchOwned(request) {
+  for (const cacheName of await ownedCacheNames()) {
+    const hit = await caches.match(request, { cacheName });
+    if (hit) return hit;
+  }
+  return undefined;
+}
+
+/** Deletes the caches of other releases. Only called once this release has a shell of its own, or nothing older has one. */
+async function dropOtherReleases() {
+  const names = await caches.keys();
+  await Promise.all(names.filter((name) => name.startsWith(PREFIX) && name !== SHELL_CACHE && name !== STATIC_CACHE).map((name) => caches.delete(name)));
+}
+
 async function cacheShell(force) {
   const cache = await caches.open(SHELL_CACHE);
   if (!force) {
@@ -94,6 +116,8 @@ async function cacheShell(force) {
     // Assets of an older build are no longer part of the shell.
     const keep = new Set([OFFLINE_URL, ...assets].map((url) => new URL(url, self.location.origin).href));
     for (const key of await cache.keys()) if (!keep.has(key.url)) await cache.delete(key);
+    // The new shell is whole, so the old release is no longer needed as a fallback.
+    await dropOtherReleases();
   } catch (error) {
     // Offline or the server refused: keep whatever shell there is.
   }
@@ -106,8 +130,9 @@ async function trimStatic(cache) {
 }
 
 async function cacheFirst(request) {
-  // The shell's own assets are kept apart (never trimmed); either cache answers.
-  const cached = (await caches.match(request, { cacheName: SHELL_CACHE })) || (await caches.match(request, { cacheName: STATIC_CACHE }));
+  // The shell's own assets are kept apart (never trimmed); any of this worker family's caches answers, so an
+  // older release's shell (kept while the new one is not stored) can still start offline.
+  const cached = await matchOwned(request);
   if (cached) return cached;
   const cache = await caches.open(STATIC_CACHE);
   const response = await fetch(request);
@@ -122,7 +147,7 @@ async function navigate(request) {
   try {
     return await fetch(request);
   } catch (error) {
-    const shell = await caches.match(OFFLINE_URL, { cacheName: SHELL_CACHE });
+    const shell = await matchOwned(OFFLINE_URL);
     return shell || Response.error();
   }
 }
@@ -141,18 +166,22 @@ self.addEventListener('install', (event) => {
   event.waitUntil(cacheShell(true).then(() => self.skipWaiting()));
 });
 
+/**
+ * Old releases go only when this release has its own shell, or when no older release has one to lose.
+ * If the install could not store the shell (offline, a failed asset), the old shell and its assets stay and
+ * the next successful cacheShell deletes them.
+ */
+async function activate() {
+  if (await caches.match(OFFLINE_URL, { cacheName: SHELL_CACHE })) return dropOtherReleases();
+  for (const name of await ownedCacheNames()) {
+    if (name !== SHELL_CACHE && (await caches.match(OFFLINE_URL, { cacheName: name }))) return;
+  }
+  return dropOtherReleases();
+}
+
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches
-      .keys()
-      .then((names) =>
-        Promise.all(
-          names
-            .filter((name) => name.startsWith(PREFIX) && name !== SHELL_CACHE && name !== STATIC_CACHE)
-            .map((name) => caches.delete(name)),
-        ),
-      )
-      .then(() => self.clients.claim()),
+    activate().then(() => self.clients.claim()),
   );
 });
 
