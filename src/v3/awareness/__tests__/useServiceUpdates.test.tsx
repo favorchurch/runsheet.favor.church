@@ -4,6 +4,7 @@
 import { act, renderHook } from '@testing-library/react';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
 import { FLASH_MS, POLL_HIDDEN_MS, POLL_VISIBLE_MS } from '../model';
 import type { AwarenessClient } from '../types';
 import { useServiceUpdates, type ServiceUpdatesOptions } from '../useServiceUpdates';
@@ -284,6 +285,33 @@ describe('opening a service', () => {
     expect(hook.result.current.available).toBe(false);
     expect(client.heartbeat).toHaveBeenCalledTimes(1);
     expect(client.getAwareness).not.toHaveBeenCalled();
+  });
+});
+
+describe('after a deploy', () => {
+  it('stops polling and reports it when this tab is out of date, even when the tab is shown again', async () => {
+    resetAppUpdateForTests();
+    const { client } = setup(store());
+    await flush();
+    client.getChanges.mockRejectedValue(Object.assign(new Error('gone'), { name: 'UnrecognizedActionError' }));
+    await advance(POLL_VISIBLE_MS);
+    expect(isAppOutdated()).toBe(true);
+    const calls = client.heartbeat.mock.calls.length;
+    await advance(POLL_HIDDEN_MS * 3);
+    setVisibility('visible');
+    await flush();
+    expect(client.heartbeat).toHaveBeenCalledTimes(calls);
+    resetAppUpdateForTests();
+  });
+
+  it('keeps polling after any other failure', async () => {
+    const { client } = setup(store());
+    await flush();
+    client.getChanges.mockRejectedValueOnce(new Error('network'));
+    await advance(POLL_VISIBLE_MS);
+    const calls = client.heartbeat.mock.calls.length;
+    await advance(POLL_HIDDEN_MS * 3);
+    expect(client.heartbeat.mock.calls.length).toBeGreaterThan(calls);
   });
 });
 

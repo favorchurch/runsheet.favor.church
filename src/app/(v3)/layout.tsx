@@ -2,6 +2,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
+import { UpdatePrompt } from '@/v3/recovery/UpdatePrompt';
 import { AppShell } from '@/v3/shell/AppShell';
 import { RAIL_COOKIE, isRailCollapsed } from '@/v3/shell/railPreference';
 import { toShellUser } from '@/v3/shell/shellUser';
@@ -40,6 +41,7 @@ export default async function V3Layout({ children }: { children: ReactNode }) {
         {/* A16: the device copy belongs to the signed-in person; the service worker serves the shell offline. */}
         <OfflineSupport personId={gate.user.contact?.id ?? null} />
         {children}
+        <UpdatePrompt />
       </AppShell>
     </V3Root>
   );
