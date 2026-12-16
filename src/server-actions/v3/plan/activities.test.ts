@@ -99,7 +99,7 @@ describe('activity actions', () => {
     fakeRock.get = async (url, params) => {
       const result = await originalGet(url, params);
       // Another editor deletes Sermon right after this add read the runsheet.
-      if (!deleted && url === '/ContentChannelItems' && params?.loadAttributes === 'simple') {
+      if (!deleted && url === '/ContentChannelItems' && params?.loadAttributes === 'simple' && String(params?.$filter).startsWith('ContentChannelId eq')) {
         deleted = true;
         await fakeRock.del('/ContentChannelItems/3');
         fakeRock.writes = [];
