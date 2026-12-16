@@ -128,7 +128,6 @@
   padding: var(--s3) var(--s4);
   color: inherit;
   text-decoration: none;
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-lrow:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -388,7 +387,6 @@
 .v3 .v3-bl-go {
   width: 100%;
   text-align: left;
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-bl-go:focus-visible {
   outline-offset: calc(var(--ring) * -1);

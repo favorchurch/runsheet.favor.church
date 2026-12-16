@@ -3,6 +3,7 @@
 import { ArrowLeftIcon, CheckIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState } from 'react';
 import { CREATE_MESSAGES } from '@/lib/v3/services/createServiceInput';
+import ServicesLoading from '@/app/(v3)/services/loading';
 import { SERVICE_FIXTURE } from '@/v3/fixtures/gallery/serviceFixture';
 import { AppShell } from '@/v3/shell/AppShell';
 import { ActivityRow, IconButton } from '@/v3/ui';
@@ -10,6 +11,7 @@ import { TemplateMoreMenu } from '@/v3/templates/TemplateMoreMenu';
 import { EMPTY_START, NEW_SCHEDULE, templateValue, validateNewService, type NewServiceForm } from '../model';
 import { ROCK_REJECTED_ALERT, type NewServiceSheetProps } from '../NewServiceSheet';
 import { ServicesScreen } from '../ServicesScreen';
+import type { ServicesPageData } from '../types';
 import {
   FIXTURE_NOW,
   FIXTURE_TEMPLATES,
@@ -43,12 +45,14 @@ function Screen({
   form,
   sheetProps,
   scrollTo,
+  campuses,
 }: {
   canAddSchedules?: boolean;
   sheet?: 'newService' | 'newTemplate' | null;
   form?: Partial<NewServiceForm>;
   sheetProps?: Partial<NewServiceSheetProps>;
   scrollTo?: 'templates' | 'bottom';
+  campuses?: ServicesPageData['campuses'];
 }) {
   useEffect(() => {
     if (scrollTo === 'bottom') window.scrollTo(0, document.body.scrollHeight);
@@ -58,7 +62,7 @@ function Screen({
   return (
     <AppShell user={PLANNER} rosterCount={1} current="services">
       <ServicesScreen
-        data={fixtureData(canAddSchedules)}
+        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null) }}
         serviceActions={fixtureServiceActions(canAddSchedules)}
         templateActions={fixtureTemplateActions}
         initialSheet={sheet}
@@ -76,6 +80,25 @@ function Screen({
 
 /** M12 and D04: Services, planner who also serves, Manila. */
 export const ServicesList = () => <Screen />;
+/** Services for a planner with one campus: the second line reads "Manila campus" and there is no campus picker (T3). */
+export const ServicesOneCampus = () => <Screen campuses={['MNL']} />;
+/** Services with no services for a one-campus planner: the second line keeps "Manila campus" (T3). */
+export const ServicesEmpty = () => (
+  <AppShell user={PLANNER} rosterCount={1} current="services">
+    <ServicesScreen
+      data={{ ...fixtureData(true), campuses: ['MNL'], groups: [] }}
+      serviceActions={fixtureServiceActions(true)}
+      templateActions={fixtureTemplateActions}
+      now={FIXTURE_NOW}
+    />
+  </AppShell>
+);
+/** The real Services loading route (src/app/(v3)/services/loading.tsx) inside the shell: the campus line shows while the list loads (T3). */
+export const ServicesLoadingState = () => (
+  <AppShell user={PLANNER} rosterCount={1} current="services">
+    <ServicesLoading />
+  </AppShell>
+);
 /** M51: the Templates section. */
 export const TemplatesList = () => <Screen scrollTo="templates" />;
 /** D19: Services scrolled to Templates, desktop. */

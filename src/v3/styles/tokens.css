@@ -115,6 +115,25 @@
   --d-rail: 240ms;
   --d-flash: 1.6s;
 
+  /* motion springs (SPEC 14.2): --m-<token> is the easing, --m-<token>-d its derived duration.
+     Expressive values here, calm and reduced overrides at the end of this file. Generated from
+     src/v3/motion/tokens.ts; src/v3/motion/__tests__/cssTokens.test.ts fails if they drift.
+     Only transform, translate, scale, rotate, clip-path and opacity may use them (SPEC 14.20 S2). */
+  --m-spatial-fast: linear(0,0.118,0.3375,0.5733,0.7766,0.9264,1.0208,1.0684,1.0822,1.0753,1.0582,1.0387,1.0213,1.0081,0.9995,0.9949,0.9933,0.9936,0.9949,0.9965,0.998,0.9992,0.9999,1.0004,1.0005,1.0005,1);
+  --m-spatial-fast-d: 433ms;
+  --m-spatial: linear(0,0.0581,0.176,0.3199,0.4671,0.6032,0.7208,0.8168,0.8912,0.946,0.984,1.0086,1.0227,1.0293,1.0308,1.0282,1.0243,1.0198,1.0153,1.0112,1.0078,1.005,1.0029,1.0013,1.0003,0.9996,0.9992,0.9991,0.9991,1);
+  --m-spatial-d: 487ms;
+  --m-spatial-slow: linear(0,0.0316,0.1003,0.1913,0.2933,0.3979,0.4993,0.5936,0.6783,0.7524,0.8156,0.8681,0.9108,0.9446,0.9706,0.99,1.0039,1.0133,1.0191,1.0222,1.0233,1.0229,1.0215,1.0195,1.0172,1.0148,1.0124,1.0101,1.0081,1.0063,1.0047,1.0034,1.0024,1.0015,1.0009,1.0004,1,0.9997,0.9996,1);
+  --m-spatial-slow-d: 650ms;
+  --m-effects-fast: linear(0,0.3586,0.6592,0.8251,0.9109,0.9547,0.9769,0.9883,0.994,0.997,0.9985,0.9992,0.9996,0.9998,0.9999,1);
+  --m-effects-fast-d: 250ms;
+  --m-effects: linear(0,0.191,0.4365,0.6297,0.763,0.8502,0.9059,0.9411,0.9631,0.977,0.9856,0.9899,0.9937,0.9961,0.9975,0.9985,0.999,0.9994,0.9996,0.9998,1);
+  --m-effects-d: 329ms;
+  --m-effects-slow: linear(0,0.1075,0.2801,0.4486,0.5901,0.7008,0.7841,0.8454,0.8899,0.9218,0.9446,0.9608,0.9723,0.9805,0.9862,0.9903,0.9931,0.9952,0.9966,0.9976,0.9983,0.9988,0.9992,0.9994,0.9996,1);
+  --m-effects-slow-d: 417ms;
+  --m-exit: cubic-bezier(.3, 0, .8, .15);
+  --m-exit-d: 200ms;
+
   /* layers */
   --z-fab: 20;
   --z-bar: 30;
@@ -129,4 +148,32 @@
 .v3 {
   --f-display: var(--font-favorvetica), Arial, sans-serif;
   --f-ui: var(--font-favor-sans), Arial, sans-serif;
+}
+
+/* motion modes (SPEC 14.2): set as data-motion by MotionProvider. Calm runs the spatial springs at
+   damping ratio 1. Reduced removes spatial motion and fades for 100 ms linear. */
+[data-motion='calm'] {
+  --m-spatial-fast: linear(0,0.1075,0.2801,0.4486,0.5901,0.7008,0.7841,0.8454,0.8899,0.9218,0.9446,0.9608,0.9723,0.9805,0.9862,0.9903,0.9931,0.9952,0.9966,0.9976,0.9983,0.9988,0.9992,0.9994,0.9996,1);
+  --m-spatial-fast-d: 417ms;
+  --m-spatial: linear(0,0.0555,0.1601,0.2802,0.3982,0.5055,0.5987,0.6774,0.7568,0.8072,0.8477,0.8801,0.9059,0.9263,0.9423,0.9549,0.9648,0.9726,0.9786,0.9834,0.987,0.9899,0.9922,0.9939,0.9955,0.9965,0.9973,0.9979,0.9984,0.9987,0.999,0.9992,1);
+  --m-spatial-d: 542ms;
+  --m-spatial-slow: linear(0,0.0307,0.0941,0.1745,0.2613,0.3481,0.4308,0.5072,0.5763,0.6377,0.6917,0.7387,0.7792,0.8139,0.8436,0.8688,0.8901,0.9081,0.9233,0.936,0.9467,0.9576,0.9647,0.9707,0.9756,0.9798,0.9832,0.9861,0.9884,0.9904,0.9921,0.9934,0.9945,0.9955,0.9963,0.9969,0.9974,0.9979,0.9982,0.9985,0.9988,0.999,1);
+  --m-spatial-slow-d: 704ms;
+}
+
+[data-motion='reduced'] {
+  --m-spatial-fast: linear;
+  --m-spatial-fast-d: 0ms;
+  --m-spatial: linear;
+  --m-spatial-d: 0ms;
+  --m-spatial-slow: linear;
+  --m-spatial-slow-d: 0ms;
+  --m-effects-fast: linear;
+  --m-effects-fast-d: 100ms;
+  --m-effects: linear;
+  --m-effects-d: 100ms;
+  --m-effects-slow: linear;
+  --m-effects-slow-d: 100ms;
+  --m-exit: linear;
+  --m-exit-d: 100ms;
 }

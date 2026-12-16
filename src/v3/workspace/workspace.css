@@ -69,7 +69,6 @@
   padding: var(--s2) var(--s5);
   font-size: var(--t-m);
   text-align: left;
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-ws-disc-h:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -781,5 +780,353 @@
   }
   .v3 .v3-wsbar .v3-seg .v3-ic {
     display: block;
+  }
+}
+
+/* ================= motion (SPEC 14, 14.20 S1 to S3, 14.21) ================= */
+
+/* ---------- list motion: rows keep their identity, so the list is the containing block of leavers ---------- */
+.v3 .v3-ws-list {
+  position: relative;
+}
+.v3 .v3-ws-ghost {
+  z-index: 0;
+}
+/* an expanded body grows from its top edge (C6) */
+.v3 .v3-ws .v3-act-b {
+  transform-origin: 50% 0;
+}
+/* the chevron turns with the spatial-fast spring, in step with the mode (calm and reduced switch the tokens) */
+.v3 .v3-ws .v3-chev,
+.v3 .v3-ws .v3-ws-disc .v3-chev {
+  transition: transform var(--m-spatial-fast-d) var(--m-spatial-fast);
+}
+
+/* ---------- S2: nothing recolours over time on rows, disclosures or buttons ---------- */
+.v3 .v3-ws .v3-act-h,
+.v3 .v3-ws .v3-ws-disc-h,
+.v3 .v3-ws .v3-btn {
+  transition: none;
+}
+
+/* ---------- activity swipe (14.4) ---------- */
+/* The row's content is one layer that slides over the action buttons. Rows clip sideways only, so a
+   pulled row can never widen the page (S3) while menus that open from a row can still hang below it. */
+.v3 .v3-ws-item {
+  position: relative;
+  overflow-x: clip;
+}
+.v3 .v3-ws-slide {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  touch-action: pan-y;
+}
+.v3 .v3-ws-item.v3-act-past .v3-ws-slide {
+  background: var(--sunk);
+}
+.v3 .v3-ws-item[data-swipe] .v3-ws-slide {
+  user-select: none;
+}
+.v3 .v3-ws-act {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  z-index: 0;
+  color: var(--nav-ink);
+}
+/* The swipe widths and the 1px hairline below belong in tokens.css later. */
+.v3 .v3-ws-act-start {
+  left: 0;
+  width: calc(var(--touch) * 2); /* 88px, prototype --wl 88px */
+  background: var(--nav-bg);
+}
+.v3 .v3-ws-act-end {
+  right: 0;
+  width: calc(var(--s6) * 5); /* 160px, prototype --wr 160px */
+}
+.v3 .v3-ws-act-b {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  color: inherit;
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.2;
+}
+.v3 .v3-ws-act-b[data-action='duplicate'] {
+  background: var(--muted);
+}
+.v3 .v3-ws-act-b[data-action='delete'] {
+  background: var(--bad);
+}
+.v3 .v3-ws-act-b:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: calc(var(--s1) * -1);
+}
+.v3 .v3-ws-act-b:disabled {
+  opacity: 0.6;
+}
+.v3 .v3-ws-act-b .v3-ic {
+  width: var(--s5);
+  height: var(--s5);
+}
+
+/* ---------- 14.21 T4 to T6, 14.20 S1: header heights never tween ---------- */
+.v3 .v3-ws {
+  --ws-hair: 1px;
+  --ws-head-read: calc(var(--tab-h) + var(--ws-hair));
+  --ws-head-edit: calc(var(--s7) * 2 + var(--s6));
+  --ws-bar-row: calc(var(--ws-head-edit) - var(--ws-head-read));
+}
+/* Reading a running service under 900: Edit is not in the header. The row sits under it and scrolls away. */
+.v3 .v3-ws-reading {
+  display: none;
+}
+@media (max-width: 899px) {
+  .v3 .v3-ws-reading {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: var(--row-quiet);
+    padding: var(--s2) var(--s4);
+    border-bottom: 1px solid var(--rule);
+  }
+  .v3 .v3-ws-reading .v3-wsbar-msg {
+    flex: 0 1 auto;
+    display: block;
+  }
+  .v3 .v3-ws-reading .v3-wsbar-gap {
+    display: block;
+  }
+  .v3 .v3-wsbar[data-state='read'] {
+    display: none;
+  }
+  /* The editing header is one fixed height, so the switch to and from reading is one step: 61 reading, 128 editing. */
+  .v3 .v3-wsbar {
+    box-sizing: border-box;
+    /* the bar's row sits under the title row's gap and above the header's own bottom padding */
+    height: calc(var(--ws-bar-row) - var(--s2));
+    margin-top: 0;
+    padding-top: 0;
+    align-items: center;
+  }
+}
+/* phone landscape keeps Edit in the header row, as at 900 */
+@media (min-width: 600px) and (max-width: 899px) and (max-height: 560px) {
+  .v3 .v3-ws-reading {
+    display: none;
+  }
+  .v3 .v3-wsbar[data-state='read'] {
+    display: flex;
+  }
+}
+/* 900 and up: the bar and the header row around it are one explicit height in every state (F17),
+   whatever the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in the row. */
+@media (min-width: 900px) {
+  .v3 .v3-wsbar {
+    box-sizing: border-box;
+    height: calc(var(--touch) + var(--ws-hair) * 2);
+    align-items: center;
+  }
+  .v3 .v3-ws-top .v3-svc-bar {
+    box-sizing: border-box;
+    height: calc(var(--touch) + var(--ws-hair) * 2 + var(--s3) * 2);
+  }
+}
+
+/* ================= reordering (SPEC 14.5, 14.20 S1 and S2) ================= */
+
+/* ---------- the bar: Reordering, the count moved, Move up, Move down, Undo, Done. One fixed height, like every state. ---------- */
+.v3 .v3-wsbar[data-state='reorder'] {
+  gap: var(--s1);
+}
+.v3 .v3-wsbar-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--t-s);
+}
+.v3 .v3-wsbar-title b {
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-wait {
+  color: var(--warn);
+  font-weight: 700;
+}
+/* Under 420 the count is left out (Undo shows there is a move, S3) and the words do not fit beside four buttons:
+   "Reordering" over the waiting line, which may take two lines. A width query, so it holds from the first paint. */
+@media (max-width: 419px) {
+  .v3 .v3-wsbar-count {
+    display: none;
+  }
+  .v3 .v3-wsbar-title {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    white-space: normal;
+  }
+  .v3 .v3-wsbar-dot {
+    display: none;
+  }
+  .v3 .v3-wsbar-wait {
+    font-size: var(--t-xs);
+    line-height: 1.1;
+  }
+}
+.v3 .v3-wsbar-ic {
+  flex: none;
+}
+
+/* ---------- the header is the cancel zone while a row is carried (words and ring change at once, the ground stays) ---------- */
+.v3 .v3-ws-cancel {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--nav-bg);
+  color: var(--ink);
+  font-size: var(--t-s);
+  font-weight: 700;
+  pointer-events: none;
+  /* the thin resting ring (MG-09); the words and the 4 px ring below change at once, the ground stays */
+  box-shadow: inset 0 0 0 2px var(--nav-muted);
+}
+.v3 .v3-ws-cancel[data-over] {
+  box-shadow: inset 0 0 0 var(--s1) var(--bad);
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-cancel {
+    background: var(--bg);
+  }
+}
+
+/* ---------- rows in the reordering state: two lines, a handle on the right, nothing expanded ---------- */
+.v3 .v3-act-condensed .v3-act-sub,
+.v3 .v3-act-condensed .v3-act-chg,
+.v3 .v3-act-condensed .v3-act-state,
+.v3 .v3-act-condensed .v3-chev {
+  display: none;
+}
+.v3 .v3-ws .v3-act-condensed .v3-act-h {
+  grid-template-columns: var(--time-col) minmax(0, 1fr) calc(var(--s7) + var(--s3) + var(--s1));
+  min-height: var(--row-quiet);
+}
+.v3 .v3-ws .v3-act-condensed .v3-act-h {
+  padding-top: var(--s2);
+  padding-bottom: var(--s2);
+}
+/* Under 600 the title column starts at the reference's 108 px at 390 (16 gutter + 80 time column + 12 gap) and runs to the
+   handle's left edge: the handle is 64 px from the right edge, so the third column is 64 less the 16 gutter and the 12 gap. */
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-act-condensed .v3-act-h {
+    grid-template-columns: calc(var(--time-col) - var(--s3)) minmax(0, 1fr) calc(var(--s7) + var(--s1) - var(--s4));
+  }
+}
+.v3 .v3-act-condensed .v3-act-ppl {
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+/* a changed start time is accent text with an arrow and the old time: colour switches at once, it is not animated */
+.v3 .v3-act-changed .v3-act-start {
+  color: var(--accent-text);
+}
+.v3 .v3-act-was {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--accent-text);
+}
+.v3 .v3-act-was .v3-ic-s {
+  flex: none;
+}
+/* the handle: a 64 px zone that drags with no wait */
+.v3 .v3-act-grip {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: calc(var(--s7) + var(--s3) + var(--s1));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  touch-action: none;
+  cursor: grab;
+}
+/* a selected row: a 2 px ink ring and no fill (S2) */
+.v3 .v3-ws-item[data-selected] .v3-ws-slide {
+  box-shadow: inset 0 0 0 2px var(--ink);
+}
+/* the lifted row: a 1 px ink line, 12 px corners and a deep shadow. Its ground does not change (S2). */
+.v3 .v3-ws-item[data-lifted] {
+  z-index: 3;
+  overflow: visible;
+}
+.v3 .v3-ws-item[data-lifted] .v3-ws-slide {
+  border-radius: var(--r2);
+  box-shadow: var(--shadow), 0 0 0 1px var(--ink);
+}
+.v3 .v3-ws-list[data-reordering] {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* ---------- 14.8: the first-use tip line above the list ---------- */
+.v3 .v3-ws-tip {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s5);
+  background: var(--sunk);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+.v3 .v3-ws-tip > span {
+  flex: 1;
+  min-width: 0;
+}
+.v3 .v3-ws-tip .v3-ic {
+  flex: none;
+}
+.v3 .v3-ws-tip-ok {
+  flex: none;
+  min-width: var(--touch);
+  min-height: var(--touch);
+  padding: 0 var(--s1);
+  color: var(--link);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws-tip {
+    padding-left: var(--s4);
+    padding-right: var(--s4);
+  }
+}
+
+/* A workspace inside the MotionProvider wrapper (display: contents). Its body fades out the way shell.css
+   fades a direct child. This belongs in shell.css with that rule later. The wrapper, the header and the
+   workspace bars (the read-first row is .v3-ws-reading) never fade. */
+.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading) {
+  animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading) {
+    animation: v3-body-out 100ms linear forwards !important;
   }
 }
