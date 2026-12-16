@@ -207,16 +207,20 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
 
   const identityRef = useRef(identity);
   identityRef.current = identity;
+  // Nothing is written to the device until its copy has been read: a change typed meanwhile would
+  // otherwise replace that copy before it can be merged back in. What was typed is written once it has.
+  const [copyRead] = useState(() => ({ done: props.initialDraft !== undefined }));
   const chain = useRef<Promise<unknown>>(Promise.resolve());
   const persist = useCallback(
     (next: OfflineDraft | null) => {
+      if (!copyRead.done) return chain.current;
       chain.current = chain.current
         .then(() => storePromise)
         .then((store) => (next ? store.saveDraft(next) : store.deleteDraft(identityRef.current, channelId)))
         .catch(() => undefined);
       return chain.current;
     },
-    [storePromise, channelId],
+    [storePromise, channelId, copyRead],
   );
 
   // ---- offline changes ----------------------------------------------------------------------
@@ -277,6 +281,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       .catch(() => null)
       .then((stored) => {
         if (!live) return;
+        copyRead.done = true;
         if (stored) {
           // Typed before the device copy finished loading: kept on top of it, never instead of it.
           const merged = mergeStoredDraft(stored, draftRef.current);
@@ -287,13 +292,13 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             setDraftState(merged);
             draftSync.setDraft(merged);
           }
-        }
+        } else if (draftRef.current) void persist(draftRef.current);
         setLoaded(true);
       });
     return () => {
       live = false;
     };
-  }, [storePromise, channelId, draftSync, replaceDraft, props.initialDraft]);
+  }, [storePromise, channelId, draftSync, replaceDraft, persist, props.initialDraft, copyRead]);
 
   // Changes made offline go through reconciliation first; a pending review lets new edits go live.
   const holding = draft !== null && draft.status !== 'review';

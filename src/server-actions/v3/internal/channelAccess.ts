@@ -95,11 +95,24 @@ async function resolveRunsheetChannelName(channelId: number): Promise<ChannelLoo
   }
 }
 
+export interface V3ChannelViewAccessOptions {
+  /**
+   * Read the Grow schedules from the shared cache instead of live. Only for actions the client calls
+   * on a repeating timer (presence heartbeat, change-log poll), which must not add a live Rock read
+   * per tick. Page-open and edit checks leave this off, so a course Rock just ended counts at once.
+   */
+  cachedGrowSchedules?: boolean;
+}
+
 /**
  * Verifies the caller is authenticated and has view access to the specific runsheet channel,
  * passing through the existing `assertRunsheetViewAccess` gate and campus/Grow channel rules.
+ * Grow schedules are read live unless `options.cachedGrowSchedules` is set.
  */
-export async function requireV3ChannelViewAccess(channelId: number): Promise<V3ChannelAccessResult> {
+export async function requireV3ChannelViewAccess(
+  channelId: number,
+  options: V3ChannelViewAccessOptions = {},
+): Promise<V3ChannelAccessResult> {
   if (!isValidChannelId(channelId)) {
     return { allowed: false, error: INVALID_CHANNEL_ERROR };
   }
@@ -124,7 +137,7 @@ export async function requireV3ChannelViewAccess(channelId: number): Promise<V3C
   try {
     const [lookup, growSchedules] = (await Promise.all([
       resolveRunsheetChannelName(channelId),
-      hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve<GrowSchedule[]>([]),
+      hasGrowRole(session) ? fetchGrowSchedules({ noCache: !options.cachedGrowSchedules }) : Promise.resolve<GrowSchedule[]>([]),
     ])) as [ChannelLookup, GrowSchedule[]];
 
     if (lookup.status !== 'found') {

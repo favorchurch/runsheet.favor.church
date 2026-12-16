@@ -200,7 +200,8 @@ export async function v3RecordChanges(input: V3RecordChangesInput): Promise<V3Re
  * Reads the change log for a runsheet channel in reverse revision order.
  * `before` is an older-page cursor: only entries strictly older than that (revision, entryIndex)
  * pair are read, so a reader passes the last entry of a full page to continue, even within a revision.
- * Requires runsheet view access to the channel.
+ * Requires runsheet view access to the channel. The client polls this on a timer, so the access check
+ * reads Grow schedules from the cache.
  * When the V3 store is not configured, returns an explicit unavailable state.
  */
 export async function v3GetChangeLog(
@@ -212,7 +213,7 @@ export async function v3GetChangeLog(
     return { success: false, available: false, error: 'Invalid change log query options.' };
   }
 
-  const access = await requireV3ChannelViewAccess(channelId);
+  const access = await requireV3ChannelViewAccess(channelId, { cachedGrowSchedules: true });
   if (!access.allowed) {
     return { success: false, available: false, error: access.error };
   }

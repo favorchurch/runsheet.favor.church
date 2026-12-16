@@ -13,7 +13,7 @@ Runsheet Studio (`package.json` `2.0.0`) replaces the legacy single-page editor 
 | `/services` | `src/app/(v3)/services/page.tsx` | Campus services list, New service / batch create, and Templates |
 | `/services/[channelId]` | `src/app/(v3)/services/[channelId]/page.tsx` | Unified service workspace (read-first while live, Timeline, Bulk edit, Activity editor, Version history) |
 | `/runsheet` | `src/app/(v3)/runsheet/page.tsx` | Runsheet tab: opens the running service (or next/last service today) in the same workspace |
-| `/offline` | `src/app/(v3)/offline/page.tsx` | Offline fallback shell served by `public/v3-sw.js` |
+| `/offline` | `src/app/(v3)/offline/page.tsx` | Offline fallback shell served by the service worker at `/v3-sw.js` (`src/app/v3-sw.js/route.ts`, source in `src/v3/offline/serviceWorkerSource.ts`) |
 | `/signin` | `src/app/signin/page.tsx` | Sign-in and Rock access-gate screen (`signedOut`, `failed`, `ineligible`) |
 | `/[channelId]` | `src/app/[channelId]/page.tsx` | Legacy link redirect to `/services/[channelId]` after `requireServerSession()` |
 | `/create` | `src/app/create/page.tsx` | Legacy runsheet create route (`RunsheetManager`) |
