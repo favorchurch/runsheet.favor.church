@@ -2,13 +2,17 @@
  * @jest-environment jsdom
  */
 /* eslint-disable @next/next/no-html-link-for-pages -- plain anchors stand in for the app's links, some deliberately not internal pages */
+import fs from 'fs';
+import path from 'path';
 import '@testing-library/jest-dom';
+import { createRef } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
 import { LEAVE_GIVE_UP_MS } from '../pageTransition';
 import { RESTORE_GIVE_UP_MS } from '../scrollMemory';
+import { ReadingRow } from '../../live-edit/WorkspaceBar';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 const mockPathname = jest.mocked(usePathname);
@@ -369,3 +373,104 @@ describe('Services returns at its scroll position (SPEC 14.3 C4)', () => {
     expect(scrollTo).not.toHaveBeenCalled();
   });
 });
+
+describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
+  // MotionProvider puts a display: contents wrapper around the workspace, as ServiceWorkspace does.
+  const wrapped = () => (
+    <div data-motion="calm" className="contents">
+      <div className="v3-ws">
+        <header className="v3-svc-top">Bar</header>
+        <div className="v3-ws-page">Body</div>
+      </div>
+    </div>
+  );
+  // The .v3 root that the shell selectors start from; AppShell itself does not add it.
+  const inV3 = (node: React.ReactNode) => <div className="v3">{node}</div>;
+  const reaches = (el: Element | null, selectors: string[]) => selectors.some((selector) => el?.matches(selector));
+
+  it('marks the body of the workspace, and never the wrapper or the workspace header', async () => {
+    const { rerender } = render(inV3(shell(<Page title="Services" />)));
+    rerender(inV3(shell(wrapped())));
+    await act(async () => undefined);
+    expect(main().querySelector('[data-motion]')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-ws')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-svc-top')).not.toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-ws-page')).toHaveAttribute('data-fade');
+    expect(reaches(main().querySelector('.v3-ws-page'), fadingIn())).toBe(true);
+    expect(reaches(main().querySelector('.v3-svc-top'), fadingIn())).toBe(false);
+  });
+
+  it('the fade-out reaches the body inside the wrapper, and not its header', () => {
+    const { rerender } = render(inV3(shell(<Page title="Home" />)));
+    rerender(inV3(shell(wrapped())));
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    expect(reaches(main().querySelector('.v3-ws-page'), fadingOut())).toBe(true);
+    expect(reaches(main().querySelector('.v3-svc-top'), fadingOut())).toBe(false);
+    expect(reaches(main().querySelector('.v3-ws'), fadingOut())).toBe(false);
+    // The shell rule also matches the wrapper. It is display: contents, so it has no box and nothing to fade.
+    expect(main().querySelector('[data-motion]')).toHaveClass('contents');
+  });
+
+  it('leaves the read-first row static: it is unmarked and matches no fade selector, while the body still fades', async () => {
+    const { rerender } = render(inV3(shell(<Page title="Services" />)));
+    rerender(
+      inV3(
+        shell(
+          <div data-motion="calm" className="contents">
+            <div className="v3-ws">
+              <header className="v3-svc-top">Bar</header>
+              <ReadingRow onEdit={() => undefined} toggleRef={createRef<HTMLButtonElement>()} />
+              <div className="v3-wsbar" data-state="read" />
+              <div className="v3-ws-page">Body</div>
+            </div>
+          </div>,
+        ),
+      ),
+    );
+    await act(async () => undefined);
+    const row = main().querySelector('.v3-ws-reading');
+    const bar = main().querySelector('.v3-wsbar');
+    const body = main().querySelector('.v3-ws-page');
+    expect(row).not.toBeNull();
+    expect(bar).not.toBeNull();
+    expect(body).toHaveAttribute('data-fade');
+    expect(reaches(body, fadingIn())).toBe(true);
+    [row, bar].forEach((el) => {
+      expect(el).not.toHaveAttribute('data-fade');
+      expect(reaches(el, fadingIn())).toBe(false);
+    });
+
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    expect(reaches(body, fadingOut())).toBe(true);
+    [row, bar].forEach((el) => expect(reaches(el, fadingOut())).toBe(false));
+  });
+
+  it('keeps the direct child: a workspace in main fades its body and not its header', () => {
+    const root = document.createElement('div');
+    root.className = 'v3';
+    root.innerHTML = '<main class="v3-main" data-leaving><div class="v3-ws"><header class="v3-svc-top"></header><div class="v3-ws-page"></div></div></main>';
+    document.body.appendChild(root);
+    try {
+      expect(reaches(root.querySelector('.v3-ws-page'), fadingOut())).toBe(true);
+      expect(reaches(root.querySelector('.v3-svc-top'), fadingOut())).toBe(false);
+    } finally {
+      root.remove();
+    }
+  });
+});
+
+/** The selectors of the shell.css and workspace.css rules that animate with the named keyframes, normal and reduced-motion alike. */
+function selectorsAnimating(name: string): string[] {
+  const css = ['../shell.css', '../../workspace/workspace.css']
+    .map((rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8'))
+    .join('\n')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const animates = new RegExp('animation:\\s*' + name + '\\b');
+  return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+    .filter(([, , body]) => animates.test(body))
+    .flatMap(([, selectors]) => selectors.split(/,(?![^(]*\))/).map((selector) => selector.trim()));
+}
+const fadingIn = () => selectorsAnimating('v3-body-in');
+const fadingOut = () => selectorsAnimating('v3-body-out');

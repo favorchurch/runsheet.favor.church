@@ -20,6 +20,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
+import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { DELETE_WIDTH, DUPLICATE_WIDTH, EDIT_WIDTH, lockDirection, releaseDecision, swipeOffset, useMotion } from '@/v3/motion';
 import { cx, Dot, Tag, VisuallyHidden, type RowSyncState } from '@/v3/ui';
 import type { TimeChange } from './reorder';
@@ -33,7 +34,7 @@ export type SwipeSide = 'start' | 'end';
 export const SWIPE_WIDTH: Record<SwipeSide, number> = { start: EDIT_WIDTH, end: DUPLICATE_WIDTH + DELETE_WIDTH };
 
 /** Touch-only from 900 up: a mouse swipe is a prototype convenience under that width (14.14). */
-const DESKTOP_QUERY = '(min-width: 900px)';
+const DESKTOP_QUERY = `(min-width: ${NARROW_MAX_WIDTH + 1}px)`;
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 /** The finger's speed is read over this window. */
 const VELOCITY_WINDOW_MS = 100;
