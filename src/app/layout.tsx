@@ -1,6 +1,5 @@
 import type { Metadata } from 'next';
-import { UserProvider } from '@auth0/nextjs-auth0/client';
-import { ReactQueryProvider } from '@/components/providers/ReactQueryProvider';
+import { AppToaster } from '@/components/providers/AppToaster';
 import './globals.css';
 
 // Favicon and app icon come from the file conventions src/app/icon.svg and src/app/apple-icon.png.
@@ -21,9 +20,8 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body>
-        <UserProvider>
-          <ReactQueryProvider>{children}</ReactQueryProvider>
-        </UserProvider>
+        {children}
+        <AppToaster />
       </body>
     </html>
   );

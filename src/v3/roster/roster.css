@@ -253,14 +253,17 @@
 }
 
 /* "Sending to Rock" is "Sending" in a narrow row, so the row keeps its height (30em is 480px) */
-.v3 .v3-sending-short {
+.v3 .v3-sending-short,
+.v3 .v3-busy-short {
   display: none;
 }
 @container asg-rows (max-width: 29.9375em) {
-  .v3 .v3-sending-long {
+  .v3 .v3-sending-long,
+  .v3 .v3-busy-long {
     display: none;
   }
-  .v3 .v3-sending-short {
+  .v3 .v3-sending-short,
+  .v3 .v3-busy-short {
     display: inline;
   }
 }
@@ -393,14 +396,6 @@
 }
 
 /* ---------- Roster ---------- */
-/* Under 900 the deep green page bar stays pinned while the calendar and list scroll under it. */
-@media (max-width: 899px) {
-  .v3 .v3-roster-screen > .v3-top {
-    position: sticky;
-    top: 0;
-    z-index: var(--z-bar);
-  }
-}
 .v3 .v3-roster {
   display: flex;
   flex-direction: column;

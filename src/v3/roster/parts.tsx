@@ -60,6 +60,20 @@ const STATUS_TONE = {
 } as const;
 
 /**
+ * Busy label of a row's Accept and Decline: "Sending to Rock", or "Sending" in a narrow row (the swap is
+ * in roster.css). The button keeps one accessible name either way.
+ */
+const SENDING_NAME = 'Sending to Rock';
+export const SENDING_BUTTON_LABEL = (
+  <>
+    <span className="v3-busy-long">Sending to Rock</span>
+    <span className="v3-busy-short" aria-hidden="true">
+      Sending
+    </span>
+  </>
+);
+
+/**
  * Status tag, icon plus word. While a response is in flight it reads "Sending to Rock", or just
  * "Sending" in a narrow row so the row keeps its height (the swap is in roster.css). When Rock
  * confirms, the check springs in (SPEC 14.7).
@@ -256,7 +270,8 @@ export function AssignmentItem({
       <>
         <Button
           busy={sending && ui.response === 'accept'}
-          busyLabel="Sending to Rock"
+          busyLabel={SENDING_BUTTON_LABEL}
+          aria-label={sending && ui.response === 'accept' ? SENDING_NAME : undefined}
           disabled={offline || (sending && ui.response !== 'accept')}
           aria-describedby={offlineReasonId}
           onClick={() => onAccept(a.attendanceId)}
@@ -265,7 +280,8 @@ export function AssignmentItem({
         </Button>
         <Button
           busy={sending && ui.response !== 'accept'}
-          busyLabel="Sending to Rock"
+          busyLabel={SENDING_BUTTON_LABEL}
+          aria-label={sending && ui.response !== 'accept' ? SENDING_NAME : undefined}
           disabled={offline || (sending && ui.response === 'accept')}
           aria-describedby={offlineReasonId}
           onClick={() => onDecline(a.attendanceId)}

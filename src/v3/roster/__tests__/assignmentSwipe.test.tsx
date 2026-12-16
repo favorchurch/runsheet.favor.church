@@ -521,3 +521,11 @@ describe('the confirmed check springs in', () => {
     }
   });
 });
+
+describe('a pinned pose offline (F15)', () => {
+  it('is drawn at the same 28 px cap a finger meets, in either direction', () => {
+    renderRoster({ online: false, initial: { pose: { 102: 150, 104: -150 } } });
+    expect(travelOf(rowFor(YOUTH))).toBe(28);
+    expect(travelOf(rowFor(XMAS))).toBe(-28);
+  });
+});
