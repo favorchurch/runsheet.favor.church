@@ -37,7 +37,7 @@ describe('rockGetAvailableRunsheetChannels campus scoping', () => {
 
   const campusUser = (view: string[], edit: string[]) => ({
     rolesMap: { editor: ['editor-1'] },
-    access: { runsheetCampuses: view, runsheetEditCampuses: edit },
+    access: { runsheetCampuses: view, runsheetEditCampuses: edit, teamRunsheetCampuses: edit },
   });
   const PERSONAS: Record<string, any> = {
     MNL: campusUser(['MNL'], ['MNL']),

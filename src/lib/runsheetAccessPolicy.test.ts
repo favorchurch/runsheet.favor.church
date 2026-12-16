@@ -4,6 +4,7 @@ import {
   GROUP_TYPE_23_LEADER_ROLE_IDS,
   resolveRunsheetAccessPolicy,
 } from './runsheetAccessPolicy';
+import type { RunsheetPolicyGroup } from './runsheetAccessPolicy';
 import type { RunsheetCampusCode } from './runsheetCampus';
 
 describe('runsheet access policy', () => {
@@ -498,5 +499,115 @@ describe('runsheet access policy', () => {
     expect(result.viewerGroupIds).toEqual(['7001', '7002']);
     expect(result.runsheetCampuses).toEqual(['MNL']);
     expect(result.runsheetEditCampuses).toEqual(['MNL']);
+  });
+});
+
+describe('team claims for Kids and Grow runsheets', () => {
+  const MNL_ROOT = [57, { groupId: 57, groupTypeId: 23, parentGroupId: null, campus: 'MNL' as const }] as const;
+  const BNE_ROOT = [59, { groupId: 59, groupTypeId: 23, parentGroupId: null, campus: 'BNE' as const }] as const;
+  const ORG_ROOT = [32893, { groupId: 32893, groupTypeId: 28, parentGroupId: null, campus: 'MNL' as const }] as const;
+  const team = (groupId: number, name: string, parentGroupId: number) =>
+    [groupId, { groupId, groupTypeId: 23, name, parentGroupId }] as const;
+  const groups = new Map<number, RunsheetPolicyGroup>([
+    team(19098, 'MNL Favor Kids Team', 57),
+    team(19190, 'MNL Kids Check-in', 19098),
+    team(19191, 'MNL Kids Check-in Greeters', 19190),
+    team(19103, 'BNE KIDS TEAM', 59),
+    team(19109, 'MNL Events Team', 57),
+    team(19120, 'BNE Events Team', 59),
+    team(20001, 'MNL Production Team', 57),
+    team(20002, 'MNL Hospitality', 57),
+    [32894, { groupId: 32894, groupTypeId: 28, name: 'MNL Pastors', parentGroupId: 32893 }] as const,
+    [99999, { groupId: 99999, groupTypeId: 28, name: 'Access tree', parentGroupId: null }] as const,
+  ]);
+  const roots = new Map<number, RunsheetPolicyGroup>([MNL_ROOT, BNE_ROOT, ORG_ROOT]);
+  const LEADERS = new Set([20, 55, 69, 75]);
+  const resolve = (groupId: number, groupTypeId: number, groupRoleId: number, leaders: Set<number> = LEADERS) =>
+    resolveRunsheetAccessPolicy([{ groupId, groupTypeId, groupRoleId }], groups, roots, leaders);
+
+  it('gives a plain Ministry Team member of another team the campus but no team claim', () => {
+    const result = resolve(20001, 23, 19);
+    expect(result.runsheetCampuses).toEqual(['MNL']);
+    expect(result.teamRunsheetCampuses).toEqual([]);
+    expect(result.kidsTeamCampuses).toEqual([]);
+  });
+
+  it('K1: Org Chart staff and pastors at their own campus', () => {
+    expect(resolve(32894, 28, 1)).toMatchObject({ teamRunsheetCampuses: ['MNL'], kidsTeamCampuses: [] });
+    // A GroupType 28 group outside the campus roots grants nothing.
+    expect(resolve(99999, 28, 1)).toMatchObject({ runsheetCampuses: [], teamRunsheetCampuses: [] });
+  });
+
+  it.each([
+    [57919, 'MNL'],
+    [57920, 'BNE'],
+    [57921, 'SEL'],
+    [103375, ALL_CAMPUSES],
+  ])('K2: Department Admin %i is on the team for %s', (groupId, scope) => {
+    // Rock can keep a stale GroupTypeId on the membership row.
+    expect(resolve(groupId, 1, 1).teamRunsheetCampuses).toEqual([scope]);
+    expect(resolve(groupId, 28, 1).teamRunsheetCampuses).toEqual([scope]);
+  });
+
+  it('K3: a leader role in any Ministry Team, by Rock IsLeader, not by name', () => {
+    expect(resolve(20001, 23, 69).teamRunsheetCampuses).toEqual(['MNL']);
+    expect(resolve(20002, 23, 75).teamRunsheetCampuses).toEqual(['MNL']);
+    expect(resolve(20001, 23, 19).teamRunsheetCampuses).toEqual([]);
+    // Rock's lookup is authoritative: a role it marks as leader counts, one it does not does not.
+    expect(resolve(20001, 23, 88, new Set([88])).teamRunsheetCampuses).toEqual(['MNL']);
+    expect(resolve(20001, 23, 69, new Set([88])).teamRunsheetCampuses).toEqual([]);
+  });
+
+  it('K3: falls back to roles 20, 55, 69 and 75 when the leader lookup returned nothing', () => {
+    for (const role of GROUP_TYPE_23_LEADER_ROLE_IDS) {
+      expect(resolveRunsheetAccessPolicy([{ groupId: 20001, groupTypeId: 23, groupRoleId: role }], groups, roots, new Set(), true).teamRunsheetCampuses).toEqual(['MNL']);
+    }
+    expect(resolveRunsheetAccessPolicy([{ groupId: 20001, groupTypeId: 23, groupRoleId: 19 }], groups, roots).teamRunsheetCampuses).toEqual([]);
+  });
+
+  it('K4: any member of an Events Team, whatever the role', () => {
+    expect(resolve(19109, 23, 19).teamRunsheetCampuses).toEqual(['MNL']);
+    expect(resolve(19120, 23, 19).teamRunsheetCampuses).toEqual(['BNE']);
+    // Still view-only: no edit rights widen.
+    expect(resolve(19109, 23, 19).runsheetEditCampuses).toEqual([]);
+  });
+
+  it('G: a global edit group is on the team for every campus', () => {
+    expect(resolve(32879, 1, 1)).toMatchObject({ teamRunsheetCampuses: [ALL_CAMPUSES], runsheetEditCampuses: [ALL_CAMPUSES] });
+  });
+
+  it.each([
+    ['the Kids team itself', 19098, 'MNL'],
+    ['a subgroup', 19190, 'MNL'],
+    ['a sub-subgroup', 19191, 'MNL'],
+    ['BNE Kids team', 19103, 'BNE'],
+  ])('KT: %s (group %i) is the %s Kids team', (_what, groupId, campus) => {
+    const result = resolve(groupId, 23, 19);
+    expect(result.kidsTeamCampuses).toEqual([campus]);
+    expect(result.runsheetCampuses).toEqual([campus]);
+    // The Kids team is not a general team claim, and never edits.
+    expect(result.teamRunsheetCampuses).toEqual([]);
+    expect(result.runsheetEditCampuses).toEqual([]);
+  });
+
+  it('KT: does not count a sibling team, nor a cyclic parent chain', () => {
+    expect(resolve(20001, 23, 19).kidsTeamCampuses).toEqual([]);
+    const cyclic = new Map<number, RunsheetPolicyGroup>([team(30001, 'A', 30002), team(30002, 'B', 30001)]);
+    expect(resolveRunsheetAccessPolicy([{ groupId: 30001, groupTypeId: 23, groupRoleId: 19 }], cyclic, roots, LEADERS).kidsTeamCampuses).toEqual([]);
+  });
+
+  it('unions claims across memberships', () => {
+    const result = resolveRunsheetAccessPolicy(
+      [
+        { groupId: 19190, groupTypeId: 23, groupRoleId: 19 },
+        { groupId: 19120, groupTypeId: 23, groupRoleId: 19 },
+      ],
+      groups,
+      roots,
+      LEADERS,
+    );
+    expect(result.kidsTeamCampuses).toEqual(['MNL']);
+    expect(result.teamRunsheetCampuses).toEqual(['BNE']);
+    expect(result.runsheetCampuses).toEqual(['MNL', 'BNE']);
   });
 });

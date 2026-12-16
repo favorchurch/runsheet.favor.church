@@ -11,7 +11,13 @@ import { getRunsheetKind, isGrowRunsheetTitle } from './runsheetKind';
 export type ChannelAccessSession = {
   rolesMap?: AuthRolesMap;
   contact?: { campusId?: number | null };
-  access?: { campusIds?: number[]; runsheetCampuses?: string[]; runsheetEditCampuses?: string[] };
+  access?: {
+    campusIds?: number[];
+    runsheetCampuses?: string[];
+    runsheetEditCampuses?: string[];
+    teamRunsheetCampuses?: string[];
+    kidsTeamCampuses?: string[];
+  };
 } | null | undefined;
 
 const has = (s: ChannelAccessSession, role: string) => Boolean(s?.rolesMap?.[role]?.length);
@@ -77,6 +83,23 @@ export function runsheetEditCampuses(session: ChannelAccessSession): string[] {
   return home.length === 1 && edits.includes(home[0]) ? home : [];
 }
 
+/** Kids and Grow runsheets are team-only; every other kind is open to the whole campus. */
+function isTeamOnlyKind(channelName: string): boolean {
+  const kind = getRunsheetKind(channelName);
+  return kind === 'kids' || kind === 'grow';
+}
+
+/**
+ * Whether the session is on the team side of a Kids or Grow runsheet's campus:
+ * a global edit group, staff, pastor, team leader, department head or Events
+ * Team member, or (Kids only) a member of that campus's Kids Ministry Team.
+ * Claims missing from an older session count as none.
+ */
+function isTeamForChannel(session: ChannelAccessSession, channelName: string): boolean {
+  if (canAccessRunsheetChannel(session?.access?.teamRunsheetCampuses, channelName)) return true;
+  return getRunsheetKind(channelName) === 'kids' && canAccessRunsheetChannel(session?.access?.kidsTeamCampuses, channelName);
+}
+
 export function canViewRunsheetChannel(
   session: ChannelAccessSession,
   channelName: string,
@@ -85,8 +108,11 @@ export function canViewRunsheetChannel(
   // A roster, Grow assignment or secondary campus role cannot cross home campus.
   if (!canAccessRunsheetChannel(runsheetIdentityCampusScope(session), channelName)) return false;
 
+  // Kids and Grow add a team check on top of the campus rule; a plain
+  // Ministry Team member of another team is refused them.
   if ((has(session, 'editor') || has(session, 'viewer')) &&
-      canAccessRunsheetChannel(runsheetViewCampusScope(session), channelName)) {
+      canAccessRunsheetChannel(runsheetViewCampusScope(session), channelName) &&
+      (!isTeamOnlyKind(channelName) || isTeamForChannel(session, channelName))) {
     return true;
   }
 
@@ -109,10 +135,11 @@ export function canEditRunsheetChannel(
 ): boolean {
   if (!canAccessRunsheetChannel(runsheetIdentityCampusScope(session), channelName)) return false;
   // An explicit edit scope is required; view rights alone never imply edits.
-  if (has(session, 'editor') && canAccessRunsheetChannel(runsheetEditCampuses(session), channelName)) {
-    return true;
-  }
-  return has(session, GROW_EDITOR_ROLE) && matchGrowRunsheet(channelName, growSchedules) !== null;
+  const canEdit =
+    (has(session, 'editor') && canAccessRunsheetChannel(runsheetEditCampuses(session), channelName)) ||
+    (has(session, GROW_EDITOR_ROLE) && matchGrowRunsheet(channelName, growSchedules) !== null);
+  // Kids and Grow edits never reach past who can view them.
+  return canEdit && (!isTeamOnlyKind(channelName) || canViewRunsheetChannel(session, channelName, growSchedules));
 }
 
 /**
@@ -123,7 +150,11 @@ export function canEditRunsheetChannel(
  */
 export function canEditRunsheetTitle(session: ChannelAccessSession, channelName: string): boolean {
   if (!canAccessRunsheetChannel(runsheetIdentityCampusScope(session), channelName)) return false;
-  if (has(session, 'editor') && canAccessRunsheetChannel(runsheetEditCampuses(session), channelName)) {
+  if (
+    has(session, 'editor') &&
+    canAccessRunsheetChannel(runsheetEditCampuses(session), channelName) &&
+    (!isTeamOnlyKind(channelName) || canViewRunsheetChannel(session, channelName, []))
+  ) {
     return true;
   }
   return has(session, GROW_EDITOR_ROLE) && isGrowRunsheetTitle(channelName);

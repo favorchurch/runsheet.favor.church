@@ -14,10 +14,10 @@ const OTHER_GROW = 'MNL Grow - Bible Essentials // October 6, 2026 // 7PM';
 const SUNDAY = 'MNL Crowne // September 27, 2026 // 3PM';
 
 describe('canViewRunsheetChannel', () => {
-  it('keeps campus access for existing viewers', () => {
+  it('keeps campus access for existing viewers, except Kids and Grow', () => {
     const s = { rolesMap: { viewer: ['1'] }, access: { runsheetCampuses: ['MNL'] } };
     expect(canViewRunsheetChannel(s, SUNDAY, grow)).toBe(true);
-    expect(canViewRunsheetChannel(s, GROW_TITLE, grow)).toBe(true);
+    expect(canViewRunsheetChannel(s, GROW_TITLE, grow)).toBe(false);
   });
 
   it('lets a Grow editor view every Grow runsheet but nothing else', () => {
@@ -234,5 +234,100 @@ describe('runsheetHomeCampus', () => {
         access: { runsheetCampuses: ['BNE', 'ALL'] },
       }),
     ).toBe('MNL');
+  });
+});
+
+describe('Kids and Grow runsheets are team-only', () => {
+  const KIDS = 'MNL Kids Church // September 27, 2026 // 9AM';
+  const BNE_KIDS = 'BNE Kids // September 27, 2026 // 9AM';
+  const YOUTH = 'MNL FY Night // September 25, 2026 // 7PM';
+  const OTHER = 'MNL Staff Retreat // September 26, 2026 // 9AM';
+  const mnl = { contact: { campusId: 1 } };
+  const access = (extra: Record<string, string[]>) => ({
+    campusIds: [1],
+    runsheetCampuses: ['MNL'],
+    runsheetEditCampuses: [] as string[],
+    ...extra,
+  });
+
+  // A Ministry Team member of some other team: sees the campus, holds no team claim.
+  const plain = { ...mnl, rolesMap: { viewer: ['20001'] }, access: access({}) };
+  const staff = { ...mnl, rolesMap: { editor: ['32893'], viewer: ['32893'] }, access: access({ runsheetEditCampuses: ['MNL'], teamRunsheetCampuses: ['MNL'] }) };
+  const leader = { ...mnl, rolesMap: { viewer: ['20001'] }, access: access({ teamRunsheetCampuses: ['MNL'] }) };
+  const kidsTeam = { ...mnl, rolesMap: { viewer: ['19098'] }, access: access({ kidsTeamCampuses: ['MNL'] }) };
+
+  it('refuses a same-campus plain Ministry Team member Kids and Grow, on view and edit', () => {
+    expect(canViewRunsheetChannel(plain, KIDS, grow)).toBe(false);
+    expect(canViewRunsheetChannel(plain, GROW_TITLE, grow)).toBe(false);
+    expect(canViewRunsheetChannel(plain, OTHER_GROW, grow)).toBe(false);
+    expect(canEditRunsheetChannel(plain, KIDS, grow)).toBe(false);
+    expect(canEditRunsheetChannel(plain, GROW_TITLE, grow)).toBe(false);
+  });
+
+  it('keeps Sunday, Youth and Other open to every Ministry Team member at the campus', () => {
+    for (const title of [SUNDAY, YOUTH, OTHER]) expect(canViewRunsheetChannel(plain, title, grow)).toBe(true);
+    expect(canViewRunsheetChannel(plain, 'BNE Crowne // September 27, 2026 // 3PM', grow)).toBe(false);
+  });
+
+  it.each([
+    ['staff, pastor, team leader, department head or events team (a team claim)', leader],
+    ['an Org Chart editor', staff],
+    ['a global edit group', { rolesMap: { editor: ['32879'] }, access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'], teamRunsheetCampuses: ['ALL'] } }],
+  ])('opens Kids and Grow to %s', (_who, s) => {
+    expect(canViewRunsheetChannel(s, KIDS, grow)).toBe(true);
+    expect(canViewRunsheetChannel(s, GROW_TITLE, grow)).toBe(true);
+  });
+
+  it('opens only that campus: a team claim at BNE never opens an MNL Kids runsheet', () => {
+    const bneLeader = { contact: { campusId: 2 }, rolesMap: { viewer: ['1'] }, access: { campusIds: [2], runsheetCampuses: ['BNE'], teamRunsheetCampuses: ['BNE'] } };
+    expect(canViewRunsheetChannel(bneLeader, BNE_KIDS, grow)).toBe(true);
+    expect(canViewRunsheetChannel(bneLeader, KIDS, grow)).toBe(false);
+    // A leader elsewhere cannot cross the home campus either.
+    const crossLeader = { ...mnl, rolesMap: { viewer: ['1'] }, access: access({ runsheetCampuses: ['MNL', 'BNE'], teamRunsheetCampuses: ['BNE'] }) };
+    expect(canViewRunsheetChannel(crossLeader, BNE_KIDS, grow)).toBe(false);
+  });
+
+  it('opens Kids, and only Kids, to the campus Kids Ministry Team whether rostered or not', () => {
+    expect(canViewRunsheetChannel(kidsTeam, KIDS, grow)).toBe(true);
+    expect(canViewRunsheetChannel(kidsTeam, GROW_TITLE, grow)).toBe(false);
+    expect(canViewRunsheetChannel(kidsTeam, SUNDAY, grow)).toBe(true);
+    expect(canViewRunsheetChannel(kidsTeam, BNE_KIDS, grow)).toBe(false);
+  });
+
+  it('keeps the team rules: Grow editor, growViewer occurrence and rostered kids key', () => {
+    const growEditor = { ...mnl, rolesMap: { growEditor: ['19108'], viewer: ['20001'] }, access: access({}) };
+    expect(canViewRunsheetChannel(growEditor, GROW_TITLE, grow)).toBe(true);
+    const growViewer = { ...plain, rolesMap: { viewer: ['20001'], growViewer: ['477:2026-09-29'] } };
+    expect(canViewRunsheetChannel(growViewer, GROW_TITLE, grow)).toBe(true);
+    expect(canViewRunsheetChannel(growViewer, OTHER_GROW, grow)).toBe(false);
+    const rostered = { ...plain, rolesMap: { viewer: ['20001'], rosteredViewer: ['kids:MNL:2026-09-27:09:00:00'] } };
+    expect(canViewRunsheetChannel(rostered, KIDS, grow)).toBe(true);
+    expect(canViewRunsheetChannel(rostered, 'MNL Kids Church // September 27, 2026 // 11AM', grow)).toBe(false);
+  });
+
+  it('fails closed for a session resolved before the team claims existed', () => {
+    const legacy = { ...mnl, rolesMap: { editor: ['1'], viewer: ['1'] }, access: access({ runsheetEditCampuses: ['MNL'] }) };
+    expect(canViewRunsheetChannel(legacy, KIDS, grow)).toBe(false);
+    expect(canEditRunsheetChannel(legacy, KIDS, grow)).toBe(false);
+    expect(canViewRunsheetChannel(legacy, SUNDAY, grow)).toBe(true);
+    expect(canEditRunsheetChannel(legacy, SUNDAY, grow)).toBe(true);
+  });
+
+  it('does not widen edit: the Kids team views but never edits, and editors edit only where they view', () => {
+    expect(canEditRunsheetChannel(kidsTeam, KIDS, grow)).toBe(false);
+    expect(canEditRunsheetChannel(leader, KIDS, grow)).toBe(false);
+    expect(canEditRunsheetChannel(staff, KIDS, grow)).toBe(true);
+    expect(canEditRunsheetChannel(staff, GROW_TITLE, grow)).toBe(true);
+    expect(canEditRunsheetTitle(staff, KIDS)).toBe(true);
+    expect(canEditRunsheetTitle(staff, GROW_TITLE)).toBe(true);
+    expect(canEditRunsheetTitle(kidsTeam, KIDS)).toBe(false);
+    // An editor role with edit scope but no team claim is refused Kids and Grow edits.
+    const editorNoClaim = { ...mnl, rolesMap: { editor: ['1'], viewer: ['1'] }, access: access({ runsheetEditCampuses: ['MNL'] }) };
+    expect(canEditRunsheetTitle(editorNoClaim, KIDS)).toBe(false);
+    expect(canEditRunsheetTitle(editorNoClaim, YOUTH)).toBe(true);
+    // A Grow editor keeps Grow editing without any other claim.
+    const growEditor = { ...mnl, rolesMap: { growEditor: ['19108'] }, access: access({}) };
+    expect(canEditRunsheetChannel(growEditor, GROW_TITLE, grow)).toBe(true);
+    expect(canEditRunsheetTitle(growEditor, GROW_TITLE)).toBe(true);
   });
 });
