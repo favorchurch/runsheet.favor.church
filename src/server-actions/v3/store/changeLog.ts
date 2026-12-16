@@ -11,7 +11,7 @@ import type {
 import {
   PG_INT4_MAX,
   requireV3ChannelEditAccess,
-  requireV3ChannelViewAccess,
+  POLL_ACCESS, requireV3ChannelViewAccess,
 } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import {
@@ -213,7 +213,7 @@ export async function v3GetChangeLog(
     return { success: false, available: false, error: 'Invalid change log query options.' };
   }
 
-  const access = await requireV3ChannelViewAccess(channelId, { cachedGrowSchedules: true });
+  const access = await requireV3ChannelViewAccess(channelId, POLL_ACCESS);
   if (!access.allowed) {
     return { success: false, available: false, error: access.error };
   }

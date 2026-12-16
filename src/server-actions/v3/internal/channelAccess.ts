@@ -74,10 +74,10 @@ export function extractActorFromSession(session: ResolvedSession): V3StoreActor 
   };
 }
 
-async function resolveRunsheetChannelName(channelId: number): Promise<ChannelLookup> {
+async function resolveRunsheetChannelName(channelId: number, cached = false): Promise<ChannelLookup> {
   for (let attempt = 1; ; attempt++) {
     try {
-      const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, true)) as {
+      const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, !cached)) as {
         Name?: string;
         ContentChannelTypeId?: number;
       } | null;
@@ -102,7 +102,18 @@ export interface V3ChannelViewAccessOptions {
    * per tick. Page-open and edit checks leave this off, so a course Rock just ended counts at once.
    */
   cachedGrowSchedules?: boolean;
+  /**
+   * Read the channel (its name decides campus and Grow access) through the shared Rock read cache,
+   * at most ROCK_CACHE_TTL_SECONDS old (30 s by default, never above the 300 s authorization cap).
+   * A rename made in this app clears that cache at once, since every Rock write does; a rename made
+   * straight in Rock can keep the old name for that long. Same rule as `cachedGrowSchedules`: only
+   * for the timer-driven reads, never for opening a page or an edit.
+   */
+  cachedChannelName?: boolean;
 }
+
+/** The access-check options for the reads the client repeats on a timer. */
+export const POLL_ACCESS: V3ChannelViewAccessOptions = { cachedGrowSchedules: true, cachedChannelName: true };
 
 /**
  * Verifies the caller is authenticated and has view access to the specific runsheet channel,
@@ -136,7 +147,7 @@ export async function requireV3ChannelViewAccess(
 
   try {
     const [lookup, growSchedules] = (await Promise.all([
-      resolveRunsheetChannelName(channelId),
+      resolveRunsheetChannelName(channelId, options.cachedChannelName),
       hasGrowRole(session) ? fetchGrowSchedules({ noCache: !options.cachedGrowSchedules }) : Promise.resolve<GrowSchedule[]>([]),
     ])) as [ChannelLookup, GrowSchedule[]];
 

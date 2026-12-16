@@ -13,6 +13,11 @@ export interface Destination {
   label: string;
   href: string;
   Icon: ComponentType<SVGProps<SVGSVGElement>>;
+  /**
+   * Load the whole page ahead of the first tap, data included. Only the Runsheet tab: on a service
+   * day it is the tab people open first, and its plan otherwise loads only after the tap.
+   */
+  prefetch?: true;
 }
 
 /** The four destinations everyone gets (SPEC section 5), in order. */
@@ -20,7 +25,7 @@ export const DESTINATIONS: readonly Destination[] = [
   { id: 'home', label: 'Home', href: '/', Icon: HomeIcon },
   { id: 'roster', label: 'Roster', href: '/roster', Icon: CalendarDaysIcon },
   { id: 'services', label: 'Services', href: '/services', Icon: QueueListIcon },
-  { id: 'runsheet', label: 'Runsheet', href: '/runsheet', Icon: DocumentTextIcon },
+  { id: 'runsheet', label: 'Runsheet', href: '/runsheet', Icon: DocumentTextIcon, prefetch: true },
 ];
 
 function under(pathname: string, base: string): boolean {

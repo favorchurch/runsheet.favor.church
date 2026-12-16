@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { v3GetChannelAwareness, v3HeartbeatPresence } from './awareness';
+import { v3GetChannelAwareness, v3GetSeenMarker, v3HeartbeatPresence, v3PollChannel } from './awareness';
 import { v3GetChangeLog } from './changeLog';
 
 jest.mock('server-only', () => ({}));
@@ -64,6 +64,34 @@ describe('the actions the client calls on a timer add no live Grow schedule read
       expect(awareness).toMatchObject({ success: true, available: true });
     }
     expect(scheduleReads()).toHaveLength(3);
+    expect(scheduleReads().filter(([, , noCache]) => noCache)).toEqual([]);
+  });
+});
+
+describe('the timer-driven actions read the channel through the cache; page and edit checks do not', () => {
+  const channelReads = () => mockRockGet.mock.calls.filter(([url]) => String(url).startsWith('/ContentChannels/'));
+
+  it('heartbeat, change log, awareness and the combined poll read the channel cached', async () => {
+    await v3HeartbeatPresence({ channelId: 2291, mode: 'viewing' });
+    await v3GetChangeLog(2291, { sinceRevision: 1 });
+    await v3GetChannelAwareness(2291);
+    await v3PollChannel({ channelId: 2291, mode: 'viewing', sinceRevision: 1 });
+    expect(channelReads()).toHaveLength(4);
+    expect(channelReads().filter(([, , noCache]) => noCache)).toEqual([]);
+  });
+
+  it('a read the client makes once (the seen marker) still reads the channel live', async () => {
+    await v3GetSeenMarker(2291);
+    expect(channelReads()).toHaveLength(1);
+    expect(channelReads()[0][2]).toBe(true);
+  });
+
+  it('the combined poll checks access once and reaches the store with no live Grow read', async () => {
+    const result = await v3PollChannel({ channelId: 2291, mode: 'viewing', sinceRevision: 1 });
+    expect(result.presence.success).toBe(true);
+    expect(result.changes).toMatchObject({ success: true, available: true, currentRevision: 4 });
+    expect(channelReads()).toHaveLength(1);
+    expect(scheduleReads()).toHaveLength(1);
     expect(scheduleReads().filter(([, , noCache]) => noCache)).toEqual([]);
   });
 });

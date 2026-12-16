@@ -11,6 +11,15 @@ describe('destinations (SPEC section 5)', () => {
     ]);
   });
 
+  it('loads only the Runsheet tab ahead of the first tap', () => {
+    expect(DESTINATIONS.map((d) => [d.id, d.prefetch])).toEqual([
+      ['home', undefined],
+      ['roster', undefined],
+      ['services', undefined],
+      ['runsheet', true],
+    ]);
+  });
+
   it('uses the Heroicons outline set, with the document icon for the Runsheet tab', () => {
     expect(DESTINATIONS.map((d) => d.Icon)).toEqual([HomeIcon, CalendarDaysIcon, QueueListIcon, DocumentTextIcon]);
   });

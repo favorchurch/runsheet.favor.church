@@ -15,6 +15,7 @@ export const awarenessClient: AwarenessClient = {
     return readAllChanges((query) => v3GetChangeLog(channelId, query), { sinceRevision, wanted });
   },
   heartbeat: async (input) => (await awareness()).v3HeartbeatPresence(input),
+  poll: async (input) => (await awareness()).v3PollChannel(input),
   markSeen: async (input) => (await awareness()).v3MarkChannelSeen(input),
   leave: async (channelId) => (await awareness()).v3LeavePresence(channelId),
 };

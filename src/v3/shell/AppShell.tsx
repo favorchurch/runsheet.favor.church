@@ -39,10 +39,13 @@ function NavMark({ current }: { current: DestinationId | null }) {
 function NavLinks({ current, rosterCount }: { current: DestinationId | null; rosterCount: number }) {
   return (
     <>
-      {DESTINATIONS.map(({ id, label, href, Icon }) => (
+      {DESTINATIONS.map(({ id, label, href, Icon, prefetch }) => (
         <Link
           key={id}
           href={href}
+          // Not from the tab itself or an open service: each save there clears the router cache and
+          // visible links prefetch again, which would render the whole tab once per save.
+          prefetch={current === id ? undefined : prefetch}
           className="v3-tab"
           title={label}
           aria-current={current === id ? 'page' : undefined}

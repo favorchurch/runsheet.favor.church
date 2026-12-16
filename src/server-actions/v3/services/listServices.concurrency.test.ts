@@ -10,6 +10,10 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
+jest.mock('@/server-actions/internal/rockObjectCache', () => ({
+  readRockObjectCache: async () => ({ hit: false }),
+  writeRockObjectCache: async () => undefined,
+}));
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
