@@ -56,6 +56,8 @@ export interface PlanKeyRole {
   state: KeyRoleState;
   /** Comma-separated names: from Rock when linked, the stored runsheet value otherwise. */
   value: string;
+  /** This role's team in Rock's Group Scheduler, for this service. Only on a linked role. */
+  rosterUrl?: string;
 }
 
 export interface ServicePlan {
@@ -70,13 +72,17 @@ export interface ServicePlan {
   columns: PlanColumn[];
   activities: PlanActivity[];
   keyRoles: PlanKeyRole[];
+  /** Rock's Group Scheduler for this service across the linked teams. Never exported or shared. */
+  rosterUrl?: string;
   /** Present only for people entitled to restricted preacher notes. */
   preacherNotes?: PreacherNote[];
   loadedAt: string;
 }
 
 /** What may leave the app in an export or share: never preacher notes. */
-export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit'>;
+export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit' | 'rosterUrl' | 'keyRoles'> & {
+  keyRoles: Omit<PlanKeyRole, 'rosterUrl'>[];
+};
 
 export interface RippleResult {
   itemId: number;

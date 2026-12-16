@@ -1,7 +1,9 @@
 'use client';
 
+import type { ReactNode } from 'react';
 import {
   ChevronDownIcon,
+  ArrowTopRightOnSquareIcon,
   ExclamationTriangleIcon,
   LinkIcon,
   LinkSlashIcon,
@@ -19,6 +21,8 @@ export interface KeyRolesProps {
   offline: boolean;
   /** Campus name for the "not linked" note, e.g. "Brisbane". */
   campus?: string;
+  /** Rock's Group Scheduler for this service. Shown as the "From Rock roster" link when present. */
+  rosterUrl?: string;
   /**
    * Saves a role. Rendered as a picker only when given, for editors, online, and while Rock can be
    * read; otherwise names are plain text.
@@ -32,12 +36,28 @@ function filledLabel(roles: readonly PlanKeyRole[]): string {
   return `${roles.filter(isRoleFilled).length} of ${roles.length} filled`;
 }
 
-function LinkTag({ link }: { link: ReturnType<typeof rosterLink> }) {
+/** Rock may ask for a login first. The link adds no login handling. */
+function RockLink({ href, className, label, children }: { href: string; className?: string; label?: string; children: ReactNode }) {
+  return (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={cx('v3-ws-rock', className)} aria-label={label}>
+      {children}
+      <ArrowTopRightOnSquareIcon aria-hidden="true" className="v3-ic-s" />
+    </a>
+  );
+}
+
+function LinkTag({ link, rosterUrl }: { link: ReturnType<typeof rosterLink>; rosterUrl?: string }) {
   if (link === 'linked') {
     return (
       <p className="v3-ws-link">
         <LinkIcon aria-hidden="true" className="v3-ic-s" />
-        From Rock roster
+        {rosterUrl ? (
+          <RockLink href={rosterUrl} label="From Rock roster. Opens the Rock roster for this service in a new tab">
+            From Rock roster
+          </RockLink>
+        ) : (
+          'From Rock roster'
+        )}
       </p>
     );
   }
@@ -57,7 +77,7 @@ function LinkTag({ link }: { link: ReturnType<typeof rosterLink> }) {
   );
 }
 
-function RolesBody({ roles, canEdit, offline, campus, onChangeRole, roleOptions }: KeyRolesProps) {
+function RolesBody({ roles, canEdit, offline, campus, rosterUrl, onChangeRole, roleOptions }: KeyRolesProps) {
   const link = rosterLink(roles);
   const editable = Boolean(onChangeRole) && canEdit && !offline && link !== 'unavailable';
 
@@ -97,7 +117,7 @@ function RolesBody({ roles, canEdit, offline, campus, onChangeRole, roleOptions 
 
   return (
     <>
-      <LinkTag link={link} />
+      <LinkTag link={link} rosterUrl={rosterUrl} />
       {link === 'not-linked' ? (
         <div className="v3-ws-note">
           <Note>
@@ -117,7 +137,15 @@ function RolesBody({ roles, canEdit, offline, campus, onChangeRole, roleOptions 
       <ul className="v3-roles v3-ws-roles">
         {roles.map((role) => (
           <li key={role.role}>
-            <span className="v3-r">{role.role}</span>
+            {role.rosterUrl ? (
+              <span className="v3-r">
+                <RockLink href={role.rosterUrl} label={`${role.role}. Opens this team's Rock roster in a new tab`}>
+                  {role.role}
+                </RockLink>
+              </span>
+            ) : (
+              <span className="v3-r">{role.role}</span>
+            )}
             {editable ? (
               <span>{picker(role)}</span>
             ) : (

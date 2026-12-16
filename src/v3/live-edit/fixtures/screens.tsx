@@ -3,7 +3,7 @@
 import { ChevronDownIcon, ClockIcon, SignalIcon } from '@heroicons/react/24/outline';
 import { useEffect, useMemo, useState } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
-import type { SaveFieldResult } from '@/lib/v3/plan/types';
+import type { PlanActivity, SaveFieldResult } from '@/lib/v3/plan/types';
 import '@/v3/actions/actions.css';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
@@ -21,7 +21,9 @@ import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
-import type { TeamViewId } from '@/v3/workspace/model';
+import { retime, type TeamViewId } from '@/v3/workspace/model';
+import { moveTo, timeChanges } from '@/v3/workspace/reorder';
+import type { MoveRecord } from '@/v3/workspace/useReorder';
 import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
 import { WorkspaceSkeleton } from '@/v3/workspace/states';
 import '@/v3/workspace/workspace.css';
@@ -163,6 +165,15 @@ export interface R6Options {
   focusEdit?: boolean;
   /** Read from the top instead of the campus time line. */
   top?: boolean;
+  // T4 (SPEC 14.4): the activity swipe renders (MG-01 to MG-06, MG-40, MG-47, MG-48).
+  /** Start with this activity swiped open: start = Edit, end = Duplicate and Delete. */
+  swiped?: { id: number; side: 'start' | 'end' };
+  /** The delete confirmation for this activity is open. */
+  confirmDelete?: number;
+  /** Press this action of the swiped row on open: Delete (then confirm it) or Duplicate. */
+  act?: 'delete' | 'duplicate';
+  /** Scroll so this activity sits just under the header. */
+  reveal?: number;
   // T22: bulk edit on every width (R6-G*, D04 to D07, D10, D12, T02, T03, T05).
   /** Open in Bulk edit. */
   bulk?: boolean;
@@ -170,6 +181,23 @@ export interface R6Options {
   grid?: GridSteps;
   /** Saves fail (R6-G13, D12). */
   saveFail?: boolean;
+  // T5 (SPEC 14.5, 14.8): the reordering renders (MG-07 to MG-14, MG-18, MG-43, MG-46, MG-D1 to MG-D4).
+  /** The row pressed in to 98.5%, as a hold looks at 140 ms (MG-07). */
+  pressing?: number;
+  /** Start in the reordering state: a row selected, moves already made (the rows are shown after them), a row held in the air. */
+  reorder?: {
+    selected?: number;
+    /** Moves made: each activity goes from one position to another. The plan is shown after them, with the "Was" marks the last one leaves. */
+    moves?: Array<{ id: number; from: number; to: number }>;
+    /** A row held in the air over a slot, or released over the header to cancel. */
+    carry?: { id: number; to: number; below?: number; over?: boolean };
+  };
+  /** The first-use tip line, shown at once (MG-18). */
+  tip?: boolean;
+  /** The Motion setting of the account sheet (MG-43 plays reduced). */
+  motion?: 'reduced';
+  /** Open this activity's More menu on open (MG-D1). */
+  rowMenu?: number;
 }
 
 /** Grid steps a render starts from, as in the prototype's shot list. */
@@ -228,22 +256,45 @@ function typeInto(text: string) {
 const ACTIVITY_ORDER = fixturePlan({ canEdit: true }).activities.map((a) => a.id);
 
 /** Plays the steps a render starts from (open a menu, Edit then Finish editing, focus Edit). */
-function useOpeningSteps({ open, finish, focusEdit, top }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top'>) {
+function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped, pressing, rowMenu }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped' | 'pressing' | 'rowMenu'>) {
+  const actOn = swiped?.id;
   useEffect(() => {
     const click = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
+    let confirm: number | undefined;
     const timer = window.setTimeout(() => {
       if (top) window.scrollTo(0, 0);
+      if (reveal !== undefined) {
+        const row = document.querySelector<HTMLElement>(`[data-flip="a${reveal}"]`);
+        const header = document.querySelector<HTMLElement>('.v3-ws-top')?.offsetHeight ?? 0;
+        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header);
+      }
+      if (act) {
+        click(`[data-flip="a${actOn}"] [data-action="${act}"]`);
+        if (act === 'delete') {
+          confirm = window.setTimeout(() => {
+            [...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'Delete activity')?.click();
+          }, 100);
+        }
+      }
       if (finish) {
         click('.v3-wsbar-edit');
         window.setTimeout(() => click('.v3-wsbar-done'), 50);
       }
+      if (pressing !== undefined) {
+        const row = document.querySelector<HTMLElement>(`[data-flip="a${pressing}"]`);
+        if (row) row.style.scale = '0.985';
+      }
+      if (rowMenu !== undefined) click(`[data-flip="a${rowMenu}"] button[aria-label^="More actions for"]`);
       if (open === 'more') click('.v3-ws-top button[aria-label="More actions"]');
       if (open === 'picker') click('.v3-ws-pick');
       if (open === 'view') click('.v3-ws-fab .v3-fab-btn');
       if (focusEdit) document.querySelector<HTMLElement>('.v3-wsbar-edit')?.focus();
     }, 100);
-    return () => window.clearTimeout(timer);
-  }, [open, finish, focusEdit, top]);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(confirm);
+    };
+  }, [open, finish, focusEdit, top, act, reveal, actOn, pressing, rowMenu]);
 }
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
@@ -255,10 +306,28 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const plan = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+    // Reordering renders start after the moves: the same activities in their new order, retimed.
+    if (options.reorder?.moves?.length) {
+      const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
+      return { ...base, activities: retime(moved, service.start) };
+    }
     if (!service.bare) return base;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canEdit, service]);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  // The "Was" marks the last move left, read from the plan before and after it.
+  const reorderStart = useMemo(() => {
+    const moves = options.reorder?.moves;
+    if (!moves?.length) return undefined;
+    const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id }).activities;
+    const before = moves.slice(0, -1).reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base);
+    const last = moves[moves.length - 1];
+    const after = moveTo(before, last.from, last.to);
+    const records: MoveRecord[] = moves.map((move) => ({ ...move }));
+    return { moved: records, was: timeChanges(before, after, service.start) };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [roles, setRoles] = useState(plan.keyRoles);
   const [seen, setSeen] = useState(false);
   const offline = Boolean(options.offline);
@@ -338,7 +407,17 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
-            initial={{ expanded: options.expanded, view: options.view, disclosures: options.disclosures, hideEarlier: options.hideEarlier }}
+            initial={{
+              expanded: options.expanded,
+              view: options.view,
+              disclosures: options.disclosures,
+              hideEarlier: options.hideEarlier,
+              swiped: options.swiped,
+              confirmDelete: options.confirmDelete,
+              reorder: options.reorder ? { selected: options.reorder.selected, carry: options.reorder.carry, ...reorderStart } : undefined,
+              tip: options.tip,
+            }}
+            motionPreference={options.motion}
           />
         )}
       </ServiceActionsHost>

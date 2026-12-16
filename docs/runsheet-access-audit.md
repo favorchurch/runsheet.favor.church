@@ -21,7 +21,7 @@ read-only audit shipped in `scripts/audit-runsheet-access.ts`. Figures labelled
 | `MNL/BNE/SEL Department Admins` (groups 57919/57920/57921, GroupType 28 "Access" tree) | View only on that campus | `viewer`, own-campus view scope |
 | `GLB Department Admins` (group 103375) | View only on every campus | `viewer`, `runsheetCampuses: ['ALL']` |
 | Any other GroupType 28 group outside the Org Chart campus roots (e.g. Favor Calls Admins) | Nothing | no runsheet role |
-| Every other Ministry Team member (GroupType 23, any role, any team on any campus, including Events Team, Deaf Ministry and Grow Team) | View only on the team's resolved campus, bounded by their verified home campus | `viewer`, own-campus view scope |
+| Every other Ministry Team member (GroupType 23, any role, any team on any campus, including Events Team, Deaf Ministry and Grow Team) | View only on the team's resolved campus, bounded by their verified home campus. Kids and Grow runsheets need more (see the Kids and Grow team rule below) | `viewer`, own-campus view scope |
 | Everyone else, including authenticated users without a Rock membership | Denied on every runsheet server action | empty runsheet roles and campus scope |
 
 Every global group match adds `ALL` scope, including groups 32879, 4, and 5.
@@ -31,7 +31,19 @@ view and `runsheetEditCampuses` what they may edit, so a view-only grant
 campus editor's edit rights.
 GroupType 28 and 23 campus scope is resolved through the existing ancestry
 roots. GroupType 23 leadership uses Rock's live `IsLeader` values; the app's
-documented fallback role ids are used only when that Rock lookup fails.
+documented fallback role ids (20, 55, 75) are used only when that Rock lookup
+fails. Captain (69) is not a team leader, through the lookup or the fallback.
+
+### Kids and Grow team rule (#189)
+
+A Kids or Grow runsheet at campus C is viewable only inside the home-campus
+boundary and only by: the global edit groups, Org Chart staff, a Department
+Admin covering C, a team leader (role 20, 55 or 75, never Captain) of any
+Ministry Team at C, any member of an Events Team at C, a member of C's Kids
+Ministry Team (Kids only), or a member of the MNL Grow Team 19108 and its child
+groups (Grow only, MNL only). A plain Ministry Team member of another team is
+refused. Sunday, Youth and Other runsheets keep the every-team-member view.
+Edit rights are unchanged and intersect with this view rule.
 
 Authorization gates user actions, not the app's service-key data reads. A
 viewer may read the complete authorized-campus runsheet, including person names
@@ -181,9 +193,10 @@ groups, which is why the all-campus editor count is 20 rather than 22.
 - **All-campus edit is 20 people**, essentially Rock Administration (19) plus
   Global Staff and one Dashboard Creator. Against 112 editors total, this is the
   set one would expect to hold full access.
-- **The live leader roles match the hardcoded fallback `[20, 55, 69, 75]` exactly.**
-  The assumption was correct and is now verified rather than trusted. Note that
-  the *fixture* records Captain (69) as `isLeader: false` while live reports
+- **On 2026-08-17 the live leader roles matched the then-hardcoded fallback
+  `[20, 55, 69, 75]`.** Since 2026-12-16 the fallback is `[20, 55, 75]` and
+  Captain (69) is not a team leader, whatever Rock's `IsLeader` says. Note that
+  the *fixture* records Captain (69) as `isLeader: false` while live reported
   `true`; that divergence is deliberate and must not be "corrected" — it is what
   proves the audit reads the live roles feed rather than its own fixture.
 - **`IsArchived eq false` is accepted by prod Rock (HTTP 200, verified

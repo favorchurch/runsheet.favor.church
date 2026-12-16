@@ -412,10 +412,11 @@ describe('bulk edit gate after the T14 restack', () => {
 });
 
 describe('C5 and J9: menus under read-first', () => {
-  it('C5: More shows Share, Export PDF, Version history, Duplicate, Compare, then the caption', () => {
+  it('C5 and T5: More shows Edit first, then Share, Export PDF, Version history, Duplicate, Compare, then the caption', () => {
     render(<Harness withMenu entry="link" />);
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(menuLabels()).toEqual([
+      'Edit',
       'Share',
       'Export PDF',
       'Version history',
@@ -544,5 +545,147 @@ describe('J21 and 13.9: accessibility of the new controls', () => {
     const live = screen.getByText('Live');
     expect(live).toHaveClass('v3-ws-live');
     expect(live.querySelector('svg')).not.toBeNull();
+  });
+});
+
+
+describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swipe buttons', () => {
+  const header = () => document.querySelector('header') as HTMLElement;
+
+  it('under 900 the reading row sits under the header, not in it, and Edit works from there', () => {
+    mockNarrow();
+    render(<Harness />);
+    expect(within(header()).queryByText('Editing is off during the service')).not.toBeInTheDocument();
+    expect(within(header()).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    const row = document.querySelector('.v3-ws-reading') as HTMLElement;
+    expect(row).toBeInTheDocument();
+    expect(header().nextElementSibling).toBe(row);
+    expect(within(row).getByText('Editing is off during the service')).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    fireEvent.click(editButton());
+    expect(document.querySelector('.v3-ws-reading')).toBeNull();
+    expect(finishButton()).toBeInTheDocument();
+    expect(header()).toContainElement(finishButton());
+    expect(announcer()).toHaveTextContent('Editing is on.');
+  });
+
+  it('at 900 and up Edit stays in the header row and there is no reading row', () => {
+    render(<Harness />);
+    expect(within(header()).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(within(header()).getByText('Editing is off during the service')).toBeInTheDocument();
+    expect(document.querySelector('.v3-ws-reading')).toBeNull();
+  });
+
+  it('on a phone in landscape the bar joins the header row, as at 900', () => {
+    window.matchMedia = ((query: string) => ({
+      matches: query.startsWith('(max-width: 899px)') || query.startsWith('(min-width: 600px) and (max-width: 899px)'),
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    render(<Harness />);
+    expect(within(header()).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(document.querySelector('.v3-ws-reading')).toBeNull();
+  });
+
+  it('keeps the reading position when Edit is pressed under the header, and does not scroll to the focused button', () => {
+    mockNarrow();
+    render(<Harness />);
+    const focus = jest.spyOn(HTMLElement.prototype, 'focus');
+    fireEvent.click(editButton());
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(document.activeElement).toBe(finishButton());
+  });
+
+  it('returns focus to the reading row Edit button after Finish editing under 900', () => {
+    mockNarrow();
+    render(<Harness />);
+    fireEvent.click(editButton());
+    fireEvent.click(finishButton());
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
+    expect(document.querySelector('.v3-ws-reading')).toContainElement(screen.getByRole('button', { name: 'Edit' }));
+  });
+
+  it('before the browser has said how wide it is, both Edit buttons are rendered for the stylesheet to choose between', () => {
+    // react-dom/server wants MessageChannel and TextEncoder, which jsdom does not carry.
+    const { MessageChannel } = jest.requireActual('worker_threads') as typeof import('worker_threads');
+    const { TextEncoder } = jest.requireActual('util') as typeof import('util');
+    Object.assign(globalThis, { MessageChannel, TextEncoder });
+    const { renderToString } = jest.requireActual('react-dom/server') as typeof import('react-dom/server');
+    const html = renderToString(<Harness />);
+    expect(html.match(/v3-wsbar-edit/g)).toHaveLength(2);
+    expect(html).toContain('v3-ws-reading');
+  });
+
+  it('shows the reading row in the empty-plan state too', () => {
+    mockNarrow();
+    render(<Harness extra={{ plan: { ...fixturePlan({ canEdit: true }), activities: [] } }} />);
+    expect(document.querySelector('.v3-ws-reading')).toBeInTheDocument();
+  });
+
+  it('the reading row scrolls away: it is not sticky or fixed and is shown under 900 only', () => {
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
+    const rule = css.match(/\.v3 \.v3-ws-reading \{[^}]*\}/g)!.join('\n');
+    expect(rule).not.toMatch(/position:\s*(sticky|fixed)/);
+    expect(css).toMatch(/@media \(max-width: 899px\) \{\s*\.v3 \.v3-ws-reading \{\s*display: flex/);
+  });
+
+  it('T5: a planner reading a running service finds Edit first in More, at every width, and it turns editing on', () => {
+    for (const narrow of [false, true]) {
+      if (narrow) mockNarrow();
+      const { unmount } = render(<Harness withMenu entry="link" />);
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      expect(menuLabels()[0]).toBe('Edit');
+      expect(menuLabels()[1]).toBe('Share');
+      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+      expect(finishButton()).toBeInTheDocument();
+      expect(document.activeElement).toBe(finishButton());
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+      expect(menuLabels()).not.toContain('Edit');
+      unmount();
+    }
+  });
+
+  it('T5: no Edit in More for an upcoming service, a volunteer or while editing', () => {
+    const { unmount } = render(<Harness withMenu entry="link" clock={at(7, 15)} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(menuLabels()).not.toContain('Edit');
+    unmount();
+    render(<Harness withMenu entry="link" canEdit={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(menuLabels()).not.toContain('Edit');
+  });
+
+  it('a running service is calm for everyone, editing on or off; an upcoming one is expressive', () => {
+    const { unmount } = render(<Harness />);
+    expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'calm');
+    fireEvent.click(editButton());
+    expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'calm');
+    unmount();
+    render(<Harness canEdit={false} />);
+    expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'calm');
+    document.body.innerHTML = '';
+    render(<Harness clock={at(7, 15)} />);
+    expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'expressive');
+  });
+
+  it('swipe buttons are absent while reading, a volunteer or a viewer, and present once Edit is on', () => {
+    const { unmount } = render(<Harness />);
+    expect(document.querySelector('.v3-ws-act')).toBeNull();
+    fireEvent.click(editButton());
+    expect(document.querySelectorAll('.v3-ws-act-end').length).toBeGreaterThan(0);
+    unmount();
+    render(<Harness canEdit={false} />);
+    expect(document.querySelector('.v3-ws-act')).toBeNull();
+  });
+
+  it('the stylesheet gives the header one height per state under 900 and one bar height at 900 and up', () => {
+    const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
+    expect(css).toMatch(/--ws-head-read: calc\(var\(--tab-h\) \+ (?:1px|var\(--ws-hair\))\)/);
+    expect(css).toContain('--ws-head-edit: calc(var(--s7) * 2 + var(--s6))');
+    expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--touch\) \+ (?:2px|var\(--ws-hair\) \* 2)\)/);
+    if (css.includes('var(--ws-hair)')) expect(css).toContain('--ws-hair: 1px');
+    // S2: no background, border or colour is transitioned or animated by this stylesheet's motion block.
+    const block = css.slice(css.indexOf('/* ================= motion (SPEC 14'));
+    expect(block).not.toMatch(/transition:[^;]*(background|border|color)/);
   });
 });

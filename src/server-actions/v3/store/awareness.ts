@@ -48,6 +48,7 @@ export interface V3MarkChannelSeenInput {
  * Records a presence heartbeat for the signed-in user on a runsheet channel (45s TTL)
  * and returns the current active presence list.
  * Non-editors are clamped to `mode: 'viewing'`.
+ * The client calls this on a repeating timer, so its access check reads Grow schedules from the cache.
  */
 export async function v3HeartbeatPresence(
   input: V3HeartbeatPresenceInput,
@@ -57,7 +58,7 @@ export async function v3HeartbeatPresence(
     return { success: false, available: false, error: 'Invalid presence heartbeat input.' };
   }
 
-  const access = await requireV3ChannelViewAccess(parsed.data.channelId);
+  const access = await requireV3ChannelViewAccess(parsed.data.channelId, { cachedGrowSchedules: true });
   if (!access.allowed) {
     return { success: false, available: false, error: access.error };
   }
@@ -247,7 +248,8 @@ export async function v3GetSeenMarker(channelId: number): Promise<V3SeenMarkerAc
  * for a runsheet channel. Returns an explicit unavailable state when the store is not configured.
  */
 export async function v3GetChannelAwareness(channelId: number): Promise<V3AwarenessActionResult> {
-  const access = await requireV3ChannelViewAccess(channelId);
+  // The client retries this on its timer while the first load keeps failing, so it reads Grow schedules cached.
+  const access = await requireV3ChannelViewAccess(channelId, { cachedGrowSchedules: true });
   if (!access.allowed) {
     return { success: false, available: false, error: access.error };
   }

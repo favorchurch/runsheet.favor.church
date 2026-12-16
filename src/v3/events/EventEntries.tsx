@@ -8,7 +8,7 @@ import { CreateEventForm, allowedEventCampuses } from '@/components/runsheet/Cre
 import { EventSuggestionsPanel } from '@/components/runsheet/EventSuggestionsPanel';
 import { SuggestEventForm } from '@/components/runsheet/SuggestEventButton';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { listEventSuggestions } from '@/server-actions/eventSuggestions';
+import { countPendingEventSuggestions } from '@/server-actions/eventSuggestions';
 import { Button, Dialog } from '@/v3/ui';
 import type { EventAccess } from './access';
 import type { EventEntryUi, EventPermissions } from './types';
@@ -124,9 +124,12 @@ export function PendingSuggestionsLink({ permissions }: { permissions: EventPerm
     if (!campusKey) return;
     let live = true;
     const campuses = campusKey.split(',') as RunsheetCampusCode[];
-    void Promise.all(campuses.map((campus) => listEventSuggestions({ campus }).catch(() => null))).then((results) => {
-      if (live) setCount(results.reduce((sum, r) => sum + (r?.success ? r.suggestions.length : 0), 0));
-    });
+    // One request for every campus this person reviews, not one each.
+    void countPendingEventSuggestions({ campuses })
+      .catch(() => null)
+      .then((result) => {
+        if (live) setCount(result?.success ? result.count : 0);
+      });
     return () => {
       live = false;
     };

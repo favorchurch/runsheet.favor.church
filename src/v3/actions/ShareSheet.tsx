@@ -15,6 +15,7 @@ const COPIED_MS = 2000;
 export function ShareSheet({ url, onClose }: { url: string; onClose: () => void }) {
   const [status, setStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const timer = useRef<number | undefined>(undefined);
+  const heading = useRef<HTMLSpanElement>(null);
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
   const copy = async () => {
@@ -29,7 +30,16 @@ export function ShareSheet({ url, onClose }: { url: string; onClose: () => void 
   };
 
   return (
-    <Dialog open onClose={onClose} title="Share this runsheet">
+    <Dialog
+      open
+      onClose={onClose}
+      initialFocusRef={heading}
+      title={
+        <span ref={heading} tabIndex={-1}>
+          Share this runsheet
+        </span>
+      }
+    >
       <p className="v3-muted">Anyone who opens the link signs in first and sees only what their access allows.</p>
       <div className="v3-act-share-body">
         <div className="v3-act-qr-wrap">

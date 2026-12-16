@@ -136,7 +136,11 @@ function activity(row: Row, index: number): PlanActivity {
 
 /** Activity ids in the Sunday fixture, by title. */
 export const ACT = {
+  teamsPrep: 3,
+  doorsOpen: 4,
+  preRoll: 5,
   fastSongs: 6,
+  mc1: 7,
   slowSongs: 8,
   mc2: 9,
   justAMinute: 10,
@@ -158,8 +162,29 @@ const ROLE_NAMES: Array<[string, string]> = [
   ['Security Lead', ''],
 ];
 
+/** Each role's own team in Rock's Group Scheduler for service 565, the shape the server builds. */
+const ROLE_ROSTER_URL: Record<string, string> = {
+  'Service Director': 'https://rock.favor.church/GroupScheduler/19100?ScheduleIds=565&LocationIds=475',
+  'Service Producer': 'https://rock.favor.church/GroupScheduler/19109?ScheduleIds=565&LocationIds=661',
+  'Assistant Service Producers': 'https://rock.favor.church/GroupScheduler/19109?ScheduleIds=565&LocationIds=662',
+  'Stage Manager Captain': 'https://rock.favor.church/GroupScheduler/19100?ScheduleIds=565&LocationIds=479',
+  'Assistant Stage Managers': 'https://rock.favor.church/GroupScheduler/19100?ScheduleIds=565&LocationIds=480',
+  'Music Director': 'https://rock.favor.church/GroupScheduler/19095?ScheduleIds=565&LocationIds=794',
+  'Offstage Director': 'https://rock.favor.church/GroupScheduler/19095?ScheduleIds=565&LocationIds=498,499',
+  'Worship Leaders': 'https://rock.favor.church/GroupScheduler/19095?ScheduleIds=565&LocationIds=799,800',
+  'Host Core Cap': 'https://rock.favor.church/GroupScheduler/19096?ScheduleIds=565&LocationIds=524',
+  // Security Lead: no link, to cover a linked role whose team is not known.
+};
+export const SERVICE_ROSTER_URL =
+  'https://rock.favor.church/GroupScheduler?GroupIds=19100,19109,19095,19096&ScheduleIds=565';
+
 export function fixtureRoles(state: PlanKeyRole['state']): PlanKeyRole[] {
-  return ROLE_NAMES.map(([role, value]) => ({ role, value, state }));
+  return ROLE_NAMES.map(([role, value]) => ({
+    role,
+    value,
+    state,
+    ...(state === 'linked' && ROLE_ROSTER_URL[role] ? { rosterUrl: ROLE_ROSTER_URL[role] } : {}),
+  }));
 }
 
 export const ROLE_OPTIONS: Record<string, string[]> = Object.fromEntries(
@@ -188,6 +213,7 @@ export function fixturePlan({ canEdit, roles = 'linked', startMinutes = 8 * 60, 
     columns: COLUMNS,
     activities,
     keyRoles: fixtureRoles(roles),
+    ...(roles === 'linked' ? { rosterUrl: SERVICE_ROSTER_URL } : {}),
     ...(entitled ? { preacherNotes: [{ name: 'Rooted-part-3-deep-water-notes.pdf', path: 'fixture/rooted-3.pdf', size: 219_136 }] } : {}),
     loadedAt: '2026-12-13T01:46:00.000Z',
   };

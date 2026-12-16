@@ -1,5 +1,7 @@
 'use server';
 
+import { ROCK_API_URL } from '@/constants/server';
+import { rockWebOrigin } from '@/lib/rockSchedulerLink';
 import { buildServicePlan, type PlanRosterSource } from '@/lib/v3/plan/planModel';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { serverLog } from '@/lib/serverLog';
@@ -59,6 +61,13 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
   return {
     success: true,
     // loadedAt is when Rock was read for the shared entry, so a change saved after it is known to be missing.
-    plan: buildServicePlan({ details: shared.details, canEdit: access.canEdit, preacherNotes, roster, now: new Date(shared.loadedAt) }),
+    plan: buildServicePlan({
+      details: shared.details,
+      canEdit: access.canEdit,
+      preacherNotes,
+      roster,
+      now: new Date(shared.loadedAt),
+      rockOrigin: rockWebOrigin(ROCK_API_URL),
+    }),
   };
 }

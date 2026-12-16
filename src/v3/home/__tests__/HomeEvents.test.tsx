@@ -3,8 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { fireEvent, render, screen, within } from '@testing-library/react';
-import type { EventSuggestion } from '@/lib/eventSuggestions';
-import { listEventSuggestions } from '@/server-actions/eventSuggestions';
+import { countPendingEventSuggestions, listEventSuggestions } from '@/server-actions/eventSuggestions';
 import type { EventAccess } from '@/v3/events/access';
 import { FIXTURE_TODAY, volunteerAssignments } from '@/v3/roster/fixtureData';
 import { HomePageClient } from '../HomePageClient';
@@ -24,6 +23,7 @@ jest.mock('@/server-actions/rockCreateEventRunsheets', () => ({ rockCreateEventR
 jest.mock('@/server-actions/eventSuggestions', () => ({
   suggestEvent: jest.fn(),
   listEventSuggestions: jest.fn(),
+  countPendingEventSuggestions: jest.fn(),
   resolveEventSuggestion: jest.fn(),
 }));
 jest.mock('@/server-actions/v3/roster/rosterActions', () => ({ respondToAssignment: jest.fn() }));
@@ -36,24 +36,8 @@ const GROW: EventAccess = { fullEditor: false, canEdit: true, viewScope: ['MNL']
 /** Full runsheet editor of Manila. */
 const EDITOR: EventAccess = { fullEditor: true, canEdit: true, viewScope: ['MNL'], editScope: ['MNL'], homeCampus: 'MNL' };
 
-const PENDING: EventSuggestion = {
-  id: 'sug-1',
-  campus: 'MNL',
-  title: 'Prayer Night',
-  date: '2026-12-18',
-  sessions: ['7:00 PM'],
-  venue: null,
-  source: 'runsheet',
-  sourceRef: null,
-  status: 'pending',
-  suggestedByPersonId: 7,
-  resolvedByPersonId: null,
-  createdRunsheetIds: [],
-  createdAt: '2026-12-13T01:00:00Z',
-  updatedAt: '2026-12-13T01:00:00Z',
-  resolvedAt: null,
-};
 const list = jest.mocked(listEventSuggestions);
+const count = jest.mocked(countPendingEventSuggestions);
 
 function renderHome(events: EventAccess | null, canPlan = false) {
   return render(
@@ -73,6 +57,9 @@ function renderHome(events: EventAccess | null, canPlan = false) {
 
 beforeEach(() => {
   list.mockReset().mockResolvedValue({ success: true, suggestions: [] });
+  count.mockReset().mockResolvedValue({ success: true, count: 0 });
+  push.mockClear();
+  refresh.mockClear();
 });
 
 describe('Home: #149 event entries', () => {
@@ -88,11 +75,11 @@ describe('Home: #149 event entries', () => {
   });
 
   it('editor gets a link to the pending suggestions on Services, with the count', async () => {
-    list.mockResolvedValue({ success: true, suggestions: [PENDING, { ...PENDING, id: 'sug-2' }] });
+    count.mockResolvedValue({ success: true, count: 2 });
     renderHome(EDITOR, true);
     const link = await screen.findByRole('link', { name: '2 suggested events to review' });
     expect(link).toHaveAttribute('href', '/services#event-suggestions');
-    expect(list).toHaveBeenCalledWith({ campus: 'MNL' });
+    expect(count).toHaveBeenCalledWith({ campuses: ['MNL'] });
     expect(screen.queryByRole('button', { name: 'Suggest an event' })).toBeNull();
   });
 
@@ -101,6 +88,18 @@ describe('Home: #149 event entries', () => {
     await screen.findByRole('heading', { name: 'Services you plan' });
     await Promise.resolve();
     expect(screen.queryByRole('link', { name: /suggested event/ })).toBeNull();
+  });
+
+  it('landing makes one count request for every campus it reviews, and never refreshes itself', async () => {
+    count.mockResolvedValue({ success: true, count: 1 });
+    renderHome({ ...EDITOR, editScope: ['MNL', 'BNE', 'SEL'] }, true);
+    await screen.findByRole('link', { name: '1 suggested event to review' });
+    // Let any chained effect or refresh run before counting.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(count).toHaveBeenCalledTimes(1);
+    expect(count).toHaveBeenCalledWith({ campuses: ['MNL', 'BNE', 'SEL'] });
+    expect(list).not.toHaveBeenCalled();
+    expect(refresh).not.toHaveBeenCalled();
   });
 
   it('shows no event entries without event access (fixtures)', () => {

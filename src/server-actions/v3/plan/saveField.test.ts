@@ -5,6 +5,7 @@ import {
   configureStore,
   editorSession,
   fakeRock,
+  isItemRead,
   MNL_CHANNEL,
   seedRunsheets,
   unconfigureStore,
@@ -202,7 +203,7 @@ describe('saveField concurrency', () => {
     let failRead = false;
     fakeRock.get = async (url, params) => {
       if (!paused && url === '/AttributeValues') { paused = true; entered(); await waiting; }
-      if (failRead && url === '/ContentChannelItems/1') throw new Error('read unavailable');
+      if (failRead && isItemRead(url, params, 1)) throw new Error('read unavailable');
       return originalGet(url, params);
     };
     try {
@@ -257,7 +258,7 @@ describe('saveField concurrency', () => {
       counting = true;
       unblock();
       expect(await first).toMatchObject({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p>Second</p>' });
-      expect(readsAfterLoss).toEqual(['/ContentChannelItems/1']);
+      expect(readsAfterLoss).toEqual(['/ContentChannelItems']);
       expect(fakeRock.dataWrites()).toHaveLength(writesBeforeLoss);
       expect(writesBeforeLoss).toBe(1);
       expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Second</p>');
@@ -283,7 +284,7 @@ describe('saveField concurrency', () => {
     const readsAfterLoss: string[] = [];
     fakeRock.get = async (url, params) => {
       if (counting) readsAfterLoss.push(url);
-      if (!paused && url === '/ContentChannelItems/1') { paused = true; entered(); await waiting; }
+      if (!paused && isItemRead(url, params, 1)) { paused = true; entered(); await waiting; }
       return originalGet(url, params);
     };
     try {

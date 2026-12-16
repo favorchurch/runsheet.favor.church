@@ -184,17 +184,33 @@ async function fetchDeclineReasons(): Promise<DeclineReasonOption[]> {
     .filter((r) => r.id > 0 && r.label);
 }
 
+/** How long a controller that refused the key is skipped. A new Rock grant shows up within this time. */
+export const REFUSED_LOOKUP_TTL_MS = 10 * 60_000;
+
+/** Controllers that refused the app's own key, per server instance. The key is shared, so this is never about a person. */
+const refusedUntil = new Map<string, number>();
+
+export function clearRefusedLookupsForTests(): void {
+  refusedUntil.clear();
+}
+
 /**
  * A read that only decorates an assignment (role name, place, decline-reason
  * labels). The runsheet's Rock REST key can be refused (401) on these
  * controllers while the assignment itself reads fine, and one refused lookup
  * must not blank the whole roster. A failure is logged and the fallback used;
- * the attendance, occurrence and group reads stay fail-closed.
+ * the attendance, occurrence and group reads stay fail-closed. A 401 is
+ * remembered for a while, so each roster load does not repeat a call Rock will
+ * refuse; any other failure is tried again next time.
  */
-async function readOptional<T>(label: string, read: () => Promise<T>, fallback: T): Promise<T> {
+async function readOptional<T>(path: string, label: string, read: () => Promise<T>, fallback: T): Promise<T> {
+  if ((refusedUntil.get(path) ?? 0) > Date.now()) return fallback;
   try {
     return await read();
   } catch (error) {
+    if (error instanceof Error && /^Rock API error: 401\b/.test(error.message)) {
+      refusedUntil.set(path, Date.now() + REFUSED_LOOKUP_TTL_MS);
+    }
     console.warn(`[v3-roster] optional lookup unavailable: ${label}`, error instanceof Error ? error.message.slice(0, 80) : error);
     return fallback;
   }
@@ -231,9 +247,9 @@ export async function hydrateAssignments(
 
   const [groups, locations, schedules, reasons] = await Promise.all([
     readChunked('/Groups', occurrences.map((o) => Number(o.GroupId)), 'Id,Name,GroupTypeId,CampusId'),
-    readOptional('locations', () => readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'), [] as any[]),
+    readOptional('/Locations', 'locations', () => readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'), [] as any[]),
     readChunked('/Schedules', occurrences.map((o) => Number(o.ScheduleId)), 'Id,Name,iCalendarContent,WeeklyTimeOfDay'),
-    readOptional('decline reasons', fetchDeclineReasons, [] as DeclineReasonOption[]),
+    readOptional('/DefinedValues', 'decline reasons', fetchDeclineReasons, [] as DeclineReasonOption[]),
   ]);
   const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
   const locationById = new Map<number, any>(locations.map((l) => [Number(l.Id), l]));
@@ -241,7 +257,7 @@ export async function hydrateAssignments(
 
   const [groupTypes, parents] = await Promise.all([
     readChunked('/GroupTypes', groups.map((g) => Number(g.GroupTypeId)), 'Id,RequiresReasonIfDeclineSchedule'),
-    readOptional('parent locations', () => readChunked('/Locations', locations.map((l) => Number(l.ParentLocationId)), 'Id,Name'), [] as any[]),
+    readOptional('/Locations', 'parent locations', () => readChunked('/Locations', locations.map((l) => Number(l.ParentLocationId)), 'Id,Name'), [] as any[]),
   ]);
   const requiresReasonByType = new Map<number, boolean>(
     groupTypes.map((t) => [Number(t.Id), t.RequiresReasonIfDeclineSchedule === true]),

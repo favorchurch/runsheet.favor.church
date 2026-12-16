@@ -37,9 +37,21 @@ describe('middleware', () => {
     expect(forwarded(res, REQUEST_PATH_HEADER)).toBe('/roster');
   });
 
-  it('still sets the major version cookie', () => {
+  it('sets the major version cookie when the browser has none', () => {
     const res = middleware(req('https://runsheet.example.test/'));
     expect(res.headers.get('set-cookie')).toContain(`${APP_MAJOR_VERSION_COOKIE}=`);
+  });
+
+  it('does not set the cookie again once the browser has the current value', () => {
+    // A Set-Cookie on every response makes Next treat each server action as one that changed cookies:
+    // the action answer carries a page render and the client drops its router cache, which looped Home.
+    const res = middleware(
+      req('https://runsheet.example.test/', {
+        headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}`, 'next-action': 'abc' },
+      }),
+    );
+    expect(res.headers.get('set-cookie')).toBeNull();
+    expect(res.headers.get('x-middleware-set-cookie')).toBeNull();
   });
 
   it('adds no gate to the fixture gallery: /dev/v3 passes straight through', () => {
