@@ -680,9 +680,10 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
 
   it('the stylesheet gives the header one height per state under 900 and one bar height at 900 and up', () => {
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
-    expect(css).toContain('--ws-head-read: calc(var(--tab-h) + 1px)');
+    expect(css).toMatch(/--ws-head-read: calc\(var\(--tab-h\) \+ (?:1px|var\(--ws-hair\))\)/);
     expect(css).toContain('--ws-head-edit: calc(var(--s7) * 2 + var(--s6))');
-    expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--touch\) \+ 2px\)/);
+    expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--touch\) \+ (?:2px|var\(--ws-hair\) \* 2)\)/);
+    if (css.includes('var(--ws-hair)')) expect(css).toContain('--ws-hair: 1px');
     // S2: no background, border or colour is transitioned or animated by this stylesheet's motion block.
     const block = css.slice(css.indexOf('/* ================= motion (SPEC 14'));
     expect(block).not.toMatch(/transition:[^;]*(background|border|color)/);
