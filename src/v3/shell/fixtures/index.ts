@@ -23,6 +23,9 @@ export const shellFixtures: Record<string, ComponentType> = {
   'signin-no-access-long-email': dynamic(() => signin().then((m) => m.SignInNoAccessLongEmail)),
   // Services for a planner with one campus: the second line reads "Manila campus" (T3).
   'services-one-campus': dynamic(() => services().then((m) => m.ServicesOneCampus)),
+  // Services keeps the campus line while loading and when empty (T3).
+  'services-loading': dynamic(() => services().then((m) => m.ServicesLoadingState)),
+  'services-empty': dynamic(() => services().then((m) => m.ServicesEmpty)),
   N01: dynamic(() => rail().then((m) => m.N01RailHome)),
   N02: dynamic(() => rail().then((m) => m.N02RailRoster)),
   N03: dynamic(() => rail().then((m) => m.N03RailCollapsed)),
