@@ -100,7 +100,8 @@ function ServicesLoaded({
   online,
 }: Omit<ServicesScreenProps, 'data' | 'online'> & { data: ServicesListData; online: boolean }) {
   const router = useRouter();
-  const templates = streamedTemplates ?? { templates: data.templates ?? [], templatesError: data.templatesError };
+  const inline = useMemo(() => ({ templates: data.templates ?? [], templatesError: data.templatesError }), [data.templates, data.templatesError]);
+  const templates = streamedTemplates ?? inline;
   const templatesReady = useSettled(templates);
   const searchId = useId();
   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
