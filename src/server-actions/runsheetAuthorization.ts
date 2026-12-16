@@ -101,7 +101,7 @@ export async function assertRunsheetEditAccess(
     let growSchedules: GrowSchedule[] | undefined;
     const passes = async (check: typeof canEditRunsheetChannel, channelName: string) =>
       check(session, channelName, []) ||
-      (hasGrowRole(session) && check(session, channelName, (growSchedules ??= await fetchGrowSchedules())));
+      (hasGrowRole(session) && check(session, channelName, (growSchedules ??= await fetchGrowSchedules({ noCache: true }))));
 
     let channelName: string;
     if (typeof channelIdOrTitle === 'number') {
@@ -109,7 +109,7 @@ export async function assertRunsheetEditAccess(
       // and another campus's runsheet cost the same Rock round trips.
       const [lookup, schedules] = await Promise.all([
         resolveChannelName(channelIdOrTitle),
-        hasGrowRole(session) ? fetchGrowSchedules() : undefined,
+        hasGrowRole(session) ? fetchGrowSchedules({ noCache: true }) : undefined,
       ]);
       growSchedules = schedules;
       if (lookup.status !== 'found') {

@@ -1,12 +1,12 @@
-import fs from 'fs';
-import path from 'path';
 import { OFFLINE_DB_NAME } from '../store';
+import { renderServiceWorker, serviceWorkerRelease } from '../serviceWorkerSource';
 
 /**
- * public/v3-sw.js run in a sandbox: a fake `self`, Cache Storage, fetch and IndexedDB. The worker
+ * The v3 service worker (src/v3/offline/serviceWorkerSource.ts) run in a sandbox: a fake `self`, Cache Storage, fetch and IndexedDB. The worker
  * must cache only the app shell and static assets, never API, server-action or page responses.
  */
-const SOURCE = fs.readFileSync(path.resolve(__dirname, '../../../../public/v3-sw.js'), 'utf8');
+const RELEASE = '2.1.1-abc123';
+const SOURCE = renderServiceWorker(RELEASE);
 const ORIGIN = 'https://runsheet.test';
 const SHELL_HTML = [
   '<html><head><link rel="stylesheet" href="/_next/static/css/app-1.css?dpl=d1" />',
@@ -102,9 +102,13 @@ function request(url: string, init: { method?: string; mode?: string; headers?: 
   };
 }
 
-function boot(network: (input: string | FakeRequest) => Promise<FakeResponse>) {
+function boot(
+  network: (input: string | FakeRequest) => Promise<FakeResponse>,
+  options: { release?: string; caches?: ReturnType<typeof fakeCaches> } = {},
+) {
   const listeners = new Map<string, (event: unknown) => void>();
-  const caches = fakeCaches();
+  const caches = options.caches ?? fakeCaches();
+  const source = options.release ? renderServiceWorker(options.release) : SOURCE;
   const deleted: string[] = [];
   const indexedDB = {
     deleteDatabase: (name: string) => {
@@ -121,7 +125,7 @@ function boot(network: (input: string | FakeRequest) => Promise<FakeResponse>) {
     skipWaiting: jest.fn(async () => undefined),
     clients: { claim: jest.fn(async () => undefined) },
   };
-  new Function('self', 'caches', 'fetch', 'indexedDB', 'Response', SOURCE)(self, caches, fetch, indexedDB, FakeResponse);
+  new Function('self', 'caches', 'fetch', 'indexedDB', 'Response', source)(self, caches, fetch, indexedDB, FakeResponse);
 
   const dispatchFetch = async (req: FakeRequest) => {
     let responded: Promise<FakeResponse> | undefined;
@@ -139,7 +143,7 @@ function boot(network: (input: string | FakeRequest) => Promise<FakeResponse>) {
     listeners.get(type)!({ data, waitUntil: (p: Promise<unknown>) => waits.push(p) });
     await Promise.all(waits);
   };
-  return { caches, fetch, deleted, dispatchFetch, dispatch };
+  return { caches, fetch, deleted, dispatchFetch, dispatch, self };
 }
 
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));
@@ -147,6 +151,58 @@ const offline = () => Promise.reject(new TypeError('Failed to fetch'));
 describe('v3 service worker', () => {
   it('uses the same IndexedDB name as the offline store', () => {
     expect(SOURCE).toContain(`const DB_NAME = '${OFFLINE_DB_NAME}';`);
+  });
+
+  describe('release', () => {
+    const shellNetwork = async (input: string | FakeRequest) =>
+      new FakeResponse(typeof input === 'string' && input === '/offline' ? SHELL_HTML : 'asset');
+
+    it('names the caches after the release, so two releases never share one', async () => {
+      const one = boot(shellNetwork, { release: '2.1.0-aaa' });
+      const two = boot(shellNetwork, { release: '2.1.1-bbb' });
+      await one.dispatch('install');
+      await two.dispatch('install');
+      expect(await one.caches.keys()).toEqual(['runsheet-v3-shell-2.1.0-aaa']);
+      expect(await two.caches.keys()).toEqual(['runsheet-v3-shell-2.1.1-bbb']);
+      expect(renderServiceWorker('2.1.0-aaa')).not.toBe(renderServiceWorker('2.1.1-bbb'));
+    });
+
+    it('on activate deletes the caches of an older release and keeps its own', async () => {
+      const shared = fakeCaches();
+      const old = boot(shellNetwork, { release: '2.1.0-aaa', caches: shared });
+      await old.dispatch('install');
+      await shared.open('runsheet-v3-static-2.1.0-aaa');
+      await shared.open('runsheet-v3-static-v1');
+      await shared.open('someone-elses-cache');
+      expect(await shared.keys()).toEqual(
+        expect.arrayContaining(['runsheet-v3-shell-2.1.0-aaa', 'runsheet-v3-static-2.1.0-aaa', 'runsheet-v3-static-v1']),
+      );
+
+      const next = boot(shellNetwork, { release: '2.1.1-bbb', caches: shared });
+      await next.dispatch('install');
+      await next.dispatch('activate');
+      expect((await shared.keys()).sort()).toEqual(['runsheet-v3-shell-2.1.1-bbb', 'someone-elses-cache']);
+      expect(next.self.clients.claim).toHaveBeenCalled();
+    });
+
+    it('keeps its own static cache when it activates', async () => {
+      const sw = boot(shellNetwork, { release: '2.1.1-bbb' });
+      await sw.dispatchFetch(request('/_next/static/chunks/app-123.js'));
+      await sw.dispatch('activate');
+      expect(await sw.caches.keys()).toEqual(['runsheet-v3-static-2.1.1-bbb']);
+    });
+
+    it('only accepts a plain release string, so it cannot break out of the script', () => {
+      expect(() => renderServiceWorker("x'; evil(); '")).toThrow();
+      expect(() => renderServiceWorker('')).toThrow();
+    });
+
+    it('builds the release from the app version and the commit', () => {
+      expect(serviceWorkerRelease('2.1.1', 'abcdef1234567890abcdef')).toBe('2.1.1-abcdef123456');
+      expect(serviceWorkerRelease('2.1.1', undefined)).toBe('2.1.1');
+      expect(serviceWorkerRelease('2.1.1', '')).toBe('2.1.1');
+      expect(renderServiceWorker(serviceWorkerRelease('2.2.0-rc.1+build 5', 'abc'))).toContain('2.2.0-rc.1-build-5-abc');
+    });
   });
 
   it.each([
@@ -252,7 +308,7 @@ describe('v3 service worker', () => {
     broken = '/_next/static/chunks/app/(v3)/offline/page-4.js';
     await sw.dispatch('message', { type: 'cache-shell', force: true });
     // The page that cannot start is not stored: the old shell and its assets stay.
-    const shell = await sw.caches.match('/offline', { cacheName: 'runsheet-v3-shell-v1' });
+    const shell = await sw.caches.match('/offline', { cacheName: `runsheet-v3-shell-${RELEASE}` });
     expect(await shell!.text()).toBe(SHELL_HTML);
     expect(sw.caches.urls()).toContain(`${ORIGIN}/_next/static/chunks/app/(v3)/offline/page-3.js`);
   });

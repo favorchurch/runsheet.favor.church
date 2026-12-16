@@ -124,7 +124,7 @@ export async function requireV3ChannelViewAccess(channelId: number): Promise<V3C
   try {
     const [lookup, growSchedules] = (await Promise.all([
       resolveRunsheetChannelName(channelId),
-      hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve<GrowSchedule[]>([]),
+      hasGrowRole(session) ? fetchGrowSchedules({ noCache: true }) : Promise.resolve<GrowSchedule[]>([]),
     ])) as [ChannelLookup, GrowSchedule[]];
 
     if (lookup.status !== 'found') {

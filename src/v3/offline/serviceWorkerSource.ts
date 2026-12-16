@@ -1,4 +1,9 @@
-/*
+/**
+ * The Runsheet service worker, served at /v3-sw.js by src/app/v3-sw.js/route.ts. It is a template so
+ * every release names its caches differently: a new release installs next to the old one, and on
+ * activate the old release's caches (and the shell and assets in them) are deleted.
+ */
+const SERVICE_WORKER_TEMPLATE = String.raw`/*
  * Runsheet Studio service worker (SPEC "Offline and reconciliation").
  *
  * Caches only the app shell (the /offline page) and static assets. API routes, server actions,
@@ -6,7 +11,7 @@
  * to the network, and only when the network fails is the cached shell shown, which reads the last
  * confirmed plans from IndexedDB on the device. Signing out deletes the caches and that database.
  */
-const VERSION = 'v1';
+const VERSION = '__RELEASE__';
 const PREFIX = 'runsheet-v3-';
 const SHELL_CACHE = PREFIX + 'shell-' + VERSION;
 const STATIC_CACHE = PREFIX + 'static-' + VERSION;
@@ -174,3 +179,21 @@ self.addEventListener('fetch', (event) => {
   }
   if (isStaticAsset(url)) event.respondWith(cacheFirst(request));
 });
+`;
+
+const RELEASE_PLACEHOLDER = "'__RELEASE__'";
+
+/** The service worker script for one release (any non-empty string; build id, version, commit). */
+export function renderServiceWorker(release: string): string {
+  const safe = release.trim();
+  if (!/^[0-9A-Za-z._-]+$/.test(safe)) throw new Error('A service worker release is letters, digits, dots, dashes and underscores.');
+  return SERVICE_WORKER_TEMPLATE.replace(RELEASE_PLACEHOLDER, () => JSON.stringify(safe));
+}
+
+/** What identifies this deploy: the app version, plus the commit when the host provides it. */
+export function serviceWorkerRelease(version: string, commit: string | undefined): string {
+  const sha = (commit ?? '').replace(/[^0-9A-Za-z]/g, '').slice(0, 12);
+  // A pre-release or build suffix in the version (2.1.1-rc.1+x) must not make the release invalid.
+  const plain = version.replace(/[^0-9A-Za-z._-]/g, '-');
+  return sha ? `${plain}-${sha}` : plain;
+}
