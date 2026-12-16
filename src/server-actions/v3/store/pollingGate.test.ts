@@ -68,29 +68,33 @@ describe('the actions the client calls on a timer add no live Grow schedule read
   });
 });
 
-describe('the timer-driven actions read the channel through the cache; page and edit checks do not', () => {
+describe('only the combined poll reads the channel through the cache', () => {
   const channelReads = () => mockRockGet.mock.calls.filter(([url]) => String(url).startsWith('/ContentChannels/'));
 
-  it('heartbeat, change log, awareness and the combined poll read the channel cached', async () => {
-    await v3HeartbeatPresence({ channelId: 2291, mode: 'viewing' });
-    await v3GetChangeLog(2291, { sinceRevision: 1 });
-    await v3GetChannelAwareness(2291);
-    await v3PollChannel({ channelId: 2291, mode: 'viewing', sinceRevision: 1 });
-    expect(channelReads()).toHaveLength(4);
-    expect(channelReads().filter(([, , noCache]) => noCache)).toEqual([]);
+  it.each<[string, () => Promise<{ success: boolean }>]>([
+    ['version history and Copy Changes (change log)', () => v3GetChangeLog(2291)],
+    ['the change log since a revision', () => v3GetChangeLog(2291, { sinceRevision: 1 })],
+    ['the heartbeat on opening', () => v3HeartbeatPresence({ channelId: 2291, mode: 'viewing' })],
+    ['awareness on opening', () => v3GetChannelAwareness(2291)],
+    ['the seen marker', () => v3GetSeenMarker(2291)],
+  ])('%s reads the channel live', async (_name, read) => {
+    expect((await read()).success).toBe(true);
+    expect(channelReads().map(([, , noCache]) => noCache)).toEqual([true]);
   });
 
-  it('a read the client makes once (the seen marker) still reads the channel live', async () => {
-    await v3GetSeenMarker(2291);
-    expect(channelReads()).toHaveLength(1);
-    expect(channelReads()[0][2]).toBe(true);
+  it('after a rename in Rock to another campus, the change log is refused while the cache still holds the old name', async () => {
+    mockRockGet.mockImplementation((async (url: string, _params: unknown, noCache?: boolean) =>
+      url.startsWith('/ContentChannels/')
+        ? { Name: `${noCache ? 'BNE' : 'MNL'} Service // October 11, 2026 // 10AM`, ContentChannelTypeId: 13 }
+        : []) as any);
+    expect(await v3GetChangeLog(2291)).toMatchObject({ success: false, available: false });
   });
 
   it('the combined poll checks access once and reaches the store with no live Grow read', async () => {
     const result = await v3PollChannel({ channelId: 2291, mode: 'viewing', sinceRevision: 1 });
     expect(result.presence.success).toBe(true);
     expect(result.changes).toMatchObject({ success: true, available: true, currentRevision: 4 });
-    expect(channelReads()).toHaveLength(1);
+    expect(channelReads().map(([, , noCache]) => noCache)).toEqual([false]);
     expect(scheduleReads()).toHaveLength(1);
     expect(scheduleReads().filter(([, , noCache]) => noCache)).toEqual([]);
   });

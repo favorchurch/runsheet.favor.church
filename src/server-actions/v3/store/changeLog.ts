@@ -11,7 +11,7 @@ import type {
 import {
   PG_INT4_MAX,
   requireV3ChannelEditAccess,
-  POLL_ACCESS, requireV3ChannelViewAccess,
+  requireV3ChannelViewAccess,
 } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import {
@@ -200,8 +200,9 @@ export async function v3RecordChanges(input: V3RecordChangesInput): Promise<V3Re
  * Reads the change log for a runsheet channel in reverse revision order.
  * `before` is an older-page cursor: only entries strictly older than that (revision, entryIndex)
  * pair are read, so a reader passes the last entry of a full page to continue, even within a revision.
- * Requires runsheet view access to the channel. The client polls this on a timer, so the access check
- * reads Grow schedules from the cache.
+ * Requires runsheet view access to the channel, with the channel name read live: version history, Copy
+ * Changes and opening a service call this. The timer's own read is `v3PollChannel`. Grow schedules come
+ * from the cache, since a client without `v3PollChannel` still polls this.
  * When the V3 store is not configured, returns an explicit unavailable state.
  */
 export async function v3GetChangeLog(
@@ -213,7 +214,7 @@ export async function v3GetChangeLog(
     return { success: false, available: false, error: 'Invalid change log query options.' };
   }
 
-  const access = await requireV3ChannelViewAccess(channelId, POLL_ACCESS);
+  const access = await requireV3ChannelViewAccess(channelId, { cachedGrowSchedules: true });
   if (!access.allowed) {
     return { success: false, available: false, error: access.error };
   }

@@ -37,7 +37,7 @@ describe('tab prefetch', () => {
     ]);
   });
 
-  it.each(['/runsheet', '/services/123'])('from %s, where each save re-prefetches visible links, it is not', (path) => {
-    expect(prefetchOn(path).get('/runsheet')).toBe('undefined');
+  it.each(['/runsheet', '/services/123'])('from %s, where each save re-prefetches visible links, it is off', (path) => {
+    expect(prefetchOn(path).get('/runsheet')).toBe('false');
   });
 });

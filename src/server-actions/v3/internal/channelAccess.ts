@@ -106,13 +106,13 @@ export interface V3ChannelViewAccessOptions {
    * Read the channel (its name decides campus and Grow access) through the shared Rock read cache,
    * at most ROCK_CACHE_TTL_SECONDS old (30 s by default, never above the 300 s authorization cap).
    * A rename made in this app clears that cache at once, since every Rock write does; a rename made
-   * straight in Rock can keep the old name for that long. Same rule as `cachedGrowSchedules`: only
-   * for the timer-driven reads, never for opening a page or an edit.
+   * straight in Rock can keep the old name for that long. Only for `v3PollChannel`, which nothing but
+   * the timer calls: never for opening a page, reading history, Copy Changes or an edit.
    */
   cachedChannelName?: boolean;
 }
 
-/** The access-check options for the reads the client repeats on a timer. */
+/** The access-check options for `v3PollChannel`, the read an open service repeats on a timer. */
 export const POLL_ACCESS: V3ChannelViewAccessOptions = { cachedGrowSchedules: true, cachedChannelName: true };
 
 /**

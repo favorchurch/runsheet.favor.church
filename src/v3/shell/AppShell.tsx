@@ -44,8 +44,9 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
           key={id}
           href={href}
           // Not from the tab itself or an open service: each save there clears the router cache and
-          // visible links prefetch again, which would render the whole tab once per save.
-          prefetch={current === id ? undefined : prefetch}
+          // visible links prefetch again, which would render the whole tab once per save. `false` because
+          // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
+          prefetch={prefetch && current !== id}
           className="v3-tab"
           title={label}
           aria-current={current === id ? 'page' : undefined}
