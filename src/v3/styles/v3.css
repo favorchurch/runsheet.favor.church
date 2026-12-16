@@ -6,8 +6,29 @@
  */
 
 /* ---------- base ---------- */
+/*
+ * Chrome on Android colours the phone's bottom navigation bar from the page's root background, not
+ * from theme-color, so on touch phones the root takes the header green. :has(.v3) waits for the
+ * element that paints the light page over it: Next streams an empty error document first on a
+ * cold-loaded not-found page, and that would flash green. The classic /create editor has no .v3, so
+ * it keeps its light root.
+ * Screen only (print stays light), and not iOS (-webkit-touch-callout is iOS-only): Safari has no
+ * Android nav bar, and its rubber-band scroll would show the green below the page.
+ * :root outranks the globals' html, body rule whatever order the stylesheets load in.
+ */
+@supports not (-webkit-touch-callout: none) {
+  @media screen and (hover: none) and (pointer: coarse) {
+    :root:has(> body > .v3),
+    :root:has(> body > .v3) body {
+      background-color: var(--nav-bg) !important;
+    }
+  }
+}
+
 .v3 {
   min-height: 100dvh;
+  /* A control wider than a 360px phone must not let the page pan sideways onto the green root. */
+  overflow-x: clip;
   background: var(--bg);
   color: var(--ink);
   font: 400 var(--t-b) / 1.5 var(--f-ui);
@@ -147,12 +168,17 @@
   color: var(--ink);
   white-space: nowrap;
   text-align: center;
-  transition:
-    background-color var(--d-fast) var(--ease),
-    transform var(--d-press);
+  /* SPEC 14.3 C17: press scales and springs back on the fast spatial token. Nothing recolours (S2). */
+  transition: scale var(--m-spatial-fast-d) var(--m-spatial-fast);
 }
 .v3-btn:active:not(:disabled):not([aria-disabled='true']) {
-  transform: translateY(1px);
+  scale: 0.96;
+}
+/* Buttons in the top bars and the chrome do not scale on press. */
+.v3 :is(.v3-top, .v3-wsbar, .v3-chrome) .v3-btn,
+.v3 :is(.v3-top, .v3-wsbar, .v3-chrome) .v3-btn:active:not(:disabled):not([aria-disabled='true']) {
+  transition: none;
+  scale: 1;
 }
 .v3-btn-primary {
   background: var(--ink);
@@ -439,7 +465,6 @@ textarea.v3-inp {
   box-shadow: var(--shadow);
   padding: var(--s1);
   min-width: var(--pop-min);
-  animation: v3-popin var(--d-fast) var(--ease);
 }
 .v3-pop-end {
   right: 0;
@@ -453,11 +478,6 @@ textarea.v3-inp {
   left: 50%;
   bottom: calc(100% + var(--s2));
   transform: translateX(-50%);
-}
-@keyframes v3-popin {
-  from {
-    opacity: 0;
-  }
 }
 .v3-opt {
   display: flex;
@@ -511,12 +531,6 @@ textarea.v3-inp {
   inset: 0;
   z-index: var(--z-scrim);
   background: var(--scrim);
-  animation: v3-fade var(--d-base);
-}
-@keyframes v3-fade {
-  from {
-    opacity: 0;
-  }
 }
 .v3-sheet {
   position: fixed;
@@ -530,7 +544,6 @@ textarea.v3-inp {
   background: var(--bg);
   border-top: 1px solid var(--ink);
   border-radius: var(--r2) var(--r2) 0 0;
-  animation: v3-up var(--d-slow) var(--ease);
 }
 .v3-sheet:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -541,11 +554,17 @@ textarea.v3-inp {
   border-radius: 0;
   border-top: 0;
 }
-@keyframes v3-up {
-  from {
-    transform: translateY(var(--s5));
-    opacity: 0;
-  }
+/* the grabber of a bottom sheet (under 600); the header drags it (C8) */
+.v3-grab {
+  display: none;
+  position: absolute;
+  top: var(--s2);
+  left: 50%;
+  translate: -50% 0;
+  width: var(--s6);
+  height: var(--s1);
+  border-radius: var(--r-round);
+  background: var(--rule-2);
 }
 .v3-sheet-h {
   display: flex;
@@ -554,6 +573,16 @@ textarea.v3-inp {
   padding: var(--s2) var(--s2) var(--s2) var(--s4);
   border-bottom: 1px solid var(--rule);
   flex: none;
+}
+@media (max-width: 599px) {
+  .v3-sheet:not(.v3-sheet-full) .v3-sheet-h {
+    position: relative;
+    padding-top: var(--s4);
+    touch-action: none;
+  }
+  .v3-sheet:not(.v3-sheet-full) .v3-grab {
+    display: block;
+  }
 }
 .v3-sheet-h h2 {
   font-size: var(--t-l);
@@ -586,11 +615,10 @@ textarea.v3-inp {
     bottom: auto;
     top: 50%;
     width: min(calc(var(--s7) * 10 + var(--s5) * 2 - var(--s2) * 2), calc(100vw - var(--s7)));
-    transform: translate(-50%, -50%);
+    translate: -50% -50%;
     border: 1px solid var(--ink);
     border-radius: var(--r2);
     max-height: min(86dvh, calc(var(--s7) * 15 + var(--s5) * 2 - var(--s2)));
-    animation: v3-fade var(--d-base);
   }
   .v3-sheet-wide:not(.v3-sheet-full) {
     width: min(calc(var(--s7) * 15 + var(--s5) * 2 - var(--s2)), calc(100vw - var(--s7)));
@@ -599,7 +627,6 @@ textarea.v3-inp {
     left: auto;
     width: min(calc(var(--s7) * 10), 100vw);
     border-left: 1px solid var(--ink);
-    animation: v3-fade var(--d-base);
   }
   .v3-sheet-f .v3-btn {
     flex: none;
@@ -624,7 +651,17 @@ textarea.v3-inp {
   align-items: center;
   justify-content: space-between;
   box-shadow: var(--shadow);
-  animation: v3-up var(--d-slow) var(--ease);
+}
+/* under 900 the tab bar sits at the bottom, so a toast outside the workspace rides above it */
+@media (max-width: 899px) {
+  .v3-toast {
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
+  }
+}
+/* the action inside a toast (Undo) keeps a 44 by 44 target */
+.v3-toast button {
+  min-height: var(--touch);
+  min-width: var(--touch);
 }
 
 /* ---------- rows ---------- */
@@ -699,7 +736,6 @@ textarea.v3-inp {
   padding: var(--s3) var(--s5);
   align-items: start;
   min-height: var(--row-min);
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-act-h:focus-visible {
   outline-offset: calc(var(--ring-offset) * -1);
@@ -778,17 +814,6 @@ textarea.v3-inp {
   padding: 0 var(--s5) var(--s5) calc(var(--s5) + var(--time-col) + var(--s3));
   display: grid;
   gap: var(--s4);
-}
-.v3-flash {
-  animation: v3-flash var(--d-flash) var(--ease);
-}
-@keyframes v3-flash {
-  0% {
-    background: var(--accent-soft);
-  }
-  100% {
-    background: transparent;
-  }
 }
 
 /* conflict choice */
@@ -1109,6 +1134,10 @@ textarea.v3-inp {
   font-size: var(--t-m);
   box-shadow: var(--shadow);
   white-space: nowrap;
+  transition: scale var(--m-spatial-fast-d) var(--m-spatial-fast);
+}
+.v3-fab-btn:active {
+  scale: 0.95;
 }
 
 /* ---------- gallery index ---------- */
@@ -1142,4 +1171,13 @@ textarea.v3-inp {
     animation: none !important;
     transition: none !important;
   }
+  /* C17: no press scale under reduced motion */
+  .v3 .v3-btn:active,
+  .v3 .v3-fab-btn:active {
+    scale: 1 !important;
+  }
+}
+[data-motion='reduced'] .v3-btn:active,
+[data-motion='reduced'] .v3-fab-btn:active {
+  scale: 1 !important;
 }

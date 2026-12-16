@@ -3,6 +3,7 @@ import '@/v3/styles/tokens.css';
 import '@/v3/styles/v3.css';
 import '@/v3/shell/shell.css';
 import '@/v3/signin/signin.css';
+import '@/v3/recovery/recovery.css';
 import { v3FontVariables } from '@/v3/styles/fonts';
 
 /**

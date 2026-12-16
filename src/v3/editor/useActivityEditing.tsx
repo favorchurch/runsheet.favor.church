@@ -12,6 +12,7 @@ import type { ServiceWorkspaceProps, WorkspaceLayout } from '@/v3/workspace/Serv
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { useOnline } from '@/v3/workspace/useOnline';
 import { ActivityEditor } from './ActivityEditor';
+import type { MorphPose } from './morph';
 import type { EditorServices } from './types';
 
 export interface UseActivityEditingOptions {
@@ -28,6 +29,8 @@ export interface UseActivityEditingOptions {
   initial?: {
     layout?: WorkspaceLayout;
     editingId?: number;
+    /** Gallery: show the editor frozen part-way through opening or closing (MG-32, MG-34). */
+    pose?: MorphPose;
     edits?: Array<{ itemId: number; field: string; value: string }>;
   };
 }
@@ -165,6 +168,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
       services={services}
       onSongPicked={(song) => setPicked((prev) => ({ ...prev, [String(song.id)]: song }))}
       onClose={close}
+      pose={activity.id === initial?.editingId ? initial?.pose : undefined}
     />
   );
 

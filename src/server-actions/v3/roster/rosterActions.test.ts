@@ -4,6 +4,7 @@ import { rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
 import { revalidatePath } from 'next/cache';
+import { clearRefusedLookupsForTests, REFUSED_LOOKUP_TTL_MS } from './rockMyRoster';
 import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -129,6 +130,7 @@ const statusOf = (id: number) => {
 };
 
 beforeEach(() => {
+  clearRefusedLookupsForTests();
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   seed();
@@ -157,6 +159,44 @@ describe('getMyAssignments', () => {
     expect(res.success).toBe(true);
     expect(res.assignments.map((a) => a.attendanceId)).toEqual([501, 502, 503]);
     expect(res.assignments[0]).toMatchObject({ team: 'MNL Worship Team', role: '', place: null, declineReasons: [] });
+  });
+
+  describe('a lookup Rock refuses', () => {
+    const window = { from: '2099-01-01', to: '2099-01-31' };
+    const lookups = () => mockGet.mock.calls.filter(([url]) => url === '/Locations' || url === '/DefinedValues').length;
+    const failLookups = (message: string) =>
+      mockGet.mockImplementation(((url: string, params?: any) =>
+        url === '/Locations' || url === '/DefinedValues' ? Promise.reject(new Error(message)) : fakeGet(url, params)) as any);
+
+    beforeEach(() => {
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+    });
+
+    it('is not asked again until the time is up, then fills in once Rock allows it', async () => {
+      const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      failLookups('Rock API error: 401 ');
+      await getMyAssignments(window);
+      expect(lookups()).toBe(2);
+      mockGet.mockClear();
+      const skipped = await getMyAssignments(window);
+      expect(lookups()).toBe(0);
+      expect(skipped.assignments.map((a) => a.attendanceId)).toEqual([501, 502, 503]);
+
+      now.mockReturnValue(1_000_000 + REFUSED_LOOKUP_TTL_MS + 1);
+      mockGet.mockImplementation(fakeGet as any);
+      const granted = await getMyAssignments(window);
+      expect(granted.assignments[0]).toMatchObject({ role: 'Off-Stage Director', place: 'Main Auditorium' });
+      now.mockRestore();
+    });
+
+    it('is asked again on the next load after any other failure', async () => {
+      failLookups('Rock API error: 503 ');
+      await getMyAssignments(window);
+      mockGet.mockClear();
+      mockGet.mockImplementation(fakeGet as any);
+      const { assignments } = await getMyAssignments(window);
+      expect(assignments[0]).toMatchObject({ role: 'Off-Stage Director' });
+    });
   });
 
   it('reads aliases of the resolved person only, never household ids', async () => {

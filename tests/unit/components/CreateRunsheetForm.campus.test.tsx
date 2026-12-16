@@ -5,6 +5,7 @@ import { TextEncoder, TextDecoder } from 'util';
 global.TextEncoder = TextEncoder;
 global.TextDecoder = TextDecoder as any;
 
+jest.mock('@/server-actions/v3/internal/planCache', () => ({ invalidatePlanCache: jest.fn() }));
 jest.mock('@auth0/nextjs-auth0', () => ({ getSession: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockFetch: jest.fn() }));
 jest.mock('@/auth0-hooks/server/assertAuthenticated', () => ({ assertAuthenticated: jest.fn() }));

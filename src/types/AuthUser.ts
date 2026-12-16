@@ -52,6 +52,18 @@ export interface AuthAccess {
    * legacy session decoding, but missing edit scope never grants edit access.
    */
   runsheetEditCampuses?: string[];
+  /**
+   * Campuses where the user is on the team side of Kids and Grow runsheets:
+   * staff, pastor, team leader, department head or Events Team member (or
+   * `'ALL'` for a global edit group). Missing means none, so Kids and Grow
+   * stay closed to a session without it. The session cache key is versioned,
+   * so every cached session is re-resolved with the claim after a deploy.
+   */
+  teamRunsheetCampuses?: string[];
+  /** Campuses whose Kids Ministry Team (or a group under it) the user belongs to. */
+  kidsTeamCampuses?: string[];
+  /** Campuses whose Grow Team (or a group under it) the user belongs to. */
+  growTeamCampuses?: string[];
   /** Whether the user has an active GroupType 23 (Ministry Team) membership. */
   isMinistryTeamVolunteer?: boolean;
 }

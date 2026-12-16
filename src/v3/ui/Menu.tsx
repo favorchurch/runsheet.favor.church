@@ -5,12 +5,14 @@ import {
   Fragment,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from 'react';
 import { cx } from './cx';
+import { POPOVER_ORIGIN, enterPopover, exitPopover, ghostOut, uiMotion } from './uiMotion';
 
 export interface MenuItem {
   id: string;
@@ -43,7 +45,8 @@ export interface MenuProps {
 /**
  * Menu button (SPEC section 8): Enter, Space and ArrowDown open on the first item, ArrowUp on the
  * last; ArrowUp/ArrowDown wrap, Home/End jump; Escape closes and returns focus to the trigger; Tab
- * closes; a click outside closes.
+ * closes; a click outside closes. It grows from the corner nearest its button over one 90 ms fade, with
+ * no item stagger (C10).
  */
 export function Menu({
   label,
@@ -60,6 +63,25 @@ export function Menu({
   const triggerRef = useRef<HTMLButtonElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const popRef = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    const handle = enterPopover(uiMotion, popRef.current);
+    return handle.cancel;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
+  // The popover is already out of the page when this cleanup runs: a copy plays the exit.
+  useEffect(() => {
+    const pop = popRef.current;
+    if (!open || !pop) return;
+    const host = pop.parentElement;
+    return () => {
+      if (!pop.isConnected) ghostOut(pop, host, (ghost) => exitPopover(uiMotion, ghost));
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
 
   useEffect(() => {
     if (open) itemRefs.current[active]?.focus();
@@ -156,10 +178,12 @@ export function Menu({
       </button>
       {open ? (
         <div
+          ref={popRef}
           id={menuId}
           role="menu"
           aria-label={label}
           className={cx('v3-pop', `v3-pop-${placement}`)}
+          style={{ transformOrigin: POPOVER_ORIGIN[placement] }}
           onKeyDown={onMenuKeyDown}
         >
           {caption ? (

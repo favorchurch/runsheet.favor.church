@@ -408,6 +408,90 @@ describe('reconnect', () => {
     expect((await realLoad(MARA, 2291))?.status).toBe('local');
   });
 
+  it('keeps a field and a move made before the device copy finished loading, on top of that copy', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    const earlier = recordField(createDraft(MARA, plan.channelId, toCachedServicePlan(plan)), {
+      itemId: ACT.mc2,
+      field: 'LIGHTING',
+      value: 'Warm wash',
+      loaded: '',
+    });
+    await store.saveDraft(earlier);
+    const realLoad = store.loadDraft.bind(store);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    store.loadDraft = async (...args) => {
+      await gate;
+      return realLoad(...args);
+    };
+
+    setup({ offline: true, store, plan, editingId: ACT.sermon });
+    fireEvent.change(within(editor()).getByLabelText('Title'), { target: { value: 'Sermon part 3' } });
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Runsheet Huddle' }));
+    fireEvent.click(
+      within(screen.getByRole('menu', { name: 'More actions for Runsheet Huddle' })).getByRole('menuitem', { name: 'Move down' }),
+    );
+    await waitFor(() => expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']));
+    // Nothing typed so far may replace the copy on the device before it has been read.
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect((await realLoad(MARA, 2291))?.fields.map((f) => f.value)).toEqual(['Warm wash']);
+
+    await act(async () => release());
+
+    await waitFor(async () => {
+      const stored = await realLoad(MARA, 2291);
+      expect(stored?.fields.map((f) => [f.itemId, f.value]).sort()).toEqual(
+        [
+          [ACT.mc2, 'Warm wash'],
+          [ACT.sermon, 'Sermon part 3'],
+        ].sort(),
+      );
+      expect(stored?.moves).toEqual([expect.objectContaining({ itemId: 1, direction: 'down' })]);
+    });
+    expect(titles().slice(0, 2)).toEqual(['All-In Huddle', 'Runsheet Huddle']);
+    expect(screen.getByText('Sermon part 3')).toBeInTheDocument();
+  });
+
+  it('keeps the device copy when an edit made before it loaded is taken back before it loads', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(MARA.personId);
+    await store.saveDraft(
+      recordField(createDraft(MARA, plan.channelId, toCachedServicePlan(plan)), {
+        itemId: ACT.mc2,
+        field: 'LIGHTING',
+        value: 'Warm wash',
+        loaded: '',
+      }),
+    );
+    const realLoad = store.loadDraft.bind(store);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    store.loadDraft = async (...args) => {
+      await gate;
+      return realLoad(...args);
+    };
+
+    setup({ offline: true, store, plan, editingId: ACT.sermon });
+    const title = within(editor()).getByLabelText('Title');
+    fireEvent.change(title, { target: { value: 'Sermon part 3' } });
+    fireEvent.change(title, { target: { value: 'Sermon' } });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    await act(async () => release());
+
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect((await realLoad(MARA, 2291))?.fields.map((f) => f.value)).toEqual(['Warm wash']);
+  });
+
   it('Discard removes the changes only after confirming', async () => {
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon });
     srv.applyBatch.mockRejectedValue(new TypeError('Failed to fetch'));

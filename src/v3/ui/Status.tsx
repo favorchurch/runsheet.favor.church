@@ -59,11 +59,3 @@ export function LiveRegion({ children }: { children: ReactNode }) {
   );
 }
 
-export function Toast({ children, action }: { children: ReactNode; action?: ReactNode }) {
-  return (
-    <div role="status" aria-live="polite" className="v3-toast">
-      <span>{children}</span>
-      {action}
-    </div>
-  );
-}

@@ -53,8 +53,11 @@ class FakeRock {
   values: FakeAttributeValue[] = [];
   nextId = 1000;
   writes: Array<{ method: string; url: string; body?: unknown }> = [];
+  /** Every GET url, to prove which reads a request made. */
+  reads: string[] = [];
 
   reset() {
+    this.reads = [];
     this.channels.clear();
     this.items.clear();
     this.values = [];
@@ -107,6 +110,7 @@ class FakeRock {
   }
 
   get = async (url: string, params?: Record<string, any>): Promise<any> => {
+    this.reads.push(url);
     const channelMatch = /^\/ContentChannels\/(\d+)$/.exec(url);
     if (channelMatch) {
       const channel = this.channels.get(Number(channelMatch[1]));
@@ -114,11 +118,8 @@ class FakeRock {
       return { ...channel };
     }
     const itemMatch = /^\/ContentChannelItems\/(\d+)$/.exec(url);
-    if (itemMatch) {
-      const item = this.items.get(Number(itemMatch[1]));
-      if (!item) throw notFound();
-      return this.view(item);
-    }
+    // The app's prod key has no grant on the by-id item read, so any use of it must fail here too.
+    if (itemMatch) throw new Error('Rock API error: 401 Unauthorized');
     if (url === '/ContentChannelItems') {
       const filter = String(params?.$filter ?? '');
       const byChannel = /^ContentChannelId eq (\d+)$/.exec(filter);
@@ -194,8 +195,14 @@ class FakeRock {
 
 export const fakeRock = new FakeRock();
 
+/** Whether a fake GET is the plan actions' read of this one item. */
+export function isItemRead(url: string, params: Record<string, any> | undefined, itemId: number): boolean {
+  return url === '/ContentChannelItems' && params?.$filter === `Id eq ${itemId}`;
+}
+
 export const rockFetchMock = {
   rockGet: (url: string, params?: Record<string, any>) => fakeRock.get(url, params),
+  rockGetPublic: (url: string, params?: Record<string, any>) => fakeRock.get(url, params),
   rockPost: (url: string, body?: unknown) => fakeRock.post(url, body),
   rockPatch: (url: string, body?: unknown) => fakeRock.patch(url, body),
   rockDelete: (url: string) => fakeRock.del(url),

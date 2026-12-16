@@ -168,14 +168,14 @@ describe('Needs your response', () => {
     expect(screen.getByRole('heading', { name: 'Needs your response (2)' })).toBeInTheDocument();
   });
 
-  it('a failed accept that Rock read back as declined stays on Home with Try again', async () => {
+  it('a failed accept that Rock read back as declined stays on Home with its buttons', async () => {
     const respond = jest.fn(async (): Promise<RespondToAssignmentResult> => ({ success: false, status: 'declined', declineReasonId: null, error: 'Rock did not confirm your response.' }));
     renderHome({ respond });
     const list = screen.getByRole('heading', { name: 'Needs your response (3)' }).nextElementSibling as HTMLElement;
     await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
     expect(screen.getByRole('heading', { name: 'Needs your response (3)' })).toBeInTheDocument();
     expect(within(list).getByText('Response not sent')).toBeInTheDocument();
-    await act(async () => fireEvent.click(within(list).getByRole('button', { name: 'Try again' })));
+    await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
   });
 

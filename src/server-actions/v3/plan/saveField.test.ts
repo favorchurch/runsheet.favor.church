@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { fakeDataCache } from './__fixtures__/fakeDataCache';
 import {
   configureStore,
   editorSession,
   fakeRock,
+  isItemRead,
   MNL_CHANNEL,
   seedRunsheets,
   unconfigureStore,
@@ -15,6 +17,7 @@ jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest
 import { isRedisEnabled, redisCommand } from '@/server-actions/internal/redisClient';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
+jest.mock('next/cache', () => jest.requireActual<any>('./__fixtures__/fakeDataCache').nextCacheMock);
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 
@@ -24,6 +27,7 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   jest.clearAllMocks();
+  fakeDataCache.reset();
   jest.mocked(isRedisEnabled).mockReturnValue(false);
   seedRunsheets();
   unconfigureStore();
@@ -199,7 +203,7 @@ describe('saveField concurrency', () => {
     let failRead = false;
     fakeRock.get = async (url, params) => {
       if (!paused && url === '/AttributeValues') { paused = true; entered(); await waiting; }
-      if (failRead && url === '/ContentChannelItems/1') throw new Error('read unavailable');
+      if (failRead && isItemRead(url, params, 1)) throw new Error('read unavailable');
       return originalGet(url, params);
     };
     try {
@@ -254,7 +258,7 @@ describe('saveField concurrency', () => {
       counting = true;
       unblock();
       expect(await first).toMatchObject({ status: 'conflict', itemId: 1, field: 'AUDIO', theirs: '<p>Second</p>' });
-      expect(readsAfterLoss).toEqual(['/ContentChannelItems/1']);
+      expect(readsAfterLoss).toEqual(['/ContentChannelItems']);
       expect(fakeRock.dataWrites()).toHaveLength(writesBeforeLoss);
       expect(writesBeforeLoss).toBe(1);
       expect(fakeRock.value(1, 'AUDIO')).toBe('<p>Second</p>');
@@ -280,7 +284,7 @@ describe('saveField concurrency', () => {
     const readsAfterLoss: string[] = [];
     fakeRock.get = async (url, params) => {
       if (counting) readsAfterLoss.push(url);
-      if (!paused && url === '/ContentChannelItems/1') { paused = true; entered(); await waiting; }
+      if (!paused && isItemRead(url, params, 1)) { paused = true; entered(); await waiting; }
       return originalGet(url, params);
     };
     try {
