@@ -33,4 +33,3 @@ PR 220 (roster lookups) as the cause: it touches only access resolution and rost
 Any server action that sets a cookie, or middleware that adds a Set-Cookie to action requests, causes the same re-render and cache drop. Check the x-action-revalidated response header: its third value must be 0 for a read-only action.
 
 In the code: src/middleware.ts, src/v3/events/EventEntries.tsx (PendingSuggestionsLink), src/server-actions/eventSuggestions.ts (countPendingEventSuggestions), src/middleware.test.ts.
-EOF 2>&1 | tail -5
