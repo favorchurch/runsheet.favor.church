@@ -779,12 +779,12 @@
   bottom: 0;
   display: flex;
   z-index: 0;
-  color: #eef3ea;
+  color: var(--nav-ink);
 }
 .v3 .v3-ws-act-start {
   left: 0;
   width: 88px;
-  background: #18291f;
+  background: var(--nav-bg);
 }
 .v3 .v3-ws-act-end {
   right: 0;
@@ -804,10 +804,10 @@
   line-height: 1.2;
 }
 .v3 .v3-ws-act-b[data-action='duplicate'] {
-  background: #485347;
+  background: var(--muted);
 }
 .v3 .v3-ws-act-b[data-action='delete'] {
-  background: #a8261c;
+  background: var(--bad);
 }
 .v3 .v3-ws-act-b:focus-visible {
   outline: 2px solid currentColor;

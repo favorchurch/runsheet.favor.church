@@ -14,12 +14,16 @@ const isBar = (el: Element) => el.tagName === 'HEADER' || el.classList.contains(
 /** A page, or a loading state standing in for one: not a bar, not an overlay. */
 const isPage = (node: Node): node is Element => node instanceof Element && !SKIPPED_TAGS.has(node.tagName) && !isBar(node) && !isOverlay(node);
 
+/** The display: contents wrapper MotionProvider puts around a workspace. It has no box, so the body is what it holds. */
+const MOTION_WRAPPER = '[data-motion]';
+
 /**
  * The elements of a page that fade through on navigation (SPEC 14.3 C2). The page bar, the workspace
  * bar and the offline strip are bars: they stay put and change in place. A workspace root keeps its
- * header and fades what is under it.
+ * header and fades what is under it. A motion wrapper is looked through to what it holds and never fades.
  */
 function pageBodyElements(added: Element): Element[] {
+  if (added.matches(MOTION_WRAPPER)) return Array.from(added.children).flatMap(pageBodyElements);
   if (added.classList.contains('v3-ws')) return Array.from(added.children).filter((child) => child.tagName !== 'HEADER');
   return [added];
 }
