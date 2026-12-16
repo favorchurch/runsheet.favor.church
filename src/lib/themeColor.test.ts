@@ -1,7 +1,9 @@
 import fs from 'fs';
 import path from 'path';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { THEME_COLOR } from './theme-color';
-import { viewport } from '@/app/layout';
+import RootLayout, { viewport } from '@/app/layout';
 
 jest.mock('../app/globals.css', () => ({}), { virtual: true });
 
@@ -28,5 +30,11 @@ describe('browser theme colour', () => {
 
   it('is what the root layout exports as the viewport theme colour', () => {
     expect(viewport.themeColor).toBe(THEME_COLOR);
+  });
+
+  it('is also in the root layout's own markup, not only in the viewport export Next ties to each page', () => {
+    const html = renderToStaticMarkup(createElement(RootLayout, null, 'page'));
+    const head = html.slice(html.indexOf('<head>'), html.indexOf('</head>'));
+    expect(head).toContain(`<meta name="theme-color" content="${THEME_COLOR}"/>`);
   });
 });

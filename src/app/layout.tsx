@@ -13,7 +13,11 @@ export const metadata: Metadata = {
   applicationName: 'Runsheet Studio',
 };
 
-/** Chrome's address and status bars take the header green on phones. */
+/**
+ * Chrome's address and status bars take the header green on phones. Next renders this tag with each
+ * page, so a tab switch drops it until the next page arrives; RootLayout's own tag covers that gap.
+ * This one covers the error document Next streams before a cold-loaded not-found page.
+ */
 export const viewport: Viewport = { themeColor: THEME_COLOR };
 
 export default function RootLayout({
@@ -23,6 +27,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+      <head>
+        {/* Stays mounted across tab switches, so the browser bar never loses its colour. */}
+        <meta name="theme-color" content={THEME_COLOR} />
+      </head>
       <body>
         {children}
         <AppToaster />
