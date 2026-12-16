@@ -3,6 +3,7 @@
 import { ArrowLeftIcon, CheckIcon } from '@heroicons/react/24/outline';
 import { useEffect, useState } from 'react';
 import { CREATE_MESSAGES } from '@/lib/v3/services/createServiceInput';
+import ServicesLoading from '@/app/(v3)/services/loading';
 import { SERVICE_FIXTURE } from '@/v3/fixtures/gallery/serviceFixture';
 import { AppShell } from '@/v3/shell/AppShell';
 import { ActivityRow, IconButton } from '@/v3/ui';
@@ -81,6 +82,23 @@ function Screen({
 export const ServicesList = () => <Screen />;
 /** Services for a planner with one campus: the second line reads "Manila campus" and there is no campus picker (T3). */
 export const ServicesOneCampus = () => <Screen campuses={['MNL']} />;
+/** Services with no services for a one-campus planner: the second line keeps "Manila campus" (T3). */
+export const ServicesEmpty = () => (
+  <AppShell user={PLANNER} rosterCount={1} current="services">
+    <ServicesScreen
+      data={{ ...fixtureData(true), campuses: ['MNL'], groups: [] }}
+      serviceActions={fixtureServiceActions(true)}
+      templateActions={fixtureTemplateActions}
+      now={FIXTURE_NOW}
+    />
+  </AppShell>
+);
+/** The real Services loading route (src/app/(v3)/services/loading.tsx) inside the shell: the campus line shows while the list loads (T3). */
+export const ServicesLoadingState = () => (
+  <AppShell user={PLANNER} rosterCount={1} current="services">
+    <ServicesLoading />
+  </AppShell>
+);
 /** M51: the Templates section. */
 export const TemplatesList = () => <Screen scrollTo="templates" />;
 /** D19: Services scrolled to Templates, desktop. */
