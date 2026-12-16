@@ -4,7 +4,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { rockCreateEventRunsheets } from '@/server-actions/rockCreateEventRunsheets';
 import { createFakeSupabase, type FakeSupabase } from '../../tests/mocks/supabaseFake';
-import { listEventSuggestions, resolveEventSuggestion, suggestEvent } from './eventSuggestions';
+import { countPendingEventSuggestions, listEventSuggestions, resolveEventSuggestion, suggestEvent } from './eventSuggestions';
 
 jest.mock('@supabase/supabase-js', () => ({ createClient: jest.fn() }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -210,6 +210,28 @@ describe('listEventSuggestions', () => {
     mockSession.mockResolvedValue(principal({ personId: 7, view: ['ALL'], edit: ['BNE'], editor: true }));
 
     expect((await listEventSuggestions({ campus: 'MNL' })).success).toBe(false);
+  });
+});
+
+describe('countPendingEventSuggestions', () => {
+  it('counts pending suggestions across the campuses the editor reviews, in one call', async () => {
+    await seedPending();
+    await seedPending({ ...leadersNight, title: 'Prayer Night' });
+    mockSession.mockResolvedValueOnce(principal({ personId: 5, view: ['ALL'] }));
+    await suggestEvent({ ...leadersNight, campus: 'BNE' });
+    mockSession.mockResolvedValue(mnlEditor);
+
+    // BNE is outside this editor's scope, so it counts nothing.
+    expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE', 'MNL'] })).toEqual({ success: true, count: 2 });
+  });
+
+  it('reports failure and 0 for a viewer or no campuses', async () => {
+    await seedPending();
+    mockSession.mockResolvedValue(mnlViewer);
+
+    expect(await countPendingEventSuggestions({ campuses: ['MNL'] })).toEqual({ success: false, count: 0 });
+    expect(await countPendingEventSuggestions({ campuses: [] })).toEqual({ success: false, count: 0 });
+    expect(await countPendingEventSuggestions({ campuses: ['XYZ' as any] })).toEqual({ success: false, count: 0 });
   });
 });
 
