@@ -48,7 +48,7 @@ import {
   teamView,
   type TeamViewId,
 } from './model';
-import { PreacherNotesDisclosure, PreacherNotesSection } from './PreacherNotes';
+import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
 import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
@@ -227,6 +227,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const readFirst = planner && Boolean(live?.readFirst);
   const canEdit = planner && !readFirst;
 
+  const [notes, setNotes] = usePreacherNotes(plan.preacherNotes);
   const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(initial?.expanded ?? []));
   const [viewId, setViewId] = useState<TeamViewId>(initial?.view ?? 'all');
@@ -543,13 +544,15 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
-  const entitledNotes = plan.preacherNotes;
+  const entitledNotes = notes;
+  const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
   const roleProps = {
     roles: plan.keyRoles,
     // T21: key roles are plain text while reading a running service.
     canEdit: plan.canEdit && !readFirst,
     offline,
     campus: campusName,
+    rosterUrl: plan.rosterUrl,
     onChangeRole: props.onChangeRole,
     roleOptions: props.roleOptions,
   };
@@ -849,7 +852,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
               <PreacherNotesDisclosure
-                channelId={plan.channelId}
+                {...noteProps}
                 notes={entitledNotes}
                 open={disclosures.has('notes')}
                 onToggle={() => toggleDisclosure('notes')}
@@ -883,7 +886,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         ) : (
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
             <KeyRolesSection {...roleProps} />
-            {entitledNotes ? <PreacherNotesSection channelId={plan.channelId} notes={entitledNotes} /> : null}
+            {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
             {changes ? <RecentChangesSection changes={changes} /> : null}
           </aside>
         )}

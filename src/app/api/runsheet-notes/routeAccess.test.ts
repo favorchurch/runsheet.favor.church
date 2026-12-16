@@ -12,7 +12,7 @@ import {
   setPreacherNotesAttributeValue,
 } from '@/server-actions/internal/rockPreacherNotesAttribute';
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { GET as getList } from './route';
+import { DELETE as deleteNote, GET as getList } from './route';
 import { POST as postUpload } from './upload/route';
 import { GET as getFile } from './file/route';
 
@@ -134,6 +134,54 @@ describe('runsheet-notes route handlers access and validation', () => {
 
       expect(response.status).toBe(403);
       expect(mockGetAttributeValue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('remove route', () => {
+    const path = 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000aa';
+    const keep = { name: 'Keep.pdf', path: 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000bb' };
+    const del = (query: string) => deleteNote(new Request(`http://localhost:8000/api/runsheet-notes?${query}`, { method: 'DELETE' }));
+
+    it.each([
+      ['non-editor (viewer)', session('MNL', false)],
+      ['cross-campus editor', session('BNE', true)],
+    ])('denies %s before touching the note list', async (_label, s) => {
+      mockGetRockSession.mockResolvedValue(s);
+      const response = await del(`channelId=42&path=${encodeURIComponent(path)}`);
+      expect(response.status).toBe(403);
+      expectNoRockStorageOrAttributeCalls();
+    });
+
+    it('denies a caller with no session with 401', async () => {
+      mockGetRockSession.mockRejectedValue(new Error('no session'));
+      const response = await del(`channelId=42&path=${encodeURIComponent(path)}`);
+      expect(response.status).toBe(401);
+      expectNoRockStorageOrAttributeCalls();
+    });
+
+    it.each([
+      ['a missing channel id', `path=${encodeURIComponent(path)}`],
+      ['a bad channel id', `channelId=abc&path=${encodeURIComponent(path)}`],
+      ['a missing path', 'channelId=42'],
+    ])('rejects %s with 400', async (_label, query) => {
+      mockGetRockSession.mockResolvedValue(session('MNL', true));
+      const response = await del(query);
+      expect(response.status).toBe(400);
+      expect(mockMutateAttribute).not.toHaveBeenCalled();
+    });
+
+    it('lets an editor take the note off this service and leaves the stored file alone', async () => {
+      mockGetRockSession.mockResolvedValue(session('MNL', true));
+      const stored = [{ name: 'Gone.pdf', path }, keep];
+      mockGetAttributeValue.mockResolvedValue(stored);
+      mockSetAttributeValue.mockImplementation(async (_id: number, notes: any) => notes);
+
+      const response = await del(`channelId=42&path=${encodeURIComponent(path)}`);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ success: true, notes: [keep] });
+      expect(mockSetAttributeValue).toHaveBeenCalledWith(42, [keep]);
+      // The BinaryFile itself is never deleted.
+      expect((jest.requireMock('@/server-actions/internal/rockFetch') as any).rockDelete).not.toHaveBeenCalled();
     });
   });
 

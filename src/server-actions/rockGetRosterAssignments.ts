@@ -19,6 +19,10 @@ import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization
 
 export interface RosterRoleAssignment {
   roleTitle: string;
+  /** The Rock team (group) this role is rostered in. */
+  groupId: number;
+  /** The role's slots for this service (Rock Location ids), as already read for the occupants. */
+  locationIds: number[];
   people: { personId: number; name: string }[];
 }
 
@@ -91,6 +95,8 @@ export async function rockGetRosterAssignments(
 
     const roles = linkedRoles.map((entry) => ({
       roleTitle: entry.role.roleTitle,
+      groupId: entry.role.groupId,
+      locationIds: entry.locationIds,
       people: mergeRosterOccupants(
         // Scoped by group as well as location, exactly as the write path is
         // (`GroupId eq role.groupId`). Location ids are disjoint per role

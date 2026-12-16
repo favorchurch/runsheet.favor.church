@@ -69,6 +69,11 @@ describe('rockGetRosterAssignments', () => {
     expect(res.roles.find((r) => r.roleTitle === 'Roster: Service Director')?.people).toEqual([
       { personId: 10, name: 'Juan Dela Cruz' },
     ]);
+    // The ids the runsheet's Rock links are built from, with no extra Rock read.
+    expect(res.roles.find((r) => r.roleTitle === 'Roster: Service Director')).toMatchObject({
+      groupId: 19100,
+      locationIds: [475],
+    });
   });
 
   it('shows accepted, maybe and unanswered people, and hides only declines', async () => {
@@ -157,7 +162,7 @@ describe('rockGetRosterAssignments', () => {
     const res = await rockGetRosterAssignments('MNL Crowne // September 27, 2026 // 3PM');
 
     // Present with an empty list — linked but unfilled, not unlinked.
-    expect(res.roles).toEqual([{ roleTitle: 'Roster: Service Director', people: [] }]);
+    expect(res.roles).toEqual([{ roleTitle: 'Roster: Service Director', groupId: 19100, locationIds: [475], people: [] }]);
   });
 
   it('marks a non-MNL runsheet as not Rock-managed, so it keeps its free-text card', async () => {

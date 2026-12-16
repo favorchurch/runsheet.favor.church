@@ -132,6 +132,60 @@ describe('buildServicePlan', () => {
     expect(built.keyRoles.find((r) => r.role === role)).toEqual({ role, state, value });
   });
 
+  describe('Rock roster links', () => {
+    const origin = 'https://rock-preview.favor.church';
+    const roster: PlanRosterSource = {
+      success: true,
+      rockManaged: true,
+      linked: true,
+      scheduleId: 565,
+      roles: [
+        { roleTitle: 'Roster: Music Director', groupId: 19095, locationIds: [794], people: [{ name: 'Mo Music' }] },
+        { roleTitle: 'Roster: Service Director', groupId: 19100, locationIds: [475], people: [] },
+        { roleTitle: 'Roster: Host Core Cap', people: [] },
+      ],
+    };
+    const built = buildServicePlan({ details, canEdit: false, roster, rockOrigin: origin });
+    const urlOf = (role: string) => built.keyRoles.find((r) => r.role === role)?.rosterUrl;
+
+    it("links each role to its own team's page for this service, narrowed to the role", () => {
+      expect(urlOf('Music Director')).toBe(`${origin}/GroupScheduler/19095?ScheduleIds=565&LocationIds=794`);
+      expect(urlOf('Service Director')).toBe(`${origin}/GroupScheduler/19100?ScheduleIds=565&LocationIds=475`);
+    });
+
+    it('links the whole roster for this service across the linked teams', () => {
+      expect(built.rosterUrl).toBe(`${origin}/GroupScheduler?GroupIds=19095,19100&ScheduleIds=565`);
+    });
+
+    it('gives a role with no team no link', () => {
+      expect(urlOf('Host Core Cap')).toBeUndefined();
+      // A role Rock does not roster for this service has none either.
+      expect(urlOf('Security Lead')).toBeUndefined();
+    });
+
+    it.each([
+      ['no Rock host', { roster, rockOrigin: null }],
+      ['a failed roster read', { roster: { ...roster, success: false }, rockOrigin: origin }],
+      ['a campus Rock does not roster', { roster: { ...roster, rockManaged: false, linked: false }, rockOrigin: origin }],
+      ['no matched schedule', { roster: { ...roster, scheduleId: null }, rockOrigin: origin }],
+      ['no roster asked', { roster: null, rockOrigin: origin }],
+    ])('builds no links with %s', (_label, input) => {
+      const none = buildServicePlan({ details, canEdit: false, ...input });
+      expect(none.rosterUrl).toBeUndefined();
+      expect(none.keyRoles.some((r) => 'rosterUrl' in r)).toBe(false);
+    });
+
+    it('keeps the links out of the export that shares and PDFs use', () => {
+      const exported = toServicePlanExport(built);
+      expect(JSON.stringify(exported)).not.toContain('GroupScheduler');
+      expect(exported.keyRoles.find((r) => r.role === 'Music Director')).toEqual({
+        role: 'Music Director',
+        state: 'linked',
+        value: 'Mo Music',
+      });
+    });
+  });
+
   it('attaches preacher notes only when the caller is entitled', () => {
     expect(plan.preacherNotes).toEqual(notes);
     const viewerPlan = buildServicePlan({ details, canEdit: false, preacherNotes: notes, roster: null });

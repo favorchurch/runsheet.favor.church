@@ -1,6 +1,7 @@
 import { isPersonColumn, RESERVED_RUNSHEET_COLUMN_KEYS } from '@/constants/runsheetColumns';
 import { getVitalRoleValue, parsePeopleString, VITAL_ROLES } from '@/lib/eventTeamRoster';
 import { htmlToPlainText } from '@/lib/richText';
+import { groupSchedulerUrl } from '@/lib/rockSchedulerLink';
 import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
 import type { PreacherNote } from '@/types/PreacherNotes';
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
@@ -30,7 +31,9 @@ export interface PlanRosterSource {
   success: boolean;
   rockManaged: boolean;
   linked: boolean;
-  roles: { roleTitle: string; people: { name: string }[] }[];
+  /** The Rock Schedule this service matched; with a role's team it builds the roster link. */
+  scheduleId?: number | null;
+  roles: { roleTitle: string; groupId?: number; locationIds?: number[]; people: { name: string }[] }[];
 }
 
 export interface BuildServicePlanInput {
@@ -40,6 +43,8 @@ export interface BuildServicePlanInput {
   preacherNotes?: PreacherNote[] | null;
   /** Null when the roster could not be asked at all. */
   roster: PlanRosterSource | null;
+  /** Web address of the Rock host (see rockWebOrigin). No roster links are built without it. */
+  rockOrigin?: string | null;
   now?: Date;
 }
 
@@ -50,15 +55,41 @@ function keyRoleState(role: string, roster: PlanRosterSource | null): KeyRoleSta
   return roster.roles.some((r) => r.roleTitle === `Roster: ${role}`) ? 'linked' : 'not-linked';
 }
 
-function buildKeyRoles(details: RunsheetDetails, roster: PlanRosterSource | null): PlanKeyRole[] {
+/** Each linked role's own team roster page, for this service's schedule. */
+function roleRosterUrl(role: string, roster: PlanRosterSource | null, rockOrigin: string | null | undefined): string | undefined {
+  if (!roster || keyRoleState(role, roster) !== 'linked' || !roster.scheduleId) return undefined;
+  const entry = roster.roles.find((r) => r.roleTitle === `Roster: ${role}`);
+  if (!entry?.groupId) return undefined;
+  return (
+    groupSchedulerUrl(rockOrigin, { scheduleId: roster.scheduleId, groupIds: [entry.groupId], locationIds: entry.locationIds }) ??
+    undefined
+  );
+}
+
+/** One roster page for this service across every team that has a linked key role. */
+function serviceRosterUrl(roster: PlanRosterSource | null, rockOrigin: string | null | undefined): string | undefined {
+  if (!roster || !roster.success || !roster.rockManaged || !roster.linked || !roster.scheduleId) return undefined;
+  const groupIds = roster.roles.flatMap((r) => (r.groupId ? [r.groupId] : []));
+  return groupSchedulerUrl(rockOrigin, { scheduleId: roster.scheduleId, groupIds }) ?? undefined;
+}
+
+function buildKeyRoles(
+  details: RunsheetDetails,
+  roster: PlanRosterSource | null,
+  rockOrigin?: string | null,
+): PlanKeyRole[] {
   const source = roster
     ? { linked: roster.linked, readFailed: !roster.success, roles: roster.roles }
     : undefined;
-  return VITAL_ROLES.map((role) => ({
-    role,
-    state: keyRoleState(role, roster),
-    value: getVitalRoleValue(role, details.items, details.columns.filter((col) => !isRestrictedColumn(col)), source),
-  }));
+  return VITAL_ROLES.map((role) => {
+    const rosterUrl = roleRosterUrl(role, roster, rockOrigin);
+    return {
+      role,
+      state: keyRoleState(role, roster),
+      value: getVitalRoleValue(role, details.items, details.columns.filter((col) => !isRestrictedColumn(col)), source),
+      ...(rosterUrl ? { rosterUrl } : {}),
+    };
+  });
 }
 
 export function isRestrictedColumn(col: { key: string; name?: string }): boolean {
@@ -131,6 +162,8 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
   const detailRestricted = details.columns.some((col) => DETAIL_KEYS.includes(col.key) && isRestrictedColumn(col));
   const activities = rows.map((row, index) => buildActivity(row, columns, times[index], detailRestricted));
 
+  const rosterUrl = serviceRosterUrl(input.roster, input.rockOrigin);
+
   return {
     channelId: details.channelId,
     name: details.name,
@@ -141,7 +174,8 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
     canEdit: input.canEdit,
     columns,
     activities,
-    keyRoles: buildKeyRoles(details, input.roster),
+    keyRoles: buildKeyRoles(details, input.roster, input.rockOrigin),
+    ...(rosterUrl ? { rosterUrl } : {}),
     ...(input.canEdit && input.preacherNotes ? { preacherNotes: input.preacherNotes } : {}),
     loadedAt: (input.now ?? new Date()).toISOString(),
   };

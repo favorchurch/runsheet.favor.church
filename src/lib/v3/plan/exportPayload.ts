@@ -21,7 +21,8 @@ export function toServicePlanExport(plan: ServicePlan): ServicePlanExport {
       teamNotes: activity.teamNotes.filter((note) => !isRestrictedColumn({ key: note.key, name: note.label })).map((note) => ({ ...note })),
       fields: Object.fromEntries(Object.entries(activity.fields).filter(([key]) => !isRestrictedPreacherNoteField(key))),
     })),
-    keyRoles: plan.keyRoles.map((role) => ({ ...role })),
+    // Rock links are for people working in the app, not for shares or PDFs.
+    keyRoles: plan.keyRoles.map(({ role, state, value }) => ({ role, state, value })),
     loadedAt: plan.loadedAt,
   };
 }
