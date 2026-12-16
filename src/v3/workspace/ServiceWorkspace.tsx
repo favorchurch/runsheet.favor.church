@@ -382,6 +382,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     markRows: (options) => markRowsRef.current(options),
     motion,
     wide: viewport.narrow === false,
+    widthKnown: viewport.narrow !== undefined,
     busyRef,
     onFail: (message) => setToast((current) => ({ message, undo: current?.undo })),
     announce: setAnnouncement,

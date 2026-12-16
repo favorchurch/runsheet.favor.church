@@ -82,6 +82,8 @@ export interface UseReorderParams {
   motion: MotionApi;
   /** 900 and up. */
   wide: boolean;
+  /** The width is known: it is not until the browser has been read (after the first paint when hydrating). */
+  widthKnown: boolean;
   /** The structural write guard the workspace shares: one write to Rock at a time. */
   busyRef: RefObject<boolean>;
   /** A step did not save: the toast words. */
@@ -111,7 +113,7 @@ export type PlanVerdict = 'apply' | 'hold' | 'drop' | 'queue';
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 export function useReorder(params: UseReorderParams) {
-  const { enabled, rows, serviceStartMinutes } = params;
+  const { enabled, rows, serviceStartMinutes, widthKnown } = params;
   const [active, setActive] = useState(Boolean(params.initial));
   const [selectedId, setSelectedId] = useState<number | null>(params.initial?.selected ?? null);
   const [moves, setMoves] = useState<MoveRecord[]>(params.initial?.moved ?? []);
@@ -470,14 +472,16 @@ export function useReorder(params: UseReorderParams) {
     settleLifted(el, { from: pendingSettle.visualTop - el.getBoundingClientRect().top, velocity: pendingSettle.velocity, scale: pendingSettle.scale }, p.current.motion);
   }, [settleTick]);
 
-  // A row held in the air by a fixture: posed once, as a drag would leave it, with nothing listening.
+  // A row held in the air by a fixture: posed once, as a drag would leave it, with nothing listening. It waits for
+  // the width so the lift scale is the one for it (102% from 900, 97% under).
+  const posed = useRef(false);
   useLayoutEffect(() => {
     const carry = p.current.initial?.carry;
     const list = p.current.listRef.current;
-    if (carry && list) poseDrag(list, { ...carry, wide: p.current.wide });
-    // Once, on mount.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    if (posed.current || !carry || !list || !widthKnown) return;
+    posed.current = true;
+    poseDrag(list, { ...carry, wide: p.current.wide });
+  }, [widthKnown]);
 
   // A hold has asked for a drag: it begins once the rows have condensed, and measures them as they now are.
   useLayoutEffect(() => {
