@@ -5,6 +5,7 @@ import { useId, useState } from 'react';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, VisuallyHidden } from '@/v3/ui';
 import { AssignmentSheets, useAssignmentActions, type SheetState } from './AssignmentSheets';
+import { AssignmentTip, SwipeScope, useAssignmentSwiping } from './AssignmentTip';
 import { LoadError } from './LoadError';
 import {
   addMonths,
@@ -40,7 +41,18 @@ export interface RosterScreenProps {
   /** Fixtures: pin online or offline. */
   online?: boolean;
   /** Fixtures: start in a given state. */
-  initial?: { filter?: RosterFilter; month?: string; sheet?: SheetState; ui?: Record<number, ResponseUi> };
+  initial?: {
+    filter?: RosterFilter;
+    month?: string;
+    sheet?: SheetState;
+    ui?: Record<number, ResponseUi>;
+    /** Fixtures: draw these rows part way through a swipe (px, right is positive). */
+    pose?: Record<number, number>;
+    /** Fixtures: show the first-use tip line, or hide it, and never play the real hint. */
+    tip?: boolean;
+    /** Fixtures: the confirmation toast. */
+    toast?: string;
+  };
 }
 
 export const ROSTER_SUB = 'Your Rock roster assignments';
@@ -72,7 +84,7 @@ function RosterBody({
   offline,
   initial: start = {},
 }: RosterScreenProps & { assignments: MyAssignment[]; offline: boolean }) {
-  const responses = useAssignmentResponses(initial, respond, start.ui);
+  const responses = useAssignmentResponses(initial, respond, start.ui, start.toast);
   const actions = useAssignmentActions(responses, start.sheet ?? null);
   const { assignments, ui } = responses;
   const [filter, setFilter] = useState<RosterFilter>(start.filter ?? { status: 'all', day: null });
@@ -83,6 +95,12 @@ function RosterBody({
   const selectId = useId();
 
   const list = filterRoster(assignments, filter, today);
+  const swiping = useAssignmentSwiping(responses, {
+    hasEligible: list.some((a) => a.status === 'needs-response' && ui[a.attendanceId]?.phase !== 'sending'),
+    overlayOpen: actions.sheet !== null,
+    poses: start.pose,
+    fixedTip: start.tip,
+  });
   const needsCount = filterRoster(assignments, { status: 'needs-response', day: null }, today).length;
   const clear = () => setFilter({ status: 'all', day: null });
 
@@ -132,63 +150,66 @@ function RosterBody({
   }
 
   return (
-    <div className="v3-roster">
-      <div className="v3-roster-side">
-        <div className="v3-roster-cal">
-          <MonthGrid
-            month={month}
-            today={today}
-            assignments={assignments}
-            selected={filter.day}
-            onSelect={(day) => setFilter((f) => ({ ...f, day }))}
-            onMonth={(delta) => {
-              const next = addMonths(month, delta);
-              setMonth(next);
-              // A tapped day in another month would filter the list with nothing pressed in view.
-              setFilter((f) => (f.day && monthOf(f.day) !== next ? { ...f, day: null } : f));
-            }}
-            canPrev={month > first}
-            canNext={month < last}
-          />
-        </div>
-        <div className="v3-filterbar">
-          <label htmlFor={selectId} className="v3-vh">
-            Show
-          </label>
-          <select
-            id={selectId}
-            className="v3-inp v3-filter-select"
-            value={filter.status}
-            onChange={(event) => {
-              const status = event.target.value;
-              if (isStatusFilter(status)) setFilter((f) => ({ ...f, status }));
-            }}
-          >
-            <option value="all">All assignments</option>
-            <option value="needs-response">Needs response ({needsCount})</option>
-            <option value="confirmed">Confirmed</option>
-            <option value="declined">Declined</option>
-          </select>
-          {filter.day ? (
-            <Button
-              icon={<XMarkIcon aria-hidden="true" className="v3-ic-s" />}
-              className="v3-day-chip"
-              onClick={() => setFilter((f) => ({ ...f, day: null }))}
+    <SwipeScope host={swiping.host}>
+      <div className="v3-roster">
+        <div className="v3-roster-side">
+          <div className="v3-roster-cal">
+            <MonthGrid
+              month={month}
+              today={today}
+              assignments={assignments}
+              selected={filter.day}
+              onSelect={(day) => setFilter((f) => ({ ...f, day }))}
+              onMonth={(delta) => {
+                const next = addMonths(month, delta);
+                setMonth(next);
+                // A tapped day in another month would filter the list with nothing pressed in view.
+                setFilter((f) => (f.day && monthOf(f.day) !== next ? { ...f, day: null } : f));
+              }}
+              canPrev={month > first}
+              canNext={month < last}
+            />
+          </div>
+          <div className="v3-filterbar">
+            <label htmlFor={selectId} className="v3-vh">
+              Show
+            </label>
+            <select
+              id={selectId}
+              className="v3-inp v3-filter-select"
+              value={filter.status}
+              onChange={(event) => {
+                const status = event.target.value;
+                if (isStatusFilter(status)) setFilter((f) => ({ ...f, status }));
+              }}
             >
-              {shortDate(filter.day)}
-              <VisuallyHidden>, clear day</VisuallyHidden>
-            </Button>
-          ) : null}
+              <option value="all">All assignments</option>
+              <option value="needs-response">Needs response ({needsCount})</option>
+              <option value="confirmed">Confirmed</option>
+              <option value="declined">Declined</option>
+            </select>
+            {filter.day ? (
+              <Button
+                icon={<XMarkIcon aria-hidden="true" className="v3-ic-s" />}
+                className="v3-day-chip"
+                onClick={() => setFilter((f) => ({ ...f, day: null }))}
+              >
+                {shortDate(filter.day)}
+                <VisuallyHidden>, clear day</VisuallyHidden>
+              </Button>
+            ) : null}
+          </div>
         </div>
+        <div className="v3-roster-main">
+          {offline ? <OfflineReason id={offlineId} className="v3-asg-sec" /> : null}
+          <AssignmentTip hint={swiping.hint} />
+          {agenda}
+          <p className="v3-asg-small v3-asg-foot">
+            Rock is the roster. Team leaders see your response there. To swap or change a role, talk to your team leader.
+          </p>
+        </div>
+        <AssignmentSheets responses={responses} actions={actions} offline={offline} />
       </div>
-      <div className="v3-roster-main">
-        {offline ? <OfflineReason id={offlineId} className="v3-asg-sec" /> : null}
-        {agenda}
-        <p className="v3-asg-small v3-asg-foot">
-          Rock is the roster. Team leaders see your response there. To swap or change a role, talk to your team leader.
-        </p>
-      </div>
-      <AssignmentSheets responses={responses} actions={actions} offline={offline} />
-    </div>
+    </SwipeScope>
   );
 }

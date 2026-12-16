@@ -1,12 +1,6 @@
 'use client';
 
-import {
-  ChevronRightIcon,
-  ClockIcon,
-  ListBulletIcon,
-  MapPinIcon,
-  QuestionMarkCircleIcon,
-} from '@heroicons/react/24/outline';
+import { ChevronRightIcon, ClockIcon, ListBulletIcon, MapPinIcon, QuestionMarkCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useId } from 'react';
 import { PageHeader } from '@/v3/shell/PageHeader';
@@ -18,6 +12,7 @@ import {
   type AssignmentActions,
   type SheetState,
 } from '@/v3/roster/AssignmentSheets';
+import { AssignmentTip, SwipeScope, useAssignmentSwiping, type AssignmentSwiping } from '@/v3/roster/AssignmentTip';
 import { LoadError } from '@/v3/roster/LoadError';
 import {
   clockLabel,
@@ -57,8 +52,15 @@ export interface HomeScreenProps {
   online?: boolean;
   /** #149 event entries: Suggest an event for viewers, pending suggestions for editors. Fixtures omit it. */
   events?: ScreenEvents | null;
-  /** Fixtures: start with a sheet open or a response in flight. */
-  initial?: { sheet?: SheetState; ui?: Record<number, ResponseUi> };
+  /** Fixtures: start with a sheet open or a response in flight, or draw rows part way through a swipe. */
+  initial?: {
+    sheet?: SheetState;
+    ui?: Record<number, ResponseUi>;
+    pose?: Record<number, number>;
+    /** Show or hide the first-use tip line and never play the real hint. */
+    tip?: boolean;
+    toast?: string;
+  };
 }
 
 function whenLabel(a: MyAssignment, today: string): string {
@@ -115,12 +117,7 @@ function NextCard({
         </div>
       ) : null}
       {ui?.phase === 'failed' ? (
-        <NotSentNote
-          status={a.status}
-          disabled={offline}
-          describedBy={offlineId}
-          onRetry={() => actions.retry(a.attendanceId)}
-        />
+        <NotSentNote status={a.status} disabled={offline} describedBy={offlineId} onRetry={() => actions.retry(a.attendanceId)} />
       ) : null}
       {offlineId && responding ? <OfflineReason id={offlineId} className="v3-asg-gap-s" /> : null}
       <div className="v3-btns v3-next-btns">
@@ -188,6 +185,7 @@ function ServingSection({
   responses,
   actions,
   offline,
+  hint,
   onReload,
   className,
 }: {
@@ -197,6 +195,7 @@ function ServingSection({
   responses: AssignmentResponses;
   actions: AssignmentActions;
   offline: boolean;
+  hint: AssignmentSwiping['hint'];
   onReload?: () => void;
   className?: string;
 }) {
@@ -236,6 +235,7 @@ function ServingSection({
         ) : null}
         {serving.needsResponse.length ? (
           <>
+            <AssignmentTip hint={hint} />
             <h3 className="v3-group-h">Needs your response ({serving.needsResponse.length})</h3>
             {offline ? <OfflineReason id={listOfflineId} className="v3-asg-offline-list" /> : null}
             <ul className="v3-rows v3-asg-rows">
@@ -250,13 +250,7 @@ function ServingSection({
             <h3 className="v3-group-h">Coming up</h3>
             <ul className="v3-rows v3-asg-rows">
               {serving.comingUp.map((a) => (
-                <AssignmentItem
-                  key={a.attendanceId}
-                  assignment={a}
-                  ui={responses.ui[a.attendanceId]}
-                  withActions={false}
-                  {...rowProps}
-                />
+                <AssignmentItem key={a.attendanceId} assignment={a} ui={responses.ui[a.attendanceId]} withActions={false} {...rowProps} />
               ))}
             </ul>
           </>
@@ -299,11 +293,19 @@ export function HomeScreen({
   events = null,
 }: HomeScreenProps) {
   const online = useOnline(forcedOnline);
-  const responses = useAssignmentResponses(roster.state === 'ready' ? roster.assignments : [], respond, initial.ui);
+  const responses = useAssignmentResponses(roster.state === 'ready' ? roster.assignments : [], respond, initial.ui, initial.toast);
   const actions = useAssignmentActions(responses, initial.sheet ?? null);
   const sub = campusName ? `${longDate(today)} · ${campusName}` : longDate(today);
 
   const serving = homeServing(responses.assignments, today, (id) => responses.ui[id]?.phase === 'failed');
+  const swiping = useAssignmentSwiping(responses, {
+    hasEligible:
+      roster.state === 'ready' &&
+      serving.needsResponse.some((a) => a.status === 'needs-response' && responses.ui[a.attendanceId]?.phase !== 'sending'),
+    overlayOpen: actions.sheet !== null,
+    poses: initial.pose,
+    fixedTip: initial.tip,
+  });
   const servingSection = (className?: string) => (
     <ServingSection
       roster={roster}
@@ -312,24 +314,19 @@ export function HomeScreen({
       responses={responses}
       actions={actions}
       offline={!online}
+      hint={swiping.hint}
       onReload={onReload}
       className={className}
     />
   );
   const planning = (
-    <ServicesSection
-      services={services}
-      canPlan={canPlan}
-      today={today}
-      newServiceHref={newServiceHref}
-      onReload={onReload}
-    />
+    <ServicesSection services={services} canPlan={canPlan} today={today} newServiceHref={newServiceHref} onReload={onReload} />
   );
   const changed = <ChangesSection changes={changes} onReload={onReload} />;
   const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
 
   return (
-    <>
+    <SwipeScope host={swiping.host}>
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
       <PageHeader title="Home" sub={sub} />
       <div className="v3-page">
@@ -361,7 +358,6 @@ export function HomeScreen({
         </div>
       </div>
       <AssignmentSheets responses={responses} actions={actions} offline={!online} />
-    </>
+    </SwipeScope>
   );
 }
-

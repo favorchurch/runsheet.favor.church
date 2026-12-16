@@ -631,6 +631,12 @@ textarea.v3-inp {
   justify-content: space-between;
   box-shadow: var(--shadow);
 }
+/* under 900 the tab bar sits at the bottom, so a toast outside the workspace rides above it */
+@media (max-width: 899px) {
+  .v3-toast {
+    bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
+  }
+}
 /* the action inside a toast (Undo) keeps a 44 by 44 target */
 .v3-toast button {
   min-height: var(--touch);
