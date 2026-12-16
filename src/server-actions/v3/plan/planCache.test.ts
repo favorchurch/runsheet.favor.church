@@ -18,6 +18,10 @@ jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn() }));
 jest.mock('@/server-actions/rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn() }));
+jest.mock('@/constants/server', () => ({
+  ...jest.requireActual<any>('@/constants/server'),
+  ROCK_API_URL: 'https://rock-preview.favor.church/api',
+}));
 
 import { getPreacherNotesAttributeValue } from '@/server-actions/internal/rockPreacherNotesAttribute';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
@@ -342,5 +346,103 @@ describe('conflict detection never reads the shared cache', () => {
 
     expect(fakeDataCache.options).toEqual([]);
     expect(fakeDataCache.fills).toBe(fills);
+  });
+});
+
+describe('what main added still respects the shared entry', () => {
+  const KIDS_CHANNEL = 91;
+  const kidsTeamSession = (claims: Record<string, string[]>) => {
+    const base = editorSession('MNL');
+    return { ...base, rolesMap: { viewer: ['7001'] }, access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: [], ...claims } };
+  };
+
+  beforeEach(() => {
+    fakeRock.addChannel(KIDS_CHANNEL, 'MNL Kids // August 16, 2026 // 10AM');
+    fakeRock.addItem(KIDS_CHANNEL, 60, 1, { ACTIVITYTITLE: '<p>Kids secret lesson</p>', DURATION: '10' }, 'Kids lesson');
+  });
+
+  it('refuses a same-campus person who is not on the Kids team, whatever a team member left in the cache', async () => {
+    mockSession.mockResolvedValue(kidsTeamSession({ kidsTeamCampuses: ['MNL'] }));
+    expect((await plan(KIDS_CHANNEL)).activities).toHaveLength(1);
+    expect(fakeDataCache.entries.size).toBe(1);
+    const readsBefore = fakeRock.reads.length;
+    fakeDataCache.options.length = 0;
+
+    mockSession.mockResolvedValue(kidsTeamSession({}));
+    const refused = await getServicePlan(KIDS_CHANNEL);
+
+    expect(refused).toMatchObject({ success: false });
+    expect('plan' in refused).toBe(false);
+    expect(JSON.stringify(refused)).not.toContain('Kids secret lesson');
+    expect(fakeDataCache.options).toEqual([]);
+    expect(fakeRock.reads.slice(readsBefore).some((url) => url === '/ContentChannelItems')).toBe(false);
+    expect(mockNotes).not.toHaveBeenCalled();
+  });
+
+  it('serves a team member from the entry another team member filled, and the Kids plan never reaches the MNL channel entry', async () => {
+    mockSession.mockResolvedValue(kidsTeamSession({ teamRunsheetCampuses: ['MNL'] }));
+    await plan(KIDS_CHANNEL);
+    const reads = itemReads();
+
+    mockSession.mockResolvedValue(kidsTeamSession({ kidsTeamCampuses: ['MNL'] }));
+    expect((await plan(KIDS_CHANNEL)).activities.map((a) => a.title)).toEqual(['<p>Kids secret lesson</p>']);
+
+    expect(itemReads()).toBe(reads);
+    expect(fakeDataCache.entries.size).toBe(1);
+  });
+
+  it('shows preacher notes edited after the entry was filled on the next read, with no purge, and never to a viewer', async () => {
+    expect((await plan()).preacherNotes).toEqual(NOTES);
+    const reads = itemReads();
+    const edited = [...NOTES, { name: 'Second.pdf', path: 'BinaryFile/0b9c3f5e-0000-4000-8000-0000000000bb' }];
+    // The notes routes write a channel attribute, not a runsheet item: they never touch the shared entry.
+    mockNotes.mockResolvedValue(edited);
+
+    expect((await plan()).preacherNotes).toEqual(edited);
+    expect(itemReads()).toBe(reads);
+    expect(fakeDataCache.invalidatedTags).toEqual([]);
+
+    mockSession.mockResolvedValue(viewerSession());
+    const viewerPlan = await plan();
+    expect('preacherNotes' in viewerPlan).toBe(false);
+    expect(JSON.stringify(viewerPlan)).not.toContain('Second.pdf');
+    expect(fakeDataCache.contents()).not.toContain('Second.pdf');
+  });
+
+  it('builds key-role roster links per request from the live roster, not from the shared entry', async () => {
+    const roster = (groupId: number) => ({
+      success: true,
+      rockManaged: true,
+      linked: true,
+      scheduleId: 565,
+      isoDate: '2026-08-16',
+      roles: [{ roleTitle: 'Roster: Service Director', groupId, locationIds: [475], people: [{ personId: 1, name: 'Dee Director' }] }],
+    });
+    mockRoster.mockResolvedValue(roster(19100));
+    const first = await plan();
+    const link = (p: Awaited<ReturnType<typeof plan>>) => p.keyRoles.find((r) => r.role === 'Service Director')?.rosterUrl;
+    expect(link(first)).toContain('19100');
+    expect(first.rosterUrl).toContain('rock-preview.favor.church');
+    const reads = itemReads();
+
+    mockRoster.mockResolvedValue(roster(19200));
+    mockSession.mockResolvedValue(viewerSession());
+    const second = await plan();
+
+    expect(itemReads()).toBe(reads);
+    expect(link(second)).toContain('19200');
+    expect(link(second)).not.toContain('19100');
+    expect(fakeDataCache.contents()).not.toContain('19100');
+    expect(fakeDataCache.contents()).not.toContain('rock-preview.favor.church');
+  });
+
+  it('purges the entry when the write comes through the list-route item read added by PR 224', async () => {
+    await plan();
+    const result = await saveField({ channelId: MNL_CHANNEL, itemId: 1, field: 'AUDIO', baseValue: '<p>Mics on</p>', value: '<p>Via list route</p>' });
+
+    expect(result.status).toBe('saved');
+    expect(fakeRock.reads).not.toContain('/ContentChannelItems/1');
+    expect(fakeDataCache.invalidatedTags).toEqual([planCacheTag(MNL_CHANNEL)]);
+    expect(await audioOf(1)).toBe('<p>Via list route</p>');
   });
 });
