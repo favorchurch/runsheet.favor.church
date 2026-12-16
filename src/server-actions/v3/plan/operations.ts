@@ -33,7 +33,6 @@ import {
 import type { V3ChangeEntryInput, V3ChangeLogEntry, V3StoreActor } from '@/lib/v3/store/types';
 import { rockGet, rockPatch } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
-import { isRockNotFound } from '@/server-actions/runsheetAuthorization';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { appendChannelChanges, fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
@@ -102,13 +101,17 @@ export async function gateEdit(
   return { ok: true, ctx: { channelId, actor: access.actor } };
 }
 
+/**
+ * Reads through the list route: the app's Rock key is granted `GET ContentChannelItems` but not
+ * `GET ContentChannelItems/{id}`, which answers 401 on prod. Both return the same item.
+ */
 async function readItem(itemId: number): Promise<RockItem | null> {
-  try {
-    return (await rockGet(`/ContentChannelItems/${itemId}`, { loadAttributes: 'simple' }, NO_CACHE)) as RockItem | null;
-  } catch (error) {
-    if (isRockNotFound(error)) return null;
-    throw error;
-  }
+  const rows = (await rockGet(
+    '/ContentChannelItems',
+    { $filter: `Id eq ${itemId}`, $top: 1, loadAttributes: 'simple' },
+    NO_CACHE,
+  )) as RockItem[] | null;
+  return rows?.find((row) => row?.Id === itemId) ?? null;
 }
 
 async function readChannelRows(channelId: number): Promise<RockItem[]> {
