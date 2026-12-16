@@ -11,7 +11,10 @@ export {
   v3HeartbeatPresence,
   v3LeavePresence,
   v3MarkChannelSeen,
+  v3PollChannel,
   type V3HeartbeatPresenceInput,
+  type V3PollChannelInput,
+  type V3PollChannelResult,
   type V3MarkChannelSeenInput,
 } from './awareness';
 export {

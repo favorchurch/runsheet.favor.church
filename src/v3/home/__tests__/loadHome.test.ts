@@ -1,17 +1,31 @@
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { listServices } from '@/server-actions/v3/services/listServices';
-import { v3GetChannelAwareness } from '@/server-actions/v3/store/awareness';
-import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
+import {
+  fetchChannelChangeLog,
+  fetchChannelsCurrentRevisions,
+  fetchPersonSeenMarkers,
+} from '@/server-actions/v3/internal/storeRepository';
 import { volunteerAssignments } from '@/v3/roster/fixtureData';
 import { agoLabel, changeSummary, homeRows, loadHomeSections } from '../loadHome';
 
 jest.mock('@/server-actions/v3/services/listServices', () => ({ listServices: jest.fn() }));
-jest.mock('@/server-actions/v3/store/awareness', () => ({ v3GetChannelAwareness: jest.fn() }));
-jest.mock('@/server-actions/v3/store/changeLog', () => ({ v3GetChangeLog: jest.fn() }));
+jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
+jest.mock('@/server-actions/v3/internal/postgrestClient', () => ({ getV3StoreConfig: jest.fn() }));
+jest.mock('@/server-actions/v3/internal/storeRepository', () => ({
+  fetchChannelChangeLog: jest.fn(),
+  fetchChannelsCurrentRevisions: jest.fn(),
+  fetchPersonSeenMarkers: jest.fn(),
+}));
 const mockList = jest.mocked(listServices);
-const mockAwareness = jest.mocked(v3GetChannelAwareness);
-const mockLog = jest.mocked(v3GetChangeLog);
+const mockSession = jest.mocked(getRockSession);
+const mockConfig = jest.mocked(getV3StoreConfig);
+const mockRevisions = jest.mocked(fetchChannelsCurrentRevisions);
+const mockMarkers = jest.mocked(fetchPersonSeenMarkers);
+const mockLog = jest.mocked(fetchChannelChangeLog);
+const CONFIG = { url: 'https://store.test', key: 'k' } as never;
 
 const NOW = new Date('2026-12-13T02:00:00Z');
 const TODAY = '2026-12-13';
@@ -49,18 +63,17 @@ function entry(revision: number, summary: string, minutesAgo: number): V3ChangeL
   };
 }
 
-const awareness = (channelId: number, unseen: boolean, lastSeenRevision = 3) => ({
-  success: true,
-  available: true,
-  awareness: {
-    channelId,
-    currentRevision: 5,
-    activeUsers: [],
-    seenMarker: { channelId, personId: 7, displayName: 'Bea', lastSeenRevision, seenAt: '' },
-    seenMarkers: [],
-    hasUnseenChanges: unseen,
-  },
-});
+/** Every listed service is at revision 5; the person last saw `seen` (revision per id, none when absent). */
+function store(seen: Record<number, number>, current: Record<number, number> = {}) {
+  mockRevisions.mockImplementation(async (_config, ids) => new Map(ids.map((id) => [id, current[id] ?? 5])));
+  mockMarkers.mockImplementation(async (_config, ids, personId) =>
+    new Map(
+      ids
+        .filter((id) => seen[id] !== undefined)
+        .map((id) => [id, { channelId: id, personId, displayName: 'Bea', lastSeenRevision: seen[id], seenAt: '' }]),
+    ),
+  );
+}
 
 describe('labels', () => {
   it('says how long ago', () => {
@@ -92,9 +105,10 @@ describe('labels', () => {
 
 describe('loadHomeSections', () => {
   beforeEach(() => {
-    mockList.mockReset();
-    mockAwareness.mockReset();
-    mockLog.mockReset();
+    jest.resetAllMocks();
+    mockSession.mockResolvedValue({ personId: 7, contact: { id: 7, fullName: 'Bea' } } as never);
+    mockConfig.mockReturnValue(CONFIG);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });
 
   it('builds services with their flags and the changes the person has not seen', async () => {
@@ -113,14 +127,20 @@ describe('loadHomeSections', () => {
         },
       ],
     });
-    mockAwareness.mockImplementation(async (id) => awareness(id, id === 4101) as never);
-    mockLog.mockResolvedValue({ success: true, available: true, entries: [entry(5, 'Sermon is now 45 min.', 12)] });
+    store({ 4101: 3, 4102: 5 });
+    mockLog.mockResolvedValue([entry(5, 'Sermon is now 45 min.', 12)]);
 
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: volunteerAssignments(), now: NOW });
 
     expect(mockList).toHaveBeenCalledWith({ campus: 'MNL' });
+    // One read for every service's revision and one for the person's seen markers, not one per service.
+    expect(mockRevisions).toHaveBeenCalledTimes(1);
+    expect(mockRevisions).toHaveBeenCalledWith(CONFIG, [4101, 4102]);
+    expect(mockMarkers).toHaveBeenCalledTimes(1);
+    expect(mockMarkers).toHaveBeenCalledWith(CONFIG, [4101, 4102], 7);
+    // The change log is read only where something is unseen.
     expect(mockLog).toHaveBeenCalledTimes(1);
-    expect(mockLog).toHaveBeenCalledWith(4101, { sinceRevision: 3, limit: 20 });
+    expect(mockLog).toHaveBeenCalledWith(CONFIG, 4101, { sinceRevision: 3, limit: 20 });
     expect(result.canPlan).toBe(true);
     expect(result.services).toEqual({
       state: 'ready',
@@ -160,26 +180,47 @@ describe('loadHomeSections', () => {
     });
   });
 
+  it('a service never opened counts every change as unseen; one with no changes yet has none', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
+    store({}, { 1: 2, 2: 0 });
+    mockLog.mockResolvedValue([entry(2, 'Sermon is now 45 min.', 12)]);
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+    expect(mockLog).toHaveBeenCalledTimes(1);
+    expect(mockLog).toHaveBeenCalledWith(CONFIG, 1, { sinceRevision: 0, limit: 20 });
+    expect(result.changes.state === 'ready' && result.changes.items.map((c) => c.id)).toEqual([1]);
+  });
+
   it('an unconfigured store means no changes, not an error', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY)] }] });
-    mockAwareness.mockResolvedValue({ success: true, available: false, reason: 'unconfigured' });
+    mockConfig.mockReturnValue(null);
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
     expect(result.changes).toEqual({ state: 'ready', items: [] });
+    expect(mockRevisions).not.toHaveBeenCalled();
     expect(mockLog).not.toHaveBeenCalled();
   });
 
-  it('a failed awareness read is the changes error, and services still show', async () => {
+  it('a failed revision or seen-marker read is the changes error, and services still show', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY)] }] });
-    mockAwareness.mockResolvedValue({ success: false, available: true, error: 'Failed to load awareness state.' });
+    store({ 1: 3 });
+    mockMarkers.mockRejectedValue(new Error('store down'));
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
     expect(result.changes).toEqual({ state: 'error' });
     expect(result.services.state).toBe('ready');
   });
 
+  it('a session without a Rock person is the changes error, with no store read', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY)] }] });
+    mockSession.mockResolvedValue({ personId: 0 } as never);
+    store({ 1: 3 });
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+    expect(result.changes).toEqual({ state: 'error' });
+    expect(mockMarkers).not.toHaveBeenCalled();
+  });
+
   it('a failed change-log read is the changes error when every read failed', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
-    mockAwareness.mockImplementation(async (id) => awareness(id, true) as never);
-    mockLog.mockResolvedValue({ success: false, available: true, error: 'Failed to load change log.' });
+    store({ 1: 3, 2: 3 });
+    mockLog.mockRejectedValue(new Error('Failed to load change log.'));
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
     expect(result.changes).toEqual({ state: 'error' });
   });
@@ -191,14 +232,11 @@ describe('loadHomeSections', () => {
       campuses: [],
       groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY), row(4102, TODAY), row(4103, TODAY)] }],
     });
-    mockAwareness.mockImplementation(async (id) =>
-      (id === 4103 ? { success: false, available: true, error: 'Failed to load awareness state.' } : awareness(id, true)) as never,
-    );
-    mockLog.mockImplementation(async (id) =>
-      id === 4101
-        ? { success: true, available: true, entries: [entry(5, 'Sermon is now 45 min.', 12)] }
-        : { success: false, available: true, error: 'Failed to load change log.' },
-    );
+    store({ 4101: 3, 4102: 3, 4103: 3 });
+    mockLog.mockImplementation(async (_config, id) => {
+      if (id === 4101) return [entry(5, 'Sermon is now 45 min.', 12)];
+      throw new Error('Failed to load change log.');
+    });
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
     expect(result.changes).toEqual({
       state: 'ready',
@@ -210,9 +248,8 @@ describe('loadHomeSections', () => {
 
   it('one failed read beside reads with nothing unseen is incomplete, not the whole changes error', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
-    mockAwareness.mockImplementation(async (id) =>
-      (id === 2 ? { success: false, available: true, error: 'Failed to load awareness state.' } : awareness(id, false)) as never,
-    );
+    store({ 1: 5, 2: 3 });
+    mockLog.mockRejectedValue(new Error('Failed to load change log.'));
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
     expect(result.changes).toEqual({ state: 'ready', items: [], incomplete: true });
   });
@@ -222,12 +259,13 @@ describe('loadHomeSections', () => {
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
     // Only the services error shows: no change read was tried, so changes report nothing to show.
     expect(result).toEqual({ services: { state: 'error' }, changes: { state: 'ready', items: [] }, canPlan: null });
-    expect(mockAwareness).not.toHaveBeenCalled();
+    expect(mockRevisions).not.toHaveBeenCalled();
+    expect(mockMarkers).not.toHaveBeenCalled();
   });
 
   it('a declined assignment does not label the service as one you serve', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'later', label: 'Later', services: [row(4124, '2026-12-24')] }] });
-    mockAwareness.mockResolvedValue(awareness(4124, false) as never);
+    store({ 4124: 5 });
     const declined = volunteerAssignments().map((a) => (a.attendanceId === 104 ? { ...a, status: 'declined' as const } : a));
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: declined, now: NOW });
     expect(result.services.state === 'ready' && result.services.items[0].youServe).toBeUndefined();

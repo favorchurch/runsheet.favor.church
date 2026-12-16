@@ -25,6 +25,16 @@ export interface AwarenessClient {
   ): Promise<V3GetChangeLogResult>;
   /** Presence heartbeat; returns the caller's entry and everyone active (`v3HeartbeatPresence`). */
   heartbeat(input: { channelId: number; mode: V3PresenceMode; editingItemId: number | null }): Promise<V3PresenceActionResult>;
+  /**
+   * One poll tick in one request: the heartbeat and the changes after `sinceRevision`
+   * (`v3PollChannel`, at most one page). Optional: without it a tick is `heartbeat` plus `getChanges`.
+   */
+  poll?(input: {
+    channelId: number;
+    mode: V3PresenceMode;
+    editingItemId: number | null;
+    sinceRevision: number;
+  }): Promise<{ presence: V3PresenceActionResult; changes: V3GetChangeLogResult }>;
   /** Moves the caller's seen marker to `revision` (`v3MarkChannelSeen`). */
   markSeen(input: { channelId: number; revision: number }): Promise<V3SeenMarkerActionResult>;
   /** Drops the caller's presence (`v3LeavePresence`). */

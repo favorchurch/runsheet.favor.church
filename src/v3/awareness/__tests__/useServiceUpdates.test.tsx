@@ -5,6 +5,7 @@ import { act, renderHook } from '@testing-library/react';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
+import { CHANGE_LOG_PAGE } from '../changeLogPages';
 import { POLL_HIDDEN_MS, POLL_VISIBLE_MS } from '../model';
 import type { AwarenessClient } from '../types';
 import { useServiceUpdates, type ServiceUpdatesOptions } from '../useServiceUpdates';
@@ -533,5 +534,72 @@ describe('clearing marks', () => {
     });
     hook.unmount();
     expect(client.leave).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('one request per poll tick (client.poll)', () => {
+  function withPoll(s: FakeStore) {
+    const client = fakeClient(s);
+    const poll = jest.fn(async (input: { channelId: number; sinceRevision: number; mode: string; editingItemId: number | null }) => ({
+      presence: await client.heartbeat(),
+      changes: await client.getChanges(input.channelId, input.sinceRevision),
+    }));
+    const polling = { ...client, poll } satisfies AwarenessClient;
+    const onRemoteChange = jest.fn();
+    const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client: polling, onRemoteChange }));
+    return { client, poll, onRemoteChange, hook };
+  }
+
+  it('sends the heartbeat and the change read as one call, and lands what it returns', async () => {
+    const s = store({ lastSeen: 1, current: 1, active: [presence(PAOLO, 'Paolo Reyes', ACT.mc2)] });
+    const { client, poll, onRemoteChange, hook } = withPoll(s);
+    await flush();
+    client.heartbeat.mockClear();
+    client.getChanges.mockClear();
+
+    land(s, entry(2, PAOLO, ACT.mc2));
+    await advance(POLL_VISIBLE_MS);
+
+    expect(poll).toHaveBeenCalledTimes(1);
+    expect(poll).toHaveBeenCalledWith({ channelId: 7, mode: 'viewing', editingItemId: null, sinceRevision: 1 });
+    // The fake poll reuses the stand-ins once each; the hook itself sent no separate heartbeat or read.
+    expect(client.heartbeat).toHaveBeenCalledTimes(1);
+    expect(client.getChanges).toHaveBeenCalledTimes(1);
+    expect(onRemoteChange).toHaveBeenCalledTimes(1);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    expect(hook.result.current.editing).toEqual({ [ACT.mc2]: 'Paolo Reyes' });
+
+    await advance(POLL_VISIBLE_MS);
+    expect(poll).toHaveBeenLastCalledWith({ channelId: 7, mode: 'viewing', editingItemId: null, sinceRevision: 2 });
+    expect(onRemoteChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads the rest the paged way when a poll returns a full page', async () => {
+    const s = store({ lastSeen: 1, current: 1 });
+    const { client, poll, onRemoteChange } = withPoll(s);
+    await flush();
+    const full = Array.from({ length: CHANGE_LOG_PAGE }, (_, i) => entry(CHANGE_LOG_PAGE + 1 - i, PAOLO, ACT.mc2));
+    poll.mockResolvedValueOnce({
+      presence: { success: true, available: true, entry: presence(ME, 'Mara Santos'), activeUsers: [] },
+      changes: { success: true, available: true, currentRevision: CHANGE_LOG_PAGE + 1, entries: full },
+    });
+    land(s, entry(2, PAOLO, ACT.mc2));
+    client.getChanges.mockClear();
+    await advance(POLL_VISIBLE_MS);
+    expect(client.getChanges).toHaveBeenCalledWith(7, 1);
+    expect(onRemoteChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('backs off when the poll fails, as two calls did', async () => {
+    const s = store({ lastSeen: 1, current: 1 });
+    const { poll } = withPoll(s);
+    await flush();
+    s.failChanges = true;
+    await advance(POLL_VISIBLE_MS);
+    expect(poll).toHaveBeenCalledTimes(1);
+    await advance(POLL_VISIBLE_MS);
+    expect(poll).toHaveBeenCalledTimes(1);
+    await advance(POLL_VISIBLE_MS);
+    expect(poll).toHaveBeenCalledTimes(2);
   });
 });

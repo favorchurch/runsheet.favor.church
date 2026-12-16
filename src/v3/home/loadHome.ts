@@ -4,9 +4,15 @@ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { extractActorFromSession } from '@/server-actions/v3/internal/channelAccess';
+import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
+import {
+  fetchChannelChangeLog,
+  fetchChannelsCurrentRevisions,
+  fetchPersonSeenMarkers,
+} from '@/server-actions/v3/internal/storeRepository';
 import { listServices } from '@/server-actions/v3/services/listServices';
-import { v3GetChannelAwareness } from '@/server-actions/v3/store/awareness';
-import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import { LATER_LIMIT, type HomeChange, type HomeService, type SectionData } from './types';
 
 /** Change summaries shown per service on Home; the service itself shows the rest. */
@@ -73,34 +79,58 @@ export async function loadHomeList(input: { campus: RunsheetCampusCode | null; t
   return { ok: true, rows: homeRows(list.groups.flatMap((g) => g.services), input.today), canPlan: list.canPlan };
 }
 
+/** Change entries read per service with unseen changes; Home summarises the first few. */
+const CHANGE_READ_LIMIT = 20;
+
 /**
  * Unseen changes for the services Home shows, from the person's seen markers and the change log.
- * Each read re-checks view access. A store that is not configured means no changes.
+ * The rows come from listServices in this same request, which already decided this person may view
+ * each one, so access is not checked again per row. Revisions and seen markers for every row are
+ * two store reads in all; the change log is read only for the rows with something unseen. A store
+ * that is not configured means no changes.
+ * Server-only: it trusts its caller's rows, so it must never become a server action.
  */
 export async function readHomeChanges(list: HomeList): Promise<HomeChangeReads> {
   const reads: HomeChangeReads = { changed: new Map(), failed: false, readsOk: 0 };
-  if (!list.ok) return reads;
+  if (!list.ok || list.rows.length === 0) return reads;
+
+  const config = getV3StoreConfig();
+  if (!config) {
+    reads.readsOk = list.rows.length;
+    return reads;
+  }
+
+  let revisions: Map<number, number>;
+  let markers: Awaited<ReturnType<typeof fetchPersonSeenMarkers>>;
+  try {
+    const actor = extractActorFromSession(await getRockSession());
+    if (!actor) throw new Error('No Rock person for this session.');
+    const ids = list.rows.map((row) => row.id);
+    [revisions, markers] = await Promise.all([
+      fetchChannelsCurrentRevisions(config, ids),
+      fetchPersonSeenMarkers(config, ids, actor.personId),
+    ]);
+  } catch (error) {
+    console.warn('[v3/home] change reads failed', error instanceof Error ? error.message : error);
+    reads.failed = true;
+    return reads;
+  }
+
   await Promise.all(
     list.rows.map(async (row) => {
-      const awareness = await v3GetChannelAwareness(row.id);
-      if (!awareness.success) {
-        reads.failed = true;
-        return;
-      }
-      if (!awareness.available || !awareness.awareness?.hasUnseenChanges) {
+      const lastSeen = markers.get(row.id)?.lastSeenRevision ?? 0;
+      if ((revisions.get(row.id) ?? 0) <= lastSeen) {
         reads.readsOk += 1;
         return;
       }
-      const log = await v3GetChangeLog(row.id, {
-        sinceRevision: awareness.awareness.seenMarker?.lastSeenRevision ?? 0,
-        limit: 20,
-      });
-      if (!log.success) {
+      try {
+        const entries = await fetchChannelChangeLog(config, row.id, { sinceRevision: lastSeen, limit: CHANGE_READ_LIMIT });
+        reads.readsOk += 1;
+        if (entries.length) reads.changed.set(row.id, entries);
+      } catch (error) {
+        console.warn('[v3/home] change log read failed', error instanceof Error ? error.message : error);
         reads.failed = true;
-        return;
       }
-      reads.readsOk += 1;
-      if (log.entries?.length) reads.changed.set(row.id, log.entries);
     }),
   );
   return reads;

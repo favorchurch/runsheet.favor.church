@@ -3,6 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
+import { readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
 import { editorOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
 import { listServices, type ListServicesResult } from './listServices';
 import { SATURDAY_5PM } from './testRock';
@@ -11,6 +12,10 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
+jest.mock('@/server-actions/internal/rockObjectCache', () => ({
+  readRockObjectCache: jest.fn(async () => ({ hit: false })),
+  writeRockObjectCache: jest.fn(async () => undefined),
+}));
 
 const session = jest.mocked(getRockSession);
 const details = jest.mocked(rockGetRunsheetDetails);
@@ -38,6 +43,8 @@ beforeEach(() => {
     { id: 477, name: 'MNL Grow - Basics', iCalendarContent: SATURDAY_5PM, effectiveEndDate: null },
   ]);
   details.mockResolvedValue({ success: true, data: { columns: [], items: [] } } as never);
+  jest.mocked(readRockObjectCache).mockResolvedValue({ hit: false });
+  jest.mocked(writeRockObjectCache).mockResolvedValue(undefined);
 });
 
 afterEach(() => {
@@ -160,5 +167,33 @@ describe('listServices filters and flags', () => {
     session.mockResolvedValue(viewerOf('MNL') as never);
     await listServices();
     expect(details).not.toHaveBeenCalled();
+  });
+});
+
+describe('listServices channel list cache', () => {
+  it('uses the cached whole list and pages through Rock not at all', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: CHANNELS });
+    expect(ids(await listServices())).toEqual([1, 2, 7, 3]);
+    expect(jest.mocked(rockGet).mock.calls.filter(([url]) => url === '/ContentChannels')).toEqual([]);
+    expect(writeRockObjectCache).not.toHaveBeenCalled();
+  });
+
+  it('on a miss reads every page fresh, then stores the whole list as one entry', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    await listServices();
+    expect(jest.mocked(rockGet).mock.calls.every(([, , noCache]) => noCache === true)).toBe(true);
+    expect(writeRockObjectCache).toHaveBeenCalledTimes(1);
+    const [path, method, , value] = jest.mocked(writeRockObjectCache).mock.calls[0];
+    expect([path, method]).toEqual(['/ContentChannels#all-runsheets', 'GET']);
+    expect(value).toEqual(CHANNELS);
+    // The cached list and the read are keyed the same way.
+    expect(jest.mocked(readRockObjectCache).mock.calls[0].slice(0, 3)).toEqual(jest.mocked(writeRockObjectCache).mock.calls[0].slice(0, 3));
+  });
+
+  it('the cached list is the same for everyone: a volunteer still sees only their own service', async () => {
+    jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: CHANNELS });
+    session.mockResolvedValue(rosteredVolunteer(['MNL:2026-12-13:09:00:00']) as never);
+    expect(ids(await listServices())).toEqual([1]);
   });
 });
