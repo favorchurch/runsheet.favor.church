@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
-import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
+import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
 
@@ -571,6 +571,42 @@ describe('key roles', () => {
     expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos');
   });
 
+  it('links "From Rock roster" and each role to Rock in a new tab', () => {
+    setup({ roleOptions: ROLE_OPTIONS, onChangeRole: jest.fn() });
+    const roles = within(side()).getByRole('region', { name: 'Key roles' });
+    const all = within(roles).getByRole('link', { name: /^From Rock roster/ });
+    expect(all).toHaveAttribute('href', SERVICE_ROSTER_URL);
+    const director = within(roles).getByRole('link', { name: /^Service Director/ });
+    expect(director).toHaveAttribute('href', 'https://rock.favor.church/GroupScheduler/19100?ScheduleIds=565&LocationIds=475');
+    const worship = within(roles).getByRole('link', { name: /^Worship Leaders/ });
+    expect(worship).toHaveAttribute('href', expect.stringContaining('/GroupScheduler/19095?'));
+    for (const link of [all, director, worship]) {
+      expect(link).toHaveAttribute('target', '_blank');
+      expect(link).toHaveAttribute('rel', expect.stringContaining('noopener'));
+    }
+  });
+
+  it('shows no link for a role without a team, and keeps the role picker usable', () => {
+    setup({ roleOptions: ROLE_OPTIONS, onChangeRole: jest.fn() });
+    const roles = within(side()).getByRole('region', { name: 'Key roles' });
+    expect(within(roles).queryByRole('link', { name: /^Security Lead/ })).not.toBeInTheDocument();
+    expect(within(roles).getByText('Security Lead')).toBeInTheDocument();
+    expect(within(roles).getByRole('button', { name: 'Security Lead: Unfilled. Change' })).toBeInTheDocument();
+  });
+
+  it('shows no Rock links when roles are not linked or the roster is unavailable', () => {
+    for (const roles of ['not-linked', 'unavailable'] as const) {
+      const { unmount } = setup({ plan: fixturePlan({ canEdit: true, roles }) });
+      expect(within(side()).getByRole('region', { name: 'Key roles' }).querySelector('a')).toBeNull();
+      unmount();
+    }
+  });
+
+  it('keeps the links for people who can only view the runsheet', () => {
+    setup({ plan: fixturePlan({ canEdit: false }) });
+    expect(within(side()).getByRole('link', { name: /^From Rock roster/ })).toHaveAttribute('href', SERVICE_ROSTER_URL);
+  });
+
   it('does not let roles change offline, and says why', () => {
     setup({ roleOptions: ROLE_OPTIONS, onChangeRole: jest.fn(), offline: true });
     const roles = within(side()).getByRole('region', { name: 'Key roles' });
@@ -614,6 +650,33 @@ describe('preacher notes', () => {
     const link = within(notes).getByRole('link', { name: 'Rooted-part-3-deep-water-notes.pdf' });
     expect(link).toHaveAttribute('href', '/api/runsheet-notes/file?channelId=2291&path=fixture%2Frooted-3.pdf&download=1');
     expect(screen.getByRole('button', { name: /^Preacher notes/ })).toHaveTextContent('1 file · Restricted');
+  });
+
+  it('lets an editor add and remove notes, and keeps both copies of the section in step', async () => {
+    const fetchMock = jest.fn().mockResolvedValue({ ok: true, json: async () => ({ success: true, notes: [{ name: 'a.pdf', path: 'p/a' }, { name: 'b.pdf', path: 'p/b' }] }) });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    setup();
+    const notes = within(screen.getByRole('complementary', { name: 'Service context' })).getByRole('region', { name: 'Preacher notes' });
+    expect(within(notes).getByRole('button', { name: 'Attach PDF' })).toBeEnabled();
+    expect(within(notes).getByRole('button', { name: 'Remove Rooted-part-3-deep-water-notes.pdf' })).toBeInTheDocument();
+    const file = new File([new Uint8Array(10)], 'b.pdf', { type: 'application/pdf' });
+    fireEvent.change(within(notes).getByLabelText('Attach PDF', { selector: 'input' }), { target: { files: [file] } });
+    await waitFor(() => expect(within(notes).getByRole('link', { name: 'b.pdf' })).toBeInTheDocument());
+    expect(screen.getByRole('button', { name: /^Preacher notes/ })).toHaveTextContent('2 files · Restricted');
+  });
+
+  it('gives no add or remove control while a running service is read-first', () => {
+    const live = {
+      phase: 'running',
+      readFirst: true,
+      clock: null,
+      schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
+    } as unknown as ServiceWorkspaceProps['live'];
+    setup({ live });
+    const notes = within(screen.getByRole('complementary', { name: 'Service context' })).getByRole('region', { name: 'Preacher notes' });
+    expect(within(notes).getByRole('link', { name: 'Rooted-part-3-deep-water-notes.pdf' })).toBeInTheDocument();
+    expect(within(notes).queryByRole('button', { name: 'Attach PDF' })).not.toBeInTheDocument();
+    expect(within(notes).queryByRole('button', { name: /^Remove/ })).not.toBeInTheDocument();
   });
 
   it('leaves preacher notes out entirely for everyone else', () => {

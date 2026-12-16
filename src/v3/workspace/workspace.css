@@ -108,6 +108,32 @@
 .v3 .v3-ws-note {
   margin-bottom: var(--s3);
 }
+/* links out to Rock's Group Scheduler */
+.v3 .v3-ws-rock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--touch);
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+/* A wrapped role name keeps the icon at the end of its last line */
+.v3 .v3-ws-roles .v3-r .v3-ws-rock {
+  display: inline;
+  min-height: 0;
+  /* Inline padding adds hit area without moving the row: the text box (about 14px) plus this padding is at least --touch */
+  padding-block: var(--s4);
+}
+.v3 .v3-ws-roles .v3-r .v3-ws-rock svg {
+  display: inline;
+  vertical-align: text-bottom;
+  margin-left: var(--s1);
+}
+.v3 .v3-ws-link .v3-ws-rock {
+  min-height: var(--touch);
+  font-weight: 700;
+}
 .v3 .v3-ws-disc .v3-ws-roles li {
   grid-template-columns: minmax(0, 11fr) minmax(0, 9fr);
 }
@@ -139,6 +165,35 @@
   color: var(--link);
   text-decoration: underline;
   text-underline-offset: var(--mark);
+}
+
+.v3 .v3-ws-files .v3-ws-fa,
+.v3 .v3-ws-confirm .v3-ws-fa {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+.v3 .v3-ws-files .v3-ws-confirm {
+  grid-template-columns: minmax(0, 1fr);
+  padding: var(--s2) 0;
+}
+.v3 .v3-ws-confirm .v3-ws-fa {
+  flex-wrap: wrap;
+}
+.v3 .v3-ws-pending {
+  color: var(--muted);
+}
+.v3 .v3-ws-pend-n {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+.v3 .v3-ws-files .v3-ws-pend-e {
+  grid-column: 1 / -1;
+  margin: 0 0 var(--s2);
+  font-size: var(--t-s);
+  color: var(--bad);
 }
 
 /* recent changes */
