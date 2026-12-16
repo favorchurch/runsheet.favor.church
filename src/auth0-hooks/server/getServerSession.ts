@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { getSession, type Session } from '@auth0/nextjs-auth0';
+import { cache } from 'react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
@@ -25,7 +26,7 @@ function getRequestUrl(requestHeaders: Headers): string {
   return `${protocol}://${host}${getRequestPath(requestHeaders)}`;
 }
 
-export async function getServerSession(): Promise<Session | null | undefined> {
+async function readServerSession(): Promise<Session | null | undefined> {
   const headerStore = await headers();
   const requestHeaders = new Headers(headerStore);
   const request = new NextRequest(getRequestUrl(requestHeaders), {
@@ -34,6 +35,9 @@ export async function getServerSession(): Promise<Session | null | undefined> {
 
   return getSession(request, new NextResponse());
 }
+
+/** Memoized per request (React `cache()`): the gate, the page and `getRockSession` share one Auth0 read. */
+export const getServerSession = cache(readServerSession);
 
 export async function requireServerSession(): Promise<Session> {
   const session = await getServerSession();

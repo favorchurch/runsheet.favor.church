@@ -16,6 +16,7 @@ export interface RunsheetChannelOption {
 import { extractChannelDate, extractChannelTime, sortRunsheetChannels } from '@/lib/runsheetDate';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { getRunsheetTimeZone } from '@/lib/runsheetLiveProgress';
+import { timed } from '@/lib/perfTiming';
 
 function getTodayInTimezone(timeZone = 'Asia/Manila'): Date {
   const now = new Date();
@@ -48,6 +49,14 @@ export async function rockGetAvailableRunsheetChannels(includeArchived = false):
   channels: RunsheetChannelOption[];
   error?: string;
 }> {
+  return timed('channel-list', () => listAvailableRunsheetChannels(includeArchived));
+}
+
+async function listAvailableRunsheetChannels(includeArchived: boolean): Promise<{
+  success: boolean;
+  channels: RunsheetChannelOption[];
+  error?: string;
+}> {
   try {
     // Require active Rock session
     const session = await getRockSession();
@@ -56,22 +65,24 @@ export async function rockGetAvailableRunsheetChannels(includeArchived = false):
       return { success: false, channels: [], error: access.error };
     }
 
-    // Fetch Content Channels from Rock RMS for ContentChannelTypeId 13 ("Service Runsheet")
-    const channels = (await rockGet(
-      '/ContentChannels',
-      {
+    // Both reads depend only on the session, not on each other, so they go out
+    // together: the Content Channels for ContentChannelTypeId 13 ("Service
+    // Runsheet") and, for Grow roles, the Grow Course schedules.
+    const [channelRows, growSchedules] = await Promise.all([
+      rockGet('/ContentChannels', {
         $filter: 'ContentChannelTypeId eq 13',
         $select: 'Id,Name,ContentChannelTypeId',
         $orderby: 'Id desc',
         $top: 200,
-      }
-    )) as Array<{ Id: number; Name: string }> | null;
+      }),
+      hasGrowRole(session) ? fetchGrowSchedules() : Promise.resolve([]),
+    ]);
+    const channels = channelRows as Array<{ Id: number; Name: string }> | null;
 
     // Campus isolation applies to everyone; Grow roles add Grow Course
     // channels on top (see lib/runsheetChannelAccess). A past runsheet is
     // listed only when archived ones were asked for and the caller may edit
     // that channel; view-only access never reaches finished runsheets.
-    const growSchedules = hasGrowRole(session) ? await fetchGrowSchedules() : [];
     let available = (channels || []).filter(
       (c) =>
         canViewRunsheetChannel(session, c.Name, growSchedules) &&
