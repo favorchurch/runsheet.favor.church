@@ -255,6 +255,7 @@ describe('Kids and Grow runsheets are team-only', () => {
   const staff = { ...mnl, rolesMap: { editor: ['32893'], viewer: ['32893'] }, access: access({ runsheetEditCampuses: ['MNL'], teamRunsheetCampuses: ['MNL'] }) };
   const leader = { ...mnl, rolesMap: { viewer: ['20001'] }, access: access({ teamRunsheetCampuses: ['MNL'] }) };
   const kidsTeam = { ...mnl, rolesMap: { viewer: ['19098'] }, access: access({ kidsTeamCampuses: ['MNL'] }) };
+  const growTeam = { ...mnl, rolesMap: { viewer: ['19108'] }, access: access({ growTeamCampuses: ['MNL'] }) };
 
   it('refuses a same-campus plain Ministry Team member Kids and Grow, on view and edit', () => {
     expect(canViewRunsheetChannel(plain, KIDS, grow)).toBe(false);
@@ -292,6 +293,22 @@ describe('Kids and Grow runsheets are team-only', () => {
     expect(canViewRunsheetChannel(kidsTeam, GROW_TITLE, grow)).toBe(false);
     expect(canViewRunsheetChannel(kidsTeam, SUNDAY, grow)).toBe(true);
     expect(canViewRunsheetChannel(kidsTeam, BNE_KIDS, grow)).toBe(false);
+  });
+
+  it('opens Grow, and only Grow, to a plain MNL Grow Team member, view only', () => {
+    for (const title of [GROW_TITLE, OTHER_GROW, SUNDAY]) expect(canViewRunsheetChannel(growTeam, title, grow)).toBe(true);
+    expect(canViewRunsheetChannel(growTeam, KIDS, grow)).toBe(false);
+    expect(canEditRunsheetChannel(growTeam, GROW_TITLE, grow)).toBe(false);
+    expect(canEditRunsheetChannel(growTeam, OTHER_GROW, grow)).toBe(false);
+    expect(canEditRunsheetTitle(growTeam, GROW_TITLE)).toBe(false);
+  });
+
+  it('the Grow Team claim is MNL only: it opens no Grow runsheet of another campus', () => {
+    const bneGrow = 'BNE Grow - Basics // September 29, 2026 // 7PM';
+    expect(canViewRunsheetChannel(growTeam, bneGrow, grow)).toBe(false);
+    const bne = { contact: { campusId: 2 }, rolesMap: { viewer: ['1'] }, access: { campusIds: [2], runsheetCampuses: ['BNE'], growTeamCampuses: ['MNL'] } };
+    expect(canViewRunsheetChannel(bne, GROW_TITLE, grow)).toBe(false);
+    expect(canViewRunsheetChannel(bne, bneGrow, grow)).toBe(false);
   });
 
   it('keeps the team rules: Grow editor, growViewer occurrence and rostered kids key', () => {

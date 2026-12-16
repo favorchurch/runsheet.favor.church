@@ -19,6 +19,15 @@ export const CAMPUS_KIDS_TEAM_ROOT_IDS: Record<number, RunsheetCampusCode> = {
   81535: 'SEL',
 };
 
+/**
+ * The Grow Team (Group Type 23): 19108 MNL Grow Team, Manila only. A member of
+ * it, or of any group under it, whatever the role, is on the Grow team and
+ * views Grow runsheets there. Resolved by ancestry like the Kids team.
+ */
+export const CAMPUS_GROW_TEAM_ROOT_IDS: Record<number, RunsheetCampusCode> = {
+  19108: 'MNL',
+};
+
 /** Rock's per-campus Ministry Team roots under "Ministry Teams" (Group Type 23). */
 export const CAMPUS_MINISTRY_TEAM_ROOT_IDS: Record<number, RunsheetCampusCode> = {
   57: 'MNL',

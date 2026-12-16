@@ -17,6 +17,7 @@ export type ChannelAccessSession = {
     runsheetEditCampuses?: string[];
     teamRunsheetCampuses?: string[];
     kidsTeamCampuses?: string[];
+    growTeamCampuses?: string[];
   };
 } | null | undefined;
 
@@ -92,12 +93,15 @@ function isTeamOnlyKind(channelName: string): boolean {
 /**
  * Whether the session is on the team side of a Kids or Grow runsheet's campus:
  * a global edit group, staff, pastor, team leader, department head or Events
- * Team member, or (Kids only) a member of that campus's Kids Ministry Team.
- * Claims missing from an older session count as none.
+ * Team member, or a member of that campus's own team: the Kids Ministry Team
+ * for Kids, the Grow Team for Grow. Claims missing from an older session count
+ * as none.
  */
 function isTeamForChannel(session: ChannelAccessSession, channelName: string): boolean {
   if (canAccessRunsheetChannel(session?.access?.teamRunsheetCampuses, channelName)) return true;
-  return getRunsheetKind(channelName) === 'kids' && canAccessRunsheetChannel(session?.access?.kidsTeamCampuses, channelName);
+  const kind = getRunsheetKind(channelName);
+  if (kind === 'kids') return canAccessRunsheetChannel(session?.access?.kidsTeamCampuses, channelName);
+  return kind === 'grow' && canAccessRunsheetChannel(session?.access?.growTeamCampuses, channelName);
 }
 
 export function canViewRunsheetChannel(

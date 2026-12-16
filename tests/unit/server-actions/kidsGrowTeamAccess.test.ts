@@ -38,6 +38,7 @@ const SESSIONS: Record<string, { session: unknown; kids: boolean; grow: boolean 
   'K3 team leader': { session: mnl({ teamRunsheetCampuses: ['MNL'] }), kids: true, grow: true },
   'K4 events team member': { session: mnl({ teamRunsheetCampuses: ['MNL'] }), kids: true, grow: true },
   'KT Kids Ministry Team member': { session: mnl({ kidsTeamCampuses: ['MNL'] }), kids: true, grow: false },
+  'GT MNL Grow Team member': { session: mnl({ growTeamCampuses: ['MNL'] }), kids: false, grow: true },
   'G global edit group': {
     session: { rolesMap: { editor: ['2'], viewer: ['2'] }, access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'], teamRunsheetCampuses: ['ALL'] } },
     kids: true,
@@ -116,6 +117,12 @@ describe('Kids and Grow stay refused, with the same answer as a missing runsheet
     expect(grow).toMatchObject({ success: false, error: 'You do not have access to this runsheet.' });
     const sunday = await rockGetRosterAssignments(CHANNELS[0].Name);
     expect(sunday).not.toMatchObject({ error: 'You do not have access to this runsheet.' });
+  });
+
+  it('a Grow team member is refused the Kids roster but not the Grow one', async () => {
+    session.mockResolvedValue(SESSIONS['GT MNL Grow Team member'].session as never);
+    expect(await rockGetRosterAssignments(CHANNELS[1].Name)).toMatchObject({ success: false, error: 'You do not have access to this runsheet.' });
+    expect(await rockGetRosterAssignments(CHANNELS[2].Name)).not.toMatchObject({ error: 'You do not have access to this runsheet.' });
   });
 
   it('a Kids team member is refused the Grow roster but not the Kids one', async () => {

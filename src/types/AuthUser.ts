@@ -62,6 +62,8 @@ export interface AuthAccess {
   teamRunsheetCampuses?: string[];
   /** Campuses whose Kids Ministry Team (or a group under it) the user belongs to. */
   kidsTeamCampuses?: string[];
+  /** Campuses whose Grow Team (or a group under it) the user belongs to. */
+  growTeamCampuses?: string[];
   /** Whether the user has an active GroupType 23 (Ministry Team) membership. */
   isMinistryTeamVolunteer?: boolean;
 }

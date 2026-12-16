@@ -18,6 +18,11 @@ export const kidsTeamOf = (campus: string) => ({
   rolesMap: { viewer: ['19098'] },
   access: { campusIds: [], runsheetCampuses: [campus], runsheetEditCampuses: [], kidsTeamCampuses: [campus] },
 });
+/** A plain member of the MNL Grow Team: Grow runsheets there, view only, nothing else team-only. */
+export const growTeamOf = (campus: string) => ({
+  rolesMap: { viewer: ['19108'] },
+  access: { campusIds: [], runsheetCampuses: [campus], runsheetEditCampuses: [], growTeamCampuses: [campus] },
+});
 export const growEditor = {
   rolesMap: { growEditor: ['19108'] },
   access: { campusIds: [], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] },

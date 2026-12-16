@@ -1,5 +1,5 @@
 import { ALL_CAMPUSES, type RunsheetCampusCode } from './runsheetCampus';
-import { CAMPUS_KIDS_TEAM_ROOT_IDS } from './runsheetAccessRoots';
+import { CAMPUS_GROW_TEAM_ROOT_IDS, CAMPUS_KIDS_TEAM_ROOT_IDS } from './runsheetAccessRoots';
 
 /** Group ids that grant runsheet edit access across every campus. */
 export const GLOBAL_EDIT_GROUP_IDS = [2, 46, 32879, 4, 5] as const;
@@ -34,8 +34,11 @@ export const DEPARTMENT_ADMIN_VIEW_GROUPS: Readonly<Record<number, RunsheetCampu
   103375: ALL_CAMPUSES,
 };
 
-/** Fallback only: Rock's GroupTypeRole.IsLeader lookup is authoritative. */
-export const GROUP_TYPE_23_LEADER_ROLE_IDS = [20, 55, 69, 75] as const;
+/** GroupType 23 Captain role. Rico (2026-12-16): a Captain is never a team leader, on any path. */
+export const CAPTAIN_ROLE_ID = 69;
+
+/** Fallback only: Rock's GroupTypeRole.IsLeader lookup is authoritative. Never lists Captain. */
+export const GROUP_TYPE_23_LEADER_ROLE_IDS = [20, 55, 75] as const;
 
 export interface RunsheetPolicyMembership {
   groupId: number;
@@ -66,6 +69,8 @@ export interface RunsheetAccessPolicyResult {
   teamRunsheetCampuses: string[];
   /** Campuses whose Kids Ministry Team the user belongs to. */
   kidsTeamCampuses: string[];
+  /** Campuses whose Grow Team the user belongs to (Manila only today). */
+  growTeamCampuses: string[];
   usedLeaderRoleFallback: boolean;
 }
 
@@ -100,14 +105,18 @@ function resolveCampusFromAncestry(
   return null;
 }
 
-/** The campus whose Kids Ministry Team contains this group (the group itself or an ancestor), if any. */
-function resolveKidsTeamCampus(groupId: number, groups: PolicyGroupMap): RunsheetCampusCode | null {
+/** The campus whose team root (Kids or Grow) contains this group, the group itself or an ancestor, if any. */
+function resolveTeamRootCampus(
+  groupId: number,
+  groups: PolicyGroupMap,
+  roots: Readonly<Record<number, RunsheetCampusCode>>,
+): RunsheetCampusCode | null {
   let current: number | null = groupId;
   const seen = new Set<number>();
 
   while (current !== null && !seen.has(current)) {
-    const kidsCampus = CAMPUS_KIDS_TEAM_ROOT_IDS[current];
-    if (kidsCampus) return kidsCampus;
+    const rootCampus = roots[current];
+    if (rootCampus) return rootCampus;
     seen.add(current);
     current = groups.get(current)?.parentGroupId ?? null;
   }
@@ -140,7 +149,11 @@ export function resolveRunsheetAccessPolicy(
   const runsheetEditCampuses: string[] = [];
   const teamRunsheetCampuses: string[] = [];
   const kidsTeamCampuses: string[] = [];
-  const leaders: LeaderRoleIds = leaderRoleIds.size > 0 ? leaderRoleIds : new Set(GROUP_TYPE_23_LEADER_ROLE_IDS);
+  const growTeamCampuses: string[] = [];
+  // Captain is dropped from both the Rock lookup and the fallback list.
+  const leaders: LeaderRoleIds = new Set(
+    [...(leaderRoleIds.size > 0 ? leaderRoleIds : GROUP_TYPE_23_LEADER_ROLE_IDS)].filter((id) => id !== CAPTAIN_ROLE_ID),
+  );
   const addCampus = (target: string[], campus: string) => {
     if (!target.includes(campus)) target.push(campus);
   };
@@ -164,6 +177,7 @@ export function resolveRunsheetAccessPolicy(
     let canEdit = false;
     let isTeamMember = false;
     let kidsCampus: RunsheetCampusCode | null = null;
+    let growCampus: RunsheetCampusCode | null = null;
 
     if (isGlobalEditGroup(membership, group)) {
       // Every global match, including Dashboard Creator and WEB roles, must
@@ -193,7 +207,8 @@ export function resolveRunsheetAccessPolicy(
       // Kids and Grow runsheets stay open to team leaders (any Ministry Team)
       // and the whole Events Team; other members are on their own team only.
       isTeamMember = isEventsTeam || leaders.has(roleId);
-      kidsCampus = resolveKidsTeamCampus(membership.groupId, groups);
+      kidsCampus = resolveTeamRootCampus(membership.groupId, groups, CAMPUS_KIDS_TEAM_ROOT_IDS);
+      growCampus = resolveTeamRootCampus(membership.groupId, groups, CAMPUS_GROW_TEAM_ROOT_IDS);
     }
 
     if (!campus) continue;
@@ -202,6 +217,7 @@ export function resolveRunsheetAccessPolicy(
     addUnique(viewerGroupIds, membership.groupId);
     if (isTeamMember) addCampus(teamRunsheetCampuses, campus);
     if (kidsCampus) addCampus(kidsTeamCampuses, kidsCampus);
+    if (growCampus) addCampus(growTeamCampuses, growCampus);
     if (canEdit) {
       addCampus(runsheetEditCampuses, campus);
       addUnique(editorGroupIds, membership.groupId);
@@ -215,6 +231,7 @@ export function resolveRunsheetAccessPolicy(
     runsheetEditCampuses,
     teamRunsheetCampuses,
     kidsTeamCampuses,
+    growTeamCampuses,
     usedLeaderRoleFallback: leaderRoleLookupFailed,
   };
 }
