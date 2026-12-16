@@ -710,6 +710,72 @@ describe('rockResolveAccess', () => {
 
     warnSpy.mockRestore();
   });
+
+  it('reads secondary ids together and keeps their order, primary first, whatever order Rock answers in', async () => {
+    const started: number[] = [];
+    const answer = new Map<number, () => void>();
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path !== '/People') return rockResponse([]);
+      const id = Number(/Id eq (\d+)/.exec(url.searchParams.get('$filter') ?? '')?.[1]);
+      started.push(id);
+      if (id !== 101) await new Promise<void>((resolve) => answer.set(id, resolve));
+      return rockResponse([{ Id: id, FirstName: 'P', LastName: String(id), PrimaryCampusId: id - 100 }]);
+    });
+
+    const pending = rockResolveAccess([101, 103, 102]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(started).toEqual([101, 103, 102]);
+    answer.get(102)?.();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    answer.get(103)?.();
+
+    const result = await pending;
+    expect(result.contact.id).toBe(101);
+    expect(result.access.campusIds).toEqual([1, 3, 2]);
+    const memberReads = mockFetch.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith('/GroupMembers'))
+      .map((url) => Number(/PersonId eq (\d+)/.exec(url.searchParams.get('$filter') ?? '')?.[1]));
+    expect(memberReads).toEqual([101, 103, 102]);
+  });
+
+  describe('when Rock never answers', () => {
+    const realTimeout = AbortSignal.timeout.bind(AbortSignal);
+    let timeoutSpy: ReturnType<typeof jest.spyOn>;
+
+    beforeEach(() => {
+      timeoutSpy = jest.spyOn(AbortSignal, 'timeout').mockImplementation(() => realTimeout(10));
+    });
+    afterEach(() => timeoutSpy.mockRestore());
+
+    /** A request that settles only when its signal aborts, like a hung socket. */
+    const hang = (init?: RequestInit) =>
+      new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener('abort', () => reject(init.signal?.reason));
+      });
+
+    it('gives up on the signed-in person after 15 s instead of stalling the page', async () => {
+      mockFetch.mockImplementation((_input, init) => hang(init));
+
+      await expect(rockResolveAccess([101])).rejects.toMatchObject({ name: 'TimeoutError' });
+      expect(timeoutSpy).toHaveBeenCalledWith(15000);
+    });
+
+    it('keeps team access and marks the result partial when only the roster read hangs', async () => {
+      mockFetch.mockImplementation(async (input, init) => {
+        const url = new URL(String(input));
+        const path = url.pathname.replace(/^\/api/, '');
+        if (path === '/PersonAlias') return hang(init);
+        return rockResponse(responseFor(path, url));
+      });
+
+      const result = await rockResolveAccess([101]);
+
+      expect(result.rolesMap.editor).toEqual(['32879']);
+      expect(result.rosterLookupFailed).toBe(true);
+      expect(result.partial).toBe(true);
+    });
+  });
 });
-
-

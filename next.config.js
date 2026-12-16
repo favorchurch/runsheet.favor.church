@@ -21,6 +21,13 @@ const nextConfig = {
     // file tracing cannot follow, so without these the Vercel function throws MODULE_NOT_FOUND.
     '/api/runsheet-export/**/*': PDF_EXPORT_TRACE_INCLUDES,
     '/api/runsheet-export': PDF_EXPORT_TRACE_INCLUDES,
+    // V3 renders the PDF in the exportServicePdf server action, which runs in the function of the
+    // page that bundles it. Without the fonts there, an export kills that function's process and
+    // every request it is serving fails, which the browser shows as a client-side exception.
+    '/services/**/*': PDF_EXPORT_TRACE_INCLUDES,
+    // Next matches these keys unanchored, so '/runsheet' also adds the fonts to /api/runsheet-notes*.
+    // No glob can match /runsheet without matching inside those routes; the cost is bundle size only.
+    '/runsheet': PDF_EXPORT_TRACE_INCLUDES,
   },
   experimental: {
     optimizePackageImports: [
