@@ -1,18 +1,47 @@
 'use client';
 
-import { ListBulletIcon, PencilSquareIcon, TableCellsIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  ArrowUturnLeftIcon,
+  ListBulletIcon,
+  PencilSquareIcon,
+  TableCellsIcon,
+} from '@heroicons/react/24/outline';
 import type { ReactNode, Ref } from 'react';
-import { Button, SegmentedSwitch } from '@/v3/ui';
+import { Button, IconButton, SegmentedSwitch } from '@/v3/ui';
 
 export type WorkspaceLayoutMode = 'timeline' | 'bulk';
 
-/** read: a planner reading a running service. edit: editing outside a running service. live-edit: editing a running service. */
-export type WorkspaceBarState = 'read' | 'edit' | 'live-edit';
+/**
+ * read: a planner reading a running service. edit: editing outside a running service. live-edit: editing a
+ * running service. reorder: the reordering state (SPEC 14.5), in either of the two editing cases.
+ */
+export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder';
 
 export const READ_FIRST_MESSAGE = 'Editing is off during the service';
 
+/** What the bar shows and does while reordering (SPEC 14.5). */
+export interface ReorderBarProps {
+  /** Moves made in this state ("1 moved"). The count is left out under 420 px wide, where Undo shows there is one. */
+  moved: number;
+  /** Remote changes to the order, an insert or a delete, held until Done ("1 update waiting"). */
+  waiting: number;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+  canUndo: boolean;
+  onMoveUp: () => void;
+  onMoveDown: () => void;
+  onUndo: () => void;
+  onDone: () => void;
+  /** Done takes focus when reordering begins from a menu: the menu's button is gone. */
+  doneRef?: Ref<HTMLButtonElement>;
+}
+
 export interface WorkspaceBarProps {
   state: WorkspaceBarState;
+  /** Present while state is 'reorder'. */
+  reorder?: ReorderBarProps;
   /** Other editors' initials. */
   presence?: ReactNode;
   layout: WorkspaceLayoutMode;
@@ -59,7 +88,8 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * (14.21 T4), so the header is not taller for it. Only planners get it: the host does not render it for
  * volunteers or view-only people.
  */
-export function WorkspaceBar({ state, presence, layout, onLayoutChange, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
+  if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
   if (state === 'read') {
     return (
       <div className="v3-wsbar" data-state="read">
@@ -89,6 +119,39 @@ export function WorkspaceBar({ state, presence, layout, onLayoutChange, onEdit, 
           </span>
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+const updatesWaiting = (count: number) => (count === 1 ? '1 update waiting' : `${count} updates waiting`);
+
+/**
+ * The reordering bar (SPEC 14.5): "Reordering", the count moved, Move up, Move down, Undo and Done, in
+ * the same fixed height as every other state of the bar. Move up and Move down act on the selected row.
+ */
+function ReorderBar({ moved, waiting, canMoveUp, canMoveDown, canUndo, onMoveUp, onMoveDown, onUndo, onDone, doneRef }: ReorderBarProps) {
+  return (
+    <div className="v3-wsbar" data-state="reorder">
+      <span className="v3-wsbar-title">
+        <b>Reordering</b>
+        {moved > 0 ? <span className="v3-wsbar-count"> · {moved} moved</span> : null}
+        {waiting > 0 ? (
+          <span className="v3-wsbar-wait">
+            <span className="v3-wsbar-dot" aria-hidden="true">
+              {' '}
+              ·{' '}
+            </span>
+            {updatesWaiting(waiting)}
+          </span>
+        ) : null}
+      </span>
+      <span className="v3-wsbar-gap" />
+      <IconButton className="v3-wsbar-ic" label="Move up" icon={<ArrowUpIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveUp} onClick={onMoveUp} />
+      <IconButton className="v3-wsbar-ic" label="Move down" icon={<ArrowDownIcon aria-hidden="true" className="v3-ic" />} disabled={!canMoveDown} onClick={onMoveDown} />
+      <IconButton className="v3-wsbar-ic" label="Undo" icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />} disabled={!canUndo} onClick={onUndo} />
+      <Button ref={doneRef} variant="primary" className="v3-wsbar-done" onClick={onDone}>
+        Done
+      </Button>
     </div>
   );
 }

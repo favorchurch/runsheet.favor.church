@@ -30,6 +30,8 @@ export interface MarkOptions {
   copy?: { id: number; of: number };
   /** C6: this activity just expanded, so its body scales in. */
   opened?: number;
+  /** A row the caller springs itself (a dropped row, carrying the finger's speed): the list leaves it alone. */
+  skip?: number;
 }
 
 export interface RowMotion {
@@ -93,10 +95,11 @@ function leave(motion: MotionApi, snap: Snap, list: HTMLElement, listTop: number
  * Run after every commit of the list's host. signature is any value that changes when the host's
  * layout changes on its own (the elapsed count of a running service): the rows animate for it too.
  */
-export function useRowMotion(listRef: RefObject<HTMLElement | null>, signature: unknown): RowMotion {
+export function useRowMotion(listRef: RefObject<HTMLElement | null>, signature: unknown, options: { freezeTimes?: RefObject<boolean> } = {}): RowMotion {
   const motion = useMotion();
   const motionRef = useRef(motion);
   motionRef.current = motion;
+  const freezeTimes = options.freezeTimes;
   const pending = useRef<Mark | null>(null);
   const clearPending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const remoteNext = useRef(false);
@@ -152,6 +155,7 @@ export function useRowMotion(listRef: RefObject<HTMLElement | null>, signature: 
       const now = measure(list);
       const listTop = list.getBoundingClientRect().top;
       const source = marked.copy ? now.get(keyOf(marked.copy.of)) : undefined;
+      const skipKey = marked.skip === undefined ? undefined : keyOf(marked.skip);
       if (source) source.el.style.zIndex = '1';
       for (const [key, snap] of now) {
         const before = marked.snap.get(key);
@@ -167,7 +171,7 @@ export function useRowMotion(listRef: RefObject<HTMLElement | null>, signature: 
           continue;
         }
         const dy = before.top - snap.top;
-        if (Math.abs(dy) > 0.5 && (near(snap.top, snap.height) || near(before.top, before.height))) {
+        if (key !== skipKey && Math.abs(dy) > 0.5 && (near(snap.top, snap.height) || near(before.top, before.height))) {
           track(api.animate(snap.el, [{ translate: `0 ${dy}px` }, { translate: '0 0' }], 'spatialFast'));
         }
       }
@@ -190,6 +194,8 @@ export function useRowMotion(listRef: RefObject<HTMLElement | null>, signature: 
       }
     }
 
+    // While a row is being dragged the start times are a preview: the roll waits for the drop.
+    if (freezeTimes?.current) return;
     // A start time that changed: yours rolls up and fades in, row by row downward; someone else's only fades.
     const next = startTimes(list);
     const before = times.current;

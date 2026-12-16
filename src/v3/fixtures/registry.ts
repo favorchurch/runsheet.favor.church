@@ -16,6 +16,7 @@ import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from './gallery/rev5';
 import { motionFixtures } from '@/v3/motion/fixtures';
+import { reorderFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 
 /**
@@ -43,5 +44,6 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...rev5Fixtures,
   ...motionFixtures,
   ...workspaceMotionFixtures,
+  ...reorderFixtures,
   ...uiFixtures,
 };

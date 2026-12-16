@@ -1,18 +1,30 @@
 'use client';
 
-import { ChevronDownIcon, DocumentDuplicateIcon, PencilSquareIcon, TrashIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowDownIcon,
+  ArrowUpIcon,
+  Bars2Icon,
+  ChevronDownIcon,
+  DocumentDuplicateIcon,
+  PencilSquareIcon,
+  TrashIcon,
+} from '@heroicons/react/24/outline';
 import {
   useCallback,
   useEffect,
   useId,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type MouseEvent as ReactMouseEvent,
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from 'react';
 import { DELETE_WIDTH, DUPLICATE_WIDTH, EDIT_WIDTH, lockDirection, releaseDecision, swipeOffset, useMotion } from '@/v3/motion';
-import { cx, Dot, Tag, type RowSyncState } from '@/v3/ui';
+import { cx, Dot, Tag, VisuallyHidden, type RowSyncState } from '@/v3/ui';
+import type { TimeChange } from './reorder';
+import type { DragStart } from './reorderDrag';
+import { useLongPress } from './useLongPress';
 
 /** Which side of the row is open: start = swiped right (Edit), end = swiped left (Duplicate, Delete). */
 export type SwipeSide = 'start' | 'end';
@@ -49,6 +61,17 @@ export interface ItemSwipe {
   busy: boolean;
 }
 
+/** Reordering state (SPEC 14.5): the row is condensed with a handle, and a tap or Space selects it. */
+export interface ItemReorder {
+  selected: boolean;
+  onSelect: () => void;
+  /** The finger landed on the handle: the drag starts at once, with no wait. */
+  onGripDown: (event: ReactPointerEvent<HTMLElement>, row: HTMLElement) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLElement>) => void;
+  /** The start time this row had before the last move, when the move changed it. */
+  was?: TimeChange;
+}
+
 export interface ActivityItemProps {
   /** Identity for the list motion (data-flip). */
   flipKey: string;
@@ -74,6 +97,10 @@ export interface ActivityItemProps {
   onSwipeStart: () => void;
   /** A finger is down on this row (a swipe may begin). */
   onHold: (down: boolean) => void;
+  /** Reordering is on: the row is condensed and selectable. Absent otherwise. */
+  reorder?: ItemReorder;
+  /** A hold of 450 ms on the row starts reordering, and the same finger drags it. Absent for roles without the gesture. */
+  onLongPress?: (start: DragStart, row: HTMLElement) => void;
   headerRef?: (el: HTMLButtonElement | null) => void;
   children?: ReactNode;
 }
@@ -119,6 +146,8 @@ export function ActivityItem(props: ActivityItemProps) {
     onOpenChange,
     onSwipeStart,
     onHold,
+    reorder,
+    onLongPress,
     headerRef,
     children,
   } = props;
@@ -126,6 +155,7 @@ export function ActivityItem(props: ActivityItemProps) {
   const bodyId = useId();
   const syncInfo = sync ? ROW_SYNC[sync] : null;
 
+  const liRef = useRef<HTMLLIElement>(null);
   const slideRef = useRef<HTMLDivElement>(null);
   const startActions = useRef<HTMLDivElement>(null);
   const endActions = useRef<HTMLDivElement>(null);
@@ -144,6 +174,20 @@ export function ActivityItem(props: ActivityItemProps) {
   motionRef.current = motion;
   const callbacks = useRef({ onOpenChange, onSwipeStart, onHold });
   callbacks.current = { onOpenChange, onSwipeStart, onHold };
+  const longPress = useRef(onLongPress);
+  longPress.current = onLongPress;
+  const press = useLongPress({
+    enabled: Boolean(onLongPress),
+    target: liRef,
+    motion,
+    onFire: (start) => {
+      // The hold became a drag: it is no swipe and no tap, and nothing waits on a finger any more.
+      drag.current = null;
+      callbacks.current.onHold(false);
+      suppressClick.current = true;
+      if (liRef.current) longPress.current?.(start, liRef.current);
+    },
+  });
 
   const paint = useCallback((signed: number) => {
     offset.current = signed;
@@ -219,10 +263,15 @@ export function ActivityItem(props: ActivityItemProps) {
   };
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (!swipeable || !event.isPrimary) return;
+    if (!event.isPrimary || (!swipeable && !onLongPress)) return;
     const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
     if (!touch && (event.button !== 0 || window.matchMedia?.(DESKTOP_QUERY).matches)) return;
     suppressClick.current = false;
+    const target = event.target as Element;
+    const textField = Boolean(target.closest?.(TEXT_FIELD));
+    // A hold on the row itself starts reordering. A press on a button in the expanded body does not.
+    if (onLongPress && !textField && target.closest?.('.v3-act-h')) press.down(event);
+    if (!swipeable) return;
     spring.current?.stop();
     spring.current = null;
     const current = offset.current;
@@ -230,7 +279,7 @@ export function ActivityItem(props: ActivityItemProps) {
       pointerId: event.pointerId,
       x0: event.clientX,
       y0: event.clientY,
-      textField: Boolean((event.target as Element).closest?.(TEXT_FIELD)),
+      textField,
       startAmount: Math.min(Math.abs(current), SWIPE_WIDTH[current > 0 ? 'start' : 'end']),
       side: current === 0 ? null : current > 0 ? 'start' : 'end',
       locked: false,
@@ -240,6 +289,7 @@ export function ActivityItem(props: ActivityItemProps) {
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    press.move(event);
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId || !swipeable) return;
     const dx = event.clientX - d.x0;
@@ -257,6 +307,7 @@ export function ActivityItem(props: ActivityItemProps) {
       }
       d.locked = true;
       d.side = side;
+      press.cancel();
       suppressClick.current = true;
       try {
         (event.currentTarget as Element).setPointerCapture?.(event.pointerId);
@@ -285,11 +336,13 @@ export function ActivityItem(props: ActivityItemProps) {
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    press.cancel();
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId) return;
     release(velocity(event.timeStamp));
   };
   const onPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    press.cancel();
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId) return;
     release(0);
@@ -370,10 +423,12 @@ export function ActivityItem(props: ActivityItemProps) {
 
   return (
     <li
-      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past')}
-      data-open={expanded}
+      ref={liRef}
+      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', reorder?.was && 'v3-act-changed')}
+      data-open={expanded && !reorder}
       data-flip={flipKey}
       data-swipe={open ?? undefined}
+      data-selected={reorder?.selected || undefined}
     >
       {buttons}
       <div
@@ -390,9 +445,11 @@ export function ActivityItem(props: ActivityItemProps) {
           ref={headerRef}
           type="button"
           className="v3-act-h"
-          aria-expanded={expanded}
-          aria-controls={expanded && children ? bodyId : undefined}
-          onClick={onToggle}
+          aria-expanded={reorder ? undefined : expanded}
+          aria-pressed={reorder ? reorder.selected : undefined}
+          aria-controls={!reorder && expanded && children ? bodyId : undefined}
+          onClick={reorder ? reorder.onSelect : onToggle}
+          onKeyDown={reorder?.onKeyDown}
         >
           <span className="v3-act-time">
             <span className="v3-act-start">{start}</span>
@@ -404,7 +461,15 @@ export function ActivityItem(props: ActivityItemProps) {
               {sync === 'saving' ? <Dot hollow /> : null}
               <span>{title}</span>
             </span>
-            {people ? <span className="v3-act-ppl">{people}</span> : null}
+            {reorder?.was ? (
+              <span className="v3-act-ppl v3-act-was">
+                {reorder.was.direction === 'earlier' ? <ArrowUpIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowDownIcon aria-hidden="true" className="v3-ic-s" />}
+                <VisuallyHidden>{reorder.was.direction === 'earlier' ? 'Earlier. ' : 'Later. '}</VisuallyHidden>
+                Was {reorder.was.was}
+              </span>
+            ) : people ? (
+              <span className="v3-act-ppl">{people}</span>
+            ) : null}
             {sub ? <span className="v3-act-sub">{sub}</span> : null}
             {change ? <span className="v3-act-chg">{change}</span> : null}
             {syncInfo ? (
@@ -415,7 +480,20 @@ export function ActivityItem(props: ActivityItemProps) {
           </span>
           <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
         </button>
-        {expanded && children ? (
+        {reorder ? (
+          <span
+            className="v3-act-grip"
+            aria-hidden="true"
+            onPointerDown={(event) => {
+              // The handle drags at once. It is not a swipe, a hold or a tap on the row.
+              event.stopPropagation();
+              if (liRef.current && event.isPrimary) reorder.onGripDown(event, liRef.current);
+            }}
+          >
+            <Bars2Icon className="v3-ic" />
+          </span>
+        ) : null}
+        {!reorder && expanded && children ? (
           <div className="v3-act-b" id={bodyId}>
             {children}
           </div>

@@ -113,7 +113,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     const menu = await openActivityMenu('Runsheet Huddle');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Duplicate', 'Delete']);
+    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Reorder activities', 'Duplicate', 'Delete']);
     expect(items[0]).toHaveAttribute('aria-disabled', 'true');
     expect(items[1]).not.toHaveAttribute('aria-disabled');
     fireEvent.keyDown(menu, { key: 'Escape' });

@@ -81,3 +81,31 @@ export const workspaceMotionFixtures: Record<string, ComponentType> = {
   'MG-47': screen({ service: 'sun9b', swiped: { id: 4, side: 'end' } }),
   'MG-48': screen({ service: 'sun9b', swiped: { id: 3, side: 'end' } }),
 };
+
+/**
+ * Reordering renders (SPEC 14.5, 14.15, renders/MG-07 to MG-16, MG-18, MG-43, MG-46, MG-D1 to MG-D4). The states
+ * a gesture passes through are posed: a press, a row in the air, a drop over the header. The viewport (mobile,
+ * 320, 1440) and the reduced-motion setting come from the capture, except MG-43, which plays reduced itself.
+ */
+const MC2_UP = [{ id: ACT.mc2, from: 8, to: 7 }];
+const OFFLINE_MC2 = { service: 'sun9b' as const, offline: true, queue: 1, reorder: { selected: ACT.mc2, moves: MC2_UP } };
+export const reorderFixtures: Record<string, ComponentType> = {
+  'MG-07': screen({ service: 'sun9b', pressing: ACT.mc1 }),
+  'MG-08': screen({ service: 'sun9b', reorder: { selected: ACT.mc2 } }),
+  'MG-09': screen({ service: 'sun9b', reorder: { carry: { id: ACT.mc1, to: 3, below: 53 } } }),
+  'MG-10': screen({ service: 'sun9b', reorder: { carry: { id: ACT.mc1, to: 3, over: true } } }),
+  'MG-11': screen({ service: 'sun9b', reorder: { selected: ACT.mc2, moves: MC2_UP } }),
+  'MG-12': screen({ service: 'sun9b', view: 'audio', reorder: { selected: ACT.teamsPrep, moves: [{ id: ACT.teamsPrep, from: 2, to: 3 }] } }),
+  'MG-13': screen(OFFLINE_MC2),
+  'MG-14': screen({ service: 'sun9b', queue: 1, saveFail: true, reorder: { selected: ACT.mc2, moves: MC2_UP } }),
+  'MG-18': screen({ service: 'sun9b', tip: true }),
+  'MG-43': screen({ service: 'sun9b', motion: 'reduced', reorder: { carry: { id: ACT.mc1, to: 4, below: -5 } } }),
+  'MG-46': screen({ service: 'sun9b', reorder: { selected: ACT.mc2, moves: MC2_UP } }),
+  'MG-D1': screen({ service: 'sun9b', expanded: [ACT.teamsPrep], rowMenu: ACT.teamsPrep }),
+  'MG-D2': screen({ service: 'sun9b', reorder: { selected: ACT.mc2, moves: MC2_UP } }),
+  'MG-D3': screen({ service: 'sun9b', reorder: { carry: { id: ACT.mc2, to: 7, below: -50 } } }),
+  'MG-D4': screen({ service: 'sun9b', open: 'more' }),
+  // MG-15 and MG-16 play a remote change landing under the reordering state: they live with change awareness.
+  'MG-15': dynamic(() => import('@/v3/awareness/fixtures/screens').then((m) => m.MG15RemoteHeldWhileReordering)),
+  'MG-16': dynamic(() => import('@/v3/awareness/fixtures/screens').then((m) => m.MG16RemoteAppliedAfterDone)),
+};
