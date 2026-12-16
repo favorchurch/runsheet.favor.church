@@ -23,4 +23,5 @@ export const editorMotionFixtures: Record<string, ComponentType> = {
   'MG-34': dynamic(() => screens().then((m) => m.MG34EditorReturnMid)),
   'MG-D6': dynamic(() => screens().then((m) => m.MG33EditorOpen)),
   'MG-T3': dynamic(() => screens().then((m) => m.MG33EditorOpen)),
+  'MG-T3-mid': dynamic(() => screens().then((m) => m.MGT3PanelSlideMid)),
 };

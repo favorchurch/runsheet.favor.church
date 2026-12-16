@@ -154,7 +154,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
 
           <div className="v3-field">
             <SongField
-              song={songs[0]}
+              songs={songs}
               songItemId={activity.songItemId}
               status={status(SONG_FIELD_KEY)}
               online={online}
@@ -366,7 +366,7 @@ function PeopleField({
 }
 
 function SongField({
-  song,
+  songs,
   songItemId,
   status,
   online,
@@ -374,7 +374,7 @@ function SongField({
   onPick,
   onRemove,
 }: {
-  song?: WorkspaceSong;
+  songs: readonly WorkspaceSong[];
   songItemId: number | null;
   status: ReactNode;
   online: boolean;
@@ -389,23 +389,27 @@ function SongField({
     setOpen(false);
     addRef.current?.focus();
   };
-  const title = song?.title ?? (songItemId !== null ? 'Song from the library' : null);
+  /** A song the library no longer names still shows as a card, so it can be removed. */
+  const shown: readonly Pick<WorkspaceSong, 'id' | 'title' | 'key'>[] =
+    songs.length > 0 ? songs : songItemId !== null ? [{ id: songItemId, title: 'Song from the library' }] : [];
   return (
     <>
       <div className="v3-lab">
         <span>Songs</span>
         {status}
       </div>
-      {title ? (
+      {shown.length > 0 ? (
         <ul className="v3-ws-songs v3-ed-songs">
-          <li>
-            <span className="v3-ws-song">
-              <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-              <span className="v3-ws-trunc">{title}</span>
-              {song?.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
-            </span>
-            <IconButton label={`Remove ${title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
-          </li>
+          {shown.map((song) => (
+            <li key={song.id}>
+              <span className="v3-ws-song">
+                <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                <span className="v3-ws-trunc">{song.title}</span>
+                {song.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
+              </span>
+              <IconButton label={`Remove ${song.title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
+            </li>
+          ))}
         </ul>
       ) : null}
       {search && songItemId === null ? (

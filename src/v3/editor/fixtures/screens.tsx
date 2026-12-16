@@ -158,6 +158,11 @@ export function MG33EditorOpen() {
   return <EditingWorkspace quiet mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 1, opacity: 1 } }} />;
 }
 
+/** MG-T3 at 834 px, gallery only: the panel half way across from the right, the scrim half in. Not a reference render. */
+export function MGT3PanelSlideMid() {
+  return <EditingWorkspace quiet mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'grow', progress: 0.5, opacity: 1 } }} />;
+}
+
 /** MG-34 "Editor collapsing back into the row, mid-transition", content already fading. */
 export function MG34EditorReturnMid() {
   return <EditingWorkspace quiet mode="ok" initial={{ ...FAST_SONGS, pose: { kind: 'collapse', progress: 0.8, opacity: 0.35 } }} />;
