@@ -12,8 +12,6 @@ src: agent
 touches:
   - src/lib/runsheetChannelAccess.ts
   - src/lib/runsheetAccessPolicy.ts
-  - src/lib/runsheetChannelAccess.ts
-  - src/lib/runsheetAccessPolicy.ts
 ---
 
 ## Decided
