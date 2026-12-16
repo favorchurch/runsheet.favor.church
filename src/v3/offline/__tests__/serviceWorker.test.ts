@@ -81,7 +81,8 @@ function fakeCaches() {
       }
       return undefined;
     },
-    urls: () => [...stores.values()].flatMap((s) => [...s.keys()]),
+    /** Every stored URL except the worker's own bookkeeping cache. */
+    urls: () => [...stores].filter(([name]) => name !== 'runsheet-v3-meta').flatMap(([, s]) => [...s.keys()]),
   };
 }
 
@@ -147,6 +148,8 @@ function boot(
 }
 
 const offline = () => Promise.reject(new TypeError('Failed to fetch'));
+/** The release caches in storage, without the worker's own bookkeeping cache. */
+const releaseCaches = async (caches: ReturnType<typeof fakeCaches>) => (await caches.keys()).filter((name) => name !== 'runsheet-v3-meta').sort();
 
 describe('v3 service worker', () => {
   it('uses the same IndexedDB name as the offline store', () => {
@@ -162,8 +165,8 @@ describe('v3 service worker', () => {
       const two = boot(shellNetwork, { release: '2.1.1-bbb' });
       await one.dispatch('install');
       await two.dispatch('install');
-      expect(await one.caches.keys()).toEqual(['runsheet-v3-shell-2.1.0-aaa']);
-      expect(await two.caches.keys()).toEqual(['runsheet-v3-shell-2.1.1-bbb']);
+      expect(await releaseCaches(one.caches)).toEqual(['runsheet-v3-shell-2.1.0-aaa']);
+      expect(await releaseCaches(two.caches)).toEqual(['runsheet-v3-shell-2.1.1-bbb']);
       expect(renderServiceWorker('2.1.0-aaa')).not.toBe(renderServiceWorker('2.1.1-bbb'));
     });
 
@@ -181,7 +184,7 @@ describe('v3 service worker', () => {
       const next = boot(shellNetwork, { release: '2.1.1-bbb', caches: shared });
       await next.dispatch('install');
       await next.dispatch('activate');
-      expect((await shared.keys()).sort()).toEqual(['runsheet-v3-shell-2.1.1-bbb', 'someone-elses-cache']);
+      expect(await releaseCaches(shared)).toEqual(['runsheet-v3-shell-2.1.1-bbb', 'someone-elses-cache']);
       expect(next.self.clients.claim).toHaveBeenCalled();
     });
 
@@ -249,7 +252,7 @@ describe('v3 service worker', () => {
         await next.dispatch('activate');
         up = true;
         await next.dispatch('message', { type: 'cache-shell' });
-        expect((await shared.keys()).sort()).toEqual(['runsheet-v3-shell-2.1.1-bbb', 'someone-elses-cache']);
+        expect(await releaseCaches(shared)).toEqual(['runsheet-v3-shell-2.1.1-bbb', 'someone-elses-cache']);
         up = false;
         const { response } = await next.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
         expect(await response!.text()).toBe(SHELL_HTML);
@@ -260,7 +263,133 @@ describe('v3 service worker', () => {
         const next = boot(network, { release: '2.1.1-bbb', caches: shared });
         await next.dispatch('install');
         await next.dispatch('activate');
-        expect(await shared.keys()).toEqual(['runsheet-v3-shell-2.1.1-bbb']);
+        expect(await releaseCaches(shared)).toEqual(['runsheet-v3-shell-2.1.1-bbb']);
+      });
+
+      it('deletes the recorded old caches after a worker restart, and nothing that appeared later', async () => {
+        const shared = await installOld();
+        up = false;
+        const next = boot(network, { release: '2.1.1-bbb', caches: shared });
+        await next.dispatch('install');
+        await next.dispatch('activate');
+        // A still newer release installs next to it (its shell is stored) after this one activated.
+        up = true;
+        const newest = boot(network, { release: '2.1.2-ccc', caches: shared });
+        await newest.dispatch('install');
+        up = false;
+        // The worker is stopped and started again: only durable state is left.
+        const restarted = boot(network, { release: '2.1.1-bbb', caches: shared });
+        up = true;
+        await restarted.dispatch('message', { type: 'cache-shell' });
+        const names = await shared.keys();
+        expect(names).not.toContain(OLD);
+        expect(names).toEqual(expect.arrayContaining(['runsheet-v3-shell-2.1.1-bbb', 'runsheet-v3-shell-2.1.2-ccc']));
+      });
+
+      it('does not delete anything at install, even when the new shell stored fine', async () => {
+        const shared = await installOld();
+        const next = boot(network, { release: '2.1.1-bbb', caches: shared });
+        await next.dispatch('install');
+        expect(await shared.keys()).toEqual(expect.arrayContaining([OLD, 'runsheet-v3-shell-2.1.1-bbb']));
+      });
+
+      it('an older worker activating late does not delete the caches of a newer release', async () => {
+        const shared = fakeCaches();
+        const older = boot(network, { release: '2.1.1-bbb', caches: shared });
+        const newer = boot(network, { release: '2.1.2-ccc', caches: shared });
+        await older.dispatch('install');
+        await newer.dispatch('install');
+        await older.dispatch('activate');
+        expect(await shared.keys()).toEqual(expect.arrayContaining(['runsheet-v3-shell-2.1.2-ccc']));
+        await newer.dispatch('activate');
+        expect(await releaseCaches(shared)).toEqual(['runsheet-v3-shell-2.1.2-ccc']);
+      });
+    });
+
+    describe('two releases whose workers overlap', () => {
+      const OLD = 'runsheet-v3-shell-2.1.1-bbb';
+      const NEW = 'runsheet-v3-shell-2.1.2-ccc';
+      const NEW_HTML = SHELL_HTML.replace('page-3.js', 'page-new.js');
+      const OLD_HTML = SHELL_HTML.replace('page-3.js', 'page-old.js');
+      /** A network whose /offline answer is held until released, so a test decides which worker finishes first. */
+      const held = (html: string) => {
+        let release: () => void = () => undefined;
+        const gate = new Promise<void>((resolve) => (release = resolve));
+        const network = async (input: string | FakeRequest) => {
+          const url = typeof input === 'string' ? input : input.url;
+          if (url !== '/offline') return new FakeResponse('asset');
+          await gate;
+          return new FakeResponse(html);
+        };
+        return { network, release };
+      };
+      const settled = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+      /** What the device shows with no network, through a worker of the given release that shares the storage. */
+      const offlinePage = async (shared: ReturnType<typeof fakeCaches>, release: string) => {
+        const sw = boot(offline, { release, caches: shared });
+        const { response } = await sw.dispatchFetch(request('/services/2291', { mode: 'navigate' }));
+        return response!.text();
+      };
+      const running = async () => {
+        const shared = fakeCaches();
+        const live = boot(async (input) => new FakeResponse(input === '/offline' ? OLD_HTML : 'asset'), { release: '2.1.1-bbb', caches: shared });
+        await live.dispatch('install');
+        await live.dispatch('activate');
+        return { shared };
+      };
+
+      it('the old worker finishing its refresh before the new install does, leaves both releases whole', async () => {
+        const { shared } = await running();
+        const oldRefresh = held(OLD_HTML);
+        const oldWorker = boot(oldRefresh.network, { release: '2.1.1-bbb', caches: shared });
+        const newInstall = held(NEW_HTML);
+        const newWorker = boot(newInstall.network, { release: '2.1.2-ccc', caches: shared });
+        const installing = newWorker.dispatch('install');
+        await settled();
+        const refreshing = oldWorker.dispatch('message', { type: 'cache-shell', force: true });
+        await settled();
+        oldRefresh.release();
+        await refreshing;
+        expect(await shared.keys()).toEqual(expect.arrayContaining([OLD, NEW]));
+        expect(await offlinePage(shared, '2.1.1-bbb')).toBe(OLD_HTML);
+        newInstall.release();
+        await installing;
+        await newWorker.dispatch('activate');
+        expect(await releaseCaches(shared)).toEqual([NEW]);
+        expect(await offlinePage(shared, '2.1.2-ccc')).toBe(NEW_HTML);
+      });
+
+      it('the new worker installing and activating before the old refresh finishes keeps the new release', async () => {
+        const { shared } = await running();
+        const oldRefresh = held(OLD_HTML);
+        const oldWorker = boot(oldRefresh.network, { release: '2.1.1-bbb', caches: shared });
+        const refreshing = oldWorker.dispatch('message', { type: 'cache-shell', force: true });
+        await settled();
+        const newWorker = boot(async (input) => new FakeResponse(input === '/offline' ? NEW_HTML : 'asset'), { release: '2.1.2-ccc', caches: shared });
+        await newWorker.dispatch('install');
+        await newWorker.dispatch('activate');
+        expect(await releaseCaches(shared)).toEqual([NEW]);
+        // The old worker finishes after the new release activated and took the old caches away.
+        oldRefresh.release();
+        await refreshing;
+        expect(await releaseCaches(shared)).toEqual([NEW]);
+        expect(await shared.match('/offline', { cacheName: NEW })).toBeDefined();
+        expect(await offlinePage(shared, '2.1.2-ccc')).toBe(NEW_HTML);
+      });
+
+      it('an old refresh that finishes while the new install has not stored its shell leaves a servable page', async () => {
+        const { shared } = await running();
+        const oldRefresh = held(OLD_HTML);
+        const oldWorker = boot(oldRefresh.network, { release: '2.1.1-bbb', caches: shared });
+        const newWorker = boot(async (input) => (input === '/offline' ? offline() : new FakeResponse('asset')), { release: '2.1.2-ccc', caches: shared });
+        const refreshing = oldWorker.dispatch('message', { type: 'cache-shell', force: true });
+        await newWorker.dispatch('install');
+        await newWorker.dispatch('activate');
+        oldRefresh.release();
+        await refreshing;
+        expect(await shared.keys()).toEqual(expect.arrayContaining([OLD]));
+        expect(await offlinePage(shared, '2.1.1-bbb')).toBe(OLD_HTML);
+        expect(await offlinePage(shared, '2.1.2-ccc')).toBe(OLD_HTML);
       });
     });
 
@@ -268,7 +397,7 @@ describe('v3 service worker', () => {
       const sw = boot(shellNetwork, { release: '2.1.1-bbb' });
       await sw.dispatchFetch(request('/_next/static/chunks/app-123.js'));
       await sw.dispatch('activate');
-      expect(await sw.caches.keys()).toEqual(['runsheet-v3-static-2.1.1-bbb']);
+      expect(await releaseCaches(sw.caches)).toEqual(['runsheet-v3-static-2.1.1-bbb']);
     });
 
     it('only accepts a plain release string, so it cannot break out of the script', () => {
@@ -297,6 +426,7 @@ describe('v3 service worker', () => {
     const { intercepted } = await sw.dispatchFetch(req);
     expect(intercepted).toBe(false);
     expect(sw.caches.urls()).toEqual([]);
+    expect(await sw.caches.keys()).toEqual([]);
   });
 
   it('sends page navigations to the network and caches nothing from them', async () => {
@@ -451,11 +581,12 @@ describe('v3 service worker', () => {
     expect(sw.deleted).toEqual([OFFLINE_DB_NAME]);
   });
 
-  it('drops caches from older versions when it activates', async () => {
+  it('drops caches from older versions when it activates with its shell stored', async () => {
     const sw = boot(async () => new FakeResponse(SHELL_HTML));
+    await sw.dispatch('install');
     await (await sw.caches.open('runsheet-v3-static-v0')).put('/x.js', new FakeResponse('old'));
     await (await sw.caches.open('someone-elses-cache')).put('/y.js', new FakeResponse('keep'));
     await sw.dispatch('activate');
-    expect(await sw.caches.keys()).toEqual(['someone-elses-cache']);
+    expect(await releaseCaches(sw.caches)).toEqual(['runsheet-v3-shell-2.1.1-abc123', 'someone-elses-cache']);
   });
 });

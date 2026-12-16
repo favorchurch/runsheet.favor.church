@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
-import { v3HeartbeatPresence } from './awareness';
+import { v3GetChannelAwareness, v3HeartbeatPresence } from './awareness';
 import { v3GetChangeLog } from './changeLog';
 
 jest.mock('server-only', () => ({}));
@@ -55,6 +55,15 @@ describe('the actions the client calls on a timer add no live Grow schedule read
     }
     // The gate still consults the Grow schedules (a cached read per check), never a live one.
     expect(scheduleReads()).toHaveLength(8);
+    expect(scheduleReads().filter(([, , noCache]) => noCache)).toEqual([]);
+  });
+
+  it('retries awareness (the start() retry on the timer) without one uncached schedule read', async () => {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const awareness = await v3GetChannelAwareness(2291);
+      expect(awareness).toMatchObject({ success: true, available: true });
+    }
+    expect(scheduleReads()).toHaveLength(3);
     expect(scheduleReads().filter(([, , noCache]) => noCache)).toEqual([]);
   });
 });

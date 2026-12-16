@@ -248,7 +248,8 @@ export async function v3GetSeenMarker(channelId: number): Promise<V3SeenMarkerAc
  * for a runsheet channel. Returns an explicit unavailable state when the store is not configured.
  */
 export async function v3GetChannelAwareness(channelId: number): Promise<V3AwarenessActionResult> {
-  const access = await requireV3ChannelViewAccess(channelId);
+  // The client retries this on its timer while the first load keeps failing, so it reads Grow schedules cached.
+  const access = await requireV3ChannelViewAccess(channelId, { cachedGrowSchedules: true });
   if (!access.allowed) {
     return { success: false, available: false, error: access.error };
   }
