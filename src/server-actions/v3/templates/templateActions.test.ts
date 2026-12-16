@@ -36,7 +36,7 @@ type Campus = 'MNL' | 'BNE';
 function editor(campus: Campus, extraRoles: Record<string, string[]> = {}) {
   return {
     rolesMap: { editor: ['7001'], viewer: ['7001'], ...extraRoles },
-    access: { runsheetCampuses: [campus], runsheetEditCampuses: [campus] },
+    access: { runsheetCampuses: [campus], runsheetEditCampuses: [campus], teamRunsheetCampuses: [campus] },
   } as any;
 }
 function viewer(campus: Campus) {

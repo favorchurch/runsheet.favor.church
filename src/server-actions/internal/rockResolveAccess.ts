@@ -436,6 +436,9 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
   const rolesMap: AuthRolesMap = {};
   const runsheetCampuses = new Set<string>();
   const runsheetEditCampuses = new Set<string>();
+  const teamRunsheetCampuses = new Set<string>();
+  const kidsTeamCampuses = new Set<string>();
+  const growTeamCampuses = new Set<string>();
   let isMinistryTeamVolunteer = false;
   let rosterLookupFailed = false;
   const membershipCountsByGroupType: Record<number, number> = {};
@@ -521,6 +524,9 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     if (policy.viewerGroupIds.length > 0) rolesMap.viewer = policy.viewerGroupIds;
     for (const campus of policy.runsheetCampuses) runsheetCampuses.add(campus);
     for (const campus of policy.runsheetEditCampuses) runsheetEditCampuses.add(campus);
+    for (const campus of policy.teamRunsheetCampuses) teamRunsheetCampuses.add(campus);
+    for (const campus of policy.kidsTeamCampuses) kidsTeamCampuses.add(campus);
+    for (const campus of policy.growTeamCampuses) growTeamCampuses.add(campus);
 
     // Grow Course and rostered-only access only ever add to the roles
     // above. Any Rock failure here grants neither, rather than failing the
@@ -582,6 +588,9 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
       departmentHeadSections: [],
       runsheetCampuses: Array.from(runsheetCampuses),
       runsheetEditCampuses: Array.from(runsheetEditCampuses),
+      teamRunsheetCampuses: Array.from(teamRunsheetCampuses),
+      kidsTeamCampuses: Array.from(kidsTeamCampuses),
+      growTeamCampuses: Array.from(growTeamCampuses),
       isMinistryTeamVolunteer,
     },
     isMinistryTeamVolunteer,
