@@ -73,6 +73,22 @@ export function filterGroups(groups: ServiceGroupView[], filter: ListFilter): Se
     .filter((group) => group.services.length > 0);
 }
 
+/**
+ * The second line of the Services page bar (SPEC 14.21 T3): "Manila campus", or with several campuses
+ * how many services the chosen one lists. Loading, empty and error keep the campus line.
+ */
+export function servicesSubLine(opts: {
+  campus: RunsheetCampusCode | null;
+  multiCampus: boolean;
+  /** Services the chosen campus lists, archived left out. */
+  openable: number;
+  error?: boolean;
+}): string | undefined {
+  if (!opts.campus) return undefined;
+  if (!opts.multiCampus || opts.error || opts.openable === 0) return `${CAMPUS_NAMES[opts.campus]} campus`;
+  return `${opts.openable} ${opts.openable === 1 ? 'service' : 'services'} you can open`;
+}
+
 /** "9AM" -> "9:00 AM", "6:30pm" -> "6:30 PM". Anything else is returned as it is. */
 export function formatClock(label: string): string {
   const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\s*$/i.exec(label || '');

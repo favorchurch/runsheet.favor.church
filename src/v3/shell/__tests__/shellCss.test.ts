@@ -96,8 +96,13 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     expect(row).not.toMatch(/space-between/);
   });
 
-  it('relies on the V3 reduced-motion rule to stop every transition', () => {
+  it('relies on the V3 reduced-motion rule to stop every transition, and keeps only the body fade', () => {
     expect(v3Css).toMatch(/@media \(prefers-reduced-motion: reduce\)[\s\S]*transition: none !important/);
-    expect(shellCss).not.toMatch(/!important/);
+    // The one exception is the 100 ms linear body fade (SPEC 14.3): !important appears nowhere else.
+    const outside = shellCss.replace(media(shellCss, 'prefers-reduced-motion: reduce'), '');
+    expect(outside).not.toMatch(/!important/);
+    const reduced = media(shellCss, 'prefers-reduced-motion: reduce');
+    expect(reduced).toMatch(/animation: v3-body-in 100ms linear !important/);
+    expect(reduced).toMatch(/animation: v3-body-out 100ms linear forwards !important/);
   });
 });
