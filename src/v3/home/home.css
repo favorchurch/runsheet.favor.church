@@ -101,6 +101,20 @@
   .v3 .v3-only-desk {
     display: none;
   }
+  /*
+   * Planners who serve: the strip is read with the roster, so it renders inside the side column.
+   * Flattening that column lets it lead the page here, where it used to sit above the columns.
+   */
+  .v3 .v3-cols-plan {
+    display: flex;
+    flex-direction: column;
+  }
+  .v3 .v3-cols-plan > .v3-side {
+    display: contents;
+  }
+  .v3 .v3-cols-plan .v3-serve-strip {
+    order: -1;
+  }
 }
 @media (min-width: 900px) {
   .v3 .v3-only-mob {

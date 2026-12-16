@@ -3,6 +3,7 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { invalidateServiceCaches } from '@/v3/actions/server/invalidateService';
 
 /** Rock throttles bursts, so item deletes go out a few at a time rather than all at once. */
 const ITEM_DELETE_BATCH_SIZE = 5;
@@ -46,6 +47,8 @@ export async function rockDeleteServiceRunsheet(channelId: number): Promise<{
     // partial failure finishes the job instead of erroring).
     await rockDelete(`/ContentChannels/${channelId}`, undefined, [404]);
 
+    // The channel is gone: drop its shared plan and the cached screens that listed it.
+    invalidateServiceCaches(channelId);
     return { success: true };
   } catch (err: any) {
     console.error('Error deleting runsheet content channel:', err);

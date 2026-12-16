@@ -24,18 +24,18 @@ export interface LoadedRoster {
   version: string;
 }
 
+/** Everything about a roster read that needs no read: the page header and the shape of the screen. */
+export type RosterFrame = Omit<LoadedRoster, 'data'>;
+
 /**
- * Reads the signed-in person's roster from the start of this month for a year, on their home
- * campus clock. getMyAssignments re-checks who is signed in and only returns their own attendances.
+ * The campus-local facts of a roster read, from the signed-in person and the clock alone. A page
+ * renders its header from this at once and streams `loadRosterData` into its sections.
  */
-export async function loadRoster(user: AuthUser, now: Date = new Date()): Promise<LoadedRoster> {
+export function rosterFrame(user: AuthUser, now: Date = new Date()): RosterFrame {
   const campus = runsheetHomeCampus(user);
   const today = campusToday(campus, now);
   const first = monthOf(today);
   const last = addMonths(first, ROSTER_MONTHS);
-  const from = `${first}-01`;
-  const to = addIsoDays(`${addMonths(last, 1)}-01`, -1);
-  const result = await getMyAssignments({ from, to });
   const loadedAt = new Intl.DateTimeFormat('en-US', {
     timeZone: campusTimeZone(campus),
     hour: 'numeric',
@@ -45,9 +45,28 @@ export async function loadRoster(user: AuthUser, now: Date = new Date()): Promis
     today,
     campus,
     campusName: campus ? CAMPUS_NAMES[campus] : '',
-    data: result.success ? { state: 'ready', assignments: result.assignments } : { state: 'error' },
     months: { first, last },
     loadedAt,
     version: now.toISOString(),
   };
+}
+
+/**
+ * Reads the signed-in person's roster for the frame's months. getMyAssignments re-checks who is
+ * signed in and only returns their own attendances.
+ */
+export async function loadRosterData({ months }: Pick<RosterFrame, 'months'>): Promise<RosterData> {
+  const from = `${months.first}-01`;
+  const to = addIsoDays(`${addMonths(months.last, 1)}-01`, -1);
+  const result = await getMyAssignments({ from, to });
+  return result.success ? { state: 'ready', assignments: result.assignments } : { state: 'error' };
+}
+
+/**
+ * Reads the signed-in person's roster from the start of this month for a year, on their home
+ * campus clock, and waits for all of it.
+ */
+export async function loadRoster(user: AuthUser, now: Date = new Date()): Promise<LoadedRoster> {
+  const frame = rosterFrame(user, now);
+  return { ...frame, data: await loadRosterData(frame) };
 }

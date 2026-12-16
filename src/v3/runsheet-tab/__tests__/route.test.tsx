@@ -47,8 +47,11 @@ const CHANNELS = [
   { id: 2300, name: 'MNL Sunday Service // December 20, 2026 // 9AM', time: '9AM' },
 ];
 
+/** The page, then the content it streams behind its skeleton, rendered the way the server resolves it. */
 async function open(searchParams: { service?: string | string[] } = {}) {
-  render(await RunsheetTabPage({ searchParams: Promise.resolve(searchParams) }));
+  const page = await RunsheetTabPage({ searchParams: Promise.resolve(searchParams) });
+  const content = page.props.children;
+  render(await content.type(content.props));
 }
 
 // The 9:00 AM service runs 8:00 to 10:46, the 11:00 AM one 10:00 to 12:46.
@@ -85,6 +88,16 @@ describe('/runsheet', () => {
     expect(mockUser).toHaveBeenCalledWith('/runsheet');
     expect(mockChannels).not.toHaveBeenCalled();
     expect(mockPlan).not.toHaveBeenCalled();
+  });
+
+  it('shows the workspace skeleton (header without Back) as the fallback while the service is read', async () => {
+    const page = await RunsheetTabPage({ searchParams: Promise.resolve({}) });
+    // The gate has passed, and nothing has been read yet: the data is read inside the streamed content.
+    expect(mockUser).toHaveBeenCalledWith('/runsheet');
+    expect(mockChannels).not.toHaveBeenCalled();
+    render(page.props.fallback);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Loading the runsheet');
+    expect(screen.queryByRole('link', { name: 'Back to Services' })).not.toBeInTheDocument();
   });
 
   it("opens today's running service in the workspace, without Back, the title a picker for the others", async () => {

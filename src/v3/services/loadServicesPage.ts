@@ -8,7 +8,7 @@ import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails'
 import type { AuthUser } from '@/types/AuthUser';
 import { templateUpdated, type TemplateView } from '@/v3/templates/model';
 import { formatShortDate, serviceRowTitle } from './model';
-import type { ServiceSource, ServicesPageData } from './types';
+import type { ServiceSource, ServicesListData, ServicesPageData, ServicesTemplates } from './types';
 
 /** Activity counts are read for every template, this many Rock reads at a time. */
 export const COUNT_CONCURRENCY = 6;
@@ -38,14 +38,14 @@ async function activityCount(id: number): Promise<number | null> {
   }
 }
 
-/**
- * Everything the Services screen shows, read per request with the signed-in person's own access:
- * the list (archived included for planners; the screen hides it until asked), what New service
- * may offer, and the templates with their activity counts.
- */
 export const PLANNING_ERROR = 'Planning options could not be loaded from Rock. Reload to try again.';
 
-export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData> {
+/**
+ * The list half of the Services screen, read per request with the signed-in person's own access:
+ * the list (archived included for planners; the screen hides it until asked), what New service may
+ * offer, and the services a new template may copy. The templates come from loadServicesTemplates.
+ */
+export async function loadServicesList(user: AuthUser): Promise<ServicesListData> {
   const [list, planning] = await Promise.all([
     listServices({ archived: true }),
     getServicePlanningOptions().catch(() => ({ campuses: [], failed: true as const })),
@@ -60,31 +60,8 @@ export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData
       initialCampus: home,
       canPlan: false,
       planning: [],
-      templates: [],
       serviceSources: [],
     };
-  }
-
-  let templates: TemplateView[] = [];
-  let templatesError: string | undefined;
-  if (list.canPlan) {
-    const result = await listTemplates();
-    if (result.success) {
-      const defaults = new Set(result.defaults.map((d) => d.templateId));
-      const counts = await mapBounded(result.templates, COUNT_CONCURRENCY, (t) => activityCount(t.id));
-      templates = result.templates.map((t, i) => ({
-        id: t.id,
-        name: t.name,
-        campus: t.campus,
-        type: t.type,
-        isDefault: defaults.has(t.id),
-        activityCount: counts[i],
-        updated: templateUpdated(t.modifiedDateTime),
-        canEdit: t.canEdit,
-      }));
-    } else {
-      templatesError = 'Templates could not be loaded from Rock. Reload to try again.';
-    }
   }
 
   const serviceSources: ServiceSource[] = list.groups
@@ -106,8 +83,35 @@ export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData
     canPlan: list.canPlan,
     planning: planning.campuses,
     ...(list.canPlan && 'failed' in planning ? { planningError: PLANNING_ERROR } : {}),
-    templates,
-    templatesError,
     serviceSources,
   };
+}
+
+/**
+ * The templates with their activity counts, for planners. The slow half of the screen (one Rock
+ * read per template), so the page streams it apart from the list.
+ */
+export async function loadServicesTemplates(): Promise<ServicesTemplates> {
+  const result = await listTemplates();
+  if (!result.success) return { templates: [], templatesError: 'Templates could not be loaded from Rock. Reload to try again.' };
+  const defaults = new Set(result.defaults.map((d) => d.templateId));
+  const counts = await mapBounded(result.templates, COUNT_CONCURRENCY, (t) => activityCount(t.id));
+  const templates: TemplateView[] = result.templates.map((t, i) => ({
+    id: t.id,
+    name: t.name,
+    campus: t.campus,
+    type: t.type,
+    isDefault: defaults.has(t.id),
+    activityCount: counts[i],
+    updated: templateUpdated(t.modifiedDateTime),
+    canEdit: t.canEdit,
+  }));
+  return { templates };
+}
+
+/** Everything the Services screen shows, all read before it returns. */
+export async function loadServicesPage(user: AuthUser): Promise<ServicesPageData> {
+  const list = await loadServicesList(user);
+  const templates: ServicesTemplates = list.canPlan && !list.error ? await loadServicesTemplates() : { templates: [] };
+  return { ...list, ...templates };
 }

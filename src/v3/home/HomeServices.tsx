@@ -8,7 +8,7 @@ import {
   UserIcon,
 } from '@heroicons/react/24/outline';
 import Link from 'next/link';
-import { Dot, Tag } from '@/v3/ui';
+import { Dot, MiniLoading, Streamed, Tag, type Streamable } from '@/v3/ui';
 import { LoadError } from '@/v3/roster/LoadError';
 import { AssignmentDate } from '@/v3/roster/parts';
 import { LATER_LIMIT, type HomeChange, type HomeService, type SectionData } from './types';
@@ -65,13 +65,46 @@ export function ServicesSection({
   newServiceHref,
   onReload,
 }: {
-  services: SectionData<HomeService>;
+  services: Streamable<SectionData<HomeService>>;
   canPlan: boolean;
   today: string;
   newServiceHref: string;
   onReload?: () => void;
 }) {
   const heading = canPlan ? 'Services you plan' : 'Services you can view';
+  return (
+    <section className="v3-asg-sec" aria-labelledby="home-services">
+      <div className="v3-sec-h">
+        <h2 id="home-services">{heading}</h2>
+        {canPlan ? (
+          <Link className="v3-btn" href={newServiceHref}>
+            <PlusIcon aria-hidden="true" className="v3-ic" />
+            New service
+          </Link>
+        ) : (
+          <Link className="v3-sec-link" href="/services">
+            All services
+          </Link>
+        )}
+      </div>
+      <Streamed value={services} fallback={<MiniLoading label="Loading services" rows={4} />}>
+        {(data) => <ServicesBody services={data} canPlan={canPlan} today={today} onReload={onReload} />}
+      </Streamed>
+    </section>
+  );
+}
+
+function ServicesBody({
+  services,
+  canPlan,
+  today,
+  onReload,
+}: {
+  services: SectionData<HomeService>;
+  canPlan: boolean;
+  today: string;
+  onReload?: () => void;
+}) {
   const list = services.state === 'ready' ? services.items.filter((s) => s.date >= today) : [];
   const todays = list.filter((s) => s.date === today);
   const later = list.filter((s) => s.date > today).slice(0, LATER_LIMIT);
@@ -117,31 +150,23 @@ export function ServicesSection({
     );
   }
 
-  return (
-    <section className="v3-asg-sec" aria-labelledby="home-services">
-      <div className="v3-sec-h">
-        <h2 id="home-services">{heading}</h2>
-        {canPlan ? (
-          <Link className="v3-btn" href={newServiceHref}>
-            <PlusIcon aria-hidden="true" className="v3-ic" />
-            New service
-          </Link>
-        ) : (
-          <Link className="v3-sec-link" href="/services">
-            All services
-          </Link>
-        )}
-      </div>
-      {body}
-    </section>
-  );
+  return body;
 }
 
 /**
  * "Changed since you last looked": shown when there is something unseen, or when the changes could
  * not all be read, so a failed read is never shown as "nothing changed".
  */
-export function ChangesSection({ changes, onReload }: { changes: SectionData<HomeChange>; onReload?: () => void }) {
+export function ChangesSection({ changes, onReload }: { changes: Streamable<SectionData<HomeChange>>; onReload?: () => void }) {
+  // Most people have no changes, so the pending state is one line with no heading to take back.
+  return (
+    <Streamed value={changes} fallback={<MiniLoading label="Checking for changes" rows={1} />}>
+      {(data) => <ChangesBody changes={data} onReload={onReload} />}
+    </Streamed>
+  );
+}
+
+function ChangesBody({ changes, onReload }: { changes: SectionData<HomeChange>; onReload?: () => void }) {
   const failed = changes.state === 'error' || changes.incomplete;
   const items = changes.state === 'ready' ? changes.items : [];
   if (!failed && items.length === 0) return null;
