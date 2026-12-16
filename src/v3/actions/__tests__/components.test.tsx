@@ -132,6 +132,40 @@ describe('CompareSheet (D11)', () => {
     expect(loadPlan).toHaveBeenCalledWith(2293);
   });
 
+  it('omits Copy when the only eligible destination is identical', async () => {
+    const onCopyChanges = jest.fn();
+    render(<CompareSheet
+      plan={sourcePlan()}
+      api={api({
+        listServices: async () => ({ success: true, services: SERVICES.slice(0, 2) }),
+        loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }),
+      })}
+      now={FIXTURE_NOW}
+      onClose={() => undefined}
+      onCopyChanges={onCopyChanges}
+    />);
+    await screen.findByText('0 differences.');
+    expect(screen.queryByRole('button', { name: 'Copy changes to other services' })).not.toBeInTheDocument();
+    expect(onCopyChanges).not.toHaveBeenCalled();
+  });
+
+  it('keeps the compact Copy shortcut when a different sibling could still receive changes', async () => {
+    const onCopyChanges = jest.fn();
+    render(<CompareSheet
+      plan={sourcePlan()}
+      api={api({ loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }) })}
+      now={FIXTURE_NOW}
+      onClose={() => undefined}
+      onCopyChanges={onCopyChanges}
+    />);
+    await screen.findByText('0 differences.');
+    const copy = screen.getByRole('button', { name: 'Copy changes to other services' });
+    expect(copy).toHaveTextContent(/^Copy changes$/);
+    expect(onCopyChanges).not.toHaveBeenCalled();
+    fireEvent.click(copy);
+    expect(onCopyChanges).toHaveBeenCalledTimes(1);
+  });
+
   it('drops a slow answer for a service that is no longer picked', async () => {
     let releaseFirst: (value: { success: true; plan: ReturnType<typeof laterPlan> }) => void = () => undefined;
     const first = new Promise<{ success: true; plan: ReturnType<typeof laterPlan> }>((resolve) => (releaseFirst = resolve));

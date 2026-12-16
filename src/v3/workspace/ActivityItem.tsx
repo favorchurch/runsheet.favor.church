@@ -263,7 +263,10 @@ export function ActivityItem(props: ActivityItemProps) {
     callbacks.current.onOpenChange(next);
   };
 
+  // React bubbles events from the portaled activity menu through this row; only
+  // physical descendants should participate in the row's gesture state machine.
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     if (!event.isPrimary || (!swipeable && !onLongPress)) return;
     const touch = event.pointerType === 'touch' || event.pointerType === 'pen';
     if (!touch && (event.button !== 0 || window.matchMedia?.(DESKTOP_QUERY).matches)) return;
@@ -290,6 +293,7 @@ export function ActivityItem(props: ActivityItemProps) {
   };
 
   const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     press.move(event);
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId || !swipeable) return;
@@ -337,12 +341,14 @@ export function ActivityItem(props: ActivityItemProps) {
   };
 
   const onPointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     press.cancel();
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId) return;
     release(velocity(event.timeStamp));
   };
   const onPointerCancel = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     press.cancel();
     const d = drag.current;
     if (!d || d.pointerId !== event.pointerId) return;
@@ -351,6 +357,7 @@ export function ActivityItem(props: ActivityItemProps) {
 
   // The tap that ends a swipe is not a tap, and the first tap on an open row only closes it.
   const onClickCapture = (event: ReactMouseEvent<HTMLDivElement>) => {
+    if (!event.currentTarget.contains(event.target as Node)) return;
     if (suppressClick.current) {
       suppressClick.current = false;
       event.preventDefault();
