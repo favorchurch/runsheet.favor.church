@@ -781,14 +781,15 @@
   z-index: 0;
   color: var(--nav-ink);
 }
+/* The swipe widths and the 1px hairline below belong in tokens.css later. */
 .v3 .v3-ws-act-start {
   left: 0;
-  width: 88px;
+  width: calc(var(--touch) * 2); /* 88px, prototype --wl 88px */
   background: var(--nav-bg);
 }
 .v3 .v3-ws-act-end {
   right: 0;
-  width: 160px;
+  width: calc(var(--s6) * 5); /* 160px, prototype --wr 160px */
 }
 .v3 .v3-ws-act-b {
   flex: 1 1 0;
@@ -799,7 +800,7 @@
   justify-content: center;
   gap: var(--s1);
   color: inherit;
-  font-size: 13px;
+  font-size: var(--t-s);
   font-weight: 700;
   line-height: 1.2;
 }
@@ -811,7 +812,7 @@
 }
 .v3 .v3-ws-act-b:focus-visible {
   outline: 2px solid currentColor;
-  outline-offset: -4px;
+  outline-offset: calc(var(--s1) * -1);
 }
 .v3 .v3-ws-act-b:disabled {
   opacity: 0.6;
@@ -823,7 +824,8 @@
 
 /* ---------- 14.21 T4 to T6, 14.20 S1: header heights never tween ---------- */
 .v3 .v3-ws {
-  --ws-head-read: calc(var(--tab-h) + 1px);
+  --ws-hair: 1px;
+  --ws-head-read: calc(var(--tab-h) + var(--ws-hair));
   --ws-head-edit: calc(var(--s7) * 2 + var(--s6));
   --ws-bar-row: calc(var(--ws-head-edit) - var(--ws-head-read));
 }
@@ -874,12 +876,12 @@
 @media (min-width: 900px) {
   .v3 .v3-wsbar {
     box-sizing: border-box;
-    height: calc(var(--touch) + 2px);
+    height: calc(var(--touch) + var(--ws-hair) * 2);
     align-items: center;
   }
   .v3 .v3-ws-top .v3-svc-bar {
     box-sizing: border-box;
-    height: calc(var(--touch) + 2px + var(--s3) * 2);
+    height: calc(var(--touch) + var(--ws-hair) * 2 + var(--s3) * 2);
   }
 }
 
