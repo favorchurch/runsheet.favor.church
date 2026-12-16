@@ -3,7 +3,7 @@
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { useId, useState } from 'react';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, VisuallyHidden } from '@/v3/ui';
+import { Button, MiniLoading, Streamed, VisuallyHidden, type Streamable } from '@/v3/ui';
 import { AssignmentSheets, useAssignmentActions, type SheetState } from './AssignmentSheets';
 import { AssignmentTip, SwipeScope, useAssignmentSwiping } from './AssignmentTip';
 import { LoadError } from './LoadError';
@@ -31,7 +31,8 @@ export type RosterData = { state: 'ready'; assignments: MyAssignment[] } | { sta
 export interface RosterScreenProps {
   /** Campus-local today, `YYYY-MM-DD`. */
   today: string;
-  data: RosterData;
+  /** The roster, or the read still in flight: the page bar shows at once and the body streams in. */
+  data: Streamable<RosterData>;
   respond: RespondFn;
   /** Months the grid may show, `YYYY-MM`; defaults to today's month and the next twelve. */
   months?: { first: string; last: string };
@@ -64,13 +65,17 @@ export function RosterScreen(props: RosterScreenProps) {
       {online ? null : <OfflineStrip loadedAt={props.loadedAt} />}
       <PageHeader title="Roster" sub={ROSTER_SUB} />
       <div className="v3-page">
-        {props.data.state === 'error' ? (
-          <div className="v3-asg-sec">
-            <LoadError what="Your roster" onRetry={props.onReload} />
-          </div>
-        ) : (
-          <RosterBody {...props} assignments={props.data.assignments} offline={!online} />
-        )}
+        <Streamed value={props.data} fallback={<MiniLoading label="Loading your roster" rows={6} />}>
+          {(data) =>
+            data.state === 'error' ? (
+              <div className="v3-asg-sec">
+                <LoadError what="Your roster" onRetry={props.onReload} />
+              </div>
+            ) : (
+              <RosterBody {...props} assignments={data.assignments} offline={!online} />
+            )
+          }
+        </Streamed>
       </div>
     </>
   );

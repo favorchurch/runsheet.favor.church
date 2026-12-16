@@ -54,12 +54,113 @@ export function homeRows(rows: ServiceRow[], today: string): ServiceRow[] {
   return [...todays, ...later];
 }
 
+/** Home's services list: what the person may see, newest first, or the failure. */
+export type HomeList = { ok: true; rows: ServiceRow[]; canPlan: boolean } | { ok: false };
+
+/** What the seen markers and the change log say about the services Home shows. */
+export interface HomeChangeReads {
+  changed: Map<number, V3ChangeLogEntry[]>;
+  /** Some read failed. */
+  failed: boolean;
+  /** How many services' reads succeeded. */
+  readsOk: number;
+}
+
+/** The services Home lists for the home campus: today's, then the next few. Re-checks view access. */
+export async function loadHomeList(input: { campus: RunsheetCampusCode | null; today: string }): Promise<HomeList> {
+  const list = await listServices({ campus: input.campus });
+  if (!list.ok) return { ok: false };
+  return { ok: true, rows: homeRows(list.groups.flatMap((g) => g.services), input.today), canPlan: list.canPlan };
+}
+
 /**
- * Home's services and changes. Services come from listServices for the home campus; unseen changes
- * come from the person's seen markers and the change log, read only for the services Home shows.
- * Each read re-checks view access. A store that is not configured means no changes section. Failed
- * awareness or change-log reads make the changes section an error when every service's read failed,
- * or incomplete (the changes that did load, flagged) when some succeeded; never the whole page's error.
+ * Unseen changes for the services Home shows, from the person's seen markers and the change log.
+ * Each read re-checks view access. A store that is not configured means no changes.
+ */
+export async function readHomeChanges(list: HomeList): Promise<HomeChangeReads> {
+  const reads: HomeChangeReads = { changed: new Map(), failed: false, readsOk: 0 };
+  if (!list.ok) return reads;
+  await Promise.all(
+    list.rows.map(async (row) => {
+      const awareness = await v3GetChannelAwareness(row.id);
+      if (!awareness.success) {
+        reads.failed = true;
+        return;
+      }
+      if (!awareness.available || !awareness.awareness?.hasUnseenChanges) {
+        reads.readsOk += 1;
+        return;
+      }
+      const log = await v3GetChangeLog(row.id, {
+        sinceRevision: awareness.awareness.seenMarker?.lastSeenRevision ?? 0,
+        limit: 20,
+      });
+      if (!log.success) {
+        reads.failed = true;
+        return;
+      }
+      reads.readsOk += 1;
+      if (log.entries?.length) reads.changed.set(row.id, log.entries);
+    }),
+  );
+  return reads;
+}
+
+/** The services section: the list, the person's role on each from their roster, and what changed. */
+export function homeServicesSection(
+  list: HomeList,
+  reads: HomeChangeReads,
+  assignments: MyAssignment[],
+  now: Date,
+): SectionData<HomeService> {
+  // No change was read: the services error is the one failure Home reports.
+  if (!list.ok) return { state: 'error' };
+  const roleFor = new Map<number, string>();
+  for (const a of assignments) {
+    if (a.runsheet && a.status !== 'declined' && !roleFor.has(a.runsheet.channelId)) roleFor.set(a.runsheet.channelId, a.role);
+  }
+  return {
+    state: 'ready',
+    items: list.rows.map((row) => {
+      const entries = reads.changed.get(row.id);
+      const role = roleFor.get(row.id);
+      return {
+        id: row.id,
+        date: row.date as string,
+        title: serviceRowTitle(row),
+        youServe: role ?? (row.flags.youServe ? '' : undefined),
+        changed: entries ? `Changed ${agoLabel(entries[0].changedAt, now)}` : undefined,
+        unfilled: row.flags.keyRolesUnfilled || undefined,
+        teamOnly: row.flags.teamOnly ?? undefined,
+        href: `/services/${row.id}`,
+      };
+    }),
+  };
+}
+
+/**
+ * The changes section. Failed awareness or change-log reads make it an error when every service's
+ * read failed, or incomplete (the changes that did load, flagged) when some succeeded; never the
+ * whole page's error.
+ */
+export function homeChangesSection(list: HomeList, reads: HomeChangeReads, now: Date): SectionData<HomeChange> {
+  if (!list.ok) return { state: 'ready', items: [] };
+  const items: HomeChange[] = list.rows
+    .filter((row) => reads.changed.has(row.id))
+    .map((row) => ({
+      id: row.id,
+      title: serviceRowTitle(row),
+      summary: changeSummary(reads.changed.get(row.id) as V3ChangeLogEntry[], now),
+      href: `/services/${row.id}`,
+    }));
+  if (!reads.failed) return { state: 'ready', items };
+  return reads.readsOk ? { state: 'ready', items, incomplete: true } : { state: 'error' };
+}
+
+/**
+ * Home's services and changes, all read before it returns. Services come from listServices for the
+ * home campus; unseen changes are read only for the services Home shows. The page itself streams
+ * the same steps (loadHomeList, readHomeChanges and the two section builders) one section at a time.
  */
 export async function loadHomeSections(input: {
   campus: RunsheetCampusCode | null;
@@ -68,78 +169,11 @@ export async function loadHomeSections(input: {
   now?: Date;
 }): Promise<HomeSections> {
   const now = input.now ?? new Date();
-  const list = await listServices({ campus: input.campus });
-  // No change was read: the services error is the one failure Home reports.
-  if (!list.ok) return { services: { state: 'error' }, changes: { state: 'ready', items: [] }, canPlan: null };
-
-  const rows = homeRows(
-    list.groups.flatMap((g) => g.services),
-    input.today,
-  );
-
-  let changesFailed = false;
-  let readsOk = 0;
-  const changed = new Map<number, V3ChangeLogEntry[]>();
-  await Promise.all(
-    rows.map(async (row) => {
-      const awareness = await v3GetChannelAwareness(row.id);
-      if (!awareness.success) {
-        changesFailed = true;
-        return;
-      }
-      if (!awareness.available || !awareness.awareness?.hasUnseenChanges) {
-        readsOk += 1;
-        return;
-      }
-      const log = await v3GetChangeLog(row.id, {
-        sinceRevision: awareness.awareness.seenMarker?.lastSeenRevision ?? 0,
-        limit: 20,
-      });
-      if (!log.success) {
-        changesFailed = true;
-        return;
-      }
-      readsOk += 1;
-      if (log.entries?.length) changed.set(row.id, log.entries);
-    }),
-  );
-
-  const roleFor = new Map<number, string>();
-  for (const a of input.assignments) {
-    if (a.runsheet && a.status !== 'declined' && !roleFor.has(a.runsheet.channelId)) roleFor.set(a.runsheet.channelId, a.role);
-  }
-
-  const services: HomeService[] = rows.map((row) => {
-    const entries = changed.get(row.id);
-    const role = roleFor.get(row.id);
-    return {
-      id: row.id,
-      date: row.date as string,
-      title: serviceRowTitle(row),
-      youServe: role ?? (row.flags.youServe ? '' : undefined),
-      changed: entries ? `Changed ${agoLabel(entries[0].changedAt, now)}` : undefined,
-      unfilled: row.flags.keyRolesUnfilled || undefined,
-      teamOnly: row.flags.teamOnly ?? undefined,
-      href: `/services/${row.id}`,
-    };
-  });
-
-  const changes: HomeChange[] = rows
-    .filter((row) => changed.has(row.id))
-    .map((row) => ({
-      id: row.id,
-      title: serviceRowTitle(row),
-      summary: changeSummary(changed.get(row.id) as V3ChangeLogEntry[], now),
-      href: `/services/${row.id}`,
-    }));
-
+  const list = await loadHomeList(input);
+  const reads = await readHomeChanges(list);
   return {
-    services: { state: 'ready', items: services },
-    changes: !changesFailed
-      ? { state: 'ready', items: changes }
-      : readsOk
-        ? { state: 'ready', items: changes, incomplete: true }
-        : { state: 'error' },
-    canPlan: list.canPlan,
+    services: homeServicesSection(list, reads, input.assignments, now),
+    changes: homeChangesSection(list, reads, now),
+    canPlan: list.ok ? list.canPlan : null,
   };
 }

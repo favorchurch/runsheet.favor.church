@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import '@/v3/roster/roster.css';
-import { loadRoster } from '@/v3/roster/loadRoster';
+import '@/v3/ui/mini-loading.css';
+import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { RosterPageClient } from '@/v3/roster/RosterPageClient';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -9,16 +10,21 @@ export const dynamic = 'force-dynamic';
 
 export const metadata: Metadata = { title: 'Roster' };
 
+/**
+ * The gate runs first and decides who may read anything. After it the page bar and the screen's
+ * shape come from the person and the clock alone, and the Rock read streams into the roster
+ * section (SPEC 14.3 C13 keeps loading.tsx as the first frame of the tap).
+ */
 export default async function RosterPage() {
   const user = await requireV3User('/roster');
-  const roster = await loadRoster(user);
+  const frame = rosterFrame(user);
   return (
     <RosterPageClient
-      version={roster.version}
-      today={roster.today}
-      data={roster.data}
-      months={roster.months}
-      loadedAt={roster.loadedAt}
+      version={frame.version}
+      today={frame.today}
+      data={loadRosterData(frame)}
+      months={frame.months}
+      loadedAt={frame.loadedAt}
     />
   );
 }

@@ -46,3 +46,9 @@ export interface ServicesPageData {
   templatesError?: string;
   serviceSources: ServiceSource[];
 }
+
+/** The templates half of the screen: read apart from the list, and slower (a Rock read per template). */
+export type ServicesTemplates = Pick<ServicesPageData, 'templates' | 'templatesError'>;
+
+/** The list half. A full ServicesPageData is one too: its templates are used when none stream separately. */
+export type ServicesListData = Omit<ServicesPageData, 'templates' | 'templatesError'> & Partial<ServicesTemplates>;
