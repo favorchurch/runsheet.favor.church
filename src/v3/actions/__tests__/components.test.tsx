@@ -44,6 +44,13 @@ describe('ShareSheet (M38)', () => {
     expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
   });
 
+  it('focuses its heading on open, not Copy link (MG-37)', () => {
+    render(<ShareSheet url="https://runsheet.favor.church/2291" onClose={() => undefined} />);
+    const heading = screen.getByRole('heading', { name: 'Share this runsheet' });
+    expect(heading.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Copy link' })).not.toHaveFocus();
+  });
+
   it('says so when the browser blocks copying', async () => {
     Object.assign(navigator, { clipboard: { writeText: jest.fn().mockRejectedValue(new Error('denied')) } });
     render(<ShareSheet url="https://runsheet.favor.church/2291" onClose={() => undefined} />);
@@ -123,6 +130,40 @@ describe('CompareSheet (D11)', () => {
     expect(screen.getByText('No differences. 13 activities are the same.')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Differences' })).not.toBeInTheDocument();
     expect(loadPlan).toHaveBeenCalledWith(2293);
+  });
+
+  it('omits Copy when the only eligible destination is identical', async () => {
+    const onCopyChanges = jest.fn();
+    render(<CompareSheet
+      plan={sourcePlan()}
+      api={api({
+        listServices: async () => ({ success: true, services: SERVICES.slice(0, 2) }),
+        loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }),
+      })}
+      now={FIXTURE_NOW}
+      onClose={() => undefined}
+      onCopyChanges={onCopyChanges}
+    />);
+    await screen.findByText('0 differences.');
+    expect(screen.queryByRole('button', { name: 'Copy changes to other services' })).not.toBeInTheDocument();
+    expect(onCopyChanges).not.toHaveBeenCalled();
+  });
+
+  it('keeps the compact Copy shortcut when a different sibling could still receive changes', async () => {
+    const onCopyChanges = jest.fn();
+    render(<CompareSheet
+      plan={sourcePlan()}
+      api={api({ loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }) })}
+      now={FIXTURE_NOW}
+      onClose={() => undefined}
+      onCopyChanges={onCopyChanges}
+    />);
+    await screen.findByText('0 differences.');
+    const copy = screen.getByRole('button', { name: 'Copy changes to other services' });
+    expect(copy).toHaveTextContent(/^Copy changes$/);
+    expect(onCopyChanges).not.toHaveBeenCalled();
+    fireEvent.click(copy);
+    expect(onCopyChanges).toHaveBeenCalledTimes(1);
   });
 
   it('drops a slow answer for a service that is no longer picked', async () => {

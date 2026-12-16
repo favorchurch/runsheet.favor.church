@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 // registry is imported by tests that never render them.
 const home = () => import('./fixtures');
 const roster = () => import('@/v3/roster/fixtures');
+const gestures = () => import('./gestureFixtures');
 
 /** Home and Roster renders (SPEC section 9) for /dev/v3/[render]. */
 export const homeRosterFixtures: Record<string, ComponentType> = {
@@ -29,4 +30,22 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   'roster-offline': dynamic(() => roster().then((m) => m.RosterOffline)),
   'roster-empty': dynamic(() => roster().then((m) => m.RosterEmpty)),
   'roster-error': dynamic(() => roster().then((m) => m.RosterError)),
+  // Assignment gestures and hints (SPEC 14.7, 14.8)
+  'MG-19': dynamic(() => gestures().then((m) => m.GestureTipAssignments)),
+  'MG-20': dynamic(() => gestures().then((m) => m.AssignmentPartial)),
+  'MG-21': dynamic(() => gestures().then((m) => m.AssignmentArmed)),
+  'MG-22': dynamic(() => gestures().then((m) => m.AssignmentSending)),
+  'MG-23': dynamic(() => gestures().then((m) => m.AssignmentSending)),
+  'MG-24': dynamic(() => gestures().then((m) => m.AssignmentConfirmed)),
+  'MG-25': dynamic(() => gestures().then((m) => m.AssignmentFailed)),
+  'MG-26': dynamic(() => gestures().then((m) => m.AssignmentDeclineRevealed)),
+  'MG-27': dynamic(() => gestures().then((m) => m.DeclineWithReason)),
+  'MG-28': dynamic(() => gestures().then((m) => m.DeclineReasonRequired)),
+  'MG-29': dynamic(() => gestures().then((m) => m.DeclineNoReason)),
+  'MG-30': dynamic(() => gestures().then((m) => m.AssignmentOfflineSwipe)),
+  'MG-31': dynamic(() => gestures().then((m) => m.HomeSwipe)),
+  'MG-44': dynamic(() => gestures().then((m) => m.ReducedMotionTip)),
+  'MG-D5': dynamic(() => roster().then((m) => m.RosterDefault)),
+  'MG-T4': dynamic(() => gestures().then((m) => m.AssignmentArmedTablet)),
+  'MG-T5': dynamic(() => gestures().then((m) => m.DeclineWithReason)),
 };

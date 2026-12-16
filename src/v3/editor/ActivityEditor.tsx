@@ -18,10 +18,12 @@ import { DURATION_INVALID, joinPeople, splitPeople, titleToStored, TITLE_REQUIRE
 import { Button, IconButton } from '@/v3/ui';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { ConflictNote } from './ConflictNote';
+import type { MorphPose } from './morph';
 import { rippleText } from './ripple';
 import { RichTextEditor } from './RichTextEditor';
 import { SearchPopover } from './SearchPopover';
 import type { EditorServices } from './types';
+import { useEditorMorph } from './useEditorMorph';
 
 export interface ActivityEditorProps {
   /** The activity as shown, local values included. */
@@ -37,6 +39,8 @@ export interface ActivityEditorProps {
   /** A song chosen in the picker, so the timeline can name it before the plan reloads. */
   onSongPicked?: (song: WorkspaceSong) => void;
   onClose: () => void;
+  /** Gallery only: draw one frozen frame of the open or close transition instead of playing it. */
+  pose?: MorphPose;
 }
 
 /**
@@ -44,9 +48,13 @@ export interface ActivityEditorProps {
  * entry and the ripple in place, people from Rock, detail with the formatting bar, the song and the
  * team notes. Every change saves as it is typed; there is no Save or Publish button. Each field says
  * when it is saving, kept on this device or not saved, and a concurrent change shows both versions.
+ * It opens and closes as the same object as its row (SPEC 14.6, useEditorMorph): onClose runs once the way out has played.
  */
-export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, songs, services, onSongPicked, onClose }: ActivityEditorProps) {
+export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, songs, services, onSongPicked, onClose, pose }: ActivityEditorProps) {
   const headingRef = useRef<HTMLHeadingElement>(null);
+  const sectionRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLDivElement>(null);
+  const morph = useEditorMorph({ sectionRef, scrimRef, activityId: activity.id, pose });
   const ids = useId();
   const detailKey = detailColumnKey(plan.columns);
 
@@ -73,7 +81,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
 
   const done = () => {
     sync.flush();
-    onClose();
+    morph.leave(onClose);
   };
 
   const onKeyDown = (event: ReactKeyboardEvent) => {
@@ -89,8 +97,8 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
 
   return (
     <>
-      <div className="v3-ed-scrim" aria-hidden="true" onClick={done} />
-      <section className="v3-ed" aria-labelledby={`${ids}-h`} onKeyDown={onKeyDown}>
+      <div ref={scrimRef} className="v3-ed-scrim" aria-hidden="true" onClick={done} />
+      <section ref={sectionRef} className="v3-ed" aria-labelledby={`${ids}-h`} onKeyDown={onKeyDown}>
         <div className="v3-sheet-h v3-ed-h">
           <h2 id={`${ids}-h`} ref={headingRef} tabIndex={-1}>
             Edit activity
@@ -146,7 +154,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
 
           <div className="v3-field">
             <SongField
-              song={songs[0]}
+              songs={songs}
               songItemId={activity.songItemId}
               status={status(SONG_FIELD_KEY)}
               online={online}
@@ -358,7 +366,7 @@ function PeopleField({
 }
 
 function SongField({
-  song,
+  songs,
   songItemId,
   status,
   online,
@@ -366,7 +374,7 @@ function SongField({
   onPick,
   onRemove,
 }: {
-  song?: WorkspaceSong;
+  songs: readonly WorkspaceSong[];
   songItemId: number | null;
   status: ReactNode;
   online: boolean;
@@ -381,23 +389,27 @@ function SongField({
     setOpen(false);
     addRef.current?.focus();
   };
-  const title = song?.title ?? (songItemId !== null ? 'Song from the library' : null);
+  /** A song the library no longer names still shows as a card, so it can be removed. */
+  const shown: readonly Pick<WorkspaceSong, 'id' | 'title' | 'key'>[] =
+    songs.length > 0 ? songs : songItemId !== null ? [{ id: songItemId, title: 'Song from the library' }] : [];
   return (
     <>
       <div className="v3-lab">
         <span>Songs</span>
         {status}
       </div>
-      {title ? (
+      {shown.length > 0 ? (
         <ul className="v3-ws-songs v3-ed-songs">
-          <li>
-            <span className="v3-ws-song">
-              <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
-              <span className="v3-ws-trunc">{title}</span>
-              {song?.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
-            </span>
-            <IconButton label={`Remove ${title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
-          </li>
+          {shown.map((song) => (
+            <li key={song.id}>
+              <span className="v3-ws-song">
+                <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                <span className="v3-ws-trunc">{song.title}</span>
+                {song.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
+              </span>
+              <IconButton label={`Remove ${song.title}`} icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" disabled={!online} onClick={onRemove} />
+            </li>
+          ))}
         </ul>
       ) : null}
       {search && songItemId === null ? (

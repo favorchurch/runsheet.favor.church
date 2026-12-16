@@ -1,12 +1,15 @@
 'use client';
 
 import {
+  ArrowsRightLeftIcon,
+  ArrowsUpDownIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
   ClockIcon,
   EllipsisHorizontalIcon,
   PencilIcon,
+  PencilSquareIcon,
   PlusIcon,
   SignalIcon,
   SignalSlashIcon,
@@ -30,9 +33,11 @@ import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/tim
 import type { LiveService } from '@/v3/live-edit/useLiveService';
 import { detailColumnKey } from '@/v3/sync/overlay';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
-import { WorkspaceBar, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
-import { ActivityRow, Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
+import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
+import { Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ActivityBody } from './ActivityBody';
+import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import {
@@ -48,12 +53,24 @@ import {
   teamView,
   type TeamViewId,
 } from './model';
-import { PreacherNotesDisclosure, PreacherNotesSection } from './PreacherNotes';
+import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
+import { DROP_TO_CANCEL, RELEASE_TO_CANCEL } from './reorder';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
 import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
+import { rowFlipKey, useRowMotion, type MarkOptions } from './useRowMotion';
+import { useActivitiesHint } from './useActivitiesHint';
+import { useReorder, type UseReorderParams } from './useReorder';
+import { usePersonId, useReportReordering } from './workspaceContext';
+import { useHeld, useSwipeRows } from './useSwipeRows';
 import { ViewSelector } from './ViewSelector';
+
+/**
+ * Pass as `flash` to turn change awareness on. Rows are never tinted for a remote change (SPEC 14.9),
+ * so there is nothing to put in the set: it is always empty.
+ */
+export const CHANGE_AWARENESS_ON: ReadonlySet<number> = new Set();
 
 /** Title and length of an activity added with Add below or Add activity, before it is edited. */
 export const NEW_ACTIVITY_TITLE = 'New activity';
@@ -129,9 +146,20 @@ export interface ServiceWorkspaceProps {
     confirmDelete?: number;
     /** T21: the Earlier band starts folded. */
     hideEarlier?: boolean;
+    /** This activity starts swiped open (fixtures): start = Edit, end = Duplicate and Delete. */
+    swiped?: { id: number; side: SwipeSide };
+    /** Starts in the reordering state (fixtures): see useReorder. */
+    reorder?: UseReorderParams['initial'];
+    /** Shows the first-use tip line at once, without the peek and without using up the person's one showing (fixtures). */
+    tip?: boolean;
   };
+  /** The account sheet's Motion setting. Without it the workspace follows the system. */
+  motionPreference?: MotionPreference;
   // T12: change awareness (src/v3/awareness). Optional; without them the timeline is unchanged.
-  /** Activities to tint once (1.6 s) because someone else's change just landed on them. */
+  /**
+   * Turns change awareness on (a remote reload keeps the reader's place). It no longer tints rows:
+   * someone else's change is marked by the dot, the change line and the toast alone (SPEC 14.9, 14.20 S2).
+   */
   flash?: ReadonlySet<number>;
   /** Activity id -> who else has it open in the editor, shown as "<name> is editing". */
   editing?: Readonly<Record<number, string>>;
@@ -153,12 +181,16 @@ export interface ServiceWorkspaceProps {
   onRowsChange?: (rows: readonly PlanActivity[]) => void;
   /** Opens the editor on this activity at first render (fixtures and deep links). */
   initialEditingId?: number;
+  /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
+  personId?: number;
 }
 
 interface UndoState {
   snapshot: ActivitySnapshot;
   activity: PlanActivity;
 }
+
+const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
 
 function has(rows: readonly PlanActivity[], id: number): boolean {
   return rows.some((row) => row.id === id);
@@ -216,7 +248,16 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
  * not rendered: viewers and volunteers get no edit controls and no workspace bar.
  */
 export function ServiceWorkspace(props: ServiceWorkspaceProps) {
-  const { plan, actions, changes, songs, renderEditor, initial, live } = props;
+  // A running service is calm for everyone looking at it, editing on or off (SPEC 14.2, 14.10).
+  return (
+    <MotionProvider preference={props.motionPreference} serviceRunning={props.live?.phase === 'running'}>
+      <WorkspaceView {...props} />
+    </MotionProvider>
+  );
+}
+
+function WorkspaceView(props: ServiceWorkspaceProps) {
+  const { plan, actions, songs, renderEditor, initial, live } = props;
   const online = useOnline();
   const offline = props.offline ?? !online;
   // T21: a planner is someone who may edit this runsheet; while reading a running service they
@@ -226,7 +267,20 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const running = phase === 'running';
   const readFirst = planner && Boolean(live?.readFirst);
   const canEdit = planner && !readFirst;
+  // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
+  // layout or open activity was asked for. Field edits save through their own transport, so the
+  // editor and grid need the edit right, not the structural actions.
+  const editorAllowed = plan.canEdit && !readFirst;
+  const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // An add resolves later: the layout shown then decides whether its side editor opens.
+  const bulkRef = useRef(bulk);
+  bulkRef.current = bulk;
+  // SPEC 14.4: one swiped row at a time, and while one is open or a finger is down nothing incoming lands (14.9).
+  const swipe = useSwipeRows(canEdit, initial?.swiped);
+  const motion = useMotion();
+  const personFromRoute = usePersonId();
 
+  const [notes, setNotes] = usePreacherNotes(plan.preacherNotes);
   const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
   const [expanded, setExpanded] = useState<Set<number>>(() => new Set(initial?.expanded ?? []));
   const [viewId, setViewId] = useState<TeamViewId>(initial?.view ?? 'all');
@@ -248,14 +302,19 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const pendingFocus = useRef<number | null>(null);
   const emptyAddRef = useRef<HTMLButtonElement>(null);
   const focusEmpty = useRef(false);
+  // Reading shows Edit twice (14.21 T4): in the header at 900 and up, under it below that. Focus goes
+  // to the one on screen.
   const toggleRef = useRef<HTMLButtonElement>(null);
+  const readingToggleRef = useRef<HTMLButtonElement>(null);
   const focusToggle = useRef(false);
   const nowRef = useRef<HTMLLIElement>(null);
   const earlierRef = useRef<HTMLLIElement>(null);
   const timelineY = useRef(0);
+  const listRef = useRef<HTMLUListElement>(null);
 
-  // A reload from Rock replaces the local copy; expanded rows and the view are kept.
-  useEffect(() => setRows(plan.activities), [plan.activities]);
+  // A reload from Rock replaces the local copy; expanded rows and the view are kept. While a finger is
+  // down or a swiped row is open it waits, and lands the moment that ends (SPEC 14.9).
+  const appliedPlan = useRef(plan.activities);
 
   useEffect(() => {
     if (!toast || busy) return;
@@ -270,7 +329,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
     if (focusToggle.current) {
       focusToggle.current = false;
-      toggleRef.current?.focus();
+      const toggles = [toggleRef.current, readingToggleRef.current].filter((el): el is HTMLButtonElement => el !== null);
+      // The reading position is kept: focus never scrolls the page.
+      (toggles.find((el) => el.getClientRects().length > 0) ?? toggles[0])?.focus({ preventScroll: true });
     }
   });
 
@@ -289,27 +350,12 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const awareness = props.flash !== undefined;
   const reloadAnchor = useRef<ReadingAnchor | null>(null);
   useLayoutEffect(() => {
-    if (!awareness) return;
-    const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
-      .filter((row) => row.el)
-      .sort((a, b) => a.el!.getBoundingClientRect().top - b.el!.getBoundingClientRect().top);
-    reloadAnchor.current = captureReadingAnchor(onScreen, headerRef.current?.getBoundingClientRect().bottom ?? 0);
-  }, [plan.activities, awareness]);
-  useLayoutEffect(() => {
     const anchor = reloadAnchor.current;
     reloadAnchor.current = null;
     if (anchor) restoreReadingAnchor(anchor, rowRefs.current.get(anchor.id)?.closest('li'), (dy) => window.scrollBy(0, dy));
   }, [rows]);
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
-  // T21: no bulk edit and no editor until a planner reading a running service taps Edit, whatever
-  // layout or open activity was asked for. Field edits save through their own transport, so the
-  // editor and grid need the edit right, not the structural actions.
-  const editorAllowed = plan.canEdit && !readFirst;
-  const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
-  // An add resolves later: the layout shown then decides whether its side editor opens.
-  const bulkRef = useRef(bulk);
-  bulkRef.current = bulk;
   // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
   const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
   useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
@@ -320,15 +366,84 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
   }, [plan.activities]);
 
+  // SPEC 14.5: reordering. The hooks it needs from the row motion and the incoming-plan rule come later in the
+  // render, so they are handed over by ref.
+  const markRowsRef = useRef<(options?: MarkOptions) => void>(() => undefined);
+  const applyIncomingRef = useRef<(activities: PlanActivity[]) => void>(() => undefined);
+  const freezeTimes = useRef(false);
+  const reorder = useReorder({
+    enabled: canEdit && !bulk && Boolean(actions),
+    rows,
+    setRows,
+    serviceStartMinutes: plan.serviceStartMinutes,
+    actions,
+    listRef,
+    headerRef,
+    rowRefs,
+    markRows: (options) => markRowsRef.current(options),
+    motion,
+    wide: viewport.narrow === false,
+    widthKnown: viewport.narrow !== undefined,
+    busyRef,
+    onFail: (message) => setToast((current) => ({ message, undo: current?.undo })),
+    announce: setAnnouncement,
+    closeSwipe: swipe.close,
+    applyPlan: (activities) => applyIncomingRef.current(activities),
+    initial: initial?.reorder,
+    label: activityLabel,
+  });
+  // While a row is carried the start times are a preview, and the roll waits for the drop.
+  freezeTimes.current = reorder.dragging;
+  // 14.9: nothing re-renders under a finger, in a swiped row or while the order is being rearranged.
+  const holding = swipe.holding || reorder.holding;
+  const changes = useHeld(props.changes, holding);
+  const editingBy = useHeld(props.editing, holding);
+  const { order: orderRows } = reorder;
+  const ordered = useMemo(() => orderRows(rows), [orderRows, rows]);
+  // The route's awareness holds its "who changed what" toast while the order is being rearranged.
+  useReportReordering(reorder.active);
+
   // T11: what is shown includes local values; structural writes keep working on `rows`.
   const { overlay, onRowsChange } = props;
-  const shownRows = useMemo(() => (overlay ? overlay(rows) : rows), [overlay, rows]);
+  const shownRows = useMemo(() => (overlay ? overlay(ordered) : ordered), [overlay, ordered]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
 
   // T21: the Earlier band and the campus time line of a running service (13.2), by planned times.
   const clock = live?.clock ?? null;
   const elapsed = running ? elapsedCount(shownRows, live?.schedule.dateKey ?? null, clock) : 0;
   const earlier = shownRows.slice(0, elapsed);
+
+  // SPEC 14.3: rows keep their identity across a change and move, appear and leave with springs. This
+  // layout effect must come after the reading-position ones above: it measures where rows ended up.
+  const { mark: markRows, remote: markRemote } = useRowMotion(listRef, elapsed, { freezeTimes });
+  markRowsRef.current = markRows;
+  // An open row that is no longer on the page must not keep holding updates.
+  const { prune } = swipe;
+  useEffect(() => {
+    prune(new Set(bulk ? [] : (hideEarlier ? shownRows.slice(elapsed) : shownRows).map((row) => row.id)));
+  }, [prune, bulk, hideEarlier, shownRows, elapsed]);
+  const applyIncoming = (activities: PlanActivity[]) => {
+    if (awareness) {
+      // The reader's place is read from the rows on screen now, as late as possible.
+      const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
+        .filter((row) => row.el)
+        .sort((a, b) => a.el!.getBoundingClientRect().top - b.el!.getBoundingClientRect().top);
+      reloadAnchor.current = captureReadingAnchor(onScreen, headerRef.current?.getBoundingClientRect().bottom ?? 0);
+    }
+    markRemote();
+    setRows(activities);
+  };
+  applyIncomingRef.current = applyIncoming;
+  const { admit } = reorder;
+  useEffect(() => {
+    if (swipe.holding || appliedPlan.current === plan.activities) return;
+    // 14.5, 14.9: under a drag it waits; mid-save an older plan is dropped (the save's own reload follows); while
+    // reordering only a change to the order, an insert or a delete waits, for Done.
+    const verdict = admit(plan.activities);
+    if (verdict === 'hold') return;
+    appliedPlan.current = plan.activities;
+    if (verdict === 'apply') applyIncomingRef.current(plan.activities);
+  }, [plan.activities, swipe.holding, admit, reorder.dragging]);
 
   // Leaving Bulk edit returns to where the timeline was read.
   const wasBulk = useRef(bulk);
@@ -355,6 +470,26 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
 
   const view = teamView(viewId);
   const campusName = live?.schedule.campusName ?? props.campus;
+  // SPEC 14.8: the tip line and the peek, once for each person, on a touch layout, never during a running service.
+  const hint = useActivitiesHint({
+    personId: props.personId ?? personFromRoute,
+    // Without a person the one showing cannot be remembered, so there is no hint (fixtures show it with `tip`).
+    ready: viewport.narrow !== undefined && (props.personId ?? personFromRoute) !== undefined,
+    facts: () => ({
+      touchLayout: viewport.narrow === true || (typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches),
+      overlayOpen: editingId !== null || confirmDelete !== null,
+      reordering: reorder.active,
+      serviceRunning: running,
+      roleHasGesture: canEdit && !bulk,
+      hasEligibleRow: rows.length > 0,
+      mode: motion.mode,
+    }),
+    listRef,
+    headerRef,
+    openRow: swipe.set,
+    hasEditSide: Boolean(renderEditor),
+    initialTip: initial?.tip,
+  });
   // T22: what the bulk grid needs from this visit.
   // A running service shows the time row from its start, before the first row while none is past (C12).
   const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
@@ -377,6 +512,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   const changeView = (next: TeamViewId) => {
     if (next === viewId) return;
     pendingAnchor.current = captureAnchor();
+    markRows();
     setViewId(next);
   };
 
@@ -413,11 +549,20 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     props.onPickService?.(id);
   };
 
-  const toggle = (id: number) => setExpanded((prev) => toggled(prev, id));
-  const toggleDisclosure = (key: 'roles' | 'notes') => setDisclosures((prev) => toggled(prev, key));
+  const toggle = (id: number) => {
+    markRows({ opened: expanded.has(id) ? undefined : id });
+    setExpanded((prev) => toggled(prev, id));
+  };
+  const toggleDisclosure = (key: 'roles' | 'notes') => {
+    markRows();
+    setDisclosures((prev) => toggled(prev, key));
+  };
 
-  const apply = (update: (prev: PlanActivity[]) => PlanActivity[]) =>
+  /** An action of yours changes the rows: they move, appear or leave with springs (C12). */
+  const apply = (update: (prev: PlanActivity[]) => PlanActivity[], options?: MarkOptions) => {
+    markRows(options);
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
+  };
 
   /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
   const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
@@ -494,8 +639,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })));
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })), { copy: { id, of: activity.id } });
     pendingFocus.current = id;
+    setToast({ message: `"${label(activity)}" duplicated.` });
     actions?.refresh?.();
   };
 
@@ -543,13 +689,15 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
-  const entitledNotes = plan.preacherNotes;
+  const entitledNotes = notes;
+  const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
   const roleProps = {
     roles: plan.keyRoles,
     // T21: key roles are plain text while reading a running service.
     canEdit: plan.canEdit && !readFirst,
     offline,
     campus: campusName,
+    rosterUrl: plan.rosterUrl,
     onChangeRole: props.onChangeRole,
     roleOptions: props.roleOptions,
   };
@@ -633,12 +781,33 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
       : null;
 
   // T21: the workspace bar (13.3). Planners only; never for volunteers or view-only people.
-  const barState: WorkspaceBarState | null = !planner ? null : readFirst ? 'read' : running && live?.editing ? 'live-edit' : 'edit';
+  const barState: WorkspaceBarState | null = !planner ? null : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  const reorderBar: ReorderBarProps | undefined = reorder.active
+    ? {
+        moved: reorder.moves,
+        waiting: reorder.waiting,
+        canMoveUp: reorder.canMoveUp,
+        canMoveDown: reorder.canMoveDown,
+        canUndo: reorder.canUndo,
+        onMoveUp: () => reorder.moveSelected('up'),
+        onMoveDown: () => reorder.moveSelected('down'),
+        onUndo: reorder.undo,
+        onDone: () => reorder.finish(),
+      }
+    : undefined;
+  // 14.21 T4: under 900 reading a running service puts Edit under the header, not in it. Until the
+  // browser has said how wide it is, both are rendered and the stylesheet shows one; after that only
+  // the one that is shown (phone landscape keeps Edit in the header row, as at 900).
+  const readingBelow = viewport.narrow !== false && !viewport.landscape;
+  const readingInHeader = viewport.narrow !== true || viewport.landscape;
+  const readingRow =
+    barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
+        reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
         onLayoutChange={layoutSwitch}
@@ -647,6 +816,22 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         toggleRef={toggleRef}
       />
     ) : null;
+
+  // 14.21 T5: a planner reading a running service also finds Edit first in the More menu, at every width.
+  // 14.5: Reorder activities, after Export PDF. Planners with editing on, when there is something to reorder.
+  const reorderItem: MenuItem | null =
+    canEdit && !bulk && !reorder.active && rows.length > 1
+      ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => reorder.start() }
+      : null;
+  const menuBase = props.moreItems ?? [];
+  const pdfAt = menuBase.findIndex((item) => item.id === 'pdf');
+  const withReorder: MenuItem[] | undefined = reorderItem
+    ? [...menuBase.slice(0, pdfAt + 1), reorderItem, ...menuBase.slice(pdfAt + 1)]
+    : props.moreItems;
+  const moreItems: MenuItem[] | undefined =
+    readFirst && withReorder && withReorder.length > 0
+      ? [{ id: 'edit', label: 'Edit', icon: <PencilSquareIcon aria-hidden="true" className="v3-ic" />, onSelect: startEditing }, ...withReorder]
+      : withReorder;
 
   const header = (
     <header
@@ -673,15 +858,20 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
           {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
           {bar}
           {props.headerTools}
-          {props.moreItems && props.moreItems.length > 0 ? (
+          {moreItems && moreItems.length > 0 ? (
             <Menu
               label="More actions"
               trigger={<EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" />}
-              items={props.moreItems}
+              items={moreItems ?? []}
             />
           ) : null}
         </div>
       </div>
+      {reorder.dragging ? (
+        <div className="v3-ws-cancel" data-over={reorder.overCancel || undefined} aria-hidden="true">
+          {reorder.overCancel ? RELEASE_TO_CANCEL : DROP_TO_CANCEL}
+        </div>
+      ) : null}
       {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
     </header>
   );
@@ -708,6 +898,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws">
         {header}
+        {readingRow}
         <div className="v3-ws-page">
           <div className="v3-ws-empty">
             <p className="v3-ws-empty-t">This runsheet has no activities yet.</p>
@@ -747,7 +938,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     const names = peopleNames(activity);
     const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
-    const editor = props.editing?.[activity.id];
+    const editor = editingBy?.[activity.id];
     const title = editor ? (
       <>
         {plainTitle}{' '}
@@ -758,14 +949,24 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
     ) : (
       plainTitle
     );
+    const swipeable: ItemSwipe | undefined = canEdit
+      ? {
+          onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
+          onDuplicate: () => void duplicate(activity),
+          onDelete: () => setConfirmDelete(activity),
+          busy,
+        }
+      : undefined;
     return (
-      <ActivityRow
+      <ActivityItem
         key={activity.id}
-        ref={(el) => {
+        flipKey={rowFlipKey(activity.id)}
+        label={label(activity)}
+        headerRef={(el) => {
           if (el) rowRefs.current.set(activity.id, el);
           else rowRefs.current.delete(activity.id);
         }}
-        start={formatClock(activity.plannedStartMinutes)}
+        start={formatClock(reorder.previewStart(activity.id) ?? activity.plannedStartMinutes)}
         duration={formatDuration(activity.durationMinutes)}
         title={
           open && change ? (
@@ -792,8 +993,14 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         onToggle={() => toggle(activity.id)}
         past={past}
         quiet={past || !isRelevant(activity, view)}
-        flash={props.flash?.has(activity.id)}
         sync={props.rowSync?.[activity.id]}
+        swipe={reorder.active ? undefined : swipeable}
+        reorder={reorder.rowReorder(activity)}
+        onLongPress={canEdit && !bulk && rows.length > 1 ? reorder.onLongPress : undefined}
+        open={swipe.open?.id === activity.id ? swipe.open.side : null}
+        onOpenChange={(side) => swipe.set(activity.id, side)}
+        onSwipeStart={() => swipe.start(activity.id)}
+        onHold={swipe.touch}
       >
         <ActivityBody
           activity={activity}
@@ -806,6 +1013,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
                   onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
                   onAddBelow: () => void addAfter(activity.id),
                   onMove: (direction) => void move(activity, direction),
+                  onReorder: rows.length > 1 ? () => reorder.start(activity.id) : undefined,
                   onDuplicate: () => void duplicate(activity),
                   onDelete: () => setConfirmDelete(activity),
                   isFirst: index === 0,
@@ -815,14 +1023,21 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
               : undefined
           }
         />
-      </ActivityRow>
+      </ActivityItem>
     );
   };
 
   const earlierHeader =
     elapsed > 0 ? (
-      <li className="v3-ws-earlier" ref={earlierRef}>
-        <button type="button" aria-expanded={!hideEarlier} onClick={() => setHideEarlier((hidden) => !hidden)}>
+      <li className="v3-ws-earlier" ref={earlierRef} data-flip="earlier">
+        <button
+          type="button"
+          aria-expanded={!hideEarlier}
+          onClick={() => {
+            markRows();
+            setHideEarlier((hidden) => !hidden);
+          }}
+        >
           {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
           <span>
             <b>Earlier</b> · {earlierSummary(earlier)}
@@ -834,7 +1049,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
 
   const nowLine =
     elapsed > 0 && clock ? (
-      <li className="v3-ws-now" ref={nowRef}>
+      <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
         <span>{campusTimeLine(clock.minutes, campusName ?? '')}</span>
       </li>
@@ -843,13 +1058,14 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   return (
     <div className="v3-ws" data-phase={phase}>
       {header}
+      {readingRow}
       <div className="v3-svc-body v3-ws-body">
         <section className="v3-tl v3-ws-tl" aria-label="Timeline">
           <div className="v3-ws-inline">
             <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
               <PreacherNotesDisclosure
-                channelId={plan.channelId}
+                {...noteProps}
                 notes={entitledNotes}
                 open={disclosures.has('notes')}
                 onToggle={() => toggleDisclosure('notes')}
@@ -857,13 +1073,22 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
-          <ul className="v3-ws-list" aria-label="Service flow">
+          {hint.tip && canEdit && !reorder.active ? (
+            <div className="v3-ws-tip" role="note">
+              <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />
+              <span>{HINT_TIPS.activities}</span>
+              <button type="button" className="v3-ws-tip-ok" onClick={hint.dismiss}>
+                Got it
+              </button>
+            </div>
+          ) : null}
+          <ul className="v3-ws-list" aria-label="Service flow" ref={listRef} data-reordering={reorder.active || undefined} data-dragging={reorder.dragging || undefined}>
             {earlierHeader}
             {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}
             {nowLine}
             {shownRows.slice(elapsed).map((activity, index) => renderRow(activity, elapsed + index, false))}
           </ul>
-          {canEdit ? (
+          {canEdit && !reorder.active ? (
             <div className="v3-ws-add">
               <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
                 Add activity
@@ -883,7 +1108,7 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
         ) : (
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
             <KeyRolesSection {...roleProps} />
-            {entitledNotes ? <PreacherNotesSection channelId={plan.channelId} notes={entitledNotes} /> : null}
+            {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
             {changes ? <RecentChangesSection changes={changes} /> : null}
           </aside>
         )}

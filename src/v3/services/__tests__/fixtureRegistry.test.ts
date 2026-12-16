@@ -4,15 +4,19 @@ import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
-import { editorFixtures } from '@/v3/editor/fixtures';
+import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
 import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
-import { liveEditFixtures } from '@/v3/live-edit/fixtures';
+import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
+import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
+import { motionFixtures } from '@/v3/motion/fixtures';
+import { reorderFixtures } from '@/v3/live-edit/fixtures';
+import { uiFixtures } from '@/v3/ui/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -31,6 +35,12 @@ describe('fixture registry', () => {
     batchFixtures,
     homeRosterFixtures,
     rev5Fixtures,
+    recoveryFixtures,
+    motionFixtures,
+    workspaceMotionFixtures,
+    editorMotionFixtures,
+    reorderFixtures,
+    uiFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -41,6 +51,27 @@ describe('fixture registry', () => {
     const shared = [...owners].filter(([, names]) => names.length > 1);
     expect(shared).toEqual([]);
     expect(Object.keys(fixtureRegistry).sort()).toEqual([...owners.keys()].sort());
+  });
+
+  it('serves the workspace motion renders MG-01 to MG-06, MG-17, MG-39 to MG-42, MG-47 and MG-48', () => {
+    const ids = ['MG-01', 'MG-02', 'MG-03', 'MG-04', 'MG-05', 'MG-06', 'MG-17', 'MG-39', 'MG-40', 'MG-41', 'MG-42', 'MG-47', 'MG-48'];
+    expect(Object.keys(workspaceMotionFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(workspaceMotionFixtures[id]);
+  });
+
+  it('serves the editor motion renders MG-32 to MG-34, MG-D6, MG-T3 and the gallery-only MG-T3-mid', () => {
+    const ids = ['MG-32', 'MG-33', 'MG-34', 'MG-D6', 'MG-T3', 'MG-T3-mid'];
+    expect(Object.keys(editorMotionFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(editorMotionFixtures[id]);
+  });
+
+  it('serves the reordering renders MG-07 to MG-16, MG-18, MG-43, MG-46 and MG-D1 to MG-D4', () => {
+    const ids = [
+      ...['07', '08', '09', '10', '11', '12', '13', '14', '15', '16', '18', '43', '46'].map((n) => `MG-${n}`),
+      ...['D1', 'D2', 'D3', 'D4'].map((n) => `MG-${n}`),
+    ];
+    expect(Object.keys(reorderFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(reorderFixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {

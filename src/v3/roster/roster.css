@@ -97,7 +97,6 @@
   text-decoration: none;
   color: inherit;
   background: transparent;
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-asg-row:focus-visible,
 .v3 .v3-row-link:focus-visible {
@@ -160,6 +159,176 @@
   .v3 .v3-asg-has-actions {
     padding-right: calc(var(--s7) * 4 + var(--s6));
   }
+}
+
+/* ---------- assignment swipe (SPEC 14.7) ----------
+   Only translate, scale and opacity ever move. The row is opaque and slides over a track: the green
+   Accept track on its left, the red Decline track on its right. The track colours switch at once
+   with what is revealed; nothing is recoloured over time (S2). */
+.v3 .v3-asg-sw {
+  position: relative;
+  overflow: hidden;
+  /* the travel so far; the gesture writes it on this element */
+  --asg-sw: calc(var(--s1) * 0);
+}
+.v3 .v3-asg-slide {
+  position: relative;
+  background: var(--bg);
+}
+.v3 .v3-asg-slide[data-swipe] {
+  touch-action: pan-y;
+}
+@media (max-width: 899px), (pointer: coarse) {
+  .v3 .v3-asg-slide[data-swipe] {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+}
+.v3 .v3-asg-slide[data-swiping] {
+  will-change: translate;
+}
+.v3 .v3-asg-trk {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  visibility: hidden;
+}
+.v3 .v3-asg-trk-l {
+  left: 0;
+  width: max(var(--asg-accept), var(--asg-sw));
+}
+.v3 .v3-asg-trk-r {
+  right: 0;
+  width: max(var(--asg-decline), var(--asg-sw));
+}
+.v3 .v3-asg-sw[data-dir='accept'] > .v3-asg-trk-l,
+.v3 .v3-asg-sw[data-dir='decline'] > .v3-asg-trk-r {
+  visibility: visible;
+}
+.v3 .v3-asg-sw-a {
+  flex: 1;
+  min-width: 0;
+  min-height: var(--touch);
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: 0 calc(var(--s4) + var(--s1));
+  border: 0;
+  font-size: var(--t-m);
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  text-align: left;
+  color: var(--nav-ink);
+}
+.v3 .v3-asg-trk-r .v3-asg-sw-a {
+  justify-content: flex-end;
+  text-align: right;
+}
+.v3 .v3-asg-sw-a:focus-visible {
+  outline-color: var(--focus-on-dark);
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-asg-sw-ok {
+  background: var(--ok);
+}
+.v3 .v3-asg-sw-no {
+  background: var(--bad);
+}
+.v3 .v3-asg-sw-off {
+  background: var(--sunk);
+  color: var(--muted);
+}
+/* the check or cross grows once the row is armed */
+.v3 .v3-asg-sw[data-armed] .v3-asg-sw-a svg {
+  width: var(--ic-l);
+  height: var(--ic-l);
+}
+@media (min-width: 900px) {
+  .v3 .v3-asg-slide {
+    background: var(--surface);
+  }
+}
+
+/* "Sending to Rock" is "Sending" in a narrow row, so the row keeps its height (30em is 480px) */
+.v3 .v3-sending-short,
+.v3 .v3-busy-short {
+  display: none;
+}
+@container asg-rows (max-width: 29.9375em) {
+  .v3 .v3-sending-long,
+  .v3 .v3-busy-long {
+    display: none;
+  }
+  .v3 .v3-sending-short,
+  .v3 .v3-busy-short {
+    display: inline;
+  }
+}
+
+/* first-use tip line (SPEC 14.8) */
+.v3 .v3-tip {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0 calc(var(--s4) * -1);
+  padding: var(--s1) var(--s2) var(--s1) var(--s4);
+  background: var(--sunk);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+  line-height: 1.4;
+  color: var(--ink);
+}
+.v3 .v3-tip span {
+  flex: 1;
+  min-width: 0;
+}
+.v3 .v3-tip-ok {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--touch);
+  padding: 0 var(--s2);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--link);
+  text-decoration: underline;
+}
+@media (min-width: 900px) {
+  .v3 .v3-tip {
+    margin: 0 0 var(--s2);
+    border: 1px solid var(--rule);
+    border-radius: var(--r1);
+  }
+}
+
+/* decline reasons: a list of five, each a 44 px row (SPEC 14.7) */
+.v3 .v3-reasons legend {
+  width: 100%;
+  padding: 0;
+}
+.v3 .v3-reasons .v3-pick {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: var(--touch);
+  border-top: 1px solid var(--rule);
+  font-weight: 700;
+  cursor: pointer;
+}
+.v3 .v3-reasons .v3-pick:last-of-type {
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-reasons .v3-pick input {
+  flex: none;
+  width: var(--ic);
+  height: var(--ic);
+  margin: 0;
+  accent-color: var(--ink);
+}
+.v3 .v3-reasons-err .v3-pick {
+  border-color: var(--bad);
 }
 
 /* not sent and offline notes */

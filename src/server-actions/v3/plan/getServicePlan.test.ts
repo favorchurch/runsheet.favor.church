@@ -13,6 +13,11 @@ jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 jest.mock('@/server-actions/internal/rockPreacherNotesAttribute', () => ({ getPreacherNotesAttributeValue: jest.fn() }));
 jest.mock('@/server-actions/rockGetRosterAssignments', () => ({ rockGetRosterAssignments: jest.fn() }));
+// A preview deployment: roster links must point at preview Rock, not production.
+jest.mock('@/constants/server', () => ({
+  ...jest.requireActual<any>('@/constants/server'),
+  ROCK_API_URL: 'https://rock-preview.favor.church/api',
+}));
 
 const mockSession = jest.mocked(getRockSession);
 const originalEnv = { ...process.env };
@@ -46,9 +51,9 @@ beforeEach(() => {
     success: true,
     rockManaged: true,
     linked: true,
-    scheduleId: 1,
+    scheduleId: 565,
     isoDate: '2026-08-16',
-    roles: [{ roleTitle: 'Roster: Service Director', people: [{ personId: 1, name: 'Dee Director' }] }],
+    roles: [{ roleTitle: 'Roster: Service Director', groupId: 19100, locationIds: [475], people: [{ personId: 1, name: 'Dee Director' }] }],
   });
 });
 
@@ -74,7 +79,15 @@ describe('getServicePlan', () => {
       role: 'Service Director',
       state: 'linked',
       value: 'Dee Director',
+      rosterUrl: 'https://rock-preview.favor.church/GroupScheduler/19100?ScheduleIds=565&LocationIds=475',
     });
+    expect(result.plan.rosterUrl).toBe('https://rock-preview.favor.church/GroupScheduler/19100?ScheduleIds=565');
+  });
+
+  it('keeps Rock links out of the export', async () => {
+    const result = await getServicePlan(MNL_CHANNEL);
+    if (!result.success) throw new Error(result.error);
+    expect(JSON.stringify(toServicePlanExport(result.plan))).not.toContain('GroupScheduler');
   });
 
   it('includes preacher notes for an editor of the runsheet', async () => {

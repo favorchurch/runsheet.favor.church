@@ -23,9 +23,7 @@ jest.mock('@/v3/signin/gate', () => ({ resolveV3Gate: jest.fn() }));
 jest.mock('@/v3/shell/V3Root', () => ({
   V3Root: ({ children }: { children: React.ReactNode }) => <div className="v3">{children}</div>,
 }));
-jest.mock('@auth0/nextjs-auth0/client', () => ({ UserProvider: ({ children }: any) => children }));
 jest.mock('@/app/globals.css', () => ({}));
-jest.mock('@/components/providers/ReactQueryProvider', () => ({ ReactQueryProvider: ({ children }: any) => children }));
 
 const mockGate = jest.mocked(resolveV3Gate);
 const mockHeaders = jest.mocked(headers);
@@ -71,7 +69,7 @@ describe('(v3) layout gate', () => {
 
   it.each([
     ['failed', 'We could not check your access'],
-    ['ineligible', 'This account has no Runsheet Studio access'],
+    ['ineligible', 'No Runsheet Studio access'],
   ] as const)('renders the %s sign-in state in place of the page', async (state, heading) => {
     requestTo('/roster');
     mockGate.mockResolvedValueOnce({ state, email: 'x@example.test' });

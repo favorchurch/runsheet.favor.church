@@ -4,7 +4,8 @@
 import { act, renderHook } from '@testing-library/react';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { FLASH_MS, POLL_HIDDEN_MS, POLL_VISIBLE_MS } from '../model';
+import { isAppOutdated, resetAppUpdateForTests } from '@/v3/recovery/appUpdate';
+import { POLL_HIDDEN_MS, POLL_VISIBLE_MS } from '../model';
 import type { AwarenessClient } from '../types';
 import { useServiceUpdates, type ServiceUpdatesOptions } from '../useServiceUpdates';
 
@@ -135,8 +136,7 @@ describe('opening a service', () => {
     expect(client.getChanges).toHaveBeenCalledWith(7, 1);
     expect(hook.result.current.available).toBe(true);
     expect(hook.result.current.changes?.items.map((c) => [c.itemId, c.text])).toEqual([[ACT.mc2, 'Detail updated']]);
-    // Opening does not tint, toast or reload.
-    expect(hook.result.current.flash.size).toBe(0);
+    // Opening does not toast or reload.
     expect(hook.result.current.toast).toBeNull();
   });
 
@@ -154,7 +154,6 @@ describe('opening a service', () => {
     const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client, onRemoteChange }));
     await flush();
     expect(onRemoteChange).toHaveBeenCalledTimes(1);
-    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
     expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
     expect(hook.result.current.changes?.items.map((c) => c.itemId).sort()).toEqual([ACT.mc2, ACT.sermon].sort());
     // The next poll starts after it, so nothing lands twice.
@@ -177,7 +176,6 @@ describe('opening a service', () => {
     const hook = renderHook(() => useServiceUpdates({ channelId: 7, activities, client, onRemoteChange }));
     await flush();
     expect(onRemoteChange).not.toHaveBeenCalled();
-    expect(hook.result.current.flash.size).toBe(0);
     expect(hook.result.current.toast).toBeNull();
     await advance(POLL_VISIBLE_MS);
     expect(client.getChanges).toHaveBeenLastCalledWith(7, 3);
@@ -188,14 +186,13 @@ describe('opening a service', () => {
     const before = '2026-12-13T00:30:00.000Z';
     const after = '2026-12-13T01:10:00.000Z';
 
-    it('lands (reload, tint, toast) while older changes stay marks', async () => {
+    it('lands (reload, toast) while older changes stay marks', async () => {
       const s = store({ lastSeen: 1 });
       land(s, { ...entry(2, PAOLO, ACT.sermon, 'Before the plan'), changedAt: before });
       land(s, { ...entry(3, PAOLO, ACT.mc2), changedAt: after });
       const { onRemoteChange, hook } = setup(s, { loadedAt: LOADED });
       await flush();
       expect(onRemoteChange).toHaveBeenCalledTimes(1);
-      expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
       expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
       expect(hook.result.current.changes?.items.map((c) => c.itemId).sort()).toEqual([ACT.mc2, ACT.sermon].sort());
     });
@@ -287,57 +284,46 @@ describe('opening a service', () => {
   });
 });
 
+describe('after a deploy', () => {
+  it('stops polling and reports it when this tab is out of date, even when the tab is shown again', async () => {
+    resetAppUpdateForTests();
+    const { client } = setup(store());
+    await flush();
+    client.getChanges.mockRejectedValue(Object.assign(new Error('gone'), { name: 'UnrecognizedActionError' }));
+    await advance(POLL_VISIBLE_MS);
+    expect(isAppOutdated()).toBe(true);
+    const calls = client.heartbeat.mock.calls.length;
+    await advance(POLL_HIDDEN_MS * 3);
+    setVisibility('visible');
+    await flush();
+    expect(client.heartbeat).toHaveBeenCalledTimes(calls);
+    resetAppUpdateForTests();
+  });
+
+  it('keeps polling after any other failure', async () => {
+    const { client } = setup(store());
+    await flush();
+    client.getChanges.mockRejectedValueOnce(new Error('network'));
+    await advance(POLL_VISIBLE_MS);
+    const calls = client.heartbeat.mock.calls.length;
+    await advance(POLL_HIDDEN_MS * 3);
+    expect(client.heartbeat.mock.calls.length).toBeGreaterThan(calls);
+  });
+});
+
 describe('a change landing while open', () => {
-  it("restarts a row's 1.6 s tint when another change lands on the same row", async () => {
-    const s = store();
-    const { hook } = setup(s, { pollMs: 1_000 });
-    await flush();
-    land(s, entry(1, PAOLO, ACT.mc2));
-    await advance(1_000);
-    land(s, entry(2, PAOLO, ACT.mc2, 'Again'));
-    await advance(1_000);
-    // The first landing's timer would end the tint here; the second landing replaced it.
-    await advance(FLASH_MS - 1_000 + 10);
-    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
-    await advance(1_000);
-    expect(hook.result.current.flash.size).toBe(0);
-  });
-
-  it('keeps an earlier row tinted for its full 1.6 s when a second change lands on another row', async () => {
-    const s = store();
-    const { hook } = setup(s, { pollMs: 1_000 });
-    await flush();
-    land(s, entry(1, PAOLO, ACT.mc2));
-    await advance(1_000);
-    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
-    land(s, entry(2, PAOLO, ACT.sermon));
-    await advance(1_000);
-    expect(Array.from(hook.result.current.flash).sort()).toEqual([ACT.mc2, ACT.sermon].sort());
-    // MC2 ends on its own clock, 1.6 s after it landed; the sermon keeps its own tint.
-    await advance(FLASH_MS - 1_000 + 10);
-    expect(Array.from(hook.result.current.flash)).toEqual([ACT.sermon]);
-    await advance(1_000);
-    expect(hook.result.current.flash.size).toBe(0);
-  });
-
-  it('tints the row once for 1.6 s, toasts who changed what and reloads the plan', async () => {
+  it('toasts who changed what, marks the row and reloads the plan, with no row tint', async () => {
     const s = store();
     const { client, onRemoteChange, hook } = setup(s);
     await flush();
     land(s, entry(1, PAOLO, ACT.mc2));
     await advance(POLL_VISIBLE_MS);
     expect(client.getChanges).toHaveBeenLastCalledWith(7, 0);
-    expect(Array.from(hook.result.current.flash)).toEqual([ACT.mc2]);
     expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
     expect(onRemoteChange).toHaveBeenCalledTimes(1);
+    // The dot and the change line are the mark: there is no timed row tint (SPEC 14.20 S2).
+    expect(hook.result.current).not.toHaveProperty('flash');
     expect(hook.result.current.changes?.items[0]).toMatchObject({ itemId: ACT.mc2, by: 'Paolo Reyes' });
-
-    await advance(FLASH_MS - 10);
-    expect(hook.result.current.flash.size).toBe(1);
-    await advance(20);
-    expect(hook.result.current.flash.size).toBe(0);
-    // The dot and line stay after the tint.
-    expect(hook.result.current.changes?.items).toHaveLength(1);
 
     // The next poll asks only for newer changes and lands nothing twice.
     await advance(POLL_VISIBLE_MS);
@@ -345,14 +331,13 @@ describe('a change landing while open', () => {
     expect(onRemoteChange).toHaveBeenCalledTimes(1);
   });
 
-  it('does not mark, tint or reload for your own saves', async () => {
+  it('does not mark or reload for your own saves', async () => {
     const s = store();
     const { onRemoteChange, hook } = setup(s);
     await flush();
     land(s, entry(1, ME, ACT.mc2));
     await advance(POLL_VISIBLE_MS);
     expect(hook.result.current.changes).toBeUndefined();
-    expect(hook.result.current.flash.size).toBe(0);
     expect(hook.result.current.toast).toBeNull();
     expect(onRemoteChange).not.toHaveBeenCalled();
   });
@@ -370,6 +355,25 @@ describe('a change landing while open', () => {
     await advance(3_500);
     expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
     await advance(5_000);
+    expect(hook.result.current.toast).toBeNull();
+  });
+
+  it('keeps the toast back while the order is rearranged, and shows it for its whole time afterwards (14.9)', async () => {
+    const s = store();
+    const { hook } = setup(s, { toastMs: 3_000 });
+    await flush();
+    hook.rerender({ hold: true });
+    land(s, entry(1, PAOLO, ACT.mc2));
+    await advance(POLL_VISIBLE_MS);
+    // Far past the toast's time: it has not been shown, and it has not run out either.
+    await advance(10_000);
+    expect(hook.result.current.toast).toBeNull();
+    hook.rerender({ hold: false });
+    await advance(0);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    await advance(2_500);
+    expect(hook.result.current.toast).toBe('Paolo Reyes changed MC2.');
+    await advance(1_000);
     expect(hook.result.current.toast).toBeNull();
   });
 

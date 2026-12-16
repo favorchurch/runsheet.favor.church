@@ -9,7 +9,7 @@ import type { CachedPlan, CachedServicePlan, OfflineDraft, OfflineIdentity } fro
  * Restricted preacher notes are never written here.
  */
 
-/** Shared with public/v3-sw.js, which deletes the database on sign-out. */
+/** Shared with src/v3/offline/serviceWorkerSource.ts, which deletes the database on sign-out. */
 export const OFFLINE_DB_NAME = 'runsheet-v3-offline';
 const DB_VERSION = 1;
 export const OFFLINE_STORES = ['meta', 'plans', 'drafts'] as const;

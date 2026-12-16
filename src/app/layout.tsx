@@ -1,6 +1,6 @@
-import type { Metadata } from 'next';
-import { UserProvider } from '@auth0/nextjs-auth0/client';
-import { ReactQueryProvider } from '@/components/providers/ReactQueryProvider';
+import type { Metadata, Viewport } from 'next';
+import { AppToaster } from '@/components/providers/AppToaster';
+import { THEME_COLOR } from '@/lib/theme-color';
 import './globals.css';
 
 // Favicon and app icon come from the file conventions src/app/icon.svg and src/app/apple-icon.png.
@@ -13,6 +13,13 @@ export const metadata: Metadata = {
   applicationName: 'Runsheet Studio',
 };
 
+/**
+ * Chrome's address and status bars take the header green on phones. Next renders this tag with each
+ * page, so a tab switch drops it until the next page arrives; RootLayout's own tag covers that gap.
+ * This one covers the error document Next streams before a cold-loaded not-found page.
+ */
+export const viewport: Viewport = { themeColor: THEME_COLOR };
+
 export default function RootLayout({
   children,
 }: {
@@ -20,10 +27,13 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
+      <head>
+        {/* Stays mounted across tab switches, so the browser bar never loses its colour. */}
+        <meta name="theme-color" content={THEME_COLOR} />
+      </head>
       <body>
-        <UserProvider>
-          <ReactQueryProvider>{children}</ReactQueryProvider>
-        </UserProvider>
+        {children}
+        <AppToaster />
       </body>
     </html>
   );

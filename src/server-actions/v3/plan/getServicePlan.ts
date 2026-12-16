@@ -1,5 +1,7 @@
 'use server';
 
+import { ROCK_API_URL } from '@/constants/server';
+import { rockWebOrigin } from '@/lib/rockSchedulerLink';
 import { buildServicePlan, type PlanRosterSource } from '@/lib/v3/plan/planModel';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { serverLog } from '@/lib/serverLog';
@@ -52,6 +54,12 @@ export async function getServicePlan(channelId: number): Promise<GetServicePlanR
 
   return {
     success: true,
-    plan: buildServicePlan({ details: details.data, canEdit: access.canEdit, preacherNotes, roster }),
+    plan: buildServicePlan({
+      details: details.data,
+      canEdit: access.canEdit,
+      preacherNotes,
+      roster,
+      rockOrigin: rockWebOrigin(ROCK_API_URL),
+    }),
   };
 }

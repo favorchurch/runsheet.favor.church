@@ -14,6 +14,7 @@ import { useRouter } from 'next/navigation';
 import { useId, useMemo, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { RunsheetKind } from '@/lib/runsheetKind';
+import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, DateTile, Dot, Menu, Note, cx } from '@/v3/ui';
 import { TemplatesSection } from '@/v3/templates/TemplatesSection';
@@ -27,12 +28,14 @@ import {
   filterGroups,
   serviceRowMeta,
   serviceRowTitle,
+  servicesSubLine,
   type ServiceRowView,
 } from './model';
 import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
 import type { ServiceActions, ServicesPageData } from './types';
+import { useOnline } from './useOnline';
 
 export interface ServicesScreenProps {
   data: ServicesPageData;
@@ -46,6 +49,8 @@ export interface ServicesScreenProps {
   now?: Date;
   /** #149 event entries (Special event, Suggest an event, pending suggestions), from the page client. Fixtures omit it. */
   events?: ScreenEvents | null;
+  /** Fixtures: force the connection state; otherwise the browser's. */
+  online?: boolean;
 }
 
 /**
@@ -61,8 +66,10 @@ export function ServicesScreen({
   sheetProps,
   now,
   events = null,
+  online: forcedOnline,
 }: ServicesScreenProps) {
   const router = useRouter();
+  const online = useOnline(forcedOnline);
   const searchId = useId();
   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
   const [query, setQuery] = useState('');
@@ -83,37 +90,47 @@ export function ServicesScreen({
   const perms = events?.permissions;
   const hasActions = canCreate || Boolean(perms && (perms.canCreateEvent || perms.suggestCampuses.length > 0));
 
-  const header = (
-    <PageHeader
-      title="Services"
-      actions={
-        multiCampus && campus ? (
-          <Menu
-            label={`Campus: ${CAMPUS_NAMES[campus]}`}
-            triggerClassName="v3-btn v3-campus-btn"
-            selectable
-            trigger={
-              <>
-                <BuildingOffice2Icon aria-hidden="true" className="v3-ic" />
-                <span>{CAMPUS_NAMES[campus]}</span>
-                <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
-              </>
-            }
-            items={data.campuses.map((c) => ({
-              id: c,
-              label: CAMPUS_NAMES[c],
-              selected: c === campus,
-              onSelect: () => setCampus(c),
-            }))}
-          />
-        ) : campus && data.canPlan ? (
-          <span className="v3-campus-label">
+  // The second line (SPEC 14.21 T3). With several campuses it counts what the chosen one lists, as
+  // the list does (archived are not counted). Loading, empty and error keep the campus line.
+  const openable = useMemo(
+    () => filterGroups(data.groups, { campus, type: null, query: '', showArchived: false }).reduce((n, g) => n + g.services.length, 0),
+    [data.groups, campus],
+  );
+  const sub = servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
+
+  const campusAction =
+    multiCampus && campus ? (
+      <Menu
+        label={`Campus: ${CAMPUS_NAMES[campus]}`}
+        triggerClassName="v3-btn v3-campus-btn"
+        selectable
+        trigger={
+          <>
             <BuildingOffice2Icon aria-hidden="true" className="v3-ic" />
-            {CAMPUS_NAMES[campus]}
-          </span>
-        ) : null
-      }
-    />
+            <span>{CAMPUS_NAMES[campus]}</span>
+            <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
+          </>
+        }
+        items={data.campuses.map((c) => ({
+          id: c,
+          label: CAMPUS_NAMES[c],
+          selected: c === campus,
+          onSelect: () => setCampus(c),
+        }))}
+      />
+    ) : campus && data.canPlan ? (
+      <span className="v3-campus-label">
+        <BuildingOffice2Icon aria-hidden="true" className="v3-ic" />
+        {CAMPUS_NAMES[campus]}
+      </span>
+    ) : null;
+
+  // The strip belongs under the page bar; the shell orders it there (page bar slot, shell.css).
+  const header = (
+    <>
+      {online ? null : <OfflineStrip />}
+      <PageHeader title="Services" sub={sub} actions={campusAction} />
+    </>
   );
 
   if (data.error) {

@@ -49,7 +49,7 @@ describe('GET /api/runsheet-export/[channelId] access and validation', () => {
       linked: true,
       scheduleId: 1,
       isoDate: '2026-10-11',
-      roles: [{ roleTitle: 'Roster: Service Director', people: [{ personId: 1, name: 'Rock Director' }] }],
+      roles: [{ roleTitle: 'Roster: Service Director', groupId: 19100, locationIds: [475], people: [{ personId: 1, name: 'Rock Director' }] }],
     });
   });
 

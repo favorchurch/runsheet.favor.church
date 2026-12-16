@@ -1,18 +1,11 @@
 'use client';
 
-import { CheckIcon, ListBulletIcon } from '@heroicons/react/24/outline';
+import { CheckIcon, ExclamationCircleIcon, ListBulletIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
-import { useCallback, useId, useState } from 'react';
-import { Button, Dialog, Select } from '@/v3/ui';
-import {
-  clockLabel,
-  placeLabel,
-  serviceName,
-  sheetDate,
-  shortDate,
-  type MyAssignment,
-  type RosterResponse,
-} from './model';
+import { useCallback, useId, useRef, useState } from 'react';
+import { Button, cx, Dialog, Toast } from '@/v3/ui';
+import { uiMotion } from '@/v3/ui/uiMotion';
+import { clockLabel, placeLabel, serviceName, sheetDate, shortDate, type MyAssignment, type RosterResponse } from './model';
 import { NotSentNote, OfflineReason, StatusTag } from './parts';
 import type { AssignmentResponses } from './useAssignmentResponses';
 
@@ -32,6 +25,19 @@ export type SheetState =
 
 export const REASON_REQUIRED = 'Choose a reason to decline.';
 
+/** One sideways nudge when Decline is refused (SPEC 14.7): left, right, left, home. */
+const NUDGE_PATH = [0, -6, 5, -3, 0];
+const NUDGE_MS = 280;
+
+/** The list shakes once. Nothing moves in reduced motion: the message and the focus carry it. */
+function nudge(el: HTMLElement | null): void {
+  if (!el || typeof el.animate !== 'function' || uiMotion.mode === 'reduced') return;
+  el.animate(
+    NUDGE_PATH.map((dx) => ({ translate: `${dx}px 0` })),
+    { duration: NUDGE_MS, easing: 'ease-out' },
+  );
+}
+
 export function runsheetHref(channelId: number): string {
   return `/services/${channelId}`;
 }
@@ -47,7 +53,12 @@ export function useAssignmentActions(responses: AssignmentResponses, initialShee
     (id: number, from: 'detail' | 'row' = 'row') => {
       const a = assignments.find((x) => x.attendanceId === id);
       if (!a || a.status === 'declined') return;
-      setSheet({ kind: 'decline', id, response: a.status === 'confirmed' ? 'cancel' : 'decline', from });
+      setSheet({
+        kind: 'decline',
+        id,
+        response: a.status === 'confirmed' ? 'cancel' : 'decline',
+        from,
+      });
     },
     [assignments],
   );
@@ -95,6 +106,7 @@ export function AssignmentSheets({
           }}
         />
       ) : null}
+      {responses.toast ? <Toast>{responses.toast}</Toast> : null}
     </>
   );
 }
@@ -194,12 +206,7 @@ function DetailSheet({
             ) : null}
           </dl>
           {ui?.phase === 'failed' ? (
-            <NotSentNote
-              status={a.status}
-              disabled={offline}
-              describedBy={describedBy}
-              onRetry={() => actions.retry(a.attendanceId)}
-            />
+            <NotSentNote status={a.status} disabled={offline} describedBy={describedBy} onRetry={() => actions.retry(a.attendanceId)} />
           ) : null}
           {offline ? <OfflineReason id={offlineId} className="v3-asg-gap" /> : null}
           {a.runsheet ? (
@@ -238,11 +245,19 @@ function DeclineSheet({
   const missing = needsReason && reason === '';
   const time = clockLabel(a.startTime);
   const offlineId = useId();
+  const errorId = useId();
+  const reasonName = useId();
+  const reasonsRef = useRef<HTMLFieldSetElement>(null);
+  const firstReasonRef = useRef<HTMLInputElement>(null);
+  const invalid = showError && missing;
 
   const confirm = () => {
     if (offline) return;
     if (missing) {
+      // Refused: the message shows, the list nudges once and focus goes to the first reason.
       setShowError(true);
+      nudge(reasonsRef.current);
+      firstReasonRef.current?.focus();
       return;
     }
     onConfirm(needsReason ? Number(reason) : null);
@@ -253,16 +268,10 @@ function DeclineSheet({
       open
       onClose={onClose}
       title="Decline this assignment?"
-      closeOnScrim={false}
       footer={
         <>
           <Button onClick={onKeep}>Keep assignment</Button>
-          <Button
-            variant="danger"
-            disabled={offline}
-            aria-describedby={offline ? offlineId : undefined}
-            onClick={confirm}
-          >
+          <Button variant="danger" disabled={offline} aria-describedby={offline ? offlineId : undefined} onClick={confirm}>
             Decline
           </Button>
         </>
@@ -273,31 +282,48 @@ function DeclineSheet({
         {time ? ` ${time}` : ''}.
       </p>
       <p className="v3-asg-muted v3-asg-gap-s">
-        Your team leader is told through Rock so they can find someone else. You can accept again later if the
-        spot is still open.
+        Your team leader is told through Rock so they can find someone else. You can accept again later if the spot is still open.
       </p>
       {offline ? <OfflineReason id={offlineId} className="v3-asg-gap" /> : null}
       {needsReason ? (
-        <Select
-          className="v3-asg-gap"
-          label="Reason"
-          hint="Asked by this team in Rock"
-          value={reason}
-          error={showError && missing ? REASON_REQUIRED : undefined}
-          onChange={(event) => {
-            setReason(event.target.value);
-            if (event.target.value) setShowError(false);
-          }}
-        >
-          <option value="">Choose a reason</option>
-          {a.declineReasons.map((r) => (
-            <option key={r.id} value={String(r.id)}>
-              {r.label}
-            </option>
-          ))}
-        </Select>
+        <>
+          <fieldset
+            ref={reasonsRef}
+            className={cx('v3-field v3-reasons v3-asg-gap', invalid && 'v3-reasons-err')}
+            aria-describedby={invalid ? errorId : undefined}
+          >
+            <legend>
+              <span className="v3-lab">
+                <span>Reason</span>
+                <span className="v3-hint">Asked by this team in Rock</span>
+              </span>
+            </legend>
+            {a.declineReasons.map((r, index) => (
+              <label key={r.id} className="v3-pick">
+                <input
+                  ref={index === 0 ? firstReasonRef : undefined}
+                  type="radio"
+                  name={reasonName}
+                  value={String(r.id)}
+                  checked={reason === String(r.id)}
+                  aria-invalid={invalid || undefined}
+                  onChange={(event) => {
+                    setReason(event.target.value);
+                    setShowError(false);
+                  }}
+                />
+                <span>{r.label}</span>
+              </label>
+            ))}
+          </fieldset>
+          {invalid ? (
+            <p className="v3-err" id={errorId} role="alert">
+              <ExclamationCircleIcon aria-hidden="true" className="v3-ic-s" />
+              <span>{REASON_REQUIRED}</span>
+            </p>
+          ) : null}
+        </>
       ) : null}
     </Dialog>
   );
 }
-
