@@ -39,6 +39,6 @@ describe('Sending button label in a narrow row (F23)', () => {
 describe('Toast under 900 px (F20)', () => {
   it('rides above the tab bar', () => {
     const block = sharedCss.match(/@media \(max-width: 899px\) \{\s*\.v3-toast \{([^}]*)\}/);
-    expect(block?.[1]).toMatch(/bottom:\s*calc\(var\(--tab-h\) \+ env\(safe-area-inset-bottom\) \+ var\(--s3\)\);/);
+    expect(block?.[1]).toMatch(/(^|\s)bottom:\s*calc\(var\(--tab-h\) \+ env\(safe-area-inset-bottom\) \+ var\(--s3\)\);/);
   });
 });
