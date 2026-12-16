@@ -163,6 +163,15 @@ export interface R6Options {
   focusEdit?: boolean;
   /** Read from the top instead of the campus time line. */
   top?: boolean;
+  // T4 (SPEC 14.4): the activity swipe renders (MG-01 to MG-06, MG-40, MG-47, MG-48).
+  /** Start with this activity swiped open: start = Edit, end = Duplicate and Delete. */
+  swiped?: { id: number; side: 'start' | 'end' };
+  /** The delete confirmation for this activity is open. */
+  confirmDelete?: number;
+  /** Press this action of the swiped row on open: Delete (then confirm it) or Duplicate. */
+  act?: 'delete' | 'duplicate';
+  /** Scroll so this activity sits just under the header. */
+  reveal?: number;
   // T22: bulk edit on every width (R6-G*, D04 to D07, D10, D12, T02, T03, T05).
   /** Open in Bulk edit. */
   bulk?: boolean;
@@ -228,11 +237,26 @@ function typeInto(text: string) {
 const ACTIVITY_ORDER = fixturePlan({ canEdit: true }).activities.map((a) => a.id);
 
 /** Plays the steps a render starts from (open a menu, Edit then Finish editing, focus Edit). */
-function useOpeningSteps({ open, finish, focusEdit, top }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top'>) {
+function useOpeningSteps({ open, finish, focusEdit, top, act, reveal, swiped }: Pick<R6Options, 'open' | 'finish' | 'focusEdit' | 'top' | 'act' | 'reveal' | 'swiped'>) {
+  const actOn = swiped?.id;
   useEffect(() => {
     const click = (selector: string) => document.querySelector<HTMLElement>(selector)?.click();
+    let confirm: number | undefined;
     const timer = window.setTimeout(() => {
       if (top) window.scrollTo(0, 0);
+      if (reveal !== undefined) {
+        const row = document.querySelector<HTMLElement>(`[data-flip="a${reveal}"]`);
+        const header = document.querySelector<HTMLElement>('.v3-ws-top')?.offsetHeight ?? 0;
+        if (row) window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - header);
+      }
+      if (act) {
+        click(`[data-flip="a${actOn}"] [data-action="${act}"]`);
+        if (act === 'delete') {
+          confirm = window.setTimeout(() => {
+            [...document.querySelectorAll<HTMLElement>('button')].find((b) => b.textContent?.trim() === 'Delete activity')?.click();
+          }, 100);
+        }
+      }
       if (finish) {
         click('.v3-wsbar-edit');
         window.setTimeout(() => click('.v3-wsbar-done'), 50);
@@ -242,8 +266,11 @@ function useOpeningSteps({ open, finish, focusEdit, top }: Pick<R6Options, 'open
       if (open === 'view') click('.v3-ws-fab .v3-fab-btn');
       if (focusEdit) document.querySelector<HTMLElement>('.v3-wsbar-edit')?.focus();
     }, 100);
-    return () => window.clearTimeout(timer);
-  }, [open, finish, focusEdit, top]);
+    return () => {
+      window.clearTimeout(timer);
+      window.clearTimeout(confirm);
+    };
+  }, [open, finish, focusEdit, top, act, reveal, actOn]);
 }
 
 function Workspace({ options, serviceId, picked, onPick }: { options: R6Options; serviceId: ServiceId; picked: boolean; onPick?: (id: number) => void }) {
@@ -338,7 +365,14 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             changes={service.busy && !seen && !options.bulk ? fixtureChanges(() => setSeen(true)) : undefined}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}
-            initial={{ expanded: options.expanded, view: options.view, disclosures: options.disclosures, hideEarlier: options.hideEarlier }}
+            initial={{
+              expanded: options.expanded,
+              view: options.view,
+              disclosures: options.disclosures,
+              hideEarlier: options.hideEarlier,
+              swiped: options.swiped,
+              confirmDelete: options.confirmDelete,
+            }}
           />
         )}
       </ServiceActionsHost>

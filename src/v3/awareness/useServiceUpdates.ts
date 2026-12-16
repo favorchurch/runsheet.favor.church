@@ -5,10 +5,8 @@ import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import type { WorkspaceChanges } from '@/v3/workspace/types';
 import {
-  FLASH_MS,
   LANDED_TOAST_MS,
   editingByItem,
-  flashIds,
   landedMessage,
   mergeEntries,
   otherPeople,
@@ -40,8 +38,6 @@ export interface ServiceUpdates {
   available: boolean;
   /** Unseen changes by others, for the change bar, dots and Recent changes. */
   changes?: WorkspaceChanges;
-  /** Activities to tint now because a change just landed on them. */
-  flash: ReadonlySet<number>;
   /** Activity id -> who else is editing it. */
   editing: Readonly<Record<number, string>>;
   /** Everyone else on this service now. */
@@ -50,8 +46,6 @@ export interface ServiceUpdates {
   toast: string | null;
   markSeen(): void;
 }
-
-const NO_IDS: ReadonlySet<number> = new Set();
 
 /** The highest revision among the entries, or `floor` (no spread: a full log may be thousands long). */
 function newestRevision(entries: readonly V3ChangeLogEntry[], floor: number): number {
@@ -83,7 +77,6 @@ export function useServiceUpdates({
   const [unseen, setUnseen] = useState<V3ChangeLogEntry[]>([]);
   const [presence, setPresence] = useState<V3PresenceEntry[]>([]);
   const [selfId, setSelfId] = useState<number | null>(null);
-  const [flash, setFlash] = useState<ReadonlySet<number>>(NO_IDS);
   // A new object per landing, so a repeat of the same words still restarts the timer.
   const [toast, setToast] = useState<{ text: string } | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
@@ -116,8 +109,6 @@ export function useServiceUpdates({
   useEffect(() => {
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // One timer per tinted row, so a later batch never cuts an earlier row's tint short.
-    const flashTimers = new Map<number, ReturnType<typeof setTimeout>>();
     let failures = 0;
     let inFlight = false;
     let self: number | null = null;
@@ -126,7 +117,6 @@ export function useServiceUpdates({
     setAvailable(false);
     setUnseen([]);
     setPresence([]);
-    setFlash(NO_IDS);
     setToast(null);
 
     const heartbeat = async () => {
@@ -145,23 +135,6 @@ export function useServiceUpdates({
     const landed = (remote: V3ChangeLogEntry[]) => {
       const rows = activitiesRef.current;
       setUnseen((prev) => mergeEntries(prev, remote));
-      const ids = flashIds(remote, rows);
-      for (const id of ids) {
-        clearTimeout(flashTimers.get(id));
-        flashTimers.set(
-          id,
-          setTimeout(() => {
-            flashTimers.delete(id);
-            setFlash((prev) => {
-              if (!prev.has(id)) return prev;
-              const next = new Set(prev);
-              next.delete(id);
-              return next.size === 0 ? NO_IDS : next;
-            });
-          }, FLASH_MS),
-        );
-      }
-      if (ids.size > 0) setFlash((prev) => new Set([...prev, ...ids]));
       const text = landedMessage(remote, rows);
       setToast(text === null ? null : { text });
       onRemoteChangeRef.current?.();
@@ -270,7 +243,6 @@ export function useServiceUpdates({
     return () => {
       cancelled = true;
       clearTimeout(timer);
-      for (const t of flashTimers.values()) clearTimeout(t);
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('pagehide', leave);
       leave();
@@ -295,5 +267,5 @@ export function useServiceUpdates({
   const editing = useMemo(() => editingByItem(presence, selfId), [presence, selfId]);
   const others = useMemo(() => otherPeople(presence, selfId), [presence, selfId]);
 
-  return { available, changes, flash, editing, others, toast: toast?.text ?? null, markSeen };
+  return { available, changes, editing, others, toast: toast?.text ?? null, markSeen };
 }

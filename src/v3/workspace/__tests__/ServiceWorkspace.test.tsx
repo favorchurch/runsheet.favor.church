@@ -670,16 +670,10 @@ describe('header and states', () => {
 describe('change awareness (T12)', () => {
   const rowOf = (title: string) => rowButton(title).closest('li') as HTMLElement;
 
-  it('tints only the rows in flash, keeping the change dot', () => {
+  it('never tints a row for someone else\'s change (14.9), whatever is in flash, and keeps the change dot', () => {
     setup({ changes: fixtureChanges(), flash: new Set([ACT.mc2]) });
-    expect(rowOf('MC2')).toHaveClass('v3-flash');
-    expect(rowOf('Sermon')).not.toHaveClass('v3-flash');
-    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
-  });
-
-  it('tints nothing without the prop', () => {
-    setup({ changes: fixtureChanges() });
     expect(flow().querySelector('.v3-flash')).toBeNull();
+    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
   });
 
   it('shows who is editing an activity', () => {

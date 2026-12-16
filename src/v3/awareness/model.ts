@@ -7,8 +7,6 @@ export const POLL_VISIBLE_MS = 5_000;
 export const POLL_HIDDEN_MS = 60_000;
 /** Failed polls back off by doubling, up to this. */
 export const POLL_MAX_MS = 60_000;
-/** The row tint for a change that lands while you are looking (SPEC "Change awareness"). */
-export const FLASH_MS = 1_600;
 /** How long the "who changed what" toast stays. */
 export const LANDED_TOAST_MS = 8_000;
 
@@ -115,13 +113,6 @@ export function landedMessage(entries: readonly V3ChangeLogEntry[], activities: 
         ? titles.join(' and ')
         : `${titles[0]} and ${titles.length - 1} more`;
   return `${listNames(actors)} changed ${what}.`;
-}
-
-/** Activity ids that should tint because these entries just landed on them. */
-export function flashIds(entries: readonly V3ChangeLogEntry[], activities: readonly PlanActivity[]): Set<number> {
-  const ids = new Set<number>();
-  for (const entry of entries) if (titleOf(activities, entry.itemId) !== null) ids.add(entry.itemId as number);
-  return ids;
 }
 
 /** Everyone else active on the service, one entry per person. */

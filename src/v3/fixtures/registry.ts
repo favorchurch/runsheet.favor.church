@@ -10,7 +10,7 @@ import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
 import { editorFixtures } from '@/v3/editor/fixtures';
-import { liveEditFixtures } from '@/v3/live-edit/fixtures';
+import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtures';
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
@@ -42,5 +42,6 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...homeRosterFixtures,
   ...rev5Fixtures,
   ...motionFixtures,
+  ...workspaceMotionFixtures,
   ...uiFixtures,
 };

@@ -69,7 +69,6 @@
   padding: var(--s2) var(--s5);
   font-size: var(--t-m);
   text-align: left;
-  transition: background-color var(--d-fast) var(--ease);
 }
 .v3 .v3-ws-disc-h:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -726,5 +725,160 @@
   }
   .v3 .v3-wsbar .v3-seg .v3-ic {
     display: block;
+  }
+}
+
+/* ================= motion (SPEC 14, 14.20 S1 to S3, 14.21) ================= */
+
+/* ---------- list motion: rows keep their identity, so the list is the containing block of leavers ---------- */
+.v3 .v3-ws-list {
+  position: relative;
+}
+.v3 .v3-ws-ghost {
+  z-index: 0;
+}
+/* an expanded body grows from its top edge (C6) */
+.v3 .v3-ws .v3-act-b {
+  transform-origin: 50% 0;
+}
+/* the chevron turns with the spatial-fast spring, in step with the mode (calm and reduced switch the tokens) */
+.v3 .v3-ws .v3-chev,
+.v3 .v3-ws .v3-ws-disc .v3-chev {
+  transition: transform var(--m-spatial-fast-d) var(--m-spatial-fast);
+}
+
+/* ---------- S2: nothing recolours over time on rows, disclosures or buttons ---------- */
+.v3 .v3-ws .v3-act-h,
+.v3 .v3-ws .v3-ws-disc-h,
+.v3 .v3-ws .v3-btn {
+  transition: none;
+}
+
+/* ---------- activity swipe (14.4) ---------- */
+/* The row's content is one layer that slides over the action buttons. Rows clip sideways only, so a
+   pulled row can never widen the page (S3) while menus that open from a row can still hang below it. */
+.v3 .v3-ws-item {
+  position: relative;
+  overflow-x: clip;
+}
+.v3 .v3-ws-slide {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  touch-action: pan-y;
+}
+.v3 .v3-ws-item.v3-act-past .v3-ws-slide {
+  background: var(--sunk);
+}
+.v3 .v3-ws-item[data-swipe] .v3-ws-slide {
+  user-select: none;
+}
+.v3 .v3-ws-act {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  display: flex;
+  z-index: 0;
+  color: #eef3ea;
+}
+.v3 .v3-ws-act-start {
+  left: 0;
+  width: 88px;
+  background: #18291f;
+}
+.v3 .v3-ws-act-end {
+  right: 0;
+  width: 160px;
+}
+.v3 .v3-ws-act-b {
+  flex: 1 1 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s1);
+  color: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+.v3 .v3-ws-act-b[data-action='duplicate'] {
+  background: #485347;
+}
+.v3 .v3-ws-act-b[data-action='delete'] {
+  background: #a8261c;
+}
+.v3 .v3-ws-act-b:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+.v3 .v3-ws-act-b:disabled {
+  opacity: 0.6;
+}
+.v3 .v3-ws-act-b .v3-ic {
+  width: var(--s5);
+  height: var(--s5);
+}
+
+/* ---------- 14.21 T4 to T6, 14.20 S1: header heights never tween ---------- */
+.v3 .v3-ws {
+  --ws-head-read: calc(var(--tab-h) + 1px);
+  --ws-head-edit: calc(var(--s7) * 2 + var(--s6));
+  --ws-bar-row: calc(var(--ws-head-edit) - var(--ws-head-read));
+}
+/* Reading a running service under 900: Edit is not in the header. The row sits under it and scrolls away. */
+.v3 .v3-ws-reading {
+  display: none;
+}
+@media (max-width: 899px) {
+  .v3 .v3-ws-reading {
+    display: flex;
+    align-items: center;
+    gap: var(--s2);
+    min-height: var(--row-quiet);
+    padding: var(--s2) var(--s4);
+    border-bottom: 1px solid var(--rule);
+  }
+  .v3 .v3-ws-reading .v3-wsbar-msg {
+    flex: 0 1 auto;
+    display: block;
+  }
+  .v3 .v3-ws-reading .v3-wsbar-gap {
+    display: block;
+  }
+  .v3 .v3-wsbar[data-state='read'] {
+    display: none;
+  }
+  /* The editing header is one fixed height, so the switch to and from reading is one step: 61 reading, 128 editing. */
+  .v3 .v3-wsbar {
+    box-sizing: border-box;
+    /* the bar's row sits under the title row's gap and above the header's own bottom padding */
+    height: calc(var(--ws-bar-row) - var(--s2));
+    margin-top: 0;
+    padding-top: 0;
+    align-items: center;
+  }
+}
+/* phone landscape keeps Edit in the header row, as at 900 */
+@media (min-width: 600px) and (max-width: 899px) and (max-height: 560px) {
+  .v3 .v3-ws-reading {
+    display: none;
+  }
+  .v3 .v3-wsbar[data-state='read'] {
+    display: flex;
+  }
+}
+/* 900 and up: the bar and the header row around it are one explicit height in every state (F17),
+   whatever the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in the row. */
+@media (min-width: 900px) {
+  .v3 .v3-wsbar {
+    box-sizing: border-box;
+    height: calc(var(--touch) + 2px);
+    align-items: center;
+  }
+  .v3 .v3-ws-top .v3-svc-bar {
+    box-sizing: border-box;
+    height: calc(var(--touch) + 2px + var(--s3) * 2);
   }
 }

@@ -44,6 +44,13 @@ describe('ShareSheet (M38)', () => {
     expect(await screen.findByRole('button', { name: 'Link copied' })).toBeInTheDocument();
   });
 
+  it('focuses its heading on open, not Copy link (MG-37)', () => {
+    render(<ShareSheet url="https://runsheet.favor.church/2291" onClose={() => undefined} />);
+    const heading = screen.getByRole('heading', { name: 'Share this runsheet' });
+    expect(heading.contains(document.activeElement)).toBe(true);
+    expect(screen.getByRole('button', { name: 'Copy link' })).not.toHaveFocus();
+  });
+
   it('says so when the browser blocks copying', async () => {
     Object.assign(navigator, { clipboard: { writeText: jest.fn().mockRejectedValue(new Error('denied')) } });
     render(<ShareSheet url="https://runsheet.favor.church/2291" onClose={() => undefined} />);
