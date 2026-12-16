@@ -141,7 +141,7 @@ describe('Responding (M06-M10)', () => {
     expect(within(row(YOUTH)).queryByRole('button', { name: 'Accept' })).toBeNull();
   });
 
-  it('a response Rock did not take keeps the previous status and offers Try again with the same response', async () => {
+  it('a response Rock did not take keeps the previous status and the buttons, so Accept sends it again (14.7)', async () => {
     const { respond, calls } = renderRoster();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     await act(async () =>
@@ -150,7 +150,8 @@ describe('Responding (M06-M10)', () => {
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
     expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
 
-    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Try again' }));
+    expect(within(row(YOUTH)).getByRole('button', { name: 'Decline' })).toBeEnabled();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
     await act(async () => calls[1].d.resolve({ success: true, status: 'confirmed', declineReasonId: null }));
     expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
@@ -201,14 +202,18 @@ describe('Responding (M06-M10)', () => {
     const { respond } = renderRoster();
     fireEvent.click(within(row(XMAS)).getByRole('button', { name: 'Decline' }));
     const dialog = screen.getByRole('dialog', { name: 'Decline this assignment?' });
-    const reason = within(dialog).getByLabelText(/^Reason/);
+    const reasons = within(within(dialog).getByRole('group', { name: /^Reason/ })).getAllByRole('radio');
+    expect(reasons).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).not.toHaveBeenCalled();
-    expect(reason).toHaveAttribute('aria-invalid', 'true');
-    expect(reason).toHaveAccessibleDescription('Choose a reason to decline.');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose a reason to decline.');
+    expect(reasons[0]).toHaveAttribute('aria-invalid', 'true');
+    expect(reasons[0]).toHaveFocus();
 
-    fireEvent.change(reason, { target: { value: '2' } });
-    expect(reason).not.toHaveAttribute('aria-invalid');
+    fireEvent.click(reasons[1]);
+    expect(reasons[1]).toBeChecked();
+    expect(reasons[1]).not.toHaveAttribute('aria-invalid');
+    expect(within(dialog).queryByRole('alert')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).toHaveBeenCalledWith({ attendanceId: 104, response: 'decline', reasonValueId: 2 });
   });

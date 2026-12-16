@@ -136,7 +136,11 @@ function activity(row: Row, index: number): PlanActivity {
 
 /** Activity ids in the Sunday fixture, by title. */
 export const ACT = {
+  teamsPrep: 3,
+  doorsOpen: 4,
+  preRoll: 5,
   fastSongs: 6,
+  mc1: 7,
   slowSongs: 8,
   mc2: 9,
   justAMinute: 10,

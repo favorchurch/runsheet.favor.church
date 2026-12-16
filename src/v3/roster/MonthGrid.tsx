@@ -1,17 +1,10 @@
 'use client';
 
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline';
+import { useEffect, useRef } from 'react';
 import { cx, IconButton } from '@/v3/ui';
-import {
-  dateParts,
-  longDate,
-  MARKER,
-  monthCells,
-  monthLabel,
-  serviceName,
-  STATUS_WORD,
-  type MyAssignment,
-} from './model';
+import { uiMotion } from '@/v3/ui/uiMotion';
+import { dateParts, longDate, MARKER, monthCells, monthLabel, serviceName, STATUS_WORD, type MyAssignment } from './model';
 
 const WEEKDAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
 
@@ -33,6 +26,14 @@ export interface MonthGridProps {
  */
 export function MonthGrid({ month, today, assignments, selected, onSelect, onMonth, canPrev, canNext }: MonthGridProps) {
   const label = monthLabel(month);
+  const grid = useRef<HTMLDivElement>(null);
+  const shown = useRef(month);
+  // C14: the month grid fades in when the arrows change the month. No travel, and none at all in reduced motion.
+  useEffect(() => {
+    if (shown.current === month) return;
+    shown.current = month;
+    if (uiMotion.mode !== 'reduced') uiMotion.animate(grid.current, [{ opacity: 0 }, { opacity: 1 }], 'effects');
+  }, [month]);
   return (
     <div className="v3-month">
       <div className="v3-month-h">
@@ -54,7 +55,7 @@ export function MonthGrid({ month, today, assignments, selected, onSelect, onMon
           onClick={() => onMonth(1)}
         />
       </div>
-      <div className="v3-cal" role="group" aria-label={label}>
+      <div ref={grid} className="v3-cal" role="group" aria-label={label}>
         {WEEKDAY_LETTERS.map((w, i) => (
           <span key={i} className="v3-cal-wd" aria-hidden="true">
             {w}

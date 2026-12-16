@@ -113,7 +113,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     const menu = await openActivityMenu('Runsheet Huddle');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Duplicate', 'Delete']);
+    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Reorder activities', 'Duplicate', 'Delete']);
     expect(items[0]).toHaveAttribute('aria-disabled', 'true');
     expect(items[1]).not.toHaveAttribute('aria-disabled');
     fireEvent.keyDown(menu, { key: 'Escape' });
@@ -733,16 +733,10 @@ describe('header and states', () => {
 describe('change awareness (T12)', () => {
   const rowOf = (title: string) => rowButton(title).closest('li') as HTMLElement;
 
-  it('tints only the rows in flash, keeping the change dot', () => {
+  it('never tints a row for someone else\'s change (14.9), whatever is in flash, and keeps the change dot', () => {
     setup({ changes: fixtureChanges(), flash: new Set([ACT.mc2]) });
-    expect(rowOf('MC2')).toHaveClass('v3-flash');
-    expect(rowOf('Sermon')).not.toHaveClass('v3-flash');
-    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
-  });
-
-  it('tints nothing without the prop', () => {
-    setup({ changes: fixtureChanges() });
     expect(flow().querySelector('.v3-flash')).toBeNull();
+    expect(rowOf('MC2').querySelector('.v3-dot')).toBeInTheDocument();
   });
 
   it('shows who is editing an activity', () => {
