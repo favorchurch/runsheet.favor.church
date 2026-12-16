@@ -5,6 +5,7 @@ import { htmlToPlainText } from '@/lib/richText';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
+import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import type { BulkSaveResult, DynamicAttributeColumn, ItemResult, RunsheetColumnMetadata, RunsheetItemRow } from '@/types/Runsheet';
 
 /** Rock's `ContentChannelItem` entity type, used to find item attributes. */
@@ -26,6 +27,38 @@ interface ResolvedChannel {
 }
 
 type Guard = () => Promise<void>;
+
+/**
+ * Rock writes of one save. Each call records that a write was sent before it goes out, so a request
+ * that fails or times out after Rock applied it still counts and the shared plan gets purged.
+ */
+interface RockWrites {
+  patch: typeof rockPatch;
+  post: typeof rockPost;
+  delete: typeof rockDelete;
+  readonly sent: boolean;
+}
+
+function trackRockWrites(): RockWrites {
+  let sent = false;
+  return {
+    patch: (...args) => {
+      sent = true;
+      return rockPatch(...args);
+    },
+    post: (...args) => {
+      sent = true;
+      return rockPost(...args);
+    },
+    delete: (...args) => {
+      sent = true;
+      return rockDelete(...args);
+    },
+    get sent() {
+      return sent;
+    },
+  };
+}
 
 const INVALID_ITEM_ERROR = 'One or more runsheet items are not part of this runsheet.';
 
@@ -68,7 +101,7 @@ async function fetchForeignItemIds(ids: number[], guard: Guard): Promise<Set<num
 }
 
 /** Reads a channel's type and item attributes straight from Rock. */
-async function resolveChannel(channelId: number, guard: Guard): Promise<ResolvedChannel> {
+async function resolveChannel(channelId: number, guard: Guard, writes: RockWrites): Promise<ResolvedChannel> {
   await guard();
   const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, true)) as {
     ContentChannelTypeId: number;
@@ -83,7 +116,7 @@ async function resolveChannel(channelId: number, guard: Guard): Promise<Resolved
   // bottom-to-top. Self-heals channels created before this flag was set.
   if (!channel.ItemsManuallyOrdered) {
     await guard();
-    await rockPatch(`/ContentChannels/${channelId}`, { ItemsManuallyOrdered: true });
+    await writes.patch(`/ContentChannels/${channelId}`, { ItemsManuallyOrdered: true });
   }
 
   await guard();
@@ -139,6 +172,7 @@ async function fetchExistingValueIds(itemId: number, attributeIds: number[], gua
 }
 
 async function saveAttributeValue(
+  writes: RockWrites,
   existingValueIds: Map<number, number>,
   attributeId: number,
   entityId: number,
@@ -151,12 +185,12 @@ async function saveAttributeValue(
   if (existingId) {
     // A request already sent cannot be fenced by the lease if renewal fails while Rock processes it.
     await guard();
-    await rockPatch(`/AttributeValues/${existingId}`, { Value: value });
+    await writes.patch(`/AttributeValues/${existingId}`, { Value: value });
     onConfirmedWrite?.(value);
   } else if (value) {
     // Nothing stored and nothing to store: skip rather than write an empty row.
     await guard();
-    await rockPost('/AttributeValues', { AttributeId: attributeId, EntityId: entityId, Value: value });
+    await writes.post('/AttributeValues', { AttributeId: attributeId, EntityId: entityId, Value: value });
     onConfirmedWrite?.(value);
   }
 }
@@ -177,6 +211,7 @@ export async function rockBulkSaveRunsheetItems(
   onConfirmedWrite?: (value: string) => void,
 ): Promise<BulkSaveResult> {
   const guard: Guard = checkLease ?? (async () => {});
+  const writes = trackRockWrites();
   try {
     if (!Number.isSafeInteger(channelId) || channelId <= 0) {
       return { success: false, error: 'Invalid runsheet.' };
@@ -230,11 +265,11 @@ export async function rockBulkSaveRunsheetItems(
     // Resolve metadata only after the payload has passed the ownership check.
     // This may self-heal ItemsManuallyOrdered, so it remains after the shared
     // authorization gate and before any client-requested mutation.
-    const channel = await resolveChannel(channelId, guard);
+    const channel = await resolveChannel(channelId, guard, writes);
 
     if (subtitle !== undefined) {
       await guard();
-      await rockPatch(`/ContentChannels/${channelId}`, { Description: subtitle });
+      await writes.patch(`/ContentChannels/${channelId}`, { Description: subtitle });
     }
 
     // Stored in Rock's `ForeignKey` field — a free-text field reserved for
@@ -242,16 +277,16 @@ export async function rockBulkSaveRunsheetItems(
     // Name/Description, keeping it fully independent of the runsheet title.
     if (startTime !== undefined) {
       await guard();
-      await rockPatch(`/ContentChannels/${channelId}`, { ForeignKey: startTime });
+      await writes.patch(`/ContentChannels/${channelId}`, { ForeignKey: startTime });
     }
 
     if (columnMetadata !== undefined) {
       await guard();
-      await rockPatch(`/ContentChannels/${channelId}`, { ChannelUrl: JSON.stringify(columnMetadata) });
+      await writes.patch(`/ContentChannels/${channelId}`, { ChannelUrl: JSON.stringify(columnMetadata) });
     }
 
     // 1. Delete removed items in parallel
-    const deletePromises = itemIdsToDelete.map(async (deletedId) => { await guard(); return rockDelete(`/ContentChannelItems/${deletedId}`); });
+    const deletePromises = itemIdsToDelete.map(async (deletedId) => { await guard(); return writes.delete(`/ContentChannelItems/${deletedId}`); });
 
     if (deletePromises.length > 0) {
       await Promise.all(deletePromises);
@@ -314,7 +349,7 @@ export async function rockBulkSaveRunsheetItems(
           }
 
           await guard();
-          const created = await rockPost('/ContentChannelItems', postPayload);
+          const created = await writes.post('/ContentChannelItems', postPayload);
           itemId = typeof created === 'number' ? created : created?.Id || created?.id || Number(created);
         } else {
           itemId = Number(item.id);
@@ -327,7 +362,7 @@ export async function rockBulkSaveRunsheetItems(
 
           if (Object.keys(patchPayload).length > 0) {
             await guard();
-            await rockPatch(`/ContentChannelItems/${itemId}`, patchPayload);
+            await writes.patch(`/ContentChannelItems/${itemId}`, patchPayload);
             if (shouldPatchTitle) onConfirmedWrite?.(plainTitle);
           }
         }
@@ -365,18 +400,19 @@ export async function rockBulkSaveRunsheetItems(
               ? richTitle
               : readRunsheetCellValue(item, col.key);
 
-          savePromises.push(saveAttributeValue(existingValueIds, col.id, itemId, value, guard, onConfirmedWrite));
+          savePromises.push(saveAttributeValue(writes, existingValueIds, col.id, itemId, value, guard, onConfirmedWrite));
         }
 
         if (shouldWriteDuration) {
           savePromises.push(
-            saveAttributeValue(existingValueIds, durationAttributeId, itemId, String(item.duration || 0), guard, onConfirmedWrite),
+            saveAttributeValue(writes, existingValueIds, durationAttributeId, itemId, String(item.duration || 0), guard, onConfirmedWrite),
           );
         }
 
         if (shouldWriteSongItemId && songItemIdAttributeId) {
           savePromises.push(
             saveAttributeValue(
+              writes,
               existingValueIds,
               songItemIdAttributeId,
               itemId,
@@ -415,5 +451,9 @@ export async function rockBulkSaveRunsheetItems(
   } catch (err: any) {
     console.error('Error bulk-saving runsheet items:', err);
     return { success: false, error: 'Failed to save changes to Rock' };
+  } finally {
+    // Once per save, whatever the outcome: a partly failed save still changed Rock. Every caller
+    // (version restore, classic editor, copy changes, service creation) gets a fresh shared plan.
+    if (writes.sent) invalidatePlanCache(channelId);
   }
 }

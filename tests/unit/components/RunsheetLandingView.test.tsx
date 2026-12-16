@@ -9,6 +9,7 @@ import { RunsheetLandingView } from '@/components/runsheet/RunsheetLandingView';
 import * as CampusSwitcherModule from '@/components/runsheet/CampusSwitcher';
 import { prefetchRunsheetDetails } from '@/components/runsheet/runsheetQueries';
 
+jest.mock('@/server-actions/v3/internal/planCache', () => ({ invalidatePlanCache: jest.fn() }));
 jest.mock('@auth0/nextjs-auth0', () => ({ getSession: jest.fn().mockResolvedValue(null) }));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn().mockResolvedValue({}) }));
 jest.mock('@/auth0-hooks/server/assertAuthenticated', () => ({ assertAuthenticated: jest.fn() }));
