@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, type ReactNode } from 'react';
-import { MotionProvider, type MotionPreference } from '@/v3/motion';
+import { MotionProvider, OFFLINE_MAX_TRAVEL, type MotionPreference } from '@/v3/motion';
 import { FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '@/v3/roster/fixtureData';
 import { VOLUNTEER } from '@/v3/roster/fixtures';
 import '@/v3/roster/roster.css';
@@ -143,12 +143,9 @@ export function DeclineNoReason() {
   return <Roster initial={{ sheet: { kind: 'decline', id: 102, response: 'decline', from: 'row' } }} />;
 }
 
-/**
- * MG-30: offline, the row resists and the track reads "Offline" in grey. A finger stops at 28 px
- * (src/v3/motion/gestures.ts); the stamped still draws the row further so the track can be read.
- */
+/** MG-30: offline, the row resists and stops at the 28 px cap (OFFLINE_MAX_TRAVEL), where a finger stops too. */
 export function AssignmentOfflineSwipe() {
-  return <Roster online={false} initial={{ pose: { 102: 150 } }} scroll={{ selector: '.v3-legend', top: 147 }} />;
+  return <Roster online={false} initial={{ pose: { 102: OFFLINE_MAX_TRAVEL } }} scroll={{ selector: '.v3-legend', top: 147 }} />;
 }
 
 /** MG-31: Home's Needs your response rows swipe the same way. */

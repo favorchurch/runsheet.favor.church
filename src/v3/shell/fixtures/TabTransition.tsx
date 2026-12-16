@@ -56,8 +56,10 @@ function HeldNavigation({
     const started = performance.now();
     let frame = 0;
     const look = () => {
-      const targets = Array.from(document.querySelectorAll('.v3-mark, .v3-main [data-fade]'));
-      if (targets.length && holdAnimationsAt(targets, atMs) > 0) {
+      // Both the marks and the new body are pinned at the reference instant, or the still is not ready.
+      const marks = Array.from(document.querySelectorAll('.v3-mark'));
+      const body = Array.from(document.querySelectorAll('.v3-main [data-fade]'));
+      if (holdAnimationsAt(marks, atMs) > 0 && holdAnimationsAt(body, atMs) > 0) {
         root.current?.setAttribute('data-held', 'true');
         return;
       }

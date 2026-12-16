@@ -869,12 +869,17 @@
     display: flex;
   }
 }
-/* 900 and up: the bar is one height in every state */
+/* 900 and up: the bar and the header row around it are one explicit height in every state (F17),
+   whatever the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in the row. */
 @media (min-width: 900px) {
   .v3 .v3-wsbar {
     box-sizing: border-box;
     height: calc(var(--touch) + 2px);
     align-items: center;
+  }
+  .v3 .v3-ws-top .v3-svc-bar {
+    box-sizing: border-box;
+    height: calc(var(--touch) + 2px + var(--s3) * 2);
   }
 }
 

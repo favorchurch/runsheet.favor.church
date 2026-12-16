@@ -132,7 +132,8 @@ describe('assignment gesture fixtures (MG-19 to MG-31, MG-44, MG-D5, MG-T4, MG-T
     await show(fixtures.AssignmentOfflineSwipe);
     const li = row('Favor Youth Night · 7:00 PM');
     expect(li.querySelector('.v3-asg-trk-l')).toHaveTextContent('Offline');
-    expect(parseFloat(travel(li))).toBe(150);
+    // The same 28 px cap a finger meets, not a pull the gesture can never reach.
+    expect(parseFloat(travel(li))).toBe(28);
     expect(within(li).getByRole('button', { name: 'Accept' })).toBeDisabled();
   });
 
