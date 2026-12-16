@@ -834,7 +834,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       className="v3-svc-top v3-ws-top"
       ref={headerRef}
       data-tiny={viewport.tiny || undefined}
-      data-slim={viewport.slim || undefined}
       data-landscape={viewport.landscape || undefined}
     >
       <div className={tab ? 'v3-svc-bar v3-ws-tab' : 'v3-svc-bar'}>

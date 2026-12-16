@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from 'react';
-import { ACCEPT_WIDTH, DECLINE_WIDTH, assignmentArmed, assignmentOffset, assignmentRelease, lockDirection } from '@/v3/motion';
+import { ACCEPT_WIDTH, DECLINE_WIDTH, OFFLINE_MAX_TRAVEL, assignmentArmed, assignmentOffset, assignmentRelease, lockDirection } from '@/v3/motion';
 import { uiMotion } from '@/v3/ui/uiMotion';
 import { HAPTIC, haptic } from './haptics';
 import { TOUCH_BELOW, type SwipeHost, type SwipeRowHandle } from './swipeHost';
@@ -345,10 +345,11 @@ export function useAssignmentSwipe(options: AssignmentSwipeOptions): AssignmentS
   const pose = options.host?.poses[options.id];
   useLayoutEffect(() => {
     if (pose === undefined) return;
-    // A still draws the row where the stamped render has it, even where a real offline finger stops at 28 px.
-    const clamped = assignmentOffset(pose, width(), false);
+    // A still is the rendered offset itself, so offline it stops at the same 28 px a finger reaches.
+    const offline = latest.current.offline;
+    const clamped = offline ? Math.max(-OFFLINE_MAX_TRAVEL, Math.min(OFFLINE_MAX_TRAVEL, pose)) : assignmentOffset(pose, width(), false);
     draw(clamped);
-    setArmed(latest.current.offline ? null : assignmentArmed(clamped, width()), false);
+    setArmed(offline ? null : assignmentArmed(clamped, width()), false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pose]);
 

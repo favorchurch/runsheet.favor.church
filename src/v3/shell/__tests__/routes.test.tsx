@@ -23,9 +23,7 @@ jest.mock('@/v3/signin/gate', () => ({ resolveV3Gate: jest.fn() }));
 jest.mock('@/v3/shell/V3Root', () => ({
   V3Root: ({ children }: { children: React.ReactNode }) => <div className="v3">{children}</div>,
 }));
-jest.mock('@auth0/nextjs-auth0/client', () => ({ UserProvider: ({ children }: any) => children }));
 jest.mock('@/app/globals.css', () => ({}));
-jest.mock('@/components/providers/ReactQueryProvider', () => ({ ReactQueryProvider: ({ children }: any) => children }));
 
 const mockGate = jest.mocked(resolveV3Gate);
 const mockHeaders = jest.mocked(headers);

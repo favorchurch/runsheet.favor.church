@@ -27,6 +27,9 @@ import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedule
 
 const ROCK_RECORD_STATUS_ACTIVE = 3;
 
+/** Same limit as rockFetch: a hung Rock socket must fail the access check, not stall the page. */
+const ROCK_ACCESS_TIMEOUT_MS = 15000;
+
 export class NoRockPersonError extends Error {
   constructor() {
     super('NO_ROCK_PERSON');
@@ -84,6 +87,7 @@ async function rawRockGet(path: string, params?: Record<string, string | number 
       Accept: 'application/json',
       'User-Agent': 'RockRoster/1.0',
     },
+    signal: AbortSignal.timeout(ROCK_ACCESS_TIMEOUT_MS),
     next: {
       revalidate: ROCK_FETCH_REVALIDATE_SECONDS,
       tags: ['rock'],
@@ -404,23 +408,28 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     membershipPersonIds.push(identityPersonId);
   }
 
-  for (const secondaryId of secondaryIds) {
-    try {
-      const secondaryPerson = await fetchPersonById(secondaryId);
-      if (secondaryPerson?.Id > 0) {
-        membershipPersonIds.push(Number(secondaryPerson.Id));
-        if (secondaryPerson.PrimaryCampusId != null) {
-          campusIds.push(Number(secondaryPerson.PrimaryCampusId));
-        }
+  const secondaryPeople = await Promise.all(
+    secondaryIds.map(async (secondaryId) => {
+      try {
+        return await fetchPersonById(secondaryId);
+      } catch (error) {
+        partial = true;
+        console.warn(
+          `[runsheet-access] secondary person id ${secondaryId} failed its validity fetch; dropping from the union`,
+          error,
+        );
+        return null;
       }
-      // else: dropped by the validity filter (inactive/deceased/merged away)
-      // — not a failure, so `partial` is not set.
-    } catch (error) {
-      partial = true;
-      console.warn(
-        `[runsheet-access] secondary person id ${secondaryId} failed its validity fetch; dropping from the union`,
-        error,
-      );
+    }),
+  );
+  // Added in `secondaryIds` order, whatever order Rock answered in, and always after the primary.
+  for (const secondaryPerson of secondaryPeople) {
+    // Null also means dropped by the validity filter (inactive/deceased/merged away)
+    // — not a failure, so `partial` is not set for it.
+    if (!(secondaryPerson?.Id > 0)) continue;
+    membershipPersonIds.push(Number(secondaryPerson.Id));
+    if (secondaryPerson.PrimaryCampusId != null) {
+      campusIds.push(Number(secondaryPerson.PrimaryCampusId));
     }
   }
 
