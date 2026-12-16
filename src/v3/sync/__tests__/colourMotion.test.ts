@@ -3,22 +3,10 @@ import path from 'path';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 
-/**
- * Folders the guard scans, relative to the repo root: the folders T8 owns. Data, not logic, so the lane
- * fix can widen it to all of src/v3 at compose.
- */
-const SCANNED_PATHS = [
-  'src/v3/events',
-  'src/v3/history',
-  'src/v3/cell-bar',
-  'src/v3/offline',
-  'src/v3/sync',
-  'src/v3/bulk',
-  'src/v3/templates',
-  'src/v3/batch',
-];
+/** Folders the guard scans, relative to the repo root: all of V3, so a colour motion in any V3 folder fails here. */
+const SCANNED_PATHS = ['src/v3'];
 
-/** The shared stylesheet that holds the base chip rule (.v3-sync, C15). It is outside the owned folders, so C15 reads it on its own. */
+/** The shared stylesheet that holds the base chip rule (.v3-sync, C15). C15 reads it by name, so the chip rule is checked on its own. */
 const CHIP_SHEET = 'src/v3/styles/v3.css';
 
 /** The chip and strip components. They change in place, so their source starts no animation and sets no transition. */
@@ -296,6 +284,7 @@ describe('no inline style animates a colour in the owned V3 source (SPEC 14.20 S
         'src/v3/cell-bar/CellBar.tsx',
         'src/v3/offline/OfflineWorkspace.tsx',
         'src/v3/sync/SyncChip.tsx',
+        'src/v3/ui/uiMotion.ts',
       ]),
     );
   });
