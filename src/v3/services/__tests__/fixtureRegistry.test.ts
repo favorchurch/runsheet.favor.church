@@ -57,8 +57,8 @@ describe('fixture registry', () => {
     for (const id of ids) expect(fixtureRegistry[id]).toBe(workspaceMotionFixtures[id]);
   });
 
-  it('serves the editor motion renders MG-32 to MG-34, MG-D6 and MG-T3', () => {
-    const ids = ['MG-32', 'MG-33', 'MG-34', 'MG-D6', 'MG-T3'];
+  it('serves the editor motion renders MG-32 to MG-34, MG-D6, MG-T3 and the gallery-only MG-T3-mid', () => {
+    const ids = ['MG-32', 'MG-33', 'MG-34', 'MG-D6', 'MG-T3', 'MG-T3-mid'];
     expect(Object.keys(editorMotionFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(editorMotionFixtures[id]);
   });

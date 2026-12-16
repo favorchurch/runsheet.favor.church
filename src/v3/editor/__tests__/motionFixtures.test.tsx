@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { render } from '@testing-library/react';
-import { MG32EditorGrowMid, MG33EditorOpen, MG34EditorReturnMid } from '../fixtures/screens';
+import { MG32EditorGrowMid, MG33EditorOpen, MG34EditorReturnMid, MGT3PanelSlideMid } from '../fixtures/screens';
 
 jest.mock('../editor.css', () => ({}));
 jest.mock('@/v3/shell/shell.css', () => ({}));
@@ -62,6 +62,25 @@ describe('editor motion fixtures (MG-32, MG-33, MG-34, MG-D6, MG-T3)', () => {
     expect(section().style.clipPath).toBe('inset(0px 0px 0px 0px round 0px)');
     expect(section().style.opacity).toBe('1');
     expect(section().querySelector('input')).toHaveValue('Fast Songs');
+    expect(held()).toHaveAttribute('data-held', 'true');
+    expect(animate()).toEqual([]);
+  });
+
+  it('the open editor lists the same three songs the Fast Songs row names', () => {
+    frame();
+    render(<MG33EditorOpen />);
+    const songs = document.querySelectorAll('.v3-ed .v3-ed-songs li');
+    expect([...songs].map((li) => li.textContent)).toEqual(['Morning MerciesKey G', 'Higher Than the HillsKey A', 'Alive in UsKey B']);
+    expect(document.querySelector('.v3-ed')).toHaveTextContent('Add song');
+  });
+
+  it('MG-T3-mid draws the 600 to 1179 panel half way in from the right, scrim half in, nothing playing', () => {
+    Object.defineProperty(window, 'innerWidth', { value: 834, configurable: true, writable: true });
+    const { animate, section, held } = frame();
+    render(<MGT3PanelSlideMid />);
+    expect(section().style.translate).toBe('50% 0');
+    expect(section().style.opacity).toBe('1');
+    expect(document.querySelector('.v3-ed-scrim')).toHaveStyle({ opacity: '0.5' });
     expect(held()).toHaveAttribute('data-held', 'true');
     expect(animate()).toEqual([]);
   });
