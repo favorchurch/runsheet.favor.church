@@ -5,12 +5,14 @@
 import fs from 'fs';
 import path from 'path';
 import '@testing-library/jest-dom';
+import { createRef } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
 import { LEAVE_GIVE_UP_MS } from '../pageTransition';
 import { RESTORE_GIVE_UP_MS } from '../scrollMemory';
+import { ReadingRow } from '../../live-edit/WorkspaceBar';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 const mockPathname = jest.mocked(usePathname);
@@ -408,6 +410,41 @@ describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
     expect(reaches(main().querySelector('.v3-ws'), fadingOut())).toBe(false);
     // The shell rule also matches the wrapper. It is display: contents, so it has no box and nothing to fade.
     expect(main().querySelector('[data-motion]')).toHaveClass('contents');
+  });
+
+  it('leaves the read-first row static: it is unmarked and matches no fade selector, while the body still fades', async () => {
+    const { rerender } = render(inV3(shell(<Page title="Services" />)));
+    rerender(
+      inV3(
+        shell(
+          <div data-motion="calm" className="contents">
+            <div className="v3-ws">
+              <header className="v3-svc-top">Bar</header>
+              <ReadingRow onEdit={() => undefined} toggleRef={createRef<HTMLButtonElement>()} />
+              <div className="v3-wsbar" data-state="read" />
+              <div className="v3-ws-page">Body</div>
+            </div>
+          </div>,
+        ),
+      ),
+    );
+    await act(async () => undefined);
+    const row = main().querySelector('.v3-ws-reading');
+    const bar = main().querySelector('.v3-wsbar');
+    const body = main().querySelector('.v3-ws-page');
+    expect(row).not.toBeNull();
+    expect(bar).not.toBeNull();
+    expect(body).toHaveAttribute('data-fade');
+    expect(reaches(body, fadingIn())).toBe(true);
+    [row, bar].forEach((el) => {
+      expect(el).not.toHaveAttribute('data-fade');
+      expect(reaches(el, fadingIn())).toBe(false);
+    });
+
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    expect(reaches(body, fadingOut())).toBe(true);
+    [row, bar].forEach((el) => expect(reaches(el, fadingOut())).toBe(false));
   });
 
   it('keeps the direct child: a workspace in main fades its body and not its header', () => {
