@@ -1181,3 +1181,18 @@ textarea.v3-inp {
 [data-motion='reduced'] .v3-fab-btn:active {
   scale: 1 !important;
 }
+
+/* Only menus opted in to the V3 overlay layer escape row clipping. */
+.v3-pop-viewport {
+  position: fixed;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3-pop-viewport .v3-opt {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

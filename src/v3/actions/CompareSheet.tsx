@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { Button, Dialog, Note, Select, Spinner, VisuallyHidden } from '@/v3/ui';
 import { comparePlans, type ActivityDifference, type FieldDifference, type PlanComparison } from './compare';
-import { compareTargets, formatServiceTime, serviceLabel } from './services';
+import { compareTargets, copyTargets, formatServiceTime, serviceLabel } from './services';
 import type { ServiceActionsApi, ServiceOption } from './types';
 import { useLoad } from './useLoad';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -91,6 +91,13 @@ export function CompareSheet({
     return comparePlans(plan, loaded.plan);
   }, selected?.channelId ?? null);
 
+  // Identical to one destination does not mean there is nothing to copy to its siblings.
+  const showCopy = onCopyChanges && listing.state.status === 'ready' && listing.state.data.success
+    && copyTargets(plan, listing.state.data.services).some((option) => (
+      option.channelId !== selected?.channelId
+      || (comparison.state.status === 'ready' && (comparison.state.data?.differenceCount ?? 0) > 0)
+    ));
+
   const otherTime = selected ? formatServiceTime(selected.time) : '';
   const title = otherTime ? `Compare with ${otherTime}` : 'Compare with another service';
 
@@ -173,10 +180,14 @@ export function CompareSheet({
       onClose={onClose}
       title={title}
       footer={
-        <>
-          <Button onClick={onClose}>Close</Button>
-          {onCopyChanges ? <Button onClick={onCopyChanges}>Copy changes to other services</Button> : null}
-        </>
+        <div className="v3-act-compare-footer">
+          <Button variant="primary" onClick={onClose}>Close</Button>
+          {showCopy ? (
+            <Button variant="quiet" aria-label="Copy changes to other services" onClick={onCopyChanges}>
+              Copy changes
+            </Button>
+          ) : null}
+        </div>
       }
     >
       {body}

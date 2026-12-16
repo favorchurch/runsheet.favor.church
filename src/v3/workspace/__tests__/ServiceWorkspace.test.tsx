@@ -123,6 +123,29 @@ describe('planner controls', () => {
     expect(screen.queryByRole('complementary', { name: 'Service context' })).not.toBeInTheDocument();
   });
 
+  it('renders the activity menu outside the isolated timeline row and restores focus', async () => {
+    setup();
+    const row = rowButton('Runsheet Huddle');
+    fireEvent.click(row);
+    const trigger = screen.getByRole('button', { name: 'More actions for Runsheet Huddle' });
+    const menu = await openActivityMenu('Runsheet Huddle');
+    expect(row.closest('li')).not.toContainElement(menu);
+    expect(menu).toHaveClass('v3-pop-viewport');
+    expect(within(menu).getByRole('menuitem', { name: 'Move up' })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'End' });
+    expect(within(menu).getByRole('menuitem', { name: 'Delete' })).toHaveFocus();
+    fireEvent.keyDown(menu, { key: 'Escape' });
+    expect(trigger).toHaveFocus();
+    expect(screen.queryByRole('menu', { name: 'More actions for Runsheet Huddle' })).not.toBeInTheDocument();
+    await openActivityMenu('Runsheet Huddle');
+    const reopened = screen.getByRole('menu', { name: 'More actions for Runsheet Huddle' });
+    fireEvent.keyDown(reopened, { key: 'Tab', shiftKey: true });
+    expect(screen.getByRole('button', { name: 'Add below' })).toHaveFocus();
+    await openActivityMenu('Runsheet Huddle');
+    fireEvent.mouseDown(row);
+    expect(screen.queryByRole('menu', { name: 'More actions for Runsheet Huddle' })).not.toBeInTheDocument();
+  });
+
   it('hides Edit when there is no editor to open', () => {
     setup();
     fireEvent.click(rowButton('Runsheet Huddle'));

@@ -196,3 +196,25 @@
 .v3 .v3-act-lyrics {
   white-space: pre-line;
 }
+
+/* Compare has one primary exit and a compact, deliberately secondary shortcut. */
+.v3 .v3-act-compare-footer {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+  justify-content: space-between;
+  min-width: 0;
+}
+.v3 .v3-act-compare-footer .v3-btn {
+  flex: 0 1 auto;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (min-width: 600px) {
+  .v3 .v3-act-compare-footer {
+    justify-content: flex-end;
+  }
+}
