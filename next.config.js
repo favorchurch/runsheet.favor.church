@@ -30,6 +30,9 @@ const nextConfig = {
     '/runsheet': PDF_EXPORT_TRACE_INCLUDES,
   },
   experimental: {
+    // A tab revisited within 2 minutes renders from the client router cache. Own edits
+    // are invalidated by the server actions that write (revalidatePath), so they show at once.
+    staleTimes: { dynamic: 120, static: 300 },
     optimizePackageImports: [
       '@mui/material',
       '@mui/icons-material',

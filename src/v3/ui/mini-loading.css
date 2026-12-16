@@ -1,0 +1,26 @@
+/*
+ * MiniLoading (src/v3/ui/MiniLoading.tsx): the inline loading line of one streamed section.
+ * Tokens only. The spinner is the only thing that moves, and it stops when motion is reduced.
+ */
+
+.v3 .v3-mini {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  min-height: calc(var(--mini-rows, 2) * var(--s6));
+  padding: var(--s3) 0;
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+.v3 .v3-mini .v3-spin {
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-mini .v3-spin {
+    animation: none;
+  }
+}
+[data-motion='reduced'] .v3-mini .v3-spin {
+  animation: none;
+}

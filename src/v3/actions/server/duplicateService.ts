@@ -9,6 +9,7 @@ import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvaila
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import type { DuplicateServiceInput, DuplicateServiceResult } from '../types';
+import { invalidateServiceCaches } from './invalidateService';
 
 const InputSchema = z.object({
   channelId: z.number().int().positive().max(2_147_483_647),
@@ -58,6 +59,8 @@ export async function duplicateService(input: DuplicateServiceInput): Promise<Du
       parseStartTimeFromRunsheetName(name),
       source.data.columnMetadata,
     );
+    // A partly created copy is a write too: the lists must show it, so it can be finished or removed.
+    if (created.id) invalidateServiceCaches(created.id);
     if (!created.success || !created.id) {
       return { success: false, error: created.error || DUPLICATE_FAILED, ...(created.partial && created.id ? { channelId: created.id } : {}) };
     }

@@ -12,6 +12,7 @@ import { SaveFieldInputSchema } from './schemas';
  * who made it. Otherwise the value is written and the Rock read-back is returned. Rich-text values
  * must arrive sanitised by `sanitizeRichText` (see `prepareSaveFieldInput`); anything else is rejected.
  * The successful write records a change set in the V3 store; a store failure does not fail the save.
+ * The write goes through rockBulkSaveRunsheetItems, which drops the channel's shared plan cache.
  */
 export async function saveField(input: SaveFieldInput): Promise<SaveFieldResult> {
   const parsed = SaveFieldInputSchema.safeParse(input);

@@ -2,9 +2,9 @@
 
 import { ChevronRightIcon, ClockIcon, ListBulletIcon, MapPinIcon, QuestionMarkCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, cx } from '@/v3/ui';
+import { Button, MiniLoading, Streamed, cx, type Streamable } from '@/v3/ui';
 import {
   AssignmentSheets,
   runsheetHref,
@@ -41,10 +41,11 @@ export interface HomeScreenProps {
   campusName: string;
   /** Runsheet editors plan services: their Home leads with planning (SPEC section 5). */
   canPlan: boolean;
-  roster: RosterData;
+  /** Each of these is read, or the read still in flight: the page bar and layout show at once. */
+  roster: Streamable<RosterData>;
   respond: RespondFn;
-  services: SectionData<HomeService>;
-  changes: SectionData<HomeChange>;
+  services: Streamable<SectionData<HomeService>>;
+  changes: Streamable<SectionData<HomeChange>>;
   newServiceHref?: string;
   loadedAt?: string;
   onReload?: () => void;
@@ -178,6 +179,21 @@ function ServingStrip({ next, pending, today }: { next: MyAssignment; pending: n
   );
 }
 
+/** The Your serving frame: its heading and Roster link stay on screen while the roster is read. */
+function ServingFrame({ className, children }: { className?: string; children: ReactNode }) {
+  return (
+    <section className={cx('v3-asg-sec', className)} aria-labelledby="home-serving">
+      <div className="v3-sec-h">
+        <h2 id="home-serving">Your serving</h2>
+        <Link className="v3-sec-link" href="/roster">
+          Roster
+        </Link>
+      </div>
+      {children}
+    </section>
+  );
+}
+
 function ServingSection({
   roster,
   today,
@@ -259,23 +275,76 @@ function ServingSection({
     );
   }
 
+  return <ServingFrame className={className}>{body}</ServingFrame>;
+}
+
+interface ServingPaneProps {
+  roster: Streamable<RosterData>;
+  today: string;
+  canPlan: boolean;
+  respond: RespondFn;
+  offline: boolean;
+  onReload?: () => void;
+  initial: NonNullable<HomeScreenProps['initial']>;
+}
+
+/**
+ * Everything that comes from the person's roster: the serving strip (planners, under 900), the
+ * Your serving section and the sheets they open. Its response state starts from the roster, so it
+ * lives below the roster's own Suspense boundary and the other sections never wait for it.
+ */
+function ServingLive({ roster, today, canPlan, respond, offline, onReload, initial }: Omit<ServingPaneProps, 'roster'> & { roster: RosterData }) {
+  const responses = useAssignmentResponses(roster.state === 'ready' ? roster.assignments : [], respond, initial.ui, initial.toast);
+  const actions = useAssignmentActions(responses, initial.sheet ?? null);
+  const serving = homeServing(responses.assignments, today, (id) => responses.ui[id]?.phase === 'failed');
+  const swiping = useAssignmentSwiping(responses, {
+    hasEligible:
+      roster.state === 'ready' &&
+      serving.needsResponse.some((a) => a.status === 'needs-response' && responses.ui[a.attendanceId]?.phase !== 'sending'),
+    overlayOpen: actions.sheet !== null,
+    poses: initial.pose,
+    fixedTip: initial.tip,
+  });
+  const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
   return (
-    <section className={cx('v3-asg-sec', className)} aria-labelledby="home-serving">
-      <div className="v3-sec-h">
-        <h2 id="home-serving">Your serving</h2>
-        <Link className="v3-sec-link" href="/roster">
-          Roster
-        </Link>
-      </div>
-      {body}
-    </section>
+    <SwipeScope host={swiping.host}>
+      {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}
+      <ServingSection
+        roster={roster}
+        today={today}
+        canPlan={canPlan}
+        responses={responses}
+        actions={actions}
+        offline={offline}
+        hint={swiping.hint}
+        onReload={onReload}
+        className={stripNext ? 'v3-only-desk' : undefined}
+      />
+      <AssignmentSheets responses={responses} actions={actions} offline={offline} />
+    </SwipeScope>
+  );
+}
+
+function ServingPane({ roster, ...rest }: ServingPaneProps) {
+  return (
+    <Streamed
+      value={roster}
+      fallback={
+        <ServingFrame>
+          <MiniLoading label="Loading your serving" rows={3} />
+        </ServingFrame>
+      }
+    >
+      {(data) => <ServingLive roster={data} {...rest} />}
+    </Streamed>
   );
 }
 
 /**
  * Home (SPEC sections 5 and 6). Planners lead with the services they plan and keep serving in the
  * side column (a compact strip first on phones); everyone else leads with their serving, then
- * changes, with the services they can view at the side.
+ * changes, with the services they can view at the side. The page bar and the layout show at once;
+ * Your serving, the services and the changes each stream in behind their own loading line.
  */
 export function HomeScreen({
   today,
@@ -293,40 +362,17 @@ export function HomeScreen({
   events = null,
 }: HomeScreenProps) {
   const online = useOnline(forcedOnline);
-  const responses = useAssignmentResponses(roster.state === 'ready' ? roster.assignments : [], respond, initial.ui, initial.toast);
-  const actions = useAssignmentActions(responses, initial.sheet ?? null);
   const sub = campusName ? `${longDate(today)} · ${campusName}` : longDate(today);
-
-  const serving = homeServing(responses.assignments, today, (id) => responses.ui[id]?.phase === 'failed');
-  const swiping = useAssignmentSwiping(responses, {
-    hasEligible:
-      roster.state === 'ready' &&
-      serving.needsResponse.some((a) => a.status === 'needs-response' && responses.ui[a.attendanceId]?.phase !== 'sending'),
-    overlayOpen: actions.sheet !== null,
-    poses: initial.pose,
-    fixedTip: initial.tip,
-  });
-  const servingSection = (className?: string) => (
-    <ServingSection
-      roster={roster}
-      today={today}
-      canPlan={canPlan}
-      responses={responses}
-      actions={actions}
-      offline={!online}
-      hint={swiping.hint}
-      onReload={onReload}
-      className={className}
-    />
+  const serving = (
+    <ServingPane roster={roster} today={today} canPlan={canPlan} respond={respond} offline={!online} onReload={onReload} initial={initial} />
   );
   const planning = (
     <ServicesSection services={services} canPlan={canPlan} today={today} newServiceHref={newServiceHref} onReload={onReload} />
   );
   const changed = <ChangesSection changes={changes} onReload={onReload} />;
-  const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
 
   return (
-    <SwipeScope host={swiping.host}>
+    <>
       {online ? null : <OfflineStrip loadedAt={loadedAt} />}
       <PageHeader title="Home" sub={sub} />
       <div className="v3-page">
@@ -336,20 +382,19 @@ export function HomeScreen({
             <events.ui.PendingSuggestionsLink permissions={events.permissions} />
           </div>
         ) : null}
-        {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}
-        <div className="v3-cols">
+        <div className={cx('v3-cols', canPlan && 'v3-cols-plan')}>
           {canPlan ? (
             <>
               <div>
                 {planning}
                 {changed}
               </div>
-              <div className="v3-side">{servingSection(stripNext ? 'v3-only-desk' : undefined)}</div>
+              <div className="v3-side">{serving}</div>
             </>
           ) : (
             <>
               <div>
-                {servingSection()}
+                {serving}
                 {changed}
               </div>
               <div className="v3-side">{planning}</div>
@@ -357,7 +402,6 @@ export function HomeScreen({
           )}
         </div>
       </div>
-      <AssignmentSheets responses={responses} actions={actions} offline={!online} />
-    </SwipeScope>
+    </>
   );
 }

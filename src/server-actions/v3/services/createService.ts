@@ -1,5 +1,6 @@
 'use server';
 
+import { revalidatePath } from 'next/cache';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
@@ -280,6 +281,7 @@ async function writeService(
       const added = await addRockSchedule(newSchedule.name, newSchedule.rule, newSchedule.categoryId);
       scheduleId = added.id;
       scheduleCreated = added.created;
+      if (added.created) revalidatePath('/', 'layout');
     } catch (error) {
       console.error('[v3/services] Rock refused the schedule', error instanceof Error ? error.message : error);
       return { ok: false, code: 'schedule_rejected', message: CREATE_SERVICE_ERRORS.scheduleRejected };
@@ -310,6 +312,7 @@ async function writeService(
 
   const base = { ok: true as const, channelId: created.id, title, scheduleId: scheduleId!, scheduleCreated };
   if (created.skipped) return { ...base, existed: true, startApplied: false };
+  revalidatePath('/', 'layout');
 
   // rockCreateServiceRunsheet starts from the campus default; swap in the chosen start.
   const startApplied = startRows ? await replaceActivities(created.id, created.data?.items, startRows) : true;

@@ -74,6 +74,7 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
  * by add or duplicate are found by their op marker, and moves carrying `baseAfterItemId` are skipped
  * as conflicts once the order no longer matches. Successive edits to one field are folded into one
  * save (first base, last value), so replaying them does not conflict with the user's own last edit.
+ * Each op writes through rockBulkSaveRunsheetItems, which drops the channel's shared plan cache.
  */
 export async function applyOfflineBatch(input: { channelId: number; ops: OfflineOp[] }): Promise<ApplyOfflineBatchResult> {
   const parsed = ApplyOfflineBatchInputSchema.safeParse(input);

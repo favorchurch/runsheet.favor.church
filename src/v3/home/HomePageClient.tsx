@@ -9,7 +9,8 @@ import { HomeScreen, type HomeScreenProps } from './HomeScreen';
 
 /**
  * / in the app: Rock responses go through the server action; Try again re-reads the page; the #149
- * event entries follow this person's access.
+ * event entries follow this person's access. The roster, services and changes arrive as reads the
+ * server is still making, each shown behind its own loading line.
  */
 export function HomePageClient({
   version,

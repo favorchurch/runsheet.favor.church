@@ -1,7 +1,7 @@
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import type { AuthUser } from '@/types/AuthUser';
 import { volunteerAssignments } from '../fixtureData';
-import { loadRoster } from '../loadRoster';
+import { loadRoster, loadRosterData, rosterFrame } from '../loadRoster';
 
 jest.mock('@/server-actions/v3/roster/rosterActions', () => ({ getMyAssignments: jest.fn() }));
 const mockGet = jest.mocked(getMyAssignments);
@@ -39,5 +39,30 @@ describe('loadRoster', () => {
     mockGet.mockResolvedValue({ success: false, assignments: [], error: 'Could not read your roster from Rock. Try again.' });
     const roster = await loadRoster(MANILA, new Date('2026-12-13T01:46:00Z'));
     expect(roster.data).toEqual({ state: 'error' });
+  });
+});
+
+describe('rosterFrame and loadRosterData', () => {
+  beforeEach(() => mockGet.mockReset());
+
+  it('builds the header facts from the person and the clock alone, reading nothing', () => {
+    const frame = rosterFrame(MANILA, new Date('2026-12-13T01:46:00Z'));
+    expect(frame).toEqual({
+      today: '2026-12-13',
+      campus: 'MNL',
+      campusName: 'Manila',
+      months: { first: '2026-12', last: '2027-12' },
+      loadedAt: '9:46 AM',
+      version: '2026-12-13T01:46:00.000Z',
+    });
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
+  it('reads the frame months and reports a failed read as the error state', async () => {
+    mockGet.mockResolvedValueOnce({ success: true, assignments: [] });
+    await expect(loadRosterData({ months: { first: '2026-12', last: '2027-12' } })).resolves.toEqual({ state: 'ready', assignments: [] });
+    expect(mockGet).toHaveBeenCalledWith({ from: '2026-12-01', to: '2027-12-31' });
+    mockGet.mockResolvedValueOnce({ success: false, assignments: [], error: 'x' });
+    await expect(loadRosterData({ months: { first: '2026-12', last: '2027-12' } })).resolves.toEqual({ state: 'error' });
   });
 });

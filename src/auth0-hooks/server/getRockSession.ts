@@ -1,5 +1,7 @@
 import 'server-only';
 
+import { cache } from 'react';
+import { timed } from '@/lib/perfTiming';
 import {
   CloudflareBlockError,
   NoAccessError,
@@ -88,15 +90,7 @@ function buildUnionPersonIds(personId: number, personFound: unknown, claimedPers
   return [personId, ...claimedPersonIds.filter((id) => id !== personId)];
 }
 
-/**
- * Return the current user's Rock-backed portal session.
- *
- * Auth0 proves identity. If Post-Login claims are missing or if personId is 0,
- * it attempts email resolution against Rock API only when Auth0 has verified the
- * email claim. A verified email that is not found in Rock remains denied by the
- * access policy; authentication alone does not grant runsheet access.
- */
-export async function getRockSession(): Promise<RockSession> {
+async function resolveRockSession(): Promise<RockSession> {
   const session = await getServerSession();
   if (!session?.user) {
     throw new Error('FORBIDDEN');
@@ -167,6 +161,26 @@ export async function getRockSession(): Promise<RockSession> {
     personId: resolvedPersonId,
     personIds: withEffectivePersonId(claimedPersonIds, resolvedPersonId),
   };
+}
+
+// Per-request memo of `resolveRockSession`. React `cache()` scopes the memo to one
+// server render or server action, so the layout gate and the page gate share a
+// single Auth0 read and a single Rock resolve, and the next request starts empty.
+// It is not the cross-request Redis cache (`sessionCache`), which stays as is.
+// A failure is memoized for the request too, so a gate that already saw Rock
+// fail does not retry Rock again within the same render.
+const getRockSessionOncePerRequest = cache(() => timed('rock-session', resolveRockSession));
+
+/**
+ * Return the current user's Rock-backed portal session.
+ *
+ * Auth0 proves identity. If Post-Login claims are missing or if personId is 0,
+ * it attempts email resolution against Rock API only when Auth0 has verified the
+ * email claim. A verified email that is not found in Rock remains denied by the
+ * access policy; authentication alone does not grant runsheet access.
+ */
+export function getRockSession(): Promise<RockSession> {
+  return getRockSessionOncePerRequest();
 }
 
 /**

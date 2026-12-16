@@ -16,7 +16,8 @@ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { RunsheetKind } from '@/lib/runsheetKind';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, DateTile, Dot, Menu, Note, cx } from '@/v3/ui';
+import { useShell } from '@/v3/shell/ShellContext';
+import { Button, DateTile, Dot, Menu, MiniLoading, Note, Streamed, cx, useSettled, type Streamable } from '@/v3/ui';
 import { TemplatesSection } from '@/v3/templates/TemplatesSection';
 import { TemplateFormDialog } from '@/v3/templates/TemplateDialogs';
 import { templateHref } from '@/v3/templates/model';
@@ -34,11 +35,17 @@ import {
 import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
-import type { ServiceActions, ServicesPageData } from './types';
+import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
 
 export interface ServicesScreenProps {
-  data: ServicesPageData;
+  /** The list, or the read still in flight: the page bar shows at once and the list streams in. */
+  data: Streamable<ServicesListData>;
+  /**
+   * The templates, read apart from the list because they are the slow half. Omit it to use the
+   * templates on `data` (fixtures, tests).
+   */
+  templates?: Streamable<ServicesTemplates>;
   serviceActions: ServiceActions;
   templateActions: TemplateActions;
   /** Fixtures: open with a sheet showing. */
@@ -58,18 +65,44 @@ export interface ServicesScreenProps {
  * several campuses, and Today, This week, Later and Archived groups with row flags. Planners also
  * get New service, the archived toggle and Templates; nobody else sees those controls.
  */
-export function ServicesScreen({
+export function ServicesScreen(props: ServicesScreenProps) {
+  const online = useOnline(props.online);
+  return (
+    <Streamed value={props.data} fallback={<ServicesPending online={online} />}>
+      {(data) => <ServicesLoaded {...props} data={data} online={online} />}
+    </Streamed>
+  );
+}
+
+/** The page bar with its campus line, and one loading line where the list will be. */
+function ServicesPending({ online }: { online: boolean }) {
+  const campus = useShell()?.user.campus;
+  return (
+    <>
+      {online ? null : <OfflineStrip />}
+      <PageHeader title="Services" sub={campus ? `${campus} campus` : undefined} />
+      <div className="v3-page v3-svcs">
+        <MiniLoading label="Loading services" rows={6} />
+      </div>
+    </>
+  );
+}
+
+function ServicesLoaded({
   data,
+  templates: streamedTemplates,
   serviceActions,
   templateActions,
   initialSheet = null,
   sheetProps,
   now,
   events = null,
-  online: forcedOnline,
-}: ServicesScreenProps) {
+  online,
+}: Omit<ServicesScreenProps, 'data' | 'online'> & { data: ServicesListData; online: boolean }) {
   const router = useRouter();
-  const online = useOnline(forcedOnline);
+  const inline = useMemo(() => ({ templates: data.templates ?? [], templatesError: data.templatesError }), [data.templates, data.templatesError]);
+  const templates = streamedTemplates ?? inline;
+  const templatesReady = useSettled(templates);
   const searchId = useId();
   const [campus, setCampus] = useState<RunsheetCampusCode | null>(data.initialCampus ?? data.campuses[0] ?? null);
   const [query, setQuery] = useState('');
@@ -185,6 +218,7 @@ export function ServicesScreen({
                   variant="primary"
                   className="v3-svcs-new"
                   icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+                  disabled={!templatesReady}
                   onClick={() => setSheet('newService')}
                 >
                   New service
@@ -254,43 +288,64 @@ export function ServicesScreen({
         )}
 
         {data.canPlan ? (
-          <TemplatesSection
-            campus={campus}
-            templates={data.templates}
-            error={data.templatesError}
-            onNew={canCreate ? () => setSheet('newTemplate') : undefined}
-            currentYear={(now ?? new Date()).getFullYear()}
-          />
+          <Streamed value={templates} fallback={<TemplatesLoading />}>
+            {(t) => (
+              <TemplatesSection
+                campus={campus}
+                templates={t.templates}
+                error={t.templatesError}
+                onNew={canCreate ? () => setSheet('newTemplate') : undefined}
+                currentYear={(now ?? new Date()).getFullYear()}
+              />
+            )}
+          </Streamed>
         ) : null}
       </div>
 
       {canCreate ? (
-        <>
-          <NewServiceSheet
-            open={sheet === 'newService'}
-            onClose={() => setSheet(null)}
-            planning={data.planning}
-            templates={data.templates}
-            initialCampus={campus}
-            actions={serviceActions}
-            now={now}
-            knownRunsheets={known}
-            {...sheetProps}
-          />
-          <TemplateFormDialog
-            open={sheet === 'newTemplate'}
-            mode="new"
-            onClose={() => setSheet(null)}
-            campuses={templateCampuses}
-            initialCampus={campus}
-            templates={data.templates}
-            serviceSources={data.serviceSources}
-            actions={templateActions}
-            onSaved={(template) => router.push(templateHref(template.id))}
-          />
-        </>
+        <Streamed value={templates} fallback={null}>
+          {(t) => (
+            <>
+              <NewServiceSheet
+                open={sheet === 'newService'}
+                onClose={() => setSheet(null)}
+                planning={data.planning}
+                templates={t.templates}
+                initialCampus={campus}
+                actions={serviceActions}
+                now={now}
+                knownRunsheets={known}
+                {...sheetProps}
+              />
+              <TemplateFormDialog
+                open={sheet === 'newTemplate'}
+                mode="new"
+                onClose={() => setSheet(null)}
+                campuses={templateCampuses}
+                initialCampus={campus}
+                templates={t.templates}
+                serviceSources={data.serviceSources}
+                actions={templateActions}
+                onSaved={(template) => router.push(templateHref(template.id))}
+              />
+            </>
+          )}
+        </Streamed>
       ) : null}
     </>
+  );
+}
+
+/** Templates heading kept on screen while their counts are read. */
+function TemplatesLoading() {
+  const headingId = useId();
+  return (
+    <section className="v3-tpl" aria-labelledby={headingId}>
+      <div className="v3-tpl-h">
+        <h2 id={headingId}>Templates</h2>
+      </div>
+      <MiniLoading label="Loading templates" rows={3} />
+    </section>
   );
 }
 

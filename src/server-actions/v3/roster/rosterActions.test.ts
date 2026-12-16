@@ -3,6 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+import { revalidatePath } from 'next/cache';
 import { clearRefusedLookupsForTests, REFUSED_LOOKUP_TTL_MS } from './rockMyRoster';
 import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
 
@@ -10,10 +11,12 @@ jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.f
 jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPut: jest.fn() }));
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/server-actions/internal/rockKidsSchedules', () => ({ fetchKidsScheduleIds: jest.fn() }));
+jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
 
 const mockSession = jest.mocked(getRockSession);
 const mockGet = jest.mocked(rockGet);
 const mockPut = jest.mocked(rockPut);
+const revalidate = jest.mocked(revalidatePath);
 
 const ME = 100;
 const OTHER = 200;
@@ -478,5 +481,77 @@ describe('getRosterCounts', () => {
     const res = await getRosterCounts();
     // 501 and 507 need a response; 502 is confirmed; 503 is declined; 505 and 506 are past.
     expect(res).toEqual({ success: true, counts: { needsResponse: 2, upcoming: 3 } });
+  });
+});
+
+describe('getMyAssignments runsheet lookup', () => {
+  const rosterWindow = { from: '2099-01-01', to: '2099-01-31' };
+  const lookupDown = (url: string, params?: any) =>
+    url === '/ContentChannels' ? Promise.reject(new Error('runsheet lookup down')) : fakeGet(url, params);
+
+  it('lets an empty roster load while the runsheet lookup is down', async () => {
+    db.PersonAlias = [];
+    mockGet.mockImplementation(lookupDown as any);
+    expect(await getMyAssignments(rosterWindow)).toEqual({ success: true, assignments: [] });
+  });
+
+  it('fails the roster when the runsheet lookup is down and there is an assignment to link', async () => {
+    mockGet.mockImplementation(lookupDown as any);
+    expect(await getMyAssignments(rosterWindow)).toEqual({
+      success: false,
+      assignments: [],
+      error: 'Could not read your roster from Rock. Try again.',
+    });
+  });
+});
+
+describe('respondToAssignment refreshes cached tabs', () => {
+  it('revalidates the roster once Rock accepts the response', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+    expect(revalidate).not.toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates once Rock accepts a decline with its reason', async () => {
+    const res = await respondToAssignment({ attendanceId: 501, response: 'decline', reasonValueId: 729 });
+    expect(res.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+    expect(revalidate).not.toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates once when Rock rejects the write, since a failed PUT may still have been applied', async () => {
+    mockPut.mockRejectedValueOnce(new Error('400 Bad Request') as never);
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res.success).toBe(false);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+    expect(revalidate).not.toHaveBeenCalledWith('/', 'layout');
+  });
+
+  it('revalidates once when a PUT that threw was applied and the read-back confirms it', async () => {
+    mockPut.mockImplementationOnce(async (url: any, params: any) => {
+      await fakePut(url, params);
+      throw new Error('timed out');
+    });
+    const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(res.success).toBe(true);
+    expect(revalidate).toHaveBeenCalledTimes(1);
+    expect(revalidate).toHaveBeenCalledWith('/roster');
+  });
+
+  it('does not revalidate a response refused before any write', async () => {
+    await respondToAssignment({ attendanceId: 601, response: 'accept' });
+    expect(mockPut).not.toHaveBeenCalled();
+    expect(revalidate).not.toHaveBeenCalled();
+  });
+
+  it('does not revalidate a response that already matches Rock', async () => {
+    const res = await respondToAssignment({ attendanceId: 502, response: 'accept' });
+    expect(res.success).toBe(true);
+    expect(mockPut).not.toHaveBeenCalled();
+    expect(revalidate).not.toHaveBeenCalled();
   });
 });

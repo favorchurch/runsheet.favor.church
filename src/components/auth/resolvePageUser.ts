@@ -1,5 +1,6 @@
 import 'server-only';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { timed } from '@/lib/perfTiming';
 import type { AuthUser } from '@/types/AuthUser';
 
 /**
@@ -7,7 +8,11 @@ import type { AuthUser } from '@/types/AuthUser';
  * Catches Rock failures and surfaces `accessResolutionFailed: true`
  * so the page renders a retry card rather than triggering the Next error boundary.
  */
-export async function resolvePageUser(rawUser?: any): Promise<AuthUser> {
+export function resolvePageUser(rawUser?: any): Promise<AuthUser> {
+  return timed('page-gate', () => resolvePageUserUntimed(rawUser));
+}
+
+async function resolvePageUserUntimed(rawUser?: any): Promise<AuthUser> {
   const user = (rawUser || {}) as AuthUser;
   try {
     const rockSession = await getRockSession();
