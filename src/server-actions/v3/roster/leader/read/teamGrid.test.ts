@@ -335,20 +335,35 @@ describe('team grid: Rock wiring', () => {
 });
 
 describe('team grid: schedules this roster cannot expand', () => {
-  it('reports an active monthly schedule instead of dropping it silently', async () => {
-    db.Schedules.find((s) => s.Id === 560)!.iCalendarContent = db.Schedules.find((s) => s.Id === 560)!.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=MONTHLY;BYDAY=1SU');
+  it('reports an active schedule with an hourly rule instead of dropping it silently', async () => {
+    db.Schedules.find((s) => s.Id === 560)!.iCalendarContent = db.Schedules.find((s) => s.Id === 560)!.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=HOURLY;INTERVAL=2');
     const g = await grid();
     expect(g.unsupportedSchedules).toEqual([{ scheduleId: 560, service: 'MNL Overflow 11:30AM' }]);
     expect(g.occurrences.some((o) => o.scheduleId === 560)).toBe(false);
+  });
+
+  it('lists the services of an active monthly schedule, with excluded dates left out', async () => {
+    const s = db.Schedules.find((s) => s.Id === 560)!;
+    s.iCalendarContent = s.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'EXDATE:20261220/P1D\r\nRRULE:FREQ=MONTHLY;BYDAY=3SU');
+    const g = await grid(5001, { from: '2026-12-01', to: '2027-01-31' });
+    expect(g.unsupportedSchedules).toEqual([]);
+    expect(g.occurrences.filter((o) => o.scheduleId === 560).map((o) => o.date)).toEqual(['2027-01-17']);
+  });
+
+  it('lists the services of an active monthly schedule on its dates', async () => {
+    const s = db.Schedules.find((s) => s.Id === 560)!;
+    s.iCalendarContent = s.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=MONTHLY;BYDAY=3SU');
+    const g = await grid(5001, { from: '2026-12-01', to: '2027-01-31' });
+    expect(g.occurrences.filter((o) => o.scheduleId === 560).map((o) => o.date)).toEqual(['2026-12-20', '2027-01-17']);
   });
 
   it('reports nothing when every schedule is a weekly or daily rule', async () => {
     expect((await grid()).unsupportedSchedules).toEqual([]);
   });
 
-  it('does not report a monthly schedule that is switched off', async () => {
+  it('does not report an hourly schedule that is switched off', async () => {
     const s = db.Schedules.find((s) => s.Id === 558)!;
-    s.iCalendarContent = s.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=MONTHLY');
+    s.iCalendarContent = s.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=HOURLY');
     expect((await grid()).unsupportedSchedules).toEqual([]);
   });
 });
