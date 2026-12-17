@@ -32,21 +32,19 @@ beforeEach(() => {
 });
 afterEach(() => jest.useRealTimers());
 
-it('checks the same-campus dated channel and never loads a window for denied or renamed services', async () => {
+it('checks the same-campus dated channel and never loads a window for a denied service', async () => {
   list.mockResolvedValueOnce([
     manila,
     { ...manila, Id: 2 },
-    { ...manila, Id: 3 },
     { ...manila, Id: 4, Name: 'BNE // December 20, 2026 // 10AM' },
     { ...manila, Id: 5, Name: 'MNL // December 21, 2026 // 10AM' },
   ]);
   const allowed = { allowed: true, channelName: manila.Name, canEdit: false, session: {} as never, actor: { personId: 1, displayName: 'Demo' } } as const;
-  authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({ allowed: false, error: 'No access' })
-    .mockResolvedValueOnce({ ...allowed, channelName: 'Another service' });
+  authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({ allowed: false, error: 'No access', notFound: true });
   window.mockResolvedValue({ start: 600, end: 660 });
 
   expect((await readLiveNavigation('MNL')).map((service) => service.id)).toEqual([1]);
-  expect(authorize.mock.calls).toEqual([[1, POLL_ACCESS], [2, POLL_ACCESS], [3, POLL_ACCESS]]);
+  expect(authorize.mock.calls).toEqual([[1, POLL_ACCESS], [2, POLL_ACCESS]]);
   expect(window.mock.calls).toEqual([[1, 'MNL', allowed]]);
 });
 
@@ -94,4 +92,35 @@ it('rejects an uncertain empty result when a window read fails transiently', asy
   });
   window.mockRejectedValueOnce(new Error('Rock timed out'));
   await expect(readLiveNavigation('MNL')).rejects.toThrow('Could not verify live service windows.');
+});
+
+it('checks authorization uncached after fresh channel metadata does not match', async () => {
+  list.mockResolvedValueOnce([manila]);
+  const authorized = {
+    allowed: true, channelName: manila.Name, canEdit: false, session: {} as never,
+    actor: { personId: 1, displayName: 'Demo' },
+  } as const;
+  authorize.mockResolvedValueOnce(authorized)
+    .mockResolvedValueOnce({ allowed: false, error: 'No access', notFound: true });
+  window.mockResolvedValueOnce(null);
+
+  await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
+  expect(authorize.mock.calls).toEqual([[1, POLL_ACCESS], [1]]);
+  expect(window).toHaveBeenCalledTimes(1);
+});
+
+it('rejects the whole overlapping window set if one relevant service cannot be verified', async () => {
+  const later = { Id: 2, Name: 'MNL Crowne // December 20, 2026 // 10:15AM' };
+  list.mockResolvedValueOnce([manila, later]);
+  authorize.mockImplementationOnce(async () => ({
+    allowed: true, channelName: manila.Name, canEdit: false, session: {} as never,
+    actor: { personId: 1, displayName: 'Demo' },
+  })).mockImplementationOnce(async () => ({
+    allowed: true, channelName: later.Name, canEdit: false, session: {} as never,
+    actor: { personId: 1, displayName: 'Demo' },
+  }));
+  window.mockResolvedValueOnce({ start: 600, end: 660 }).mockRejectedValueOnce(new Error('Rock timed out'));
+
+  await expect(readLiveNavigation('MNL')).rejects.toThrow('Could not verify live service windows.');
+  expect(window).toHaveBeenCalledTimes(2);
 });

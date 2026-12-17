@@ -30,13 +30,17 @@ export function serviceWindowFromTimingRows(
 }
 
 /** Project only the clock window; do not load a plan, roster, people, or the notes attribute. */
-async function loadWindow(channelId: number, campus: RunsheetCampusCode): Promise<ServiceWindow | null> {
+async function loadWindow(channelId: number, campus: RunsheetCampusCode, authorizedName: string): Promise<ServiceWindow | null> {
   const channel = await rockGetPublic(
     '/ContentChannels/' + channelId,
     { $select: 'Name,ForeignKey,ContentChannelTypeId' },
     true,
   ) as TimingChannel | null;
-  if (channel?.ContentChannelTypeId !== 13 || extractRunsheetCampus(channel.Name) !== campus) return null;
+  if (
+    channel?.ContentChannelTypeId !== 13 ||
+    channel.Name?.trim() !== authorizedName ||
+    extractRunsheetCampus(channel.Name) !== campus
+  ) return null;
   // Rock returns item attributes as a group. Use only TITLE (to exclude Roster rows) and DURATION;
   // never resolve names or retain the item payload in the shared cache.
   const rows = await rockGetPublic('/ContentChannelItems', {
@@ -56,5 +60,5 @@ export function readLiveWindow(
   return unstable_cache(loadWindow, ['v3-live-window'], {
     tags: [planCacheTag(channelId)],
     revalidate: PLAN_CACHE_REVALIDATE_SECONDS,
-  })(channelId, campus);
+  })(channelId, campus, access.channelName);
 }

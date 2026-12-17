@@ -15,13 +15,19 @@ type CandidateRead =
   | { status: 'verified'; service: TodayService }
   | { status: 'absent' | 'retry' };
 
+/** A cached name can lag a rename. Re-check authorization uncached without using the old window. */
+async function checkChangedCandidate(channelId: number): Promise<CandidateRead> {
+  const current = await requireV3ChannelViewAccess(channelId);
+  return { status: !current.allowed && current.notFound ? 'absent' : 'retry' };
+}
+
 async function checkLiveCandidate(service: Omit<TodayService, 'window'>, campus: RunsheetCampusCode): Promise<CandidateRead> {
   try {
     const access = await requireV3ChannelViewAccess(service.id, POLL_ACCESS);
     if (!access.allowed) return { status: access.notFound ? 'absent' : 'retry' };
-    if (access.channelName !== service.name) return { status: 'retry' };
+    if (access.channelName !== service.name) return await checkChangedCandidate(service.id);
     const window = await readLiveWindow(service.id, campus, access);
-    return window ? { status: 'verified', service: { ...service, window } } : { status: 'retry' };
+    return window ? { status: 'verified', service: { ...service, window } } : await checkChangedCandidate(service.id);
   } catch {
     return { status: 'retry' };
   }
@@ -46,8 +52,8 @@ export async function readLiveNavigation(campus: RunsheetCampusCode): Promise<To
       else if (entry.status === 'retry') unverified = true;
     }
   }
-  // A successful partial list already refreshes promptly. An empty, uncertain list must not be
-  // treated as a confirmed empty service day, and must never disclose an unverified service.
-  if (!results.length && unverified) throw new Error('Could not verify live service windows.');
+  // A failed candidate may be the correct live service. Never select from an incomplete set;
+  // the client discards this read and retries promptly instead of showing an unverified shortcut.
+  if (unverified) throw new Error('Could not verify live service windows.');
   return results;
 }

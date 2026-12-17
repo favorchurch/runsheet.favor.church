@@ -8,6 +8,8 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGetPublic: jest.fn
 const name = 'MNL Crowne // December 20, 2026 // 10AM';
 const rock = jest.mocked(rockGetPublic);
 
+beforeEach(() => { rock.mockReset(); });
+
 it('derives the same start and end without loading roster, notes, people, or a full plan', async () => {
   const access = { allowed: true, channelName: name, canEdit: true, session: {} as never, actor: { personId: 1, displayName: 'Demo' } } as const;
   rock.mockResolvedValueOnce({ Name: name, ForeignKey: '9:30:00 AM', ContentChannelTypeId: 13 });
@@ -23,4 +25,15 @@ it('derives the same start and end without loading roster, notes, people, or a f
 
 it('does not give empty sheets a running period', () => {
   expect(serviceWindowFromTimingRows({ Name: name }, [])).toEqual({ start: 540, end: 540 });
+});
+
+it('does not request timing rows when fresh metadata no longer matches the authorized name', async () => {
+  const access = { allowed: true, channelName: name, canEdit: false, session: {} as never, actor: { personId: 1, displayName: 'Demo' } } as const;
+  rock.mockResolvedValueOnce({
+    Name: 'MNL Another Service // December 20, 2026 // 10AM',
+    ForeignKey: '9:30:00 AM',
+    ContentChannelTypeId: 13,
+  });
+  await expect(readLiveWindow(42, 'MNL', access)).resolves.toBeNull();
+  expect(rock.mock.calls.map(([path]) => path)).toEqual(['/ContentChannels/42']);
 });
