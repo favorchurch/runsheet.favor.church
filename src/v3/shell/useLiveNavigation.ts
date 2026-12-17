@@ -17,7 +17,7 @@ function nextRefresh(services: readonly TodayService[], now: Date): number {
     if (clock.dateKey !== service.dateKey) continue;
     for (const boundary of [service.window.start, service.window.end]) {
       const remaining = (boundary - clock.minutes) * 60_000 - now.getMilliseconds();
-      if (remaining > 0) delay = Math.min(delay, Math.max(250, Math.ceil(remaining)));
+      if (remaining > 0) delay = Math.min(delay, Math.max(250, Math.round(remaining)));
     }
   }
   return delay;
