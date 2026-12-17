@@ -40,6 +40,8 @@ const TODAY = '2026-12-13';
 const CLOCKS = {
   before: { dateKey: TODAY, minutes: 7 * 60 + 15 },
   during: { dateKey: TODAY, minutes: 9 * 60 + 47 },
+  beforeEnd: { dateKey: TODAY, minutes: 10 * 60 + 45 },
+  end: { dateKey: TODAY, minutes: 10 * 60 + 46 },
   after: { dateKey: TODAY, minutes: 11 * 60 + 20 },
 } satisfies Record<string, CampusClock>;
 type ClockId = keyof typeof CLOCKS;
@@ -146,6 +148,8 @@ export interface R6Options {
   entry?: 'tab' | 'link';
   service?: ServiceId;
   clock?: ClockId;
+  /** Show an empty runsheet. */
+  empty?: boolean;
   /** Start with editing turned on for this visit. */
   editing?: boolean;
   /** Turn editing on, then Finish editing, on open: the toast and read-first again. */
@@ -306,6 +310,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const plan = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+    if (options.empty) return { ...base, activities: [] };
     // Reordering renders start after the moves: the same activities in their new order, retimed.
     if (options.reorder?.moves?.length) {
       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
@@ -314,7 +319,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     if (!service.bare) return base;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEdit, service]);
+  }, [canEdit, service, options.empty]);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   // The "Was" marks the last move left, read from the plan before and after it.
   const reorderStart = useMemo(() => {
