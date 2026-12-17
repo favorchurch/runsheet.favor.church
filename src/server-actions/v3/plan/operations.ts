@@ -482,8 +482,11 @@ function copiedParts(item: RockItem, { key, kind, written, before }: CopiedField
 
 /**
  * Puts one field a copy wrote back to the stored value it held before. It writes only while Rock
- * still holds the copied value, under the same field lock and live read as a normal save, so a newer
- * edit by someone else stays. The outcome is read back from Rock, never assumed.
+ * still holds the copied value, so a newer edit by someone else stays. Rock has no conditional
+ * write, and the classic editor saves without the field lock, so the live value is read again as
+ * the last step before the write: the window left is one Rock round trip, and the writes go straight
+ * to the stored value rather than through a save that reads and checks more first. The outcome is
+ * read back from Rock, never assumed.
  */
 export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFieldWrite): Promise<RollbackOutcome> {
   const { itemId, key, kind, before } = write;
@@ -492,35 +495,32 @@ export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFi
   try {
     const checkLease = async () => { if (!(await release.renew())) throw new FieldLeaseLost(kind); };
     await checkLease();
+    const first = await readItem(itemId);
+    if (!first) return 'not-held';
+    if (first.ContentChannelId !== ctx.channelId) return 'unknown';
+    const firstHeld = copiedParts(first, write);
+    if (!firstHeld.value && !firstHeld.title) return 'not-held';
+
+    // Everything the writes need is looked up first, so nothing sits between the final read and them.
+    const attributeKey = kind === 'title' ? TITLE_FIELD_KEY : key;
+    const attributeId = (await readItemColumns(ctx.channelId, first.ContentChannelTypeId)).find((column) => column.key === attributeKey)?.id;
+    const valueRows = attributeId
+      ? ((await rockGet('/AttributeValues', { $filter: `EntityId eq ${itemId} and AttributeId eq ${attributeId}` }, NO_CACHE)) as Array<{ Id: number }> | null)
+      : null;
+    const valueRowId = valueRows?.[0]?.Id;
+    await checkLease();
+
     const live = await readItem(itemId);
     if (!live) return 'not-held';
     if (live.ContentChannelId !== ctx.channelId) return 'unknown';
     const held = copiedParts(live, write);
     if (!held.value && !held.title) return 'not-held';
-
-    try {
-      await checkLease();
-      let titleNow = live.Title ?? '';
-      if (held.value) {
-        const row = singleFieldRow(live, kind, key, before.value);
-        // The bulk save derives the item Title from the attribute, or from this when the attribute is empty.
-        if (kind === 'title') row.title = before.title ?? '';
-        await bulkWrite(ctx, [row], [], checkLease, undefined, true);
-        if (kind === 'title') titleNow = htmlToPlainText(before.value || before.title || '') || 'New Segment';
-      }
-      if (kind === 'title') {
-        // Keep the Title exactly as it was, unless another editor changed it since the copy.
-        const titleTarget = held.title ? before.title ?? '' : live.Title ?? '';
-        if (titleNow !== titleTarget) {
-          await checkLease();
-          await rockPatch(`/ContentChannelItems/${itemId}`, { Title: titleTarget });
-          invalidatePlanCache(ctx.channelId);
-        }
-      }
-    } catch (error) {
-      if (error instanceof FieldLeaseLost) return 'unknown';
-      // A failed write may still have landed in part; the read-back below decides.
-    }
+    const writes: Array<Promise<unknown>> = [];
+    if (held.value && valueRowId) writes.push(rockPatch(`/AttributeValues/${valueRowId}`, { Value: before.value }));
+    if (held.title) writes.push(rockPatch(`/ContentChannelItems/${itemId}`, { Title: before.title ?? '' }));
+    // A failed write may still have landed in part; the read-back below decides.
+    await Promise.allSettled(writes);
+    invalidatePlanCache(ctx.channelId);
 
     let after: RockItem | null;
     try {

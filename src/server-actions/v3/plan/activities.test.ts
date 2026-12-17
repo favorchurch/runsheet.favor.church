@@ -326,6 +326,35 @@ describe('activity actions', () => {
       });
     });
 
+    it('re-checks the live value as the last step before writing, so an edit made after the rollback first looked is kept', async () => {
+      seedTarget({ DURATION: '25' });
+      const { get } = fakeRock;
+      let armed = false;
+      let looked = false;
+      let intruded = false;
+      fakeRock.get = async (url, params) => {
+        if (armed && url === '/AttributeValues') looked = true;
+        // The rollback has looked at the row and is about to write: the next read of it is its final check.
+        if (armed && looked && !intruded && url === '/ContentChannelItems' && params?.$filter === 'Id eq 501') {
+          intruded = true;
+          // The classic editor saves without the field lock.
+          fakeRock.setValue(501, 'DURATION', '99');
+        }
+        return get(url, params);
+      };
+      const restore = interceptWrite(attribute('DESCRIPTION'), () => { armed = true; rockDown(); });
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.failures[0]).toMatch(/Left as someone else changed it: Duration\.$/);
+      } finally {
+        restore();
+        fakeRock.get = get;
+      }
+      expect(intruded).toBe(true);
+      expect(fakeRock.value(501, 'DURATION')).toBe('99');
+      expect(fakeRock.writes.filter(({ url }) => url === `/AttributeValues/${valueId(501, 'DURATION')}`)).toHaveLength(1);
+    });
+
     it('does not roll back a field another editor had already set to the copied value', async () => {
       seedTarget({ DURATION: '25' });
       // Another editor makes the same Duration edit after the preview, before the copy saves it.
