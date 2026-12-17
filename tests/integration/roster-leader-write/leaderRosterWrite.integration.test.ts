@@ -196,3 +196,46 @@ describe('refusal and retry', () => {
     expect((await cells(5001)).cells['557/1002']).toContain('Cara Diaz:needs-response');
   });
 });
+
+describe('a yearly Rock schedule without BYMONTH, through the write gate', () => {
+  // The world's schedules start on 2026-08-16, so every date below falls outside DTSTART's month.
+  const setRule = (scheduleId: number, rule: string) => {
+    const schedule = db.Schedules.find((s) => s.Id === scheduleId)!;
+    schedule.iCalendarContent = schedule.iCalendarContent.replace(/RRULE:[^\r\n]*/, () => rule);
+  };
+  const overflow = (date: string, extra: Record<string, unknown> = {}) =>
+    assignLeaderPerson({ clientRequestId: newRequestId(), groupId: 5001, locationId: 1002, scheduleId: 560, date, personId: BOBBY, ...extra });
+
+  it('accepts the Sundays across the year and refuses the days between', async () => {
+    setRule(560, 'RRULE:FREQ=YEARLY;BYDAY=SU');
+    const sundays = ['2026-12-06', '2026-12-27', '2027-01-03', '2027-03-07', '2027-07-04'];
+    for (const date of sundays) {
+      expect(await overflow(date)).toMatchObject({ ok: true, data: { status: 'needs-response' } });
+    }
+    expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonAddPending')).toHaveLength(sundays.length);
+    rock.writes.calls.length = 0;
+    for (const date of ['2026-12-07', '2026-12-30', '2027-03-08', '2027-07-05']) {
+      expect(await overflow(date)).toMatchObject({ ok: false, kind: 'not-running' });
+    }
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('accepts the 20th of every month and refuses the other days', async () => {
+    setRule(560, 'RRULE:FREQ=YEARLY;BYMONTHDAY=20');
+    expect(await overflow('2026-12-20')).toMatchObject({ ok: true });
+    expect(await overflow('2027-02-20')).toMatchObject({ ok: true });
+    rock.writes.calls.length = 0;
+    expect(await overflow('2026-12-19')).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(await overflow('2027-02-21')).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('moves into the service on a Sunday outside the start month', async () => {
+    setRule(560, 'RRULE:FREQ=YEARLY;BYDAY=SU');
+    const source = attendance(9001, BOBBY, 'confirmed');
+    db.Attendances.push(source);
+    expect(
+      await moveLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: source.Id, date: '2026-12-06', toLocationId: 1002, toScheduleId: 560 }),
+    ).toMatchObject({ ok: true });
+  });
+});
