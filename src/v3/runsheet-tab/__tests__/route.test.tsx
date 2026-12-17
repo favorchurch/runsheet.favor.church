@@ -210,6 +210,19 @@ describe('/runsheet', () => {
     expect(window.location.search).toBe('?service=2292');
   });
 
+  it('shows a retry error without switching or rewriting the address when an automatically pinned plan read fails', async () => {
+    window.history.replaceState(null, '', '/runsheet?autoService=2292');
+    mockPlan.mockImplementation(async (id: number) => id === 2292
+      ? { success: false, error: 'Could not load this service plan right now.' }
+      : planFor(id));
+
+    await open({ autoService: '2292' });
+    expect(mockPlan.mock.calls.map(([id]) => id).sort()).toEqual([2291, 2292]);
+    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(window.location.search).toBe('?autoService=2292');
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
   it('opens the service asked for with ?service when it is one of today', async () => {
     await open({ service: '2292' });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11:00 AM');
