@@ -199,6 +199,21 @@ describe('assignLeaderPerson', () => {
   });
 });
 
+describe('the campus clock decides what is past', () => {
+  const bne = { groupId: 5002, locationId: 1003, scheduleId: 600, date: '2026-12-06', personId: BOBBY };
+
+  it('a Brisbane service is still open late on its day, though Manila is a couple of hours behind', async () => {
+    jest.setSystemTime(new Date('2026-12-06T12:00:00Z')); // 22:00 Sunday in Brisbane
+    expect(await assignLeaderPerson({ clientRequestId: newRequestId(), ...bne })).toMatchObject({ ok: true });
+  });
+
+  it('and is past once Brisbane passes midnight, while it is still Sunday in Manila', async () => {
+    jest.setSystemTime(new Date('2026-12-06T14:30:00Z')); // 00:30 Monday in Brisbane, 22:30 Sunday in Manila
+    expect(await assignLeaderPerson({ clientRequestId: newRequestId(), ...bne })).toMatchObject({ ok: false, kind: 'past' });
+    expect(rock.writes.calls).toEqual([]);
+  });
+});
+
 describe('scope: leadership is re-resolved for the team on every mutation', () => {
   it('does not find a team the person only belongs to, or one that does not exist, and reads nothing about either', async () => {
     const lights = await assign({ groupId: 5003, locationId: 1005 });

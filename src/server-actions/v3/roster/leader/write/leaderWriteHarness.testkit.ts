@@ -5,7 +5,7 @@
  * -20 and -27, and "today" is pinned to 2026-12-04 by the tests that need it.
  */
 import { fakeRock, type FakeDb, type FakeRockOptions } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
-import { attendance, leaderWorld, leaderWorldOccurrenceDates } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
+import { attendance, leaderWorldOccurrenceDates } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { fakeRockWrites, type WriteFault } from '@/server-actions/v3/roster/leader/write/leaderWriteFake.testkit';
 
 /** A guest with no assignments, no blackouts and no team. */
@@ -67,7 +67,8 @@ export interface RockSetup {
 
 /**
  * Builds the fakes over `db` and points the mocked rockFetch at them. A read
- * fault may depend on whether a write was already sent (`afterWrites`).
+ * fault may depend on whether a write was already sent: its `when` can look at
+ * the returned `writes.calls`.
  */
 export function installRock(
   db: FakeDb,
@@ -81,5 +82,3 @@ export function installRock(
   mocks.post.mockImplementation(writes.post as any);
   return { reads, writes };
 }
-
-export { fakeRock, leaderWorld };
