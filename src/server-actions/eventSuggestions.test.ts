@@ -228,7 +228,7 @@ describe('countPendingEventSuggestions', () => {
   it('chooses the first campus with pending suggestions, using one store read per campus', async () => {
     mockSession.mockResolvedValueOnce(principal({ personId: 5, view: ['BNE'] }));
     expect((await suggestEvent({ ...leadersNight, campus: 'BNE' })).success).toBe(true);
-    mockSession.mockResolvedValue(principal({ personId: 21, view: ['MNL', 'BNE'], edit: ['MNL', 'BNE'], editor: true }));
+    mockSession.mockResolvedValue(principal({ personId: 21, view: ['ALL'], edit: ['MNL', 'BNE'], editor: true }));
     db.calls.length = 0;
     expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE'] })).toEqual({ success: true, count: 1, firstCampus: 'BNE' });
     expect(db.calls.filter((c) => c.op === 'select')).toHaveLength(2);
