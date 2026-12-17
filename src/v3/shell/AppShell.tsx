@@ -110,7 +110,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const activeScope = scope && scope.path === pathname ? scope : null;
   const runsheet = useLiveNavigation(readLiveNav, activeScope?.campus ?? null, activeScope?.serviceId, pathname);
   const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
-  const active = current === undefined && runsheet?.href === pathname ? 'runsheet' : destination;
+  // A selected service whose scope matches this page makes Runsheet current, including the legacy
+  // /runsheet path, where the destination alone would say Services.
+  const active = current === undefined && runsheet ? 'runsheet' : destination;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 

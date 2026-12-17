@@ -246,12 +246,22 @@ describe('a selected service', () => {
     expectCurrent('Roster');
   });
 
-  it('marks Services, not the Runsheet tab, while on the old /runsheet path', async () => {
+  it('marks the Runsheet tab current for a service selected on the old /runsheet path', async () => {
     mockPath = '/runsheet';
     render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" serviceId={10} />));
     await settle();
-    expectCurrent('Services');
     expect(runsheet()).toEqual(['live', 'live']);
+    for (const nav of navs()) expect(within(nav).getByRole('link', { name: LIVE_NAME })).toHaveAttribute('href', '/services/10');
+    expectCurrent('Runsheet');
+    expect(document.querySelectorAll('.v3-mark[data-none]')).toHaveLength(2);
+  });
+
+  it('keeps Services current on the old /runsheet path when no service is selected', async () => {
+    mockPath = '/runsheet';
+    render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
+    await settle();
+    expect(runsheet()).toEqual(['none', 'none']);
+    expectCurrent('Services');
   });
 
   it('does not show a live state for a previous service when the selection changes', async () => {
