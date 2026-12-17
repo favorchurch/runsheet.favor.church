@@ -2,6 +2,21 @@ import type { ResponseUi } from './model';
 
 type FailedUi = Extract<ResponseUi, { phase: 'failed' }>;
 
+export const SIGNED_OUT = 'Sign in to see your roster.';
+export const NO_PERSON = 'Your sign-in is not linked to a Rock profile, so there is no roster to show.';
+export const READ_FAILED = 'Could not read your roster from Rock. Try again.';
+export const NOT_FOUND = 'This assignment was not found.';
+export const INVALID_RESPONSE = 'That response could not be read.';
+export const REASON_ONLY_DECLINE = 'A reason is only sent with a decline.';
+export const REASON_REQUIRED = 'Choose a reason to decline.';
+export const REASON_REQUIRED_MESSAGE = 'This team asks for a reason when you decline. Choose one.';
+export const REASON_INVALID = 'Choose one of the listed reasons.';
+export const WRITE_FAILED_READ_FAILED = 'Rock did not accept your response. Refresh to see where it stands.';
+export const READ_BACK_FAILED = 'Could not confirm your response with Rock. Refresh to see where it stands.';
+export const WRITE_FAILED = 'Rock did not accept your response. Nothing changed.';
+export const WRITE_UNCONFIRMED = 'Rock did not record your response. Try again.';
+export const NOT_SENT = 'Rock did not confirm your response.';
+
 /** The server's sentences for a past service and a changed assignment. rosterActions sends them; fixtures reuse them. */
 export const PAST_SERVICE_MESSAGE = 'This service has already happened, so the response can no longer change.';
 export const CHANGED_MESSAGE = 'This assignment has already changed. Refresh to see where it stands.';

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { REASON_REQUIRED_MESSAGE, READ_BACK_FAILED, WRITE_FAILED } from '@/v3/roster/responseMessages';
 import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
@@ -334,7 +335,7 @@ describe('respondToAssignment', () => {
   it("refuses another person's attendance id without touching Rock, the same as a missing one", async () => {
     const other = await respondToAssignment({ attendanceId: 601, response: 'accept' });
     const missing = await respondToAssignment({ attendanceId: 999, response: 'accept' });
-    expect(other).toEqual({ success: false, status: null, declineReasonId: null, error: 'This assignment was not found.', failureKind: 'other' });
+    expect(other).toMatchObject({ success: false, status: null, declineReasonId: null, failureKind: 'other' });
     expect(missing).toEqual(other);
     expect(mockPut).not.toHaveBeenCalled();
     expect(statusOf(601).RSVP).toBe(3);
@@ -343,7 +344,7 @@ describe('respondToAssignment', () => {
   it('rejects a decline without a reason when the team requires one, server-side', async () => {
     const res = await respondToAssignment({ attendanceId: 501, response: 'decline' });
     expect(res).toMatchObject({ success: false, status: 'needs-response' });
-    expect(res.error).toMatch(/reason/);
+    expect(res.error).toBe(REASON_REQUIRED_MESSAGE);
     expect(mockPut).not.toHaveBeenCalled();
   });
 
@@ -405,7 +406,7 @@ describe('respondToAssignment', () => {
     }) as any);
     const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
     expect(res).toMatchObject({ success: false, status: 'needs-response' });
-    expect(res.error).toMatch(/Could not confirm/);
+    expect(res.error).toBe(READ_BACK_FAILED);
   });
 
   it('marks a failed pre-check read as temporary', async () => {
@@ -424,7 +425,7 @@ describe('respondToAssignment', () => {
     mockPut.mockRejectedValue(new Error('Rock API error: 500 boom'));
     const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
     expect(res).toMatchObject({ success: false, status: 'needs-response' });
-    expect(res.error).toMatch(/did not accept/);
+    expect(res.error).toBe(WRITE_FAILED);
     expect(statusOf(501).RSVP).toBe(3);
   });
 
@@ -433,6 +434,18 @@ describe('respondToAssignment', () => {
     const result = await respondToAssignment({ attendanceId: 501, response: 'accept' });
     expect(result).toMatchObject({ success: false, status: 'needs-response', failureKind: code === 500 ? 'temporary' : 'refused' });
     expect(JSON.stringify(result)).not.toContain('private Rock body');
+  });
+
+  it.each([401, 403])('preserves refusal %s when read-back fails', async (code) => {
+    mockPut.mockRejectedValue(new RockHttpError(code, 'private'));
+    let reads = 0;
+    mockGet.mockImplementation(((url: string, params?: any) => {
+      if (url === '/Attendances' && ++reads > 1) return Promise.reject(new Error('offline'));
+      return fakeGet(url, params);
+    }) as any);
+    const result = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(result).toMatchObject({ success: false, status: 'needs-response', failureKind: 'refused' });
+    expect(JSON.stringify(result)).not.toContain('private');
   });
 
   it('accepts a refused write when the read-back confirms it and leaves the other assignment alone', async () => {

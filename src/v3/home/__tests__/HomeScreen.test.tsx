@@ -147,6 +147,18 @@ describe('Next assignment card', () => {
 });
 
 describe('Needs your response', () => {
+  it('keeps a failed changed assignment visible for planners with the read-back status', async () => {
+    const respond = jest.fn(async (): Promise<RespondToAssignmentResult> => ({ success: false, status: 'confirmed', declineReasonId: null, failureKind: 'other', error: 'Changed; refresh.' }));
+    const { container } = renderHome({ canPlan: true, respond });
+    const item = screen.getAllByRole('listitem').find((li) => li.textContent?.includes('Favor Youth Night'))!;
+    fireEvent.click(within(item).getByRole('button', { name: 'Decline' }));
+    await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' })));
+    expect(item).toHaveTextContent('Confirmed');
+    expect(item).toHaveTextContent(/refresh/i);
+    expect(container.querySelector('.v3-serve-strip')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Your serving' })).not.toHaveClass('v3-only-desk');
+  });
+
   it('lists the other assignments that need a response, each with Accept and Decline', () => {
     renderHome();
     const heading = screen.getByRole('heading', { name: 'Needs your response (3)' });

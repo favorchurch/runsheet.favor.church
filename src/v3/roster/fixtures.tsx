@@ -116,7 +116,7 @@ function pastData(): RosterScreenProps['data'] {
     team: 'Audio',
     status: 'needs-response',
   });
-  return { state: 'ready', assignments: [...volunteerAssignments(), past] };
+  return { state: 'ready', assignments: [past, ...volunteerAssignments()] };
 }
 
 /** Rock holds Favor Youth Night as Confirmed, so the decline's server message reports the change. */

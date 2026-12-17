@@ -118,7 +118,7 @@ function NextCard({
         </div>
       ) : null}
       {ui?.phase === 'failed' ? (
-        <NotSentNote ui={ui} announce={!actions.sheet} disabled={offline} describedBy={offlineId} onRetry={() => actions.retry(a.attendanceId)} />
+        <NotSentNote ui={ui} announce={false} disabled={offline} describedBy={offlineId} onRetry={() => actions.retry(a.attendanceId)} />
       ) : null}
       {offlineId && responding ? <OfflineReason id={offlineId} className="v3-asg-gap-s" /> : null}
       <div className="v3-btns v3-next-btns">
@@ -256,7 +256,7 @@ function ServingSection({
             {offline ? <OfflineReason id={listOfflineId} className="v3-asg-offline-list" /> : null}
             <ul className="v3-rows v3-asg-rows">
               {serving.needsResponse.map((a) => (
-                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={!actions.sheet} ui={responses.ui[a.attendanceId]} {...rowProps} />
+                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} {...rowProps} />
               ))}
             </ul>
           </>
@@ -266,7 +266,7 @@ function ServingSection({
             <h3 className="v3-group-h">Coming up</h3>
             <ul className="v3-rows v3-asg-rows">
               {serving.comingUp.map((a) => (
-                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={!actions.sheet} ui={responses.ui[a.attendanceId]} withActions={false} {...rowProps} />
+                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} withActions={false} {...rowProps} />
               ))}
             </ul>
           </>
@@ -305,7 +305,9 @@ function ServingLive({ roster, today, canPlan, respond, offline, onReload, initi
     poses: initial.pose,
     fixedTip: initial.tip,
   });
-  const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
+  // Failed responses need the full, actionable serving section on phones as well.
+  const hasFailure = Object.values(responses.ui).some((state) => state.phase === 'failed');
+  const stripNext = canPlan && roster.state === 'ready' && !hasFailure ? serving.next : null;
   return (
     <SwipeScope host={swiping.host}>
       {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}

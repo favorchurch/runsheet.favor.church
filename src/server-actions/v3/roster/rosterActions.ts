@@ -19,7 +19,10 @@ import {
   type RosterCountsResult,
 } from '@/lib/v3/roster/rosterModel';
 import { RockHttpError, rockPut } from '@/server-actions/internal/rockFetch';
-import { CHANGED_MESSAGE, PAST_SERVICE_MESSAGE } from '@/v3/roster/responseMessages';
+import {
+  CHANGED_MESSAGE, PAST_SERVICE_MESSAGE, SIGNED_OUT, NO_PERSON, READ_FAILED, NOT_FOUND,
+  INVALID_RESPONSE, WRITE_FAILED_READ_FAILED, READ_BACK_FAILED, WRITE_FAILED, WRITE_UNCONFIRMED,
+} from '@/v3/roster/responseMessages';
 import {
   attachRunsheets,
   fetchAliasIds,
@@ -31,10 +34,6 @@ import {
   type AttendanceRow,
 } from '@/server-actions/v3/roster/rockMyRoster';
 
-const SIGNED_OUT = 'Sign in to see your roster.';
-const NO_PERSON = 'Your sign-in is not linked to a Rock profile, so there is no roster to show.';
-const READ_FAILED = 'Could not read your roster from Rock. Try again.';
-const NOT_FOUND = 'This assignment was not found.';
 const COUNTS_WINDOW_DAYS = 180;
 
 type Identity =
@@ -149,7 +148,7 @@ export async function respondToAssignment(input: {
 }): Promise<RespondToAssignmentResult> {
   const parsed = respondSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, status: null, declineReasonId: null, error: 'That response could not be read.', failureKind: 'other' };
+    return { success: false, status: null, declineReasonId: null, error: INVALID_RESPONSE, failureKind: 'other' };
   }
   const { attendanceId, response } = parsed.data;
   const reasonValueId = parsed.data.reasonValueId ?? null;
@@ -228,10 +227,8 @@ export async function respondToAssignment(input: {
     return {
       success: false,
       ...before,
-      failureKind: 'temporary',
-      error: writeFailed
-        ? 'Rock did not accept your response. Refresh to see where it stands.'
-        : 'Could not confirm your response with Rock. Refresh to see where it stands.',
+      failureKind: refused ? 'refused' : 'temporary',
+      error: writeFailed ? WRITE_FAILED_READ_FAILED : READ_BACK_FAILED,
     };
   }
 
@@ -245,9 +242,7 @@ export async function respondToAssignment(input: {
       ? {}
       : {
           failureKind: refused ? 'refused' : 'temporary',
-          error: writeFailed
-            ? 'Rock did not accept your response. Nothing changed.'
-            : 'Rock did not record your response. Try again.',
+          error: writeFailed ? WRITE_FAILED : WRITE_UNCONFIRMED,
         }),
   };
 }

@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createHoldGate, type HoldGate } from '@/v3/motion';
-import { applyResult, NOT_SENT, type MyAssignment, type RespondToAssignmentResult, type ResponseUi, type RosterResponse } from './model';
-import { canRetry } from './responseMessages';
+import { applyResult, type MyAssignment, type RespondToAssignmentResult, type ResponseUi, type RosterResponse } from './model';
+import { canRetry, NOT_SENT } from './responseMessages';
 
 export type RespondFn = (input: {
   attendanceId: number;

@@ -2,12 +2,14 @@
 
 import { CheckIcon, ExclamationCircleIcon, ListBulletIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
-import { useCallback, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { Button, cx, Dialog, Toast } from '@/v3/ui';
 import { uiMotion } from '@/v3/ui/uiMotion';
 import { clockLabel, placeLabel, serviceName, sheetDate, shortDate, type MyAssignment, type RosterResponse } from './model';
 import { NotSentNote, OfflineReason, StatusTag } from './parts';
 import type { AssignmentResponses } from './useAssignmentResponses';
+import { REASON_REQUIRED, responseFailureMessage } from './responseMessages';
+export { REASON_REQUIRED } from './responseMessages';
 
 export type SheetState =
   | { kind: 'detail'; id: number }
@@ -22,8 +24,6 @@ export type SheetState =
       showError?: boolean;
     }
   | null;
-
-export const REASON_REQUIRED = 'Choose a reason to decline.';
 
 /** One sideways nudge when Decline is refused (SPEC 14.7): left, right, left, home. */
 const NUDGE_PATH = [0, -6, 5, -3, 0];
@@ -81,11 +81,37 @@ export function AssignmentSheets({
   const { sheet, setSheet } = actions;
   const assignment = sheet ? responses.assignments.find((a) => a.attendanceId === sheet.id) : undefined;
   const close = () => setSheet(null);
+  const previousUi = useRef(responses.ui);
+  const sheetKey = sheet ? `${sheet.kind}:${sheet.id}` : '';
+  const location = useRef({ key: sheetKey, generation: 0 });
+  if (location.current.key !== sheetKey) location.current = { key: sheetKey, generation: location.current.generation + 1 };
+  const [announcement, setAnnouncement] = useState<{ generation: number; sequence: number; text: string } | null>(null);
+  const sequence = useRef(0);
+  useEffect(() => {
+    const newlyFailed = responses.assignments.filter((a) => {
+      const state = responses.ui[a.attendanceId];
+      return state?.phase === 'failed' && state !== previousUi.current[a.attendanceId];
+    });
+    previousUi.current = responses.ui;
+    if (newlyFailed.length) {
+      setAnnouncement({ generation: location.current.generation, sequence: ++sequence.current, text: newlyFailed.map((a) => {
+        const state = responses.ui[a.attendanceId];
+        return state?.phase === 'failed' ? `${serviceName(a)}, ${shortDate(a.date)}: ${responseFailureMessage(state)}` : '';
+      }).join(' ') });
+    } else {
+      setAnnouncement(null);
+    }
+  }, [responses.ui, responses.assignments]);
+
+  const activeAnnouncement = announcement?.generation === location.current.generation ? announcement : null;
+  const live = <div className="v3-vh" aria-live="assertive" aria-atomic="true">{activeAnnouncement ? <span key={activeAnnouncement.sequence}>{activeAnnouncement.text}</span> : null}</div>;
 
   return (
     <>
+      {!sheet ? live : null}
       <DetailSheet
         assignment={sheet?.kind === 'detail' ? assignment : undefined}
+        live={live}
         responses={responses}
         actions={actions}
         offline={offline}
@@ -96,6 +122,7 @@ export function AssignmentSheets({
           // A new decline starts with an empty reason.
           key={`${sheet.id}-${sheet.response}`}
           assignment={assignment}
+          live={live}
           offline={offline}
           initialError={Boolean(sheet.showError)}
           onKeep={() => setSheet(sheet.from === 'detail' ? { kind: 'detail', id: sheet.id } : null)}
@@ -113,12 +140,14 @@ export function AssignmentSheets({
 
 function DetailSheet({
   assignment: a,
+  live,
   responses,
   actions,
   offline,
   onClose,
 }: {
   assignment: MyAssignment | undefined;
+  live: React.ReactNode;
   responses: AssignmentResponses;
   actions: AssignmentActions;
   offline: boolean;
@@ -178,6 +207,7 @@ function DetailSheet({
 
   return (
     <Dialog open={Boolean(a)} onClose={onClose} title={a ? serviceName(a) : ''} footer={footer}>
+      {live}
       {a ? (
         <>
           <div className="v3-asg-sheet-k">
@@ -206,7 +236,7 @@ function DetailSheet({
             ) : null}
           </dl>
           {ui?.phase === 'failed' ? (
-            <NotSentNote ui={ui} disabled={offline} describedBy={describedBy} onRetry={() => actions.retry(a.attendanceId)} />
+            <NotSentNote ui={ui} announce={false} disabled={offline} describedBy={describedBy} onRetry={() => actions.retry(a.attendanceId)} />
           ) : null}
           {offline ? <OfflineReason id={offlineId} className="v3-asg-gap" /> : null}
           {a.runsheet ? (
@@ -226,6 +256,7 @@ function DetailSheet({
 
 function DeclineSheet({
   assignment: a,
+  live,
   offline,
   initialError,
   onKeep,
@@ -233,6 +264,7 @@ function DeclineSheet({
   onConfirm,
 }: {
   assignment: MyAssignment;
+  live: React.ReactNode;
   offline: boolean;
   initialError: boolean;
   onKeep: () => void;
@@ -277,6 +309,7 @@ function DeclineSheet({
         </>
       }
     >
+      {live}
       <p className="v3-asg-lead">
         {a.role}, {serviceName(a)}, {shortDate(a.date)}
         {time ? ` ${time}` : ''}.

@@ -12,6 +12,7 @@ import type { GrowSchedule } from '@/lib/growRunsheets';
 import { matchGrowRunsheet } from '@/lib/growRunsheets';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { getRunsheetTimeZone } from '@/lib/runsheetLiveProgress';
+import { REASON_ONLY_DECLINE, REASON_REQUIRED_MESSAGE, REASON_INVALID } from '@/v3/roster/responseMessages';
 
 export type AssignmentStatus = 'needs-response' | 'confirmed' | 'declined';
 export type RosterResponse = 'accept' | 'decline' | 'cancel';
@@ -181,12 +182,12 @@ export function declineReasonError(input: {
   const { response, requiresReason, reasonValueId, options } = input;
   const hasReason = reasonValueId !== null && reasonValueId !== undefined;
   if (!isDeclineResponse(response)) {
-    return hasReason ? 'A reason is only sent with a decline.' : null;
+    return hasReason ? REASON_ONLY_DECLINE : null;
   }
   if (!hasReason) {
-    return requiresReason ? 'This team asks for a reason when you decline. Choose one.' : null;
+    return requiresReason ? REASON_REQUIRED_MESSAGE : null;
   }
-  return options.some((o) => o.id === reasonValueId) ? null : 'Choose one of the listed reasons.';
+  return options.some((o) => o.id === reasonValueId) ? null : REASON_INVALID;
 }
 
 /**
