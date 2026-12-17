@@ -78,6 +78,7 @@ export interface RespondToAssignmentResult {
   status: AssignmentStatus | null;
   declineReasonId: number | null;
   error?: string;
+  failureKind?: 'refused' | 'temporary' | 'other';
 }
 
 export interface RosterCountsResult {

@@ -140,6 +140,7 @@ function RosterBody({
             <AssignmentItem
               key={a.attendanceId}
               assignment={a}
+              announceFailure={!actions.sheet}
               today={today}
               ui={ui[a.attendanceId]}
               offlineReasonId={offline ? offlineId : undefined}

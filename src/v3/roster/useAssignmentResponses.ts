@@ -75,6 +75,7 @@ export function useAssignmentResponses(
           status: null,
           declineReasonId: null,
           error: NOT_SENT,
+          failureKind: 'temporary',
         };
       } finally {
         inFlight.current.delete(attendanceId);
@@ -92,6 +93,7 @@ export function useAssignmentResponses(
               response,
               reasonValueId,
               error: result.error || NOT_SENT,
+              failureKind: result.failureKind ?? (result.error ? 'other' : 'temporary'),
             },
           };
         });
@@ -109,7 +111,7 @@ export function useAssignmentResponses(
   const retry = useCallback(
     async (attendanceId: number) => {
       const failed = uiRef.current[attendanceId];
-      if (failed?.phase !== 'failed') return false;
+      if (failed?.phase !== 'failed' || failed.failureKind === 'refused') return false;
       return send(attendanceId, failed.response, failed.reasonValueId);
     },
     [send],

@@ -26,6 +26,7 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   M07: dynamic(() => roster().then((m) => m.RosterDeclineReasonError)),
   M08: dynamic(() => roster().then((m) => m.RosterResponseSending)),
   M09: dynamic(() => roster().then((m) => m.RosterResponseFailed)),
+  'roster-retryable': dynamic(() => roster().then((m) => m.RosterResponseRetryable)),
   M11: dynamic(() => roster().then((m) => m.RosterFilterEmpty)),
   'roster-offline': dynamic(() => roster().then((m) => m.RosterOffline)),
   'roster-empty': dynamic(() => roster().then((m) => m.RosterEmpty)),

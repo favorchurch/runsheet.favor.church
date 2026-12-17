@@ -246,7 +246,7 @@ export function groupByMonth(assignments: MyAssignment[]): { month: string; item
  */
 export type ResponseUi =
   | { phase: 'sending'; response: RosterResponse; reasonValueId: number | null }
-  | { phase: 'failed'; response: RosterResponse; reasonValueId: number | null; error: string };
+  | { phase: 'failed'; response: RosterResponse; reasonValueId: number | null; error: string; failureKind?: 'refused' | 'temporary' | 'other' };
 
 
 export const NOT_SENT = 'Rock did not confirm your response.';

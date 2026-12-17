@@ -11,6 +11,13 @@ import type { RockQueryParams } from '@/types/RockQueryParams';
 
 const log = serverLog('rockFetch');
 
+export class RockHttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+    this.name = 'RockHttpError';
+  }
+}
+
 /** Build the Next.js fetch cache tag for a Rock path (e.g. `/Groups/5` → `rock:groups`). */
 function deriveRockTag(url: string): string {
   const entity = url.split('/')[1]?.toLowerCase() || 'rock';
@@ -176,7 +183,7 @@ export async function rockFetch(
   log.error(response.status, method, redactRockUrl(fullUrl));
   log.debug('response body:', truncateForLog(text));
 
-  throw new Error(`Rock API error: ${response.status} ${text}`);
+  throw new RockHttpError(response.status, `Rock API error: ${response.status} ${text}`);
 }
 
 // Convenience wrappers around `rockFetch` — these are what server actions call.

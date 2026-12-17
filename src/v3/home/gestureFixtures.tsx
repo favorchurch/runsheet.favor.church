@@ -117,7 +117,7 @@ export function AssignmentConfirmed() {
 export function AssignmentFailed() {
   return (
     <Roster
-      initial={{ ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: 'Rock did not confirm your response.' } } }}
+      initial={{ ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'refused' } } }}
       scroll={LEGEND}
     />
   );

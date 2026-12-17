@@ -206,7 +206,7 @@ function DetailSheet({
             ) : null}
           </dl>
           {ui?.phase === 'failed' ? (
-            <NotSentNote status={a.status} disabled={offline} describedBy={describedBy} onRetry={() => actions.retry(a.attendanceId)} />
+            <NotSentNote ui={ui} disabled={offline} describedBy={describedBy} onRetry={() => actions.retry(a.attendanceId)} />
           ) : null}
           {offline ? <OfflineReason id={offlineId} className="v3-asg-gap" /> : null}
           {a.runsheet ? (
@@ -217,7 +217,7 @@ function DetailSheet({
           ) : (
             <p className="v3-asg-small v3-asg-gap">No runsheet has been created for this service.</p>
           )}
-          <p className="v3-asg-small v3-asg-gap">Your response is saved to the Rock roster. Your team leader sees it there.</p>
+          {ui?.phase !== 'failed' ? <p className="v3-asg-small v3-asg-gap">Your response is saved to the Rock roster. Your team leader sees it there.</p> : null}
         </>
       ) : null}
     </Dialog>

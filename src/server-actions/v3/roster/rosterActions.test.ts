@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { rockGet, rockPut } from '@/server-actions/internal/rockFetch';
+import { RockHttpError, rockGet, rockPut } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
 import { revalidatePath } from 'next/cache';
@@ -8,7 +8,7 @@ import { clearRefusedLookupsForTests, REFUSED_LOOKUP_TTL_MS } from './rockMyRost
 import { getMyAssignments, getRosterCounts, respondToAssignment } from './rosterActions';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
-jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPut: jest.fn() }));
+jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPut: jest.fn(), RockHttpError: class RockHttpError extends Error { constructor(public status: number, message: string) { super(message); } } }));
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn() }));
 jest.mock('@/server-actions/internal/rockKidsSchedules', () => ({ fetchKidsScheduleIds: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn() }));
@@ -408,6 +408,12 @@ describe('respondToAssignment', () => {
     expect(res.error).toMatch(/Could not confirm/);
   });
 
+  it('marks a failed pre-check read as temporary', async () => {
+    mockGet.mockRejectedValue(new Error('network failed'));
+    const result = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(result).toMatchObject({ success: false, failureKind: 'temporary' });
+  });
+
   it('refuses a response that does not fit the current status', async () => {
     const res = await respondToAssignment({ attendanceId: 501, response: 'cancel' });
     expect(res).toMatchObject({ success: false, status: 'needs-response' });
@@ -420,6 +426,24 @@ describe('respondToAssignment', () => {
     expect(res).toMatchObject({ success: false, status: 'needs-response' });
     expect(res.error).toMatch(/did not accept/);
     expect(statusOf(501).RSVP).toBe(3);
+  });
+
+  it.each([401, 403, 500])('classifies Rock HTTP %s without leaking its body', async (code) => {
+    mockPut.mockRejectedValue(new RockHttpError(code, 'private Rock body'));
+    const result = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(result).toMatchObject({ success: false, status: 'needs-response', failureKind: code === 500 ? 'temporary' : 'refused' });
+    expect(JSON.stringify(result)).not.toContain('private Rock body');
+  });
+
+  it('accepts a refused write when the read-back confirms it and leaves the other assignment alone', async () => {
+    Object.assign(statusOf(502), { RSVP: 3, ScheduledToAttend: false });
+    mockPut.mockImplementation((async (url: string, params?: any) => {
+      await fakePut(url, params);
+      throw new RockHttpError(403, 'refused');
+    }) as any);
+    const result = await respondToAssignment({ attendanceId: 501, response: 'accept' });
+    expect(result).toMatchObject({ success: true, status: 'confirmed' });
+    expect(statusOf(502).RSVP).toBe(3);
   });
 
   it('never assumes success: a write Rock did not apply reports what Rock holds', async () => {

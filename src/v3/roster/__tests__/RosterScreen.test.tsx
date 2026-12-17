@@ -158,6 +158,19 @@ describe('Responding (M06-M10)', () => {
     expect(within(row(YOUTH)).queryByText('Response not sent')).toBeNull();
   });
 
+  it('shows refusal guidance on the row and sheet without a retry', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'refused' }));
+    expect(within(row(YOUTH)).getByText(/team leader/i)).toBeInTheDocument();
+    expect(within(row(YOUTH)).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: /Favor Youth Night/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Favor Youth Night' });
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/team leader/i);
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
   it('a network failure is a failed send, not a confirmation', async () => {
     const { calls } = renderRoster();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
@@ -173,10 +186,14 @@ describe('Responding (M06-M10)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
     expect(within(dialog).getByRole('button', { name: 'Sending to Rock' })).toBeDisabled();
     await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Your response was not sent.');
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('still needs a response');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/team leader/i);
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/could not confirm/i);
+    expect(within(dialog).queryByText(/Your response is saved to the Rock roster/)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     expect(respond).toHaveBeenCalledTimes(2);
+    await act(async () => calls[1].d.resolve({ success: true, status: 'confirmed', declineReasonId: null }));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByText('Confirmed')).toBeInTheDocument();
   });
 
   it('Decline asks for confirmation and sends no reason when the team does not ask for one', () => {
@@ -290,7 +307,7 @@ describe('What a failed response shows', () => {
     await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null }));
     const dialog = screen.getByRole('dialog', { name: 'Kids Church' });
     expect(within(dialog).getByText('Confirmed')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('shows your earlier answer');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(/team leader/i);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 106, response: 'cancel', reasonValueId: null });
   });

@@ -56,7 +56,7 @@ export function RosterResponseFailed() {
     <Roster
       initial={{
         sheet: { kind: 'detail', id: 102 },
-        ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: 'Rock did not record your response. Try again.' } },
+        ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'refused' } },
       }}
     />
   );
@@ -80,4 +80,8 @@ export function RosterEmpty() {
 /** Roster when Rock could not be read. */
 export function RosterError() {
   return <Roster data={{ state: 'error' }} onReload={() => undefined} />;
+}
+
+export function RosterResponseRetryable() {
+  return <Roster initial={{ sheet: { kind: 'detail', id: 102 }, ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'temporary' } } }} />;
 }

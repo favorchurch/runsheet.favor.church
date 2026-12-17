@@ -18,7 +18,7 @@ import {
   type RespondToAssignmentResult,
   type RosterCountsResult,
 } from '@/lib/v3/roster/rosterModel';
-import { rockPut } from '@/server-actions/internal/rockFetch';
+import { RockHttpError, rockPut } from '@/server-actions/internal/rockFetch';
 import {
   attachRunsheets,
   fetchAliasIds,
@@ -154,7 +154,7 @@ export async function respondToAssignment(input: {
   const reasonValueId = parsed.data.reasonValueId ?? null;
 
   const who = await signedInPerson();
-  if (!who.ok) return { success: false, status: null, declineReasonId: null, error: who.error };
+  if (!who.ok) return { success: false, status: null, declineReasonId: null, error: who.error, failureKind: who.error === READ_FAILED ? 'temporary' : 'other' };
 
   let before: { status: NonNullable<RespondToAssignmentResult['status']>; declineReasonId: number | null };
   try {
@@ -194,10 +194,11 @@ export async function respondToAssignment(input: {
     if (reasonError) return refuse(reasonError);
   } catch (error) {
     console.error('[v3-roster] respond pre-check failed', error instanceof Error ? error.message : error);
-    return { success: false, status: null, declineReasonId: null, error: READ_FAILED };
+    return { success: false, status: null, declineReasonId: null, error: READ_FAILED, failureKind: 'temporary' };
   }
 
   let writeFailed = false;
+  let refused = false;
   try {
     if (response === 'accept') {
       await rockPut('/Attendances/ScheduledPersonConfirm', { attendanceId });
@@ -209,6 +210,7 @@ export async function respondToAssignment(input: {
     }
   } catch (error) {
     writeFailed = true;
+    refused = error instanceof RockHttpError && (error.status === 401 || error.status === 403);
     console.error('[v3-roster] Rock rejected the response', error instanceof Error ? error.message : error);
   }
   // A PUT that threw may still have been applied by Rock, so cached tabs refresh whether or not it succeeded.
@@ -225,6 +227,7 @@ export async function respondToAssignment(input: {
     return {
       success: false,
       ...before,
+      failureKind: 'temporary',
       error: writeFailed
         ? 'Rock did not accept your response. Refresh to see where it stands.'
         : 'Could not confirm your response with Rock. Refresh to see where it stands.',
@@ -240,6 +243,7 @@ export async function respondToAssignment(input: {
     ...(success
       ? {}
       : {
+          failureKind: refused ? 'refused' : 'temporary',
           error: writeFailed
             ? 'Rock did not accept your response. Nothing changed.'
             : 'Rock did not record your response. Try again.',
