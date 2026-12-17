@@ -22,6 +22,36 @@ export interface HomeService {
   href: string;
 }
 
+/** One session of an event card: its own link, with the flags that belong to that session. */
+export interface HomeEventSession {
+  /** Runsheet channel id. */
+  id: number;
+  /** "9:00 AM" */
+  time: string;
+  youServe?: string;
+  changed?: string;
+  unfilled?: number | boolean;
+  teamOnly?: string;
+  href: string;
+}
+
+/** An explicitly created special event with two or more sessions the person may open. */
+export interface HomeEventCard {
+  kind: 'event';
+  /** Event id, campus and date. */
+  key: string;
+  /** Campus-local `YYYY-MM-DD`. */
+  date: string;
+  /** "MNL Prayer Night" */
+  title: string;
+  sessions: HomeEventSession[];
+}
+
+/** What the services list holds: a service, or an event's card. */
+export type HomeServiceItem = HomeService | HomeEventCard;
+
+export const isEventCard = (item: HomeServiceItem): item is HomeEventCard => 'sessions' in item;
+
 export interface HomeChange {
   id: number;
   title: string;

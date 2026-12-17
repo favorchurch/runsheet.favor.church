@@ -32,7 +32,7 @@ import { useAssignmentResponses, type AssignmentResponses, type RespondFn } from
 import { useOnline } from '@/v3/roster/useOnline';
 import type { ScreenEvents } from '@/v3/events/types';
 import { ChangesSection, ServicesSection } from './HomeServices';
-import type { HomeChange, HomeService, SectionData } from './types';
+import type { HomeChange, HomeServiceItem, SectionData } from './types';
 
 export interface HomeScreenProps {
   /** Campus-local today, `YYYY-MM-DD`. */
@@ -44,7 +44,7 @@ export interface HomeScreenProps {
   /** Each of these is read, or the read still in flight: the page bar and layout show at once. */
   roster: Streamable<RosterData>;
   respond: RespondFn;
-  services: Streamable<SectionData<HomeService>>;
+  services: Streamable<SectionData<HomeServiceItem>>;
   changes: Streamable<SectionData<HomeChange>>;
   newServiceHref?: string;
   loadedAt?: string;

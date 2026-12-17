@@ -6,6 +6,7 @@ import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails'
 import { readRockObjectCache, writeRockObjectCache } from '@/server-actions/internal/rockObjectCache';
 import { editorOf, rosteredVolunteer, viewerOf } from '@/lib/v3/services/testSessions';
 import { listServices, type ListServicesResult } from './listServices';
+import { groupEventCards } from '@/lib/v3/services/eventCards';
 import { SATURDAY_5PM } from './testRock';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
@@ -195,5 +196,61 @@ describe('listServices channel list cache', () => {
     jest.mocked(readRockObjectCache).mockResolvedValue({ hit: true, value: CHANNELS });
     session.mockResolvedValue(rosteredVolunteer(['MNL:2026-12-13:09:00:00']) as never);
     expect(ids(await listServices())).toEqual([1]);
+  });
+});
+
+describe('listServices special event ids', () => {
+  const EVENT = '5b1f7c52-8a43-8e10-9d2b-0c6a4f3e1a77';
+  const EVENT_CHANNELS = [
+    { Id: 20, Name: 'MNL Prayer Night // December 18, 2026 // 9AM', ForeignGuid: EVENT },
+    { Id: 21, Name: 'MNL Prayer Night // December 18, 2026 // 7PM', ForeignGuid: EVENT },
+    { Id: 22, Name: 'MNL Kids Prayer Night // December 18, 2026 // 9AM', ForeignGuid: EVENT },
+    { Id: 23, Name: 'MNL Crowne // December 20, 2026 // 9AM', ForeignGuid: null },
+    { Id: 24, Name: 'MNL Crowne // December 20, 2026 // 11AM' },
+  ];
+  const rows = (result: ListServicesResult) => (result.ok ? result.groups.flatMap((g) => g.services) : []);
+
+  it('reads the event id in the same Rock request as Id and Name, with no added call', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    await listServices();
+    const channelReads = jest.mocked(rockGet).mock.calls.filter(([url]) => url === '/ContentChannels');
+    expect(channelReads).toHaveLength(1);
+    expect((channelReads[0][1] as { $select: string }).$select).toBe('Id,Name,ForeignGuid');
+    expect(jest.mocked(readRockObjectCache).mock.calls[0][2]).toMatchObject({ $select: 'Id,Name,ForeignGuid' });
+  });
+
+  it('carries the event id on each row; a runsheet with none has null', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    const found = Object.fromEntries(rows(await listServices()).map((r) => [r.id, r.eventId]));
+    expect(found).toMatchObject({ 20: EVENT, 21: EVENT, 23: null, 24: null });
+  });
+
+  it('treats a cached entry without the id as ungrouped', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(readRockObjectCache).mockResolvedValue({
+      hit: true,
+      value: EVENT_CHANNELS.map(({ Id, Name }) => ({ Id, Name })),
+    });
+    const listed = rows(await listServices());
+    expect(listed.every((r) => r.eventId === null)).toBe(true);
+    expect(groupEventCards(listed).every((e) => e.kind === 'row')).toBe(true);
+  });
+
+  it('decides access per runsheet before any grouping: a viewer gets only the sessions they may open', async () => {
+    session.mockResolvedValue(viewerOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    const listed = rows(await listServices());
+    // The Kids session of the same event is not theirs, so it is not in the list at all.
+    expect(listed.map((r) => r.id).sort()).not.toContain(22);
+    expect(listed.filter((r) => r.eventId === EVENT).map((r) => r.id).sort()).toEqual([20, 21]);
+  });
+
+  it('leaves two regular Sunday services without an id as separate rows', async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    jest.mocked(rockGet).mockResolvedValue(EVENT_CHANNELS as never);
+    const sundays = rows(await listServices()).filter((r) => r.id === 23 || r.id === 24);
+    expect(groupEventCards(sundays).map((e) => e.kind)).toEqual(['row', 'row']);
   });
 });

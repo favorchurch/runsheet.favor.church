@@ -13,7 +13,7 @@ import { VOLUNTEER } from '@/v3/roster/fixtures';
 import '@/v3/roster/roster.css';
 import { HomeScreen, type HomeScreenProps } from './HomeScreen';
 import './home.css';
-import type { HomeChange, HomeService } from './types';
+import type { HomeChange, HomeEventCard, HomeService } from './types';
 
 const PLANNER = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const VIEWER = { name: 'Jun Dela Cruz', initials: 'JD', campus: 'Manila', email: 'jun.delacruz@example.org' };
@@ -159,6 +159,38 @@ export function HomePlannerNoAssignments() {
         items: [
           svc(5101, '2026-12-13', 'Sunday Service · 9:30 AM', 'Kelvin Grove Hall · 13 activities, ends 11:16 AM'),
           svc(5102, '2026-12-20', 'Sunday Service · 9:30 AM', 'Kelvin Grove Hall · 13 activities, ends 11:16 AM'),
+        ],
+      }}
+    />
+  );
+}
+
+/**
+ * cards-event-home: a two-session special event is one card, beside two separate Sunday services
+ * (they carry no event id). Each session time is its own link with its own flags.
+ */
+export function HomeEventCards() {
+  const event: HomeEventCard = {
+    kind: 'event',
+    key: '5b1f7c52-8a43-8e10-9d2b-0c6a4f3e1a77|MNL|2026-12-18',
+    date: '2026-12-18',
+    title: 'Harvest Prayer Night',
+    sessions: [
+      { id: 4301, time: '9:00 AM', youServe: 'Prayer Lead', href: '/services/4301' },
+      { id: 4302, time: '7:00 PM', changed: 'Changed 12 min ago', unfilled: 2, href: '/services/4302' },
+    ],
+  };
+  return (
+    <Home
+      user={PLANNER}
+      rosterCount={0}
+      canPlan
+      services={{
+        state: 'ready',
+        items: [
+          svc(4101, '2026-12-13', 'Sunday Service · 9:00 AM', `${MAIN} · 13 activities, ends 10:46 AM`),
+          svc(4102, '2026-12-13', 'Sunday Service · 11:00 AM', `${MAIN} · 13 activities, ends 1:16 PM`),
+          event,
         ],
       }}
     />
