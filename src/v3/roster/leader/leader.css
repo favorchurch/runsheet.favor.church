@@ -72,6 +72,12 @@
     margin-top: var(--s1);
   }
 }
+/* Phones: 14px tabs, easing to 13px by 320 so the three labels keep one line. */
+@media (max-width: 599px) {
+  .v3 .v3-lr-tabs button {
+    font-size: min(calc(var(--t-s) + var(--nudge) / 2), 4.1vw);
+  }
+}
 
 /* ---------- beside layout ---------- */
 .v3 .v3-lr-cal {
@@ -142,6 +148,10 @@
   flex: 1;
   max-width: calc(var(--s7) * 7 + var(--s5));
 }
+/* The member picker keeps its full size on phones; only the compact row shrinks. */
+.v3 .v3-lr .v3-inp.v3-lr-who {
+  font-size: var(--t-b);
+}
 .v3 .v3-lr-filters .v3-btn {
   padding: 0 var(--s3);
   min-width: calc(var(--s7) + var(--s2));
@@ -180,7 +190,7 @@
 }
 @container (max-width: 340px) {
   .v3 .v3-lr .v3-inp {
-    font-size: var(--t-s);
+    font-size: calc(var(--t-s) + var(--nudge) / 2);
   }
   .v3 .v3-lr .v3-lr-date {
     width: calc(var(--s7) + var(--s5) + var(--s1));

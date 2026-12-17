@@ -59,8 +59,12 @@ export const BLACKOUTS = [
 const service = (time: string) => (time < '12:00' ? 'Sunday AM' : 'Sunday PM');
 const scheduleIdOf = (groupId: number, t: number) => groupId * 10 + t + 1;
 
-function occupantsFor(groupId: number, d: number, t: number, r: number, next: () => number): GridOccupant[] {
+function occupantsFor(groupId: number, d: number, t: number, r: number, next: () => number, overlap: boolean): GridOccupant[] {
   const members = MEMBERS[groupId];
+  // overlap: Bea also holds Camera 2 at 9 AM on 20 Dec, two duties at one time.
+  if (overlap && groupId === 1 && d === 1 && t === 0 && r === 2) {
+    return [{ attendanceId: next(), personId: personIdOf(0), name: PEOPLE[0], status: 'needs-response', declineReasonId: null }];
+  }
   let p = members[(r + SHIFT[d] + t) % members.length];
   const empty = d === 1 && t === 0 ? r === 2 || r === 6 : (d === 1 && p === 2) || (r + d + t) % 5 === 0 || (d === 4 && r === 1);
   if (d === 1 && t === 0 && r === 4) p = 7;
@@ -75,7 +79,7 @@ function occupantsFor(groupId: number, d: number, t: number, r: number, next: ()
   return out;
 }
 
-export function fixtureGrid(team: LeaderTeam, { empty = false } = {}): TeamGrid {
+export function fixtureGrid(team: LeaderTeam, { empty = false, overlap = false } = {}): TeamGrid {
   let id = team.groupId * 10000;
   const next = () => ++id;
   const roles = ROLES[team.groupId] ?? ROLES[3];
@@ -90,7 +94,7 @@ export function fixtureGrid(team: LeaderTeam, { empty = false } = {}): TeamGrid 
     : FIXTURE_DATES.flatMap((date, d) =>
         times.map((time, t) => {
           const cells = positions.map((p, r) => {
-            const occupants = occupantsFor(team.groupId, d, t, r, next);
+            const occupants = occupantsFor(team.groupId, d, t, r, next, overlap);
             return { locationId: p.locationId, occupants, gap: !occupants.some((o) => o.status !== 'declined') };
           });
           const scheduleId = scheduleIdOf(team.groupId, t);
@@ -147,7 +151,7 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
   };
 }
 
-export type FixtureGridMode = 'ready' | 'loading' | 'empty' | 'error' | 'refused';
+export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused';
 
 /** Fixture reads. `error` fails the first read only, so Try again recovers. */
 export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
@@ -163,7 +167,7 @@ export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
         failures -= 1;
         return Promise.resolve({ ok: false, kind: 'read-failed', error: 'Could not read the roster.' });
       }
-      return Promise.resolve({ ok: true, data: fixtureGrid(team, { empty: mode === 'empty' }) });
+      return Promise.resolve({ ok: true, data: fixtureGrid(team, { empty: mode === 'empty', overlap: mode === 'overlap' }) });
     },
     people: ({ groupId, date, query }) => Promise.resolve({ ok: true, data: fixturePeople(groupId, date, query ?? '') }),
   };

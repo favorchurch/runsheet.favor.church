@@ -381,6 +381,18 @@ describe('Member schedule', () => {
     for (const line of free) expect(within(line.closest('[role="group"]') as HTMLElement).queryByRole('button', { name: /Manage/ })).toBeNull();
   });
 
+  it('lists both duties a member holds at the same time, by position', async () => {
+    renderLeader({ initial: { view: 'member', personId: personIdOf(0) }, loaders: fixtureLoaders('overlap') });
+    await settle();
+    const day = screen.getByRole('group', { name: 'Sun 20 Dec' });
+    expect(within(day).getAllByRole('button', { name: /Manage Bea Villanueva/ }).map((b) => b.textContent)).toEqual([
+      'DirectorSunday AM · 9:00 AMAccepted',
+      'Camera 2Sunday AM · 9:00 AMPending',
+      'Stage managerSunday AM · 11:30 AMPending',
+      'AudioSunday PM · 4:00 PMPending',
+    ]);
+  });
+
   it('shows one muted blackout line and no Assign on a blacked-out date', async () => {
     const { onEdit } = renderLeader({ initial: { view: 'member', personId: personIdOf(2) } });
     await settle();
