@@ -230,7 +230,7 @@ function ServingSection({
   let body;
   if (roster.state === 'error') {
     body = <LoadError what="Your roster" onRetry={onReload} />;
-  } else if (!serving.next && !serving.needsResponse.length) {
+  } else if (!serving.next && !serving.needsResponse.length && !serving.failed.length) {
     body = (
       <div className="v3-empty">
         <p className="v3-empty-t">No upcoming assignments.</p>
@@ -256,6 +256,17 @@ function ServingSection({
             {offline ? <OfflineReason id={listOfflineId} className="v3-asg-offline-list" /> : null}
             <ul className="v3-rows v3-asg-rows">
               {serving.needsResponse.map((a) => (
+                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} {...rowProps} />
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {serving.failed.length ? (
+          <>
+            <h3 className="v3-group-h">Response issues</h3>
+            {offline && !serving.needsResponse.length ? <OfflineReason id={listOfflineId} className="v3-asg-offline-list" /> : null}
+            <ul className="v3-rows v3-asg-rows">
+              {serving.failed.map((a) => (
                 <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} {...rowProps} />
               ))}
             </ul>

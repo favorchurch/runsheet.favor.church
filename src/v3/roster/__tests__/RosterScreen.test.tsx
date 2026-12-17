@@ -203,6 +203,12 @@ describe('Responding (M06-M10)', () => {
     );
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
     expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
+    expect(row(YOUTH)).toHaveTextContent(/team leader/i);
+    expect(within(row(YOUTH)).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: /Favor Youth Night/ }));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.getByRole('dialog').querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
 
     expect(within(row(YOUTH)).getByRole('button', { name: 'Decline' })).toBeEnabled();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
@@ -210,6 +216,18 @@ describe('Responding (M06-M10)', () => {
     await act(async () => calls[1].d.resolve({ success: true, status: 'confirmed', declineReasonId: null }));
     expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
     expect(within(row(YOUTH)).queryByText('Response unconfirmed')).toBeNull();
+  });
+
+  it('keeps a refused cancel confirmed without row response buttons', async () => {
+    const { calls } = renderRoster();
+    const item = row('Sunday Service · 9:00 AM');
+    fireEvent.click(within(item).getByRole('button', { name: /Sunday Service/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /no longer serve/i }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null, failureKind: 'refused' }));
+    expect(item).toHaveTextContent('Confirmed');
+    expect(item).toHaveTextContent(/team leader/i);
+    expect(within(item).queryByRole('button', { name: /^(Accept|Decline)$/ })).toBeNull();
   });
 
   it('shows refusal guidance on the row and sheet without a retry', async () => {
@@ -396,6 +414,7 @@ describe('What a failed response shows', () => {
         success: false,
         status: 'confirmed',
         declineReasonId: null,
+        failureKind: 'other',
         error: 'This assignment has already changed. Refresh to see where it stands.',
       }),
     );
@@ -408,7 +427,7 @@ describe('What a failed response shows', () => {
     const { calls } = renderRoster();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     await act(async () =>
-      calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, error: PAST_SERVICE_MESSAGE }),
+      calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'other', error: PAST_SERVICE_MESSAGE }),
     );
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
     expect(row(YOUTH).querySelector('.v3-asg-note')).toHaveTextContent(/already happened/);

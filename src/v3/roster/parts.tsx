@@ -257,7 +257,7 @@ export function AssignmentItem({
   useEffect(() => {
     was.current = a.status;
   }, [a.status]);
-  const actions = withActions && (a.status === 'needs-response' || sending || failed);
+  const actions = withActions && a.status === 'needs-response';
   const offline = Boolean(offlineReasonId);
   // Eligible rows: a personal assignment that needs a response and is not already sending.
   const eligible = host !== null && withActions && a.status === 'needs-response' && !sending;
@@ -331,14 +331,14 @@ export function AssignmentItem({
             <span className="v3-asg-body">
               <span className="v3-row-t">{serviceTitle(a)}</span>
               <span className="v3-row-m">{roleLine(a)}</span>
-              {actions ? (
+              {actions || failed ? (
                 <span className="v3-asg-tags">
                   <StatusTag status={a.status} sending={sending} />
                   {failed ? <NotSentTag ui={ui} /> : null}
                 </span>
               ) : null}
             </span>
-            {actions ? <span aria-hidden="true" /> : <StatusTag status={a.status} sending={sending} springIn={justConfirmed} />}
+            {actions || failed ? <span aria-hidden="true" /> : <StatusTag status={a.status} sending={sending} springIn={justConfirmed} />}
           </button>
           {buttons ? <div className="v3-asg-actions">{buttons}</div> : null}
         </div>

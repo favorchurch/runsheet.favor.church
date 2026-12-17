@@ -153,8 +153,9 @@ describe('Needs your response', () => {
     const item = screen.getAllByRole('listitem').find((li) => li.textContent?.includes('Favor Youth Night'))!;
     fireEvent.click(within(item).getByRole('button', { name: 'Decline' }));
     await act(async () => fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' })));
-    expect(item).toHaveTextContent('Confirmed');
-    expect(item).toHaveTextContent(/refresh/i);
+    const changed = screen.getAllByRole('listitem').find((li) => li.textContent?.includes('Favor Youth Night'))!;
+    expect(changed).toHaveTextContent('Confirmed');
+    expect(changed).toHaveTextContent(/refresh/i);
     expect(container.querySelector('.v3-serve-strip')).toBeNull();
     expect(screen.getByRole('region', { name: 'Your serving' })).not.toHaveClass('v3-only-desk');
   });
@@ -180,15 +181,36 @@ describe('Needs your response', () => {
     expect(screen.getByRole('heading', { name: 'Needs your response (2)' })).toBeInTheDocument();
   });
 
-  it('a failed accept that Rock read back as declined stays on Home with its buttons', async () => {
+  it('a failed accept that Rock read back as declined stays on Home without response buttons', async () => {
     const respond = jest.fn(async (): Promise<RespondToAssignmentResult> => ({ success: false, status: 'declined', declineReasonId: null, error: 'Rock did not confirm your response.' }));
     renderHome({ respond });
     const list = screen.getByRole('heading', { name: 'Needs your response (3)' }).nextElementSibling as HTMLElement;
     await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
-    expect(screen.getByRole('heading', { name: 'Needs your response (3)' })).toBeInTheDocument();
-    expect(within(list).getByText('Response unconfirmed')).toBeInTheDocument();
-    await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
-    expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
+    expect(screen.getByRole('heading', { name: 'Needs your response (2)' })).toBeInTheDocument();
+    const issues = screen.getByRole('heading', { name: 'Response issues' }).nextElementSibling as HTMLElement;
+    expect(within(issues).getByText('Response unconfirmed')).toBeInTheDocument();
+    expect(within(issues).queryByRole('button', { name: /^(Accept|Decline)$/ })).toBeNull();
+    expect(within(issues).getByRole('button', { name: 'Try again' })).toBeEnabled();
+  });
+
+  it.each([false, true])('keeps a failed confirmed cancel out of Needs your response for planner=%s', (canPlan) => {
+    const assignments = volunteerAssignments();
+    const confirmed = assignments.find((a) => a.attendanceId === 106)!;
+    renderHome({ canPlan, roster: { state: 'ready', assignments: [assignments[0], confirmed] }, initial: { ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' } } } });
+    expect(screen.queryByRole('heading', { name: /Needs your response/ })).toBeNull();
+    const issues = screen.getByRole('heading', { name: 'Response issues' }).nextElementSibling as HTMLElement;
+    expect(issues).toHaveTextContent('Confirmed');
+    expect(issues).toHaveTextContent(/team leader/i);
+    expect(within(issues).queryByRole('button', { name: /^(Accept|Decline)$/ })).toBeNull();
+  });
+
+  it('explains why retry is disabled for an offline failed confirmed response', () => {
+    const assignments = volunteerAssignments();
+    renderHome({ online: false, roster: { state: 'ready', assignments: [assignments[0], assignments.find((a) => a.attendanceId === 106)!] }, initial: { ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'temporary' } } } });
+    const issues = screen.getByRole('heading', { name: 'Response issues' }).parentElement!;
+    const retry = within(issues).getByRole('button', { name: 'Try again' });
+    expect(retry).toBeDisabled();
+    expect(retry).toHaveAccessibleDescription(OFFLINE_REASON);
   });
 
   it('offline disables Accept and Decline with the reason (M10)', () => {

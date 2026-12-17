@@ -94,7 +94,7 @@ export function useAssignmentResponses(
               response,
               reasonValueId,
               error: result.error || NOT_SENT,
-              failureKind: result.failureKind ?? (result.error ? 'other' : 'temporary'),
+              failureKind: result.failureKind ?? 'temporary',
             },
           };
         });

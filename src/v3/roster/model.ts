@@ -125,6 +125,8 @@ export interface HomeServing {
   next: MyAssignment | null;
   /** Other upcoming assignments still waiting on a response. */
   needsResponse: MyAssignment[];
+  /** Failed responses on assignments that no longer need a response. */
+  failed: MyAssignment[];
   /** Other upcoming confirmed assignments. */
   comingUp: MyAssignment[];
   /** Upcoming assignments of any status. */
@@ -133,8 +135,7 @@ export interface HomeServing {
 
 /**
  * Splits the person's upcoming assignments (already in date order) for the Home serving section.
- * A declined assignment whose response Rock did not take (`failed`) stays under Needs your response
- * with its Try again, so a failed accept that read back declined does not vanish from Home.
+ * Failed responses remain visible even if the read-back no longer needs a response.
  */
 export function homeServing(
   assignments: MyAssignment[],
@@ -146,7 +147,8 @@ export function homeServing(
   const others = list.filter((a) => a !== next);
   return {
     next,
-    needsResponse: others.filter((a) => a.status === 'needs-response' || failed(a.attendanceId)),
+    needsResponse: others.filter((a) => a.status === 'needs-response'),
+    failed: others.filter((a) => a.status !== 'needs-response' && failed(a.attendanceId)),
     comingUp: others.filter((a) => a.status === 'confirmed' && !failed(a.attendanceId)),
     total: list.length,
   };
