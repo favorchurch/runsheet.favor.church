@@ -317,6 +317,8 @@ export interface SaveAttempt {
   kind: PlanFieldKind;
   before: CopiedFieldBefore;
   wrote?: string;
+  /** A person read-back differed from the submitted value, so its identity cannot be attributed to this copy. */
+  personReadBackUnproven?: boolean;
   /** True once Rock confirmed a write to this field; false when a request may have been sent and not answered. */
   confirmed: boolean;
 }
@@ -514,8 +516,13 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   const noteWrote = (row: RockItem) => {
     if (!trace) return;
     const stored = storedRaw(row, attributeKey);
-    const ours = kind === 'person' ? fieldValuesEqual(kind, input.value, stored) : reflectsThisWrite(storedValue(row, kind, key));
-    if (ours) attempt.wrote = stored;
+    if (kind === 'person') {
+      if (stored === input.value) attempt.wrote = stored;
+      else {
+        delete attempt.wrote;
+        attempt.personReadBackUnproven = true;
+      }
+    } else if (reflectsThisWrite(storedValue(row, kind, key))) attempt.wrote = stored;
   };
   try {
     await checkLease();
@@ -631,7 +638,7 @@ const ROLLBACK_PRIORITY: RollbackOutcome[] = ['still-held', 'unknown', 'changed'
  * before nor the copied one is reported as changed by someone else, never as restored.
  */
 export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFieldWrite): Promise<RollbackOutcome> {
-  const { itemId, key, kind, before, written, wrote, confirmed } = write;
+  const { itemId, key, kind, before, written, wrote, confirmed, personReadBackUnproven } = write;
   const release = await acquireFieldLock(ctx.channelId, itemId, key);
   if (!release) return 'unknown';
   let patched = false;
@@ -650,9 +657,13 @@ export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFi
       : null;
     const valueRowId = valueRows?.[0]?.Id;
 
-    const sameValue = (a: string, b: string) => fieldValuesEqual(kind, a, b);
+    const sameValue = (a: string, b: string) => kind === 'person' ? a === b : fieldValuesEqual(kind, a, b);
     const parts: Array<{ state: (row: RockItem) => PartState; patch?: () => Promise<unknown> }> = [{
-      state: (row) => partState(sameValue, storedRaw(row, attributeKey), before.value, written, wrote, kind === 'person'),
+      state: (row) => {
+        const live = storedRaw(row, attributeKey);
+        if (kind === 'person' && personReadBackUnproven) return live === before.value ? 'unchanged' : 'unknown';
+        return partState(sameValue, live, before.value, written, wrote, kind === 'person');
+      },
       patch: valueRowId ? () => rockPatch(`/AttributeValues/${valueRowId}`, { Value: before.value }) : undefined,
     }];
     if (kind === 'title') {

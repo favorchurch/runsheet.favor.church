@@ -240,7 +240,37 @@ describe('activity actions', () => {
       }
       expect(fakeRock.value(501, 'PLATFORM')).toBe(GUID);
       expect(fakeRock.value(501, 'DURATION')).toBe('25');
-      expect(fakeRock.writes.some(({ method, body }) => method === 'PATCH' && (body as any)?.Value === 'Keep This Person')).toBe(false);
+      const personWrites = fakeRock.writes.filter(({ url }) => url === `/AttributeValues/${valueId(501, 'PLATFORM')}`);
+      expect(personWrites.map(({ body }) => (body as any).Value)).toEqual(['Jo Leader', GUID]);
+    });
+
+    it.each([
+      ['a different GUID', '9a8b7c6d-1111-4222-8333-444455556666', false],
+      ['a differently spaced value', ' Jo Leader ', false],
+      ['the submitted value after an unproven read-back', '9a8b7c6d-1111-4222-8333-444455556666', true],
+    ])('does not roll back a person when the read-back is %s', async (_label, readBack, changeBeforeRollback) => {
+      seedTarget({ DURATION: '25', PLATFORM: GUID }, 'Keep This Person');
+      fakeRock.setValue(3, 'PLATFORM', 'Jo Leader');
+      const restorePerson = interceptWrite(attribute('PLATFORM'), () => {
+        // Model an unproven stored identity with display text that still names the copied person.
+        fakeRock.setValue(501, 'PLATFORM', readBack, 'Jo Leader');
+      }, true);
+      const restoreDetail = interceptWrite(attribute('DESCRIPTION'), () => {
+        if (changeBeforeRollback) fakeRock.setValue(501, 'PLATFORM', 'Jo Leader');
+        rockDown();
+      });
+      try {
+        const result = await copy(['3:DURATION', '3:PLATFORM'], true);
+        expect(result.updated).toBe(0);
+        expect(result.error).toMatch(/Could not finish this copy/);
+        expect(result.failures).toEqual(['Sermon · Detail: The copy was interrupted. This row could not be fully put back. May still hold copied values: People. The other copied fields were put back to how they were.']);
+      } finally {
+        restoreDetail();
+        restorePerson();
+      }
+      expect(fakeRock.value(501, 'PLATFORM')).toBe(changeBeforeRollback ? 'Jo Leader' : readBack);
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.writes.filter(({ url }) => url === `/AttributeValues/${valueId(501, 'PLATFORM')}`).map(({ body }) => (body as any).Value)).toEqual(['Jo Leader']);
     });
 
     it('restores an originally empty field to empty', async () => {
