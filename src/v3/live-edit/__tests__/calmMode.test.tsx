@@ -11,11 +11,22 @@ import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { FIXTURE_SONGS, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
+import { HomeScreen } from '@/v3/home/HomeScreen';
+import type { HomeEventCard } from '@/v3/home/types';
+import { FIXTURE_TODAY, volunteerAssignments } from '@/v3/roster/fixtureData';
+import { FIXTURE_EVENT_GROUPS, fixtureData, fixtureServiceActions, fixtureTemplateActions } from '@/v3/services/fixtures/data';
+import { ServicesScreen } from '@/v3/services/ServicesScreen';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
 
 configure({ asyncUtilTimeout: 5000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/roster/roster.css', () => ({}));
+jest.mock('@/v3/shell/shell.css', () => ({}));
+jest.mock('@/v3/home/home.css', () => ({}));
+jest.mock('@/v3/services/services.css', () => ({}));
+jest.mock('@/v3/templates/templates.css', () => ({}));
+jest.mock('next/navigation', () => ({ usePathname: () => '/', useRouter: () => ({ push: jest.fn(), refresh: jest.fn() }) }));
 
 /*
  * Calm mode (SPEC 14.2) in the workspace of a running service: spatial springs at damping ratio 1 and
@@ -230,5 +241,55 @@ describe('no first-use hint plays during a running service', () => {
     wait(5000);
     expect(tip()).toBeInTheDocument();
     expect(storedHints()).toContain('activities');
+  });
+});
+
+describe('event cards on Home and Services stay still in every mode', () => {
+  const eventCard: HomeEventCard = {
+    kind: 'event',
+    key: 'event-1|MNL|2026-12-18',
+    date: '2026-12-18',
+    title: 'Harvest Prayer Night',
+    sessions: [
+      { id: 11, time: '9:00 AM', youServe: 'Prayer Lead', href: '/services/11' },
+      { id: 12, time: '7:00 PM', href: '/services/12' },
+    ],
+  };
+
+  it.each(['expressive', 'calm'] as const)('animate nothing and show no hint with the page marked %s', (mode) => {
+    jest.useFakeTimers();
+    setViewport(390);
+    document.documentElement.dataset.motion = mode;
+    try {
+      const home = render(
+        <HomeScreen
+          today={FIXTURE_TODAY}
+          campusName="Manila"
+          canPlan
+          roster={{ state: 'ready', assignments: volunteerAssignments() }}
+          respond={jest.fn()}
+          services={{ state: 'ready', items: [eventCard] }}
+          changes={{ state: 'ready', items: [] }}
+          online
+        />,
+      );
+      expect(home.container.querySelectorAll('.v3-evt')).toHaveLength(1);
+      home.unmount();
+      render(
+        <ServicesScreen
+          data={{ ...fixtureData(), campuses: ['MNL'], groups: FIXTURE_EVENT_GROUPS }}
+          serviceActions={fixtureServiceActions()}
+          templateActions={fixtureTemplateActions}
+          now={new Date('2026-12-13T09:47:00+08:00')}
+        />,
+      );
+      expect(document.querySelectorAll('.v3-evt')).toHaveLength(1);
+      act(() => void jest.advanceTimersByTime(5000));
+      expect(played).toEqual([]);
+      expect(document.querySelector('.v3-ws-tip, [data-swipe]')).toBeNull();
+      expect(window.localStorage.getItem(HINT_STORAGE_KEY)).toBeNull();
+    } finally {
+      delete document.documentElement.dataset.motion;
+    }
   });
 });
