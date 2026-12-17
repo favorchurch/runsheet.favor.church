@@ -56,6 +56,7 @@ function install(setup: RockSetup = {}) {
 const ADD = 'PUT /Attendances/ScheduledPersonAddPending';
 const CONFIRM = 'PUT /Attendances/ScheduledPersonConfirm';
 const REMOVE = 'PUT /Attendances/ScheduledPersonRemove';
+const SEND = 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication';
 const NEW_OCCURRENCE = 'POST /AttendanceOccurrences';
 
 beforeEach(() => {
@@ -88,11 +89,14 @@ describe('assignLeaderPerson', () => {
     const before = attendancesExcept(db, []);
     const result = await assign();
     expect(result).toMatchObject({ ok: true, replayed: false, data: { action: 'assign', personId: BOBBY, status: 'needs-response' } });
-    expect(rock.writes.order()).toEqual([ADD]);
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
     expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonAddPending')[0].params).toEqual({ personId: BOBBY, attendanceOccurrenceId: 9001 });
     expect(rock.writes.calls.some((c) => /Confirmed/.test(c.path))).toBe(false);
 
     const added = rowOf(db, 9001, BOBBY);
+    // Rock's own send call asks the person, once, for the row just added.
+    expect(rock.writes.calls[1].params).toEqual({ attendanceId: added.Id });
+    expect((result as any).data.confirmation).toBe('sent');
     expect(added).toMatchObject({ RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false });
     expect((result as any).data.attendanceId).toBe(added.Id);
     // Ana, Ben and Cara are still in the cell, exactly as they were.
@@ -103,7 +107,7 @@ describe('assignLeaderPerson', () => {
   it('opens the Group Scheduler slot when the service has none that day, then asks', async () => {
     const result = await assign({ scheduleId: 559 });
     expect(result).toMatchObject({ ok: true, data: { status: 'needs-response' } });
-    expect(rock.writes.order()).toEqual([NEW_OCCURRENCE, ADD]);
+    expect(rock.writes.order()).toEqual([NEW_OCCURRENCE, ADD, SEND]);
     const created = rock.writes.callsTo('POST', '/AttendanceOccurrences')[0].params;
     expect(created).toEqual({ GroupId: 5001, LocationId: 1001, ScheduleId: 559, OccurrenceDate: '2026-12-06T00:00:00' });
     const occurrenceId = db.AttendanceOccurrences.find((o) => o.ScheduleId === 559 && o.OccurrenceDate === '2026-12-06T00:00:00')!.Id;
@@ -151,7 +155,7 @@ describe('assignLeaderPerson', () => {
 
     const overridden = await assign({ personId: ANA, locationId: 1002, scheduleId: 560, overrideConflicts: true });
     expect(overridden).toMatchObject({ ok: true, data: { status: 'needs-response' } });
-    expect(rock.writes.order()).toEqual([ADD]);
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
   });
 
   it('does not count an assignment on a date Rock excludes as a conflict', async () => {
@@ -380,14 +384,14 @@ describe('resendLeaderConfirmation', () => {
   const resend = (attendanceId: number, extra: Record<string, unknown> = {}) =>
     resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId, ...extra } as any);
 
-  it('asks a pending person again through the pending path, on their own row', async () => {
+  it('asks a pending person again through Rock\'s send call on their own row, without re-adding them', async () => {
     const row = seedBobby(db, 'pending');
     const count = db.Attendances.length;
     const before = attendancesExcept(db, [row.Id]);
     const result = await resend(row.Id);
-    expect(result).toMatchObject({ ok: true, data: { action: 'resend', attendanceId: row.Id, status: 'needs-response' } });
-    expect(rock.writes.order()).toEqual([ADD]);
-    expect(rock.writes.calls[0].params).toEqual({ personId: BOBBY, attendanceOccurrenceId: 9001 });
+    expect(result).toMatchObject({ ok: true, data: { action: 'resend', attendanceId: row.Id, status: 'needs-response', confirmation: 'sent' } });
+    expect(rock.writes.order()).toEqual([SEND]);
+    expect(rock.writes.calls[0].params).toEqual({ attendanceId: row.Id });
     expect(db.Attendances).toHaveLength(count);
     expect(attendancesExcept(db, [row.Id])).toEqual(before);
   });
@@ -423,10 +427,12 @@ describe('moveLeaderAssignment', () => {
     const result = await move(source.Id, toFoh);
     const added = rowOf(db, 9002, BOBBY);
     expect(result).toMatchObject({ ok: true, replayed: false, data: { action: 'move', fromAttendanceId: source.Id, attendanceId: added.Id, status: 'needs-response' } });
-    // Add before remove, and the new one asks the person to confirm again.
-    expect(rock.writes.order()).toEqual([ADD, REMOVE]);
+    // Add before remove, then the new assignment (not the original) is sent for confirmation.
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
     expect(rock.writes.calls[0].params).toEqual({ personId: BOBBY, attendanceOccurrenceId: 9002 });
     expect(rock.writes.calls[1].params).toEqual({ attendanceId: source.Id });
+    expect(rock.writes.calls[2].params).toEqual({ attendanceId: added.Id });
+    expect((result as any).data.confirmation).toBe('sent');
     expect(assignmentStatus(added)).toBe('needs-response');
     expect(assignmentStatus(db.Attendances.find((a) => a.Id === source.Id)!)).toBeNull();
     // Everyone else in both cells, the 3PM row and the Brisbane row are as they were.
@@ -439,7 +445,7 @@ describe('moveLeaderAssignment', () => {
     const source = seedBobby(db, 'pending');
     const result = await move(source.Id, { toLocationId: 1002, toScheduleId: 559 });
     expect(result).toMatchObject({ ok: true });
-    expect(rock.writes.order()).toEqual([NEW_OCCURRENCE, ADD, REMOVE]);
+    expect(rock.writes.order()).toEqual([NEW_OCCURRENCE, ADD, REMOVE, SEND]);
   });
 
   it('refuses another day, whole', async () => {
@@ -503,6 +509,7 @@ describe('a repeated request', () => {
     expect(second).toMatchObject({ ok: true, replayed: true });
     expect((second as any).data).toEqual((first as any).data);
     expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonAddPending')).toHaveLength(1);
+    expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonSendConfirmationCommunication')).toHaveLength(1);
     expect(db.Attendances.filter((a) => a.OccurrenceId === 9001 && a.PersonAliasId === BOBBY * 10)).toHaveLength(1);
   });
 
@@ -511,6 +518,7 @@ describe('a repeated request', () => {
     expect([a, b].filter((r) => r.ok && (r as any).replayed)).toHaveLength(1);
     expect([a, b].every((r) => r.ok)).toBe(true);
     expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonAddPending')).toHaveLength(1);
+    expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonSendConfirmationCommunication')).toHaveLength(1);
   });
 
   it('refuses the same id for a different change, writing nothing for it', async () => {
@@ -542,16 +550,16 @@ describe('a repeated request', () => {
       expect(await call()).toMatchObject({ ok: true, replayed: false });
       expect(await call()).toMatchObject({ ok: true, replayed: true });
     }
-    expect(rock.writes.order()).toEqual([ADD, CONFIRM, REMOVE]);
+    expect(rock.writes.order()).toEqual([SEND, CONFIRM, REMOVE]);
   });
 
-  it('holds for a move: one add, one removal', async () => {
+  it('holds for a move: one add, one removal, one send', async () => {
     const source = seedBobby(db, 'confirmed');
     const moveAgain = () =>
       moveLeaderAssignment({ clientRequestId: 'dup-move-00001', groupId: 5001, attendanceId: source.Id, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 });
     expect(await moveAgain()).toMatchObject({ ok: true, replayed: false });
     expect(await moveAgain()).toMatchObject({ ok: true, replayed: true });
-    expect(rock.writes.order()).toEqual([ADD, REMOVE]);
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
   });
 
   it('does not remember a failure, so the retry under the same id really runs', async () => {
@@ -583,14 +591,20 @@ describe('Rock refusals', () => {
   });
 
   it('refuses remove, accept and resend on their own endpoints', async () => {
-    install({ writes: { [REMOVE]: 403, [CONFIRM]: 401, [ADD]: 403 } });
+    install({ writes: { [REMOVE]: 403, [CONFIRM]: 401, [SEND]: 403 } });
     const pending = seedBobby(db, 'pending');
     const ana = rowOf(db, 9001, ANA);
     const before = clone(db.Attendances);
     expect(await removeLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: ana.Id })).toMatchObject({ ok: false, kind: 'refused', call: REMOVE, status: 403 });
     expect(await markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: pending.Id })).toMatchObject({ ok: false, kind: 'refused', call: CONFIRM, status: 401 });
-    expect(await resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: pending.Id })).toMatchObject({ ok: false, kind: 'refused', call: ADD, status: 403 });
-    for (const key of [REMOVE, CONFIRM, ADD]) expect(logged(REFUSED(key))).toBe(true);
+    expect(await resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: pending.Id })).toMatchObject({
+      ok: false,
+      kind: 'confirmation-not-sent',
+      reason: 'refused',
+      call: SEND,
+      status: 403,
+    });
+    for (const key of [REMOVE, CONFIRM, SEND]) expect(logged(REFUSED(key))).toBe(true);
     expect(db.Attendances).toEqual(before);
   });
 
@@ -619,6 +633,7 @@ describe('a write that does not land cleanly', () => {
     const before = clone(db.Attendances);
     expect(await assign()).toMatchObject({ ok: false, kind: 'write-failed' });
     expect(db.Attendances).toEqual(before);
+    expect(rock.writes.order()).toEqual([ADD]);
   });
 
   it('a lost response is a success when Rock read-back shows the request', async () => {
@@ -630,6 +645,7 @@ describe('a write that does not land cleanly', () => {
   it('a write that cannot be read back is unconfirmed, never a success', async () => {
     install({ reads: { faultWhen: [{ path: '/AttendanceOccurrences', status: 500, when: () => rock.writes.calls.length > 0 }] } });
     expect(await assign()).toMatchObject({ ok: false, kind: 'unconfirmed' });
+    expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonSendConfirmationCommunication')).toEqual([]);
     const ana = rowOf(db, 9001, ANA);
     install({ reads: { faultWhen: [{ path: '/Attendances', status: 500, when: () => rock.writes.calls.length > 0 }] } });
     expect(await removeLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: ana.Id })).toMatchObject({ ok: false, kind: 'unconfirmed' });
@@ -699,7 +715,7 @@ describe('a move that is only half done', () => {
     install({ writes: { [ADD]: { status: 500, applied: true } } });
     const source = seedBobby(db, 'confirmed');
     expect(await move(source.Id)).toMatchObject({ ok: true });
-    expect(rock.writes.order()).toEqual([ADD, REMOVE]);
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
   });
 
   it('reports the add applied and the original still there when the removal was rejected, then finishes by removing it', async () => {
@@ -710,6 +726,8 @@ describe('a move that is only half done', () => {
     expect(result).toMatchObject({ ok: false, kind: 'partial', move: { added: true, originalRemoved: false, addedAttendanceId: added.Id } });
     expect(assignmentStatus(added)).toBe('needs-response');
     expect(assignmentStatus(db.Attendances.find((a) => a.Id === source.Id)!)).toBe('confirmed');
+    // A half-done move asks the person nothing.
+    expect(rock.writes.order()).toEqual([ADD, REMOVE]);
 
     rock.writes.setFault(REMOVE, null);
     expect(await removeLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: source.Id })).toMatchObject({ ok: true });
@@ -722,6 +740,7 @@ describe('a move that is only half done', () => {
     const result = await move(source.Id);
     expect(result).toMatchObject({ ok: false, kind: 'refused', call: REMOVE, status: 403, move: { added: true, originalRemoved: false } });
     expect(logged(`[v3-roster-leader] refused ${REMOVE}`)).toBe(true);
+    expect(rock.writes.order()).toEqual([ADD, REMOVE]);
   });
 
   it('counts the move done when the removal landed but its response was lost', async () => {
@@ -736,5 +755,123 @@ describe('a move that is only half done', () => {
     const result = await move(source.Id);
     expect(result).toMatchObject({ ok: false, kind: 'partial', move: { added: true, originalRemoved: null } });
     expect(rock.writes.order()).toEqual([ADD, REMOVE]);
+  });
+});
+
+describe('the confirmation request', () => {
+  const sends = () => rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonSendConfirmationCommunication');
+  const resend = (attendanceId: number, requestId = newRequestId()) =>
+    resendLeaderConfirmation({ clientRequestId: requestId, groupId: 5001, attendanceId });
+  const move = (attendanceId: number, requestId = newRequestId()) =>
+    moveLeaderAssignment({ clientRequestId: requestId, groupId: 5001, attendanceId, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 });
+
+  it.each([
+    ['refused (403)', 403, 'refused', 403],
+    ['refused (401)', 401, 'refused', 401],
+    ['rejected', 500, 'failed', undefined],
+  ])('an assign whose send is %s keeps the assignment and is not a success', async (_label, fault, reason, status) => {
+    install({ writes: { [SEND]: fault } });
+    const result = await assign();
+    const added = rowOf(db, 9001, BOBBY);
+    expect(result).toMatchObject({
+      ok: false,
+      kind: 'confirmation-not-sent',
+      reason,
+      call: SEND,
+      saved: { action: 'assign', attendanceId: added.Id, personId: BOBBY, status: 'needs-response' },
+    });
+    expect((result as any).status).toBe(status);
+    expect(assignmentStatus(added)).toBe('needs-response');
+    // One send attempt, no other path tried.
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
+    expect(logged(`[v3-roster-leader] refused ${SEND}`)).toBe(reason === 'refused');
+  });
+
+  it('answers a repeat of an assign whose send failed from the first answer: no second write, no second send', async () => {
+    install({ writes: { [SEND]: 403 } });
+    const request = { clientRequestId: 'dup-send-fail-01', ...audioLead, personId: BOBBY };
+    const first = await assignLeaderPerson(request);
+    rock.writes.setFault(SEND, null);
+    const second = await assignLeaderPerson(request);
+    expect(second).toEqual(first);
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
+  });
+
+  it('a move whose send failed has fully moved and says the confirmation was not sent', async () => {
+    install({ writes: { [SEND]: 500 } });
+    const source = seedBobby(db, 'confirmed');
+    const result = await move(source.Id);
+    const added = rowOf(db, 9002, BOBBY);
+    expect(result).toMatchObject({
+      ok: false,
+      kind: 'confirmation-not-sent',
+      reason: 'failed',
+      saved: { action: 'move', fromAttendanceId: source.Id, attendanceId: added.Id },
+    });
+    expect(assignmentStatus(db.Attendances.find((a) => a.Id === source.Id)!)).toBeNull();
+    expect(assignmentStatus(added)).toBe('needs-response');
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
+  });
+
+  it('a move whose send was refused names the send call', async () => {
+    install({ writes: { [SEND]: 403 } });
+    const source = seedBobby(db, 'confirmed');
+    expect(await move(source.Id)).toMatchObject({ ok: false, kind: 'confirmation-not-sent', reason: 'refused', call: SEND, status: 403 });
+    expect(logged(`[v3-roster-leader] refused ${SEND}`)).toBe(true);
+  });
+
+  it('a move that is refused or rejected before it is whole sends nothing', async () => {
+    install({ writes: { [ADD]: 500 } });
+    const source = seedBobby(db, 'confirmed');
+    await move(source.Id);
+    expect(sends()).toEqual([]);
+  });
+
+  it('a refused resend changes nothing and tries no other path', async () => {
+    install({ writes: { [SEND]: 403 } });
+    const row = seedBobby(db, 'pending');
+    const before = clone(db.Attendances);
+    expect(await resend(row.Id)).toMatchObject({
+      ok: false,
+      kind: 'confirmation-not-sent',
+      reason: 'refused',
+      call: SEND,
+      status: 403,
+      saved: { action: 'resend', attendanceId: row.Id },
+    });
+    expect(rock.writes.order()).toEqual([SEND]);
+    expect(db.Attendances).toEqual(before);
+  });
+
+  it('a resend retried under the same id after a failed send does not send again', async () => {
+    install({ writes: { [SEND]: 500 } });
+    const row = seedBobby(db, 'pending');
+    const first = await resend(row.Id, 'resend-retry-001');
+    rock.writes.setFault(SEND, null);
+    expect(await resend(row.Id, 'resend-retry-001')).toEqual(first);
+    expect(sends()).toHaveLength(1);
+    // A new request is a new ask.
+    expect(await resend(row.Id)).toMatchObject({ ok: true, data: { confirmation: 'sent' } });
+    expect(sends()).toHaveLength(2);
+  });
+
+  it('a resend repeated under the same id sends once', async () => {
+    const row = seedBobby(db, 'pending');
+    expect(await resend(row.Id, 'resend-twice-001')).toMatchObject({ ok: true, replayed: false });
+    expect(await resend(row.Id, 'resend-twice-001')).toMatchObject({ ok: true, replayed: true });
+    expect(sends()).toHaveLength(1);
+  });
+
+  it('marking accepted never sends a confirmation request', async () => {
+    const row = seedBobby(db, 'pending');
+    expect(await markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: row.Id })).toMatchObject({ ok: true });
+    expect(rock.writes.order()).toEqual([CONFIRM]);
+  });
+
+  it('never uses the obsolete email send or the confirmed add', async () => {
+    const row = seedBobby(db, 'pending');
+    await resend(row.Id);
+    await assign({ personId: CARA });
+    expect(rock.writes.calls.some((c) => /SendConfirmationEmail|AddConfirmed/.test(c.path))).toBe(false);
   });
 });

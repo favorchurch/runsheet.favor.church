@@ -13,12 +13,13 @@ import { LeaderRockRefused } from '@/server-actions/v3/roster/leader/read/leader
 import { availabilityFailure, checkAvailability } from '@/server-actions/v3/roster/leader/write/availability';
 import { readActivePerson, readAliasIds, readCell } from '@/server-actions/v3/roster/leader/write/rockCells';
 import { addPending, openOccurrence } from '@/server-actions/v3/roster/leader/write/rockWrites';
+import { sendConfirmation } from '@/server-actions/v3/roster/leader/write/sendConfirmation';
 import { serviceGate } from '@/server-actions/v3/roster/leader/write/serviceGate';
 import { refusalFailure, type WriteContext } from '@/server-actions/v3/roster/leader/write/writeRunner';
 
 /**
- * Puts a person into a position at a service as a pending request, so Rock
- * sends its normal confirmation. Occupied cells append. The person holding the
+ * Puts a person into a position at a service as a pending request, then has
+ * Rock send its confirmation request (an unsent one is its own outcome). Occupied cells append. The person holding the
  * position already is refused as a duplicate (a declined row is the same row
  * asked again). Rock is read back after the write and the answer is what it holds.
  */
@@ -63,7 +64,9 @@ export async function runAssign(ctx: WriteContext, req: AssignRequest): Promise<
     return { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
   }
   if (after?.status === 'needs-response') {
-    return { ok: true, replayed: false, data: { action: 'assign', attendanceId: after.attendanceId, personId: req.personId, status: 'needs-response' } };
+    const saved = { action: 'assign', attendanceId: after.attendanceId, personId: req.personId, status: 'needs-response' } as const;
+    // Adding the person sends nothing: Rock's send call is what asks them to confirm.
+    return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
   }
   return writeFailed ? { ok: false, kind: 'write-failed', error: WRITE_FAILED } : { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
 }

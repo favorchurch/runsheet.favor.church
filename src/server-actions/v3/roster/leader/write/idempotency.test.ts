@@ -46,6 +46,21 @@ describe('runOnce', () => {
     expect(run).toHaveBeenCalledTimes(3);
   });
 
+  it('keeps a request whose write applied but whose confirmation was not sent, so a repeat neither writes nor sends again', async () => {
+    const notSent: LeaderWriteResult<RemoveResult> = {
+      ok: false,
+      kind: 'confirmation-not-sent',
+      reason: 'failed',
+      call: 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+      saved: { action: 'assign', attendanceId: 1, personId: 2, status: 'needs-response' },
+      error: 'not sent',
+    };
+    const run = jest.fn(async () => notSent);
+    expect(await runOnce(1, 'assign', 'request-0001', 'f', run)).toEqual(notSent);
+    expect(await runOnce(1, 'assign', 'request-0001', 'f', run)).toEqual(notSent);
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
   it('forgets a success after the time to live', async () => {
     const run = jest.fn(async () => success(1));
     await runOnce(1, 'remove', 'request-0001', 'f', run);

@@ -20,7 +20,8 @@ import { LeaderRockRefused } from '@/server-actions/v3/roster/leader/read/leader
 import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
 import { availabilityFailure, checkAvailability } from '@/server-actions/v3/roster/leader/write/availability';
 import { loadAssignment, readAliasIds, readAttendance, type LoadedAssignment } from '@/server-actions/v3/roster/leader/write/rockCells';
-import { addPending, confirmAttendance } from '@/server-actions/v3/roster/leader/write/rockWrites';
+import { confirmAttendance } from '@/server-actions/v3/roster/leader/write/rockWrites';
+import { sendConfirmation } from '@/server-actions/v3/roster/leader/write/sendConfirmation';
 import { serviceGate } from '@/server-actions/v3/roster/leader/write/serviceGate';
 import { refusalFailure, type WriteContext } from '@/server-actions/v3/roster/leader/write/writeRunner';
 
@@ -111,21 +112,16 @@ export async function runMarkAccepted(ctx: WriteContext, req: MarkAcceptedReques
 }
 
 /**
- * Asks a pending person again, through the same pending path an assignment
- * uses: Rock reuses their row and sends its confirmation request. Only an
- * entry still waiting on the person can be asked again.
+ * Asks a pending person again by having Rock send its confirmation request for
+ * the entry itself. It does not re-add the person: the entry is already
+ * pending, and adding sends nothing. Only an entry still waiting on the person
+ * can be asked again. Rock either takes the send or the answer says it did not.
  */
 export async function runResend(ctx: WriteContext, req: ResendRequest): Promise<LeaderWriteResult<ResendResult>> {
   const prepared = await prepare(ctx, req, false);
   if (!prepared.ok) return prepared.failure;
-  if (prepared.personId === null) return { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND };
-  const { entry, personId } = prepared;
-  const sent = await writeAndReadBack(ctx, 'resend', entry.attendanceId, () => addPending(personId, entry.occurrenceId));
-  if (isFailure(sent)) return sent;
-  // The entry was pending before the request, so an unchanged read-back cannot show the request landed: only a write Rock rejected shows.
-  if (sent.after?.status === 'needs-response' && !sent.writeFailed) {
-    return { ok: true, replayed: false, data: { action: 'resend', attendanceId: entry.attendanceId, status: 'needs-response' } };
-  }
-  if (sent.after && sent.after.status !== 'needs-response') return stale(sent.after.status);
-  return sent.writeFailed ? { ok: false, kind: 'write-failed', error: WRITE_FAILED } : { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
+  const { entry } = prepared;
+  ctx.touched();
+  const saved = { action: 'resend', attendanceId: entry.attendanceId, status: 'needs-response' } as const;
+  return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
 }
