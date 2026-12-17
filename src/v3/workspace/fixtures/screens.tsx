@@ -31,7 +31,7 @@ const PLANNER_MORE: MenuItem[] = [
   { id: 'history', label: 'Version history', icon: icon(ClockIcon) },
   { id: 'duplicate', label: 'Duplicate', icon: icon(DocumentDuplicateIcon), separatorBefore: true },
   { id: 'compare', label: 'Compare with another service', icon: icon(ArrowsRightLeftIcon) },
-  { id: 'propagate', label: 'Copy changes to other services', icon: icon(ArrowTopRightOnSquareIcon) },
+  { id: 'propagate', label: 'Copy rows to another service', icon: icon(ArrowTopRightOnSquareIcon) },
   { id: 'delete', label: 'Delete service', icon: icon(TrashIcon), danger: true, separatorBefore: true },
 ];
 const VIEWER_MORE: MenuItem[] = [

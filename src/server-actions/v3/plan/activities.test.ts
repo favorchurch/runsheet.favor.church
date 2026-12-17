@@ -34,6 +34,8 @@ afterEach(() => {
 });
 
 import { addActivity, deleteActivity, duplicateActivity, moveActivity, restoreActivity } from './activities';
+import { appendCopiedActivity, gateEdit } from './operations';
+import { applyCopyRows, previewCopyRows } from '@/v3/actions/server/copyRows';
 
 const titles = () => fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title);
 
@@ -94,6 +96,57 @@ describe('activity actions', () => {
     } finally {
       fakeRock.patch = originalPatch;
     }
+  });
+
+  it('rolls back only the copied row if creating an attribute fails, without changing existing rows or channel metadata', async () => {
+    const originalPost = fakeRock.post;
+    fakeRock.channels.get(MNL_CHANNEL)!.ItemsManuallyOrdered = false;
+    const before = fakeRock.channelItems(MNL_CHANNEL).map((item) => ({ ...item }));
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    fakeRock.post = async (url, body) => {
+      if (url === '/AttributeValues' && body.AttributeId === 10266) throw new Error('Rock API error: 500');
+      return originalPost(url, body);
+    };
+    try {
+      const result = await appendCopiedActivity(gate.ctx, [
+        { key: 'ACTIVITYTITLE', kind: 'title', raw: 'Copied notes' },
+        { key: 'DURATION', kind: 'duration', raw: '3' },
+        { key: 'DESCRIPTION', kind: 'richText', raw: 'New detail' },
+      ], { title: 'copied notes', viaLineage: false }, async () => undefined);
+      expect(result).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(fakeRock.channelItems(MNL_CHANNEL)).toEqual(before);
+      expect(fakeRock.writes.filter(({ method }) => method === 'DELETE')).toHaveLength(1);
+      expect(fakeRock.writes.some(({ url }) => url.startsWith('/ContentChannels/'))).toBe(false);
+    } finally {
+      fakeRock.post = originalPost;
+    }
+  });
+
+  it('copies rows into an existing Rock service in place, including a renamed lineage match', async () => {
+    const sourceChannel = fakeRock.channels.get(MNL_CHANNEL)!;
+    const targetChannel = 88;
+    const targetName = sourceChannel.Name.replace(/\/\/[^/]+$/, '// 11AM');
+    fakeRock.addChannel(targetChannel, targetName);
+    fakeRock.channels.get(targetChannel)!.ItemsManuallyOrdered = false;
+    fakeRock.addItem(targetChannel, 501, 1, { ACTIVITYTITLE: 'Message', DURATION: '25', PLATFORM: 'Keep this person', SIBLINGKEY: 'shared-message' });
+    fakeRock.addItem(targetChannel, 502, 1, { ACTIVITYTITLE: 'Target-only', DURATION: '6' });
+    fakeRock.setValue(3, 'SIBLINGKEY', 'shared-message');
+    const selection = { sourceId: MNL_CHANNEL, targetId: targetChannel, itemIds: [1, 3], includePeople: false };
+    const preview = await previewCopyRows(selection);
+    if (!preview.success) throw new Error(preview.error);
+    expect(preview.preview.rows.map(({ title, targetId }) => [title, targetId])).toEqual([['Welcome', undefined], ['Sermon', 501]]);
+    expect(JSON.stringify(preview)).not.toContain('shared-message');
+    expect(fakeRock.dataWrites()).toEqual([]);
+
+    const result = await applyCopyRows({ ...selection, fingerprint: preview.preview.fingerprint, replaceFields: ['3:DURATION'] });
+    expect(result).toMatchObject({ added: 1, updated: 1, failures: [] });
+    expect(fakeRock.channelItems(targetChannel).map(({ Title, Order }) => [Title, Order])).toEqual([
+      ['Message', 1], ['Target-only', 1], ['Welcome', 2],
+    ]);
+    expect(fakeRock.value(501, 'PLATFORM')).toBe('Keep this person');
+    expect(fakeRock.value(501, 'SIBLINGKEY')).toBe('shared-message');
+    expect(fakeRock.writes.some(({ url }) => url.startsWith('/ContentChannels/'))).toBe(false);
   });
 
   it('leaves no new row behind when a row it had to move was deleted meanwhile', async () => {

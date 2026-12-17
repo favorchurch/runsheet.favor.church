@@ -128,7 +128,7 @@ export function D16KeyboardFocusRing() {
                     { id: 'history', label: 'Version history' },
                     { id: 'duplicate', label: 'Duplicate' },
                     { id: 'compare', label: 'Compare' },
-                    { id: 'copy', label: 'Copy changes to other services' },
+                    { id: 'copy', label: 'Copy rows to another service' },
                     { id: 'pdf', label: 'Export PDF' },
                     { id: 'delete', label: 'Delete service', danger: true, separatorBefore: true },
                   ]}

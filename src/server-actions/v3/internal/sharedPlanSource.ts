@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn } from '@/constants/runsheetColumns';
+import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
@@ -20,6 +20,8 @@ const LOOKUP_BATCH_SIZE = 15;
 export interface SharedPlanEntry {
   details: RunsheetDetails;
   loadedAt: string;
+  /** Opt-in server-only row identity for copy planning. Never returned by getServicePlan. */
+  rowLineage?: Record<number, string>;
 }
 
 /** The runsheet is gone, or is not a runsheet channel. */
@@ -157,7 +159,7 @@ function sortColumns(columns: DynamicAttributeColumn[], order: string[] | undefi
  * (preacher-notes) column are dropped, so everything held here is visible to every permitted viewer.
  * Read straight from Rock, with no cache of its own: the data cache around it owns freshness.
  */
-export async function loadSharedPlanDetails(channelId: number): Promise<SharedPlanEntry> {
+export async function loadSharedPlanDetails(channelId: number, includeRowLineage = false): Promise<SharedPlanEntry> {
   const loadedAt = new Date().toISOString();
   const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, undefined, true).catch((error: unknown) => {
     if (isRockNotFound(error)) return null;
@@ -239,8 +241,15 @@ export async function loadSharedPlanDetails(channelId: number): Promise<SharedPl
     };
   });
 
+  const rowLineage = includeRowLineage
+    ? Object.fromEntries(items.flatMap((item) => {
+        const key = item.AttributeValues?.[SIBLINGKEY_ATTRIBUTE_KEY]?.Value?.trim();
+        return key ? [[item.Id, key]] : [];
+      }))
+    : undefined;
   return {
     loadedAt,
+    ...(rowLineage ? { rowLineage } : {}),
     details: {
       channelId: channel.Id,
       name: channel.Name,

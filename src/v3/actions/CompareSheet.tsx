@@ -64,7 +64,7 @@ export function CompareSheet({
   now,
   thisTime,
   onClose,
-  onCopyChanges,
+  onCopyRows,
 }: {
   plan: ServicePlan;
   api: Pick<ServiceActionsApi, 'listServices' | 'loadPlan'>;
@@ -73,7 +73,7 @@ export function CompareSheet({
   thisTime?: string;
   onClose: () => void;
   /** Editors get a shortcut to Copy changes. */
-  onCopyChanges?: () => void;
+  onCopyRows?: () => void;
 }) {
   const listing = useLoad(() => api.listServices({ includeArchived: true }), plan.channelId);
   const [picked, setPicked] = useState<number | null>(null);
@@ -92,7 +92,7 @@ export function CompareSheet({
   }, selected?.channelId ?? null);
 
   // Identical to one destination does not mean there is nothing to copy to its siblings.
-  const showCopy = onCopyChanges && listing.state.status === 'ready' && listing.state.data.success
+  const showCopy = onCopyRows && listing.state.status === 'ready' && listing.state.data.success
     && copyTargets(plan, listing.state.data.services).some((option) => (
       option.channelId !== selected?.channelId
       || (comparison.state.status === 'ready' && (comparison.state.data?.differenceCount ?? 0) > 0)
@@ -183,8 +183,8 @@ export function CompareSheet({
         <div className="v3-act-compare-footer">
           <Button variant="primary" onClick={onClose}>Close</Button>
           {showCopy ? (
-            <Button variant="quiet" aria-label="Copy changes to other services" onClick={onCopyChanges}>
-              Copy changes
+            <Button variant="quiet" aria-label="Copy rows to another service" onClick={onCopyRows}>
+              Copy rows
             </Button>
           ) : null}
         </div>

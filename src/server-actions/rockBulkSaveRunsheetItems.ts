@@ -101,7 +101,7 @@ async function fetchForeignItemIds(ids: number[], guard: Guard): Promise<Set<num
 }
 
 /** Reads a channel's type and item attributes straight from Rock. */
-async function resolveChannel(channelId: number, guard: Guard, writes: RockWrites): Promise<ResolvedChannel> {
+async function resolveChannel(channelId: number, guard: Guard, writes: RockWrites, strictRowWrites: boolean): Promise<ResolvedChannel> {
   await guard();
   const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, true)) as {
     ContentChannelTypeId: number;
@@ -114,7 +114,7 @@ async function resolveChannel(channelId: number, guard: Guard, writes: RockWrite
   // Without this, Rock's own admin grid ignores our `Order` field and falls
   // back to sorting items by StartDateTime descending — showing the runsheet
   // bottom-to-top. Self-heals channels created before this flag was set.
-  if (!channel.ItemsManuallyOrdered) {
+  if (!strictRowWrites && !channel.ItemsManuallyOrdered) {
     await guard();
     await writes.patch(`/ContentChannels/${channelId}`, { ItemsManuallyOrdered: true });
   }
@@ -209,6 +209,7 @@ export async function rockBulkSaveRunsheetItems(
   columnMetadata?: RunsheetColumnMetadata,
   checkLease?: Guard,
   onConfirmedWrite?: (value: string) => void,
+  strictRowWrites = false,
 ): Promise<BulkSaveResult> {
   const guard: Guard = checkLease ?? (async () => {});
   const writes = trackRockWrites();
@@ -260,14 +261,17 @@ export async function rockBulkSaveRunsheetItems(
     }
     // Rows deleted from Rock but still shown in the client are recreated in
     // this channel, so the save matches what the editor sees.
+    if (strictRowWrites && missingItemIds.length) {
+      return { success: false, error: 'An activity was removed while you were copying.' };
+    }
     const itemIdsToRecreate = new Set(missingItemIds);
 
     // Resolve metadata only after the payload has passed the ownership check.
     // This may self-heal ItemsManuallyOrdered, so it remains after the shared
     // authorization gate and before any client-requested mutation.
-    const channel = await resolveChannel(channelId, guard, writes);
+    const channel = await resolveChannel(channelId, guard, writes, strictRowWrites);
 
-    if (subtitle !== undefined) {
+    if (!strictRowWrites && subtitle !== undefined) {
       await guard();
       await writes.patch(`/ContentChannels/${channelId}`, { Description: subtitle });
     }
@@ -275,12 +279,12 @@ export async function rockBulkSaveRunsheetItems(
     // Stored in Rock's `ForeignKey` field — a free-text field reserved for
     // external app bookkeeping — so Start Time never touches the channel's
     // Name/Description, keeping it fully independent of the runsheet title.
-    if (startTime !== undefined) {
+    if (!strictRowWrites && startTime !== undefined) {
       await guard();
       await writes.patch(`/ContentChannels/${channelId}`, { ForeignKey: startTime });
     }
 
-    if (columnMetadata !== undefined) {
+    if (!strictRowWrites && columnMetadata !== undefined) {
       await guard();
       await writes.patch(`/ContentChannels/${channelId}`, { ChannelUrl: JSON.stringify(columnMetadata) });
     }
@@ -314,6 +318,9 @@ export async function rockBulkSaveRunsheetItems(
     const songItemIdAttributeId = channel.columns.find((col) => col.key === 'SONGITEMID')?.id;
 
     // 3. Process all items in parallel with Promise.allSettled to track individual results
+    // Keep exact IDs returned by a successful create, even if its attributes then fail.
+    // The guarded V3 command may roll back only the row it actually created.
+    const createdIds = new Map<number | string, number>();
     const itemSettledResults = await Promise.allSettled(
       items.map(async (item): Promise<ItemResult> => {
         const isRecreatedItem = typeof item.id === 'number' && itemIdsToRecreate.has(item.id);
@@ -371,6 +378,8 @@ export async function rockBulkSaveRunsheetItems(
           return { clientId: item.id, ok: false, error: 'Invalid Item ID returned from Rock' };
         }
 
+        if (isNewItem) createdIds.set(item.id, itemId);
+
         // Filter attribute columns to write based on changedKeys (if defined)
         const attributeColumnsToWrite = changedKeys
           ? allAttributeColumns.filter((col) => changedKeys.includes(col.key))
@@ -424,7 +433,10 @@ export async function rockBulkSaveRunsheetItems(
         }
 
         if (savePromises.length > 0) {
-          await Promise.all(savePromises);
+          // Finish every in-flight attribute update before reporting failure or rolling back.
+          const settled = await Promise.allSettled(savePromises);
+          const rejected = settled.find((write) => write.status === 'rejected');
+          if (rejected?.status === 'rejected') throw rejected.reason;
         }
 
         return { clientId: item.id, rockId: itemId, ok: true };
@@ -437,6 +449,7 @@ export async function rockBulkSaveRunsheetItems(
       }
       return {
         clientId: items[index].id,
+        ...(createdIds.has(items[index].id) ? { rockId: createdIds.get(items[index].id) } : {}),
         ok: false,
         error: 'Failed to save item',
       };

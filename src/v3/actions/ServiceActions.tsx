@@ -17,7 +17,7 @@ import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
 import { CompareSheet } from './CompareSheet';
-import { CopyChangesSheet } from './CopyChangesSheet';
+import { CopyRowsSheet } from './CopyRowsSheet';
 import { DeleteServiceSheet } from './DeleteServiceSheet';
 import { DuplicateSheet } from './DuplicateSheet';
 import { ExportSheet } from './ExportSheet';
@@ -167,7 +167,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
     items.push({ id: 'turn-on-edit', label: <span className="v3-ws-menu-cap">{TURN_ON_EDIT}</span>, disabled: true });
   } else if (canEdit) {
     items.push(
-      { id: 'propagate', label: needsConnection('Copy changes to other services', offline), icon: icon(ArrowTopRightOnSquareIcon), disabled: offline, onSelect: open('copy') },
+      { id: 'propagate', label: needsConnection('Copy rows to another service', offline), icon: icon(ArrowTopRightOnSquareIcon), disabled: offline, onSelect: open('copy') },
       {
         id: 'grow-sync',
         label: 'Grow sync in classic Runsheet',
@@ -216,9 +216,9 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         />
       ) : null}
       {canEdit && sheet === 'compare' ? (
-        <CompareSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onCopyChanges={readFirst ? undefined : () => setSheet('copy')} />
+        <CompareSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onCopyRows={readFirst ? undefined : () => setSheet('copy')} />
       ) : null}
-      {canEdit && !readFirst && sheet === 'copy' ? <CopyChangesSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
+      {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
       {canEdit && !readFirst && sheet === 'delete' ? (
         <DeleteServiceSheet
           channelId={plan.channelId}

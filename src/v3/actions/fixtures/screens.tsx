@@ -64,7 +64,7 @@ export function M38Share() {
   return <Screen sheet="share" />;
 }
 
-/** M41 "Copy changes": three recent changes, two targets. */
+/** M41 "Copy rows": source activities and two existing targets. */
 export function M41CopyChanges() {
   return <Screen sheet="copy" />;
 }

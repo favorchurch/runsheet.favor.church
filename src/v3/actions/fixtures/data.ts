@@ -1,8 +1,8 @@
-import { TITLE_FIELD_KEY, type PlanActivity, type SaveFieldResult, type ServicePlan } from '@/lib/v3/plan/types';
-import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import type { SongDetails } from '@/types/Song';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { ServiceActionsApi, ServiceOption } from '../types';
+import { planCopyRows, selectedCopyUpdates } from '../copyRows';
 
 /** Fixture data for the service action renders (M37, M38, M41, D11). All names are fictional. */
 
@@ -55,39 +55,11 @@ export function laterPlan(channelId: number, name: string): ServicePlan {
   }));
 }
 
-function mc2Detail(): string {
-  return sourcePlan().activities.find((a) => a.id === ACT.mc2)!.detail;
-}
-
 export const SERVICES: ServiceOption[] = [
   { channelId: SOURCE_ID, name: 'MNL Sunday Service // December 13, 2026 // 9AM', time: '9AM' },
   { channelId: 2292, name: 'MNL Sunday Service // December 13, 2026 // 11AM', time: '11AM' },
   { channelId: 2293, name: 'MNL Sunday Service // December 13, 2026 // 4PM', time: '4PM' },
   { channelId: 2290, name: 'MNL Sunday Service // December 6, 2026 // 9AM', time: '9AM' },
-];
-
-function entry(id: number, itemId: number, fieldKey: string, beforeValue: string, afterValue: string): V3ChangeLogEntry {
-  return {
-    id,
-    channelId: SOURCE_ID,
-    revision: id,
-    entryIndex: 0,
-    actorPersonId: 7,
-    actorDisplayName: 'Paolo Reyes',
-    changedAt: '2026-12-13T01:35:00.000Z',
-    itemId,
-    fieldKey,
-    beforeValue,
-    afterValue,
-    summary: '',
-  };
-}
-
-/** The recent changes of the 9:00 AM plan, oldest first. */
-export const CHANGE_LOG: V3ChangeLogEntry[] = [
-  entry(1, ACT.sermon, 'DURATION', '42', '45'),
-  entry(2, ACT.mc2, 'DESCRIPTION', mc2Detail().replace(NEXT_STEPS, ''), mc2Detail()),
-  entry(3, MC1_ID, 'PLATFORM', 'Migs Fernandez', 'Liza Ramos'),
 ];
 
 export const STEADFAST: SongDetails = {
@@ -110,8 +82,6 @@ export const STEADFAST: SongDetails = {
   ],
 };
 
-const SAVED: SaveFieldResult = { status: 'saved', itemId: 0, field: '', value: '', history: { recorded: false, reason: 'unconfigured' } };
-
 /** In-memory stand-in for the server boundary: every call succeeds and nothing leaves the browser. */
 export function fixtureServiceApi(): ServiceActionsApi {
   return {
@@ -121,8 +91,24 @@ export function fixtureServiceApi(): ServiceActionsApi {
       if (!service) return { success: false, error: 'Not found', notFound: true };
       return { success: true, plan: channelId === SOURCE_ID ? sourcePlan() : laterPlan(channelId, service.name) };
     },
-    saveField: async (input) => ({ ...SAVED, itemId: input.itemId, field: input.field, value: input.value }),
-    getChangeLog: async () => ({ success: true, available: true, currentRevision: 3, entries: CHANGE_LOG }),
+    previewCopyRows: async ({ targetId, itemIds, includePeople }) => {
+      const target = SERVICES.find((service) => service.channelId === targetId);
+      if (!target) return { success: false, error: 'Not found' };
+      // Pre-created 11 AM service: rows are deliberately reordered and All-In Huddle is absent.
+      const plan = laterPlan(targetId, target.name);
+      const activities = targetId === 2292 ? [...plan.activities].reverse().filter((row) => row.id !== 2) : plan.activities;
+      return { success: true, preview: { fingerprint: 'fixture', rows: planCopyRows(sourcePlan(), { ...plan, activities }, itemIds, includePeople) } };
+    },
+    applyCopyRows: async (input) => {
+      const result = await fixtureServiceApi().previewCopyRows(input);
+      if (!result.success) return { added: 0, updated: 0, failures: [], error: result.error };
+      const replace = new Set(input.replaceFields);
+      return {
+        added: result.preview.rows.filter((row) => row.kind === 'add').length,
+        updated: result.preview.rows.filter((row) => selectedCopyUpdates(row, replace).length > 0).length,
+        failures: [],
+      };
+    },
     exportPdf: async () => ({ success: true, filename: 'sunday-service.pdf', base64: '' }),
     duplicateService: async () => ({ success: true, channelId: 2300 }),
     deleteService: async () => ({ success: true }),

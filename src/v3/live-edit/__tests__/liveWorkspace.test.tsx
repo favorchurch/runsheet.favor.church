@@ -430,7 +430,7 @@ describe('C5 and J9: menus under read-first', () => {
     render(<Harness withMenu entry="link" />);
     fireEvent.click(editButton());
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Copy changes to other services', 'Delete service']));
+    expect(menuLabels()).toEqual(expect.arrayContaining(['Copy rows to another service', 'Delete service']));
     expect(menuLabels()).not.toContain('Turn on Edit for more actions.');
   });
 
