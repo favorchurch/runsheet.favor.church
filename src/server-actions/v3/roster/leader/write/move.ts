@@ -19,6 +19,7 @@ import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamSt
 import { availabilityFailure, checkAvailability } from '@/server-actions/v3/roster/leader/write/availability';
 import { loadAssignment, readAliasIds, readAttendance, readCell } from '@/server-actions/v3/roster/leader/write/rockCells';
 import { addPending, openOccurrence, removeAttendance } from '@/server-actions/v3/roster/leader/write/rockWrites';
+import { sendConfirmation } from '@/server-actions/v3/roster/leader/write/sendConfirmation';
 import { serviceGate } from '@/server-actions/v3/roster/leader/write/serviceGate';
 import { refusalFailure, type WriteContext } from '@/server-actions/v3/roster/leader/write/writeRunner';
 
@@ -26,8 +27,9 @@ const describe = (error: unknown) => (error instanceof Error ? error.message.sli
 
 /**
  * Moves a person to another position or service on the same date: the new
- * assignment is added first (pending, so Rock asks them to confirm again), and
- * the original is removed only once Rock shows the new one. If the add did not
+ * assignment is added first (pending), and the original is removed only once
+ * Rock shows the new one. Rock then sends its confirmation request for the new
+ * assignment, so they are asked again. If the add did not
  * apply, or could not be checked, the original is never touched. If the add
  * applied and the removal did not, the answer is a partial that says, from
  * Rock read-back, which half applied. Remove the original to finish.
@@ -123,7 +125,9 @@ export async function runMove(ctx: WriteContext, req: MoveRequest): Promise<Lead
 
   const move = moveProgress(added, original);
   if (move.originalRemoved === true) {
-    return { ok: true, replayed: false, data: { action: 'move', fromAttendanceId: from.attendanceId, attendanceId: added.attendanceId, status: 'needs-response' } };
+    // The confirmation goes out only for a finished move: a partial one must not ask the person about a half-moved assignment.
+    const saved = { action: 'move', fromAttendanceId: from.attendanceId, attendanceId: added.attendanceId, status: 'needs-response' } as const;
+    return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
   }
   const refused = [removeError, originalReadError].find((e): e is LeaderRockRefused => e instanceof LeaderRockRefused);
   if (refused) return refusalFailure(refused, move);

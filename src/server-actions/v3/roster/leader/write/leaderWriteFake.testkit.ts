@@ -65,6 +65,10 @@ export function fakeRockWrites(db: FakeDb, options: { faults?: Record<string, Wr
       Object.assign(attendance(params.attendanceId), { RSVP: 3, RequestedToAttend: false, ScheduledToAttend: false });
       return;
     }
+    if (path === '/Attendances/ScheduledPersonSendConfirmationCommunication') {
+      attendance(params.attendanceId);
+      return;
+    }
     throw new Error(`fake Rock cannot PUT ${path}`);
   }
 

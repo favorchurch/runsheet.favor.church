@@ -13,8 +13,9 @@ interface Entry {
 
 /**
  * Requests this server instance has answered or is answering, by leader,
- * action and client request id. Only successes are kept: a failed request
- * (a refusal, a lost response) must be able to run again under the same id.
+ * action and client request id. Only successes are kept, and a request whose
+ * write applied but whose confirmation request did not go out: a failed
+ * request (a refusal, a lost response) must be able to run again under the same id.
  * A second instance does not see this, so the writes also guard themselves
  * from Rock's own state (a person in the cell is refused as a duplicate).
  */
@@ -61,7 +62,8 @@ export async function runOnce<T extends LeaderWriteData>(
   };
   try {
     const finished = await result;
-    if (!finished.ok) forget();
+    // A confirmation that did not go out follows a write that applied: the same id answers the same, and never writes or sends again.
+    if (!finished.ok && finished.kind !== 'confirmation-not-sent') forget();
     return finished;
   } catch (error) {
     forget();

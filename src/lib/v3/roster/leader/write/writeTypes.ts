@@ -54,7 +54,10 @@ export interface MarkAcceptedRequest extends WriteRequest, Overridable {
   attendanceId: number;
 }
 
-export interface AssignResult {
+/** Rock sent its confirmation request. A result without it is a 'confirmation-not-sent' failure, never this. */
+type ConfirmationSent = { confirmation: 'sent' };
+
+export interface AssignResult extends ConfirmationSent {
   action: 'assign';
   attendanceId: number;
   personId: number;
@@ -67,7 +70,7 @@ export interface RemoveResult {
   attendanceId: number;
 }
 
-export interface MoveResult {
+export interface MoveResult extends ConfirmationSent {
   action: 'move';
   fromAttendanceId: number;
   /** The new assignment. It is pending, and Rock asks the person to confirm again. */
@@ -75,7 +78,7 @@ export interface MoveResult {
   status: 'needs-response';
 }
 
-export interface ResendResult {
+export interface ResendResult extends ConfirmationSent {
   action: 'resend';
   attendanceId: number;
   status: 'needs-response';
@@ -102,6 +105,9 @@ export interface MoveProgress {
   addedAttendanceId: number | null;
 }
 
+/** What was written before the confirmation request failed to go out. */
+export type SavedWrite = Omit<AssignResult, 'confirmation'> | Omit<MoveResult, 'confirmation'> | Omit<ResendResult, 'confirmation'>;
+
 interface Failure {
   ok: false;
   error: string;
@@ -120,6 +126,13 @@ export type LeaderWriteFailure =
   | (Failure & { kind: 'write-failed'; move?: MoveProgress })
   /** The write may have applied: Rock could not be read back, or the read-back is not what was asked for. */
   | (Failure & { kind: 'unconfirmed'; move?: MoveProgress })
+  /**
+   * The change applied, but Rock's confirmation request did not go out: 'refused'
+   * (401 or 403 on `call`) or 'failed' (Rock did not take it, so the person was
+   * not asked). It is never a success. `saved` is what was written (for a resend,
+   * nothing). Ask again with Resend.
+   */
+  | (Failure & { kind: 'confirmation-not-sent'; reason: 'refused' | 'failed'; call: string; status?: number; saved: SavedWrite })
   /** A move added the new assignment but did not remove the original. */
   | (Failure & { kind: 'partial'; move: MoveProgress });
 

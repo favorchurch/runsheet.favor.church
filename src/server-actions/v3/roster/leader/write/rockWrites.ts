@@ -17,17 +17,30 @@ async function refusing<T>(call: string, send: () => Promise<T>): Promise<T> {
   }
 }
 
+export const SEND_CONFIRMATION_CALL = 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication';
+
 /**
  * Asks the person to serve: Rock's pending scheduling path (RequestedToAttend,
- * not yet ScheduledToAttend, RSVP unknown). Rock sends its normal confirmation
- * request from it. The confirmed variant is never used here. On a person who
- * already holds a row in the occurrence Rock reuses that row, so it also serves
- * as the re-request.
+ * not yet ScheduledToAttend, RSVP unknown). It only records the request: the
+ * confirmation goes out through sendConfirmationRequest. The confirmed variant
+ * is never used here. On a person who already holds a row in the occurrence
+ * Rock reuses that row.
  */
 export function addPending(personId: number, occurrenceId: number): Promise<unknown> {
   return refusing('PUT /Attendances/ScheduledPersonAddPending', () =>
     rockPut('/Attendances/ScheduledPersonAddPending', { personId, attendanceOccurrenceId: occurrenceId }),
   );
+}
+
+/**
+ * Has Rock send its confirmation request for one pending attendance. This is the
+ * Group Scheduler's own send call (AttendancesController, PUT
+ * api/Attendances/ScheduledPersonSendConfirmationCommunication?attendanceId=).
+ * Adding a person as pending sends nothing by itself. The older
+ * ScheduledPersonSendConfirmationEmail is [Obsolete] in Rock and is not used.
+ */
+export function sendConfirmationRequest(attendanceId: number): Promise<unknown> {
+  return refusing(SEND_CONFIRMATION_CALL, () => rockPut('/Attendances/ScheduledPersonSendConfirmationCommunication', { attendanceId }));
 }
 
 /** Marks the person's own pending request accepted, as Rock's Accept does. */

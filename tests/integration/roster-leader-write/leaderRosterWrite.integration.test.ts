@@ -23,6 +23,7 @@ import {
   addOccurrence,
   installRock,
   newRequestId,
+  rowOf,
   type RockSetup,
 } from '@/server-actions/v3/roster/leader/write/leaderWriteHarness.testkit';
 
@@ -112,7 +113,8 @@ describe('a leader filling a gap and keeping it right', () => {
     expect(await assignLeaderPerson(request)).toMatchObject({ ok: true, replayed: false });
     expect(await assignLeaderPerson(request)).toMatchObject({ ok: true, replayed: true });
     expect(await assignLeaderPerson({ ...request, clientRequestId: newRequestId() })).toMatchObject({ ok: false, kind: 'duplicate' });
-    expect(rock.writes.order()).toEqual(['PUT /Attendances/ScheduledPersonAddPending']);
+    // One add and one send for the one real request: the replay and the duplicate wrote and sent nothing.
+    expect(rock.writes.order()).toEqual(['PUT /Attendances/ScheduledPersonAddPending', 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication']);
     expect((await cells(5001)).cells['557/1001'].filter((p) => p.startsWith('Bobby'))).toEqual(['Bobby Lim:needs-response']);
   });
 });
@@ -141,8 +143,13 @@ describe('changing one service time leaves the others alone', () => {
     expect(mnl['560/1002']).toEqual(mnlBefore['560/1002']);
     expect(bne).toEqual(bneBefore);
     // Only the move's two attendances were written.
-    expect(rock.writes.order()).toEqual(['PUT /Attendances/ScheduledPersonAddPending', 'PUT /Attendances/ScheduledPersonRemove']);
-    expect(rock.writes.calls.map((c) => c.params)).toEqual([{ personId: BOBBY, attendanceOccurrenceId: 9002 }, { attendanceId: eleven.Id }]);
+    expect(rock.writes.order()).toEqual([
+      'PUT /Attendances/ScheduledPersonAddPending',
+      'PUT /Attendances/ScheduledPersonRemove',
+      'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+    ]);
+    const added = rowOf(db, 9002, BOBBY);
+    expect(rock.writes.calls.map((c) => c.params)).toEqual([{ personId: BOBBY, attendanceOccurrenceId: 9002 }, { attendanceId: eleven.Id }, { attendanceId: added.Id }]);
     expect(db.Attendances.find((a) => a.Id === three.Id)).toMatchObject({ RSVP: 1, ScheduledToAttend: true });
     expect(db.Attendances.find((a) => a.Id === nine.Id)).toMatchObject({ RSVP: 3, RequestedToAttend: true, ScheduledToAttend: false });
   });
