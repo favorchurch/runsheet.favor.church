@@ -27,6 +27,7 @@ export async function duplicateServiceRunsheetInternal(
   id?: number;
   partial?: boolean;
   skipped?: boolean;
+  recovered?: boolean;
   eventChannel?: EventChannelRow;
   data?: RunsheetDetails;
   rosterData?: RockRosterAssignmentsResult;
@@ -52,7 +53,7 @@ export async function duplicateServiceRunsheetInternal(
     const channel = await postRunsheetChannel(targetTitle, identity);
     if (channel.existing) return { success: true, id: channel.id, skipped: true, eventChannel: channel.row };
     const newChannelId = channel.id;
-    return await withEventFill(identity, newChannelId, async () => {
+    const result = await withEventFill(identity, newChannelId, async () => {
 
     // 3. Category note: Rock RMS does not support attaching categories to
     //    ContentChannels via REST API (runsheets are grouped by title convention).
@@ -113,6 +114,7 @@ export async function duplicateServiceRunsheetInternal(
       rosterData,
     };
     });
+    return channel.recovered && result.success ? { ...result, skipped: true, recovered: true } : result;
   } catch (err: any) {
     if (identity) throw err;
     console.error('Error duplicating runsheet:', err);
