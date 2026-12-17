@@ -12,7 +12,7 @@ import {
   SparklesIcon,
   XMarkIcon,
 } from '@heroicons/react/24/outline';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { formatWordyDate } from '@/lib/growRunsheets';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { EventMatch } from '@/lib/runsheetEvents';
@@ -35,8 +35,10 @@ import {
 
 /**
  * The #149 event forms in the Runsheet V3 design: the same hooks, fields, messages and server
- * actions as the classic forms on /create, drawn with the V3 fields, buttons and notes. Outcomes
- * show inline; V3 has no classic toast. Actions come in as props, so fixtures never call the server.
+ * actions as the classic forms on /create, drawn with the V3 fields, buttons and notes. Outcomes show
+ * inline. An outcome followed by navigation (a create or an accept that opens the service) also goes
+ * to announce, which the V3 entries point at the app-wide toaster so it survives the route change, as
+ * it did when V3 mounted the classic forms. Actions come in as props, so fixtures never call the server.
  */
 
 /** An ISO date as words, anything else as stored (the classic rule). */
@@ -172,8 +174,13 @@ function EventMatches({ matches, isLoading, hasSearched, error, onOpenSession, o
 
 /* ---------- special event create ---------- */
 
+/** Carries an outcome across the navigation that follows it. */
+type Announce = (message: string) => void;
+
 export interface V3CreateEventFormProps extends CreateEventFormProps {
   actions: CreateEventActions;
+  /** Receives the create summary just before onCreated opens the new service. */
+  announce?: Announce;
   /** Fixture start values. */
   initial?: CreateEventInitialValues;
 }
@@ -188,8 +195,18 @@ export function V3CreateEventForm({
   onCancel,
   actions,
   initial,
+  announce,
 }: V3CreateEventFormProps) {
-  const form = useCreateEventForm({ runsheetCampuses, homeCampus, onCreated, onPartialCreated, actions, initial });
+  // The summary shows inline; when onCreated then navigates, announce carries it along.
+  const summary = useRef<string | null>(null);
+  const notify: Notify = { success: (message) => (summary.current = message), error: () => {} };
+  const created: CreateEventFormProps['onCreated'] = onCreated
+    ? (...args) => {
+        if (summary.current) announce?.(summary.current);
+        onCreated(...args);
+      }
+    : undefined;
+  const form = useCreateEventForm({ runsheetCampuses, homeCampus, onCreated: created, onPartialCreated, actions, initial, notify });
   const { campuses, status, locked, sessionTimes } = form;
   const loading = status.type === 'loading';
 
@@ -482,18 +499,31 @@ export interface V3EventSuggestionsPanelProps {
   onAccepted?: (channelId: number) => void;
   onLoaded?: () => void;
   actions: EventSuggestionActions;
+  /** Receives the accept outcome just before onAccepted opens the created service. */
+  announce?: Announce;
 }
 
 type Notice = { tone: 'ok' | 'bad'; message: string } | null;
 
 /** Pending suggestions with accept and dismiss. The outcome shows as a note above the list. */
-export function V3EventSuggestionsPanel({ campuses, onAccepted, onLoaded, actions }: V3EventSuggestionsPanelProps) {
+export function V3EventSuggestionsPanel({ campuses, onAccepted, onLoaded, actions, announce }: V3EventSuggestionsPanelProps) {
   const [notice, setNotice] = useState<Notice>(null);
+  const lastSuccess = useRef<string | null>(null);
   const [notify] = useState<Notify>(() => ({
-    success: (message) => setNotice({ tone: 'ok', message }),
+    success: (message) => {
+      lastSuccess.current = message;
+      setNotice({ tone: 'ok', message });
+    },
     error: (message) => setNotice({ tone: 'bad', message }),
   }));
-  const review = useEventSuggestions({ campuses, onAccepted, actions, notify });
+  // An accept that opens the service navigates away: announce carries its outcome along.
+  const accepted = onAccepted
+    ? (channelId: number) => {
+        if (lastSuccess.current) announce?.(lastSuccess.current);
+        onAccepted(channelId);
+      }
+    : undefined;
+  const review = useEventSuggestions({ campuses, onAccepted: accepted, actions, notify });
   const { suggestions, busyId, rowErrors } = review;
   // A note describes the last outcome only: the next resolve clears it.
   const resolve: typeof review.resolve = (suggestion, action) => {

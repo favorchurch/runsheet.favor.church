@@ -4,6 +4,7 @@ import { CalendarDaysIcon, LightBulbIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
+import toast from 'react-hot-toast';
 import { eventPermissions } from '@/lib/eventPermissions';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import {
@@ -27,6 +28,10 @@ export { eventPermissions };
 const CREATE_ACTIONS = { searchEvents: rockSearchEvents, createEventRunsheets: rockCreateEventRunsheets };
 const SUGGEST_ACTIONS = { searchEvents: rockSearchEvents, suggestEvent };
 const REVIEW_ACTIONS = { listEventSuggestions, resolveEventSuggestion };
+/** Outcomes followed by navigation go to the app-wide toaster, which survives the route change. */
+const announce = (message: string) => {
+  toast.success(message);
+};
 
 const servicePath = (channelId: number) => `/services/${channelId}`;
 
@@ -80,6 +85,7 @@ export function SpecialEventEntry({ permissions }: { permissions: EventPermissio
       <Dialog open={open} onClose={() => setOpen(false)} title="Special event" size="wide">
         <V3CreateEventForm
           actions={CREATE_ACTIONS}
+          announce={announce}
           runsheetCampuses={permissions.createScope}
           homeCampus={permissions.homeCampus}
           onCreated={(channelId) => openService(channelId)}
@@ -112,7 +118,7 @@ export function PendingSuggestionsPanel({
   if (campuses.length === 0) return null;
   return (
     <div id="event-suggestions" className="v3-events-panel" ref={panelRef}>
-      <V3EventSuggestionsPanel actions={REVIEW_ACTIONS} campuses={campuses} onLoaded={() => {
+      <V3EventSuggestionsPanel actions={REVIEW_ACTIONS} announce={announce} campuses={campuses} onLoaded={() => {
         if (arrival.current && window.location.hash === '#event-suggestions') panelRef.current?.scrollIntoView();
         arrival.current = false;
       }} onAccepted={(channelId) => router.push(servicePath(channelId))} />
