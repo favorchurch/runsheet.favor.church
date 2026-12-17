@@ -98,7 +98,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const [override, setOverride] = useState<DestinationId | null>(null);
   const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
   const activeScope = scope && scope.path === pathname ? scope : null;
-  const liveHref = useLiveNavigation(readLiveNav, activeScope ? activeScope.campus : homeCampus, activeScope?.serviceId);
+  const liveHref = useLiveNavigation(readLiveNav, activeScope ? activeScope.campus : homeCampus, activeScope?.serviceId, pathname);
   const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
   const active = activeScope?.serviceId && liveHref === pathname ? 'live-runsheet' : destination;
   const [collapsed, setCollapsed] = useState(initialCollapsed);

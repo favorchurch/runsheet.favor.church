@@ -94,3 +94,31 @@ it('marks the regular picker, not the separate shortcut, while on the picker rou
   expect(links()).toHaveLength(2);
   for (const link of links()) expect(link).not.toHaveAttribute('aria-current');
 });
+
+it('refreshes an open shell after a duration edit shortens then extends the current service', async () => {
+  jest.setSystemTime(new Date('2026-12-20T02:30:00Z'));
+  const read = jest.fn()
+    .mockResolvedValueOnce([manila])
+    .mockResolvedValueOnce([{ ...manila, window: { start: 600, end: 625 } }])
+    .mockResolvedValueOnce([{ ...manila, window: { start: 600, end: 650 } }]);
+  render(show(read, <p>Current view</p>));
+  await act(async () => {});
+  expect(links()).toHaveLength(2);
+  await act(async () => { jest.advanceTimersByTime(15_000); });
+  expect(links()).toHaveLength(0);
+  await act(async () => { jest.advanceTimersByTime(15_000); });
+  expect(links()).toHaveLength(2);
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
+it('re-reads at the planned end rather than using stale end timing to hide the shortcut', async () => {
+  jest.setSystemTime(new Date('2026-12-20T02:59:55Z'));
+  const read = jest.fn()
+    .mockResolvedValueOnce([manila])
+    .mockResolvedValueOnce([{ ...manila, window: { start: 600, end: 670 } }]);
+  render(show(read, <p>Current view</p>));
+  await act(async () => {});
+  await act(async () => { jest.advanceTimersByTime(5_000); });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(links()).toHaveLength(2);
+});

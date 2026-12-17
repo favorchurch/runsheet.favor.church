@@ -2,13 +2,32 @@
 
 import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { liveNavHref, type ReadLiveNav } from './liveNavigation';
+
+const DISCOVERY_MS = 120_000;
+const SERVICE_DAY_REFRESH_MS = 15_000;
+
+function nextRefresh(services: readonly TodayService[], now: Date): number {
+  if (!services.length) return DISCOVERY_MS;
+  let delay = SERVICE_DAY_REFRESH_MS;
+  for (const service of services) {
+    const clock = readCampusClock(now, service.timeZone);
+    if (clock.dateKey !== service.dateKey) continue;
+    for (const boundary of [service.window.start, service.window.end]) {
+      const remaining = (boundary - clock.minutes) * 60_000 - now.getMilliseconds();
+      if (remaining > 0) delay = Math.min(delay, Math.max(250, Math.ceil(remaining)));
+    }
+  }
+  return delay;
+}
 
 export function useLiveNavigation(
   readServices: ReadLiveNav | undefined,
   campus: RunsheetCampusCode | null,
   selectedId?: number,
+  pathname?: string | null,
 ): string | null {
   const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -21,33 +40,54 @@ export function useLiveNavigation(
     const readForCampus = () => readServices(scopeCampus);
     let current = true;
     let pending = false;
-    const tick = () => setNow(new Date());
+    let timer: number | undefined;
+    const canRead = () => current && !document.hidden && navigator.onLine;
+    function schedule(services: TodayService[], checkedAt: Date) {
+      if (canRead()) timer = window.setTimeout(refresh, nextRefresh(services, checkedAt));
+    }
     async function refresh() {
-      tick();
-      if (!current || pending || document.hidden || !navigator.onLine) return;
+      if (!canRead() || pending) return;
+      window.clearTimeout(timer);
       pending = true;
       try {
         const services = await readForCampus();
-        if (current) setRead({ campus: scopeCampus, services });
+        if (!current) return;
+        const checkedAt = new Date();
+        setNow(checkedAt);
+        setRead({ campus: scopeCampus, services });
+        // Writes invalidate the server window tag. Re-read on the service day and at either
+        // boundary, rather than showing or hiding from an old cached plan's timing.
+        schedule(services, checkedAt);
       } catch {
-        if (current) setRead(null);
+        if (!current) return;
+        const checkedAt = new Date();
+        setRead(null);
+        schedule([], checkedAt);
       } finally {
         pending = false;
       }
     }
+    function pause() {
+      window.clearTimeout(timer);
+    }
+    function onVisibility() {
+      if (document.hidden) pause();
+      else void refresh();
+    }
     void refresh();
-    const clock = window.setInterval(tick, 10_000);
-    const poll = window.setInterval(refresh, 120_000);
+    window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
-    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('offline', pause);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
       current = false;
-      window.clearInterval(clock);
-      window.clearInterval(poll);
+      pause();
+      window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
-      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('offline', pause);
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [readServices, campus, selectedId]);
+  }, [readServices, campus, selectedId, pathname]);
 
   if (!readServices) return null;
   return liveNavHref(campus, selectedId, read?.campus === campus ? read.services : [], now);
