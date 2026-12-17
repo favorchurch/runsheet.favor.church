@@ -54,7 +54,7 @@ async function open(searchParams: RunsheetTabSearchParams = {}, withShell = fals
   const page = await RunsheetTabPage({ searchParams: Promise.resolve(searchParams) });
   const content = page.props.children;
   const workspace = await content.type(content.props);
-  render(withShell ? (
+  return render(withShell ? (
     <AppShell user={{ name: 'Demo', initials: 'D', campus: 'Manila' }} homeCampus="MNL" readLiveNav={async () => []}>
       {workspace}
     </AppShell>
@@ -242,6 +242,21 @@ describe('/runsheet', () => {
     fireEvent.click(pickerButton());
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'MNL Sunday Service · 11:00 AM' }));
     expect(mockReplace).toHaveBeenCalledWith('/runsheet?service=2292', { scroll: false });
+  });
+
+  it('lets the viewer explicitly choose the same upcoming service the picker automatically opened', async () => {
+    jest.setSystemTime(new Date('2026-12-12T23:15:00Z'));
+    const automatic = await open({}, true);
+    expect(screen.queryByRole('link', { name: 'Live Runsheet' })).not.toBeInTheDocument();
+    fireEvent.click(pickerButton());
+    const offer = screen.getByRole('menuitemradio', { name: 'MNL Sunday Service · 9:00 AM' });
+    expect(offer).toHaveAttribute('aria-checked', 'true');
+    fireEvent.click(offer);
+    expect(mockReplace).toHaveBeenCalledWith('/runsheet?service=2291', { scroll: false });
+
+    automatic.unmount();
+    await open({ service: '2291' }, true);
+    expect(screen.getAllByRole('link', { name: 'Live Runsheet' })[0]).toHaveAttribute('href', '/services/2291');
   });
 
   it('shows no picker when one service runs today', async () => {
