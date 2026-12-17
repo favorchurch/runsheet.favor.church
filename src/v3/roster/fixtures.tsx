@@ -52,7 +52,7 @@ export function RosterResponseSending() {
   );
 }
 
-/** M09: Rock did not confirm; the assignment keeps Needs response and offers Try again. */
+/** M09: Rock refused; the assignment keeps Needs response without a retry. */
 export function RosterResponseFailed() {
   return (
     <Roster
@@ -86,6 +86,28 @@ export function RosterError() {
 
 export function RosterResponseRetryable() {
   return <Roster initial={{ sheet: { kind: 'detail', id: 102 }, ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'temporary' } } }} />;
+}
+
+const REFUSED_DECLINE: ResponseUi = { phase: 'failed', response: 'decline', reasonValueId: null, error: '', failureKind: 'refused' };
+const UNKNOWN_FAILURE: ResponseUi = { phase: 'failed', response: 'accept', reasonValueId: null, error: '' };
+
+/** These fixtures share the same actual row and sheet states, with made-up assignments. */
+export function RosterDeclineRefused() {
+  return <Roster initial={{ sheet: { kind: 'detail', id: 102 }, ui: { 102: REFUSED_DECLINE } }} />;
+}
+export function RosterDeclineRefusedRow() {
+  return <Roster initial={{ filter: { status: 'all', day: '2026-12-18' }, ui: { 102: REFUSED_DECLINE } }} />;
+}
+export function RosterUnknownFailure() {
+  return <Roster initial={{ sheet: { kind: 'detail', id: 102 }, ui: { 102: UNKNOWN_FAILURE } }} />;
+}
+export function RosterUnknownFailureRow() {
+  return <Roster initial={{ filter: { status: 'all', day: '2026-12-18' }, ui: { 102: UNKNOWN_FAILURE } }} />;
+}
+export function RosterSameDayFailure() {
+  const assignments = volunteerAssignments();
+  const other = assignment({ attendanceId: 109, date: '2026-12-18', service: 'Evening Rehearsal', startTime: '17:00', role: 'Stage Manager', team: 'Production', status: 'needs-response' });
+  return <Roster data={{ state: 'ready', assignments: [...assignments, other] }} initial={{ filter: { status: 'all', day: '2026-12-18' }, ui: { 102: REFUSED_DECLINE } }} />;
 }
 
 const REFUSED_CANCEL: ResponseUi = { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' };

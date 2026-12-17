@@ -77,6 +77,13 @@ describe('popover surface', () => {
 });
 
 describe('sheet and toast surfaces', () => {
+  it('bounds phone sheets and lets their body scroll without shrinking the footer', () => {
+    const viewportCss = fs.readFileSync(path.resolve(__dirname, '../../roster/roster.css'), 'utf8');
+    expect(viewportCss).toMatch(/@media \(max-width: 599px\)/);
+    expect(viewportCss).toMatch(/\.v3-sheet:has\(\.v3-asg-sheet-k\)\s*\{[^}]*max-height:\s*calc\(100dvh - var\(--s4\)\)/);
+    expect(viewportCss).toMatch(/\.v3-sheet-b\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/);
+    expect(viewportCss).toMatch(/\.v3-sheet-f\s*\{[^}]*flex-shrink:\s*0;/);
+  });
   it('shows the grabber and stops the header scrolling the page only under 600', () => {
     expect(all('.v3-grab')).toMatch(/display:\s*none;/);
     const narrow = css.slice(css.indexOf('@media (max-width: 599px) {\n  .v3-sheet:not(.v3-sheet-full) .v3-sheet-h'));

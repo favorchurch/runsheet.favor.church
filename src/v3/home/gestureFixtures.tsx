@@ -171,6 +171,28 @@ export function HomeSwipe() {
   );
 }
 
+/** A refused cancellation remains confirmed and is excluded from Home's response list. */
+export function HomeCancelRefused() {
+  return (
+    <Page>
+      <AppShell user={VOLUNTEER} rosterCount={3} current="home">
+        <HomeScreen
+          today={FIXTURE_TODAY}
+          campusName={VOLUNTEER.campus}
+          canPlan={false}
+          roster={{ state: 'ready', assignments: volunteerAssignments() }}
+          respond={fixtureRespond}
+          services={{ state: 'ready', items: [] }}
+          changes={{ state: 'ready', items: [] }}
+          loadedAt={FIXTURE_LOADED_AT}
+          online
+          initial={{ tip: false, ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' } } }}
+        />
+      </AppShell>
+    </Page>
+  );
+}
+
 /** MG-44: reduced motion. The tip line shows and nothing slides. */
 export function ReducedMotionTip() {
   return <Roster motion="reduced" initial={{ tip: true }} scroll={{ selector: '.v3-tip', top: 104 }} />;
