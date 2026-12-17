@@ -29,6 +29,11 @@ describe('V3 motion polish', () => {
     expect(under600).toMatch(/\.v3 \.v3-ws \.v3-act-h \{\s*grid-template-columns: calc\(var\(--time-col\) - var\(--s3\)\) minmax\(0, 1fr\) var\(--ic-l\)/);
   });
 
+  it('keeps the revealed end row identity inside the visible list', () => {
+    expect(workspace).toMatch(/\.v3-ws-slide \{[^}]*padding-left: var\(--swipe-reveal-end, 0\)/);
+    expect(workspace).toMatch(/\.v3-ws-item\[data-swipe='end'\] \.v3-act-h \{[^}]*grid-template-columns:/);
+  });
+
   it('keeps the wrapped fade-out in shell.css and not in workspace.css', () => {
     expect(shell).toMatch(/\.v3-main\[data-leaving\] > \[data-motion\] > \.v3-ws > :not\(header, \.v3-wsbar, \.v3-ws-reading\)/);
     expect(workspace).not.toMatch(/v3-body-out/);

@@ -828,12 +828,32 @@
   z-index: 1;
   background: var(--bg);
   touch-action: pan-y;
+  /* Keep the time and title at the list edge while the end actions are revealed. */
+  padding-left: var(--swipe-reveal-end, 0);
 }
 .v3 .v3-ws-item.v3-act-past .v3-ws-slide {
   background: var(--sunk);
 }
 .v3 .v3-ws-item[data-swipe] .v3-ws-slide {
   user-select: none;
+}
+/* Give the activity identity the remaining width, rather than wrapping it into a tall row. */
+.v3 .v3-ws .v3-ws-item[data-swipe='end'] .v3-act-h {
+  grid-template-columns: var(--time-col) minmax(0, 1fr);
+}
+.v3 .v3-ws-item[data-swipe='end'] .v3-chev {
+  display: none;
+}
+.v3 .v3-ws-item[data-swipe='end'] .v3-act-title,
+.v3 .v3-ws-item[data-swipe='end'] .v3-act-ppl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-item[data-swipe='end'] .v3-act-h {
+    grid-template-columns: calc(var(--time-col) - var(--s3)) minmax(0, 1fr);
+  }
 }
 .v3 .v3-ws-act {
   position: absolute;
