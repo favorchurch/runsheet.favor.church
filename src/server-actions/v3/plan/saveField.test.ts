@@ -1037,13 +1037,105 @@ describe('runSaveField trace for a copy', () => {
     const trace: SaveTrace = {};
     const result = await run({ itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: 'Sam Leader' }, trace);
     expect(result).toMatchObject({ status: 'saved' });
-    expect(trace.attempt).toEqual({ key: 'PLATFORM', kind: 'person', before: { value: GUID } });
+    expect(trace.attempt).toEqual({ key: 'PLATFORM', kind: 'person', before: { value: GUID }, wrote: 'Sam Leader', confirmed: true });
   });
 
   it('records the two stored parts of a title', async () => {
     const trace: SaveTrace = {};
     await run({ itemId: 3, field: 'ACTIVITYTITLE', baseValue: '<p>Sermon</p>', value: '<p>Message</p>' }, trace);
-    expect(trace.attempt).toEqual({ key: 'ACTIVITYTITLE', kind: 'title', before: { value: '<p>Sermon</p>', title: 'Sermon' } });
+    expect(trace.attempt).toEqual({ key: 'ACTIVITYTITLE', kind: 'title', before: { value: '<p>Sermon</p>', title: 'Sermon' }, wrote: '<p>Message</p>', confirmed: true });
+  });
+
+  /** Runs `mutate` right after the first read of an item, standing in for an edit made in the classic editor. */
+  function editAfterFirstRead(itemId: number, mutate: () => void) {
+    const { get } = fakeRock;
+    let hit = false;
+    fakeRock.get = async (url, params) => {
+      const rows = await get(url, params);
+      if (!hit && isItemRead(url, params, itemId)) { hit = true; mutate(); }
+      return rows;
+    };
+    return () => { fakeRock.get = get; };
+  }
+
+  it('records the freshest value: an edit between the first read and the write is the value a rollback restores', async () => {
+    const restore = editAfterFirstRead(3, () => { fakeRock.items.get(3)!.Title = 'Sermon (edited)'; });
+    const trace: SaveTrace = {};
+    try {
+      await run({ itemId: 3, field: 'ACTIVITYTITLE', baseValue: '<p>Sermon</p>', value: '<p>Message</p>' }, trace);
+    } finally {
+      restore();
+    }
+    expect(trace.attempt?.before).toEqual({ value: '<p>Sermon</p>', title: 'Sermon (edited)' });
+  });
+
+  it('treats a change to the field since the first read as a conflict, writing nothing', async () => {
+    const restore = editAfterFirstRead(3, () => fakeRock.setValue(3, 'DURATION', '30'));
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'conflict', theirs: '30' });
+    } finally {
+      restore();
+    }
+    expect(trace.attempt).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(3, 'DURATION')).toBe('30');
+  });
+
+  it('keeps a Rock write error when the read-back shows another editor\'s value, and marks the write as unconfirmed', async () => {
+    const { patch } = fakeRock;
+    fakeRock.patch = async (url, body) => {
+      if (/^\/AttributeValues\/\d+$/.test(url)) {
+        fakeRock.setValue(3, 'DURATION', '99');
+        throw new Error('Rock API error: 500');
+      }
+      return patch(url, body);
+    };
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'conflict', theirs: '99' });
+    } finally {
+      fakeRock.patch = patch;
+    }
+    expect(trace.rockError).toBe('Some items failed to save');
+    expect(trace.attempt).toMatchObject({ key: 'DURATION', confirmed: false });
+  });
+
+  it('records no write when the lease is lost before one is sent, even if another editor set the same value meanwhile', async () => {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') {
+        if (holder) return null;
+        holder = String(cmd[2]);
+        return 'OK' as never;
+      }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    let unblock!: () => void;
+    let entered!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { entered = resolve; });
+    const { get } = fakeRock;
+    let paused = false;
+    fakeRock.get = async (url, params) => {
+      if (!paused && url === '/AttributeValues') { paused = true; entered(); await waiting; }
+      return get(url, params);
+    };
+    const { saveField: save } = await import('./saveField');
+    const trace: SaveTrace = {};
+    try {
+      const pending = run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace);
+      await reading;
+      holder = '';
+      expect(await save({ channelId: MNL_CHANNEL, itemId: 3, field: 'DURATION', baseValue: '35', value: '40' })).toMatchObject({ status: 'saved' });
+      unblock();
+      expect(await pending).toMatchObject({ status: 'conflict', theirs: '40' });
+    } finally { unblock(); fakeRock.get = get; }
+    expect(trace.attempt).toBeUndefined();
+    expect(fakeRock.dataWrites()).toHaveLength(1);
   });
 
   it('records nothing when nothing was written', async () => {

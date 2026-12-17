@@ -112,8 +112,9 @@ describe('a row whose copy fails part way', () => {
   const selection = { sourceId: 1, targetId: 2, itemIds: [12, 14], includePeople: false };
   const replaceFields = ['12:DURATION', '14:DURATION'];
 
-  type Step = { result?: SaveFieldResult; attempt?: SaveAttempt; throws?: Error };
-  const landed = (key: string, kind: SaveAttempt['kind'], before: string): SaveAttempt => ({ key, kind, before: { value: before } });
+  type Step = { result?: SaveFieldResult; attempt?: SaveAttempt; rockError?: string; throws?: Error };
+  /** A write Rock confirmed, or (confirmed false) one that may have been sent and errored. */
+  const landed = (key: string, kind: SaveAttempt['kind'], before: string, confirmed = true): SaveAttempt => ({ key, kind, before: { value: before }, confirmed });
   const saved = (itemId: number, field: string, history: Extract<SaveFieldResult, { status: 'saved' }>['history'] = { recorded: true }): SaveFieldResult => ({ status: 'saved', itemId, field, value: 'x', history });
   const conflict = (itemId: number, field: string): SaveFieldResult => ({ status: 'conflict', itemId, field, theirs: 'theirs', by: null });
   function script(...steps: Step[]) {
@@ -122,6 +123,7 @@ describe('a row whose copy fails part way', () => {
       const step = queue.shift();
       if (!step) throw new Error('unexpected save');
       if (step.attempt && trace) trace.attempt = step.attempt;
+      if (step.rockError && trace) trace.rockError = step.rockError;
       if (step.throws) throw step.throws;
       return step.result!;
     });
@@ -148,13 +150,13 @@ describe('a row whose copy fails part way', () => {
     });
     expect(save.mock.calls.map((call) => call[1].field)).toEqual(['DURATION', 'DESCRIPTION', 'DURATION']);
     expect(rollback).toHaveBeenCalledTimes(1);
-    expect(rollback).toHaveBeenCalledWith({ channelId: 2, actor }, { itemId: 21, key: 'DURATION', kind: 'duration', written: '45', before: { value: '42' } });
+    expect(rollback).toHaveBeenCalledWith({ channelId: 2, actor }, { itemId: 21, key: 'DURATION', kind: 'duration', written: '45', before: { value: '42' }, confirmed: true });
   });
 
   it('takes the row back, then stops the copy, when a later field fails in Rock', async () => {
     script(
       { attempt: duration, result: saved(21, 'DURATION') },
-      { attempt: landed('DESCRIPTION', 'richText', ''), result: { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } },
+      { attempt: landed('DESCRIPTION', 'richText', '', false), result: { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } },
     );
     const result = await apply();
     expect(result).toMatchObject({ updated: 0, error: expect.stringMatching(/Could not finish this copy/) });
@@ -171,7 +173,7 @@ describe('a row whose copy fails part way', () => {
   });
 
   it('takes the row back when a save throws mid-row, even for the field that threw', async () => {
-    script({ attempt: duration, result: saved(21, 'DURATION') }, { attempt: landed('DESCRIPTION', 'richText', ''), throws: new Error('socket hang up') });
+    script({ attempt: duration, result: saved(21, 'DURATION') }, { attempt: landed('DESCRIPTION', 'richText', '', false), throws: new Error('socket hang up') });
     const result = await apply();
     expect(result.error).toMatch(/Could not finish this copy/);
     expect(result.failures).toEqual(['Sermon · Detail: The copy was interrupted. This row was put back to how it was.']);
@@ -214,7 +216,7 @@ describe('a row whose copy fails part way', () => {
 
   it('leaves a newer edit by someone else in place and says so', async () => {
     script({ attempt: duration, result: saved(21, 'DURATION') }, { result: conflict(21, 'DESCRIPTION') }, { result: conflict(22, 'DURATION') });
-    rollback.mockResolvedValue('not-held');
+    rollback.mockResolvedValue('changed');
     const result = await apply();
     expect(result.failures[0]).toBe('Sermon · Detail: Changed during copy; left untouched. Left as someone else changed it: Duration.');
   });
@@ -231,19 +233,51 @@ describe('a row whose copy fails part way', () => {
   });
 
   it('checks an errored save that may have landed and says it may still hold the copied value when that cannot be confirmed', async () => {
-    script({ attempt: landed('DURATION', 'duration', '42'), result: { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } });
+    script({ attempt: landed('DURATION', 'duration', '42', false), result: { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } });
     rollback.mockResolvedValue('unknown');
     const result = await apply();
     expect(result.error).toMatch(/Could not finish this copy/);
     expect(result.failures).toEqual(['Sermon · Duration: Failed to save changes to Rock. This row could not be fully put back. May still hold copied values: Duration.']);
-    expect(rollback).toHaveBeenCalledWith({ channelId: 2, actor }, expect.objectContaining({ key: 'DURATION', written: '45', before: { value: '42' } }));
+    expect(rollback).toHaveBeenCalledWith({ channelId: 2, actor }, expect.objectContaining({ key: 'DURATION', written: '45', before: { value: '42' }, confirmed: false }));
   });
 
   it('says nothing about a put-back when an errored save turns out never to have landed', async () => {
-    script({ attempt: landed('DURATION', 'duration', '42'), result: { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } });
-    rollback.mockResolvedValue('not-held');
+    script({ attempt: landed('DURATION', 'duration', '42', false), result: { status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' } });
+    rollback.mockResolvedValue('unchanged');
     const result = await apply();
     expect(result.failures).toEqual(['Sermon · Duration: Failed to save changes to Rock.']);
+  });
+
+  it('keeps a Rock write error that the read-back turned into a conflict: stops the copy after the rollback', async () => {
+    script(
+      { attempt: duration, result: saved(21, 'DURATION') },
+      { attempt: landed('DESCRIPTION', 'richText', '', false), rockError: 'Failed to save changes to Rock.', result: conflict(21, 'DESCRIPTION') },
+    );
+    const result = await apply();
+    expect(result.error).toMatch(/Could not finish this copy/);
+    expect(result.failures).toEqual(['Sermon · Detail: Failed to save changes to Rock. This row was put back to how it was.']);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(rollback).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not call a row put back when the only field it took back was left as someone else changed it', async () => {
+    script({ attempt: duration, result: saved(21, 'DURATION') }, { result: conflict(21, 'DESCRIPTION') }, { result: conflict(22, 'DURATION') });
+    rollback.mockResolvedValue('changed');
+    const result = await apply();
+    expect(result.failures[0]).toBe('Sermon · Detail: Changed during copy; left untouched. Left as someone else changed it: Duration.');
+    expect(result.failures[0]).not.toMatch(/put back/);
+  });
+
+  it('says the other fields were put back when only some were left as someone else changed them', async () => {
+    script(
+      { attempt: duration, result: saved(21, 'DURATION') },
+      { attempt: landed('DESCRIPTION', 'richText', ''), result: saved(21, 'DESCRIPTION') },
+      { result: conflict(21, 'NOTES') },
+      { result: conflict(22, 'DURATION') },
+    );
+    rollback.mockImplementation(async (_ctx, write) => (write.key === 'DESCRIPTION' ? 'changed' : 'restored'));
+    const result = await apply();
+    expect(result.failures[0]).toBe('Sermon · Notes: Changed during copy; left untouched. The other copied fields were put back to how they were. Left as someone else changed it: Detail.');
   });
 
   it('counts a row as updated only when every selected field saved', async () => {

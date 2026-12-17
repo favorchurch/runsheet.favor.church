@@ -310,6 +310,27 @@ describe('activity actions', () => {
         expect(fakeRock.value(501, 'DURATION')).toBe('25');
       });
 
+      it('re-reads before each title write: a Title typed in the classic editor between the two writes is left in place and named', async () => {
+        seedLineage();
+        let activityTitleWrites = 0;
+        const restoreDuration = interceptWrite(attribute('DURATION'), rockDown);
+        // The first write to the activity title is the copy's, the second is the rollback's; the editor saves Title right after it.
+        const restoreEditor = interceptWrite((method, url, body) => attribute('ACTIVITYTITLE')(method, url, body) && ++activityTitleWrites === 2, () => { fakeRock.items.get(501)!.Title = 'Typed in the classic editor'; }, true);
+        let titleWrites = 0;
+        try {
+          const result = await copy(['3:ACTIVITYTITLE', '3:DURATION']);
+          expect(result.failures[0]).toMatch(/Left as someone else changed it: Title\.$/);
+          expect(result.failures[0]).not.toMatch(/put back to how it was/);
+          titleWrites = fakeRock.writes.filter(({ method, url }) => method === 'PATCH' && url === '/ContentChannelItems/501').length;
+        } finally {
+          restoreEditor();
+          restoreDuration();
+        }
+        expect(fakeRock.items.get(501)!.Title).toBe('Typed in the classic editor');
+        expect(fakeRock.value(501, 'ACTIVITYTITLE')).toBe('Message');
+        expect(titleWrites).toBe(1);
+      });
+
       it('names Title as not restored when its rollback fails', async () => {
         seedLineage();
         let titlePatches = 0;
@@ -324,6 +345,45 @@ describe('activity actions', () => {
         }
         expect(fakeRock.value(501, 'DURATION')).toBe('25');
       });
+    });
+
+    it('keeps a Rock write error even when the read-back shows another editor\'s value: puts the row back and stops', async () => {
+      seedTarget({ DURATION: '25' });
+      const restore = interceptWrite(attribute('DESCRIPTION'), () => {
+        fakeRock.setValue(501, 'DESCRIPTION', '<p>Typed by someone else</p>');
+        rockDown();
+      });
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.error).toMatch(/Could not finish this copy/);
+        expect(result.failures).toHaveLength(1);
+        expect(result.failures[0]).toMatch(/^Sermon · Detail: Some items failed to save\. This row was put back to how it was\.$/);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.value(501, 'DESCRIPTION')).toBe('<p>Typed by someone else</p>');
+    });
+
+    it('does not overwrite a newer person written by someone else, even when the display text still shows the copied name', async () => {
+      seedTarget({ DURATION: '25', PLATFORM: GUID }, 'Keep This Person');
+      fakeRock.setValue(3, 'PLATFORM', 'Jo Leader');
+      const NEWER = '9a8b7c6d-1111-4222-8333-444455556666';
+      const restore = interceptWrite(attribute('DESCRIPTION'), () => {
+        // The newer editor's GUID is stored, but the display text beside it still names the copied person.
+        fakeRock.setValue(501, 'PLATFORM', NEWER, 'Jo Leader');
+        rockDown();
+      });
+      try {
+        const result = await copy(['3:DURATION', '3:PLATFORM'], true);
+        expect(result.failures[0]).toMatch(/Left as someone else changed it: .+\.$/);
+        expect(result.failures[0]).not.toMatch(/^.*Left as someone else changed it: Duration/);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'PLATFORM')).toBe(NEWER);
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.writes.some(({ url, body }) => url === `/AttributeValues/${valueId(501, 'PLATFORM')}` && (body as any)?.Value === GUID)).toBe(false);
     });
 
     it('re-checks the live value as the last step before writing, so an edit made after the rollback first looked is kept', async () => {

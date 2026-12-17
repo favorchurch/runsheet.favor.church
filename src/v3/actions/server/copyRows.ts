@@ -31,8 +31,6 @@ const FATAL_REASONS = new Set(['unauthorized', 'rock-error']);
 interface CopiedField {
   label: string;
   write: CopiedFieldWrite;
-  /** True once the save reported success; false when the save ended in an error and may or may not have landed. */
-  confirmed: boolean;
 }
 
 function sentence(text: string): string {
@@ -41,32 +39,28 @@ function sentence(text: string): string {
 
 /** Takes back, newest first, the fields already copied to one row, and says in plain words how that went. */
 async function putRowBack(ctx: PlanWriteContext, fields: readonly CopiedField[]): Promise<string> {
-  const outcomes: Array<{ field: CopiedField; outcome: RollbackOutcome }> = [];
-  for (const field of [...fields].reverse()) {
+  const outcomes: Array<{ label: string; outcome: RollbackOutcome }> = [];
+  for (const { label, write } of [...fields].reverse()) {
     let outcome: RollbackOutcome;
     try {
-      outcome = await rollbackCopiedField(ctx, field.write);
+      outcome = await rollbackCopiedField(ctx, write);
     } catch {
       outcome = 'unknown';
     }
-    outcomes.push({ field, outcome });
+    outcomes.push({ label, outcome });
   }
-  const labels = (outcome: RollbackOutcome, confirmedOnly = false) => outcomes
-    .filter((entry) => entry.outcome === outcome && (!confirmedOnly || entry.field.confirmed))
-    .map((entry) => entry.field.label);
+  const labels = (outcome: RollbackOutcome) => outcomes.filter((entry) => entry.outcome === outcome).map((entry) => entry.label);
   const stillHold = labels('still-held');
   const mayHold = labels('unknown');
-  if (stillHold.length || mayHold.length) {
-    return [
-      'This row could not be fully put back.',
-      stillHold.length ? `Still holds copied values: ${stillHold.join(', ')}.` : '',
-      mayHold.length ? `May still hold copied values: ${mayHold.join(', ')}.` : '',
-    ].filter(Boolean).join(' ');
-  }
-  const kept = labels('not-held', true);
+  const changed = labels('changed');
+  const restored = labels('restored');
+  const others = restored.length > 0 && changed.length + stillHold.length + mayHold.length > 0;
   return [
-    labels('restored').length ? 'This row was put back to how it was.' : '',
-    kept.length ? `Left as someone else changed it: ${kept.join(', ')}.` : '',
+    stillHold.length || mayHold.length ? 'This row could not be fully put back.' : '',
+    stillHold.length ? `Still holds copied values: ${stillHold.join(', ')}.` : '',
+    mayHold.length ? `May still hold copied values: ${mayHold.join(', ')}.` : '',
+    restored.length ? (others ? 'The other copied fields were put back to how they were.' : 'This row was put back to how it was.') : '',
+    changed.length ? `Left as someone else changed it: ${changed.join(', ')}.` : '',
   ].filter(Boolean).join(' ');
 }
 
@@ -166,22 +160,23 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
           } catch {
             // A lost copy lease or an unexpected error: stop, but only after this row is put back.
           }
-          const attempt = trace.attempt && { label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } };
+          // Set only once a Rock write was confirmed or may have been sent: a save that stopped first has none.
+          const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged';
+          if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
           if (saved?.status === 'saved') {
             saves += 1;
-            // A save reported unchanged was not written by this copy, so it is never taken back.
-            if (attempt && saved.history.reason !== 'unchanged') copied.push({ ...attempt, confirmed: true });
             continue;
           }
-          // An errored save may still have landed in Rock, so it is checked with the rest.
-          if (attempt) copied.push({ ...attempt, confirmed: false });
+          // A Rock write that errored stops the copy even when the read-back then showed another value.
           halt = !saved
             ? { label: field.label, message: interrupted, fatal: true }
-            : {
-              label: field.label,
-              message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.error,
-              fatal: saved.status === 'failed' && FATAL_REASONS.has(saved.reason),
-            };
+            : saved.status === 'conflict' && trace.rockError
+              ? { label: field.label, message: trace.rockError, fatal: true }
+              : {
+                label: field.label,
+                message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.error,
+                fatal: saved.status === 'failed' && FATAL_REASONS.has(saved.reason),
+              };
           break;
         }
         if (!halt) {
