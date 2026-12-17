@@ -1,0 +1,253 @@
+/*
+ * Leader editor (R3c): the picker, an assignee's actions and their review. A bottom sheet under 720
+ * (460 wide at most, 90dvh high, title and close pinned), a centred dialog from 720. Tokens only,
+ * apart from 1px hairlines, the 180ms fade and 10px rise and the 720 split that the stamped design
+ * names. Opacity and transform are the only things that move.
+ */
+body:has(.v3-le-layer) {
+  overflow: hidden;
+}
+.v3 .v3-le-layer {
+  --le-dur: 180ms;
+  --le-rise: 10px;
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  background: var(--scrim);
+  /* The layer fills the viewport, so its width decides sheet or dialog (a media query could not name 720). */
+  container-type: inline-size;
+  animation: v3-le-fade var(--le-dur) var(--ease);
+}
+.v3 .v3-le-frame {
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s4);
+}
+.v3 .v3-le-sheet {
+  width: min(calc(var(--s7) * 9 + var(--s5) + var(--s1)), 100%);
+  max-height: 90dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+  color: var(--ink);
+  border-radius: var(--r2);
+  box-shadow: var(--shadow);
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  font-size: var(--t-m);
+  animation: v3-le-rise var(--le-dur) var(--ease);
+}
+.v3 .v3-le-sheet:focus-visible,
+.v3 .v3-le-sheet :focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+@keyframes v3-le-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes v3-le-rise {
+  from {
+    opacity: 0;
+    transform: translateY(var(--le-rise));
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-le-layer,
+  .v3 .v3-le-sheet {
+    animation: none;
+  }
+}
+[data-motion='reduced'] .v3-le-layer,
+[data-motion='reduced'] .v3-le-sheet {
+  animation: none;
+}
+/* Under 720: docked to the bottom edge. */
+@container (max-width: 719px) {
+  .v3 .v3-le-frame {
+    align-items: flex-end;
+    padding: 0;
+  }
+  .v3 .v3-le-sheet {
+    border-radius: var(--r2) var(--r2) 0 0;
+  }
+}
+
+/* Title and close stay put while the body scrolls. */
+.v3 .v3-le-h {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+  padding: var(--s2) var(--s2) var(--s2) var(--s4);
+  background: var(--surface);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-le-h h2 {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--t-l);
+  font-weight: 700;
+  line-height: 1.25;
+}
+.v3 .v3-le-h h2:focus {
+  outline: none;
+}
+.v3 .v3-le-b {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--s3);
+  padding: var(--s4) var(--s4) max(var(--s4), env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-le-ctx {
+  color: var(--muted);
+  font-weight: 700;
+}
+.v3 .v3-le-b p {
+  margin: 0;
+}
+.v3 .v3-le-muted {
+  color: var(--muted);
+}
+.v3 .v3-le-who {
+  font-weight: 700;
+}
+
+/* people lists */
+.v3 .v3-le-sec h3 {
+  margin: 0 0 var(--s2);
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+.v3 .v3-le-choice {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: calc(var(--touch) + var(--s2));
+  padding: calc(var(--s2) + var(--s1) / 2) 0;
+  border-top: 1px solid var(--rule);
+  text-align: left;
+}
+.v3 .v3-le-choice-t {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+  justify-items: start;
+}
+.v3 .v3-le-choice small {
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .v3 .v3-le-choice:hover:not(:disabled) {
+    background: var(--bg);
+  }
+}
+.v3 .v3-le-note-conflict {
+  color: var(--warn);
+}
+.v3 .v3-le-note-blackout {
+  color: var(--muted);
+  font-weight: 400;
+}
+/* A blackout reads as a muted sage row, the name struck, and cannot be chosen. */
+.v3 .v3-le-choice:disabled {
+  padding-inline: var(--s2);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--t-s);
+  cursor: default;
+  opacity: 1;
+}
+.v3 .v3-le-away {
+  text-decoration: line-through;
+}
+.v3 .v3-le-search {
+  display: grid;
+  gap: var(--s2);
+}
+.v3 .v3-le-search label,
+.v3 .v3-le-field label {
+  font-weight: 700;
+}
+.v3 .v3-le-search .v3-inp,
+.v3 .v3-le-field .v3-inp {
+  width: 100%;
+  border-color: var(--muted);
+  font-size: var(--t-b);
+}
+.v3 .v3-le-field {
+  display: grid;
+  gap: var(--s1);
+}
+.v3 .v3-le-results {
+  display: grid;
+  gap: var(--s3);
+}
+.v3 .v3-le-stale {
+  opacity: 0.6;
+}
+.v3 .v3-le-sk {
+  display: grid;
+  gap: var(--s2);
+}
+.v3 .v3-le-sk i {
+  display: block;
+  height: calc(var(--touch) + var(--s2));
+  border-radius: var(--r1);
+  background: var(--sunk);
+}
+.v3 .v3-le-fail {
+  display: grid;
+  gap: var(--s3);
+  justify-items: start;
+}
+
+/* actions and review */
+.v3 .v3-le-actions-col {
+  display: grid;
+  gap: var(--s2);
+}
+.v3 .v3-le-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--s2);
+}
+.v3 .v3-le-actions .v3-btn {
+  flex: none;
+}
+.v3 .v3-le-alert {
+  padding: var(--s3);
+  border-radius: var(--r1);
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+.v3 .v3-le-alert-bad {
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.v3 .v3-le-offline {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+.v3 .v3-le-saving {
+  display: grid;
+  gap: var(--s2);
+}
+.v3 .v3-le-saving [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  font-weight: 700;
+}
