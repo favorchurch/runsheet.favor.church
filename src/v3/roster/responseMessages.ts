@@ -16,6 +16,8 @@ export const READ_BACK_FAILED = 'Could not confirm your response with Rock. Refr
 export const WRITE_FAILED = 'Rock did not accept your response. Nothing changed.';
 export const WRITE_UNCONFIRMED = 'Rock did not record your response. Try again.';
 export const NOT_SENT = 'Rock did not confirm your response.';
+export const REFUSED_TAG = 'Response not saved';
+export const UNCONFIRMED_TAG = 'Response unconfirmed';
 
 /** The server's sentences for a past service and a changed assignment. rosterActions sends them; fixtures reuse them. */
 export const PAST_SERVICE_MESSAGE = 'This service has already happened, so the response can no longer change.';

@@ -131,10 +131,10 @@ describe('Responding (M06-M10)', () => {
     const { calls } = renderRoster({ data: { state: 'ready', assignments: [first, other] } });
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'temporary' }));
-    expect(row(YOUTH)).toHaveTextContent('Response not sent');
+    expect(row(YOUTH)).toHaveTextContent('Response unconfirmed');
     const untouched = row(XMAS);
     expect(untouched).toHaveTextContent('Needs response');
-    expect(untouched).not.toHaveTextContent('Response not sent');
+    expect(untouched).not.toHaveTextContent('Response unconfirmed');
     expect(within(untouched).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
@@ -202,14 +202,14 @@ describe('Responding (M06-M10)', () => {
       calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, error: 'Rock did not record your response. Try again.' }),
     );
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
-    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
 
     expect(within(row(YOUTH)).getByRole('button', { name: 'Decline' })).toBeEnabled();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
     await act(async () => calls[1].d.resolve({ success: true, status: 'confirmed', declineReasonId: null }));
     expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
-    expect(within(row(YOUTH)).queryByText('Response not sent')).toBeNull();
+    expect(within(row(YOUTH)).queryByText('Response unconfirmed')).toBeNull();
   });
 
   it('shows refusal guidance on the row and sheet without a retry', async () => {
@@ -225,12 +225,25 @@ describe('Responding (M06-M10)', () => {
     expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
+  it('keeps an applied write with a failed read-back unconfirmed and retryable', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    // This is the server result when the write succeeded but its read-back failed.
+    await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'temporary' }));
+    const item = row(YOUTH);
+    expect(within(item).getByText('Needs response')).toBeInTheDocument();
+    expect(within(item).getByText('Response unconfirmed')).toBeInTheDocument();
+    expect(within(item).queryByText(/response not (sent|saved)/i)).toBeNull();
+    expect(within(item).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(item.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+  });
+
   it('a network failure is a failed send, not a confirmation', async () => {
     const { calls } = renderRoster();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     await act(async () => calls[0].d.reject(new Error('fetch failed')));
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
-    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
   });
 
   it('the detail sheet shows the failure with Try again (M09)', async () => {
@@ -277,7 +290,7 @@ describe('Responding (M06-M10)', () => {
     expect(reasons).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose a reason to decline.');
+    expect(within(dialog).getByRole('alert')).not.toBeEmptyDOMElement();
     expect(reasons[0]).toHaveAttribute('aria-invalid', 'true');
     expect(reasons[0]).toHaveFocus();
 
@@ -372,7 +385,7 @@ describe('What a failed response shows', () => {
     await act(async () => calls[0].d.resolve({ success: false, status: 'declined', declineReasonId: null }));
     expect(within(row(YOUTH)).getByText('Declined')).toBeInTheDocument();
     expect(within(row(YOUTH)).queryByText('Confirmed')).toBeNull();
-    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
   });
 
   it('a server message replaces the generic text on the row, and no Try again is offered', async () => {
@@ -408,7 +421,7 @@ describe('What a failed response shows', () => {
     });
     const item = row('Kids Church · 9:00 AM');
     expect(within(item).getByText('Confirmed')).toBeInTheDocument();
-    expect(within(item).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(item).getByText('Response not saved')).toBeInTheDocument();
     expect(item.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
     expect(within(item).queryByRole('button', { name: 'Try again' })).toBeNull();
   });

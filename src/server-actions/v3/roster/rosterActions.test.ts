@@ -405,7 +405,9 @@ describe('respondToAssignment', () => {
       return fakeGet(url, params);
     }) as any);
     const res = await respondToAssignment({ attendanceId: 501, response: 'accept' });
-    expect(res).toMatchObject({ success: false, status: 'needs-response' });
+    expect(mockPut).toHaveBeenCalledTimes(1);
+    expect(statusOf(501).RSVP).toBe(1);
+    expect(res).toMatchObject({ success: false, status: 'needs-response', failureKind: 'temporary' });
     expect(res.error).toBe(READ_BACK_FAILED);
   });
 

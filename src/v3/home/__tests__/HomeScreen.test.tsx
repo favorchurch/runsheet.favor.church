@@ -186,7 +186,7 @@ describe('Needs your response', () => {
     const list = screen.getByRole('heading', { name: 'Needs your response (3)' }).nextElementSibling as HTMLElement;
     await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
     expect(screen.getByRole('heading', { name: 'Needs your response (3)' })).toBeInTheDocument();
-    expect(within(list).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(list).getByText('Response unconfirmed')).toBeInTheDocument();
     await act(async () => fireEvent.click(within(list).getAllByRole('button', { name: 'Accept' })[0]));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
   });

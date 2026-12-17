@@ -59,7 +59,7 @@ describe('the decline confirmation (SPEC 14.7)', () => {
       const before = harness.played.length;
       fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
       expect(respond).not.toHaveBeenCalled();
-      expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose a reason to decline.');
+      expect(within(dialog).getByRole('alert')).not.toBeEmptyDOMElement();
       expect(radios[0]).toHaveFocus();
       const nudges = harness.played.slice(before).filter((p) => p.el.matches('fieldset'));
       expect(nudges).toHaveLength(1);

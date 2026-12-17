@@ -25,7 +25,7 @@ import {
   type MyAssignment,
   type ResponseUi,
 } from './model';
-import { canRetry, responseFailureMessage } from './responseMessages';
+import { canRetry, REFUSED_TAG, responseFailureMessage, UNCONFIRMED_TAG } from './responseMessages';
 import { useSwipeHost } from './swipeHost';
 import { useAssignmentSwipe, type SwipeSide } from './useAssignmentSwipe';
 
@@ -118,15 +118,15 @@ export function StatusTag({
   );
 }
 
-export function NotSentTag() {
+export function NotSentTag({ ui }: { ui: Extract<ResponseUi, { phase: 'failed' }> }) {
   return (
     <Tag tone="bad" icon={<ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />}>
-      Response not sent
+      {ui.failureKind === 'refused' ? REFUSED_TAG : UNCONFIRMED_TAG}
     </Tag>
   );
 }
 
-/** "Your response was not sent." with the status it kept and Try again (M09). */
+/** Failure guidance and, when useful, a retry action. */
 export function NotSentNote({
   ui,
   onRetry,
@@ -334,7 +334,7 @@ export function AssignmentItem({
               {actions ? (
                 <span className="v3-asg-tags">
                   <StatusTag status={a.status} sending={sending} />
-                  {failed ? <NotSentTag /> : null}
+                  {failed ? <NotSentTag ui={ui} /> : null}
                 </span>
               ) : null}
             </span>
