@@ -308,17 +308,14 @@ export interface CopiedFieldBefore {
 /**
  * A write a copy made, or may have made, to one field. `before` is what a fresh read found right
  * before the first request went out. `wrote` is the stored attribute value read back after it that
- * is provably this write's, so a later check compares stored values and never display text. It stays
- * unset when Rock's stored form could not be matched to what was sent (a person cell), and a rollback
- * then treats the field as unconfirmed instead of guessing.
+ * was read while the field lease was held, so a later check compares stored values and never display
+ * text. It stays unset when the read-back could not be confirmed under the lease.
  */
 export interface SaveAttempt {
   key: string;
   kind: PlanFieldKind;
   before: CopiedFieldBefore;
   wrote?: string;
-  /** A person read-back differed from the submitted value, so its identity cannot be attributed to this copy. */
-  personReadBackUnproven?: boolean;
   /** True once Rock confirmed a write to this field; false when a request may have been sent and not answered. */
   confirmed: boolean;
 }
@@ -350,10 +347,14 @@ interface FieldWriteStep {
   send: () => Promise<unknown>;
 }
 
+function copiedAttributeId(kind: PlanFieldKind, key: string, columns: readonly DynamicAttributeColumn[]): number | undefined {
+  const attributeKey = kind === 'title' ? TITLE_FIELD_KEY : key;
+  return columns.find((column) => column.key === attributeKey)?.id ?? (kind === 'duration' ? FALLBACK_DURATION_ATTRIBUTE_ID : undefined);
+}
+
 /** The requests that write one field of an existing item, as rockBulkSaveRunsheetItems would send them. */
 async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[]): Promise<FieldWriteStep[]> {
-  const attributeKey = kind === 'title' ? TITLE_FIELD_KEY : key;
-  const attributeId = columns.find((column) => column.key === attributeKey)?.id ?? (kind === 'duration' ? FALLBACK_DURATION_ATTRIBUTE_ID : undefined);
+  const attributeId = copiedAttributeId(kind, key, columns);
   const stored = kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value;
   const steps: FieldWriteStep[] = [];
   if (kind === 'title') {
@@ -508,21 +509,10 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   let readBack: RockItem | null;
   const attributeKey = kind === 'title' ? TITLE_FIELD_KEY : key;
   const attempt: SaveAttempt = { key, kind, before: beforeOf(item, kind, key), confirmed: false };
-  /**
-   * Notes the stored value Rock holds right after this write, when it is this write's. A person cell's
-   * display text can lag its stored value, so only the stored value itself identifies the write there:
-   * anything else leaves the identity unproven and a rollback will not write over it.
-   */
+  // Classic-editor writes can race between our write and this read-back (issue #253).
+  // Only call after confirming the lease still holds following the read.
   const noteWrote = (row: RockItem) => {
-    if (!trace) return;
-    const stored = storedRaw(row, attributeKey);
-    if (kind === 'person') {
-      if (stored === input.value) attempt.wrote = stored;
-      else {
-        delete attempt.wrote;
-        attempt.personReadBackUnproven = true;
-      }
-    } else if (reflectsThisWrite(storedValue(row, kind, key))) attempt.wrote = stored;
+    if (trace?.attempt) attempt.wrote = storedRaw(row, attributeKey);
   };
   try {
     await checkLease();
@@ -548,8 +538,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
         const committed = await readItem(item.Id).catch(() => null);
         await checkLease();
         if (committed?.ContentChannelId === ctx.channelId) {
-          noteWrote(committed);
           const stored = storedValue(committed, kind, key);
+          // A failed request may not have landed; do not attribute an unrelated value to it.
+          if (reflectsThisWrite(stored)) noteWrote(committed);
           const partialTitle = kind === 'title' && confirmed.length === 1;
           if (!partialTitle && reflectsThisWrite(stored)) return finishSavedField(ctx, item, kind, key, current.display, committed);
           if (!stored.candidates.some((candidate) => fieldValuesEqual(kind, current.display, candidate))) {
@@ -562,9 +553,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     if (writeError) throw writeError;
     await checkLease();
     readBack = await readItem(item.Id);
+    await checkLease();
     if (!readBack) return failure('not-found', DELETED_ITEM_ERROR);
     noteWrote(readBack);
-    await checkLease();
   } catch (error) {
     if (!(error instanceof FieldLeaseLost) || confirmed.length === 0) throw error;
     let previous = current.display;
@@ -576,7 +567,6 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     try {
       const fresh = await readItem(item.Id);
       if (fresh?.ContentChannelId === ctx.channelId) {
-        noteWrote(fresh);
         const saved = storedValue(fresh, kind, key);
         const complete = kind !== 'title' || confirmed.length >= 2;
         if (complete && reflectsThisWrite(saved)) {
@@ -620,10 +610,14 @@ type PartState = 'held' | 'unchanged' | 'changed' | 'unknown';
  * wrote, it may be this copy's value in another form, so it is unknown rather than someone else's.
  */
 function partState(equal: (a: string, b: string) => boolean, live: string, before: string, written: string, wrote: string | undefined, person: boolean): PartState {
+  if (wrote !== undefined) {
+    if (live === before) return 'unchanged';
+    return live === wrote ? 'held' : 'changed';
+  }
   if (equal(before, written)) return 'unchanged';
-  if (equal(live, wrote ?? written)) return 'held';
+  if (equal(live, written)) return 'held';
   if (equal(live, before)) return 'unchanged';
-  return person && wrote === undefined ? 'unknown' : 'changed';
+  return person ? 'unknown' : 'changed';
 }
 
 const ROLLBACK_PRIORITY: RollbackOutcome[] = ['still-held', 'unknown', 'changed', 'restored', 'unchanged'];
@@ -638,7 +632,7 @@ const ROLLBACK_PRIORITY: RollbackOutcome[] = ['still-held', 'unknown', 'changed'
  * before nor the copied one is reported as changed by someone else, never as restored.
  */
 export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFieldWrite): Promise<RollbackOutcome> {
-  const { itemId, key, kind, before, written, wrote, confirmed, personReadBackUnproven } = write;
+  const { itemId, key, kind, before, written, wrote, confirmed } = write;
   const release = await acquireFieldLock(ctx.channelId, itemId, key);
   if (!release) return 'unknown';
   let patched = false;
@@ -651,7 +645,7 @@ export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFi
 
     // What the writes need is looked up first: these are not the live values being checked.
     const attributeKey = kind === 'title' ? TITLE_FIELD_KEY : key;
-    const attributeId = (await readItemColumns(ctx.channelId, first.ContentChannelTypeId)).find((column) => column.key === attributeKey)?.id;
+    const attributeId = copiedAttributeId(kind, key, await readItemColumns(ctx.channelId, first.ContentChannelTypeId));
     const valueRows = attributeId
       ? ((await rockGet('/AttributeValues', { $filter: `EntityId eq ${itemId} and AttributeId eq ${attributeId}` }, NO_CACHE)) as Array<{ Id: number }> | null)
       : null;
@@ -661,7 +655,6 @@ export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFi
     const parts: Array<{ state: (row: RockItem) => PartState; patch?: () => Promise<unknown> }> = [{
       state: (row) => {
         const live = storedRaw(row, attributeKey);
-        if (kind === 'person' && personReadBackUnproven) return live === before.value ? 'unchanged' : 'unknown';
         return partState(sameValue, live, before.value, written, wrote, kind === 'person');
       },
       patch: valueRowId ? () => rockPatch(`/AttributeValues/${valueRowId}`, { Value: before.value }) : undefined,
@@ -687,8 +680,8 @@ export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFi
       if (live.ContentChannelId !== ctx.channelId) { outcomes.push('unknown'); continue; }
       const state = part.state(live);
       if (state !== 'held') {
-        // A copy that may not have landed has nothing to take back from a value that is neither of its two.
-        outcomes.push(state === 'changed' ? (confirmed ? 'changed' : 'unchanged') : state === 'unknown' ? 'unknown' : 'unchanged');
+        // Without a confirmed write or read-back, a different value may predate the copy.
+        outcomes.push(state === 'changed' ? (confirmed || wrote !== undefined ? 'changed' : 'unchanged') : state === 'unknown' ? 'unknown' : 'unchanged');
         continue;
       }
       if (!part.patch) { outcomes.push('still-held'); continue; }

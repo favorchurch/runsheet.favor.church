@@ -154,17 +154,20 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
         for (const { field, base } of selectedCopyUpdates(row, replacements)) {
           const trace: SaveTrace = {};
           let saved: Awaited<ReturnType<typeof runSaveField>> | null = null;
+          let copyLeaseLost = false;
           try {
             await checkLease();
             saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue: base.raw, value: field.raw }, row.identity, trace);
+            await checkLease();
           } catch {
             // A lost copy lease or an unexpected error: stop, but only after this row is put back.
+            copyLeaseLost = saved !== null;
           }
           // Set just before a Rock request that writes the field went out: a save that stopped first has none.
           // A field reported as saved without a change was not written by this copy, unless Rock errored on the way.
           const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged' && !trace.rockError;
           if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
-          if (saved?.status === 'saved' && !trace.rockError) {
+          if (saved?.status === 'saved' && !trace.rockError && !copyLeaseLost) {
             saves += 1;
             continue;
           }
@@ -176,7 +179,7 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
               : {
                 label: field.label,
                 message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.status === 'failed' ? saved.error : interrupted,
-                fatal: saved.status === 'failed' && FATAL_REASONS.has(saved.reason),
+                fatal: copyLeaseLost || (saved.status === 'failed' && FATAL_REASONS.has(saved.reason)),
               };
           break;
         }

@@ -1232,13 +1232,17 @@ describe('runSaveField trace for a copy', () => {
     expect(fakeRock.value(3, 'DURATION')).toBe('30');
   });
 
-  it('records no stored identity for a person write when another GUID is stored while the display text still names the copied person', async () => {
+  it('records no stored identity when the lease is lost before a newer person GUID is read back', async () => {
+    const lease = fakeLease();
     const NEWER = '9a8b7c6d-1111-4222-8333-444455556666';
     fakeRock.setValue(2, 'PLATFORM', GUID, 'Jo Leader');
     const { patch } = fakeRock;
     fakeRock.patch = async (url, body) => {
       const done = await patch(url, body);
-      if (/^\/AttributeValues\/\d+$/.test(url)) fakeRock.setValue(2, 'PLATFORM', NEWER, 'Sam Leader');
+      if (/^\/AttributeValues\/\d+$/.test(url)) {
+        lease.expire();
+        fakeRock.setValue(2, 'PLATFORM', NEWER, 'Sam Leader');
+      }
       return done;
     };
     const trace: SaveTrace = {};
@@ -1254,6 +1258,70 @@ describe('runSaveField trace for a copy', () => {
     if (!gate.ok) throw new Error(gate.failure.error);
     expect(await rollbackCopiedField(gate.ctx, { ...trace.attempt!, itemId: 2, written: 'Sam Leader' })).toBe('unknown');
     expect(fakeRock.value(2, 'PLATFORM')).toBe(NEWER);
+  });
+
+  it('does not record a person read-back if the lease expires during that read', async () => {
+    const lease = fakeLease();
+    const NEWER = '9a8b7c6d-1111-4222-8333-444455556666';
+    fakeRock.setValue(2, 'PLATFORM', GUID, 'Jo Leader');
+    const { get, patch } = fakeRock;
+    let written = false;
+    fakeRock.patch = async (url, body) => {
+      const result = await patch(url, body);
+      if (/^\/AttributeValues\/\d+$/.test(url)) written = true;
+      return result;
+    };
+    fakeRock.get = async (url, params) => {
+      const result = await get(url, params);
+      if (written && isItemRead(url, params, 2)) {
+        written = false;
+        lease.expire();
+        fakeRock.setValue(2, 'PLATFORM', NEWER, 'Sam Leader');
+      }
+      return result;
+    };
+    const trace: SaveTrace = {};
+    try {
+      await run({ itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: 'Sam Leader' }, trace);
+    } finally {
+      fakeRock.get = get;
+      fakeRock.patch = patch;
+    }
+    expect(trace.attempt?.wrote).toBeUndefined();
+    const { gateEdit, rollbackCopiedField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    expect(await rollbackCopiedField(gate.ctx, { ...trace.attempt!, itemId: 2, written: 'Sam Leader' })).toBe('unknown');
+    expect(fakeRock.value(2, 'PLATFORM')).toBe(NEWER);
+  });
+
+  it('reports a newer value after a confirmed read-back of an errored write', async () => {
+    fakeRock.setValue(3, 'DURATION', '50');
+    const { gateEdit, rollbackCopiedField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    expect(await rollbackCopiedField(gate.ctx, { itemId: 3, key: 'DURATION', kind: 'duration', before: { value: '35' }, written: '40', wrote: '40', confirmed: false })).toBe('changed');
+    expect(fakeRock.value(3, 'DURATION')).toBe('50');
+  });
+
+  it('restores Duration using the fallback attribute ID when the column is missing', async () => {
+    const { get } = fakeRock;
+    fakeRock.get = async (url, params) => {
+      const result = await get(url, params);
+      return url === '/Attributes' ? result.filter((attr: { Key: string }) => attr.Key !== 'DURATION') : result;
+    };
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'saved' });
+      expect(fakeRock.value(3, 'DURATION')).toBe('40');
+      const { gateEdit, rollbackCopiedField } = await import('./operations');
+      const gate = await gateEdit(MNL_CHANNEL);
+      if (!gate.ok) throw new Error(gate.failure.error);
+      expect(await rollbackCopiedField(gate.ctx, { ...trace.attempt!, itemId: 3, written: '40' })).toBe('restored');
+      expect(fakeRock.value(3, 'DURATION')).toBe('35');
+    } finally {
+      fakeRock.get = get;
+    }
   });
 
   it('names a person write whose stored identity could not be read back as unconfirmed, and writes nothing, when Rock stores a different GUID', async () => {

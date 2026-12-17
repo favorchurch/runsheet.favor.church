@@ -183,13 +183,48 @@ describe('a row whose copy fails part way', () => {
 
   it('takes the row back when the copy lease is lost between fields', async () => {
     script({ attempt: duration, result: saved(21, 'DURATION') });
-    release.renew.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    release.renew.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     const result = await apply();
     expect(result.error).toMatch(/Could not finish this copy/);
     expect(save).toHaveBeenCalledTimes(1);
     expect(rollback).toHaveBeenCalledTimes(1);
     expect(result.failures[0]).toMatch(/^Sermon · Detail: The copy was interrupted\. This row was put back/);
     release.renew.mockResolvedValue(true);
+  });
+
+  it('puts back the last field when the copy lease expires during its save', async () => {
+    fixtures(twoRowTarget, targetName, twoRowSource, columns);
+    const single = { ...selection, itemIds: [14] };
+    const preview = await previewCopyRows(single);
+    if (!preview.success) throw new Error(preview.error);
+    script({ attempt: landed('DURATION', 'duration', '5'), result: saved(22, 'DURATION') });
+    release.renew.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    try {
+      const result = await applyCopyRows({ ...single, fingerprint: preview.preview.fingerprint, replaceFields: ['14:DURATION'] });
+      expect(result.updated).toBe(0);
+      expect(result.error).toMatch(/Could not finish this copy/);
+      expect(result.failures).toEqual(['Announcements · Duration: The copy was interrupted. This row was put back to how it was.']);
+      expect(rollback).toHaveBeenCalledWith({ channelId: 2, actor }, expect.objectContaining({ itemId: 22, key: 'DURATION' }));
+    } finally {
+      release.renew.mockResolvedValue(true);
+    }
+  });
+
+  it('keeps the original Rock failure when the copy lease also expires during the save', async () => {
+    fixtures(twoRowTarget, targetName, twoRowSource, columns);
+    const single = { ...selection, itemIds: [14] };
+    const preview = await previewCopyRows(single);
+    if (!preview.success) throw new Error(preview.error);
+    script({ attempt: landed('DURATION', 'duration', '5', false), rockError: 'Failed to save changes to Rock.', result: conflict(22, 'DURATION') });
+    release.renew.mockResolvedValueOnce(true).mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    try {
+      const result = await applyCopyRows({ ...single, fingerprint: preview.preview.fingerprint, replaceFields: ['14:DURATION'] });
+      expect(result.error).toBeDefined();
+      expect(result.failures).toEqual(['Announcements · Duration: Failed to save changes to Rock. This row was put back to how it was.']);
+      expect(rollback).toHaveBeenCalledTimes(1);
+    } finally {
+      release.renew.mockResolvedValue(true);
+    }
   });
 
   it('names the fields that still hold, or may still hold, copied values when a rollback fails, keeping the original failure', async () => {

@@ -244,33 +244,32 @@ describe('activity actions', () => {
       expect(personWrites.map(({ body }) => (body as any).Value)).toEqual(['Jo Leader', GUID]);
     });
 
-    it.each([
-      ['a different GUID', '9a8b7c6d-1111-4222-8333-444455556666', false],
-      ['a differently spaced value', ' Jo Leader ', false],
-      ['the submitted value after an unproven read-back', '9a8b7c6d-1111-4222-8333-444455556666', true],
-    ])('does not roll back a person when the read-back is %s', async (_label, readBack, changeBeforeRollback) => {
+    it('restores the prior alias GUID when Rock stores the copied person as a different alias GUID', async () => {
+      const copiedGuid = '9a8b7c6d-1111-4222-8333-444455556666';
       seedTarget({ DURATION: '25', PLATFORM: GUID }, 'Keep This Person');
       fakeRock.setValue(3, 'PLATFORM', 'Jo Leader');
-      const restorePerson = interceptWrite(attribute('PLATFORM'), () => {
-        // Model an unproven stored identity with display text that still names the copied person.
-        fakeRock.setValue(501, 'PLATFORM', readBack, 'Jo Leader');
-      }, true);
-      const restoreDetail = interceptWrite(attribute('DESCRIPTION'), () => {
-        if (changeBeforeRollback) fakeRock.setValue(501, 'PLATFORM', 'Jo Leader');
-        rockDown();
-      });
+      const { patch } = fakeRock;
+      fakeRock.patch = async (url, body) => {
+        const result = await patch(url, body);
+        if (attribute('PLATFORM')('PATCH', url, body) && body.Value === 'Jo Leader') {
+          // Rock encodes the submitted display name as a person alias GUID.
+          fakeRock.setValue(501, 'PLATFORM', copiedGuid, 'Jo Leader');
+        }
+        return result;
+      };
+      const restoreDetail = interceptWrite(attribute('DESCRIPTION'), rockDown);
       try {
         const result = await copy(['3:DURATION', '3:PLATFORM'], true);
         expect(result.updated).toBe(0);
         expect(result.error).toMatch(/Could not finish this copy/);
-        expect(result.failures).toEqual(['Sermon · Detail: The copy was interrupted. This row could not be fully put back. May still hold copied values: People. The other copied fields were put back to how they were.']);
+        expect(result.failures[0]).toMatch(/This row was put back to how it was\.$/);
       } finally {
         restoreDetail();
-        restorePerson();
+        fakeRock.patch = patch;
       }
-      expect(fakeRock.value(501, 'PLATFORM')).toBe(changeBeforeRollback ? 'Jo Leader' : readBack);
+      expect(fakeRock.value(501, 'PLATFORM')).toBe(GUID);
       expect(fakeRock.value(501, 'DURATION')).toBe('25');
-      expect(fakeRock.writes.filter(({ url }) => url === `/AttributeValues/${valueId(501, 'PLATFORM')}`).map(({ body }) => (body as any).Value)).toEqual(['Jo Leader']);
+      expect(fakeRock.writes.filter(({ url }) => url === `/AttributeValues/${valueId(501, 'PLATFORM')}`).map(({ body }) => (body as any).Value)).toEqual(['Jo Leader', GUID]);
     });
 
     it('restores an originally empty field to empty', async () => {
