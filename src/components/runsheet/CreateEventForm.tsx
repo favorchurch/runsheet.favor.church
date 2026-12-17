@@ -3,11 +3,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { HiArrowRight, HiPlus, HiXMark } from 'react-icons/hi2';
 import toast from 'react-hot-toast';
-import {
-  ALL_CAMPUSES,
-  RUNSHEET_CAMPUS_CODES,
-  type RunsheetCampusCode,
-} from '@/lib/runsheetCampus';
+import { allowedEventCampuses } from '@/lib/eventPermissions';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import {
   buildEventSessionTitle,
   findDuplicateSession,
@@ -24,17 +21,7 @@ import { EventMatchList } from './EventMatchList';
 const MAX_SESSIONS = 12;
 const SEARCH_DEBOUNCE_MS = 250;
 
-/**
- * Campuses the signed-in editor may create a special event for.
- * Fails closed when the scope is missing or empty.
- */
-export function allowedEventCampuses(
-  runsheetCampuses: string[] | undefined,
-): RunsheetCampusCode[] {
-  if (!runsheetCampuses?.length) return [];
-  if (runsheetCampuses.includes(ALL_CAMPUSES)) return [...RUNSHEET_CAMPUS_CODES];
-  return RUNSHEET_CAMPUS_CODES.filter((code) => runsheetCampuses.includes(code));
-}
+export { allowedEventCampuses };
 
 type ExistingSessionRecord =
   | { id: number; name: string; time?: string }

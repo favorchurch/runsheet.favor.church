@@ -1,18 +1,8 @@
 import type { ComponentType } from 'react';
+import type { EventPermissions } from '@/lib/eventPermissions';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 
-/** Which #149 event entries a person gets, derived from EventAccess with the classic rules. */
-export interface EventPermissions {
-  /** Campuses this viewer may suggest events for. Empty hides Suggest an event. */
-  suggestCampuses: RunsheetCampusCode[];
-  /** Campuses this editor may review suggestions for. Empty hides the review panel and link. */
-  reviewCampuses: RunsheetCampusCode[];
-  /** Special event create. */
-  canCreateEvent: boolean;
-  /** The edit scope CreateEventForm takes. */
-  createScope: string[];
-  homeCampus: RunsheetCampusCode | null;
-}
+export type { EventPermissions };
 
 /**
  * The event entry components, handed to a screen by its page client. Screens import only these

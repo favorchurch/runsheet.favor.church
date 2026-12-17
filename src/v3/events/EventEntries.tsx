@@ -4,33 +4,20 @@ import { CalendarDaysIcon, LightBulbIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { CreateEventForm, allowedEventCampuses } from '@/components/runsheet/CreateEventForm';
+import { CreateEventForm } from '@/components/runsheet/CreateEventForm';
+import { eventPermissions } from '@/lib/eventPermissions';
 import { EventSuggestionsPanel } from '@/components/runsheet/EventSuggestionsPanel';
 import { SuggestEventForm } from '@/components/runsheet/SuggestEventButton';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { countPendingEventSuggestions } from '@/server-actions/eventSuggestions';
 import { Button, Dialog } from '@/v3/ui';
-import type { EventAccess } from './access';
 import type { EventEntryUi, EventPermissions } from './types';
 
 /**
  * The #149 non-Sunday event flows inside V3: the classic SuggestEventForm, CreateEventForm and
  * EventSuggestionsPanel mounted in V3 dialogs. Same components, same server actions.
  */
-const NONE: EventPermissions = { suggestCampuses: [], reviewCampuses: [], canCreateEvent: false, createScope: [], homeCampus: null };
-
-/** The same rules as the classic RunsheetManager (growOnly, templateCampuses, suggestCampuses, Special event). */
-export function eventPermissions(access?: EventAccess | null): EventPermissions {
-  if (!access) return NONE;
-  const growOnly = !access.fullEditor;
-  return {
-    suggestCampuses: growOnly ? allowedEventCampuses(access.viewScope) : [],
-    reviewCampuses: growOnly ? [] : allowedEventCampuses(access.editScope),
-    canCreateEvent: access.canEdit && !growOnly && access.editScope.length > 0,
-    createScope: access.editScope,
-    homeCampus: access.homeCampus,
-  };
-}
+export { eventPermissions };
 
 const servicePath = (channelId: number) => `/services/${channelId}`;
 
