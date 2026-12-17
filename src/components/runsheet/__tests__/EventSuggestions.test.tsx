@@ -200,7 +200,7 @@ describe('viewer suggests an event', () => {
     fireEvent.click(await screen.findByRole('button', { name: /suggest one/i }));
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
 
-    const suggestBtn = await screen.findByRole('button', { name: /suggest this event: prayer night/i });
+    const suggestBtn = await screen.findByRole('button', { name: /suggest this one: prayer night/i });
     fireEvent.click(suggestBtn);
 
     await waitFor(() =>
@@ -248,10 +248,10 @@ describe('viewer suggests an event', () => {
 
     fireEvent.click(await screen.findByRole('button', { name: /suggest one/i }));
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
-    fireEvent.click(await screen.findByRole('button', { name: /suggest this event: prayer night/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /suggest this one: prayer night/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Event suggestions are unavailable right now.');
-    fireEvent.click(screen.getByRole('button', { name: /suggest this event: prayer night/i }));
+    fireEvent.click(screen.getByRole('button', { name: /suggest this one: prayer night/i }));
     await waitFor(() => expect(mockSuggest).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('status')).toHaveTextContent(/editors will review/);
   });
@@ -310,7 +310,7 @@ describe('viewer suggests an event', () => {
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
     fireEvent.click(await screen.findByRole('button', { name: /open prayer night 7pm/i }));
     expect(onSelectChannel).toHaveBeenCalledWith(77);
-    expect(screen.queryByRole('button', { name: /suggest this event: /i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /suggest this one: /i })).not.toBeInTheDocument();
   });
 });
 

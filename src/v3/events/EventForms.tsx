@@ -376,12 +376,12 @@ function SuggestMatchButton({ match, send }: { match: EventMatch; send: SuggestE
   return (
     <div className="v3-ev-suggest">
       <Button
-        aria-label={`Suggest this event: ${match.title}`}
+        aria-label={`Suggest this one: ${match.title}`}
         icon={<LightBulbIcon aria-hidden="true" className="v3-ic-s" />}
         disabled={state.type === 'sending'}
         onClick={suggest}
       >
-        {state.type === 'sending' ? 'Sending…' : 'Suggest this event'}
+        {state.type === 'sending' ? 'Sending…' : 'Suggest this one'}
       </Button>
       {state.type === 'error' ? (
         <p role="alert" className="v3-err">

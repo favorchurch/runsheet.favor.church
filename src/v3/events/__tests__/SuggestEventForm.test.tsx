@@ -93,7 +93,7 @@ describe('V3SuggestEventForm', () => {
     renderForm();
 
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
-    fireEvent.click(await screen.findByRole('button', { name: /suggest this event: prayer night/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /suggest this one: prayer night/i }));
 
     await waitFor(() =>
       expect(suggestEvent).toHaveBeenCalledWith({
@@ -107,6 +107,15 @@ describe('V3SuggestEventForm', () => {
       }),
     );
     expect(await screen.findByRole('status')).toHaveTextContent(/already awaiting review by MNL editors/);
+  });
+
+  it('shows the visible label "Suggest this event" once when a Rock match is listed', async () => {
+    searchEvents.mockResolvedValue({ success: true, matches: [rockMatch] });
+    renderForm();
+
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
+    await screen.findByRole('button', { name: /suggest this one: prayer night/i });
+    expect(screen.getAllByText('Suggest this event')).toHaveLength(1);
   });
 
   it('says an existing pending suggestion keeps its original details when new times and venue are typed', async () => {
@@ -137,10 +146,10 @@ describe('V3SuggestEventForm', () => {
     renderForm();
 
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
-    fireEvent.click(await screen.findByRole('button', { name: /suggest this event: prayer night/i }));
+    fireEvent.click(await screen.findByRole('button', { name: /suggest this one: prayer night/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Event suggestions are unavailable right now.');
-    fireEvent.click(screen.getByRole('button', { name: /suggest this event: prayer night/i }));
+    fireEvent.click(screen.getByRole('button', { name: /suggest this one: prayer night/i }));
     await waitFor(() => expect(suggestEvent).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('status')).toHaveTextContent(/editors will review/);
   });
@@ -177,7 +186,7 @@ describe('V3SuggestEventForm', () => {
     fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer' } });
     fireEvent.click(await screen.findByRole('button', { name: /open prayer night 7pm/i }));
     expect(onOpenSession).toHaveBeenCalledWith(77);
-    expect(screen.queryByRole('button', { name: /suggest this event: /i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /suggest this one: /i })).not.toBeInTheDocument();
   });
 
   it('shows both the invalid-time and the too-many-sessions message when both apply', () => {
