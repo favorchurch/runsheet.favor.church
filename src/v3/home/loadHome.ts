@@ -13,13 +13,15 @@ import {
   fetchPersonSeenMarkers,
 } from '@/server-actions/v3/internal/storeRepository';
 import { listServices } from '@/server-actions/v3/services/listServices';
-import { LATER_LIMIT, type HomeChange, type HomeService, type SectionData } from './types';
+import { entryDate, entryRows, groupEventCards } from '@/lib/v3/services/eventCards';
+import { formatClock } from '@/v3/services/model';
+import { LATER_LIMIT, type HomeChange, type HomeServiceItem, type SectionData } from './types';
 
 /** Change summaries shown per service on Home; the service itself shows the rest. */
 const SUMMARY_LIMIT = 3;
 
 export interface HomeSections {
-  services: SectionData<HomeService>;
+  services: SectionData<HomeServiceItem>;
   changes: SectionData<HomeChange>;
   /** From listServices: the person may plan on some campus. Null when the list failed. */
   canPlan: boolean | null;
@@ -52,12 +54,15 @@ export function changeSummary(entries: V3ChangeLogEntry[], now: Date): string {
   return `${lines.join('. ')}${more}.${who}`.trim();
 }
 
-/** Upcoming services Home lists: today's, then the next few. */
+/**
+ * Upcoming services Home lists: today's, then the next few. An event's card is one entry toward
+ * the limit; every session it shows is returned, so their changes are read too.
+ */
 export function homeRows(rows: ServiceRow[], today: string): ServiceRow[] {
-  const upcoming = rows.filter((r) => r.date !== null && r.date >= today);
-  const todays = upcoming.filter((r) => r.date === today);
-  const later = upcoming.filter((r) => (r.date as string) > today).slice(0, LATER_LIMIT);
-  return [...todays, ...later];
+  const upcoming = groupEventCards(rows.filter((r) => r.date !== null && r.date >= today));
+  const todays = upcoming.filter((e) => entryDate(e) === today);
+  const later = upcoming.filter((e) => (entryDate(e) as string) > today).slice(0, LATER_LIMIT);
+  return [...todays, ...later].flatMap(entryRows);
 }
 
 /** Home's services list: what the person may see, newest first, or the failure. */
@@ -142,30 +147,38 @@ export function homeServicesSection(
   reads: HomeChangeReads,
   assignments: MyAssignment[],
   now: Date,
-): SectionData<HomeService> {
+): SectionData<HomeServiceItem> {
   // No change was read: the services error is the one failure Home reports.
   if (!list.ok) return { state: 'error' };
   const roleFor = new Map<number, string>();
   for (const a of assignments) {
     if (a.runsheet && a.status !== 'declined' && !roleFor.has(a.runsheet.channelId)) roleFor.set(a.runsheet.channelId, a.role);
   }
-  return {
-    state: 'ready',
-    items: list.rows.map((row) => {
-      const entries = reads.changed.get(row.id);
-      const role = roleFor.get(row.id);
-      return {
-        id: row.id,
-        date: row.date as string,
-        title: serviceRowTitle(row),
-        youServe: role ?? (row.flags.youServe ? '' : undefined),
-        changed: entries ? `Changed ${agoLabel(entries[0].changedAt, now)}` : undefined,
-        unfilled: row.flags.keyRolesUnfilled || undefined,
-        teamOnly: row.flags.teamOnly ?? undefined,
-        href: `/services/${row.id}`,
-      };
-    }),
+  const flagsOf = (row: ServiceRow) => {
+    const entries = reads.changed.get(row.id);
+    const role = roleFor.get(row.id);
+    return {
+      youServe: role ?? (row.flags.youServe ? '' : undefined),
+      changed: entries ? `Changed ${agoLabel(entries[0].changedAt, now)}` : undefined,
+      unfilled: row.flags.keyRolesUnfilled || undefined,
+      teamOnly: row.flags.teamOnly ?? undefined,
+      href: `/services/${row.id}`,
+    };
   };
+  const items = groupEventCards(list.rows).map((entry): HomeServiceItem => {
+    if (entry.kind === 'row') {
+      const { row } = entry;
+      return { id: row.id, date: row.date as string, title: serviceRowTitle(row), ...flagsOf(row) };
+    }
+    return {
+      kind: 'event',
+      key: entry.key,
+      date: entry.date,
+      title: entry.sessions[0].name,
+      sessions: entry.sessions.map((row) => ({ id: row.id, time: formatClock(row.time) || 'Session', ...flagsOf(row) })),
+    };
+  });
+  return { state: 'ready', items };
 }
 
 /**

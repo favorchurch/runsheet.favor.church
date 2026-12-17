@@ -3,15 +3,17 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
-import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
-import { rockDuplicateServiceRunsheet } from '@/server-actions/rockDuplicateServiceRunsheet';
-import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { createServiceRunsheetInternal } from '@/server-actions/internal/createServiceRunsheet';
+import { duplicateServiceRunsheetInternal } from '@/server-actions/internal/duplicateServiceRunsheet';
+import { readEventChannel, EVENT_PENDING_FOREIGN_ID } from '@/server-actions/internal/eventChannelCreate';
+import { eventSessionGuid } from '@/lib/eventRunsheetIdentity';
+import { randomUUID } from 'crypto';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { formatWordyDate } from '@/lib/growRunsheets';
 import { ALL_CAMPUSES, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { runsheetEditCampuses } from '@/lib/runsheetChannelAccess';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
-import { buildEventSessionTitle, findDuplicateSession, parseCampusLocalIsoDate } from '@/lib/runsheetEvents';
+import { buildEventSessionTitle, findDuplicateSession, normalizeEventTitle, parseCampusLocalIsoDate } from '@/lib/runsheetEvents';
 
 export interface RockCreateEventRunsheetsInput {
   campus: RunsheetCampusCode;
@@ -47,23 +49,10 @@ const MAX_SESSIONS = 12;
 const RECENT_CHANNEL_SCAN = 200;
 const CAMPUS_DENIAL = 'You are not authorized for this runsheet campus.';
 
-/** The runsheet already holding this exact title, read fresh, or null. */
-async function findChannelByExactName(title: string): Promise<ExistingChannel | null> {
-  const rows = (await rockGet(
-    '/ContentChannels',
-    {
-      $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${title.replace(/'/g, "''")}'`,
-      $select: 'Id,Name',
-      $top: 1,
-    },
-    true,
-  )) as Array<{ Id: number; Name: string }> | null;
-  return rows?.[0] ? { id: Number(rows[0].Id), name: rows[0].Name } : null;
-}
-
 interface ExistingChannel {
   id: number;
   name: string;
+  eventId?: string | null;
 }
 
 /**
@@ -78,7 +67,7 @@ async function fetchCandidateChannels(isoDate: string): Promise<ExistingChannel[
       '/ContentChannels',
       {
         $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and substringof('${escapedDate}', Name)`,
-        $select: 'Id,Name',
+        $select: 'Id,Name,ForeignGuid',
       },
       true,
     ),
@@ -86,18 +75,18 @@ async function fetchCandidateChannels(isoDate: string): Promise<ExistingChannel[
       '/ContentChannels',
       {
         $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID}`,
-        $select: 'Id,Name',
+        $select: 'Id,Name,ForeignGuid',
         $orderby: 'Id desc',
         $top: RECENT_CHANNEL_SCAN,
       },
       true,
     ),
-  ])) as Array<Array<{ Id: number; Name: string }> | null>;
+  ])) as Array<Array<{ Id: number; Name: string; ForeignGuid?: string | null }> | null>;
 
   const byId = new Map<number, ExistingChannel>();
   for (const c of [...(byDate || []), ...(recent || [])]) {
     if (typeof c?.Name !== 'string' || isMasterTemplateName(c.Name)) continue;
-    byId.set(Number(c.Id), { id: Number(c.Id), name: c.Name });
+    byId.set(Number(c.Id), { id: Number(c.Id), name: c.Name, eventId: c.ForeignGuid });
   }
   return [...byId.values()];
 }
@@ -126,6 +115,10 @@ export async function rockCreateEventRunsheets(
 
     const venue = input.venue?.trim() || undefined;
 
+    // Duplicate matching and the session identity both read the normalized
+    // title, so a title with no letters or digits could never be matched again.
+    if (!normalizeEventTitle(String(input.title ?? ''), campus)) return fail('Event title needs at least one letter or number.');
+
     // Build every title first: one invalid time rejects the whole request
     // before any Rock call. Times that normalize alike collapse to one session.
     const planned: Array<{ time: string; title: string }> = [];
@@ -151,63 +144,167 @@ export async function rockCreateEventRunsheets(
     if (!editScope.includes(ALL_CAMPUSES) && !editScope.includes(campus)) return fail(CAMPUS_DENIAL);
 
     const existing = await fetchCandidateChannels(isoDate);
-    const results: EventSessionResult[] = [];
+    const indexed = planned.map((item, index) => ({
+      ...item, index,
+      guid: eventSessionGuid({ campus, title: input.title, date: isoDate, time: item.time }),
+    })).sort((a, b) => a.guid.localeCompare(b.guid));
+    const order = [...indexed];
+    const results: EventSessionResult[] = new Array(planned.length);
+    // The same session set always claims the same first channel, irrespective of input order.
+    let eventId: string;
     let source: Awaited<ReturnType<typeof rockGetRunsheetDetails>>['data'] | null = null;
     let sourceLoaded = false;
+    let seedId: number | undefined;
+    const prioritizeFirst = (current: typeof order[number]) => {
+      const currentIndex = order.indexOf(current);
+      const firstIndex = order.findIndex((entry) => entry.index === 0);
+      if (firstIndex > currentIndex + 1) {
+        const [first] = order.splice(firstIndex, 1);
+        order.splice(currentIndex + 1, 0, first);
+      }
+    };
 
-    for (const [index, { time, title }] of planned.entries()) {
-      const duplicate = findDuplicateSession(title, existing);
+    const loadSource = async (id: number) => {
+      let channel = await rockGet(`/ContentChannels/${id}`, undefined, true) as { ForeignId?: string | number | null } | null;
+      for (let n = 0; String(channel?.ForeignId) === String(EVENT_PENDING_FOREIGN_ID) && n < 40; n++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        channel = await rockGet(`/ContentChannels/${id}`, undefined, true) as { ForeignId?: string | number | null } | null;
+      }
+      if (String(channel?.ForeignId) === String(EVENT_PENDING_FOREIGN_ID)) return false;
+      sourceLoaded = true;
+      const details = await rockGetRunsheetDetails(id);
+      source = details.success && details.data ? details.data : null;
+      return true;
+    };
+    let existingFirst = input.copyFromFirst ? findDuplicateSession(planned[0].title, existing) : null;
+    if (input.copyFromFirst && !existingFirst) {
+      for (let slot = 0; slot < 256; slot++) {
+        const guid = eventSessionGuid({ campus, title: input.title, date: isoDate, time: planned[0].time }, slot);
+        const row = await readEventChannel(guid);
+        if (!row) break;
+        if (findDuplicateSession(planned[0].title, row.Name)) {
+          existingFirst = { id: row.Id, name: row.Name, eventId: row.ForeignGuid };
+          existing.push(existingFirst);
+          break;
+        }
+      }
+    }
+    eventId = indexed.map((item) => findDuplicateSession(item.title, existing)?.eventId).find(Boolean) || randomUUID();
+    if (existingFirst && !(await loadSource(existingFirst.id))) {
+      return {
+        success: false,
+        sessions: planned.map(({ time, title }) => {
+          const found = findDuplicateSession(title, existing);
+          return found
+            ? { time, title, status: 'existing' as const, id: found.id }
+            : { time, title, status: 'failed' as const, error: 'The first session is still being populated. Retry shortly.' };
+        }),
+      };
+    }
+
+    // When the first session in order cannot be created, later ones are not
+    // attempted, but a session already found in Rock keeps its id.
+    const abandonRest = () => {
+      for (const rest of order.slice(1)) {
+        if (results[rest.index]) continue;
+        const found = findDuplicateSession(rest.title, existing);
+        results[rest.index] = found
+          ? { time: rest.time, title: rest.title, status: 'existing', id: found.id }
+          : { time: rest.time, title: rest.title, status: 'failed', error: 'The first session could not be created.' };
+      }
+    };
+
+    for (const item of order) {
+      const { time, title, index } = item;
+      let duplicate = findDuplicateSession(title, existing);
+      let guid = item.guid;
+      let slot = 0;
+      if (!duplicate) {
+        // A renamed/moved channel retains its original Guid. Probe deterministic
+        // alternate slots so all competing submissions pick the same free slot.
+        for (let attempt = 0; ; attempt++) {
+          if (attempt >= 256) throw new Error('Too many occupied event identity slots.');
+          slot = attempt;
+          guid = eventSessionGuid({ campus, title: input.title, date: isoDate, time }, slot);
+          const occupant = await readEventChannel(guid);
+          if (!occupant) break;
+          if (findDuplicateSession(title, occupant.Name)) {
+            duplicate = { id: occupant.Id, name: occupant.Name, eventId: occupant.ForeignGuid };
+            break;
+          }
+        }
+      }
       if (duplicate) {
-        results.push({ time, title, status: 'existing', id: duplicate.id });
+        if (duplicate.eventId) {
+          eventId = duplicate.eventId;
+          prioritizeFirst(item);
+        }
+        results[index] = { time, title, status: 'existing', id: duplicate.id };
         continue;
       }
 
-      const sourceId = input.copyFromFirst && index > 0 ? results[0]?.id : undefined;
-      if (sourceId && !sourceLoaded) {
-        sourceLoaded = true;
-        const details = await rockGetRunsheetDetails(sourceId);
-        source = details.success && details.data ? details.data : null;
+      // Copy only from the first input session. A pending marker means another
+      // request is still writing it; never clone its incomplete program.
+      const first = results[0];
+      if (input.copyFromFirst && index !== 0 && first?.id && !sourceLoaded) {
+        if (!(await loadSource(first.id))) {
+          results[index] = { time, title, status: 'failed', error: 'The first session is still being populated. Retry shortly.' };
+          continue;
+        }
       }
-      const copying = Boolean(sourceId && source);
-
-      // The duplicate path has no skipIfExists of its own: re-read the exact
-      // title right before creating, so an overlapping retry that created it
-      // since the scan above is reported instead of duplicated.
-      const raced = copying ? await findChannelByExactName(title) : null;
-      if (raced) {
-        existing.push(raced);
-        results.push({ time, title, status: 'existing', id: raced.id });
+      // If a newly created anchor precedes the user's first session, copy its
+      // completed template into that first session so both share one program.
+      const copyAnchor = input.copyFromFirst && index === 0 && seedId !== undefined;
+      if (copyAnchor && !sourceLoaded && !(await loadSource(seedId!))) {
+        results[index] = { time, title, status: 'failed', error: 'The first session is still being populated. Retry shortly.' };
         continue;
       }
-
-      const created = copying && source
-        ? await rockDuplicateServiceRunsheet(
-            title,
-            RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
-            undefined,
-            source.items,
-            source.columns,
-            venue,
-            undefined,
-            source.columnMetadata,
-          )
-        : await rockCreateServiceRunsheet(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, { skipIfExists: true });
-
+      const copySource = source as NonNullable<Awaited<ReturnType<typeof rockGetRunsheetDetails>>['data']> | null;
+      let identity = { guid, eventId, venue };
+      let created: Awaited<ReturnType<typeof createServiceRunsheetInternal>> | Awaited<ReturnType<typeof duplicateServiceRunsheetInternal>>;
+      try {
+        for (let attempt = 0; ; attempt++) {
+          if (attempt >= 256) throw new Error('Too many occupied event identity slots.');
+          created = input.copyFromFirst && (index !== 0 || copyAnchor) && copySource
+        ? await duplicateServiceRunsheetInternal(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined,
+            copySource.items, copySource.columns, venue, undefined, copySource.columnMetadata, identity)
+        : await createServiceRunsheetInternal(title, RUNSHEET_CONTENT_CHANNEL_TYPE_ID, undefined, undefined, identity);
+          if (!created.eventChannel || findDuplicateSession(title, created.eventChannel.Name)) break;
+          // The occupied channel moved after our read. Continue at the next
+          // deterministic slot instead of adopting the wrong runsheet.
+          for (slot++; slot < 256; slot++) {
+            guid = eventSessionGuid({ campus, title: input.title, date: isoDate, time }, slot);
+            const row = await readEventChannel(guid);
+            if (!row || findDuplicateSession(title, row.Name)) break;
+          }
+          if (slot >= 256) throw new Error('Too many occupied event identity slots.');
+          identity = { guid, eventId, venue };
+        }
+      } catch (err) {
+        console.error('Error creating event session:', err instanceof Error ? err.message : err);
+        results[index] = { time, title, status: 'failed', error: 'Failed to create runsheet.' };
+        if (item === order[0]) {
+          abandonRest();
+          break;
+        }
+        continue;
+      }
+      if (copyAnchor) { sourceLoaded = false; source = null; }
       if (!created.success || !created.id) {
-        results.push({ time, title, status: 'failed', error: created.error || 'Failed to create runsheet.' });
+        results[index] = { time, title, status: 'failed', error: created.error || 'Failed to create runsheet.' };
+        if (item === order[0]) {
+          abandonRest();
+          break;
+        }
         continue;
       }
-
-      const skipped = 'skipped' in created && created.skipped === true;
-      if (!skipped && venue && !copying) {
-        // The template path has no subtitle parameter; the venue goes into
-        // the existing Description field through the shared save path.
-        const saved = await rockBulkSaveRunsheetItems(created.id, [], [], undefined, venue).catch(() => null);
-        if (!saved?.success) console.warn('Could not store event venue on runsheet', created.id);
-      }
-
-      existing.push({ id: created.id, name: title });
-      results.push({ time, title, status: skipped ? 'existing' : 'created', id: created.id });
+      const skipped = created.skipped === true;
+      const winner = created.eventChannel;
+      if (winner?.ForeignGuid) eventId = winner.ForeignGuid;
+      existing.push({ id: created.id, name: title, eventId });
+      if (index !== 0 && !results[0] && !skipped) seedId = created.id;
+      prioritizeFirst(item);
+      results[index] = { time, title, status: skipped ? 'existing' : 'created', id: created.id };
     }
 
     return { success: results.every((r) => r.status !== 'failed'), sessions: results };

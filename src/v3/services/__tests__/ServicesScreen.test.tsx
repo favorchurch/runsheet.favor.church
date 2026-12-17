@@ -158,7 +158,7 @@ describe('Services screen', () => {
 
   it('registers a gallery fixture for every render this screen owns', () => {
     expect(Object.keys(servicesFixtures).sort()).toEqual(
-      ['D04', 'D18', 'D19', 'M12', 'M13', 'M46', 'M47', 'M48', 'M49', 'M50', 'M51', 'M52', 'M53', 'M54', 'M55'].sort(),
+      ['D04', 'D18', 'D19', 'cards-event-services', 'M12', 'M13', 'M46', 'M47', 'M48', 'M49', 'M50', 'M51', 'M52', 'M53', 'M54', 'M55'].sort(),
     );
   });
 });

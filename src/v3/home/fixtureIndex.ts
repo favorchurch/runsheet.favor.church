@@ -18,6 +18,7 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   M03: dynamic(() => home().then((m) => m.HomeViewOnly)),
   M04: dynamic(() => home().then((m) => m.HomePlannerNoAssignments)),
   M10: dynamic(() => home().then((m) => m.HomeOffline)),
+  'cards-event-home': dynamic(() => home().then((m) => m.HomeEventCards)),
   'home-error': dynamic(() => home().then((m) => m.HomeError)),
   M05: dynamic(() => roster().then((m) => m.RosterDefault)),
   D03: dynamic(() => roster().then((m) => m.RosterDefault)),

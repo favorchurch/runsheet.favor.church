@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { rockCreateServiceRunsheet } from './rockCreateServiceRunsheet';
-import { rockDuplicateServiceRunsheet } from './rockDuplicateServiceRunsheet';
+import { createServiceRunsheetInternal } from './internal/createServiceRunsheet';
+import { duplicateServiceRunsheetInternal } from './internal/duplicateServiceRunsheet';
 import { rockGetRunsheetDetails } from './rockGetRunsheetDetails';
 import { assertRunsheetEditAccess } from './runsheetAuthorization';
+import { eventSessionGuid } from '@/lib/eventRunsheetIdentity';
 import { masterTemplateName } from '@/lib/runsheetTemplate';
 import { rockCreateEventRunsheets, type RockCreateEventRunsheetsInput } from './rockCreateEventRunsheets';
 
@@ -18,13 +20,13 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
 }));
 // Pass-through spies: the real create, duplicate and details actions run
 // against the fake Rock below; the spies only record how they were called.
-jest.mock('./rockCreateServiceRunsheet', () => {
-  const actual = jest.requireActual<typeof import('./rockCreateServiceRunsheet')>('./rockCreateServiceRunsheet');
-  return { ...actual, rockCreateServiceRunsheet: jest.fn(actual.rockCreateServiceRunsheet) };
+jest.mock('./internal/createServiceRunsheet', () => {
+  const actual = jest.requireActual<typeof import('./internal/createServiceRunsheet')>('./internal/createServiceRunsheet');
+  return { ...actual, createServiceRunsheetInternal: jest.fn(actual.createServiceRunsheetInternal) };
 });
-jest.mock('./rockDuplicateServiceRunsheet', () => {
-  const actual = jest.requireActual<typeof import('./rockDuplicateServiceRunsheet')>('./rockDuplicateServiceRunsheet');
-  return { ...actual, rockDuplicateServiceRunsheet: jest.fn(actual.rockDuplicateServiceRunsheet) };
+jest.mock('./internal/duplicateServiceRunsheet', () => {
+  const actual = jest.requireActual<typeof import('./internal/duplicateServiceRunsheet')>('./internal/duplicateServiceRunsheet');
+  return { ...actual, duplicateServiceRunsheetInternal: jest.fn(actual.duplicateServiceRunsheetInternal) };
 });
 jest.mock('./runsheetAuthorization', () => {
   const actual = jest.requireActual<typeof import('./runsheetAuthorization')>('./runsheetAuthorization');
@@ -41,8 +43,8 @@ const mockPost = jest.mocked(rockPost);
 const mockPatch = jest.mocked(rockPatch);
 const mockDelete = jest.mocked(rockDelete);
 const mockPut = jest.mocked(rockPut);
-const mockCreate = jest.mocked(rockCreateServiceRunsheet);
-const mockDuplicate = jest.mocked(rockDuplicateServiceRunsheet);
+const mockCreate = jest.mocked(createServiceRunsheetInternal);
+const mockDuplicate = jest.mocked(duplicateServiceRunsheetInternal);
 const mockDetails = jest.mocked(rockGetRunsheetDetails);
 const mockEditGate = jest.mocked(assertRunsheetEditAccess);
 
@@ -52,6 +54,9 @@ interface FakeChannel {
   Name: string;
   ContentChannelTypeId: number;
   Description?: string;
+  ForeignId?: string | number | null;
+  Guid?: string;
+  ForeignGuid?: string;
   ItemsManuallyOrdered: boolean;
 }
 let channels: Map<number, FakeChannel>;
@@ -89,13 +94,15 @@ function installFakeRock() {
     if (url === '/ContentChannels') {
       const filter = String(params?.$filter ?? '');
       const exact = filter.match(/Name eq '((?:[^']|'')*)'/);
+      const guid = filter.match(/Guid eq guid'([^']+)'/);
       const contains = filter.match(/substringof\('((?:[^']|'')*)', Name\)/);
       let rows = [...channels.values()].filter((c) => c.ContentChannelTypeId === 13);
+      if (guid) rows = rows.filter((c) => c.Guid === guid[1]);
       if (exact) rows = rows.filter((c) => c.Name === exact[1].replace(/''/g, "'"));
       if (contains) rows = rows.filter((c) => c.Name.includes(contains[1].replace(/''/g, "'")));
       if (String(params?.$orderby ?? '').includes('desc')) rows.sort((a, b) => b.Id - a.Id);
       if (typeof params?.$top === 'number') rows = rows.slice(0, params.$top);
-      return rows.map((c) => ({ Id: c.Id, Name: c.Name }));
+      return rows.map((c) => ({ ...c }));
     }
     return [];
   }) as any);
@@ -103,7 +110,8 @@ function installFakeRock() {
   mockPost.mockImplementation((async (url: string, body: any) => {
     const id = nextId++;
     if (url === '/ContentChannels') {
-      channels.set(id, { Id: id, Name: body.Name, ContentChannelTypeId: body.ContentChannelTypeId, ItemsManuallyOrdered: true });
+      if (body.Guid && [...channels.values()].some((c) => c.Guid === body.Guid)) throw new Error('Rock 500');
+      channels.set(id, { Id: id, Name: body.Name, ContentChannelTypeId: body.ContentChannelTypeId, ItemsManuallyOrdered: true, Guid: body.Guid, ForeignGuid: body.ForeignGuid, Description: body.Description, ForeignId: body.ForeignId });
     }
     return id;
   }) as any);
@@ -226,7 +234,10 @@ describe('rockCreateEventRunsheets', () => {
       [TITLE_9PM, 'created'],
     ]);
     expect(mockCreate).toHaveBeenCalledTimes(2);
-    expect(mockCreate).toHaveBeenNthCalledWith(1, TITLE_7PM, 13, undefined, { skipIfExists: true });
+    expect(mockCreate).toHaveBeenCalledWith(TITLE_7PM, 13, undefined, undefined, expect.objectContaining({ guid: expect.any(String), eventId: expect.any(String), venue: 'Podium Hall' }));
+    const eventPosts = channelPosts().filter((body) => body.Name === TITLE_7PM || body.Name === TITLE_9PM);
+    expect(new Set(eventPosts.map((body) => body.Guid)).size).toBe(2);
+    expect(new Set(eventPosts.map((body) => body.ForeignGuid)).size).toBe(1);
     expect(mockDuplicate).not.toHaveBeenCalled();
 
     for (const s of result.sessions) {
@@ -335,9 +346,9 @@ describe('rockCreateEventRunsheets', () => {
 
     expect(result.success).toBe(true);
     expect(mockCreate).toHaveBeenCalledTimes(1);
-    expect(mockCreate).toHaveBeenCalledWith(TITLE_7PM, 13, undefined, { skipIfExists: true });
+    expect(mockCreate).toHaveBeenCalledWith(TITLE_9PM, 13, undefined, undefined, expect.objectContaining({ guid: expect.any(String), eventId: expect.any(String) }));
     expect(mockDuplicate).toHaveBeenCalledTimes(1);
-    expect(mockDuplicate).toHaveBeenCalledWith(TITLE_9PM, 13, undefined, items, columns, 'Podium Hall', undefined, undefined);
+    expect(mockDuplicate).toHaveBeenCalledWith(TITLE_7PM, 13, undefined, items, columns, 'Podium Hall', undefined, undefined, expect.objectContaining({ guid: expect.any(String), eventId: expect.any(String) }));
     expect(mockDetails).toHaveBeenCalledWith(result.sessions[0].id);
     expect(channels.get(result.sessions[1].id!)?.Description).toBe('Podium Hall');
   });
@@ -360,9 +371,12 @@ describe('rockCreateEventRunsheets', () => {
   it('with copyFromFirst, reports a session another request created since the scan instead of duplicating it', async () => {
     let racedId = 0;
     mockDetails.mockImplementation((async (channelId: number) => {
-      // An overlapping retry creates the 9PM session after this request's
+      // An overlapping retry creates the 7PM session after this request's
       // pre-scan but before its copy step.
-      if (!racedId) racedId = seedChannel(TITLE_9PM);
+      if (!racedId) {
+        racedId = seedChannel(TITLE_7PM);
+        channels.get(racedId)!.Guid = eventSessionGuid({ campus: EVENT.campus, title: EVENT.title, date: EVENT.date, time: '7PM' });
+      }
       return {
         success: true,
         data: { channelId, name: '', contentChannelTypeId: 13, columns: [], items: [{ id: 9, title: 'Host', order: 1 }] },
@@ -371,9 +385,9 @@ describe('rockCreateEventRunsheets', () => {
 
     const result = await rockCreateEventRunsheets({ ...EVENT, copyFromFirst: true });
 
-    expect(result.sessions[1]).toEqual(expect.objectContaining({ status: 'existing', id: racedId }));
+    expect(result.sessions[0]).toEqual(expect.objectContaining({ status: 'existing', id: racedId }));
     expect(mockDuplicate).not.toHaveBeenCalled();
-    expect(channelNames().filter((n) => n === TITLE_9PM)).toHaveLength(1);
+    expect(channelNames().filter((n) => n === TITLE_7PM)).toHaveLength(1);
   });
 
   it('with copyFromFirst, falls back to the campus template when the first session cannot be read', async () => {
@@ -387,14 +401,14 @@ describe('rockCreateEventRunsheets', () => {
   });
 
   it('reports a failed session without hiding the ones already created', async () => {
-    mockCreate.mockImplementationOnce(jest.requireActual<typeof import('./rockCreateServiceRunsheet')>('./rockCreateServiceRunsheet').rockCreateServiceRunsheet);
+    mockCreate.mockImplementationOnce(jest.requireActual<typeof import('./internal/createServiceRunsheet')>('./internal/createServiceRunsheet').createServiceRunsheetInternal);
     mockCreate.mockResolvedValueOnce({ success: false, error: 'Failed to create runsheet.' });
 
     const result = await rockCreateEventRunsheets(EVENT);
 
     expect(result.success).toBe(false);
-    expect(result.sessions.map((s) => s.status)).toEqual(['created', 'failed']);
-    expect(channels.get(result.sessions[0].id!)?.Name).toBe(TITLE_7PM);
+    expect(result.sessions.map((s) => s.status)).toEqual(['failed', 'created']);
+    expect(channels.get(result.sessions[1].id!)?.Name).toBe(TITLE_9PM);
   });
 
   it('rejects a campus outside the edit scope even if every title gate allowed it', async () => {
