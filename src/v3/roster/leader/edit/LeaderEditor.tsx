@@ -21,7 +21,7 @@ export interface LeaderEditorProps {
 }
 
 /** The control a target opens from, found again after the roster has been read afresh. */
-export function controlFor(target: LeaderEditTarget): HTMLElement | null {
+function controlFor(target: LeaderEditTarget): HTMLElement | null {
   const buttons = Array.from(document.querySelectorAll<HTMLElement>('button[aria-label]'));
   const label = (b: HTMLElement) => b.getAttribute('aria-label') ?? '';
   if (target.kind === 'cell') {

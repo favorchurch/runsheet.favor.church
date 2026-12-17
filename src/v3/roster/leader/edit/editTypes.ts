@@ -1,12 +1,4 @@
-import type {
-  GridOccupant,
-  GridOccurrence,
-  GridPosition,
-  LeaderReadResult,
-  PickerCandidate,
-  PickerResult,
-  TeamGrid,
-} from '@/lib/v3/roster/leader/leaderTypes';
+import type { GridOccurrence, GridPosition, PickerCandidate } from '@/lib/v3/roster/leader/leaderTypes';
 import type { LeaderLoaders } from '../types';
 import type {
   assignLeaderPerson,
@@ -29,9 +21,6 @@ export interface LeaderEditServices {
   resend: typeof resendLeaderConfirmation;
   markAccepted: typeof markLeaderAssignmentAccepted;
 }
-
-export type GridRead = LeaderReadResult<TeamGrid>;
-export type PeopleRead = LeaderReadResult<PickerResult>;
 
 /** One position at one service: where an assignment sits or is going. */
 export interface Place {
@@ -84,5 +73,3 @@ export interface PickerRow {
   blocked: boolean;
   note: { tone: 'blackout' | 'conflict'; text: string } | null;
 }
-
-export type { GridOccupant };
