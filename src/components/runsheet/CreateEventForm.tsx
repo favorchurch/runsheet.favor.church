@@ -1,78 +1,22 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 import { HiArrowRight, HiPlus, HiXMark } from 'react-icons/hi2';
 import toast from 'react-hot-toast';
 import { allowedEventCampuses } from '@/lib/eventPermissions';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import {
-  buildEventSessionTitle,
-  findDuplicateSession,
-  getCampusTodayIso,
-  normalizeSessionTime,
-  type EventMatch,
-} from '@/lib/runsheetEvents';
 import { rockSearchEvents } from '@/server-actions/rockSearchEvents';
 import { rockCreateEventRunsheets } from '@/server-actions/rockCreateEventRunsheets';
-import type { RunsheetDetails } from '@/types/Runsheet';
-import type { RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
+import { useCreateEventForm, type CreateEventFormProps } from '@/v3/events/useCreateEventForm';
 import { EventMatchList } from './EventMatchList';
 
-const MAX_SESSIONS = 12;
-const SEARCH_DEBOUNCE_MS = 250;
-
 export { allowedEventCampuses };
+export type { CreateEventFormProps };
 
-type ExistingSessionRecord =
-  | { id: number; name: string; time?: string }
-  | {
-      id: number;
-      campus: RunsheetCampusCode;
-      title: string;
-      date: string;
-      time: string;
-    };
+const ACTIONS = { searchEvents: rockSearchEvents, createEventRunsheets: rockCreateEventRunsheets };
+const NOTIFY = { success: (message: string) => toast.success(message), error: (message: string) => toast.error(message) };
 
-function collectExistingSessionRecords(matches: EventMatch[]): ExistingSessionRecord[] {
-  const seenIds = new Set<number>();
-  const records: ExistingSessionRecord[] = [];
-  for (const match of matches) {
-    for (const session of match.sessions) {
-      if (!session.hasRunsheet || session.channelId == null) continue;
-      if (seenIds.has(session.channelId)) continue;
-      seenIds.add(session.channelId);
-      const time = session.normalizedTime || session.time;
-      records.push(
-        session.channelName
-          ? { id: session.channelId, name: session.channelName, time }
-          : {
-              id: session.channelId,
-              campus: match.campus,
-              title: match.title,
-              date: match.date,
-              time,
-            },
-      );
-    }
-  }
-  return records;
-}
-
-export interface CreateEventFormProps {
-  runsheetCampuses?: string[];
-  homeCampus?: RunsheetCampusCode | null;
-  onCreated?: (
-    channelId: number,
-    title: string,
-    createdData?: RunsheetDetails,
-    rosterData?: RockRosterAssignmentsResult,
-    additionalChannels?: Array<{ id: number; name: string }>,
-  ) => void;
-  onPartialCreated?: (channels: Array<{ id: number; name: string }>) => void;
-  onOpenExisting?: (channelId: number) => void;
-  onCancel?: () => void;
-}
-
+/** The classic special event create form on /create. Its V3 counterpart is V3CreateEventForm. */
 export function CreateEventForm({
   runsheetCampuses,
   homeCampus = null,
@@ -81,308 +25,33 @@ export function CreateEventForm({
   onOpenExisting,
   onCancel,
 }: CreateEventFormProps) {
-  const campuses = useMemo(() => allowedEventCampuses(runsheetCampuses), [runsheetCampuses]);
-  const initialCampus: RunsheetCampusCode | '' =
-    homeCampus && campuses.includes(homeCampus) ? homeCampus : campuses[0] ?? '';
-
-  const [campus, setCampus] = useState<RunsheetCampusCode | ''>(initialCampus);
-  const [title, setTitle] = useState('');
-  const [date, setDate] = useState<string>(() =>
-    initialCampus ? getCampusTodayIso(initialCampus) : '',
-  );
-  const [venue, setVenue] = useState('');
-  const [sessionTimes, setSessionTimes] = useState<string[]>(['9AM']);
-  const [copyFromFirst, setCopyFromFirst] = useState(false);
-
-  const [dateTouched, setDateTouched] = useState(false);
-  const [matches, setMatches] = useState<EventMatch[]>([]);
-  const [locallyCreatedRecords, setLocallyCreatedRecords] = useState<
-    Array<{ id: number; name: string; time?: string }>
-  >([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const [status, setStatus] = useState<{
-    type: 'idle' | 'loading' | 'success' | 'error';
-    message?: string;
-  }>({ type: 'idle' });
-
-  const searchRequestIdRef = useRef(0);
-  const mountedRef = useRef(true);
-  const isSubmittingRef = useRef(false);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  // Keep selected campus within allowed scope if props change.
-  useEffect(() => {
-    if (campus && campuses.includes(campus)) return;
-    const next = homeCampus && campuses.includes(homeCampus) ? homeCampus : campuses[0] ?? '';
-    setCampus(next);
-    if (next && !date) {
-      setDate(getCampusTodayIso(next));
-    }
-  }, [campuses, campus, homeCampus, date]);
-
-  // Debounced live event search before submit when typing title or picking date.
-  useEffect(() => {
-    const trimmedTitle = title.trim();
-    const shouldSearch = Boolean(campus) && (trimmedTitle.length > 0 || (dateTouched && Boolean(date)));
-
-    if (!shouldSearch || !campus) {
-      searchRequestIdRef.current += 1;
-      setMatches([]);
-      setHasSearched(false);
-      setIsSearching(false);
-      setSearchError(null);
-      return;
-    }
-
-    const reqId = ++searchRequestIdRef.current;
-    setIsSearching(true);
-    setSearchError(null);
-    setMatches((prev) => prev.filter((m) => m.campus === campus));
-
-    const timer = setTimeout(async () => {
-      try {
-        const res = await rockSearchEvents({
-          campus,
-          query: trimmedTitle,
-          date: date || undefined,
-        });
-        if (searchRequestIdRef.current !== reqId) return;
-        if (res.success) {
-          setMatches(res.matches || []);
-          setSearchError(null);
-        } else {
-          setMatches([]);
-          setSearchError(res.error || 'Could not search existing events.');
-        }
-        setHasSearched(true);
-      } catch (err) {
-        if (searchRequestIdRef.current !== reqId) return;
-        setMatches([]);
-        setSearchError(err instanceof Error ? err.message : 'Could not search existing events.');
-        setHasSearched(true);
-      } finally {
-        if (searchRequestIdRef.current === reqId) {
-          setIsSearching(false);
-        }
-      }
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(timer);
-      searchRequestIdRef.current += 1;
-    };
-  }, [campus, title, date, dateTouched]);
-
-  const campusMatches = useMemo(
-    () => (campus ? matches.filter((m) => m.campus === campus) : []),
-    [matches, campus],
-  );
-  const existingRecords = useMemo(() => {
-    const records = collectExistingSessionRecords(campusMatches);
-    const seenIds = new Set(records.map((r) => r.id));
-    for (const created of locallyCreatedRecords) {
-      if (seenIds.has(created.id)) continue;
-      seenIds.add(created.id);
-      records.push(created);
-    }
-    return records;
-  }, [campusMatches, locallyCreatedRecords]);
-
-  const sessionChecks = useMemo(() => {
-    return sessionTimes.map((rawTime) => {
-      const trimmed = rawTime.trim();
-      const parsed = normalizeSessionTime(trimmed);
-      if (!parsed || !campus || !title.trim() || !date) {
-        return {
-          rawTime,
-          parsed,
-          titleError: null as string | null,
-          duplicateId: null as number | null,
-        };
-      }
-
-      let titleError: string | null = null;
-      try {
-        buildEventSessionTitle({
-          campus,
-          title,
-          date,
-          time: trimmed,
-        });
-      } catch (err) {
-        titleError = err instanceof Error ? err.message : 'Invalid event details.';
-      }
-
-      const duplicate = titleError
-        ? null
-        : findDuplicateSession(
-            {
-              campus,
-              title,
-              date,
-              time: trimmed,
-            },
-            existingRecords,
-          );
-
-      return { rawTime, parsed, titleError, duplicateId: duplicate?.id ?? null };
-    });
-  }, [sessionTimes, campus, title, date, existingRecords]);
-
-  const firstTitleError = sessionChecks.find((c) => c.titleError)?.titleError ?? null;
-  const hasInvalidTime = sessionChecks.some((c) => !c.parsed);
-  const allSessionsDuplicate =
-    sessionChecks.length > 0 &&
-    !hasInvalidTime &&
-    !firstTitleError &&
-    sessionChecks.every((c) => c.duplicateId !== null);
-  const newSessionCount = new Set(
-    sessionChecks.filter((c) => c.parsed && c.duplicateId === null).map((c) => c.parsed!.signature),
-  ).size;
-
-  const canSubmit =
-    status.type !== 'loading' &&
-    !isSearching &&
-    campuses.length > 0 &&
-    Boolean(campus) &&
-    title.trim().length > 0 &&
-    Boolean(date) &&
-    sessionTimes.length > 0 &&
-    !hasInvalidTime &&
-    !firstTitleError &&
-    !allSessionsDuplicate;
-
-  const handleAddSession = () => {
-    if (sessionTimes.length >= MAX_SESSIONS) return;
-    setSessionTimes((prev) => [...prev, '']);
-  };
-
-  const handleUpdateSessionTime = (index: number, value: string) => {
-    setSessionTimes((prev) => prev.map((t, i) => (i === index ? value : t)));
-  };
-
-  const handleRemoveSession = (index: number) => {
-    if (sessionTimes.length <= 1) return;
-    setSessionTimes((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const handleUseMatch = (match: EventMatch) => {
-    if (!campus || match.campus !== campus) return;
-    setTitle(match.title);
-    setDate(match.date);
-    setDateTouched(true);
-    if (match.venue?.trim()) {
-      setVenue(match.venue.trim());
-    }
-    const seenSignatures = new Set<string>();
-    const matchTimes: string[] = [];
-    for (const session of match.sessions) {
-      const raw = session.normalizedTime || session.time;
-      const parsed = normalizeSessionTime(raw);
-      if (!parsed || seenSignatures.has(parsed.signature)) continue;
-      seenSignatures.add(parsed.signature);
-      matchTimes.push(raw);
-    }
-    if (matchTimes.length > 0) {
-      setSessionTimes(matchTimes.slice(0, MAX_SESSIONS));
-    }
-  };
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit || !campus || isSubmittingRef.current) return;
-
-    isSubmittingRef.current = true;
-    setStatus({ type: 'loading' });
-    try {
-      const res = await rockCreateEventRunsheets({
-        campus,
-        title: title.trim(),
-        date,
-        sessionTimes: sessionTimes.map((t) => t.trim()),
-        venue: venue.trim() || undefined,
-        copyFromFirst: sessionTimes.length > 1 ? copyFromFirst : false,
-      });
-
-      if (!mountedRef.current) return;
-
-      const resolvedSessions = (res.sessions || []).filter((s) => s.id != null);
-      const createdSessions = resolvedSessions.filter((s) => s.status === 'created');
-      const existingSessions = resolvedSessions.filter((s) => s.status === 'existing');
-      const failedSessions = (res.sessions || []).filter((s) => s.status === 'failed');
-
-      if (res.success && resolvedSessions.length > 0) {
-        const first = resolvedSessions[0];
-        let summary: string;
-        if (createdSessions.length === 0) {
-          summary =
-            existingSessions.length === 1
-              ? `Opened existing runsheet "${first.title}".`
-              : `All ${existingSessions.length} sessions already existed.`;
-        } else if (createdSessions.length === 1 && existingSessions.length === 0) {
-          summary = `Created "${first.title}"!`;
-        } else {
-          summary = `Created ${createdSessions.length} session${createdSessions.length === 1 ? '' : 's'}${
-            existingSessions.length > 0 ? ` (${existingSessions.length} already existed)` : ''
-          }.`;
-        }
-        setStatus({ type: 'success', message: summary });
-        toast.success(summary);
-
-        if (onCreated && first.id != null) {
-          onCreated(
-            first.id,
-            first.title,
-            undefined,
-            undefined,
-            resolvedSessions.map((s) => ({ id: s.id!, name: s.title })),
-          );
-        }
-        return;
-      }
-
-      if (resolvedSessions.length > 0) {
-        const persisted = resolvedSessions.map((s) => ({
-          id: s.id!,
-          name: s.title,
-          time: s.time,
-        }));
-        setLocallyCreatedRecords((prev) => {
-          const seen = new Set(prev.map((r) => r.id));
-          return [...prev, ...persisted.filter((p) => !seen.has(p.id))];
-        });
-        if (createdSessions.length > 0) {
-          onPartialCreated?.(createdSessions.map((s) => ({ id: s.id!, name: s.title })));
-        }
-      }
-
-      const failureDetail =
-        res.error ||
-        failedSessions.map((s) => `${s.time}: ${s.error || 'Failed'}`).join('; ') ||
-        'Failed to create event runsheets.';
-      const errorMsg =
-        createdSessions.length > 0
-          ? `Created ${createdSessions.length} session${createdSessions.length === 1 ? '' : 's'}, but failed: ${failureDetail}`
-          : failureDetail;
-      setStatus({ type: 'error', message: errorMsg });
-      toast.error(errorMsg);
-    } catch (err) {
-      if (!mountedRef.current) return;
-      const errorMsg = err instanceof Error ? err.message : 'Failed to create event runsheets.';
-      setStatus({ type: 'error', message: errorMsg });
-      toast.error(errorMsg);
-    } finally {
-      isSubmittingRef.current = false;
-    }
-  };
+  const form = useCreateEventForm({
+    runsheetCampuses,
+    homeCampus,
+    onCreated,
+    onPartialCreated,
+    actions: ACTIONS,
+    notify: NOTIFY,
+  });
+  const {
+    campuses,
+    campus,
+    title,
+    date,
+    venue,
+    sessionTimes,
+    copyFromFirst,
+    campusMatches,
+    isSearching,
+    hasSearched,
+    searchError,
+    status,
+    sessionChecks,
+    firstTitleError,
+    allSessionsDuplicate,
+    newSessionCount,
+    canSubmit,
+  } = form;
 
   return (
     <div className="max-w-lg rounded-xl border border-slate-200 bg-white p-6 shadow-sm">
@@ -415,7 +84,7 @@ export function CreateEventForm({
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <form onSubmit={form.submit} className="flex flex-col gap-4">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div>
             <label
@@ -429,15 +98,7 @@ export function CreateEventForm({
               required
               disabled={campuses.length === 0 || status.type === 'loading'}
               value={campus}
-              onChange={(e) => {
-                const nextCampus = e.target.value as RunsheetCampusCode;
-                setCampus(nextCampus);
-                if (!dateTouched) {
-                  setDate(getCampusTodayIso(nextCampus));
-                }
-                setMatches([]);
-                setHasSearched(false);
-              }}
+              onChange={(e) => form.changeCampus(e.target.value as RunsheetCampusCode)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
             >
               {campuses.length === 0 && (
@@ -466,10 +127,7 @@ export function CreateEventForm({
               required
               disabled={campuses.length === 0 || status.type === 'loading'}
               value={date}
-              onChange={(e) => {
-                setDateTouched(true);
-                setDate(e.target.value);
-              }}
+              onChange={(e) => form.changeDate(e.target.value)}
               className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
             />
           </div>
@@ -489,7 +147,7 @@ export function CreateEventForm({
             disabled={campuses.length === 0 || status.type === 'loading'}
             placeholder="e.g., Good Friday Service, Prayer Night"
             value={title}
-            onChange={(e) => setTitle(e.target.value)}
+            onChange={(e) => form.setTitle(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
           />
           {firstTitleError && (
@@ -505,7 +163,7 @@ export function CreateEventForm({
           hasSearched={hasSearched}
           error={searchError}
           onOpenSession={(channelId) => onOpenExisting?.(channelId)}
-          onUseMatch={handleUseMatch}
+          onUseMatch={form.applyMatch}
         />
 
         <div>
@@ -521,7 +179,7 @@ export function CreateEventForm({
             disabled={campuses.length === 0 || status.type === 'loading'}
             placeholder="e.g., Crowne Plaza, Main Auditorium"
             value={venue}
-            onChange={(e) => setVenue(e.target.value)}
+            onChange={(e) => form.setVenue(e.target.value)}
             className="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
           />
         </div>
@@ -531,12 +189,8 @@ export function CreateEventForm({
             <span className="text-sm font-semibold text-slate-700">Session Times</span>
             <button
               type="button"
-              onClick={handleAddSession}
-              disabled={
-                campuses.length === 0 ||
-                sessionTimes.length >= MAX_SESSIONS ||
-                status.type === 'loading'
-              }
+              onClick={form.addSession}
+              disabled={!form.canAddSession}
               className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
             >
               <HiPlus className="h-3.5 w-3.5" />
@@ -557,7 +211,7 @@ export function CreateEventForm({
                       disabled={campuses.length === 0 || status.type === 'loading'}
                       placeholder="e.g., 9AM, 11:30AM, 7PM"
                       value={check.rawTime}
-                      onChange={(e) => handleUpdateSessionTime(idx, e.target.value)}
+                      onChange={(e) => form.updateSessionTime(idx, e.target.value)}
                       className={`flex-1 rounded-lg border px-3.5 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none disabled:bg-slate-100 ${
                         showInvalid
                           ? 'border-rose-300 bg-rose-50 focus:border-rose-500'
@@ -579,7 +233,7 @@ export function CreateEventForm({
                     {sessionTimes.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => handleRemoveSession(idx)}
+                        onClick={() => form.removeSession(idx)}
                         aria-label={`Remove session ${idx + 1}`}
                         disabled={status.type === 'loading'}
                         className="rounded-lg border border-slate-200 p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-700 cursor-pointer disabled:opacity-50"
@@ -605,7 +259,7 @@ export function CreateEventForm({
               type="checkbox"
               checked={copyFromFirst}
               disabled={campuses.length === 0 || status.type === 'loading'}
-              onChange={(e) => setCopyFromFirst(e.target.checked)}
+              onChange={(e) => form.setCopyFromFirst(e.target.checked)}
               className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
             />
             <div className="text-xs">
