@@ -1,7 +1,9 @@
 import type { Metadata } from 'next';
 import '@/v3/roster/roster.css';
 import '@/v3/ui/mini-loading.css';
-import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
+import '@/v3/roster/leader/leader.css';
+import '@/v3/ui/campus-menu/campus-menu.css';
+import { loadLeaderScope, loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { RosterPageClient } from '@/v3/roster/RosterPageClient';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -13,7 +15,8 @@ export const metadata: Metadata = { title: 'Roster' };
 /**
  * The gate runs first and decides who may read anything. After it the page bar and the screen's
  * shape come from the person and the clock alone, and the Rock read streams into the roster
- * section (SPEC 14.3 C13 keeps loading.tsx as the first frame of the tap).
+ * section (SPEC 14.3 C13 keeps loading.tsx as the first frame of the tap). The leader scope streams
+ * alongside it: leaders get the Team grid and Member schedule once it lands.
  */
 export default async function RosterPage() {
   const user = await requireV3User('/roster');
@@ -25,6 +28,7 @@ export default async function RosterPage() {
       data={loadRosterData(frame)}
       months={frame.months}
       loadedAt={frame.loadedAt}
+      leader={{ scope: loadLeaderScope(), homeCampus: frame.campus }}
     />
   );
 }

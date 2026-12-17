@@ -1,0 +1,10 @@
+/*
+ * Header campus control (Services look, SPEC section 6). The same rule as services.css, so a page
+ * that does not load the Services sheet draws the button identically. Page-specific tweaks belong
+ * in the page's own sheet, scoped to that page, so Services never changes.
+ */
+.v3 .v3-campus-btn {
+  gap: var(--s2);
+  padding: 0 var(--s3);
+  font-weight: 700;
+}

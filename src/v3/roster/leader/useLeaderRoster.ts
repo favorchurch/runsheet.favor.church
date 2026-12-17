@@ -1,0 +1,239 @@
+'use client';
+
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { GridCell, GridOccupant, GridOccurrence, GridPosition, PickerResult, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import {
+  anchorFor,
+  blackedOut,
+  campusTeams,
+  dateGroups,
+  gridWindow,
+  rosterPeople,
+  serviceDates,
+  shownDates,
+  startDate,
+  startOptions,
+  teamMembers,
+  type DateGroup,
+  type RosterPerson,
+} from './leaderModel';
+import type { LeaderInitial, LeaderLoaders, LeaderScope, LeaderTeam, LeaderView, OnLeaderEdit } from './types';
+
+export type GridState =
+  | { status: 'loading' }
+  | { status: 'ready'; grid: TeamGrid }
+  | { status: 'error'; refused: { call: string } | null };
+
+type PeopleState = { status: 'loading' } | { status: 'ready'; result: PickerResult } | { status: 'error' };
+
+export interface UseLeaderRosterInput {
+  /** Null until the scope is read, and for anyone who leads no team: then nothing shows. */
+  scope: LeaderScope | null;
+  loaders: LeaderLoaders | undefined;
+  /** Campus-local today. */
+  today: string;
+  online: boolean;
+  /** The person's home campus: the first campus shown when they lead there. */
+  homeCampus?: RunsheetCampusCode | null;
+  onEdit?: OnLeaderEdit;
+  initial?: LeaderInitial;
+}
+
+const peopleKey = (groupId: number, date: string, query: string) => `${groupId}|${date}|${query}`;
+
+function firstCampus(scope: LeaderScope | null, home: RunsheetCampusCode | null | undefined): RunsheetCampusCode | null {
+  if (!scope) return null;
+  if (home && scope.campuses.includes(home)) return home;
+  return scope.campuses[0] ?? null;
+}
+
+const NO_TEAMS: LeaderTeam[] = [];
+
+/**
+ * State and reads of the leader views: campus, team, start date, Past, Edit and member, and the
+ * team grid each view draws from. It lives above the views, so switching between My roster, Team
+ * grid and Member schedule keeps the team, date and grid already read.
+ */
+export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onEdit, initial = {} }: UseLeaderRosterInput) {
+  const active = Boolean(scope && loaders && scope.isLeader && scope.teams.length > 0);
+  const span = useMemo(() => gridWindow(today), [today]);
+  const [view, setView] = useState<LeaderView>(initial.view ?? 'mine');
+  // Campus and team default from the scope once it is read; a choice overrides them.
+  const [chosenCampus, setChosenCampus] = useState<RunsheetCampusCode | null>(initial.campus ?? null);
+  const campus = chosenCampus ?? firstCampus(scope, homeCampus);
+  const allTeams = scope?.teams ?? NO_TEAMS;
+  const teams = useMemo(() => campusTeams(allTeams, campus), [allTeams, campus]);
+  const [chosenGroup, setChosenGroup] = useState<number | null>(initial.groupId ?? null);
+  const groupId = teams.find((t) => t.groupId === chosenGroup)?.groupId ?? teams[0]?.groupId ?? null;
+  const [chosenStart, setChosenStart] = useState<string | null>(initial.start ?? null);
+  const [past, setPast] = useState(initial.past ?? false);
+  const [edit, setEdit] = useState(initial.edit ?? false);
+  const [chosenPerson, setChosenPerson] = useState<number | null>(initial.personId ?? null);
+  const [grids, setGrids] = useState<Record<number, GridState>>({});
+  const [people, setPeople] = useState<Record<string, PeopleState>>({});
+  const requests = useRef<Record<number, number>>({});
+  const asked = useRef(new Set<string>());
+
+  const team: LeaderTeam | null = teams.find((t) => t.groupId === groupId) ?? null;
+
+  const loadGrid = useCallback(
+    (id: number) => {
+      const request = (requests.current[id] ?? 0) + 1;
+      requests.current[id] = request;
+      setGrids((g) => ({ ...g, [id]: { status: 'loading' } }));
+      const settle = (state: GridState) => {
+        // A slower, older read never replaces a newer one.
+        if (requests.current[id] === request) setGrids((g) => ({ ...g, [id]: state }));
+      };
+      if (!loaders) return;
+      loaders.grid({ groupId: id, ...span }).then(
+        (result) =>
+          settle(
+            result.ok
+              ? { status: 'ready', grid: result.data }
+              : { status: 'error', refused: result.kind === 'refused' ? { call: result.call } : null },
+          ),
+        () => settle({ status: 'error', refused: null }),
+      );
+    },
+    [loaders, span],
+  );
+
+  useEffect(() => {
+    if (active && groupId !== null && view !== 'mine' && !grids[groupId]) loadGrid(groupId);
+  }, [active, groupId, view, grids, loadGrid]);
+
+  const gridState: GridState | null = groupId === null ? null : (grids[groupId] ?? { status: 'loading' });
+  const grid = gridState?.status === 'ready' ? gridState.grid : null;
+
+  const dates = useMemo(() => (grid ? serviceDates(grid) : []), [grid]);
+  const options = useMemo(() => startOptions(dates, today), [dates, today]);
+  const start = startDate(options, chosenStart);
+  const groups: DateGroup[] = useMemo(
+    () => (grid ? dateGroups(grid, shownDates(dates, today, start, past)) : []),
+    [grid, dates, today, start, past],
+  );
+
+  // Member schedule: team members and blackouts come from the picker read, one per shown date.
+  const requestPeople = useCallback(
+    (key: string, input: { groupId: number; locationId: number; scheduleId: number; date: string; query: string }) => {
+      if (!loaders?.people || asked.current.has(key)) return;
+      asked.current.add(key);
+      setPeople((p) => ({ ...p, [key]: { status: 'loading' } }));
+      loaders.people(input).then(
+        (result) => setPeople((p) => ({ ...p, [key]: result.ok ? { status: 'ready', result: result.data } : { status: 'error' } })),
+        () => setPeople((p) => ({ ...p, [key]: { status: 'error' } })),
+      );
+    },
+    [loaders],
+  );
+
+  const membersKey = grid && groupId !== null && options[0] ? peopleKey(groupId, options[0], '') : null;
+  const membersState = membersKey ? people[membersKey] : undefined;
+  const members = useMemo(
+    () => (membersState?.status === 'ready' ? teamMembers(membersState.result) : []),
+    [membersState],
+  );
+  const roster: RosterPerson[] = useMemo(() => rosterPeople(grid, members), [grid, members]);
+  const person = roster.find((p) => p.personId === chosenPerson) ?? roster[0] ?? null;
+  const isMember = person !== null && members.some((m) => m.personId === person.personId);
+
+  useEffect(() => {
+    if (view !== 'member' || !grid || groupId === null || !membersKey || !options[0]) return;
+    const anchor = anchorFor(grid, options[0]);
+    if (anchor) requestPeople(membersKey, { groupId, ...anchor, date: options[0], query: '' });
+  }, [view, grid, groupId, membersKey, options, requestPeople]);
+
+  const blackoutQuery = person && !isMember ? person.name : '';
+  const membersSettled = !loaders?.people || (membersState !== undefined && membersState.status !== 'loading');
+  useEffect(() => {
+    if (view !== 'member' || !grid || groupId === null || !person || !membersSettled) return;
+    for (const g of groups) {
+      if (g.past) continue;
+      const anchor = anchorFor(grid, g.date);
+      if (anchor) requestPeople(peopleKey(groupId, g.date, blackoutQuery), { groupId, ...anchor, date: g.date, query: blackoutQuery });
+    }
+  }, [view, grid, groupId, person, membersSettled, groups, blackoutQuery, requestPeople]);
+
+  const isBlackedOut = (date: string): boolean => {
+    if (!person || groupId === null) return false;
+    const state = people[peopleKey(groupId, date, blackoutQuery)];
+    return state?.status === 'ready' && blackedOut(state.result, person.personId);
+  };
+
+  const reload = useCallback(() => {
+    if (groupId === null) return;
+    const prefix = `${groupId}|`;
+    for (const key of [...asked.current]) if (key.startsWith(prefix)) asked.current.delete(key);
+    setPeople((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith(prefix))));
+    loadGrid(groupId);
+  }, [groupId, loadGrid]);
+
+  const resetTeam = () => {
+    setChosenStart(null);
+    setPast(false);
+    setEdit(false);
+    setChosenPerson(null);
+  };
+
+  const editable = Boolean(onEdit) && online;
+  const fire = (target: Parameters<OnLeaderEdit>[0], origin: HTMLElement | null) => {
+    if (editable && onEdit) onEdit(target, { origin, reload });
+  };
+
+  return {
+    active,
+    view,
+    setView: (next: LeaderView) => {
+      setView(next);
+      if (next === 'mine') setEdit(false);
+    },
+    campuses: scope?.campuses ?? [],
+    campus,
+    setCampus: (next: RunsheetCampusCode) => {
+      if (next === campus) return;
+      setChosenCampus(next);
+      setChosenGroup(null);
+      resetTeam();
+    },
+    teams,
+    team,
+    setTeam: (id: number) => {
+      setChosenGroup(id);
+      resetTeam();
+    },
+    gridState,
+    grid,
+    retry: () => groupId !== null && loadGrid(groupId),
+    reload,
+    options,
+    start,
+    setStart: (date: string) => {
+      setChosenStart(date);
+      setPast(false);
+    },
+    past,
+    togglePast: () => setPast((p) => !p),
+    /** Edit cues show only where editing is possible: a picker is wired and the device is online. */
+    edit: edit && editable,
+    editable,
+    /** A picker is wired, whatever the connection: offline keeps Edit, disabled. */
+    canEdit: Boolean(onEdit),
+    online,
+    toggleEdit: () => setEdit((e) => !e),
+    groups,
+    roster,
+    person,
+    setPerson: (id: number) => setChosenPerson(id),
+    isBlackedOut,
+    openCell: (occurrence: GridOccurrence, position: GridPosition, cell: GridCell, origin: HTMLElement | null) =>
+      team && fire({ kind: 'cell', team, occurrence, position, occupants: cell.occupants }, origin),
+    openDuty: (occurrence: GridOccurrence, position: GridPosition, occupant: GridOccupant, origin: HTMLElement | null) =>
+      team && fire({ kind: 'duty', team, occurrence, position, occupant }, origin),
+    openDay: (group: DateGroup, origin: HTMLElement | null) =>
+      team && person && fire({ kind: 'member-day', team, date: group.date, person, occurrences: group.occurrences }, origin),
+  };
+}
+
+export type LeaderRoster = ReturnType<typeof useLeaderRoster>;

@@ -1,14 +1,18 @@
 'use client';
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState, type ReactNode } from 'react';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { LeaderReadResult } from '@/lib/v3/roster/leader/leaderTypes';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, MiniLoading, Streamed, VisuallyHidden, type Streamable } from '@/v3/ui';
+import { Button, cx, MiniLoading, Streamed, VisuallyHidden, type Streamable } from '@/v3/ui';
+import { CampusMenu } from '@/v3/ui/campus-menu';
 import { AssignmentSheets, useAssignmentActions, type SheetState } from './AssignmentSheets';
 import { AssignmentTip, SwipeScope, useAssignmentSwiping } from './AssignmentTip';
 import { LoadError } from './LoadError';
 import {
   addMonths,
+  CAMPUS_NAMES,
   filterRoster,
   groupByMonth,
   isFiltered,
@@ -22,11 +26,27 @@ import {
 } from './model';
 import { MonthGrid } from './MonthGrid';
 import { OfflineStrip } from './OfflineStrip';
+import { campusAssignments } from './leader/leaderModel';
+import { LeaderTabs, LeaderWorkspace } from './leader/LeaderViews';
+import type { LeaderInitial, LeaderLoaders, LeaderScope, OnLeaderEdit } from './leader/types';
+import { useLeaderRoster, type LeaderRoster } from './leader/useLeaderRoster';
 import { AssignmentItem, OfflineReason } from './parts';
 import { useAssignmentResponses, type RespondFn } from './useAssignmentResponses';
 import { useOnline } from './useOnline';
 
 export type RosterData = { state: 'ready'; assignments: MyAssignment[] } | { state: 'error' };
+
+/** The leader views: who leads which teams (a read that may still be in flight) and the reads they make. */
+export interface RosterLeaderProps {
+  scope: Streamable<LeaderReadResult<LeaderScope> | null>;
+  loaders: LeaderLoaders;
+  /** The picker's hook point. Without it the leader views are read-only. */
+  onEdit?: OnLeaderEdit;
+  /** The person's home campus, shown first when they lead teams there. */
+  homeCampus?: RunsheetCampusCode | null;
+  /** Fixtures: start in a given view and state. */
+  initial?: LeaderInitial;
+}
 
 export interface RosterScreenProps {
   /** Campus-local today, `YYYY-MM-DD`. */
@@ -41,6 +61,8 @@ export interface RosterScreenProps {
   onReload?: () => void;
   /** Fixtures: pin online or offline. */
   online?: boolean;
+  /** Team leaders get My roster, Team grid and Member schedule. Everyone else sees My roster alone. */
+  leader?: RosterLeaderProps;
   /** Fixtures: start in a given state. */
   initial?: {
     filter?: RosterFilter;
@@ -58,26 +80,82 @@ export interface RosterScreenProps {
 
 export const ROSTER_SUB = 'Your Rock roster assignments';
 
+/** A streamed value once it has resolved, or null while it is in flight or if it failed. */
+function useResolved<T>(value: Streamable<T> | undefined): T | null {
+  const [resolved, setResolved] = useState<{ from: Streamable<T> | undefined; value: T | null }>(() => ({
+    from: value,
+    value: value instanceof Promise || value === undefined ? null : value,
+  }));
+  useEffect(() => {
+    let live = true;
+    Promise.resolve(value).then(
+      (v) => live && setResolved({ from: value, value: v ?? null }),
+      () => live && setResolved({ from: value, value: null }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [value]);
+  return resolved.from === value ? resolved.value : null;
+}
+
 export function RosterScreen(props: RosterScreenProps) {
   const online = useOnline(props.online);
+  const scope = useResolved(props.leader?.scope);
+  const leader = useLeaderRoster({
+    scope: scope?.ok ? scope.data : null,
+    loaders: props.leader?.loaders,
+    today: props.today,
+    online,
+    homeCampus: props.leader?.homeCampus,
+    onEdit: props.leader?.onEdit,
+    initial: props.leader?.initial,
+  });
+  const lead = leader.active;
+  const teamView = lead && leader.view !== 'mine';
+  const campusAction =
+    lead && leader.campuses.length > 1 && leader.campus ? (
+      <CampusMenu campuses={leader.campuses} value={leader.campus} onChange={leader.setCampus} names={CAMPUS_NAMES} />
+    ) : null;
+  const workspace = <LeaderSplit leader={leader} aside={null} />;
   return (
     <>
       {online ? null : <OfflineStrip loadedAt={props.loadedAt} />}
-      <PageHeader title="Roster" sub={ROSTER_SUB} />
-      <div className="v3-page">
-        <Streamed value={props.data} fallback={<MiniLoading label="Loading your roster" rows={6} />}>
+      <PageHeader title="Roster" sub={lead ? undefined : ROSTER_SUB} actions={campusAction} />
+      <div className={cx('v3-page', lead && 'v3-roster-lead')}>
+        {lead ? <LeaderTabs view={leader.view} onView={leader.setView} /> : null}
+        <Streamed value={props.data} fallback={teamView ? workspace : <MiniLoading label="Loading your roster" rows={6} />}>
           {(data) =>
             data.state === 'error' ? (
-              <div className="v3-asg-sec">
-                <LoadError what="Your roster" onRetry={props.onReload} />
-              </div>
+              teamView ? (
+                workspace
+              ) : (
+                <div className="v3-asg-sec">
+                  <LoadError what="Your roster" onRetry={props.onReload} />
+                </div>
+              )
             ) : (
-              <RosterBody {...props} assignments={data.assignments} offline={!online} />
+              <RosterBody {...props} assignments={data.assignments} offline={!online} leader={lead ? leader : null} />
             )
           }
         </Streamed>
       </div>
     </>
+  );
+}
+
+/** At 1180 and up the personal calendar stays beside the team and member views. */
+function LeaderSplit({ leader, aside }: { leader: LeaderRoster; aside: ReactNode }) {
+  return (
+    <div className="v3-lr-layout">
+      <LeaderWorkspace leader={leader} />
+      {aside ? (
+        <aside className="v3-lr-cal" aria-label="My roster">
+          <h2>My roster</h2>
+          {aside}
+        </aside>
+      ) : null}
+    </div>
   );
 }
 
@@ -88,11 +166,20 @@ function RosterBody({
   months,
   offline,
   initial: start = {},
-}: RosterScreenProps & { assignments: MyAssignment[]; offline: boolean }) {
+  leader,
+}: Omit<RosterScreenProps, 'leader'> & { assignments: MyAssignment[]; offline: boolean; leader: LeaderRoster | null }) {
   const responses = useAssignmentResponses(initial, respond, start.ui, start.toast);
   const actions = useAssignmentActions(responses, start.sheet ?? null);
-  const { assignments, ui } = responses;
+  const { ui } = responses;
+  // A leader with teams on several campuses sees the chosen campus's assignments.
+  const assignments = leader ? campusAssignments(responses.assignments, leader.campus, leader.campuses) : responses.assignments;
   const [filter, setFilter] = useState<RosterFilter>(start.filter ?? { status: 'all', day: null });
+  const [campus, setCampus] = useState(leader?.campus ?? null);
+  if ((leader?.campus ?? null) !== campus) {
+    // A campus change clears the personal filters too.
+    setCampus(leader?.campus ?? null);
+    setFilter({ status: 'all', day: null });
+  }
   const first = months?.first ?? monthOf(today);
   const last = months?.last ?? addMonths(first, 12);
   const [month, setMonth] = useState(start.month ?? (filter.day ? monthOf(filter.day) : first));
@@ -156,27 +243,44 @@ function RosterBody({
     ));
   }
 
+  const calendar = (
+    <div className="v3-roster-cal">
+      <MonthGrid
+        month={month}
+        today={today}
+        assignments={assignments}
+        selected={filter.day}
+        onSelect={(day) => {
+          setFilter((f) => ({ ...f, day }));
+          // A marked day beside the team views opens My roster filtered to it.
+          if (day && leader && leader.view !== 'mine') leader.setView('mine');
+        }}
+        onMonth={(delta) => {
+          const next = addMonths(month, delta);
+          setMonth(next);
+          // A tapped day in another month would filter the list with nothing pressed in view.
+          setFilter((f) => (f.day && monthOf(f.day) !== next ? { ...f, day: null } : f));
+        }}
+        canPrev={month > first}
+        canNext={month < last}
+      />
+    </div>
+  );
+
+  if (leader && leader.view !== 'mine') {
+    return (
+      <>
+        <LeaderSplit leader={leader} aside={calendar} />
+        <AssignmentSheets responses={responses} actions={actions} offline={offline} />
+      </>
+    );
+  }
+
   return (
     <SwipeScope host={swiping.host}>
       <div className="v3-roster">
         <div className="v3-roster-side">
-          <div className="v3-roster-cal">
-            <MonthGrid
-              month={month}
-              today={today}
-              assignments={assignments}
-              selected={filter.day}
-              onSelect={(day) => setFilter((f) => ({ ...f, day }))}
-              onMonth={(delta) => {
-                const next = addMonths(month, delta);
-                setMonth(next);
-                // A tapped day in another month would filter the list with nothing pressed in view.
-                setFilter((f) => (f.day && monthOf(f.day) !== next ? { ...f, day: null } : f));
-              }}
-              canPrev={month > first}
-              canNext={month < last}
-            />
-          </div>
+          {calendar}
           <div className="v3-filterbar">
             <label htmlFor={selectId} className="v3-vh">
               Show
