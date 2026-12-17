@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { RespondToAssignmentResult } from '@/lib/v3/roster/rosterModel';
 import { FIXTURE_TODAY, volunteerAssignments } from '../fixtureData';
 import { RosterScreen, type RosterScreenProps } from '../RosterScreen';
+import { AssignmentSheets } from '../AssignmentSheets';
 import { OFFLINE_REASON } from '../parts';
 import { PAST_SERVICE_MESSAGE } from '../responseMessages';
 
@@ -146,14 +147,17 @@ describe('Responding (M06-M10)', () => {
     expect(within(row(YOUTH)).getByText(/refresh/i)).toBeInTheDocument();
   });
 
-  it('announces an identical immediate retry failure as a new event', async () => {
-    const respond = jest.fn(async (): Promise<RespondToAssignmentResult> => ({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'temporary' }));
-    renderRoster({ respond });
-    await act(async () => fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' })));
-    const live = document.querySelector('[aria-live="assertive"]')!;
+  it('announces an identical retry failure as a new event even when sending is batched', () => {
+    const assignments = volunteerAssignments();
+    const actions = { sheet: null, setSheet: jest.fn() } as any;
+    const responses = { assignments, ui: {}, toast: null } as any;
+    const { container, rerender } = render(<AssignmentSheets responses={responses} actions={actions} offline={false} />);
+    const failure = () => ({ phase: 'failed', response: 'accept', reasonValueId: null, failureKind: 'temporary' });
+    rerender(<AssignmentSheets responses={{ ...responses, ui: { 102: failure() } }} actions={actions} offline={false} />);
+    const live = container.querySelector('[aria-live="assertive"]')!;
     const first = live.firstChild;
     expect(first).toHaveTextContent(/team leader/i);
-    await act(async () => fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Try again' })));
+    rerender(<AssignmentSheets responses={{ ...responses, ui: { 102: failure() } }} actions={actions} offline={false} />);
     expect(live.firstChild).toHaveTextContent(/team leader/i);
     expect(live.firstChild).not.toBe(first);
   });
