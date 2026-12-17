@@ -80,9 +80,6 @@
 .v3 .v3-events-panel {
   margin-top: var(--s4);
 }
-.v3 .v3-svcs-arch {
-  margin-top: var(--s1);
-}
 .v3 .v3-svcs-err {
   display: grid;
   gap: var(--s3);
@@ -103,14 +100,11 @@
 }
 
 /* ---------- groups and rows ---------- */
-.v3 .v3-svcs-grp {
-  margin-top: var(--s4);
-}
 .v3 .v3-svcs-grp-h {
   font-size: var(--t-s);
   font-weight: 700;
   color: var(--muted);
-  padding: var(--s2) 0;
+  padding: var(--s4) 0 var(--s2);
 }
 .v3 .v3-list {
   border-top: 1px solid var(--rule);
@@ -303,24 +297,9 @@
   .v3 .v3-list > li:last-child {
     border-bottom: 0;
   }
-  .v3 .v3-lrow {
-    padding: var(--s3) var(--s5);
-  }
-  .v3 .v3-evt-row {
-    padding: var(--s3) var(--s5) 0;
-  }
-  .v3 .v3-evt-sessions {
-    margin-right: calc(var(--s5) * -1);
-  }
-  .v3 .v3-evt-link {
-    padding-right: var(--s5);
-  }
 }
 
 @media (min-width: 900px) {
-  .v3 .v3-svcs {
-    padding-top: var(--s2);
-  }
   .v3 .v3-svcs-tools {
     grid-template-columns: minmax(0, 1fr) auto auto;
   }
