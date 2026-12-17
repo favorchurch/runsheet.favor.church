@@ -110,6 +110,8 @@
   align-items: center;
   gap: var(--s3);
   min-height: var(--touch);
+  min-width: 0;
+  overflow-wrap: anywhere;
   cursor: pointer;
   font-size: var(--t-m);
 }
@@ -217,4 +219,13 @@
   .v3 .v3-act-compare-footer {
     justify-content: flex-end;
   }
+}
+
+
+.v3 .v3-act-copy-review h3 {
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+.v3 .v3-act-copy-review {
+  overflow-wrap: anywhere;
 }

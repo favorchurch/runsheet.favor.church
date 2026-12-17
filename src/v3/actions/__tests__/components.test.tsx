@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ServiceActionsHost, type ServiceActionParts, type ServiceActionsHostProps } from '../ServiceActions';
 import { CompareSheet } from '../CompareSheet';
-import { CopyChangesSheet } from '../CopyChangesSheet';
+import { CopyRowsSheet } from '../CopyRowsSheet';
 import { DeleteServiceSheet } from '../DeleteServiceSheet';
 import { DuplicateSheet } from '../DuplicateSheet';
 import { ExportSheet } from '../ExportSheet';
@@ -101,7 +101,7 @@ describe('ExportSheet', () => {
 describe('CompareSheet (D11)', () => {
   it('lists services, shows the inline differences and the legend, and offers Copy changes', async () => {
     const onCopy = jest.fn();
-    render(<CompareSheet plan={sourcePlan()} api={api()} now={FIXTURE_NOW} thisTime="9:00 AM" onClose={() => undefined} onCopyChanges={onCopy} />);
+    render(<CompareSheet plan={sourcePlan()} api={api()} now={FIXTURE_NOW} thisTime="9:00 AM" onClose={() => undefined} onCopyRows={onCopy} />);
     expect(await screen.findByText('3 differences.')).toBeInTheDocument();
     expect(screen.getByRole('dialog', { name: 'Compare with 11:00 AM' })).toBeInTheDocument();
     expect(screen.getByText('10 activities are the same.')).toBeInTheDocument();
@@ -117,7 +117,7 @@ describe('CompareSheet (D11)', () => {
       'Sunday Service · 4:00 PM · today',
       'Sunday Service · 9:00 AM · Sun 6 Dec',
     ]);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy changes to other services' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy rows to another service' }));
     expect(onCopy).toHaveBeenCalled();
   });
 
@@ -133,7 +133,7 @@ describe('CompareSheet (D11)', () => {
   });
 
   it('omits Copy when the only eligible destination is identical', async () => {
-    const onCopyChanges = jest.fn();
+    const onCopyRows = jest.fn();
     render(<CompareSheet
       plan={sourcePlan()}
       api={api({
@@ -142,28 +142,28 @@ describe('CompareSheet (D11)', () => {
       })}
       now={FIXTURE_NOW}
       onClose={() => undefined}
-      onCopyChanges={onCopyChanges}
+      onCopyRows={onCopyRows}
     />);
     await screen.findByText('0 differences.');
-    expect(screen.queryByRole('button', { name: 'Copy changes to other services' })).not.toBeInTheDocument();
-    expect(onCopyChanges).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Copy rows to another service' })).not.toBeInTheDocument();
+    expect(onCopyRows).not.toHaveBeenCalled();
   });
 
   it('keeps the compact Copy shortcut when a different sibling could still receive changes', async () => {
-    const onCopyChanges = jest.fn();
+    const onCopyRows = jest.fn();
     render(<CompareSheet
       plan={sourcePlan()}
       api={api({ loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }) })}
       now={FIXTURE_NOW}
       onClose={() => undefined}
-      onCopyChanges={onCopyChanges}
+      onCopyRows={onCopyRows}
     />);
     await screen.findByText('0 differences.');
-    const copy = screen.getByRole('button', { name: 'Copy changes to other services' });
-    expect(copy).toHaveTextContent(/^Copy changes$/);
-    expect(onCopyChanges).not.toHaveBeenCalled();
+    const copy = screen.getByRole('button', { name: 'Copy rows to another service' });
+    expect(copy).toHaveTextContent(/^Copy rows$/);
+    expect(onCopyRows).not.toHaveBeenCalled();
     fireEvent.click(copy);
-    expect(onCopyChanges).toHaveBeenCalledTimes(1);
+    expect(onCopyRows).toHaveBeenCalledTimes(1);
   });
 
   it('drops a slow answer for a service that is no longer picked', async () => {
@@ -200,82 +200,59 @@ describe('CompareSheet (D11)', () => {
   it('has no Copy changes button without a handler (viewers)', async () => {
     render(<CompareSheet plan={sourcePlan(false)} api={api()} now={FIXTURE_NOW} onClose={() => undefined} />);
     await screen.findByText('3 differences.');
-    expect(screen.queryByRole('button', { name: 'Copy changes to other services' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy rows to another service' })).not.toBeInTheDocument();
   });
 });
 
-describe('CopyChangesSheet (M41)', () => {
+describe('CopyRowsSheet', () => {
   const setup = (over: Partial<ServiceActionsApi> = {}) => {
     const onDone = jest.fn();
-    const services = api(over);
-    render(<CopyChangesSheet plan={sourcePlan()} api={services} now={FIXTURE_NOW} thisTime="9:00 AM" onClose={() => undefined} onDone={onDone} />);
-    return { onDone, services };
+    render(<CopyRowsSheet plan={sourcePlan()} api={api(over)} now={FIXTURE_NOW} thisTime="9:00 AM" onClose={() => undefined} onDone={onDone} />);
+    return onDone;
   };
 
-  it('offers the changes and targets of the design, with people unticked', async () => {
+  async function pickAndReview(...rows: string[]) {
+    for (const name of rows) fireEvent.click(await screen.findByRole('checkbox', { name }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sunday Service · 11:00 AM · today' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview copy' }));
+  }
+
+  it('lists all rows, including unchanged rows, and requires explicit destination and people choices', async () => {
     setup();
-    expect(await screen.findByRole('checkbox', { name: 'Sermon: duration 45 min' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'MC2: detail' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'MC1: people (Liza Ramos)' })).not.toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Sunday Service · 11:00 AM · today' })).toBeChecked();
-    expect(screen.getByRole('checkbox', { name: 'Sunday Service · 4:00 PM · today' })).toBeChecked();
+    expect(await screen.findByRole('checkbox', { name: '#2 All-In Huddle' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: '#11 Sermon' })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: /Include people assignments/ })).not.toBeChecked();
+    expect(screen.getByRole('checkbox', { name: 'Sunday Service · 11:00 AM · today' })).not.toBeChecked();
     expect(screen.queryByRole('checkbox', { name: /Sun 6 Dec/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Pick what to copy from this 9:00 AM plan. Each target keeps everything you do not tick.')).toBeInTheDocument();
-    expect(screen.getByText(/Copied changes go live in those services straight away and appear in their version history./)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Copy 2 changes' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Preview copy' })).toBeDisabled();
   });
 
-  it('copies the ticked changes to the ticked targets only and reports through onDone', async () => {
-    const saveField = jest.fn(async (input) => ({ status: 'saved' as const, itemId: input.itemId, field: input.field, value: input.value, history: { recorded: true } }));
-    const { onDone } = setup({ saveField });
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'MC1: people (Liza Ramos)' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'MC2: detail' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Sunday Service · 4:00 PM · today' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy 2 changes' }));
-    await waitFor(() => expect(onDone).toHaveBeenCalledWith('2 changes copied to 1 service.'));
-    const sent = saveField.mock.calls.map(([input]) => [input.channelId, input.field]);
-    expect(sent).toEqual([
-      [2292, 'DURATION'],
-      [2292, 'PLATFORM'],
-    ]);
+  it('previews an unchanged row to add and a reordered row conflict before applying only what was approved', async () => {
+    const applyCopyRows = jest.fn().mockResolvedValue({ added: 1, updated: 0, failures: [] });
+    const onDone = setup({ applyCopyRows });
+    await pickAndReview('#2 All-In Huddle', '#11 Sermon');
+    expect(await screen.findByText('Add')).toBeInTheDocument();
+    expect(screen.getByText('Conflict')).toBeInTheDocument();
+    expect(screen.getByRole('checkbox', { name: /Replace Duration/ })).not.toBeChecked();
+    expect(applyCopyRows).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy rows' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('1 added, 0 updated.');
+    expect(applyCopyRows).toHaveBeenCalledWith({ sourceId: 2291, targetId: 2292, itemIds: [2, 11], includePeople: false, replaceFields: [], fingerprint: 'fixture' });
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledWith('1 row copied.');
   });
 
-  it('disables the button with a reason when nothing is ticked', async () => {
-    setup();
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sermon: duration 45 min' }));
-    fireEvent.click(screen.getByRole('checkbox', { name: 'MC2: detail' }));
-    expect(screen.getByRole('button', { name: 'Copy changes' })).toBeDisabled();
-    expect(screen.getByText('Tick a change and a service.')).toBeInTheDocument();
-  });
-
-  it('keeps the sheet open with per-service results when something was not copied', async () => {
-    const saveField = jest.fn().mockResolvedValue({ status: 'conflict', itemId: 1, field: 'DURATION', theirs: '50', by: null });
-    const { onDone } = setup({ saveField });
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy 2 changes' }));
-    expect(await screen.findAllByText(/Nothing was overwritten/)).not.toHaveLength(0);
+  it('makes a populated target field opt-in and reports stale results without claiming a save', async () => {
+    const applyCopyRows = jest.fn().mockResolvedValue({ added: 0, updated: 0, failures: [], error: 'This plan changed since preview.' });
+    const onDone = setup({ applyCopyRows });
+    await pickAndReview('#11 Sermon');
+    expect(await screen.findByRole('checkbox', { name: /Replace Duration/ })).not.toBeChecked();
+    expect(screen.getByRole('button', { name: 'Copy rows' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /Replace Duration/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Copy rows' }));
+    expect(await screen.findByRole('status')).toHaveTextContent('This plan changed since preview.');
+    expect(applyCopyRows).toHaveBeenCalledWith(expect.objectContaining({ replaceFields: ['11:DURATION'] }));
     expect(onDone).not.toHaveBeenCalled();
-    expect(screen.queryByRole('button', { name: /^Copy/ })).not.toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Close' })).toHaveLength(2);
-  });
-
-  it('explains an empty change log and a missing store', async () => {
-    const { unmount } = render(
-      <CopyChangesSheet plan={sourcePlan()} api={api({ getChangeLog: async () => ({ success: true, available: true, entries: [] }) })} now={FIXTURE_NOW} onClose={() => undefined} onDone={() => undefined} />,
-    );
-    expect(await screen.findByText(/There are no recent changes to copy/)).toBeInTheDocument();
-    unmount();
-    render(
-      <CopyChangesSheet plan={sourcePlan()} api={api({ getChangeLog: async () => ({ success: true, available: false, reason: 'unconfigured', entries: [] }) })} now={FIXTURE_NOW} onClose={() => undefined} onDone={() => undefined} />,
-    );
-    expect(await screen.findByText(/Change history is not available right now/)).toBeInTheDocument();
-  });
-
-  it("says when it replaced a service's own version", async () => {
-    const own = laterPlan(2292, SERVICES[1].name);
-    const diverged = { ...own, activities: own.activities.map((a) => (a.id === 11 ? { ...a, durationMinutes: 50, fields: { ...a.fields, DURATION: '50' } } : a)) };
-    setup({ loadPlan: async (id) => ({ success: true, plan: id === 2292 ? diverged : laterPlan(id, SERVICES[2].name) }) });
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy 2 changes' }));
-    expect(await screen.findByText(/Replaced this service's own version: Sermon: duration 45 min/)).toBeInTheDocument();
   });
 
   it('shows an error with Try again when services cannot be listed', async () => {
@@ -283,7 +260,7 @@ describe('CopyChangesSheet (M41)', () => {
     setup({ listServices });
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not load services.');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByRole('checkbox', { name: 'MC2: detail' })).toBeInTheDocument();
+    expect(await screen.findByRole('checkbox', { name: '#2 All-In Huddle' })).toBeInTheDocument();
   });
 });
 
@@ -445,9 +422,8 @@ describe('ServiceActionsHost', () => {
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   const itemNames = () => screen.getAllByRole('menuitem').map((el) => el.textContent);
 
-  it('gives editors the full menu in design order, with Grow sync linking to the classic editor', () => {
-    const navigate = jest.fn();
-    renderHost({ navigate, extraItems: [{ id: 'history', label: 'Version history' }] });
+  it('keeps the service action menu scoped to the open service, without the Classic Grow creator', () => {
+    renderHost({ extraItems: [{ id: 'history', label: 'Version history' }] });
     openMenu();
     expect(itemNames()).toEqual([
       'Share',
@@ -455,12 +431,10 @@ describe('ServiceActionsHost', () => {
       'Version history',
       'Duplicate',
       'Compare with another service',
-      'Copy changes to other services',
-      'Grow sync in classic Runsheet',
+      'Copy rows to another service',
       'Delete service',
     ]);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Grow sync in classic Runsheet' }));
-    expect(navigate).toHaveBeenCalledWith('/create');
+    expect(screen.queryByRole('menuitem', { name: /grow/i })).not.toBeInTheDocument();
   });
 
   it('does not render actions a viewer cannot use', () => {
@@ -505,7 +479,7 @@ describe('ServiceActionsHost', () => {
       'Export PDF Needs a connection',
       'Duplicate Needs a connection',
       'Compare with another service Needs a connection',
-      'Copy changes to other services Needs a connection',
+      'Copy rows to another service Needs a connection',
       'Delete service Needs a connection',
     ]);
     expect(screen.getByRole('menuitem', { name: 'Share' })).not.toHaveAttribute('aria-disabled');
@@ -531,23 +505,24 @@ describe('ServiceActionsHost', () => {
     expect(deleteService).toHaveBeenCalledWith(2291);
   });
 
-  it('a copy that finishes after its sheet was closed does not close the sheet now open', async () => {
-    let release: (value: unknown) => void = () => undefined;
-    const slow = new Promise((resolve) => (release = resolve));
-    const saveField = jest.fn(async (input) => {
+  it('prevents dismissing the copy sheet while writes are in progress', async () => {
+    let release: () => void = () => undefined;
+    const slow = new Promise<void>((resolve) => (release = resolve));
+    const applyCopyRows = jest.fn(async () => {
       await slow;
-      return { status: 'saved' as const, itemId: input.itemId, field: input.field, value: input.value, history: { recorded: true } };
+      return { added: 1, updated: 0, failures: [] };
     });
-    renderHost({ initialSheet: 'copy', api: api({ saveField }) });
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy 2 changes' }));
-    await waitFor(() => expect(saveField).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    openMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete service' }));
-    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toBeInTheDocument();
-    await act(async () => release(undefined));
-    await screen.findByText(/changes copied to 2 services\./);
-    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toBeInTheDocument();
+    renderHost({ initialSheet: 'copy', api: api({ applyCopyRows }) });
+    fireEvent.click(await screen.findByRole('checkbox', { name: '#2 All-In Huddle' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sunday Service · 11:00 AM · today' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview copy' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy rows' }));
+    await waitFor(() => expect(applyCopyRows).toHaveBeenCalled());
+    expect(screen.getByRole('button', { name: 'Back' })).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByRole('dialog', { name: 'Copy rows to another service' })).toBeInTheDocument();
+    await act(async () => release());
+    expect(await screen.findByText('1 added, 0 updated.', { exact: false })).toBeInTheDocument();
   });
 
   it('opens the new service after duplicating', async () => {
@@ -559,13 +534,17 @@ describe('ServiceActionsHost', () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/services/2300'));
   });
 
-  it('moves from Compare to Copy changes and shows the result toast', async () => {
+  it('moves from Compare to Copy rows and shows the result toast', async () => {
     renderHost({ initialSheet: 'compare' });
     await screen.findByText('3 differences.');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy changes to other services' }));
-    expect(await screen.findByRole('dialog', { name: 'Copy changes to other services' })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy 2 changes' }));
-    expect(await screen.findByText('4 changes copied to 2 services.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Copy rows to another service' }));
+    expect(await screen.findByRole('dialog', { name: 'Copy rows to another service' })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole('checkbox', { name: '#2 All-In Huddle' }));
+    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sunday Service · 11:00 AM · today' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview copy' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Copy rows' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
+    expect(await screen.findByText('1 row copied.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

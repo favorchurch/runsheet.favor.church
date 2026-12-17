@@ -40,6 +40,8 @@ const TODAY = '2026-12-13';
 const CLOCKS = {
   before: { dateKey: TODAY, minutes: 7 * 60 + 15 },
   during: { dateKey: TODAY, minutes: 9 * 60 + 47 },
+  beforeEnd: { dateKey: TODAY, minutes: 10 * 60 + 45 },
+  end: { dateKey: TODAY, minutes: 10 * 60 + 46 },
   after: { dateKey: TODAY, minutes: 11 * 60 + 20 },
 } satisfies Record<string, CampusClock>;
 type ClockId = keyof typeof CLOCKS;
@@ -146,6 +148,8 @@ export interface R6Options {
   entry?: 'tab' | 'link';
   service?: ServiceId;
   clock?: ClockId;
+  /** Show an empty runsheet. */
+  empty?: boolean;
   /** Start with editing turned on for this visit. */
   editing?: boolean;
   /** Turn editing on, then Finish editing, on open: the toast and read-first again. */
@@ -306,6 +310,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
 
   const plan = useMemo(() => {
     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+    if (options.empty) return { ...base, activities: [] };
     // Reordering renders start after the moves: the same activities in their new order, retimed.
     if (options.reorder?.moves?.length) {
       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
@@ -314,7 +319,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
     if (!service.bare) return base;
     return { ...base, activities: base.activities.map((a) => ({ ...a, detail: '', people: a.people.map((p) => ({ ...p, names: [] })), teamNotes: a.teamNotes.map((n) => ({ ...n, value: '' })) })) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canEdit, service]);
+  }, [canEdit, service, options.empty]);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   // The "Was" marks the last move left, read from the plan before and after it.
   const reorderStart = useMemo(() => {
@@ -457,8 +462,6 @@ export function R6Screen(options: R6Options) {
   const [serviceId, setServiceId] = useState<ServiceId>(() => (options.entry === 'tab' ? tabDefault(options) : (options.service ?? 'sun9')));
   const [picked, setPicked] = useState(false);
   const { user, rosterCount } = USERS[role];
-  // A template keeps Services highlighted; any open service highlights the Runsheet tab (13.1).
-  const current = SERVICES[serviceId].schedule.dateKey === null ? 'services' : 'runsheet';
   const onPick = (id: number) => {
     const next = (Object.keys(SERVICES) as ServiceId[]).find((key) => SERVICES[key].id === id);
     if (!next || next === serviceId) return;
@@ -466,7 +469,7 @@ export function R6Screen(options: R6Options) {
     setServiceId(next);
   };
   return (
-    <AppShell user={user} rosterCount={rosterCount} current={current}>
+    <AppShell user={user} rosterCount={rosterCount} current="services">
       {/* A new service is a new visit, as on the real route. */}
       <Workspace key={serviceId} options={options} serviceId={serviceId} picked={picked} onPick={onPick} />
     </AppShell>
@@ -476,7 +479,7 @@ export function R6Screen(options: R6Options) {
 /** R6-P18 "No service today": the revision 5 empty state, unchanged. */
 export function R6NoServiceToday() {
   return (
-    <AppShell user={MARA} rosterCount={1} current="runsheet">
+    <AppShell user={MARA} rosterCount={1} current="services">
       <NoServiceToday next={{ title: 'Sunday Service', dateKey: '2026-12-20', time: '9:00 AM' }} />
     </AppShell>
   );
@@ -485,7 +488,7 @@ export function R6NoServiceToday() {
 /** R6-P19 "Loading": the workspace header of the running service over the timeline skeleton. */
 export function R6Loading() {
   return (
-    <AppShell user={MARA} rosterCount={1} current="runsheet">
+    <AppShell user={MARA} rosterCount={1} current="services">
       <WorkspaceSkeleton
         back={false}
         title={

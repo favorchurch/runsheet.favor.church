@@ -5,8 +5,7 @@ jest.mock('@/server-actions/rockGetAvailableRunsheetChannels', () => ({ rockGetA
 jest.mock('@/server-actions/rockDuplicateServiceRunsheet', () => ({ rockDuplicateServiceRunsheet: jest.fn() }));
 jest.mock('@/server-actions/rockGetSongDetails', () => ({ rockGetSongDetails: jest.fn() }));
 jest.mock('@/server-actions/rockDeleteServiceRunsheet', () => ({ rockDeleteServiceRunsheet: jest.fn() }));
-jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: jest.fn() }));
-jest.mock('@/server-actions/v3/store/changeLog', () => ({ v3GetChangeLog: jest.fn() }));
+jest.mock('../server/copyRows', () => ({ previewCopyRows: jest.fn(), applyCopyRows: jest.fn() }));
 
 import { rockDuplicateServiceRunsheet } from '@/server-actions/rockDuplicateServiceRunsheet';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';

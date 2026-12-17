@@ -16,6 +16,11 @@ const screen = (options: R6Options): ComponentType =>
  * E04 are the Home, Roster and Services screens and the batch result sheet the entries start from.
  */
 export const liveEditFixtures: Record<string, ComponentType> = {
+  'cards-now-before': screen({ entry: 'tab', clock: 'before' }),
+  'cards-now-before-end': screen({ entry: 'tab', service: 'sun9', clock: 'beforeEnd' }),
+  'cards-now-end': screen({ entry: 'tab', service: 'sun9', clock: 'end' }),
+  'cards-now-after-end': screen({ entry: 'tab', service: 'sun9', clock: 'after' }),
+  'cards-now-empty': screen({ entry: 'tab', clock: 'before', empty: true }),
   'R6-P01': screen({ entry: 'tab' }),
   'R6-P02': screen({ entry: 'tab', top: true }),
   'R6-P03': screen({ entry: 'tab', expanded: [ACT.sermon] }),

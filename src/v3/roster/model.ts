@@ -125,6 +125,8 @@ export interface HomeServing {
   next: MyAssignment | null;
   /** Other upcoming assignments still waiting on a response. */
   needsResponse: MyAssignment[];
+  /** Failed responses on assignments that no longer need a response. */
+  failed: MyAssignment[];
   /** Other upcoming confirmed assignments. */
   comingUp: MyAssignment[];
   /** Upcoming assignments of any status. */
@@ -133,21 +135,21 @@ export interface HomeServing {
 
 /**
  * Splits the person's upcoming assignments (already in date order) for the Home serving section.
- * A declined assignment whose response Rock did not take (`failed`) stays under Needs your response
- * with its Try again, so a failed accept that read back declined does not vanish from Home.
+ * Failed responses remain visible even if the read-back no longer needs a response.
  */
 export function homeServing(
   assignments: MyAssignment[],
   today: string,
   failed: (attendanceId: number) => boolean = () => false,
 ): HomeServing {
-  const list = upcoming(assignments, today);
-  const next = list.find((a) => a.status !== 'declined') ?? null;
+  const list = assignments.filter((a) => a.date >= today || failed(a.attendanceId));
+  const next = list.find((a) => a.date >= today && a.status !== 'declined') ?? null;
   const others = list.filter((a) => a !== next);
   return {
     next,
-    needsResponse: others.filter((a) => a.status === 'needs-response' || (a.status === 'declined' && failed(a.attendanceId))),
-    comingUp: others.filter((a) => a.status === 'confirmed'),
+    needsResponse: others.filter((a) => a.status === 'needs-response'),
+    failed: others.filter((a) => a.status !== 'needs-response' && failed(a.attendanceId)),
+    comingUp: others.filter((a) => a.status === 'confirmed' && !failed(a.attendanceId)),
     total: list.length,
   };
 }
@@ -246,10 +248,8 @@ export function groupByMonth(assignments: MyAssignment[]): { month: string; item
  */
 export type ResponseUi =
   | { phase: 'sending'; response: RosterResponse; reasonValueId: number | null }
-  | { phase: 'failed'; response: RosterResponse; reasonValueId: number | null; error: string };
+  | { phase: 'failed'; response: RosterResponse; reasonValueId: number | null; error: string; failureKind?: 'refused' | 'temporary' | 'other' };
 
-
-export const NOT_SENT = 'Rock did not confirm your response.';
 
 /**
  * The assignment after a response attempt. Only a status Rock read back moves it: a failure with

@@ -1,5 +1,6 @@
 'use client';
 
+import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -10,6 +11,9 @@ import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { useServicesScrollReturn } from './scrollMemory';
 import { ShellContext, type ShellContextValue } from './ShellContext';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { LiveNavScope, ReadLiveNav, RunsheetNav } from './liveNavigation';
+import { useLiveNavigation } from './useLiveNavigation';
 import type { ShellUser } from './shellUser';
 
 export interface AppShellProps {
@@ -20,23 +24,34 @@ export interface AppShellProps {
   /** Collapsed rail state read from the cookie on the server, so the first paint is right. */
   initialCollapsed?: boolean;
   /** Overrides the destination taken from the URL (fixtures render outside the real routes). */
-  current?: DestinationId | null;
+  current?: ActiveNavigation | null;
+  /** No longer used: the Runsheet link follows the selected service, never the home campus. */
+  homeCampus?: RunsheetCampusCode | null;
+  /** Injected by the authenticated layout; static gallery fixtures pass a fixed reader. */
+  readLiveNav?: ReadLiveNav;
 }
 
 function countLabel(count: number): string {
   return count === 1 ? '1 needs a response' : `${count} need a response`;
 }
 
+/** The three destinations, or the fourth Runsheet link of the selected service. */
+export type ActiveNavigation = DestinationId | 'runsheet';
+
 /**
  * The mark of the current destination (SPEC 14.3 C2, C5). One element per bar slides to the current
  * link on spatial-fast, and is the only thing in the bar that moves. The stylesheet reads --i.
  */
-function NavMark({ current }: { current: DestinationId | null }) {
-  const index = DESTINATIONS.findIndex(({ id }) => id === current);
-  return <span className="v3-mark" aria-hidden="true" data-none={index < 0 ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
+function NavMark({ current, live }: { current: ActiveNavigation | null; live: boolean }) {
+  const index = current === 'runsheet' ? DESTINATIONS.length : DESTINATIONS.findIndex(({ id }) => id === current);
+  // The live Runsheet tab carries its own soft orange tile instead of the mark.
+  const hidden = index < 0 || (current === 'runsheet' && live);
+  return <span className="v3-mark" aria-hidden="true" data-none={hidden ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
 }
 
-function NavLinks({ current, rosterCount }: { current: DestinationId | null; rosterCount: number }) {
+const LIVE_NAME = 'Runsheet, service is live';
+
+function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
   return (
     <>
       {DESTINATIONS.map(({ id, label, href, Icon }) => (
@@ -56,6 +71,26 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
           ) : null}
         </Link>
       ))}
+      {runsheet ? (
+        <Link
+          href={runsheet.href}
+          prefetch={false}
+          className={cx('v3-tab', runsheet.live && 'v3-tab-live')}
+          title={runsheet.live ? LIVE_NAME : 'Runsheet'}
+          aria-label={runsheet.live ? LIVE_NAME : undefined}
+          aria-current={current === 'runsheet' ? 'page' : undefined}
+        >
+          {runsheet.live ? (
+            <span className="v3-live-ic">
+              <PlayCircleIcon aria-hidden="true" className="v3-ic-l" />
+              <i className="v3-live-dot" aria-hidden="true" />
+            </span>
+          ) : (
+            <DocumentTextIcon aria-hidden="true" className="v3-ic-l" />
+          )}
+          <span className="v3-lbl">Runsheet</span>
+        </Link>
+      ) : null}
     </>
   );
 }
@@ -65,13 +100,19 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, readLiveNav }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
   const [override, setOverride] = useState<DestinationId | null>(null);
-  const active = current === undefined ? (override ?? destinationFor(pathname)) : current;
+  const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
+  const activeScope = scope && scope.path === pathname ? scope : null;
+  const runsheet = useLiveNavigation(readLiveNav, activeScope?.campus ?? null, activeScope?.serviceId, pathname);
+  const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
+  // A selected service whose scope matches this page makes Runsheet current, including the legacy
+  // /runsheet path, where the destination alone would say Services.
+  const active = current === undefined && runsheet ? 'runsheet' : destination;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -81,7 +122,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride }), [user]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope }), [user]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -111,8 +152,8 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             </button>
           </div>
           <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={active} rosterCount={rosterCount} />
-            <NavMark current={active} />
+            <NavLinks current={active} rosterCount={rosterCount} runsheet={runsheet} />
+            <NavMark current={active} live={runsheet?.live === true} />
           </nav>
           <button
             type="button"
@@ -133,9 +174,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           {children}
         </main>
 
-        <nav className="v3-tabbar v3-chrome" aria-label="Main">
-          <NavLinks current={active} rosterCount={rosterCount} />
-          <NavMark current={active} />
+        <nav className="v3-tabbar v3-chrome" data-runsheet-tab={runsheet ? '' : undefined} aria-label="Main">
+          <NavLinks current={active} rosterCount={rosterCount} runsheet={runsheet} />
+          <NavMark current={active} live={runsheet?.live === true} />
         </nav>
       </div>
       <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} />

@@ -165,6 +165,7 @@ export function ActivityItem(props: ActivityItemProps) {
   const swipeable = Boolean(swipe);
   const hasStart = Boolean(swipe?.onEdit);
   const [initialTranslate] = useState(() => (open ? `${restOffset(open)}px 0` : undefined));
+  const [initialReveal] = useState(() => (open === 'end' ? `${-restOffset(open)}px` : undefined));
 
   const offset = useRef(restOffset(open));
   const target = useRef<SwipeSide | null>(open);
@@ -195,6 +196,7 @@ export function ActivityItem(props: ActivityItemProps) {
     const slide = slideRef.current;
     if (!slide) return;
     slide.style.translate = signed === 0 ? '' : `${signed}px 0`;
+    slide.style.setProperty('--swipe-reveal-end', signed < 0 ? `${-signed}px` : '0');
     // Past the action width the buttons stretch with the gap.
     if (startActions.current) startActions.current.style.width = signed > SWIPE_WIDTH.start ? `${signed}px` : '';
     if (endActions.current) endActions.current.style.width = -signed > SWIPE_WIDTH.end ? `${-signed}px` : '';
@@ -442,7 +444,7 @@ export function ActivityItem(props: ActivityItemProps) {
       <div
         ref={slideRef}
         className="v3-ws-slide"
-        style={initialTranslate ? { translate: initialTranslate } : undefined}
+        style={initialTranslate ? { translate: initialTranslate, '--swipe-reveal-end': initialReveal } as React.CSSProperties : undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
         onPointerUp={onPointerUp}

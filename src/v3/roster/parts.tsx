@@ -25,6 +25,7 @@ import {
   type MyAssignment,
   type ResponseUi,
 } from './model';
+import { canRetry, REFUSED_TAG, responseFailureMessage, UNCONFIRMED_TAG } from './responseMessages';
 import { useSwipeHost } from './swipeHost';
 import { useAssignmentSwipe, type SwipeSide } from './useAssignmentSwipe';
 
@@ -117,35 +118,38 @@ export function StatusTag({
   );
 }
 
-export function NotSentTag() {
+export function NotSentTag({ ui }: { ui: Extract<ResponseUi, { phase: 'failed' }> }) {
   return (
     <Tag tone="bad" icon={<ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" />}>
-      Response not sent
+      {ui.failureKind === 'refused' ? REFUSED_TAG : UNCONFIRMED_TAG}
     </Tag>
   );
 }
 
-/** "Your response was not sent." with the status it kept and Try again (M09). */
+/** Failure guidance and, when useful, a retry action. */
 export function NotSentNote({
-  status,
+  ui,
   onRetry,
   disabled,
   describedBy,
+  announce = true,
 }: {
-  status: AssignmentStatus;
+  ui: Extract<ResponseUi, { phase: 'failed' }>;
   onRetry: () => void;
   disabled?: boolean;
   describedBy?: string;
+  announce?: boolean;
 }) {
-  const kept = status === 'needs-response' ? 'still needs a response' : 'shows your earlier answer';
   return (
-    <div className="v3-note v3-note-bad v3-asg-note" role="alert">
+    <div className="v3-note v3-note-bad v3-asg-note" role={announce ? 'alert' : undefined}>
       <ExclamationTriangleIcon aria-hidden="true" className="v3-ic" />
       <div>
-        <b>Your response was not sent.</b> Rock did not confirm it, so this assignment {kept}.{' '}
-        <button type="button" className="v3-asg-retry" onClick={onRetry} disabled={disabled} aria-describedby={describedBy}>
-          Try again
-        </button>
+        {responseFailureMessage(ui)}{' '}
+        {canRetry(ui) ? (
+          <button type="button" className="v3-asg-retry" onClick={onRetry} disabled={disabled} aria-describedby={describedBy}>
+            Try again
+          </button>
+        ) : null}
       </div>
     </div>
   );
@@ -163,6 +167,7 @@ export function OfflineReason({ id, className }: { id: string; className?: strin
 
 export interface AssignmentItemProps {
   assignment: MyAssignment;
+  announceFailure?: boolean;
   today: string;
   ui?: ResponseUi;
   /** Id of the visible offline reason; set only while offline. */
@@ -233,6 +238,7 @@ function SwipeTrack({
  */
 export function AssignmentItem({
   assignment: a,
+  announceFailure = true,
   today,
   ui,
   offlineReasonId,
@@ -251,7 +257,7 @@ export function AssignmentItem({
   useEffect(() => {
     was.current = a.status;
   }, [a.status]);
-  const actions = withActions && (a.status === 'needs-response' || sending || failed);
+  const actions = withActions && a.status === 'needs-response';
   const offline = Boolean(offlineReasonId);
   // Eligible rows: a personal assignment that needs a response and is not already sending.
   const eligible = host !== null && withActions && a.status === 'needs-response' && !sending;
@@ -325,18 +331,19 @@ export function AssignmentItem({
             <span className="v3-asg-body">
               <span className="v3-row-t">{serviceTitle(a)}</span>
               <span className="v3-row-m">{roleLine(a)}</span>
-              {actions ? (
+              {actions || failed ? (
                 <span className="v3-asg-tags">
                   <StatusTag status={a.status} sending={sending} />
-                  {failed ? <NotSentTag /> : null}
+                  {failed ? <NotSentTag ui={ui} /> : null}
                 </span>
               ) : null}
             </span>
-            {actions ? <span aria-hidden="true" /> : <StatusTag status={a.status} sending={sending} springIn={justConfirmed} />}
+            {actions || failed ? <span aria-hidden="true" /> : <StatusTag status={a.status} sending={sending} springIn={justConfirmed} />}
           </button>
           {buttons ? <div className="v3-asg-actions">{buttons}</div> : null}
         </div>
       </div>
+      {ui?.phase === 'failed' ? <NotSentNote ui={ui} announce={announceFailure} onRetry={() => onRetry(a.attendanceId)} disabled={offline} describedBy={offlineReasonId} /> : null}
     </li>
   );
 }

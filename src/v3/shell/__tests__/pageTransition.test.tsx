@@ -72,8 +72,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
     ['/', 0],
     ['/roster', 1],
     ['/services', 2],
-    ['/runsheet', 3],
-    ['/services/9', 3],
+    ['/runsheet', 2],
+    ['/services/9', 2],
   ])('puts the mark in both bars at destination %p, index %p', (path, index) => {
     mockPathname.mockReturnValue(path);
     const { container } = render(shell(<Page title="Home" />));
@@ -104,8 +104,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
 
   it('leaves the bars as they were: the same links, no extra controls', () => {
     render(shell(<Page title="Home" />));
-    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(4);
-    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(4);
+    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(3);
+    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(3);
   });
 });
 
@@ -458,6 +458,58 @@ describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
     } finally {
       root.remove();
     }
+  });
+});
+
+describe('the update toast during a page change', () => {
+  const inV3 = (node: React.ReactNode) => <div className="v3">{node}</div>;
+  const toast = () => (
+    <div className="v3-update">
+      <div className="v3-toast">Runsheet Studio was updated.</div>
+    </div>
+  );
+  const page = (title: string, withToast: boolean) =>
+    inV3(
+      shell(
+        <>
+          <Page title={title} />
+          {withToast ? toast() : null}
+        </>,
+      ),
+    );
+
+  it('matches no fade-out selector while the page leaves, and is never marked to fade in', async () => {
+    const { rerender } = render(page('Home', true));
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    const el = main().querySelector('.v3-update');
+    expect(el).not.toBeNull();
+    expect(fadingOut().some((selector) => el?.matches(selector))).toBe(false);
+    // The page it sits beside does fade, so the rule is reaching main's children at all.
+    expect(fadingOut().some((selector) => main().querySelector('.v3-page')?.matches(selector))).toBe(true);
+    rerender(page('Roster', true));
+    await act(async () => undefined);
+    expect(main().querySelector('.v3-update')).not.toHaveAttribute('data-fade');
+  });
+
+  it('is not marked to fade in when it appears together with a new page', async () => {
+    const swap = (key: string, withToast: boolean) =>
+      inV3(
+        shell(
+          <>
+            <section key={key} className="v3-pg">
+              {key}
+            </section>
+            {withToast ? toast() : null}
+          </>,
+        ),
+      );
+    const { rerender } = render(swap('home', false));
+    rerender(swap('roster', true));
+    await act(async () => undefined);
+    // The new page is marked, so the observer did run on this swap, and the toast beside it is not.
+    expect(main().querySelector('.v3-pg')).toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-update')).not.toHaveAttribute('data-fade');
   });
 });
 

@@ -9,11 +9,10 @@ import { HiArrowsRightLeft } from 'react-icons/hi2';
 import toast from 'react-hot-toast';
 import { ALL_CAMPUSES, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { canUserEditRunsheet, hasFullEditorRole } from '@/lib/permissions';
+import { eventAccessFacts, eventPermissions } from '@/lib/eventPermissions';
 import {
   canEditRunsheetTitle,
   runsheetEditCampuses,
-  runsheetHomeCampus,
-  runsheetViewCampusScope,
 } from '@/lib/runsheetChannelAccess';
 import { parseStartTimeFromRunsheetName } from '@/lib/runsheetTime';
 import { extractChannelTime, sortRunsheetChannels } from '@/lib/runsheetDate';
@@ -31,7 +30,7 @@ import {
   useRunsheetDetails,
 } from './runsheetQueries';
 import { CreateRunsheetForm } from './CreateRunsheetForm';
-import { CreateEventForm, allowedEventCampuses } from './CreateEventForm';
+import { CreateEventForm } from './CreateEventForm';
 import { RunsheetTableEditor } from './RunsheetTableEditorDiff';
 import { RunsheetCompareView } from './RunsheetCompareView';
 import { RunsheetTableSkeleton } from './RunsheetTableSkeleton';
@@ -107,9 +106,9 @@ export function RunsheetManager({
   const templateCampuses: RunsheetCampusCode[] = userCampuses.includes(ALL_CAMPUSES)
     ? RUNSHEET_CAMPUS_CODES
     : RUNSHEET_CAMPUS_CODES.filter((code) => userCampuses.includes(code));
-  // Editors review suggestions for campuses they edit; everyone else may suggest for campuses they view.
-  const reviewCampuses: RunsheetCampusCode[] = growOnly ? [] : templateCampuses;
-  const suggestCampuses: RunsheetCampusCode[] = growOnly ? allowedEventCampuses(runsheetViewCampusScope(user)) : [];
+  // Special event create, suggestion review and suggest follow the shared event permission rule.
+  const events = eventPermissions(eventAccessFacts(user));
+  const { reviewCampuses, suggestCampuses } = events;
   const channelsQuery = useAvailableRunsheetChannels(showArchived, accessScope);
   const detailsQuery = useRunsheetDetails(selectedChannelId, accessScope);
 
@@ -528,7 +527,7 @@ export function RunsheetManager({
           templateCampuses={templateCampuses}
           accessScope={accessScope}
           runsheetCampuses={user?.access?.runsheetCampuses ?? []}
-          homeCampus={runsheetHomeCampus(user)}
+          homeCampus={events.homeCampus}
           preferenceOwner={user?.sub ?? (user?.contact?.id != null ? `rock:${user.contact.id}` : null)}
           reviewCampuses={reviewCampuses}
           suggestCampuses={suggestCampuses}
@@ -627,7 +626,7 @@ export function RunsheetManager({
 
           {canEdit && showCreateForm && (
             <div className="mx-auto max-w-lg space-y-3">
-              {!growOnly && userCampuses.length > 0 && (
+              {events.canCreateEvent && (
                 <div
                   role="group"
                   aria-label="Create runsheet type"
@@ -660,10 +659,10 @@ export function RunsheetManager({
                 </div>
               )}
 
-              {createMode === 'event' && !growOnly && userCampuses.length > 0 ? (
+              {createMode === 'event' && events.canCreateEvent ? (
                 <CreateEventForm
-                  runsheetCampuses={userCampuses}
-                  homeCampus={runsheetHomeCampus(user)}
+                  runsheetCampuses={events.createScope}
+                  homeCampus={events.homeCampus}
                   onCreated={handleRunsheetCreated}
                   onPartialCreated={insertChannelsIntoCache}
                   onOpenExisting={handleSelectChannel}

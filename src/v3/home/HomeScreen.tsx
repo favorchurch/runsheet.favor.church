@@ -32,7 +32,7 @@ import { useAssignmentResponses, type AssignmentResponses, type RespondFn } from
 import { useOnline } from '@/v3/roster/useOnline';
 import type { ScreenEvents } from '@/v3/events/types';
 import { ChangesSection, ServicesSection } from './HomeServices';
-import type { HomeChange, HomeService, SectionData } from './types';
+import type { HomeChange, HomeServiceItem, SectionData } from './types';
 
 export interface HomeScreenProps {
   /** Campus-local today, `YYYY-MM-DD`. */
@@ -44,7 +44,7 @@ export interface HomeScreenProps {
   /** Each of these is read, or the read still in flight: the page bar and layout show at once. */
   roster: Streamable<RosterData>;
   respond: RespondFn;
-  services: Streamable<SectionData<HomeService>>;
+  services: Streamable<SectionData<HomeServiceItem>>;
   changes: Streamable<SectionData<HomeChange>>;
   newServiceHref?: string;
   loadedAt?: string;
@@ -118,7 +118,7 @@ function NextCard({
         </div>
       ) : null}
       {ui?.phase === 'failed' ? (
-        <NotSentNote status={a.status} disabled={offline} describedBy={offlineId} onRetry={() => actions.retry(a.attendanceId)} />
+        <NotSentNote ui={ui} announce={false} disabled={offline} describedBy={offlineId} onRetry={() => actions.retry(a.attendanceId)} />
       ) : null}
       {offlineId && responding ? <OfflineReason id={offlineId} className="v3-asg-gap-s" /> : null}
       <div className="v3-btns v3-next-btns">
@@ -230,7 +230,7 @@ function ServingSection({
   let body;
   if (roster.state === 'error') {
     body = <LoadError what="Your roster" onRetry={onReload} />;
-  } else if (!serving.next && !serving.needsResponse.length) {
+  } else if (!serving.next && !serving.needsResponse.length && !serving.failed.length) {
     body = (
       <div className="v3-empty">
         <p className="v3-empty-t">No upcoming assignments.</p>
@@ -256,7 +256,18 @@ function ServingSection({
             {offline ? <OfflineReason id={listOfflineId} className="v3-asg-offline-list" /> : null}
             <ul className="v3-rows v3-asg-rows">
               {serving.needsResponse.map((a) => (
-                <AssignmentItem key={a.attendanceId} assignment={a} ui={responses.ui[a.attendanceId]} {...rowProps} />
+                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} {...rowProps} />
+              ))}
+            </ul>
+          </>
+        ) : null}
+        {serving.failed.length ? (
+          <>
+            <h3 className="v3-group-h">Response issues</h3>
+            {offline && !serving.needsResponse.length ? <OfflineReason id={listOfflineId} className="v3-asg-offline-list" /> : null}
+            <ul className="v3-rows v3-asg-rows">
+              {serving.failed.map((a) => (
+                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} {...rowProps} />
               ))}
             </ul>
           </>
@@ -266,7 +277,7 @@ function ServingSection({
             <h3 className="v3-group-h">Coming up</h3>
             <ul className="v3-rows v3-asg-rows">
               {serving.comingUp.map((a) => (
-                <AssignmentItem key={a.attendanceId} assignment={a} ui={responses.ui[a.attendanceId]} withActions={false} {...rowProps} />
+                <AssignmentItem key={a.attendanceId} assignment={a} announceFailure={false} ui={responses.ui[a.attendanceId]} withActions={false} {...rowProps} />
               ))}
             </ul>
           </>
@@ -305,7 +316,9 @@ function ServingLive({ roster, today, canPlan, respond, offline, onReload, initi
     poses: initial.pose,
     fixedTip: initial.tip,
   });
-  const stripNext = canPlan && roster.state === 'ready' ? serving.next : null;
+  // Failed responses need the full, actionable serving section on phones as well.
+  const hasFailure = Object.values(responses.ui).some((state) => state.phase === 'failed');
+  const stripNext = canPlan && roster.state === 'ready' && !hasFailure ? serving.next : null;
   return (
     <SwipeScope host={swiping.host}>
       {stripNext ? <ServingStrip next={stripNext} pending={serving.needsResponse.length} today={today} /> : null}

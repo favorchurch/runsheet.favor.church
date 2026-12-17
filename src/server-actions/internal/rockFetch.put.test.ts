@@ -10,7 +10,7 @@ jest.mock('@/server-actions/internal/rockObjectCache', () => ({
 }));
 jest.mock('next/cache', () => ({ revalidateTag: jest.fn() }));
 
-import { rockPut } from './rockFetch';
+import { RockHttpError, rockPut } from './rockFetch';
 
 describe('rockPut', () => {
   beforeEach(() => {
@@ -29,8 +29,7 @@ describe('rockPut', () => {
 
   it('throws on a non-OK response so callers can fail closed', async () => {
     global.fetch = jest.fn(async () => new Response('denied', { status: 401 })) as any;
-    await expect(rockPut('/Attendances/ScheduledPersonRemove', { attendanceId: 42 })).rejects.toThrow(
-      /401/,
-    );
+    await expect(rockPut('/Attendances/ScheduledPersonRemove', { attendanceId: 42 })).rejects.toMatchObject({ status: 401 });
+    await expect(rockPut('/Attendances/ScheduledPersonRemove', { attendanceId: 42 })).rejects.toBeInstanceOf(RockHttpError);
   });
 });

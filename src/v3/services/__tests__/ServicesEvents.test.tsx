@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import type { EventSuggestion } from '@/lib/eventSuggestions';
 import { listEventSuggestions } from '@/server-actions/eventSuggestions';
 import type { EventAccess } from '@/v3/events/access';
@@ -69,6 +69,8 @@ function renderScreen(events: EventAccess | null, data: Partial<ServicesPageData
 const VIEWER_DATA: Partial<ServicesPageData> = { canPlan: false, planning: [], campuses: ['MNL'] };
 
 beforeEach(() => {
+  window.history.replaceState({}, '', '/services');
+  HTMLElement.prototype.scrollIntoView = jest.fn();
   push.mockReset();
   list.mockReset().mockResolvedValue({ success: true, suggestions: [] });
 });
@@ -107,6 +109,26 @@ describe('Services: #149 event entries', () => {
     expect(within(panel).getByRole('button', { name: 'Accept Prayer Night' })).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Dismiss Prayer Night' })).toBeInTheDocument();
     expect(list).toHaveBeenCalledWith({ campus: 'MNL' });
+  });
+
+  it('scrolls after the arrival campus suggestions load, once even after switching campus', async () => {
+    window.history.replaceState({}, '', '/services?campus=BNE#event-suggestions');
+    list.mockImplementation(async ({ campus }) => ({ success: true, suggestions: [{ ...PENDING, campus }] }));
+    renderScreen({ ...EDITOR, editScope: ['MNL', 'BNE'] }, { initialCampus: 'BNE' });
+    await screen.findByRole('region', { name: 'Pending event suggestions' });
+    await waitFor(() => expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1));
+    expect(list).toHaveBeenCalledWith({ campus: 'BNE' });
+    fireEvent.click(screen.getByRole('button', { name: 'Campus: Brisbane' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Manila' }));
+    await waitFor(() => expect(list).toHaveBeenCalledWith({ campus: 'MNL' }));
+    expect(HTMLElement.prototype.scrollIntoView).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not scroll without the hash', async () => {
+    list.mockResolvedValue({ success: true, suggestions: [PENDING] });
+    renderScreen(EDITOR);
+    await screen.findByRole('region', { name: 'Pending event suggestions' });
+    expect(HTMLElement.prototype.scrollIntoView).not.toHaveBeenCalled();
   });
 
   it('a non-editor never gets Special event or the review panel, even with editing rights elsewhere', async () => {

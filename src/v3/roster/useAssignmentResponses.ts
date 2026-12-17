@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createHoldGate, type HoldGate } from '@/v3/motion';
-import { applyResult, NOT_SENT, type MyAssignment, type RespondToAssignmentResult, type ResponseUi, type RosterResponse } from './model';
+import { applyResult, type MyAssignment, type RespondToAssignmentResult, type ResponseUi, type RosterResponse } from './model';
+import { canRetry, NOT_SENT } from './responseMessages';
 
 export type RespondFn = (input: {
   attendanceId: number;
@@ -75,6 +76,7 @@ export function useAssignmentResponses(
           status: null,
           declineReasonId: null,
           error: NOT_SENT,
+          failureKind: 'temporary',
         };
       } finally {
         inFlight.current.delete(attendanceId);
@@ -92,6 +94,7 @@ export function useAssignmentResponses(
               response,
               reasonValueId,
               error: result.error || NOT_SENT,
+              failureKind: result.failureKind ?? 'temporary',
             },
           };
         });
@@ -109,7 +112,7 @@ export function useAssignmentResponses(
   const retry = useCallback(
     async (attendanceId: number) => {
       const failed = uiRef.current[attendanceId];
-      if (failed?.phase !== 'failed') return false;
+      if (failed?.phase !== 'failed' || !canRetry(failed)) return false;
       return send(attendanceId, failed.response, failed.reasonValueId);
     },
     [send],

@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '@/v3/events/events.css';
 import '@/v3/services/services.css';
 import '@/v3/templates/templates.css';
 import '@/v3/ui/mini-loading.css';
@@ -29,12 +30,13 @@ export const dynamic = 'force-dynamic';
  * separately (SPEC 14.3 C13 keeps loading.tsx as the first frame of the tap). Templates are read for
  * planners only: the same answer the list gives for who may plan.
  */
-export default async function ServicesPage() {
+export default async function ServicesPage({ searchParams }: { searchParams: Promise<{ campus?: string | string[] }> }) {
   const user = await requireV3User('/services');
+  const { campus } = await searchParams;
   const templates = plannerCampuses(user).length > 0 ? loadServicesTemplates() : { templates: [] };
   return (
     <ServicesPageClient
-      data={loadServicesList(user)}
+      data={loadServicesList(user, campus)}
       templates={templates}
       eventAccess={eventAccess(user)}
       serviceActions={{ getScheduleChoices, createService, getBatchOptions, createBatch }}

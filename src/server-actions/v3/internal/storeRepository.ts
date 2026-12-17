@@ -212,6 +212,25 @@ export async function fetchChannelCurrentRevision(
   return toNumber(rows[0].current_revision);
 }
 
+/** Current revision per channel, in one read. A channel with no revision row is left out (revision 0). */
+export async function fetchChannelsCurrentRevisions(config: V3StoreConfig, channelIds: number[]): Promise<Map<number, number>> {
+  const revisions = new Map<number, number>();
+  if (channelIds.length === 0) return revisions;
+  const names = buildV3StoreNames(config.tablePrefix);
+  const rows = asRowArray(
+    await postgrestRequest<RawChannelRevisionRow[] | null>(config, {
+      method: 'GET',
+      path: names.channelRevisions,
+      query: {
+        channel_id: `in.(${channelIds.join(',')})`,
+        select: 'channel_id,current_revision,updated_at',
+      },
+    }),
+  );
+  for (const row of rows) revisions.set(Number(row.channel_id), toNumber(row.current_revision));
+  return revisions;
+}
+
 export async function fetchChannelChangeLog(
   config: V3StoreConfig,
   channelId: number,
@@ -373,6 +392,29 @@ export async function fetchChannelSeenMarker(
 
   if (rows.length === 0) return null;
   return mapSeenMarkerRow(rows[0]);
+}
+
+/** One person's seen marker on each of the channels, in one read. */
+export async function fetchPersonSeenMarkers(
+  config: V3StoreConfig,
+  channelIds: number[],
+  personId: number,
+): Promise<Map<number, V3SeenMarker>> {
+  const markers = new Map<number, V3SeenMarker>();
+  if (channelIds.length === 0) return markers;
+  const names = buildV3StoreNames(config.tablePrefix);
+  const rows = asRowArray(
+    await postgrestRequest<RawSeenMarkerRow[] | null>(config, {
+      method: 'GET',
+      path: names.seenMarkers,
+      query: {
+        channel_id: `in.(${channelIds.join(',')})`,
+        person_id: `eq.${personId}`,
+      },
+    }),
+  );
+  for (const row of rows) markers.set(Number(row.channel_id), mapSeenMarkerRow(row));
+  return markers;
 }
 
 export async function fetchChannelSeenMarkers(

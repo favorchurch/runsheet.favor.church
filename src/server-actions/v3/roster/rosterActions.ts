@@ -18,7 +18,11 @@ import {
   type RespondToAssignmentResult,
   type RosterCountsResult,
 } from '@/lib/v3/roster/rosterModel';
-import { rockPut } from '@/server-actions/internal/rockFetch';
+import { RockHttpError, rockPut } from '@/server-actions/internal/rockFetch';
+import {
+  CHANGED_MESSAGE, PAST_SERVICE_MESSAGE, SIGNED_OUT, NO_PERSON, READ_FAILED, NOT_FOUND,
+  INVALID_RESPONSE, WRITE_FAILED_READ_FAILED, READ_BACK_FAILED, WRITE_FAILED, WRITE_UNCONFIRMED,
+} from '@/v3/roster/responseMessages';
 import {
   attachRunsheets,
   fetchAliasIds,
@@ -30,10 +34,6 @@ import {
   type AttendanceRow,
 } from '@/server-actions/v3/roster/rockMyRoster';
 
-const SIGNED_OUT = 'Sign in to see your roster.';
-const NO_PERSON = 'Your sign-in is not linked to a Rock profile, so there is no roster to show.';
-const READ_FAILED = 'Could not read your roster from Rock. Try again.';
-const NOT_FOUND = 'This assignment was not found.';
 const COUNTS_WINDOW_DAYS = 180;
 
 type Identity =
@@ -148,29 +148,29 @@ export async function respondToAssignment(input: {
 }): Promise<RespondToAssignmentResult> {
   const parsed = respondSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, status: null, declineReasonId: null, error: 'That response could not be read.' };
+    return { success: false, status: null, declineReasonId: null, error: INVALID_RESPONSE, failureKind: 'other' };
   }
   const { attendanceId, response } = parsed.data;
   const reasonValueId = parsed.data.reasonValueId ?? null;
 
   const who = await signedInPerson();
-  if (!who.ok) return { success: false, status: null, declineReasonId: null, error: who.error };
+  if (!who.ok) return { success: false, status: null, declineReasonId: null, error: who.error, failureKind: who.error === READ_FAILED ? 'temporary' : 'other' };
 
   let before: { status: NonNullable<RespondToAssignmentResult['status']>; declineReasonId: number | null };
   try {
     const [aliasIds, row] = await Promise.all([fetchAliasIds(who.personId), fetchAttendanceRow(attendanceId)]);
     // Another person's attendance and a missing one get the same answer.
     if (!row || !aliasIds.includes(Number(row.PersonAliasId))) {
-      return { success: false, status: null, declineReasonId: null, error: NOT_FOUND };
+      return { success: false, status: null, declineReasonId: null, error: NOT_FOUND, failureKind: 'other' };
     }
     const [current] = await hydrateAssignments([row]);
-    if (!current) return { success: false, status: null, declineReasonId: null, error: NOT_FOUND };
+    if (!current) return { success: false, status: null, declineReasonId: null, error: NOT_FOUND, failureKind: 'other' };
     const assignment = current.assignment;
     before = { status: assignment.status, declineReasonId: assignment.declineReasonId };
-    const refuse = (error: string): RespondToAssignmentResult => ({ success: false, ...before, error });
+    const refuse = (error: string): RespondToAssignmentResult => ({ success: false, ...before, error, failureKind: 'other' });
 
     if (assignment.date < campusToday(assignment.campus)) {
-      return refuse('This service has already happened, so the response can no longer change.');
+      return refuse(PAST_SERVICE_MESSAGE);
     }
     if (
       alreadyAnswered({
@@ -183,7 +183,7 @@ export async function respondToAssignment(input: {
       return { success: true, ...before };
     }
     if (!canRespond(response, assignment.status)) {
-      return refuse('This assignment has already changed. Refresh to see where it stands.');
+      return refuse(CHANGED_MESSAGE);
     }
     const reasonError = declineReasonError({
       response,
@@ -194,10 +194,11 @@ export async function respondToAssignment(input: {
     if (reasonError) return refuse(reasonError);
   } catch (error) {
     console.error('[v3-roster] respond pre-check failed', error instanceof Error ? error.message : error);
-    return { success: false, status: null, declineReasonId: null, error: READ_FAILED };
+    return { success: false, status: null, declineReasonId: null, error: READ_FAILED, failureKind: 'temporary' };
   }
 
   let writeFailed = false;
+  let refused = false;
   try {
     if (response === 'accept') {
       await rockPut('/Attendances/ScheduledPersonConfirm', { attendanceId });
@@ -209,6 +210,7 @@ export async function respondToAssignment(input: {
     }
   } catch (error) {
     writeFailed = true;
+    refused = error instanceof RockHttpError && (error.status === 401 || error.status === 403);
     console.error('[v3-roster] Rock rejected the response', error instanceof Error ? error.message : error);
   }
   // A PUT that threw may still have been applied by Rock, so cached tabs refresh whether or not it succeeded.
@@ -225,9 +227,8 @@ export async function respondToAssignment(input: {
     return {
       success: false,
       ...before,
-      error: writeFailed
-        ? 'Rock did not accept your response. Refresh to see where it stands.'
-        : 'Could not confirm your response with Rock. Refresh to see where it stands.',
+      failureKind: refused ? 'refused' : 'temporary',
+      error: writeFailed ? WRITE_FAILED_READ_FAILED : READ_BACK_FAILED,
     };
   }
 
@@ -240,9 +241,8 @@ export async function respondToAssignment(input: {
     ...(success
       ? {}
       : {
-          error: writeFailed
-            ? 'Rock did not accept your response. Nothing changed.'
-            : 'Rock did not record your response. Try again.',
+          failureKind: refused ? 'refused' : 'temporary',
+          error: writeFailed ? WRITE_FAILED : WRITE_UNCONFIRMED,
         }),
   };
 }

@@ -1,7 +1,7 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { rockGet } from '@/server-actions/internal/rockFetch';
+import { fetchAllRunsheetChannels } from '@/server-actions/v3/internal/runsheetChannelList';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
@@ -45,39 +45,6 @@ export type ListServicesResult =
     }
   | { ok: false; error: string };
 
-const CHANNEL_PAGE_SIZE = 200;
-/** A backstop against a Rock that keeps answering full pages; far above today's few thousand runsheets. */
-const CHANNEL_PAGE_LIMIT = 100;
-
-/**
- * Every runsheet channel, newest first, read a page at a time so older
- * (archived) ones are not cut off. Pages are keyed on the last Id seen and
- * read fresh, so a runsheet created or deleted mid-read neither repeats nor
- * drops a row at a page boundary.
- */
-async function fetchAllRunsheetChannels(): Promise<Array<{ Id: number; Name: string }>> {
-  const byId = new Map<number, { Id: number; Name: string }>();
-  let before: number | null = null;
-  for (let page = 0; page < CHANNEL_PAGE_LIMIT; page++) {
-    const rows = ((await rockGet(
-      '/ContentChannels',
-      {
-        $filter: `ContentChannelTypeId eq 13${before === null ? '' : ` and Id lt ${before}`}`,
-        $select: 'Id,Name',
-        $orderby: 'Id desc',
-        $top: CHANNEL_PAGE_SIZE,
-      },
-      true,
-    )) || []) as Array<{ Id: number; Name: string }>;
-    for (const row of rows) byId.set(Number(row.Id), row);
-    const lastId = Number(rows[rows.length - 1]?.Id);
-    if (rows.length < CHANNEL_PAGE_SIZE || !Number.isFinite(lastId)) return [...byId.values()];
-    before = lastId;
-  }
-  console.warn('[v3/services] runsheet channel paging stopped at the page limit', { pages: CHANNEL_PAGE_LIMIT });
-  return [...byId.values()];
-}
-
 /** Key roles are checked on this many upcoming runsheets at most, soonest first. */
 const KEY_ROLE_CHECK_LIMIT = 12;
 
@@ -107,7 +74,15 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
       const title = channel.Name;
       if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);
-      const row = buildServiceRow({ id: Number(channel.Id), title, canEdit, session, growSchedules, now });
+      const row = buildServiceRow({
+        id: Number(channel.Id),
+        title,
+        canEdit,
+        session,
+        growSchedules,
+        now,
+        eventId: typeof channel.ForeignGuid === 'string' ? channel.ForeignGuid : null,
+      });
       // Finished services are listed only when asked for, and only to people who may edit them.
       if (row.group === 'archived' && !(input.archived && canEdit)) continue;
       rows.push(row);

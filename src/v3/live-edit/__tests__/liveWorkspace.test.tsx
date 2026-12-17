@@ -6,7 +6,7 @@ import { act, configure, fireEvent, render, screen, within } from '@testing-libr
 import fs from 'fs';
 import path from 'path';
 import { useMemo, useState } from 'react';
-import type { CampusClock } from '@/lib/runsheetLiveProgress';
+import { readCampusClock, type CampusClock } from '@/lib/runsheetLiveProgress';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { VersionHistory } from '@/v3/history/VersionHistory';
@@ -172,6 +172,42 @@ function expectReadFirst() {
   expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
 }
 
+describe('campus time line across the service day', () => {
+  it('shows above the first activity without an earlier-activities claim', () => {
+    render(<Harness clock={at(7, 15)} />);
+    const line = screen.getByText('7:15 AM Manila time.');
+    expect(flow().firstElementChild).toBe(line.closest('li'));
+    expect(scrollTo).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Activities above were planned for earlier/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Earlier/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Live')).not.toBeInTheDocument();
+  });
+
+  it('uses each campus date and clock, including midnight and the planned-end boundary', () => {
+    const instant = new Date('2026-12-12T15:59:00Z');
+    const manila = readCampusClock(instant, 'Asia/Manila');
+    const brisbane = readCampusClock(instant, 'Australia/Brisbane');
+    const { rerender } = render(<Harness clock={manila} />);
+    expect(screen.queryByText(/Manila time\./)).not.toBeInTheDocument();
+    rerender(<Harness key="brisbane" schedule={{ ...MANILA, timeZone: 'Australia/Brisbane', campusName: 'Brisbane' }} clock={brisbane} />);
+    expect(screen.getByText('1:59 AM Brisbane time.')).toBeInTheDocument();
+    rerender(<Harness key="before-end" clock={at(10, 45)} />);
+    expect(screen.getByText(/10:45 AM Manila time\./)).toBeInTheDocument();
+    rerender(<Harness key="end" clock={at(10, 46)} />);
+    expect(screen.queryByText(/Manila time\./)).not.toBeInTheDocument();
+    rerender(<Harness key="later" clock={{ dateKey: '2026-12-14', minutes: 0 }} />);
+    expect(screen.queryByText(/Manila time\./)).not.toBeInTheDocument();
+  });
+
+  it('hides the line for templates and empty runsheets', () => {
+    const { rerender } = render(<Harness schedule={{ ...MANILA, dateKey: null, template: true }} />);
+    expect(screen.queryByText(/Manila time\./)).not.toBeInTheDocument();
+    const plan = { ...fixturePlan({ canEdit: true }), activities: [] };
+    rerender(<Harness key="empty" clock={at(7, 15)} extra={{ plan }} />);
+    expect(screen.queryByText(/Manila time\./)).not.toBeInTheDocument();
+  });
+});
+
 describe('J1 read-first on a running service', () => {
   it('gives a planner no edit controls, no layout switch and no route into the grid, with the live context shown', () => {
     render(<Harness />);
@@ -180,7 +216,9 @@ describe('J1 read-first on a running service', () => {
     expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'More actions for Sermon' })).not.toBeInTheDocument();
     expect(screen.getByText('Live')).toBeInTheDocument();
-    expect(screen.getByText('9:47 AM Manila time. Activities above were planned for earlier.')).toBeInTheDocument();
+    const line = screen.getByText('9:47 AM Manila time. Activities above were planned for earlier.').closest('li')!;
+    expect(line.previousElementSibling).toHaveClass('v3-act-past');
+    expect(line.nextElementSibling).toBe(rowButton('Sermon').closest('li'));
     expect(screen.getByRole('button', { name: /^Earlier/ })).toHaveTextContent('Earlier · 10 activities, 8:00 AM to 9:44 AM');
     // Key roles are plain text while reading.
     expect(screen.queryByRole('button', { name: /Service Director: .*Change/ })).not.toBeInTheDocument();
@@ -430,7 +468,7 @@ describe('C5 and J9: menus under read-first', () => {
     render(<Harness withMenu entry="link" />);
     fireEvent.click(editButton());
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Copy changes to other services', 'Delete service']));
+    expect(menuLabels()).toEqual(expect.arrayContaining(['Copy rows to another service', 'Delete service']));
     expect(menuLabels()).not.toContain('Turn on Edit for more actions.');
   });
 
@@ -683,7 +721,10 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
     expect(css).toMatch(/--ws-head-read: calc\(var\(--tab-h\) \+ (?:1px|var\(--ws-hair\))\)/);
     expect(css).toContain('--ws-head-edit: calc(var(--s7) * 2 + var(--s6))');
     expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--touch\) \+ (?:2px|var\(--ws-hair\) \* 2)\)/);
-    if (css.includes('var(--ws-hair)')) expect(css).toContain('--ws-hair: 1px');
+    if (css.includes('var(--ws-hair)')) {
+      expect(css).toContain('--ws-hair: var(--hair)');
+      expect(fs.readFileSync(path.join(process.cwd(), 'src/v3/styles/tokens.css'), 'utf8')).toContain('--hair: 1px');
+    }
     // S2: no background, border or colour is transitioned or animated by this stylesheet's motion block.
     const block = css.slice(css.indexOf('/* ================= motion (SPEC 14'));
     expect(block).not.toMatch(/transition:[^;]*(background|border|color)/);

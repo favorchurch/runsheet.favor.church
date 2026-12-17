@@ -1,0 +1,163 @@
+import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
+import { isRosterRow } from '@/lib/v3/plan/planModel';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { matchTitle, planFieldValues, plainText, type PlanFieldValue } from './fieldModel';
+
+export const COPY_ROWS_LABEL = 'Copy rows to another service';
+export const COPY_ROWS_LIMIT = 100;
+
+export interface CopyRowsInput {
+  sourceId: number;
+  targetId: number;
+  itemIds: number[];
+  includePeople: boolean;
+}
+
+export interface CopyRowsApplyInput extends CopyRowsInput {
+  fingerprint: string;
+  replaceFields: string[];
+}
+
+export interface CopyCell {
+  /** Unique for a source row and key within one destination. */
+  id: string;
+  field: PlanFieldValue;
+  base: PlanFieldValue;
+  conflict: boolean;
+}
+
+export interface CopyRowIdentity {
+  title: string;
+  sourceLineage?: string;
+  targetLineage?: string;
+  viaLineage: boolean;
+}
+
+export interface CopyPreviewRow {
+  sourceId: number;
+  title: string;
+  number: number;
+  identity: CopyRowIdentity;
+  targetId?: number;
+  kind: 'add' | 'update' | 'conflict' | 'same';
+  addFields: PlanFieldValue[];
+  updates: CopyCell[];
+  notes: string[];
+}
+
+export interface CopyRowsPreview {
+  fingerprint: string;
+  rows: Array<Omit<CopyPreviewRow, 'identity'>>;
+}
+
+export type CopyRowsPreviewResult = { success: true; preview: CopyRowsPreview } | { success: false; error: string };
+export type CopyRowsApplyResult = {
+  added: number;
+  updated: number;
+  failures: string[];
+  error?: string;
+};
+
+function indexRows(activities: readonly PlanActivity[], keyOf: (activity: PlanActivity) => string | undefined) {
+  const index = new Map<string, PlanActivity[]>();
+  for (const activity of activities) {
+    const key = keyOf(activity);
+    if (!key) continue;
+    const matching = index.get(key) ?? [];
+    matching.push(activity);
+    index.set(key, matching);
+  }
+  return index;
+}
+
+function emptyField(field: PlanFieldValue): boolean {
+  if (field.kind === 'title' || field.kind === 'duration') return false;
+  if (field.kind === 'richText') return !field.text && !/<(?:img|video|audio|hr)\b/i.test(field.raw);
+  return !field.raw.trim();
+}
+
+/** The normalized title is for matching; the displayed row number is never a write key. */
+export function planCopyRows(
+  source: ServicePlan,
+  target: ServicePlan,
+  itemIds: readonly number[],
+  includePeople: boolean,
+  targetHasSong = true,
+  lineage: { source?: Partial<Record<number, string>>; target?: Partial<Record<number, string>> } = {},
+): CopyPreviewRow[] {
+  const sourceByTitle = indexRows(source.activities, matchTitle);
+  const targetByTitle = indexRows(target.activities, matchTitle);
+  const sourceByLineage = indexRows(source.activities, (row) => lineage.source?.[row.id]);
+  const targetByLineage = indexRows(target.activities, (row) => lineage.target?.[row.id]);
+  const selected = new Set(itemIds);
+  return source.activities.flatMap((activity, index): CopyPreviewRow[] => {
+    if (!selected.has(activity.id)) return [];
+    const key = matchTitle(activity);
+    const preview: CopyPreviewRow = {
+      sourceId: activity.id,
+      title: activity.titleText || plainText(activity.title),
+      number: index + 1,
+      identity: { title: key, viaLineage: false },
+      kind: 'same',
+      addFields: [],
+      updates: [],
+      notes: [],
+    };
+    const sourceLineage = lineage.source?.[activity.id];
+    const related = sourceLineage ? targetByLineage.get(sourceLineage) ?? [] : [];
+    const sameTitle = targetByTitle.get(key) ?? [];
+    const viaLineage = related.length === 1;
+    const matches = viaLineage ? related : sameTitle;
+    const match = matches[0];
+    const targetLineage = match ? lineage.target?.[match.id] : undefined;
+    preview.identity = { title: key, sourceLineage, targetLineage, viaLineage };
+
+    // Existing lineage is stronger than visible title and survives a rename. Never write keys,
+    // backfill lineage, or let the title fallback override contradictory or duplicated keys.
+    const duplicatedLineage = sourceLineage && (sourceByLineage.get(sourceLineage)?.length !== 1 || related.length > 1);
+    const conflictingTitle = !viaLineage && (sourceByTitle.get(key)?.length !== 1 || matches.length > 1 || (
+      targetLineage && (sourceLineage || sourceByLineage.has(targetLineage) || (targetByLineage.get(targetLineage)?.length ?? 0) > 1)
+    ));
+    if (!key || isRosterRow({ title: preview.title }) || duplicatedLineage || conflictingTitle) {
+      preview.kind = 'conflict';
+      preview.notes.push(!key ? 'This row needs a title.' : 'This row cannot be matched uniquely.');
+      return [preview];
+    }
+    if (match) preview.targetId = match.id;
+    const targetFields = new Map(match ? planFieldValues(target, match).map((field) => [field.key, field]) : []);
+    const offered = planFieldValues(source, activity).filter((field) => resolveFieldKind(field.key, source.columns) === field.kind);
+    for (const field of offered) {
+      if ((!includePeople && field.kind === 'person') || emptyField(field)) continue;
+      const compatible = resolveFieldKind(field.key, target.columns) === field.kind && (field.key !== SONG_FIELD_KEY || targetHasSong);
+      const base = targetFields.get(field.key);
+      if (match && !viaLineage && field.key === TITLE_FIELD_KEY) continue;
+      if (!compatible || (match && !base)) {
+        preview.notes.push(`${field.label} isn't available in this service.`);
+        continue;
+      }
+      if (base && fieldValuesEqual(field.kind, field.raw, base.raw)) continue;
+      if (validateFieldValue(field.kind, field.raw)) {
+        preview.notes.push(`${field.label} cannot be copied in its current format.`);
+        continue;
+      }
+      if (!match) preview.addFields.push(field);
+      else if (base) {
+        preview.updates.push({ id: `${activity.id}:${field.key}`, field, base, conflict: !emptyField(base) });
+      }
+    }
+    if (!match) {
+      const required = [TITLE_FIELD_KEY, DURATION_FIELD_KEY];
+      preview.kind = required.every((key) => preview.addFields.some((field) => field.key === key)) ? 'add' : 'conflict';
+    } else if (preview.updates.some((cell) => !cell.conflict)) preview.kind = 'update';
+    else if (preview.updates.length || preview.notes.length) preview.kind = 'conflict';
+    return [preview];
+  });
+}
+
+export function selectedCopyUpdates(row: Pick<CopyPreviewRow, 'updates'>, replacements: ReadonlySet<string>): CopyCell[] {
+  return row.updates.filter((update) => !update.conflict || replacements.has(update.id));
+}
+
+export function copyPreviewHasWrites(rows: ReadonlyArray<Pick<CopyPreviewRow, 'kind' | 'updates'>>, replacements: ReadonlySet<string>): boolean {
+  return rows.some((row) => row.kind === 'add' || selectedCopyUpdates(row, replacements).length > 0);
+}

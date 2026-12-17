@@ -11,6 +11,12 @@ import { WorkspaceNoAccess } from '@/v3/workspace/states';
 import { chooseService, nextService, parseServiceParam, servicesToday } from './schedule';
 import { NoServiceToday, RunsheetTabError } from './states';
 
+export interface RunsheetTabSearchParams {
+  service?: string | string[];
+  /** A service automatically pinned by the picker, not an explicit viewer choice. */
+  autoService?: string | string[];
+}
+
 /**
  * The Runsheet tab's data and workspace, read after the gate has passed (the page runs
  * requireV3User first and streams this behind the same skeleton loading.tsx shows). It opens the
@@ -25,9 +31,9 @@ export async function RunsheetTabContent({
   searchParams,
 }: {
   user: AuthUser | null | undefined;
-  searchParams: Promise<{ service?: string | string[] }>;
+  searchParams: Promise<RunsheetTabSearchParams>;
 }) {
-  const { service: requested } = await searchParams;
+  const { service: requested, autoService } = await searchParams;
 
   const list = await rockGetAvailableRunsheetChannels();
   if (!list.success) return <RunsheetTabError />;
@@ -45,7 +51,8 @@ export async function RunsheetTabContent({
     result?.success ? [{ ...service, plan: result.plan, window: serviceWindow(result.plan.activities, result.plan.serviceStartMinutes) }] : [],
   );
   const refused = ({ result }: (typeof loaded)[number]) => result !== null && !result.success && planLoadState(result) === 'no-access';
-  const requestedId = parseServiceParam(requested);
+  const explicitId = parseServiceParam(requested);
+  const requestedId = explicitId ?? parseServiceParam(autoService);
   // A requested service that could not be read is an error to retry, never a quiet switch to
   // another service: the address keeps naming it. A refused one is not offered (C14).
   const requestedRead = loaded.find(({ service }) => service.id === requestedId);
@@ -67,6 +74,7 @@ export async function RunsheetTabContent({
       schedule={schedule}
       clock={readCampusClock(now, schedule.timeZone)}
       entry="tab"
+      explicitSelection={explicitId === plan.channelId}
       services={open.map(({ id, title, time, window }) => ({ id, title, time, window }))}
     />
   );

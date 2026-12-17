@@ -202,6 +202,7 @@ export async function listEventSuggestions(input: ListEventSuggestionsInput): Pr
 export interface CountPendingEventSuggestionsResult {
   success: boolean;
   count: number;
+  firstCampus: RunsheetCampusCode | null;
 }
 
 /**
@@ -214,6 +215,7 @@ export async function countPendingEventSuggestions(input: { campuses: RunsheetCa
   return {
     success: results.some((r) => r.success),
     count: results.reduce((sum, r) => sum + (r.success ? r.suggestions.length : 0), 0),
+    firstCampus: campuses[results.findIndex((r) => r.success && r.suggestions.length > 0)] ?? null,
   };
 }
 

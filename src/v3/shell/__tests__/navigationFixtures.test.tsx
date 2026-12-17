@@ -82,14 +82,14 @@ describe('navigation stills MG-35 and MG-36 (SPEC 14.3 C2, C3)', () => {
     expect(container.querySelector('.v3-tip')).toBeNull();
   });
 
-  it('MG-36 opens a service with the workspace bar in place and the mark on Runsheet', async () => {
+  it('MG-36 opens a service with the workspace bar in place and the mark on Services', async () => {
     const held = stubAnimations();
     const Fixture = shellFixtures['MG-36'];
     const { container } = render(<Fixture />);
     expect(await screen.findByRole('heading', { level: 1, name: /^Sunday Service/ }, LOAD)).toBeInTheDocument();
     await act(async () => new Promise((resolve) => setTimeout(resolve, 100)));
 
-    container.querySelectorAll<HTMLElement>('.v3-mark').forEach((mark) => expect(mark.style.getPropertyValue('--i')).toBe('3'));
+    container.querySelectorAll<HTMLElement>('.v3-mark').forEach((mark) => expect(mark.style.getPropertyValue('--i')).toBe('2'));
     expect(container.querySelector('[data-held="true"]')).not.toBeNull();
     expect(held.length).toBeGreaterThanOrEqual(3);
     held.forEach((animation) => expect(animation.currentTime).toBe(OPEN_SERVICE_MS));

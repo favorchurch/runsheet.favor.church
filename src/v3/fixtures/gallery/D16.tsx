@@ -6,7 +6,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
-  DocumentTextIcon,
   EllipsisHorizontalIcon,
   EyeIcon,
   HomeIcon,
@@ -36,7 +35,6 @@ const NAV = [
   { id: 'home', label: 'Home', Icon: HomeIcon },
   { id: 'roster', label: 'Roster', Icon: CalendarIcon },
   { id: 'services', label: 'Services', Icon: QueueListIcon },
-  { id: 'runsheet', label: 'Runsheet', Icon: DocumentTextIcon },
 ] as const;
 
 const VIEWS = ['All', 'Platform', 'Band', 'Screens', 'Broadcast', 'Lighting', 'Audio'];
@@ -128,7 +126,7 @@ export function D16KeyboardFocusRing() {
                     { id: 'history', label: 'Version history' },
                     { id: 'duplicate', label: 'Duplicate' },
                     { id: 'compare', label: 'Compare' },
-                    { id: 'copy', label: 'Copy changes to other services' },
+                    { id: 'copy', label: 'Copy rows to another service' },
                     { id: 'pdf', label: 'Export PDF' },
                     { id: 'delete', label: 'Delete service', danger: true, separatorBefore: true },
                   ]}

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { PlanActivity } from '@/lib/v3/plan/types';
-import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
+import type { V3ChangeLogEntry, V3GetChangeLogResult, V3PresenceActionResult, V3PresenceEntry } from '@/lib/v3/store/types';
 import { reportActionError } from '@/v3/recovery/appUpdate';
 import type { WorkspaceChanges } from '@/v3/workspace/types';
 import {
@@ -15,6 +15,7 @@ import {
   remoteEntries,
   toWorkspaceChanges,
 } from './model';
+import { CHANGE_LOG_PAGE } from './changeLogPages';
 import type { AwarenessClient } from './types';
 
 export interface ServiceUpdatesOptions {
@@ -127,9 +128,7 @@ export function useServiceUpdates({
     setPresence([]);
     setToast(null);
 
-    const heartbeat = async () => {
-      const editing = editingRef.current;
-      const result = await client.heartbeat({ channelId, mode: editing === null ? 'viewing' : 'editing', editingItemId: editing });
+    const showPresence = (result: V3PresenceActionResult) => {
       if (!cancelled && result.success && result.available) {
         if (result.entry) {
           self = result.entry.personId;
@@ -137,7 +136,33 @@ export function useServiceUpdates({
         }
         setPresence(result.activeUsers ?? []);
       }
+    };
+
+    const presenceInput = () => {
+      const editing = editingRef.current;
+      return { channelId, mode: editing === null ? ('viewing' as const) : ('editing' as const), editingItemId: editing };
+    };
+
+    const heartbeat = async () => {
+      const result = await client.heartbeat(presenceInput());
+      showPresence(result);
       return result;
+    };
+
+    /** Heartbeat and new changes: one request when the client offers `poll`, else two side by side. */
+    const readTick = async (): Promise<V3GetChangeLogResult> => {
+      if (!client.poll) {
+        const [, log] = await Promise.all([heartbeat(), client.getChanges(channelId, revision.current)]);
+        return log;
+      }
+      const since = revision.current;
+      const { presence, changes } = await client.poll({ ...presenceInput(), sinceRevision: since });
+      showPresence(presence);
+      // A full page may not hold every change since then: read them all the paged way.
+      if (changes.success && changes.available && (changes.entries?.length ?? 0) >= CHANGE_LOG_PAGE) {
+        return client.getChanges(channelId, since);
+      }
+      return changes;
     };
 
     const landed = (remote: V3ChangeLogEntry[]) => {
@@ -196,7 +221,7 @@ export function useServiceUpdates({
     };
 
     const poll = async () => {
-      const [, log] = await Promise.all([heartbeat(), client.getChanges(channelId, revision.current)]);
+      const log = await readTick();
       if (cancelled) return;
       if (!log.success) throw new Error(log.error);
       const fresh = (log.entries ?? []).filter((e) => e.revision > revision.current);
