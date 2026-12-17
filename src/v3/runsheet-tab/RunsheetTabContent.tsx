@@ -11,6 +11,12 @@ import { WorkspaceNoAccess } from '@/v3/workspace/states';
 import { chooseService, nextService, parseServiceParam, servicesToday } from './schedule';
 import { NoServiceToday, RunsheetTabError } from './states';
 
+export interface RunsheetTabSearchParams {
+  service?: string | string[];
+  /** A service automatically pinned by the picker, not an explicit viewer choice. */
+  autoService?: string | string[];
+}
+
 /**
  * The Runsheet tab's data and workspace, read after the gate has passed (the page runs
  * requireV3User first and streams this behind the same skeleton loading.tsx shows). It opens the
@@ -25,9 +31,9 @@ export async function RunsheetTabContent({
   searchParams,
 }: {
   user: AuthUser | null | undefined;
-  searchParams: Promise<{ service?: string | string[] }>;
+  searchParams: Promise<RunsheetTabSearchParams>;
 }) {
-  const { service: requested } = await searchParams;
+  const { service: requested, autoService } = await searchParams;
 
   const list = await rockGetAvailableRunsheetChannels();
   if (!list.success) return <RunsheetTabError />;
@@ -51,7 +57,7 @@ export async function RunsheetTabContent({
   const requestedRead = loaded.find(({ service }) => service.id === requestedId);
   if (requestedRead && !requestedRead.result?.success && !refused(requestedRead)) return <RunsheetTabError />;
 
-  const chosen = chooseService(open, requestedId, now);
+  const chosen = chooseService(open, requestedId ?? parseServiceParam(autoService), now);
   if (!chosen) return loaded.every(refused) ? <WorkspaceNoAccess /> : <RunsheetTabError />;
 
   const { plan } = chosen;
@@ -67,6 +73,7 @@ export async function RunsheetTabContent({
       schedule={schedule}
       clock={readCampusClock(now, schedule.timeZone)}
       entry="tab"
+      explicitSelection={requestedId === plan.channelId}
       services={open.map(({ id, title, time, window }) => ({ id, title, time, window }))}
     />
   );

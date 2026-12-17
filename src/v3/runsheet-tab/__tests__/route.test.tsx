@@ -8,6 +8,8 @@ import RunsheetTabPage from '@/app/(v3)/runsheet/page';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { requireV3User } from '@/v3/signin/gate';
+import { AppShell } from '@/v3/shell/AppShell';
+import type { RunsheetTabSearchParams } from '../RunsheetTabContent';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 
@@ -48,10 +50,15 @@ const CHANNELS = [
 ];
 
 /** The page, then the content it streams behind its skeleton, rendered the way the server resolves it. */
-async function open(searchParams: { service?: string | string[] } = {}) {
+async function open(searchParams: RunsheetTabSearchParams = {}, withShell = false) {
   const page = await RunsheetTabPage({ searchParams: Promise.resolve(searchParams) });
   const content = page.props.children;
-  render(await content.type(content.props));
+  const workspace = await content.type(content.props);
+  render(withShell ? (
+    <AppShell user={{ name: 'Demo', initials: 'D', campus: 'Manila' }} homeCampus="MNL" readLiveNav={async () => []}>
+      {workspace}
+    </AppShell>
+  ) : workspace);
 }
 
 // The 9:00 AM service runs 8:00 to 10:46, the 11:00 AM one 10:00 to 12:46.
@@ -113,12 +120,25 @@ describe('/runsheet', () => {
 
   it('names the service it opened in the address, so a reload after the planned end keeps it open', async () => {
     await open();
-    expect(window.location.pathname + window.location.search).toBe('/runsheet?service=2291');
+    expect(window.location.pathname + window.location.search).toBe('/runsheet?autoService=2291');
     // A reload once the 9:00 AM service has ended still opens it, because the address names it.
     jest.setSystemTime(new Date('2026-12-13T03:20:00Z'));
-    await open({ service: new URLSearchParams(window.location.search).get('service')! });
+    await open({ autoService: new URLSearchParams(window.location.search).get('autoService')! });
     expect(screen.getAllByRole('heading', { level: 1 }).at(-1)).toHaveTextContent('MNL Sunday Service · 9:00 AM');
     expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it.each([{}, { autoService: '2291' }])('does not treat an automatic upcoming fallback as a manual selection (%j)', async (query) => {
+    jest.setSystemTime(new Date('2026-12-12T23:15:00Z'));
+    await open(query, true);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.queryByRole('link', { name: 'Live Runsheet' })).not.toBeInTheDocument();
+  });
+
+  it('shows the shortcut for an explicitly selected upcoming service', async () => {
+    jest.setSystemTime(new Date('2026-12-12T23:15:00Z'));
+    await open({ service: '2292' }, true);
+    expect(screen.getAllByRole('link', { name: 'Live Runsheet' })[0]).toHaveAttribute('href', '/services/2292');
   });
 
   it('reads first for a planner on the running service: Edit, and no edit controls until then', async () => {

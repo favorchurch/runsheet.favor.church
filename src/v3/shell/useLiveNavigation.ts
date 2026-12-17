@@ -32,7 +32,7 @@ export function useLiveNavigation(
   const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  useEffect(() => setRead(null), [campus]);
+  useEffect(() => setRead(null), [campus, selectedId]);
 
   useEffect(() => {
     if (!readServices || !campus || selectedId !== undefined) return;
@@ -40,6 +40,7 @@ export function useLiveNavigation(
     const readForCampus = () => readServices(scopeCampus);
     let current = true;
     let pending = false;
+    let generation = 0;
     let timer: number | undefined;
     const canRead = () => current && !document.hidden && navigator.onLine;
     function schedule(services: TodayService[], checkedAt: Date) {
@@ -49,9 +50,10 @@ export function useLiveNavigation(
       if (!canRead() || pending) return;
       window.clearTimeout(timer);
       pending = true;
+      const requestGeneration = generation;
       try {
         const services = await readForCampus();
-        if (!current) return;
+        if (!canRead() || requestGeneration !== generation) return;
         const checkedAt = new Date();
         setNow(checkedAt);
         setRead({ campus: scopeCampus, services });
@@ -59,16 +61,23 @@ export function useLiveNavigation(
         // boundary, rather than showing or hiding from an old cached plan's timing.
         schedule(services, checkedAt);
       } catch {
-        if (!current) return;
+        if (!canRead() || requestGeneration !== generation) return;
         const checkedAt = new Date();
         setRead(null);
         schedule([], checkedAt);
       } finally {
         pending = false;
+        // Reconnect may have arrived during the invalidated request.
+        if (requestGeneration !== generation && canRead()) void refresh();
       }
     }
     function pause() {
       window.clearTimeout(timer);
+    }
+    function onOffline() {
+      generation += 1;
+      pause();
+      setRead(null);
     }
     function onVisibility() {
       if (document.hidden) pause();
@@ -77,14 +86,14 @@ export function useLiveNavigation(
     void refresh();
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
-    window.addEventListener('offline', pause);
+    window.addEventListener('offline', onOffline);
     document.addEventListener('visibilitychange', onVisibility);
     return () => {
       current = false;
       pause();
       window.removeEventListener('focus', refresh);
       window.removeEventListener('online', refresh);
-      window.removeEventListener('offline', pause);
+      window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [readServices, campus, selectedId, pathname]);

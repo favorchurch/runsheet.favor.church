@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import { Suspense } from 'react';
 import '@/v3/workspace/workspace.css';
 import '@/v3/actions/actions.css';
-import { RunsheetTabContent } from '@/v3/runsheet-tab/RunsheetTabContent';
+import { RunsheetTabContent, type RunsheetTabSearchParams } from '@/v3/runsheet-tab/RunsheetTabContent';
 import { RunsheetTabSkeleton } from '@/v3/runsheet-tab/states';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
  * workspace has one section, the service itself, so it streams in behind the same header and
  * timeline skeleton loading.tsx shows as the first frame of the tap (SPEC 14.3 C13).
  */
-export default async function RunsheetTabPage({ searchParams }: { searchParams: Promise<{ service?: string | string[] }> }) {
+export default async function RunsheetTabPage({ searchParams }: { searchParams: Promise<RunsheetTabSearchParams> }) {
   const user = await requireV3User('/runsheet');
   return (
     <Suspense fallback={<RunsheetTabSkeleton />}>

@@ -1,35 +1,46 @@
-import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { rockGet } from '@/server-actions/internal/rockFetch';
+import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { POLL_ACCESS, requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { readLiveWindow } from '@/server-actions/v3/internal/liveWindowSource';
 import { readLiveNavigation } from './readLiveNavigation';
 
-jest.mock('@/server-actions/rockGetAvailableRunsheetChannels', () => ({ rockGetAvailableRunsheetChannels: jest.fn() }));
+jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
+jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn() }));
+jest.mock('@/server-actions/internal/rockObjectCache', () => ({
+  readRockObjectCache: jest.fn(async () => ({ hit: false })),
+  writeRockObjectCache: jest.fn(async () => undefined),
+}));
+jest.mock('@/server-actions/runsheetAuthorization', () => ({ assertRunsheetViewAccess: jest.fn() }));
 jest.mock('@/server-actions/v3/internal/channelAccess', () => ({
   requireV3ChannelViewAccess: jest.fn(), POLL_ACCESS: { cachedGrowSchedules: true, cachedChannelName: true },
 }));
 jest.mock('@/server-actions/v3/internal/liveWindowSource', () => ({ readLiveWindow: jest.fn() }));
 
-const list = jest.mocked(rockGetAvailableRunsheetChannels);
+const list = jest.mocked(rockGet);
+const gate = jest.mocked(assertRunsheetViewAccess);
 const authorize = jest.mocked(requireV3ChannelViewAccess);
 const window = jest.mocked(readLiveWindow);
-const manila = { id: 1, name: 'MNL Crowne // December 20, 2026 // 10AM', time: '10AM' };
+const manila = { Id: 1, Name: 'MNL Crowne // December 20, 2026 // 10AM' };
 
 beforeEach(() => {
   jest.clearAllMocks();
   jest.useFakeTimers();
   jest.setSystemTime(new Date('2026-12-20T02:30:00Z'));
+  gate.mockReturnValue({ allowed: true });
+  jest.mocked(getRockSession).mockResolvedValue({} as never);
 });
 afterEach(() => jest.useRealTimers());
 
 it('checks the same-campus dated channel and never loads a window for denied or renamed services', async () => {
-  list.mockResolvedValue({ success: true, channels: [
+  list.mockResolvedValueOnce([
     manila,
-    { ...manila, id: 2 },
-    { ...manila, id: 3 },
-    { ...manila, id: 4, name: 'BNE // December 20, 2026 // 10AM' },
-    { ...manila, id: 5, name: 'MNL // December 21, 2026 // 10AM' },
-  ] });
-  const allowed = { allowed: true, channelName: manila.name, canEdit: false, session: {} as never, actor: { personId: 1, displayName: 'Demo' } } as const;
+    { ...manila, Id: 2 },
+    { ...manila, Id: 3 },
+    { ...manila, Id: 4, Name: 'BNE // December 20, 2026 // 10AM' },
+    { ...manila, Id: 5, Name: 'MNL // December 21, 2026 // 10AM' },
+  ]);
+  const allowed = { allowed: true, channelName: manila.Name, canEdit: false, session: {} as never, actor: { personId: 1, displayName: 'Demo' } } as const;
   authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({ allowed: false, error: 'No access' })
     .mockResolvedValueOnce({ ...allowed, channelName: 'Another service' });
   window.mockResolvedValue({ start: 600, end: 660 });
@@ -43,4 +54,25 @@ it('does not look up any channels when campus input is invalid', async () => {
   await expect(readLiveNavigation('OTHER' as never)).resolves.toEqual([]);
   expect(list).not.toHaveBeenCalled();
   expect(window).not.toHaveBeenCalled();
+});
+
+it('finds today’s service beyond 200 newer channels and stops after the last page', async () => {
+  list.mockResolvedValueOnce(Array.from({ length: 200 }, (_, index) => ({
+    Id: 202 - index, Name: 'MNL Crowne // January 3, 2027 // 10AM',
+  }))).mockResolvedValueOnce([manila]);
+  authorize.mockResolvedValueOnce({
+    allowed: true, channelName: manila.Name, canEdit: false, session: {} as never,
+    actor: { personId: 1, displayName: 'Demo' },
+  });
+  window.mockResolvedValue({ start: 600, end: 660 });
+  expect((await readLiveNavigation('MNL')).map(({ id }) => id)).toEqual([1]);
+  expect(list).toHaveBeenCalledTimes(2);
+  expect(list.mock.calls[1][1]).toMatchObject({ $filter: 'ContentChannelTypeId eq 13 and Id lt 3' });
+  expect(authorize).toHaveBeenCalledTimes(1);
+});
+
+it('does not enumerate Rock channels without runsheet access', async () => {
+  gate.mockReturnValueOnce({ allowed: false, error: 'No access' });
+  await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
+  expect(list).not.toHaveBeenCalled();
 });

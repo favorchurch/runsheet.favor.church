@@ -122,3 +122,29 @@ it('re-reads at the planned end rather than using stale end timing to hide the s
   expect(read).toHaveBeenCalledTimes(2);
   expect(links()).toHaveLength(2);
 });
+
+it('clears automatic Live when going offline and ignores the old in-flight read', async () => {
+  const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(true);
+  let resolveRead!: (services: TodayService[]) => void;
+  const pendingRead = new Promise<TodayService[]>((resolve) => { resolveRead = resolve; });
+  const read = jest.fn().mockResolvedValueOnce([manila]).mockReturnValueOnce(pendingRead);
+  try {
+    const view = render(show(read, <Scope path="/services" campus="MNL" />));
+    await act(async () => {});
+    expect(links()).toHaveLength(2);
+    await act(async () => { jest.advanceTimersByTime(15_000); });
+    expect(read).toHaveBeenCalledTimes(2);
+    online.mockReturnValue(false);
+    await act(async () => { window.dispatchEvent(new Event('offline')); });
+    expect(links()).toHaveLength(0);
+    await act(async () => { resolveRead([manila]); });
+    expect(links()).toHaveLength(0);
+
+    mockPath = '/services/42';
+    view.rerender(show(read, <Scope path="/services/42" campus="MNL" serviceId={42} />));
+    expect(links()).toHaveLength(2);
+    expect(links()[0]).toHaveAttribute('href', '/services/42');
+  } finally {
+    online.mockRestore();
+  }
+});

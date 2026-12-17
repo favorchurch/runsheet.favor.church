@@ -80,6 +80,8 @@ export interface ConnectedWorkspaceProps {
   clock: CampusClock;
   /** The Runsheet tab (no Back, title picker) or a link from Services, Home, Roster or a share. */
   entry?: 'tab' | 'link';
+  /** For the picker, distinguish a chosen service from its automatic fallback. */
+  explicitSelection?: boolean;
   /** Today's services on the campus, for the tab's picker. */
   services?: readonly TodayChoice[];
   /**
@@ -111,13 +113,13 @@ function LiveEditingWorkspace({
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
  * a running service reads first and turns editing on for this visit only (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', services, identity }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', explicitSelection = false, services, identity }: ConnectedWorkspaceProps) {
   const router = useRouter();
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
   const channelId = plan.channelId;
   const workspacePath = entry === 'tab' ? '/runsheet' : '/services/' + channelId;
-  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template ? channelId : undefined);
+  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined);
 
   const actions = useMemo<WorkspaceActions | undefined>(
     () =>
@@ -160,11 +162,11 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
   });
   const onPickService = useCallback(
     (id: number) => {
-      if (id === channelId) return;
-      pickedService = id;
+      if (id === channelId && explicitSelection) return;
+      if (id !== channelId) pickedService = id;
       router.replace(`/runsheet?service=${id}`, { scroll: false });
     },
-    [channelId, router],
+    [channelId, explicitSelection, router],
   );
   // The tab keeps the service it opened: a reload after a change (router.refresh) must not move a
   // planner to another service when the clock passes a planned end. The address names it, without
@@ -172,10 +174,13 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
   useEffect(() => {
     if (entry !== 'tab') return;
     const query = new URLSearchParams(window.location.search);
-    if (query.get('service') === String(channelId)) return;
-    query.set('service', String(channelId));
+    const key = explicitSelection ? 'service' : 'autoService';
+    const otherKey = explicitSelection ? 'autoService' : 'service';
+    if (query.get(key) === String(channelId) && !query.has(otherKey)) return;
+    query.delete(otherKey);
+    query.set(key, String(channelId));
     window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}`);
-  }, [entry, channelId]);
+  }, [entry, channelId, explicitSelection]);
 
   // T11: field saves go through saveField with rich text sanitised in the browser first.
   const { columns } = plan;
