@@ -18,6 +18,7 @@ import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
+import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -43,6 +44,7 @@ describe('fixture registry', () => {
     reorderFixtures,
     uiFixtures,
     eventFormFixtures,
+    rosterLeaderFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -80,6 +82,12 @@ describe('fixture registry', () => {
     const ids = ['cards-event-create', 'cards-event-suggest', 'cards-event-review'];
     expect(Object.keys(eventFormFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(eventFormFixtures[id]);
+  });
+
+  it('serves the leader roster renders the visual gate captures', () => {
+    for (const id of ['RL-team-phone', 'RL-team-desktop', 'RL-member-phone', 'RL-beside', 'RL-volunteer']) {
+      expect(fixtureRegistry[id]).toBe(rosterLeaderFixtures[id]);
+    }
   });
 
   it('serves the services renders from the services fixtures', () => {
