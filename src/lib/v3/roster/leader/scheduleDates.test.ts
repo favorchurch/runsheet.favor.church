@@ -225,6 +225,36 @@ describe('monthly and yearly schedules', () => {
     expect(run(rule('FREQ=YEARLY;INTERVAL=2'), '2026-01-01', '2030-12-31')).toEqual(['2026-08-16', '2028-08-16', '2030-08-16']);
   });
 
+  it('reads BYDAY and BYMONTHDAY across the whole year when a yearly rule has no BYMONTH', () => {
+    // Every Sunday of the year, not only those in DTSTART's month (August).
+    const sundays = run(rule('FREQ=YEARLY;BYDAY=SU'), '2026-12-01', '2027-01-31');
+    expect(sundays).toEqual(['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27', '2027-01-03', '2027-01-10', '2027-01-17', '2027-01-24', '2027-01-31']);
+    expect(run(rule('FREQ=YEARLY;BYMONTHDAY=1'), '2026-09-01', '2027-02-28')).toEqual(['2026-09-01', '2026-10-01', '2026-11-01', '2026-12-01', '2027-01-01', '2027-02-01']);
+    expect(run(rule('FREQ=YEARLY;BYMONTHDAY=-1'), '2026-10-01', '2027-01-31')).toEqual(['2026-10-31', '2026-11-30', '2026-12-31', '2027-01-31']);
+    // Friday the 13th, any month.
+    expect(run(rule('FREQ=YEARLY;BYDAY=FR;BYMONTHDAY=13'), '2026-09-01', '2027-12-31')).toEqual(['2026-11-13', '2027-08-13']);
+  });
+
+  it('counts a yearly ordinal weekday from the year\'s ends unless BYMONTH makes it month-relative', () => {
+    expect(run(rule('FREQ=YEARLY;BYDAY=-1SU'), '2026-09-01', '2028-12-31')).toEqual(['2026-12-27', '2027-12-26', '2028-12-31']);
+    expect(run(rule('FREQ=YEARLY;BYDAY=20SU'), '2026-01-01', '2028-12-31')).toEqual(['2026-08-16', '2027-05-16', '2028-05-14']);
+    expect(run(rule('FREQ=YEARLY;BYMONTH=12;BYDAY=-1SU'), '2026-09-01', '2027-12-31')).toEqual(['2026-12-27', '2027-12-26']);
+  });
+
+  it('applies a yearly BYSETPOS to the whole year\'s dates, and COUNT and UNTIL across the year', () => {
+    expect(run(rule('FREQ=YEARLY;BYMONTH=6,12;BYDAY=SU;BYSETPOS=-1'), '2026-01-01', '2027-12-31')).toEqual(['2026-08-16', '2026-12-27', '2027-12-26']);
+    expect(run(rule('FREQ=YEARLY;BYDAY=SU;COUNT=3'), '2026-08-01', '2027-12-31')).toEqual(['2026-08-16', '2026-08-23', '2026-08-30']);
+    expect(run(rule('FREQ=YEARLY;BYDAY=SU;UNTIL=20261213'), '2026-12-01', '2027-12-31')).toEqual(['2026-12-06', '2026-12-13']);
+  });
+
+  it('gates a service date by the year-wide rule: a Sunday outside DTSTART\'s month runs, a Monday does not', () => {
+    const s = rule('FREQ=YEARLY;BYDAY=SU');
+    expect(scheduleRunsOn(s, '2026-12-20')).toBe(true);
+    expect(scheduleRunsOn(s, '2027-03-07')).toBe(true);
+    expect(scheduleRunsOn(s, '2026-12-21')).toBe(false);
+    expect(scheduleRunsOn(rule('FREQ=YEARLY;BYDAY=SU', 'EXDATE:20261220/P1D\r\n'), '2026-12-20')).toBe(false);
+  });
+
   it('does not list dates before DTSTART', () => {
     expect(run(rule('FREQ=MONTHLY;BYDAY=1SU'), '2026-06-01', '2026-08-31')).toEqual(['2026-08-16']);
   });
