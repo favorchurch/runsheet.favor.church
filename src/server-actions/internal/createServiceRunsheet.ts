@@ -57,6 +57,7 @@ export async function createServiceRunsheetInternal(
   rosterData?: RockRosterAssignmentsResult;
   error?: string;
   skipped?: boolean;
+  recovered?: boolean;
   eventChannel?: EventChannelRow;
 }> {
   try {
@@ -95,7 +96,7 @@ export async function createServiceRunsheetInternal(
     const channel = await postRunsheetChannel(title, identity);
     if (channel.existing) return { success: true, id: channel.id, skipped: true, eventChannel: channel.row };
     const channelId = channel.id;
-    return await withEventFill(identity, channelId, async () => {
+    const result = await withEventFill(identity, channelId, async () => {
 
     // 2. Category note: Rock RMS does not support attaching categories to
     //    ContentChannels via REST API (runsheets are grouped by title convention).
@@ -144,6 +145,7 @@ export async function createServiceRunsheetInternal(
       rosterData,
     };
     });
+    return channel.recovered && result.success ? { ...result, skipped: true, recovered: true } : result;
   } catch (err: any) {
     if (identity) throw err;
     console.error('Error creating content channel:', err);
