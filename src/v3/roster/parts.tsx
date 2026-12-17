@@ -25,7 +25,7 @@ import {
   type MyAssignment,
   type ResponseUi,
 } from './model';
-import { responseFailureMessage } from './responseMessages';
+import { canRetry, responseFailureMessage } from './responseMessages';
 import { useSwipeHost } from './swipeHost';
 import { useAssignmentSwipe, type SwipeSide } from './useAssignmentSwipe';
 
@@ -145,7 +145,7 @@ export function NotSentNote({
       <ExclamationTriangleIcon aria-hidden="true" className="v3-ic" />
       <div>
         {responseFailureMessage(ui)}{' '}
-        {ui.failureKind !== 'refused' ? (
+        {canRetry(ui) ? (
           <button type="button" className="v3-asg-retry" onClick={onRetry} disabled={disabled} aria-describedby={describedBy}>
             Try again
           </button>

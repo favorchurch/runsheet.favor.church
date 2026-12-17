@@ -7,6 +7,7 @@ import type { RespondToAssignmentResult } from '@/lib/v3/roster/rosterModel';
 import { FIXTURE_TODAY, volunteerAssignments } from '../fixtureData';
 import { RosterScreen, type RosterScreenProps } from '../RosterScreen';
 import { OFFLINE_REASON } from '../parts';
+import { PAST_SERVICE_MESSAGE } from '../responseMessages';
 
 type Deferred = { resolve: (r: RespondToAssignmentResult) => void; reject: (e: unknown) => void };
 
@@ -319,6 +320,44 @@ describe('What a failed response shows', () => {
     expect(within(row(YOUTH)).getByText('Declined')).toBeInTheDocument();
     expect(within(row(YOUTH)).queryByText('Confirmed')).toBeNull();
     expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+  });
+
+  it('a server message replaces the generic text on the row, and no Try again is offered', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () =>
+      calls[0].d.resolve({
+        success: false,
+        status: 'confirmed',
+        declineReasonId: null,
+        error: 'This assignment has already changed. Refresh to see where it stands.',
+      }),
+    );
+    expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByRole('alert')).toHaveTextContent(/already changed/);
+    expect(within(row(YOUTH)).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a past service shows the server message on the row, keeps Needs response and offers no Try again', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () =>
+      calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, error: PAST_SERVICE_MESSAGE }),
+    );
+    expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByRole('alert')).toHaveTextContent(/already happened/);
+    expect(within(row(YOUTH)).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a refused cancel on a confirmed row keeps Confirmed and offers no Try again', () => {
+    renderRoster({
+      initial: { ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' } } },
+    });
+    const item = row('Kids Church · 9:00 AM');
+    expect(within(item).getByText('Confirmed')).toBeInTheDocument();
+    expect(within(item).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(item).getByRole('alert')).toHaveTextContent(/team leader/i);
+    expect(within(item).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('paging to another month clears a tapped day from the other month', () => {

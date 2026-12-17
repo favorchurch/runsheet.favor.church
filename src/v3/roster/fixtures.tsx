@@ -2,7 +2,9 @@
 
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
-import { FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from './fixtureData';
+import { assignment, FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from './fixtureData';
+import type { ResponseUi } from './model';
+import { CHANGED_MESSAGE, PAST_SERVICE_MESSAGE } from './responseMessages';
 import { RosterScreen, type RosterScreenProps } from './RosterScreen';
 import './roster.css';
 
@@ -84,4 +86,76 @@ export function RosterError() {
 
 export function RosterResponseRetryable() {
   return <Roster initial={{ sheet: { kind: 'detail', id: 102 }, ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'temporary' } } }} />;
+}
+
+const REFUSED_CANCEL: ResponseUi = { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' };
+const SERVER_PAST: ResponseUi = {
+  phase: 'failed',
+  response: 'accept',
+  reasonValueId: null,
+  error: PAST_SERVICE_MESSAGE,
+  failureKind: 'other',
+};
+const SERVER_CHANGED: ResponseUi = {
+  phase: 'failed',
+  response: 'decline',
+  reasonValueId: null,
+  error: CHANGED_MESSAGE,
+  failureKind: 'other',
+};
+
+/** Rock took a Sunday service on 6 Dec before FIXTURE_TODAY; it still reads Needs response. */
+function pastData(): RosterScreenProps['data'] {
+  const past = assignment({
+    attendanceId: 108,
+    date: '2026-12-06',
+    service: 'Sunday Service',
+    startTime: '09:00',
+    callTime: '07:30',
+    role: 'FOH Engineer',
+    team: 'Audio',
+    status: 'needs-response',
+  });
+  return { state: 'ready', assignments: [...volunteerAssignments(), past] };
+}
+
+/** Rock holds Favor Youth Night as Confirmed, so the decline's server message reports the change. */
+function changedData(): RosterScreenProps['data'] {
+  const assignments = volunteerAssignments().map((a) => (a.attendanceId === 102 ? { ...a, status: 'confirmed' as const } : a));
+  return { state: 'ready', assignments };
+}
+
+/** Row only: a send that Rock may not have taken. Try again and the team leader step show on the row. */
+export function RosterResponseRetryableRow() {
+  return <Roster initial={{ ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'temporary' } } }} />;
+}
+
+/** Sheet: Rock refused "I can no longer serve" on a confirmed assignment. It stays Confirmed, with no Try again. */
+export function RosterCancelRefused() {
+  return <Roster initial={{ sheet: { kind: 'detail', id: 106 }, ui: { 106: REFUSED_CANCEL } }} />;
+}
+
+/** Row only: the same refused cancel, filtered to its day, with the Confirmed tag beside the failure. */
+export function RosterCancelRefusedRow() {
+  return <Roster initial={{ filter: { status: 'all', day: '2027-01-03' }, ui: { 106: REFUSED_CANCEL } }} />;
+}
+
+/** Sheet: a past service. The server's message replaces the generic text, and no Try again is offered. */
+export function RosterPastServiceFailed() {
+  return <Roster data={pastData()} initial={{ sheet: { kind: 'detail', id: 108 }, ui: { 108: SERVER_PAST } }} />;
+}
+
+/** Row only: the past service on its own day. */
+export function RosterPastServiceRow() {
+  return <Roster data={pastData()} initial={{ filter: { status: 'all', day: '2026-12-06' }, ui: { 108: SERVER_PAST } }} />;
+}
+
+/** Sheet: the server's message for a changed assignment, with the Confirmed status Rock read back. */
+export function RosterChangedFailed() {
+  return <Roster data={changedData()} initial={{ sheet: { kind: 'detail', id: 102 }, ui: { 102: SERVER_CHANGED } }} />;
+}
+
+/** Row only: the changed assignment keeps its true status beside the server's message. */
+export function RosterChangedRow() {
+  return <Roster data={changedData()} initial={{ ui: { 102: SERVER_CHANGED } }} />;
 }

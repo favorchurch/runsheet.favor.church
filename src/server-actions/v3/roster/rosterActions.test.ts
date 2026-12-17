@@ -334,7 +334,7 @@ describe('respondToAssignment', () => {
   it("refuses another person's attendance id without touching Rock, the same as a missing one", async () => {
     const other = await respondToAssignment({ attendanceId: 601, response: 'accept' });
     const missing = await respondToAssignment({ attendanceId: 999, response: 'accept' });
-    expect(other).toEqual({ success: false, status: null, declineReasonId: null, error: 'This assignment was not found.' });
+    expect(other).toEqual({ success: false, status: null, declineReasonId: null, error: 'This assignment was not found.', failureKind: 'other' });
     expect(missing).toEqual(other);
     expect(mockPut).not.toHaveBeenCalled();
     expect(statusOf(601).RSVP).toBe(3);

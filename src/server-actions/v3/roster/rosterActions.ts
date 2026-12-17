@@ -19,6 +19,7 @@ import {
   type RosterCountsResult,
 } from '@/lib/v3/roster/rosterModel';
 import { RockHttpError, rockPut } from '@/server-actions/internal/rockFetch';
+import { CHANGED_MESSAGE, PAST_SERVICE_MESSAGE } from '@/v3/roster/responseMessages';
 import {
   attachRunsheets,
   fetchAliasIds,
@@ -148,7 +149,7 @@ export async function respondToAssignment(input: {
 }): Promise<RespondToAssignmentResult> {
   const parsed = respondSchema.safeParse(input);
   if (!parsed.success) {
-    return { success: false, status: null, declineReasonId: null, error: 'That response could not be read.' };
+    return { success: false, status: null, declineReasonId: null, error: 'That response could not be read.', failureKind: 'other' };
   }
   const { attendanceId, response } = parsed.data;
   const reasonValueId = parsed.data.reasonValueId ?? null;
@@ -161,16 +162,16 @@ export async function respondToAssignment(input: {
     const [aliasIds, row] = await Promise.all([fetchAliasIds(who.personId), fetchAttendanceRow(attendanceId)]);
     // Another person's attendance and a missing one get the same answer.
     if (!row || !aliasIds.includes(Number(row.PersonAliasId))) {
-      return { success: false, status: null, declineReasonId: null, error: NOT_FOUND };
+      return { success: false, status: null, declineReasonId: null, error: NOT_FOUND, failureKind: 'other' };
     }
     const [current] = await hydrateAssignments([row]);
-    if (!current) return { success: false, status: null, declineReasonId: null, error: NOT_FOUND };
+    if (!current) return { success: false, status: null, declineReasonId: null, error: NOT_FOUND, failureKind: 'other' };
     const assignment = current.assignment;
     before = { status: assignment.status, declineReasonId: assignment.declineReasonId };
-    const refuse = (error: string): RespondToAssignmentResult => ({ success: false, ...before, error });
+    const refuse = (error: string): RespondToAssignmentResult => ({ success: false, ...before, error, failureKind: 'other' });
 
     if (assignment.date < campusToday(assignment.campus)) {
-      return refuse('This service has already happened, so the response can no longer change.');
+      return refuse(PAST_SERVICE_MESSAGE);
     }
     if (
       alreadyAnswered({
@@ -183,7 +184,7 @@ export async function respondToAssignment(input: {
       return { success: true, ...before };
     }
     if (!canRespond(response, assignment.status)) {
-      return refuse('This assignment has already changed. Refresh to see where it stands.');
+      return refuse(CHANGED_MESSAGE);
     }
     const reasonError = declineReasonError({
       response,
