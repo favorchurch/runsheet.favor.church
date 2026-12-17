@@ -9,7 +9,7 @@ import type { suggestEvent, SuggestEventResult } from '@/server-actions/eventSug
 import { MAX_EVENT_SESSIONS } from './useCreateEventForm';
 
 const SEARCH_DEBOUNCE_MS = 250;
-export const SUGGEST_FAILED = 'Could not send the suggestion. Please try again.';
+const SUGGEST_FAILED = 'Could not send the suggestion. Please try again.';
 
 /** The server actions the suggest form calls. Passed in, so V3 fixtures and tests can supply fakes. */
 export interface SuggestEventActions {

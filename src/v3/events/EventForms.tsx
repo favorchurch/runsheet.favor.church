@@ -25,7 +25,7 @@ import {
   type CreateEventFormProps,
   type CreateEventInitialValues,
 } from './useCreateEventForm';
-import { useEventSuggestions, suggestionDate, type EventSuggestionActions } from './useEventSuggestions';
+import { useEventSuggestions, type EventSuggestionActions } from './useEventSuggestions';
 import {
   useSuggestEventForm,
   useSuggestMatch,
@@ -39,7 +39,8 @@ import {
  * show inline; V3 has no classic toast. Actions come in as props, so fixtures never call the server.
  */
 
-const wordyDate = (date: string) => suggestionDate(date, formatWordyDate);
+/** An ISO date as words, anything else as stored (the classic rule). */
+const wordyDate = (date: string) => (/^\d{4}-\d{2}-\d{2}$/.test(date) ? formatWordyDate(date) : date);
 
 function Alert({ children }: { children: ReactNode }) {
   return (

@@ -16,7 +16,7 @@ export interface EventSuggestionActions {
   resolveEventSuggestion: typeof resolveEventSuggestion;
 }
 
-export const RESOLVE_FAILED = 'Could not update this suggestion. Please try again.';
+const RESOLVE_FAILED = 'Could not update this suggestion. Please try again.';
 
 function byDateThenCreated(a: EventSuggestion, b: EventSuggestion): number {
   return a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt);
@@ -124,7 +124,3 @@ export function useEventSuggestions({
   return { suggestions, busyId, rowErrors, resolve };
 }
 
-/** A suggestion date as words when it is an ISO date, else as stored. */
-export function suggestionDate(date: string, format: (iso: string) => string): string {
-  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? format(date) : date;
-}
