@@ -436,3 +436,28 @@
     animation: v3-body-out 100ms linear forwards !important;
   }
 }
+
+/* Contextual navigation: keep the regular tab states and make this shortcut distinct. */
+.v3 .v3-chrome .v3-tab.v3-tab-live {
+  background: var(--accent-soft);
+  color: var(--accent-text);
+}
+
+.v3 .v3-chrome .v3-tab.v3-tab-live:focus-visible {
+  outline-color: var(--accent-text);
+}
+
+@media (max-width: 899px) {
+  .v3 .v3-tabbar[data-live-tab] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+
+  .v3 .v3-tabbar .v3-tab-live .v3-lbl {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .v3 .v3-tabbar[data-live-tab] .v3-mark {
+    width: 20%;
+  }
+}

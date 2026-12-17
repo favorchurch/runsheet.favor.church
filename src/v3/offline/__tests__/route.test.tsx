@@ -21,6 +21,7 @@ import { OfflineSupport } from '../OfflineSupport';
 
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
 jest.mock('@/v3/actions/actions.css', () => ({}));
+jest.mock('@/server-actions/v3/shell/readLiveNavigation', () => ({ readLiveNavigation: jest.fn(async () => []) }));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn() }));
 // The page checks ids with the shared Rock int4 rule; its module also loads the Rock session, which jsdom cannot.
 jest.mock('@/server-actions/v3/internal/channelAccess', () => ({

@@ -16,7 +16,7 @@ import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { RunsheetKind } from '@/lib/runsheetKind';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { useShell } from '@/v3/shell/ShellContext';
+import { useShell, useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import { Button, DateTile, Dot, Menu, MiniLoading, Note, Streamed, cx, useSettled, type Streamable } from '@/v3/ui';
 import { TemplatesSection } from '@/v3/templates/TemplatesSection';
 import { TemplateFormDialog } from '@/v3/templates/TemplateDialogs';
@@ -110,6 +110,7 @@ function ServicesLoaded({
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState(initialSheet);
 
+  useShellLiveNavScope('/services', campus);
   const multiCampus = data.campuses.length > 1;
   const filtering = Boolean(query.trim() || type);
   const groups = useMemo(
