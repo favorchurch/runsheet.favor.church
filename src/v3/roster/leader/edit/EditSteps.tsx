@@ -328,7 +328,6 @@ function FailedStep({ flow, step }: { flow: EditFlow; step: Extract<Step, { kind
   return (
     <>
       <p role="alert">{outcome.message}</p>
-      {outcome.kind === 'retry' ? <p className="v3-le-muted">Nothing changed.</p> : null}
       {flow.online || outcome.kind === 'blocked' || outcome.kind === 'stale' ? null : <OfflineNote id={offlineId} />}
       <div className="v3-le-actions">
         {outcome.kind === 'retry' ? (

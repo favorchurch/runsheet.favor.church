@@ -142,25 +142,28 @@ function EditScreen({ setup }: { setup: Setup }) {
     online: setup.online,
     initial: setup.open,
   });
-  const initial: LeaderInitial = useMemo(
+  // Stable across the editor's own renders: a new scope or data object would restart the leader views.
+  const stable = useMemo(
     () => ({
-      view: setup.view ?? 'team',
-      edit: true,
-      personId: setup.personId,
+      initial: { view: setup.view ?? 'team', edit: true, personId: setup.personId } satisfies LeaderInitial,
+      data: { state: 'ready', assignments: assignments() } as const,
+      scope: { ok: true, data: fixtureScope([PRODUCTION]) } as const,
+      loaders: { grid: store.services.grid, people: store.services.people },
     }),
-    [setup.view, setup.personId],
+    [setup.view, setup.personId, store],
   );
+  const { initial, data, scope, loaders } = stable;
   return (
     <AppShell user={LEADER_USER} rosterCount={1} current="roster">
       <RosterScreen
         today={FIXTURE_TODAY}
-        data={{ state: 'ready', assignments: assignments() }}
+        data={data}
         respond={fixtureRespond}
         loadedAt={FIXTURE_LOADED_AT}
         online={setup.online}
         leader={{
-          scope: { ok: true, data: fixtureScope([PRODUCTION]) },
-          loaders: { grid: store.services.grid, people: store.services.people },
+          scope,
+          loaders,
           onEdit: editing.onEdit,
           homeCampus: 'MNL',
           initial,

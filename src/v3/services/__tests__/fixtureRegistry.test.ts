@@ -93,7 +93,7 @@ describe('fixture registry', () => {
   });
 
   it('serves the leader editor renders the visual gate captures', () => {
-    expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-refused']));
+    expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused']));
     for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
   });
 

@@ -83,11 +83,14 @@ const SEARCH_DELAY_MS = 250;
 function useDebounced(value: string, ms: number): string {
   const [settled, setSettled] = useState(value);
   useEffect(() => {
-    if (value === '') return;
+    // An emptied search answers at once with the team, and forgets what was typed before it.
+    if (value === '') {
+      setSettled('');
+      return;
+    }
     const timer = setTimeout(() => setSettled(value), ms);
     return () => clearTimeout(timer);
   }, [value, ms]);
-  // An emptied search answers at once with the team.
   return value === '' ? '' : settled;
 }
 

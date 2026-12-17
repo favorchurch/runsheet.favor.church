@@ -37,42 +37,45 @@ export function controlFor(target: LeaderEditTarget): HTMLElement | null {
 }
 
 /**
- * Puts focus back where the leader was. A confirmed change reads the roster again, so the control may
- * not exist yet: wait for it, and give up as soon as focus has gone somewhere on purpose.
+ * Puts focus back where the leader was. A confirmed change reads the roster again, which replaces the
+ * cells, so the control is found again by its name once the new roster is on screen. The watch ends
+ * as soon as focus has gone somewhere on purpose.
  */
-function returnFocus(origin: HTMLElement | null, find: () => HTMLElement | null) {
-  if (origin?.isConnected) {
-    origin.focus();
-    return;
-  }
+function returnFocus(origin: HTMLElement | null, find: () => HTMLElement | null, rereads: boolean) {
+  if (origin?.isConnected) origin.focus();
   const nowhere = () => !document.activeElement || document.activeElement === document.body;
-  const attempt = (): boolean => {
-    if (!nowhere()) return true;
+  const refocus = (): boolean => {
+    if (!nowhere()) return document.activeElement !== origin;
     const el = find();
     el?.focus();
     return Boolean(el);
   };
-  if (attempt()) return;
-  const observer = new MutationObserver(() => attempt() && observer.disconnect());
+  if (!rereads && origin?.isConnected) return;
+  if (refocus()) return;
+  const observer = new MutationObserver(() => refocus() && observer.disconnect());
   observer.observe(document.body, { childList: true, subtree: true });
   setTimeout(() => observer.disconnect(), 10_000);
 }
 
 /** The picker, the assignee's actions and their review, as one modal on top of the leader views. */
 export function LeaderEditor({ target, context, services, online, onDone, initialStep, initialQuery, makeId }: LeaderEditorProps) {
+  const opened = useRef({ target, origin: context.origin, rereads: false });
+  const finish = (done: EditDone) => {
+    opened.current.rereads = done.reload;
+    onDone(done);
+  };
   const flow = useEditFlow({
     target,
     services,
     online,
-    onDone,
+    onDone: finish,
     initialStep,
     initialQuery,
     makeId,
   });
-  const opened = useRef({ target, origin: context.origin });
   useEffect(() => {
-    const { target: t, origin } = opened.current;
-    return () => returnFocus(origin, () => controlFor(t));
+    const first = opened.current;
+    return () => returnFocus(first.origin, () => controlFor(first.target), first.rereads);
   }, []);
   return (
     <EditSheet title={flow.title} context={flow.context} busy={flow.busy} onClose={flow.close}>

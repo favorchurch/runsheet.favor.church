@@ -136,6 +136,29 @@ describe('picking someone for a cell', () => {
     });
   });
 
+  describe('after the search is cleared', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    it('does not ask again for what was typed before', async () => {
+      const { spies } = renderEditor(cellTarget('Camera 2'));
+      await settle();
+      const box = screen.getByRole('searchbox');
+      fireEvent.change(box, { target: { value: 'nico' } });
+      await act(async () => {
+        jest.advanceTimersByTime(300);
+      });
+      fireEvent.change(box, { target: { value: '' } });
+      await settle();
+      spies.people.mockClear();
+      fireEvent.change(box, { target: { value: 'x' } });
+      await act(async () => {
+        jest.advanceTimersByTime(100);
+      });
+      expect(spies.people.mock.calls.map((c) => c[0].query)).not.toContain('nico');
+    });
+  });
+
   it('keeps the dialog and offers Try again when the people read fails', async () => {
     const store = createFixtureStore();
     const people = jest
@@ -319,7 +342,7 @@ describe('saving', () => {
     });
     expect(within(dialog).getByText('Camera 2 · Sun 20 Dec · Sunday AM 9:00 AM')).toBeInTheDocument();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Rock refused POST /Attendances');
-    expect(within(dialog).getByText('Nothing changed.')).toBeInTheDocument();
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Nothing changed.');
     expect(onDone).not.toHaveBeenCalled();
     await click('Try again');
     expect(spies.assign).toHaveBeenCalledTimes(2);

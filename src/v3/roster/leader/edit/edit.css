@@ -9,7 +9,7 @@ body:has(.v3-le-layer) {
 }
 .v3 .v3-le-layer {
   --le-dur: 180ms;
-  --le-rise: 10px;
+  --le-rise: calc(var(--s2) + var(--s1) / 2);
   position: fixed;
   inset: 0;
   z-index: var(--z-sheet);
