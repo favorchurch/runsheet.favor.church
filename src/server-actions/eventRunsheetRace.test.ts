@@ -30,6 +30,7 @@ let beforePost: ((body: any) => Promise<void>) | undefined;
 let failAfterStore: boolean;
 let postFailure: Error | undefined;
 let afterChannelRead: (() => void) | undefined;
+let beforeGuidRead: ((guid: string) => void) | undefined;
 let nextId: number;
 
 function deferred() {
@@ -54,6 +55,7 @@ beforeEach(() => {
   failAfterStore = false;
   postFailure = undefined;
   afterChannelRead = undefined;
+  beforeGuidRead = undefined;
   jest.mocked(rockGet).mockImplementation((async (url: string, params?: Record<string, unknown>) => {
     const channelId = url.match(/^\/ContentChannels\/(\d+)$/);
     if (channelId) {
@@ -63,9 +65,10 @@ beforeEach(() => {
       return { ...row };
     }
     if (url !== '/ContentChannels') return [];
-    let rows = [...channels];
     const filter = String(params?.$filter ?? '');
     const guid = filter.match(/(?:^|\s)Guid eq (?:guid)?'([^']+)'/i);
+    if (guid) beforeGuidRead?.(guid[1]);
+    let rows = [...channels];
     const foreignGuid = filter.match(/(?:^|\s)ForeignGuid eq (?:guid)?'([^']+)'/i);
     const name = filter.match(/Name eq '((?:[^']|'')*)'/);
     const contains = filter.match(/substringof\('((?:[^']|'')*)', Name\)/);
@@ -218,6 +221,67 @@ describe('event runsheet races', () => {
     expect(a.sessions[0].id).toBe(b.sessions[0].id);
     expect(a.sessions[0].id).not.toBe(first.sessions[0].id);
     expect(channels[1].Guid).not.toBe(channels[0].Guid);
+  });
+
+  it('does not copy an incomplete first session that appears after the initial scan', async () => {
+    const firstGuid = eventSessionGuid({ ...input, time: input.sessionTimes[0] });
+    beforeGuidRead = (guid) => {
+      if (guid !== firstGuid) return;
+      beforeGuidRead = undefined;
+      channels.push({ Id: nextId++, Name: 'MNL Leaders Night // December 20, 2026 // 7PM', Guid: firstGuid,
+        ForeignGuid: '6a6a46bd-9a49-4aca-a084-34e04d27faaa', ForeignId: '1', ContentChannelTypeId: 13, items: [] });
+    };
+    const read = deferred();
+    afterChannelRead = read.resolve;
+    jest.useFakeTimers();
+    try {
+      const creating = rockCreateEventRunsheets({ ...input, copyFromFirst: true });
+      await read.promise;
+      await jest.advanceTimersByTimeAsync(20_000);
+      const result = await creating;
+      expect(result.success).toBe(false);
+      expect(channels).toHaveLength(1);
+      expect(rockPost).not.toHaveBeenCalled();
+      expect(result.sessions.find((s) => s.time === '9PM')?.status).toBe('failed');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('skips a moved channel that takes the Guid between the free lookup and failed POST', async () => {
+    let injected = false;
+    beforePost = async (body) => {
+      if (injected) return;
+      injected = true;
+      channels.push({ Id: nextId++, Name: 'MNL Different Event // December 21, 2026 // 8PM', Guid: body.Guid,
+        ForeignGuid: '6a6a46bd-9a49-4aca-a084-34e04d27faaa', ContentChannelTypeId: 13, items: [] });
+    };
+    const one = { ...input, sessionTimes: ['7PM'] };
+    const [a, b] = await Promise.all([rockCreateEventRunsheets(one), rockCreateEventRunsheets(one)]);
+    expect(a.success && b.success).toBe(true);
+    expect(channels).toHaveLength(2);
+    expect(a.sessions[0].id).toBe(b.sessions[0].id);
+    expect(a.sessions[0].id).toBe(channels[1].Id);
+    expect(channels[1].Guid).toBe(eventSessionGuid({ ...input, time: '7PM' }, 1));
+  });
+
+  it('copies the first session program across three sessions when its identity sorts last', async () => {
+    const times = ['7PM', '9PM', '10PM'].sort((a, b) =>
+      eventSessionGuid({ ...input, time: b }).localeCompare(eventSessionGuid({ ...input, time: a })));
+    let templateReads = 0;
+    jest.mocked(rockGetRunsheetDetails).mockImplementation((async (id: number) => {
+      const items = id === 99
+        ? [{ id: 'template', title: `Template revision ${++templateReads}`, attributeValues: {} }]
+        : channels.find((c) => c.Id === id)?.items;
+      return items ? { success: true, data: { items, columns: [] } } : { success: false };
+    }) as any);
+    const result = await rockCreateEventRunsheets({ ...input, sessionTimes: times, copyFromFirst: true });
+    expect(result.success).toBe(true);
+    expect(channels).toHaveLength(3);
+    const programs = result.sessions.map((s) => channels.find((c) => c.Id === s.id)!.items.map((row) => row.title));
+    expect(programs[0]).toHaveLength(1);
+    expect(programs[1]).toEqual(programs[0]);
+    expect(programs[2]).toEqual(programs[0]);
   });
 
   it('copies the completed first session while another request is still filling it', async () => {

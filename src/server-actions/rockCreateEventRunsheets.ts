@@ -144,12 +144,21 @@ export async function rockCreateEventRunsheets(
       ...item, index,
       guid: eventSessionGuid({ campus, title: input.title, date: isoDate, time: item.time }),
     })).sort((a, b) => a.guid.localeCompare(b.guid));
-    const order = indexed;
+    const order = [...indexed];
     const results: EventSessionResult[] = new Array(planned.length);
     // The same session set always claims the same first channel, irrespective of input order.
-    let eventId = indexed.map((item) => findDuplicateSession(item.title, existing)?.eventId).find(Boolean) || randomUUID();
+    let eventId: string;
     let source: Awaited<ReturnType<typeof rockGetRunsheetDetails>>['data'] | null = null;
     let sourceLoaded = false;
+    let seedId: number | undefined;
+    const prioritizeFirst = (current: typeof order[number]) => {
+      const currentIndex = order.indexOf(current);
+      const firstIndex = order.findIndex((entry) => entry.index === 0);
+      if (firstIndex > currentIndex + 1) {
+        const [first] = order.splice(firstIndex, 1);
+        order.splice(currentIndex + 1, 0, first);
+      }
+    };
 
     const loadSource = async (id: number) => {
       let channel = await rockGet(`/ContentChannels/${id}`, undefined, true) as { ForeignId?: string | number | null } | null;
@@ -163,7 +172,20 @@ export async function rockCreateEventRunsheets(
       source = details.success && details.data ? details.data : null;
       return true;
     };
-    const existingFirst = input.copyFromFirst ? findDuplicateSession(planned[0].title, existing) : null;
+    let existingFirst = input.copyFromFirst ? findDuplicateSession(planned[0].title, existing) : null;
+    if (input.copyFromFirst && !existingFirst) {
+      for (let slot = 0; slot < 256; slot++) {
+        const guid = eventSessionGuid({ campus, title: input.title, date: isoDate, time: planned[0].time }, slot);
+        const row = await readEventChannel(guid);
+        if (!row) break;
+        if (findDuplicateSession(planned[0].title, row.Name)) {
+          existingFirst = { id: row.Id, name: row.Name, eventId: row.ForeignGuid };
+          existing.push(existingFirst);
+          break;
+        }
+      }
+    }
+    eventId = indexed.map((item) => findDuplicateSession(item.title, existing)?.eventId).find(Boolean) || randomUUID();
     if (existingFirst && !(await loadSource(existingFirst.id))) {
       return {
         success: false,
@@ -197,7 +219,10 @@ export async function rockCreateEventRunsheets(
         }
       }
       if (duplicate) {
-        if (duplicate.eventId) eventId = duplicate.eventId;
+        if (duplicate.eventId) {
+          eventId = duplicate.eventId;
+          prioritizeFirst(item);
+        }
         results[index] = { time, title, status: 'existing', id: duplicate.id };
         continue;
       }
@@ -213,9 +238,8 @@ export async function rockCreateEventRunsheets(
       }
       // If a newly created anchor precedes the user's first session, copy its
       // completed template into that first session so both share one program.
-      const anchor = results[order[0].index];
-      const copyAnchor = input.copyFromFirst && index === 0 && anchor?.status === 'created' && anchor.id;
-      if (copyAnchor && !sourceLoaded && !(await loadSource(anchor.id!))) {
+      const copyAnchor = input.copyFromFirst && index === 0 && seedId !== undefined;
+      if (copyAnchor && !sourceLoaded && !(await loadSource(seedId!))) {
         results[index] = { time, title, status: 'failed', error: 'The first session is still being populated. Retry shortly.' };
         continue;
       }
@@ -262,6 +286,8 @@ export async function rockCreateEventRunsheets(
       const winner = created.eventChannel;
       if (winner?.ForeignGuid) eventId = winner.ForeignGuid;
       existing.push({ id: created.id, name: title, eventId });
+      if (index !== 0 && !results[0] && !skipped) seedId = created.id;
+      prioritizeFirst(item);
       results[index] = { time, title, status: skipped ? 'existing' : 'created', id: created.id };
     }
 
