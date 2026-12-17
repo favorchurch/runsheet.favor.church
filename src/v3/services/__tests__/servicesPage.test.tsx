@@ -2,6 +2,7 @@ import ServicesPage from '@/app/(v3)/services/page';
 import { loadServicesList } from '../loadServicesPage';
 import { requireV3User } from '@/v3/signin/gate';
 
+jest.mock('@/v3/events/events.css', () => ({}));
 jest.mock('@/v3/services/services.css', () => ({}));
 jest.mock('@/v3/templates/templates.css', () => ({}));
 jest.mock('@/v3/ui/mini-loading.css', () => ({}));

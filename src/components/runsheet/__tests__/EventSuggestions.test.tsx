@@ -314,6 +314,31 @@ describe('viewer suggests an event', () => {
   });
 });
 
+describe('RunsheetManager follows the shared event permission rule', () => {
+  // A Grow editor can edit runsheets and has an edit campus, but is not a full editor: suggest only.
+  const growEditorUser = {
+    rolesMap: { growEditor: ['grow-1'] },
+    access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'], campusIds: [1] },
+    contact: { campusId: 1 },
+  } as any;
+
+  it('gives a Grow editor the suggest entry, and no Special event create or suggestion review', async () => {
+    mockCanUserEdit.mockReturnValue(true);
+    mockFullEditor.mockReturnValue(false);
+    mockList.mockResolvedValue({ success: true, suggestions: [suggestion()] });
+    const create = wrapWithQuery(<RunsheetManager user={growEditorUser} initialShowCreate />);
+    // Create opens on the runsheet form with no Special event choice.
+    expect(await screen.findByTestId('sunday-service-form')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^special event$/i })).not.toBeInTheDocument();
+    create.unmount();
+
+    wrapWithQuery(<RunsheetManager user={growEditorUser} />);
+    expect(await screen.findByRole('button', { name: /suggest one/i })).toBeInTheDocument();
+    expect(screen.queryByTestId('event-suggestions-panel')).not.toBeInTheDocument();
+    expect(mockList).not.toHaveBeenCalled();
+  });
+});
+
 describe('editor reviews suggestions', () => {
   it('lists only reviewable campuses and accepting opens the first created session', async () => {
     mockList.mockResolvedValue({ success: true, suggestions: [suggestion()] });
@@ -465,6 +490,18 @@ describe('editor reviews suggestions', () => {
   });
 });
 
+describe('classic review panel outcomes', () => {
+  it('confirms a dismiss with the classic toast', async () => {
+    mockList.mockResolvedValue({ success: true, suggestions: [suggestion()] });
+    mockResolve.mockResolvedValue({ success: true, suggestion: suggestion({ status: 'dismissed' }) });
+    render(<EventSuggestionsPanel campuses={['MNL']} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /dismiss good friday/i }));
+
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Dismissed "Good Friday".'));
+  });
+});
+
 describe('V3 review panel outcomes', () => {
   it('confirms a dismiss inline and never raises the classic toast', async () => {
     mockList.mockResolvedValue({ success: true, suggestions: [suggestion()] });
@@ -476,6 +513,24 @@ describe('V3 review panel outcomes', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('Dismissed "Good Friday".');
     expect(screen.queryByTestId('event-suggestions-panel')).not.toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it('clears the last outcome note when the next suggestion is resolved', async () => {
+    mockList.mockResolvedValue({
+      success: true,
+      suggestions: [suggestion(), suggestion({ id: '22222222-2222-4222-8222-222222222222', title: 'Prayer Night' })],
+    });
+    mockResolve
+      .mockResolvedValueOnce({ success: true, suggestion: suggestion({ status: 'dismissed' }) })
+      .mockResolvedValueOnce({ success: false, suggestion: suggestion(), error: 'Some runsheets could not be created.' });
+    render(<V3Panel campuses={['MNL']} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: /dismiss good friday/i }));
+    expect(await screen.findByText('Dismissed "Good Friday".')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /accept prayer night/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Some runsheets could not be created.');
+    expect(screen.queryByText('Dismissed "Good Friday".')).not.toBeInTheDocument();
   });
 
   it('reports a superseded suggestion inline as an alert', async () => {

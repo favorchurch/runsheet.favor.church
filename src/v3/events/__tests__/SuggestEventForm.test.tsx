@@ -109,6 +109,27 @@ describe('V3SuggestEventForm', () => {
     expect(await screen.findByRole('status')).toHaveTextContent(/already awaiting review by MNL editors/);
   });
 
+  it('says an existing pending suggestion keeps its original details when new times and venue are typed', async () => {
+    suggestEvent.mockResolvedValue({
+      success: true,
+      existing: true,
+      suggestion: suggestion({ title: 'Prayer Night', sessions: ['7PM'], venue: null }),
+    });
+    renderForm();
+
+    fireEvent.change(screen.getByLabelText(/^date$/i), { target: { value: '2099-04-03' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer Night' } });
+    fireEvent.change(screen.getByLabelText(/session times/i), { target: { value: '7PM, 9:00 pm' } });
+    fireEvent.change(screen.getByLabelText(/venue/i), { target: { value: 'Main Auditorium' } });
+    fireEvent.click(screen.getByRole('button', { name: /^suggest this event$/i }));
+
+    // The live search adds its own status while it runs: read the confirmation's own region.
+    const status = (await screen.findByText(/is already awaiting review/)).closest('[role="status"]');
+    expect(status).toHaveTextContent(/"Prayer Night" is already awaiting review by MNL editors/);
+    expect(status).toHaveTextContent(/session times and venue you just entered were not added/i);
+    expect(status).not.toHaveTextContent(/suggestion sent/i);
+  });
+
   it('shows the server error and keeps the button for a retry when a suggestion fails', async () => {
     searchEvents.mockResolvedValue({ success: true, matches: [rockMatch] });
     suggestEvent.mockResolvedValueOnce({ success: false, error: 'Event suggestions are unavailable right now.' });
@@ -157,6 +178,14 @@ describe('V3SuggestEventForm', () => {
     fireEvent.click(await screen.findByRole('button', { name: /open prayer night 7pm/i }));
     expect(onOpenSession).toHaveBeenCalledWith(77);
     expect(screen.queryByRole('button', { name: /suggest this event: /i })).not.toBeInTheDocument();
+  });
+
+  it('shows both the invalid-time and the too-many-sessions message when both apply', () => {
+    renderForm();
+    const times = ['later', ...Array.from({ length: 12 }, (_, i) => `${i + 1}AM`)].join(', ');
+    fireEvent.change(screen.getByLabelText(/session times/i), { target: { value: times } });
+    expect(screen.getByText(/"later" is not a valid time/i)).toBeInTheDocument();
+    expect(screen.getByText(/at most 12 sessions/i)).toBeInTheDocument();
   });
 
   it('offers a campus choice only when more than one campus may be suggested for', () => {

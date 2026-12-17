@@ -3,8 +3,9 @@ import type { AuthUser } from '@/types/AuthUser';
 import { eventAccess } from '@/v3/events/access';
 
 /**
- * The one event permission rule. The classic RunsheetManager and the V3 event entries both call
- * eventPermissions(eventAccessFacts(user)), so this table is what each of them shows.
+ * The one event permission rule, called as eventPermissions(eventAccessFacts(user)) by the classic
+ * RunsheetManager and (through access.ts) by the V3 pages. EventSuggestions.test renders
+ * RunsheetManager for the Grow editor case.
  */
 const user = (roles: string[], access: Record<string, unknown>, campusId?: number | null) =>
   ({

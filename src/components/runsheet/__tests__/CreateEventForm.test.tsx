@@ -537,6 +537,39 @@ describe.each([
   });
 });
 
+describe('classic CreateEventForm outcomes', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    mockSearchEvents.mockResolvedValue({ success: true, matches: [] });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('raises the classic toast for create failure and success', async () => {
+    mockCreateEventRunsheets
+      .mockResolvedValueOnce({ success: false, sessions: [], error: 'Rock rejected create.' })
+      .mockResolvedValueOnce({
+        success: true,
+        sessions: [{ time: '9AM', title: 'MNL Prayer Night // April 4, 2026 // 9AM', status: 'created', id: 931 }],
+      });
+    render(<CreateEventForm runsheetCampuses={['MNL']} onCreated={jest.fn()} />);
+
+    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-04' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer Night' } });
+    await flushSearch();
+    await waitFor(() => expect(screen.getByTestId('event-match-empty')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /create runsheet/i }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('Rock rejected create.'));
+
+    fireEvent.click(screen.getByRole('button', { name: /create runsheet/i }));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('Created "MNL Prayer Night // April 4, 2026 // 9AM"!'));
+  });
+});
+
 describe('V3CreateEventForm outcomes', () => {
   beforeEach(() => {
     jest.useFakeTimers();

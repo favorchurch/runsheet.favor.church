@@ -388,11 +388,12 @@ export interface V3SuggestEventFormProps {
 export function V3SuggestEventForm({ campuses, homeCampus = null, onOpenSession, actions, initial }: V3SuggestEventFormProps) {
   const form = useSuggestEventForm({ campuses, homeCampus, actions, initial });
   const { send, parsed } = form;
-  const timesError = parsed.invalid
-    ? `"${parsed.invalid}" is not a valid time. Use something like 9AM, 11:30AM, or 19:00.`
-    : form.tooManySessions
-      ? `An event can have at most ${MAX_EVENT_SESSIONS} sessions.`
-      : undefined;
+  // Both messages show when both apply, as in the classic form.
+  const timesErrors = [
+    parsed.invalid ? `"${parsed.invalid}" is not a valid time. Use something like 9AM, 11:30AM, or 19:00.` : null,
+    form.tooManySessions ? `An event can have at most ${MAX_EVENT_SESSIONS} sessions.` : null,
+  ].filter(Boolean);
+  const timesError = timesErrors.length > 0 ? timesErrors.join(' ') : undefined;
 
   return (
     <form onSubmit={form.submit} data-testid="suggest-event-form" className="v3-ev-form v3-ev-stack">
@@ -492,7 +493,13 @@ export function V3EventSuggestionsPanel({ campuses, onAccepted, onLoaded, action
     success: (message) => setNotice({ tone: 'ok', message }),
     error: (message) => setNotice({ tone: 'bad', message }),
   }));
-  const { suggestions, busyId, rowErrors, resolve } = useEventSuggestions({ campuses, onAccepted, actions, notify });
+  const review = useEventSuggestions({ campuses, onAccepted, actions, notify });
+  const { suggestions, busyId, rowErrors } = review;
+  // A note describes the last outcome only: the next resolve clears it.
+  const resolve: typeof review.resolve = (suggestion, action) => {
+    if (busyId === null) setNotice(null);
+    return review.resolve(suggestion, action);
+  };
 
   useEffect(() => {
     if (suggestions.length > 0) onLoaded?.();
