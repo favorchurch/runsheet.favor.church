@@ -5,6 +5,7 @@ import { htmlToPlainText } from '@/lib/richText';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import type { CopyRowIdentity } from '@/v3/actions/copyRows';
 import { serverLog } from '@/lib/serverLog';
+import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import {
   canonicalFieldKey,
   fieldValuesEqual,
@@ -296,14 +297,37 @@ class FieldLeaseLost extends Error {
   constructor(readonly kind: PlanFieldKind | null) { super(); }
 }
 
+/** The stored values a field held just before a write: `value` is the attribute, `title` the item Title (title fields only). */
+export interface CopiedFieldBefore {
+  value: string;
+  title?: string;
+}
+
+/** Set by runSaveField once it is about to write, so a copy can take that write back out. */
+export interface SaveAttempt {
+  key: string;
+  kind: PlanFieldKind;
+  before: CopiedFieldBefore;
+}
+
+export interface SaveTrace {
+  attempt?: SaveAttempt;
+}
+
+/** The raw stored attribute, not the display form (a person cell stores an alias GUID here). */
+function storedRaw(item: RockItem, key: string): string {
+  const value = item.AttributeValues?.[key]?.Value;
+  return typeof value === 'string' ? value : '';
+}
+
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 /** Cross-service copies also re-check the unique title before saving to the reviewed item. */
-export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity): Promise<SaveFieldResult> {
+export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', 'This field is being saved. Please try again.');
   try {
-    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity);
+    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace);
   } catch (error) {
     // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
     if (error instanceof FieldLeaseLost) {
@@ -323,7 +347,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   }
 }
 
-async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity): Promise<SaveFieldResult> {
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace): Promise<SaveFieldResult> {
   let kind: PlanFieldKind | null = null;
   const checkLease = async () => { if (!(await lease.renew())) throw new FieldLeaseLost(kind); };
   await checkLease();
@@ -370,6 +394,10 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   let readBack: RockItem | null;
   try {
     await checkLease();
+    if (trace) {
+      const before = kind === 'title' ? { value: storedRaw(item, TITLE_FIELD_KEY), title: item.Title ?? '' } : { value: storedRaw(item, key) };
+      trace.attempt = { key, kind, before };
+    }
     let writeFailure: PlanActionFailure | null = null;
     let writeError: unknown = null;
     try {
@@ -425,6 +453,89 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   if (!reflectsThisWrite(saved)) return fieldConflict(ctx, item.Id, kind, key, saved);
 
   return finishSavedField(ctx, item, kind, key, current.display, readBack);
+}
+
+/** A field a copy wrote (or may have written), with the value it sent. */
+export interface CopiedFieldWrite extends SaveAttempt {
+  itemId: number;
+  written: string;
+}
+
+/**
+ * restored: put back. not-held: Rock no longer holds the copied value (never landed, or someone
+ * else has since changed it), so nothing was written. still-held: Rock holds it and it could not be
+ * put back. unknown: Rock could not be read or locked, so the state is unconfirmed.
+ */
+export type RollbackOutcome = 'restored' | 'not-held' | 'still-held' | 'unknown';
+
+/** Which stored parts of the field still hold the value the copy wrote. A title has two: the attribute and the item Title. */
+function copiedParts(item: RockItem, { key, kind, written, before }: CopiedFieldWrite): { value: boolean; title: boolean } {
+  if (kind === 'title') {
+    return {
+      value: fieldValuesEqual(kind, storedRaw(item, TITLE_FIELD_KEY), written) && !fieldValuesEqual(kind, before.value, written),
+      title: (item.Title ?? '') === htmlToPlainText(written) && (item.Title ?? '') !== (before.title ?? ''),
+    };
+  }
+  const holds = storedValue(item, kind, key).candidates.some((candidate) => fieldValuesEqual(kind, written, candidate));
+  return { value: holds && !fieldValuesEqual(kind, before.value, written), title: false };
+}
+
+/**
+ * Puts one field a copy wrote back to the stored value it held before. It writes only while Rock
+ * still holds the copied value, under the same field lock and live read as a normal save, so a newer
+ * edit by someone else stays. The outcome is read back from Rock, never assumed.
+ */
+export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFieldWrite): Promise<RollbackOutcome> {
+  const { itemId, key, kind, before } = write;
+  const release = await acquireFieldLock(ctx.channelId, itemId, key);
+  if (!release) return 'unknown';
+  try {
+    const checkLease = async () => { if (!(await release.renew())) throw new FieldLeaseLost(kind); };
+    await checkLease();
+    const live = await readItem(itemId);
+    if (!live) return 'not-held';
+    if (live.ContentChannelId !== ctx.channelId) return 'unknown';
+    const held = copiedParts(live, write);
+    if (!held.value && !held.title) return 'not-held';
+
+    try {
+      await checkLease();
+      let titleNow = live.Title ?? '';
+      if (held.value) {
+        const row = singleFieldRow(live, kind, key, before.value);
+        // The bulk save derives the item Title from the attribute, or from this when the attribute is empty.
+        if (kind === 'title') row.title = before.title ?? '';
+        await bulkWrite(ctx, [row], [], checkLease, undefined, true);
+        if (kind === 'title') titleNow = htmlToPlainText(before.value || before.title || '') || 'New Segment';
+      }
+      if (kind === 'title') {
+        // Keep the Title exactly as it was, unless another editor changed it since the copy.
+        const titleTarget = held.title ? before.title ?? '' : live.Title ?? '';
+        if (titleNow !== titleTarget) {
+          await checkLease();
+          await rockPatch(`/ContentChannelItems/${itemId}`, { Title: titleTarget });
+          invalidatePlanCache(ctx.channelId);
+        }
+      }
+    } catch (error) {
+      if (error instanceof FieldLeaseLost) return 'unknown';
+      // A failed write may still have landed in part; the read-back below decides.
+    }
+
+    let after: RockItem | null;
+    try {
+      after = await readItem(itemId);
+    } catch {
+      return 'unknown';
+    }
+    if (!after) return 'not-held';
+    const left = copiedParts(after, write);
+    return left.value || left.title ? 'still-held' : 'restored';
+  } catch {
+    return 'unknown';
+  } finally {
+    await release();
+  }
 }
 
 /** A conflict naming the V3 editor whose change produced the value Rock holds, when there is one. */

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { fakeDataCache } from './__fixtures__/fakeDataCache';
 import {
+  ATTRIBUTES,
   configureStore,
   editorSession,
   fakeRock,
@@ -147,6 +148,209 @@ describe('activity actions', () => {
     expect(fakeRock.value(501, 'PLATFORM')).toBe('Keep this person');
     expect(fakeRock.value(501, 'SIBLINGKEY')).toBe('shared-message');
     expect(fakeRock.writes.some(({ url }) => url.startsWith('/ContentChannels/'))).toBe(false);
+  });
+
+  describe('a copy that fails part way through a row', () => {
+    const TARGET = 88;
+    const GUID = '3f2b6c1e-8d4a-4b7e-9c55-0a1b2c3d4e5f';
+    const valueId = (itemId: number, key: string) => fakeRock.values.find((v) => v.EntityId === itemId && v.AttributeId === ATTRIBUTES.find((a) => a.Key === key)!.Id)!.Id;
+
+    function seedTarget(values: Record<string, string>, persisted?: string) {
+      const name = fakeRock.channels.get(MNL_CHANNEL)!.Name.replace(/\/\/[^/]+$/, '// 11AM');
+      fakeRock.addChannel(TARGET, name);
+      fakeRock.channels.get(TARGET)!.ItemsManuallyOrdered = false;
+      fakeRock.addItem(TARGET, 501, 1, { ACTIVITYTITLE: 'Sermon', ...values }, 'Sermon');
+      if (persisted) fakeRock.setValue(501, 'PLATFORM', values.PLATFORM, persisted);
+    }
+
+    async function copy(replaceFields: string[], includePeople = false, itemIds = [3]) {
+      const selection = { sourceId: MNL_CHANNEL, targetId: TARGET, itemIds, includePeople };
+      const preview = await previewCopyRows(selection);
+      if (!preview.success) throw new Error(preview.error);
+      fakeRock.writes = [];
+      return applyCopyRows({ ...selection, fingerprint: preview.preview.fingerprint, replaceFields });
+    }
+
+    /** Runs `during` just before the matching Rock write, to stand in for another editor or a Rock outage. */
+    function interceptWrite(match: (method: string, url: string, body: any) => boolean, during: () => void | Promise<void>, afterwards = false) {
+      const { patch, post } = fakeRock;
+      const run = async <T,>(hit: boolean, write: () => Promise<T>) => {
+        if (hit && !afterwards) await during();
+        const done = await write();
+        if (hit && afterwards) await during();
+        return done;
+      };
+      fakeRock.patch = (url, body) => run(match('PATCH', url, body), () => patch(url, body));
+      fakeRock.post = (url, body) => run(match('POST', url, body), () => post(url, body));
+      return () => { fakeRock.patch = patch; fakeRock.post = post; };
+    }
+    /** A write of one attribute value of the destination row: a new value (POST) or an existing one (PATCH). */
+    const attribute = (key: string) => (_method: string, url: string, body: any) => {
+      const attributeId = ATTRIBUTES.find((a) => a.Key === key)!.Id;
+      if (url === '/AttributeValues') return body.AttributeId === attributeId && body.EntityId === 501;
+      return /^\/AttributeValues\/\d+$/.test(url) && Number(url.split('/')[2]) === fakeRock.values.find((v) => v.AttributeId === attributeId && v.EntityId === 501)?.Id;
+    };
+    const rockDown = () => { throw new Error('Rock API error: 500'); };
+
+    it('puts the saved field back when a later field ends in a conflict, and attempts nothing after it', async () => {
+      seedTarget({ DURATION: '25' });
+      fakeRock.setValue(3, 'AUDIO', '<p>Source audio</p>');
+      // Another editor fills Detail right after Duration is saved, before the copy reaches it.
+      const restore = interceptWrite(attribute('DURATION'), () => { fakeRock.setValue(501, 'DESCRIPTION', '<p>Typed by someone else</p>'); }, true);
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.updated).toBe(0);
+        expect(result.failures).toEqual(['Sermon · Detail: Changed during copy; left untouched. This row was put back to how it was.']);
+        expect(result.error).toBeUndefined();
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.value(501, 'DESCRIPTION')).toBe('<p>Typed by someone else</p>');
+      expect(fakeRock.value(501, 'AUDIO')).toBeUndefined();
+    });
+
+    it('puts the saved fields back, then stops, when a later field fails in Rock', async () => {
+      seedTarget({ DURATION: '25', AUDIO: '<p>Old audio</p>' });
+      fakeRock.setValue(3, 'AUDIO', '<p>Source audio</p>');
+      const restore = interceptWrite(attribute('DESCRIPTION'), rockDown);
+      try {
+        const result = await copy(['3:DURATION', '3:AUDIO']);
+        expect(result.error).toMatch(/Could not finish this copy/);
+        expect(result.updated).toBe(0);
+        expect(result.failures).toHaveLength(1);
+        expect(result.failures[0]).toMatch(/^Sermon · Detail: .* This row was put back to how it was\.$/);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.value(501, 'AUDIO')).toBe('<p>Old audio</p>');
+      expect(fakeRock.value(501, 'DESCRIPTION')).toBeUndefined();
+    });
+
+    it('restores a people cell to its stored alias GUID, not to the name it displays', async () => {
+      seedTarget({ DURATION: '25', PLATFORM: GUID }, 'Keep This Person');
+      fakeRock.setValue(3, 'PLATFORM', 'Jo Leader');
+      const restore = interceptWrite(attribute('DESCRIPTION'), rockDown);
+      try {
+        const result = await copy(['3:DURATION', '3:PLATFORM'], true);
+        expect(result.failures[0]).toMatch(/This row was put back to how it was\.$/);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'PLATFORM')).toBe(GUID);
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.writes.some(({ method, body }) => method === 'PATCH' && (body as any)?.Value === 'Keep This Person')).toBe(false);
+    });
+
+    it('restores an originally empty field to empty', async () => {
+      seedTarget({ DURATION: '25' });
+      fakeRock.setValue(3, 'AUDIO', '<p>Source audio</p>');
+      const restore = interceptWrite(attribute('AUDIO'), rockDown);
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.failures[0]).toMatch(/^Sermon · Audio: .* This row was put back to how it was\.$/);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'DESCRIPTION')).toBe('');
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.value(501, 'AUDIO')).toBeUndefined();
+    });
+
+    it('leaves a newer edit by someone else in place', async () => {
+      seedTarget({ DURATION: '25' });
+      const restore = interceptWrite(attribute('DESCRIPTION'), async () => {
+        fakeRock.setValue(501, 'DURATION', '99');
+        rockDown();
+      });
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.failures[0]).toMatch(/^Sermon · Detail: .* Left as someone else changed it: Duration\.$/);
+        expect(result.failures[0]).not.toMatch(/put back/);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'DURATION')).toBe('99');
+    });
+
+    describe('a title matched through lineage, which Rock stores in two places', () => {
+      const seedLineage = () => {
+        seedTarget({ DURATION: '25', SIBLINGKEY: 'shared-sermon' });
+        fakeRock.items.get(501)!.Title = 'Message';
+        fakeRock.setValue(501, 'ACTIVITYTITLE', 'Message');
+        fakeRock.setValue(3, 'SIBLINGKEY', 'shared-sermon');
+      };
+      const titleParts = () => [fakeRock.items.get(501)!.Title, fakeRock.value(501, 'ACTIVITYTITLE')];
+
+      it('restores both the item Title and the activity title', async () => {
+        seedLineage();
+        const restore = interceptWrite(attribute('DURATION'), rockDown);
+        try {
+          const result = await copy(['3:ACTIVITYTITLE', '3:DURATION']);
+          expect(result.failures[0]).toMatch(/^Sermon · Duration: .* This row was put back to how it was\.$/);
+        } finally {
+          restore();
+        }
+        expect(titleParts()).toEqual(['Message', 'Message']);
+        expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      });
+
+      it('takes back a title whose save errored after only the item Title changed', async () => {
+        seedLineage();
+        const restore = interceptWrite(attribute('ACTIVITYTITLE'), rockDown);
+        try {
+          const result = await copy(['3:ACTIVITYTITLE', '3:DURATION']);
+          expect(result.error).toMatch(/Could not finish this copy/);
+          expect(result.failures[0]).toMatch(/^Sermon · Title: .* This row was put back to how it was\.$/);
+        } finally {
+          restore();
+        }
+        expect(titleParts()).toEqual(['Message', 'Message']);
+        expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      });
+
+      it('names Title as not restored when its rollback fails', async () => {
+        seedLineage();
+        let titlePatches = 0;
+        const restoreDuration = interceptWrite(attribute('DURATION'), rockDown);
+        const restoreTitle = interceptWrite((method, url) => method === 'PATCH' && url === '/ContentChannelItems/501' && ++titlePatches > 1, rockDown);
+        try {
+          const result = await copy(['3:ACTIVITYTITLE', '3:DURATION']);
+          expect(result.failures[0]).toMatch(/This row could not be fully put back\. Still holds copied values: Title\.$/);
+        } finally {
+          restoreTitle();
+          restoreDuration();
+        }
+        expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      });
+    });
+
+    it('does not roll back a field another editor had already set to the copied value', async () => {
+      seedTarget({ DURATION: '25' });
+      // Another editor makes the same Duration edit after the preview, before the copy saves it.
+      const { get } = fakeRock;
+      let swapped = false;
+      fakeRock.get = async (url, params) => {
+        if (!swapped && url === '/ContentChannelItems' && params?.$filter === 'Id eq 501') {
+          swapped = true;
+          fakeRock.setValue(501, 'DURATION', '35');
+        }
+        return get(url, params);
+      };
+      const restore = interceptWrite(attribute('DESCRIPTION'), rockDown);
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.failures).toHaveLength(1);
+        expect(result.failures[0]).not.toMatch(/put back/);
+      } finally {
+        restore();
+        fakeRock.get = get;
+      }
+      expect(swapped).toBe(true);
+      expect(fakeRock.value(501, 'DURATION')).toBe('35');
+      expect(fakeRock.writes.some(({ url }) => url === `/AttributeValues/${valueId(501, 'DURATION')}`)).toBe(false);
+    });
   });
 
   it('leaves no new row behind when a row it had to move was deleted meanwhile', async () => {

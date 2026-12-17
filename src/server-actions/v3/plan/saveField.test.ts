@@ -40,6 +40,7 @@ afterEach(() => {
 });
 
 import { saveField } from './saveField';
+import type { SaveTrace } from './operations';
 import { applyOfflineBatch } from './applyOfflineBatch';
 
 describe('saveField authorization', () => {
@@ -1019,5 +1020,40 @@ describe('saveField change history', () => {
     const result = await saveField({ channelId: -1, itemId: 1, field: 'AUDIO', baseValue: '', value: '' });
     expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
     expect(mockSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('runSaveField trace for a copy', () => {
+  const GUID = '3f2b6c1e-8d4a-4b7e-9c55-0a1b2c3d4e5f';
+  async function run(input: { itemId: number; field: string; baseValue: string | null; value: string }, trace: SaveTrace) {
+    const { gateEdit, runSaveField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    return runSaveField(gate.ctx, input, undefined, trace);
+  }
+
+  it('records the stored value a write replaced: a person alias GUID, not the name it displays', async () => {
+    fakeRock.setValue(2, 'PLATFORM', GUID, 'Jo Leader');
+    const trace: SaveTrace = {};
+    const result = await run({ itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: 'Sam Leader' }, trace);
+    expect(result).toMatchObject({ status: 'saved' });
+    expect(trace.attempt).toEqual({ key: 'PLATFORM', kind: 'person', before: { value: GUID } });
+  });
+
+  it('records the two stored parts of a title', async () => {
+    const trace: SaveTrace = {};
+    await run({ itemId: 3, field: 'ACTIVITYTITLE', baseValue: '<p>Sermon</p>', value: '<p>Message</p>' }, trace);
+    expect(trace.attempt).toEqual({ key: 'ACTIVITYTITLE', kind: 'title', before: { value: '<p>Sermon</p>', title: 'Sermon' } });
+  });
+
+  it('records nothing when nothing was written', async () => {
+    const conflict: SaveTrace = {};
+    expect(await run({ itemId: 3, field: 'DURATION', baseValue: '10', value: '40' }, conflict)).toMatchObject({ status: 'conflict' });
+    expect(conflict.attempt).toBeUndefined();
+
+    const same: SaveTrace = {};
+    expect(await run({ itemId: 3, field: 'DURATION', baseValue: '10', value: '35' }, same)).toMatchObject({ status: 'saved', history: { reason: 'unchanged' } });
+    expect(same.attempt).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
   });
 });
