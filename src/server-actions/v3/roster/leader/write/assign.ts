@@ -1,0 +1,69 @@
+import 'server-only';
+
+import { standingOf } from '@/lib/v3/roster/leader/write/writeRules';
+import {
+  WRITE_DUPLICATE,
+  WRITE_FAILED,
+  WRITE_PERSON_NOT_FOUND,
+  WRITE_UNCONFIRMED,
+} from '@/lib/v3/roster/leader/write/writeMessages';
+import type { AssignRequest, AssignResult, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
+import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
+import { LeaderRockRefused } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { availabilityFailure, checkAvailability } from '@/server-actions/v3/roster/leader/write/availability';
+import { readActivePerson, readAliasIds, readCell } from '@/server-actions/v3/roster/leader/write/rockCells';
+import { addPending, openOccurrence } from '@/server-actions/v3/roster/leader/write/rockWrites';
+import { serviceGate } from '@/server-actions/v3/roster/leader/write/serviceGate';
+import { refusalFailure, type WriteContext } from '@/server-actions/v3/roster/leader/write/writeRunner';
+
+/**
+ * Puts a person into a position at a service as a pending request, so Rock
+ * sends its normal confirmation. Occupied cells append. The person holding the
+ * position already is refused as a duplicate (a declined row is the same row
+ * asked again). Rock is read back after the write and the answer is what it holds.
+ */
+export async function runAssign(ctx: WriteContext, req: AssignRequest): Promise<LeaderWriteResult<AssignResult>> {
+  const { team } = ctx;
+  const slot = { locationId: req.locationId, scheduleId: req.scheduleId, date: req.date };
+  const gate = serviceGate(await loadTeamStructure(team, ctx.notices), ctx.today, slot, false);
+  if (!gate.ok) return gate.failure;
+
+  if (!(await readActivePerson(req.personId))) return { ok: false, kind: 'not-found', error: WRITE_PERSON_NOT_FOUND };
+  const aliasIds = await readAliasIds(req.personId);
+  const aliasSet = new Set(aliasIds);
+
+  const cell = await readCell(team.groupId, slot);
+  const held = standingOf(cell.attendances, aliasSet);
+  if (held && held.status !== 'declined') {
+    return { ok: false, kind: 'duplicate', error: WRITE_DUPLICATE, attendanceId: held.attendanceId, status: held.status };
+  }
+
+  const availability = await checkAvailability(team, aliasIds, { scheduleId: req.scheduleId, date: req.date, ...gate.clock, timeZone: team.timeZone }, new Set());
+  const unavailable = availabilityFailure(availability, req.overrideConflicts);
+  if (unavailable) return unavailable;
+
+  ctx.touched();
+  let writeFailed = false;
+  try {
+    const occurrenceId = cell.occurrenceIds[0] ?? (await openOccurrence({ groupId: team.groupId, ...slot }));
+    await addPending(req.personId, occurrenceId);
+  } catch (error) {
+    if (error instanceof LeaderRockRefused) return refusalFailure(error);
+    writeFailed = true;
+    console.error('[v3-roster-leader] assign write failed', error instanceof Error ? error.message.slice(0, 120) : error);
+  }
+
+  // Rock is the source of truth: report what it now holds, never the request.
+  let after;
+  try {
+    after = standingOf((await readCell(team.groupId, slot)).attendances, aliasSet);
+  } catch (error) {
+    if (error instanceof LeaderRockRefused) return refusalFailure(error);
+    console.error('[v3-roster-leader] assign read-back failed', error instanceof Error ? error.message.slice(0, 120) : error);
+    return { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
+  }
+  if (after?.status === 'needs-response') {
+    return { ok: true, replayed: false, data: { action: 'assign', attendanceId: after.attendanceId, personId: req.personId, status: 'needs-response' } };
+  }
+  return writeFailed ? { ok: false, kind: 'write-failed', error: WRITE_FAILED } : { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED };
+}
