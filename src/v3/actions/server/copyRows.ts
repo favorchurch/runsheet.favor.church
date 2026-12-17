@@ -160,21 +160,22 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
           } catch {
             // A lost copy lease or an unexpected error: stop, but only after this row is put back.
           }
-          // Set only once a Rock write was confirmed or may have been sent: a save that stopped first has none.
-          const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged';
+          // Set just before a Rock request that writes the field went out: a save that stopped first has none.
+          // A field reported as saved without a change was not written by this copy, unless Rock errored on the way.
+          const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged' && !trace.rockError;
           if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
-          if (saved?.status === 'saved') {
+          if (saved?.status === 'saved' && !trace.rockError) {
             saves += 1;
             continue;
           }
-          // A Rock write that errored stops the copy even when the read-back then showed another value.
+          // A Rock write that errored stops the copy, even when the read-back then showed the copied value or another one.
           halt = !saved
             ? { label: field.label, message: interrupted, fatal: true }
-            : saved.status === 'conflict' && trace.rockError
+            : trace.rockError
               ? { label: field.label, message: trace.rockError, fatal: true }
               : {
                 label: field.label,
-                message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.error,
+                message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.status === 'failed' ? saved.error : interrupted,
                 fatal: saved.status === 'failed' && FATAL_REASONS.has(saved.reason),
               };
           break;

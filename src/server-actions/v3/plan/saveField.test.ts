@@ -1025,6 +1025,22 @@ describe('saveField change history', () => {
 
 describe('runSaveField trace for a copy', () => {
   const GUID = '3f2b6c1e-8d4a-4b7e-9c55-0a1b2c3d4e5f';
+  /** A field lock held in a fake Redis, which a test can let expire to stand in for a lease that ran out. */
+  function fakeLease() {
+    jest.mocked(isRedisEnabled).mockReturnValue(true);
+    let holder = '';
+    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
+      if (cmd[0] === 'SET') {
+        if (holder) return null;
+        holder = String(cmd[2]);
+        return 'OK' as never;
+      }
+      if (holder !== cmd[4]) return 0 as never;
+      if (!String(cmd[1]).includes('pexpire')) holder = '';
+      return 1 as never;
+    });
+    return { expire: () => { holder = ''; } };
+  }
   async function run(input: { itemId: number; field: string; baseValue: string | null; value: string }, trace: SaveTrace) {
     const { gateEdit, runSaveField } = await import('./operations');
     const gate = await gateEdit(MNL_CHANNEL);
@@ -1097,23 +1113,12 @@ describe('runSaveField trace for a copy', () => {
     } finally {
       fakeRock.patch = patch;
     }
-    expect(trace.rockError).toBe('Some items failed to save');
+    expect(trace.rockError).toBe('Failed to save changes to Rock.');
     expect(trace.attempt).toMatchObject({ key: 'DURATION', confirmed: false });
   });
 
   it('records no write when the lease is lost before one is sent, even if another editor set the same value meanwhile', async () => {
-    jest.mocked(isRedisEnabled).mockReturnValue(true);
-    let holder = '';
-    jest.mocked(redisCommand).mockImplementation(async (cmd) => {
-      if (cmd[0] === 'SET') {
-        if (holder) return null;
-        holder = String(cmd[2]);
-        return 'OK' as never;
-      }
-      if (holder !== cmd[4]) return 0 as never;
-      if (!String(cmd[1]).includes('pexpire')) holder = '';
-      return 1 as never;
-    });
+    const lease = fakeLease();
     let unblock!: () => void;
     let entered!: () => void;
     const waiting = new Promise<void>((resolve) => { unblock = resolve; });
@@ -1129,7 +1134,7 @@ describe('runSaveField trace for a copy', () => {
     try {
       const pending = run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace);
       await reading;
-      holder = '';
+      lease.expire();
       expect(await save({ channelId: MNL_CHANNEL, itemId: 3, field: 'DURATION', baseValue: '35', value: '40' })).toMatchObject({ status: 'saved' });
       unblock();
       expect(await pending).toMatchObject({ status: 'conflict', theirs: '40' });
@@ -1147,5 +1152,154 @@ describe('runSaveField trace for a copy', () => {
     expect(await run({ itemId: 3, field: 'DURATION', baseValue: '10', value: '35' }, same)).toMatchObject({ status: 'saved', history: { reason: 'unchanged' } });
     expect(same.attempt).toBeUndefined();
     expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('records no write when access is denied before one is sent, even if another editor set the same value meanwhile', async () => {
+    // The edit gate is checked again just before the write; the caller has lost edit access by then.
+    const restore = editAfterFirstRead(3, () => { fakeRock.setValue(3, 'DURATION', '40'); mockSession.mockResolvedValue(viewerSession()); });
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'failed', reason: 'unauthorized' });
+    } finally {
+      restore();
+    }
+    expect(trace.attempt).toBeUndefined();
+    expect(trace.rockError).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('records no write when a read the write needs fails, even if another editor set the same value meanwhile', async () => {
+    const { get } = fakeRock;
+    fakeRock.get = async (url, params) => {
+      if (url === '/AttributeValues') {
+        fakeRock.setValue(3, 'DURATION', '40');
+        throw new Error('Rock API error: 500');
+      }
+      return get(url, params);
+    };
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'failed', reason: 'rock-error' });
+    } finally {
+      fakeRock.get = get;
+    }
+    expect(trace.attempt).toBeUndefined();
+    expect(trace.rockError).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('keeps the attempt of a write that landed and timed out while the lease was lost, so a rollback can check it', async () => {
+    const lease = fakeLease();
+    const { patch } = fakeRock;
+    fakeRock.patch = async (url, body) => {
+      const done = await patch(url, body);
+      if (/^\/AttributeValues\/\d+$/.test(url)) {
+        lease.expire();
+        throw new Error('timeout');
+      }
+      return done;
+    };
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'conflict', theirs: '40' });
+    } finally {
+      fakeRock.patch = patch;
+    }
+    expect(trace.attempt).toEqual({ key: 'DURATION', kind: 'duration', before: { value: '35' }, confirmed: false });
+    expect(trace.rockError).toBeDefined();
+    expect(fakeRock.value(3, 'DURATION')).toBe('40');
+    const { gateEdit, rollbackCopiedField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    expect(await rollbackCopiedField(gate.ctx, { ...trace.attempt!, itemId: 3, written: '40' })).toBe('restored');
+    expect(fakeRock.value(3, 'DURATION')).toBe('35');
+  });
+
+  it('does not take the before-value as the writer\'s own reads begin: an edit during them is a conflict, not a value to overwrite', async () => {
+    const { get } = fakeRock;
+    fakeRock.get = async (url, params) => {
+      if (url === '/AttributeValues') fakeRock.setValue(3, 'DURATION', '30');
+      return get(url, params);
+    };
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 3, field: 'DURATION', baseValue: '35', value: '40' }, trace)).toMatchObject({ status: 'conflict', theirs: '30' });
+    } finally {
+      fakeRock.get = get;
+    }
+    expect(trace.attempt).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(3, 'DURATION')).toBe('30');
+  });
+
+  it('records no stored identity for a person write when another GUID is stored while the display text still names the copied person', async () => {
+    const NEWER = '9a8b7c6d-1111-4222-8333-444455556666';
+    fakeRock.setValue(2, 'PLATFORM', GUID, 'Jo Leader');
+    const { patch } = fakeRock;
+    fakeRock.patch = async (url, body) => {
+      const done = await patch(url, body);
+      if (/^\/AttributeValues\/\d+$/.test(url)) fakeRock.setValue(2, 'PLATFORM', NEWER, 'Sam Leader');
+      return done;
+    };
+    const trace: SaveTrace = {};
+    try {
+      expect(await run({ itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: 'Sam Leader' }, trace)).toMatchObject({ status: 'saved' });
+    } finally {
+      fakeRock.patch = patch;
+    }
+    expect(trace.attempt).toMatchObject({ key: 'PLATFORM', before: { value: GUID } });
+    expect(trace.attempt?.wrote).toBeUndefined();
+    const { gateEdit, rollbackCopiedField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    expect(await rollbackCopiedField(gate.ctx, { ...trace.attempt!, itemId: 2, written: 'Sam Leader' })).toBe('unknown');
+    expect(fakeRock.value(2, 'PLATFORM')).toBe(NEWER);
+  });
+
+  it('names a person write whose stored identity could not be read back as unconfirmed, and writes nothing, when Rock stores a different GUID', async () => {
+    const OLD = '3f2b6c1e-8d4a-4b7e-9c55-0a1b2c3d4e5f';
+    const STORED = '9a8b7c6d-1111-4222-8333-444455556666';
+    fakeRock.setValue(2, 'PLATFORM', STORED, 'Sam Leader');
+    const { gateEdit, rollbackCopiedField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    // The read-back failed, so what the copy stored is unknown: a stored GUID cannot be matched to the name it sent.
+    const outcome = await rollbackCopiedField(gate.ctx, { itemId: 2, key: 'PLATFORM', kind: 'person', before: { value: OLD }, written: 'Sam Leader', confirmed: false });
+    expect(outcome).toBe('unknown');
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, 'PLATFORM')).toBe(STORED);
+  });
+
+  it('does not write a rollback over an edit saved while its live read was stalled past the lease', async () => {
+    const lease = fakeLease();
+    fakeRock.setValue(3, 'DURATION', '40');
+    const { gateEdit, rollbackCopiedField } = await import('./operations');
+    const gate = await gateEdit(MNL_CHANNEL);
+    if (!gate.ok) throw new Error(gate.failure.error);
+    let unblock!: () => void;
+    let stalled!: () => void;
+    const waiting = new Promise<void>((resolve) => { unblock = resolve; });
+    const reading = new Promise<void>((resolve) => { stalled = resolve; });
+    const { get } = fakeRock;
+    let reads = 0;
+    fakeRock.get = async (url, params) => {
+      const rows = await get(url, params);
+      // The rollback's second read of the item is its live read of the field: it returns the old value late.
+      if (isItemRead(url, params, 3) && ++reads === 2) { stalled(); await waiting; }
+      return rows;
+    };
+    try {
+      const pending = rollbackCopiedField(gate.ctx, { itemId: 3, key: 'DURATION', kind: 'duration', before: { value: '35' }, written: '40', wrote: '40', confirmed: true });
+      await reading;
+      lease.expire();
+      expect(await saveField({ channelId: MNL_CHANNEL, itemId: 3, field: 'DURATION', baseValue: '40', value: '50' })).toMatchObject({ status: 'saved' });
+      unblock();
+      expect(await pending).toBe('unknown');
+    } finally {
+      unblock();
+      fakeRock.get = get;
+    }
+    expect(fakeRock.value(3, 'DURATION')).toBe('50');
+    expect(fakeRock.dataWrites()).toHaveLength(1);
   });
 });

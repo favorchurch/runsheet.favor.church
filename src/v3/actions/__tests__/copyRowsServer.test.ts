@@ -260,6 +260,26 @@ describe('a row whose copy fails part way', () => {
     expect(rollback).toHaveBeenCalledTimes(2);
   });
 
+  it('never counts a field as saved when Rock errored on the write, even if its read-back reports saved: puts the row back and stops', async () => {
+    script(
+      { attempt: duration, result: saved(21, 'DURATION') },
+      { attempt: landed('DESCRIPTION', 'richText', '', false), rockError: 'Failed to save changes to Rock.', result: saved(21, 'DESCRIPTION') },
+    );
+    const result = await apply();
+    expect(result).toMatchObject({ updated: 0, error: expect.stringMatching(/Could not finish this copy/) });
+    expect(result.failures).toEqual(['Sermon · Detail: Failed to save changes to Rock. This row was put back to how it was.']);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(rollback.mock.calls.map(([, write]) => write.key)).toEqual(['DESCRIPTION', 'DURATION']);
+  });
+
+  it('checks a field whose write was sent and then lost its lease, and names it when that cannot be confirmed', async () => {
+    script({ attempt: landed('DURATION', 'duration', '42', false), throws: new Error('Copy lease expired.') });
+    rollback.mockResolvedValue('unknown');
+    const result = await apply();
+    expect(result.error).toMatch(/Could not finish this copy/);
+    expect(result.failures).toEqual(['Sermon · Duration: The copy was interrupted. This row could not be fully put back. May still hold copied values: Duration.']);
+  });
+
   it('does not call a row put back when the only field it took back was left as someone else changed it', async () => {
     script({ attempt: duration, result: saved(21, 'DURATION') }, { result: conflict(21, 'DESCRIPTION') }, { result: conflict(22, 'DURATION') });
     rollback.mockResolvedValue('changed');

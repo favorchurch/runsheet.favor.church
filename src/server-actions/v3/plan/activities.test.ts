@@ -331,6 +331,25 @@ describe('activity actions', () => {
         expect(titleWrites).toBe(1);
       });
 
+      it('names Title when its rollback write fails and another editor then sets that part to a third value', async () => {
+        seedLineage();
+        let titlePatches = 0;
+        const restoreDuration = interceptWrite(attribute('DURATION'), rockDown);
+        const restoreTitle = interceptWrite((method, url) => method === 'PATCH' && url === '/ContentChannelItems/501' && ++titlePatches > 1, () => {
+          fakeRock.items.get(501)!.Title = 'Third value';
+          rockDown();
+        });
+        try {
+          const result = await copy(['3:ACTIVITYTITLE', '3:DURATION']);
+          expect(result.failures[0]).toMatch(/Left as someone else changed it: Title\.$/);
+          expect(result.failures[0]).not.toMatch(/^Sermon · Duration: .* This row was put back to how it was\.$/);
+        } finally {
+          restoreTitle();
+          restoreDuration();
+        }
+        expect(fakeRock.items.get(501)!.Title).toBe('Third value');
+      });
+
       it('names Title as not restored when its rollback fails', async () => {
         seedLineage();
         let titlePatches = 0;
@@ -357,7 +376,7 @@ describe('activity actions', () => {
         const result = await copy(['3:DURATION']);
         expect(result.error).toMatch(/Could not finish this copy/);
         expect(result.failures).toHaveLength(1);
-        expect(result.failures[0]).toMatch(/^Sermon · Detail: Some items failed to save\. This row was put back to how it was\.$/);
+        expect(result.failures[0]).toMatch(/^Sermon · Detail: Failed to save changes to Rock\. This row was put back to how it was\.$/);
       } finally {
         restore();
       }
@@ -413,6 +432,42 @@ describe('activity actions', () => {
       expect(intruded).toBe(true);
       expect(fakeRock.value(501, 'DURATION')).toBe('99');
       expect(fakeRock.writes.filter(({ url }) => url === `/AttributeValues/${valueId(501, 'DURATION')}`)).toHaveLength(1);
+    });
+
+    it('stops and puts the row back when a field\'s write landed and then errored, even though its read-back shows the copied value', async () => {
+      seedTarget({ DURATION: '25' });
+      fakeRock.setValue(3, 'AUDIO', '<p>Source audio</p>');
+      // Detail's write reaches Rock, then the response fails: the read-back finds the copied value there.
+      const restore = interceptWrite(attribute('DESCRIPTION'), rockDown, true);
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.updated).toBe(0);
+        expect(result.error).toMatch(/Could not finish this copy/);
+        expect(result.failures).toEqual(['Sermon · Detail: Failed to save changes to Rock. This row was put back to how it was.']);
+      } finally {
+        restore();
+      }
+      expect(fakeRock.value(501, 'DURATION')).toBe('25');
+      expect(fakeRock.value(501, 'DESCRIPTION') ?? '').toBe('');
+      expect(fakeRock.value(501, 'AUDIO')).toBeUndefined();
+    });
+
+    it('names a field as changed by someone else when a third value reaches Rock right after its rollback write', async () => {
+      seedTarget({ DURATION: '25' });
+      let durationWrites = 0;
+      const restoreDetail = interceptWrite(attribute('DESCRIPTION'), rockDown);
+      // The second write to Duration is the rollback's. Rock has no compare-and-set (issue #253), so the
+      // only check left is the read-back: another editor's save lands right after it.
+      const restoreEditor = interceptWrite((method, url, body) => attribute('DURATION')(method, url, body) && ++durationWrites === 2, () => { fakeRock.setValue(501, 'DURATION', '99'); }, true);
+      try {
+        const result = await copy(['3:DURATION']);
+        expect(result.failures[0]).toMatch(/Left as someone else changed it: Duration\.$/);
+        expect(result.failures[0]).not.toMatch(/put back/);
+      } finally {
+        restoreEditor();
+        restoreDetail();
+      }
+      expect(fakeRock.value(501, 'DURATION')).toBe('99');
     });
 
     it('does not roll back a field another editor had already set to the copied value', async () => {
