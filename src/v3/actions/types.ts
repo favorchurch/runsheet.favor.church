@@ -1,6 +1,5 @@
+import type { CopyRowsApplyInput, CopyRowsApplyResult, CopyRowsInput, CopyRowsPreviewResult } from './copyRows';
 import type { GetServicePlanResult } from '@/server-actions/v3/plan/getServicePlan';
-import type { SaveFieldInput, SaveFieldResult } from '@/lib/v3/plan/types';
-import type { V3GetChangeLogResult } from '@/lib/v3/store/types';
 import type { SongDetails } from '@/types/Song';
 import type { TeamViewId } from '@/v3/workspace/model';
 
@@ -44,8 +43,8 @@ export type SongResult = { success: boolean; song: SongDetails | null; error?: s
 export interface ServiceActionsApi {
   listServices(options?: { includeArchived?: boolean }): Promise<ListServicesResult>;
   loadPlan(channelId: number): Promise<GetServicePlanResult>;
-  saveField(input: SaveFieldInput): Promise<SaveFieldResult>;
-  getChangeLog(channelId: number): Promise<V3GetChangeLogResult>;
+  previewCopyRows(input: CopyRowsInput): Promise<CopyRowsPreviewResult>;
+  applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRowsApplyResult>;
   exportPdf(input: ExportPdfInput): Promise<ExportPdfResult>;
   duplicateService(input: DuplicateServiceInput): Promise<DuplicateServiceResult>;
   deleteService(channelId: number): Promise<DeleteServiceResult>;

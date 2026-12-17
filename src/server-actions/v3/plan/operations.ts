@@ -2,6 +2,8 @@ import 'server-only';
 
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { htmlToPlainText } from '@/lib/richText';
+import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import type { CopyRowIdentity } from '@/v3/actions/copyRows';
 import { serverLog } from '@/lib/serverLog';
 import {
   canonicalFieldKey,
@@ -253,17 +255,21 @@ async function bulkWrite(
   deletedItemIds: number[] = [],
   checkLease?: () => Promise<void>,
   onConfirmedWrite?: (value: string) => void,
+  strictRowWrites = false,
 ): Promise<{ ok: true; createdId?: number } | { ok: false; failure: PlanActionFailure }> {
-  const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds, undefined, undefined, undefined, undefined, checkLease, onConfirmedWrite);
+  const result = await rockBulkSaveRunsheetItems(ctx.channelId, items, deletedItemIds, undefined, undefined, undefined, undefined, checkLease, onConfirmedWrite, strictRowWrites);
   await checkLease?.();
   if (!result.success) {
     // A new row Rock did create while another part of the save failed would be invisible to the
     // caller (told the add failed) and duplicated on retry, so take it back out.
-    const orphan = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID && r.ok)?.rockId;
+    const orphan = result.results?.find((r) => r.clientId === NEW_ROW_CLIENT_ID)?.rockId;
     if (orphan) {
-      await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan], undefined, undefined, undefined, undefined, checkLease).catch((error: unknown) => {
-        log.warn('Could not remove a row left by a failed save:', error instanceof Error ? error.message : error);
-      });
+      const cleanup = await rockBulkSaveRunsheetItems(ctx.channelId, [], [orphan], undefined, undefined, undefined, undefined, checkLease, undefined, strictRowWrites)
+        .catch(() => null);
+      if (!cleanup?.success) {
+        log.warn('Could not remove a row left by a failed save.', { channelId: ctx.channelId, itemId: orphan });
+        return { ok: false, failure: failure('rock-error', 'An incomplete row may remain. Reload the destination before retrying.') };
+      }
     }
     return { ok: false, failure: failure('rock-error', result.error || SAVE_FAILED_ERROR) };
   }
@@ -291,12 +297,13 @@ class FieldLeaseLost extends Error {
 }
 
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
-export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>): Promise<SaveFieldResult> {
+/** Cross-service copies also re-check the unique title before saving to the reviewed item. */
+export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', 'This field is being saved. Please try again.');
   try {
-    return await saveFieldLocked(ctx, input, key, release);
+    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity);
   } catch (error) {
     // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
     if (error instanceof FieldLeaseLost) {
@@ -316,13 +323,23 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   }
 }
 
-async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock): Promise<SaveFieldResult> {
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity): Promise<SaveFieldResult> {
   let kind: PlanFieldKind | null = null;
   const checkLease = async () => { if (!(await lease.renew())) throw new FieldLeaseLost(kind); };
   await checkLease();
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
   const item = owned;
+  if (expectedCopyIdentity !== undefined) {
+    const { title, targetLineage, viaLineage } = expectedCopyIdentity;
+    const currentLineage = (row: RockItem) => rawValue(row, SIBLINGKEY_ATTRIBUTE_KEY).trim() || undefined;
+    const matchesIdentity = (row: RockItem) =>
+      viaLineage ? currentLineage(row) === targetLineage : normalizedCopyTitle(itemTitle(row)) === title;
+    const matches = (await readChannelRows(ctx.channelId)).filter(matchesIdentity);
+    if (matches.length !== 1 || matches[0].Id !== item.Id || !matchesIdentity(item) || currentLineage(matches[0]) !== targetLineage) {
+      return failure('conflict', 'The matching activity changed. Preview again.');
+    }
+  }
 
   await checkLease();
   const columns = await readItemColumns(ctx.channelId, item.ContentChannelTypeId);
@@ -356,7 +373,7 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     let writeFailure: PlanActionFailure | null = null;
     let writeError: unknown = null;
     try {
-      const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)], [], checkLease, (value) => confirmed.push(value));
+      const write = await bulkWrite(ctx, [singleFieldRow(item, kind, key, input.value)], [], checkLease, (value) => confirmed.push(value), expectedCopyIdentity !== undefined);
       if (!write.ok) writeFailure = write.failure;
     } catch (error) {
       if (error instanceof FieldLeaseLost) throw error;
@@ -529,6 +546,54 @@ export async function runAddActivity(
     { itemId: inserted.itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Added activity "${label}"` },
   ]);
   return { status: 'saved', itemId: inserted.itemId, history };
+}
+
+function normalizedCopyTitle(value: string): string {
+  return htmlToPlainText(value).toLowerCase().replace(/\s+/g, ' ').trim();
+}
+
+/**
+ * Appends a reviewed cross-service row. Only the new item is written, even if old rows share an
+ * order value. The source data and eligible keys are supplied by the authorized copy command.
+ */
+export async function appendCopiedActivity(
+  ctx: PlanWriteContext,
+  fields: ReadonlyArray<{ key: string; kind: PlanFieldKind; raw: string }>,
+  identity: CopyRowIdentity,
+  checkLease: () => Promise<void>,
+): Promise<ActivityActionResult> {
+  const title = fields.find((field) => field.key === TITLE_FIELD_KEY)?.raw ?? '';
+  const label = htmlToPlainText(title);
+  if (isRosterRow({ title: label })) return failure('rejected', 'Roster rows cannot be copied.');
+  for (const field of fields) {
+    const invalid = validateFieldValue(field.kind, field.raw);
+    if (invalid) return failure('rejected', invalid);
+  }
+  const rows = await readChannelRows(ctx.channelId);
+  if (rows.some((row) => normalizedCopyTitle(itemTitle(row)) === identity.title ||
+    (identity.sourceLineage && rawValue(row, SIBLINGKEY_ATTRIBUTE_KEY).trim() === identity.sourceLineage))) {
+    return failure('conflict', 'A row with this title now exists. Preview again.');
+  }
+  if (rows.length >= 5000) return failure('rejected', 'This runsheet has too many activities to append safely.');
+  const order = rows.reduce((max, row) => Math.max(max, row.Order ?? 0), -1) + 1;
+  if (order > 2_147_483_647) return failure('rejected', 'Unable to append at the end of this runsheet.');
+  const row: RunsheetItemRow = {
+    id: NEW_ROW_CLIENT_ID,
+    isNew: true,
+    title,
+    order,
+    duration: Number(fields.find((field) => field.key === DURATION_FIELD_KEY)?.raw),
+    songItemId: Number(fields.find((field) => field.key === SONG_FIELD_KEY)?.raw) || null,
+    attributeValues: Object.fromEntries(fields.filter(({ key }) => key !== DURATION_FIELD_KEY && key !== SONG_FIELD_KEY).map(({ key, raw }) => [key, raw])),
+    changedKeys: fields.map(({ key }) => key),
+  };
+  const write = await bulkWrite(ctx, [row], [], checkLease, undefined, true);
+  if (!write.ok) return write.failure;
+  if (!write.createdId) return failure('rock-error', SAVE_FAILED_ERROR);
+  const history = await recordPlanChanges(ctx, [
+    { itemId: write.createdId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Copied activity "${label}"` },
+  ]);
+  return { status: 'saved', itemId: write.createdId, history };
 }
 
 export async function runMoveActivity(
