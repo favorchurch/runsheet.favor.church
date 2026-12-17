@@ -176,3 +176,43 @@ it('uses the slower discovery cadence for a confirmed empty service day', async 
   expect(read).toHaveBeenCalledTimes(2);
   expect(links()).toHaveLength(0);
 });
+
+it('expires the verified window even if a refresh started before the end is still pending', async () => {
+  jest.setSystemTime(new Date('2026-12-20T02:59:55Z'));
+  const pending = new Promise<TodayService[]>(() => {});
+  const read = jest.fn().mockResolvedValueOnce([manila]).mockReturnValueOnce(pending);
+  render(show(read, <p>Current view</p>));
+  await act(async () => {});
+  expect(links()).toHaveLength(2);
+
+  await act(async () => {
+    jest.advanceTimersByTime(2_000);
+    window.dispatchEvent(new Event('focus'));
+  });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(links()).toHaveLength(2);
+  await act(async () => { jest.advanceTimersByTime(3_000); });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(links()).toHaveLength(0);
+});
+
+it('expires an old live window immediately on visibility return without waiting for the refresh', async () => {
+  jest.setSystemTime(new Date('2026-12-20T02:59:55Z'));
+  const hidden = jest.spyOn(document, 'hidden', 'get').mockReturnValue(false);
+  const pending = new Promise<TodayService[]>(() => {});
+  const read = jest.fn().mockResolvedValueOnce([manila]).mockReturnValueOnce(pending);
+  try {
+    render(show(read, <p>Current view</p>));
+    await act(async () => {});
+    expect(links()).toHaveLength(2);
+    hidden.mockReturnValue(true);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    jest.setSystemTime(new Date('2026-12-20T03:00:10Z'));
+    hidden.mockReturnValue(false);
+    await act(async () => { document.dispatchEvent(new Event('visibilitychange')); });
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(links()).toHaveLength(0);
+  } finally {
+    hidden.mockRestore();
+  }
+});

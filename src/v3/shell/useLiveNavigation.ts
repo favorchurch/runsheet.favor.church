@@ -9,18 +9,21 @@ import { liveNavHref, type ReadLiveNav } from './liveNavigation';
 const DISCOVERY_MS = 120_000;
 const SERVICE_DAY_REFRESH_MS = 15_000;
 
-function nextRefresh(services: readonly TodayService[], now: Date): number {
-  if (!services.length) return DISCOVERY_MS;
-  let delay = SERVICE_DAY_REFRESH_MS;
+function nextBoundary(services: readonly TodayService[], now: Date): number {
+  let delay = Infinity;
   for (const service of services) {
     const clock = readCampusClock(now, service.timeZone);
     if (clock.dateKey !== service.dateKey) continue;
-    for (const boundary of [service.window.start, service.window.end]) {
+    for (const boundary of [service.window.start, Math.min(service.window.end, 24 * 60)]) {
       const remaining = (boundary - clock.minutes) * 60_000 - now.getMilliseconds();
       if (remaining > 0) delay = Math.min(delay, Math.max(250, Math.round(remaining)));
     }
   }
   return delay;
+}
+
+function nextRefresh(services: readonly TodayService[], now: Date): number {
+  return services.length ? Math.min(SERVICE_DAY_REFRESH_MS, nextBoundary(services, now)) : DISCOVERY_MS;
 }
 
 export function useLiveNavigation(
@@ -97,6 +100,30 @@ export function useLiveNavigation(
       document.removeEventListener('visibilitychange', onVisibility);
     };
   }, [readServices, campus, selectedId, pathname]);
+
+  // The last verified window still expires on the local clock even while a refresh is pending.
+  // Keep its timer independent of network requests and tick immediately when returning to the tab.
+  useEffect(() => {
+    if (!readServices || !read || read.campus !== campus || selectedId !== undefined || !read.services.length) return;
+    const { services } = read;
+    let timer: number | undefined;
+    function tick() {
+      window.clearTimeout(timer);
+      if (document.hidden || !navigator.onLine) return;
+      const stamp = new Date();
+      setNow(stamp);
+      const delay = nextBoundary(services, stamp);
+      if (Number.isFinite(delay)) timer = window.setTimeout(tick, delay);
+    }
+    tick();
+    window.addEventListener('focus', tick);
+    document.addEventListener('visibilitychange', tick);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('focus', tick);
+      document.removeEventListener('visibilitychange', tick);
+    };
+  }, [read, readServices, campus, selectedId]);
 
   if (!readServices) return null;
   return liveNavHref(campus, selectedId, read?.campus === campus ? read.services : [], now);
