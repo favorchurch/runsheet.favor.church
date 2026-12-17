@@ -25,6 +25,7 @@ export const rosterLeaderFixtures: Record<string, ComponentType> = {
   'RL-member-desktop': dynamic(() => leader().then((m) => m.LeaderMember)),
   'RL-blackout': dynamic(() => leader().then((m) => m.LeaderMemberBlackout)),
   'RL-member-edit': dynamic(() => leader().then((m) => m.LeaderMemberEdit)),
+  'RL-overlap': dynamic(() => leader().then((m) => m.LeaderMemberOverlap)),
   'RL-personal': dynamic(() => leader().then((m) => m.LeaderMine)),
   'RL-selected': dynamic(() => leader().then((m) => m.LeaderMineSelected)),
   'RL-volunteer': dynamic(() => roster().then((m) => m.RosterDefault)),

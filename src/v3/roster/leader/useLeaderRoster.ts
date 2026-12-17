@@ -168,6 +168,13 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     }
   }, [view, grid, groupId, person, membersSettled, groups, blackoutQuery, requestPeople]);
 
+  // A failed members or blackout read is said, with Try again, rather than shown as a free day.
+  const peopleFailed =
+    membersState?.status === 'error' ||
+    (person !== null &&
+      groupId !== null &&
+      groups.some((g) => !g.past && people[peopleKey(groupId, g.date, blackoutQuery)]?.status === 'error'));
+
   const isBlackedOut = (date: string): boolean => {
     if (!person || groupId === null) return false;
     const state = people[peopleKey(groupId, date, blackoutQuery)];
@@ -244,6 +251,7 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     person,
     setPerson: (id: number) => setChosenPerson(id),
     isBlackedOut,
+    peopleFailed,
     openCell: (occurrence: GridOccurrence, position: GridPosition, cell: GridCell, origin: HTMLElement | null) =>
       team && fire({ kind: 'cell', team, occurrence, position, occupants: cell.occupants }, origin),
     openDuty: (occurrence: GridOccurrence, position: GridPosition, occupant: GridOccupant, origin: HTMLElement | null) =>

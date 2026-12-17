@@ -88,6 +88,7 @@ describe('fixture registry', () => {
 
   it('serves the leader roster renders the visual gate captures', () => {
     for (const id of ['RL-team-phone', 'RL-team-desktop', 'RL-member-phone', 'RL-beside', 'RL-volunteer']) {
+      expect(rosterLeaderFixtures[id]).toBeDefined();
       expect(fixtureRegistry[id]).toBe(rosterLeaderFixtures[id]);
     }
   });

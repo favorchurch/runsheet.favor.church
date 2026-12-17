@@ -123,6 +123,10 @@ export function LeaderMemberBlackout() {
 export function LeaderMemberEdit() {
   return <Leader view="member" initial={{ personId: personIdOf(0), edit: true }} />;
 }
+/** overlap: Member schedule with two duties at the same time on 20 Dec, Edit on. */
+export function LeaderMemberOverlap() {
+  return <Leader view="member" grid="overlap" initial={{ personId: personIdOf(0), edit: true }} />;
+}
 /** personal, calendar: My roster stays the default for leaders. */
 export function LeaderMine() {
   return <Leader view="mine" />;
