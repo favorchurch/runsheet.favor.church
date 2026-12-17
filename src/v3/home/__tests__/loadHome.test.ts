@@ -104,6 +104,59 @@ describe('labels', () => {
   });
 });
 
+describe('events on Home', () => {
+  const EVENT = '5b1f7c52-8a43-8e10-9d2b-0c6a4f3e1a77';
+  const session = (id: number, date: string, time: string, over: Partial<ServiceRow> = {}) =>
+    row(id, date, { name: 'MNL Prayer Night', time, eventId: EVENT, ...over });
+
+  it('counts an event card as one entry toward the upcoming limit and keeps every session of it', () => {
+    const rows = [
+      session(1, '2026-12-14', '9AM'),
+      session(2, '2026-12-14', '7PM'),
+      session(3, '2026-12-14', '11AM'),
+      ...[15, 16, 17, 18].map((d) => row(d * 10, `2026-12-${d}`)),
+    ];
+    // The card is one of the four later entries (sessions by start time); counting sessions would leave only 150.
+    expect(homeRows(rows, TODAY).map((r) => r.id)).toEqual([1, 3, 2, 150, 160, 170]);
+  });
+
+  it('does not let a lone session with an event id, or sessions with different ids, form a card', () => {
+    const rows = [session(1, '2026-12-14', '9AM'), session(2, '2026-12-15', '9AM'), session(3, '2026-12-15', '7PM', { eventId: 'other' })];
+    mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'later', label: 'Later', services: rows }] });
+    return loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW }).then((result) => {
+      expect(result.services.state === 'ready' && result.services.items.map((i) => ('sessions' in i ? 'card' : i.id))).toEqual([1, 2, 3]);
+    });
+  });
+
+  it('builds one card whose sessions carry their own flags, and reads unseen changes for each session', async () => {
+    mockSession.mockResolvedValue({ personId: 7, contact: { id: 7, fullName: 'Bea' } } as never);
+    mockConfig.mockReturnValue(CONFIG);
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const rows = [
+      session(4201, '2026-12-18', '7PM', { flags: { youServe: false, changed: false, keyRolesUnfilled: true, teamOnly: null } }),
+      session(4200, '2026-12-18', '9AM', { flags: { youServe: true, changed: false, keyRolesUnfilled: false, teamOnly: 'Grow' } }),
+    ];
+    mockList.mockResolvedValue({ ok: true, canPlan: true, campuses: ['MNL'], groups: [{ key: 'week', label: 'This week', services: rows }] });
+    store({ 4200: 5, 4201: 3 });
+    mockLog.mockResolvedValue([entry(5, 'Sermon is now 45 min.', 12)]);
+
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+
+    expect(mockRevisions).toHaveBeenCalledWith(CONFIG, [4200, 4201]);
+    expect(mockLog).toHaveBeenCalledTimes(1);
+    expect(mockLog.mock.calls[0][1]).toBe(4201);
+    const items = result.services.state === 'ready' ? result.services.items : [];
+    expect(items).toHaveLength(1);
+    const card = items[0] as HomeEventCard;
+    expect(card).toMatchObject({ kind: 'event', date: '2026-12-18', title: 'MNL Prayer Night' });
+    expect(card.sessions).toEqual([
+      { id: 4200, time: '9:00 AM', youServe: '', changed: undefined, unfilled: undefined, teamOnly: 'Grow', href: '/services/4200' },
+      { id: 4201, time: '7:00 PM', youServe: undefined, changed: 'Changed 12 min ago', unfilled: true, teamOnly: undefined, href: '/services/4201' },
+    ]);
+    expect(result.changes.state === 'ready' && result.changes.items.map((c) => c.id)).toEqual([4201]);
+  });
+});
+
 describe('loadHomeSections', () => {
   beforeEach(() => {
     jest.resetAllMocks();

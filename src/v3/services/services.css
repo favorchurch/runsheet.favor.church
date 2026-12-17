@@ -306,6 +306,15 @@
   .v3 .v3-lrow {
     padding: var(--s3) var(--s5);
   }
+  .v3 .v3-evt-row {
+    padding: var(--s3) var(--s5) 0;
+  }
+  .v3 .v3-evt-sessions {
+    margin-right: calc(var(--s5) * -1);
+  }
+  .v3 .v3-evt-link {
+    padding-right: var(--s5);
+  }
 }
 
 @media (min-width: 900px) {

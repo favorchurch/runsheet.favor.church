@@ -6,6 +6,7 @@ const load = () => import('./ServicesFixtures');
 
 /** Services, New service, New schedule and Templates renders (SPEC section 9) for /dev/v3/[render]. */
 export const servicesFixtures: Record<string, ComponentType> = {
+  'cards-event-services': dynamic(() => load().then((m) => m.ServicesEventCard)),
   M12: dynamic(() => load().then((m) => m.ServicesList)),
   D04: dynamic(() => load().then((m) => m.ServicesList)),
   M13: dynamic(() => load().then((m) => m.NewServiceError)),
