@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+
+jest.mock('@/v3/events/events.css', () => ({}));
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { EventSuggestion } from '@/lib/eventSuggestions';
