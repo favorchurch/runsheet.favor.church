@@ -1,0 +1,178 @@
+/*
+ * The #149 event forms (create, suggest, review) in the V3 dialogs and the Services panel.
+ * Tokens and the shared field, button and note classes only. Loaded by the Home and Services pages
+ * and the event fixtures.
+ */
+.v3 .v3-ev-form {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+}
+.v3 .v3-ev-stack {
+  display: grid;
+  gap: var(--s4);
+  min-width: 0;
+}
+.v3 .v3-ev-stack .v3-field + .v3-field {
+  margin-top: 0;
+}
+.v3 .v3-ev-pair {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s4);
+}
+@media (min-width: 600px) {
+  .v3 .v3-ev-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.v3 .v3-ev-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s1) var(--s3);
+  margin: 0;
+  font-size: var(--t-s);
+  line-height: 1.45;
+  color: var(--muted);
+}
+.v3 .v3-ev-meta > span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.v3 .v3-ev-h {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  margin: 0;
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+.v3 .v3-ev-matches,
+.v3 .v3-ev-review {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+  padding: var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  background: var(--sunk);
+}
+.v3 .v3-ev-list {
+  display: grid;
+  gap: var(--s2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.v3 .v3-ev-card {
+  display: grid;
+  gap: var(--s2);
+  min-width: 0;
+  padding: var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r1);
+  background: var(--surface);
+}
+.v3 .v3-ev-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+.v3 .v3-ev-main {
+  display: grid;
+  gap: var(--s1);
+  min-width: 0;
+  flex: 1 1 12rem;
+}
+.v3 .v3-ev-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1) var(--s2);
+  margin: 0;
+  font-size: var(--t-m);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-ev-sessions,
+.v3 .v3-ev-acts,
+.v3 .v3-ev-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-ev-actions {
+  justify-content: flex-end;
+}
+.v3 .v3-ev-slot {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--touch);
+  padding: 0 var(--s3);
+  border: 1px dashed var(--rule-2);
+  border-radius: var(--r1);
+  font-size: var(--t-s);
+}
+.v3 .v3-ev-suggest {
+  display: grid;
+  justify-items: end;
+  gap: var(--s1);
+  max-width: 100%;
+}
+.v3 .v3-ev-sent {
+  display: inline-flex;
+  align-items: flex-start;
+  gap: var(--s1);
+  margin: 0;
+  max-width: 20rem;
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--ok);
+}
+.v3 .v3-ev-times {
+  display: grid;
+  gap: var(--s3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.v3 .v3-ev-times > .v3-btn {
+  justify-self: start;
+}
+.v3 .v3-ev-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--s2);
+}
+.v3 .v3-ev-time > .v3-field {
+  flex: 1 1 10rem;
+}
+.v3 .v3-ev-check {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  min-height: var(--touch);
+  padding: var(--s3);
+  border-radius: var(--r1);
+  background: var(--sunk);
+  cursor: pointer;
+}
+.v3 .v3-ev-check > span {
+  display: grid;
+  gap: var(--s1);
+  font-size: var(--t-m);
+}
+.v3 .v3-ev-check input {
+  flex: none;
+  width: 20px;
+  height: 20px;
+  margin-top: 2px;
+  accent-color: var(--ink);
+}

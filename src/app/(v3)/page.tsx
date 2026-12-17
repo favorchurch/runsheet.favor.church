@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '@/v3/events/events.css';
 import '@/v3/home/home.css';
 import '@/v3/ui/mini-loading.css';
 import { plannerCampuses } from '@/lib/v3/services/servicePermissions';

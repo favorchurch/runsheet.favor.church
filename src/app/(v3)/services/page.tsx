@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import '@/v3/events/events.css';
 import '@/v3/services/services.css';
 import '@/v3/templates/templates.css';
 import '@/v3/ui/mini-loading.css';
