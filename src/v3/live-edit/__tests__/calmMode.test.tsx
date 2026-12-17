@@ -136,9 +136,9 @@ function openEditor(running: boolean) {
 const samples = (easing: unknown) => String(easing).slice('linear('.length, -1).split(',').map(Number);
 const peak = (easing: unknown) => Math.max(...samples(easing));
 
-/** The spring animations played on the editor, by the token they were asked for (easing is the token's own curve). */
+/** The spatial spring animations played on the editor: what moves or grows, not its fades (effects are the same in every mode but reduced). */
 function editorSprings() {
-  return played.filter((entry) => entry.el === editor() && String(entry.options.easing).startsWith('linear('));
+  return played.filter((entry) => entry.el === editor() && ('translate' in entry.keyframes[0] || 'clipPath' in entry.keyframes[0]));
 }
 
 describe('Calm resolves to the calm springs, not the expressive ones', () => {

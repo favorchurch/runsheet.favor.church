@@ -461,6 +461,58 @@ describe('a workspace inside a motion wrapper (SPEC 14.3 C2, C3)', () => {
   });
 });
 
+describe('the update toast during a page change', () => {
+  const inV3 = (node: React.ReactNode) => <div className="v3">{node}</div>;
+  const toast = () => (
+    <div className="v3-update">
+      <div className="v3-toast">Runsheet Studio was updated.</div>
+    </div>
+  );
+  const page = (title: string, withToast: boolean) =>
+    inV3(
+      shell(
+        <>
+          <Page title={title} />
+          {withToast ? toast() : null}
+        </>,
+      ),
+    );
+
+  it('matches no fade-out selector while the page leaves, and is never marked to fade in', async () => {
+    const { rerender } = render(page('Home', true));
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    const el = main().querySelector('.v3-update');
+    expect(el).not.toBeNull();
+    expect(fadingOut().some((selector) => el?.matches(selector))).toBe(false);
+    // The page it sits beside does fade, so the rule is reaching main's children at all.
+    expect(fadingOut().some((selector) => main().querySelector('.v3-page')?.matches(selector))).toBe(true);
+    rerender(page('Roster', true));
+    await act(async () => undefined);
+    expect(main().querySelector('.v3-update')).not.toHaveAttribute('data-fade');
+  });
+
+  it('is not marked to fade in when it appears together with a new page', async () => {
+    const swap = (key: string, withToast: boolean) =>
+      inV3(
+        shell(
+          <>
+            <section key={key} className="v3-pg">
+              {key}
+            </section>
+            {withToast ? toast() : null}
+          </>,
+        ),
+      );
+    const { rerender } = render(swap('home', false));
+    rerender(swap('roster', true));
+    await act(async () => undefined);
+    // The new page is marked, so the observer did run on this swap, and the toast beside it is not.
+    expect(main().querySelector('.v3-pg')).toHaveAttribute('data-fade');
+    expect(main().querySelector('.v3-update')).not.toHaveAttribute('data-fade');
+  });
+});
+
 /** The selectors of the shell.css and workspace.css rules that animate with the named keyframes, normal and reduced-motion alike. */
 function selectorsAnimating(name: string): string[] {
   const css = ['../shell.css', '../../workspace/workspace.css']
