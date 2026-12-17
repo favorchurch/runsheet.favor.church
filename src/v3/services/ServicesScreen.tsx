@@ -27,6 +27,7 @@ import {
   KIND_FILTERS,
   dateTileParts,
   filterGroups,
+  formatClock,
   serviceRowMeta,
   serviceRowTitle,
   servicesSubLine,
@@ -35,6 +36,7 @@ import {
 import { NewServiceSheet, type NewServiceSheetProps } from './NewServiceSheet';
 import type { ScreenEvents } from '@/v3/events/types';
 import { knownRunsheets } from '@/v3/batch/model';
+import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
 
@@ -279,9 +281,13 @@ function ServicesLoaded({
                 {group.label}
               </h2>
               <ul className="v3-list">
-                {group.services.map((row) => (
-                  <ServiceListRow key={row.id} row={row} today={group.key === 'today'} />
-                ))}
+                {groupEventCards(group.services).map((entry) =>
+                  entry.kind === 'row' ? (
+                    <ServiceListRow key={entry.row.id} row={entry.row} today={group.key === 'today'} />
+                  ) : (
+                    <ServiceEventCard key={entry.key} card={entry} today={group.key === 'today'} />
+                  ),
+                )}
               </ul>
             </section>
           ))
@@ -349,11 +355,43 @@ function TemplatesLoading() {
   );
 }
 
+/** The flags of one runsheet: you serve, changed, key roles unfilled, team only. */
+function RowFlags({ row }: { row: ServiceRowView }) {
+  const { youServe, changed, keyRolesUnfilled, teamOnly } = row.flags;
+  if (!(youServe || changed || keyRolesUnfilled || teamOnly)) return null;
+  return (
+    <span className="v3-flags">
+      {youServe ? (
+        <span className="v3-flag">
+          <UserIcon aria-hidden="true" className="v3-ic-s" />
+          {row.youServeRole ? `You serve: ${row.youServeRole}` : 'You serve'}
+        </span>
+      ) : null}
+      {changed ? (
+        <span className="v3-flag v3-flag-chg">
+          <Dot />
+          {row.changedLabel ?? 'Changed'}
+        </span>
+      ) : null}
+      {keyRolesUnfilled ? (
+        <span className="v3-flag v3-flag-warn">
+          <ExclamationCircleIcon aria-hidden="true" className="v3-ic-s" />
+          {row.keyRolesLabel ?? 'Key roles unfilled'}
+        </span>
+      ) : null}
+      {teamOnly ? (
+        <span className="v3-flag">
+          <LockClosedIcon aria-hidden="true" className="v3-ic-s" />
+          {teamOnly} team only
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
 /** One service: date tile, title, meta line and flags; opens the service workspace. */
 export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boolean }) {
   const tile = dateTileParts(row.date, today);
-  const { youServe, changed, keyRolesUnfilled, teamOnly } = row.flags;
-  const hasFlags = youServe || changed || keyRolesUnfilled || teamOnly;
   return (
     <li>
       <Link href={`/services/${row.id}`} className="v3-lrow">
@@ -363,37 +401,50 @@ export function ServiceListRow({ row, today }: { row: ServiceRowView; today: boo
         <span className="v3-lrow-main">
           <span className="v3-row-t">{serviceRowTitle(row)}</span>
           <span className="v3-row-m">{serviceRowMeta(row)}</span>
-          {hasFlags ? (
-            <span className="v3-flags">
-              {youServe ? (
-                <span className="v3-flag">
-                  <UserIcon aria-hidden="true" className="v3-ic-s" />
-                  {row.youServeRole ? `You serve: ${row.youServeRole}` : 'You serve'}
-                </span>
-              ) : null}
-              {changed ? (
-                <span className="v3-flag v3-flag-chg">
-                  <Dot />
-                  {row.changedLabel ?? 'Changed'}
-                </span>
-              ) : null}
-              {keyRolesUnfilled ? (
-                <span className="v3-flag v3-flag-warn">
-                  <ExclamationCircleIcon aria-hidden="true" className="v3-ic-s" />
-                  {row.keyRolesLabel ?? 'Key roles unfilled'}
-                </span>
-              ) : null}
-              {teamOnly ? (
-                <span className="v3-flag">
-                  <LockClosedIcon aria-hidden="true" className="v3-ic-s" />
-                  {teamOnly} team only
-                </span>
-              ) : null}
-            </span>
-          ) : null}
+          <RowFlags row={row} />
         </span>
         <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
       </Link>
+    </li>
+  );
+}
+
+/**
+ * One explicitly created special event: date tile and name once, then each session's time as its
+ * own link to that session, with that session's flags.
+ */
+export function ServiceEventCard({ card, today }: { card: EventCard<ServiceRowView>; today: boolean }) {
+  const first = card.sessions[0];
+  const tile = dateTileParts(card.date, today);
+  const name = first.name || first.title;
+  return (
+    <li className="v3-evt">
+      <div className="v3-evt-row">
+        <span className={cx('v3-svc-dt', today && 'v3-svc-dt-today')}>
+          {tile ? <DateTile weekday={tile.weekday} day={tile.day} month={tile.month} label={tile.label} /> : null}
+        </span>
+        <span className="v3-lrow-main">
+          <span className="v3-row-t">{name}</span>
+          <span className="v3-row-m">{serviceRowMeta({ ...first, meta: undefined })}</span>
+          <ul className="v3-evt-sessions">
+            {card.sessions.map((row) => (
+              <li key={row.id}>
+                <Link href={`/services/${row.id}`} className="v3-evt-link">
+                  <span className="v3-lrow-main">
+                    <span className="v3-evt-time">
+                      <span className="v3-vh">{name}, </span>
+                      {formatClock(row.time) || 'Session'}
+                    </span>
+                    {row.meta ? <span className="v3-row-m">{row.meta}</span> : null}
+                    <RowFlags row={row} />
+                  </span>
+                  <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </span>
+      </div>
     </li>
   );
 }

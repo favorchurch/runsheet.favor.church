@@ -1,5 +1,6 @@
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import type { HomeEventCard, HomeService } from '../types';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
@@ -243,7 +244,7 @@ describe('loadHomeSections', () => {
       incomplete: true,
       items: [{ id: 4101, title: 'MNL Crowne · 9:00AM', summary: 'Sermon is now 45 min. Paolo Reyes, 12 min ago.', href: '/services/4101' }],
     });
-    expect(result.services.state === 'ready' && result.services.items.map((s) => s.id)).toEqual([4101, 4102, 4103]);
+    expect(result.services.state === 'ready' && result.services.items.map((s) => (s as HomeService).id)).toEqual([4101, 4102, 4103]);
   });
 
   it('one failed read beside reads with nothing unseen is incomplete, not the whole changes error', async () => {
@@ -268,6 +269,6 @@ describe('loadHomeSections', () => {
     store({ 4124: 5 });
     const declined = volunteerAssignments().map((a) => (a.attendanceId === 104 ? { ...a, status: 'declined' as const } : a));
     const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: declined, now: NOW });
-    expect(result.services.state === 'ready' && result.services.items[0].youServe).toBeUndefined();
+    expect(result.services.state === 'ready' && (result.services.items[0] as HomeService).youServe).toBeUndefined();
   });
 });

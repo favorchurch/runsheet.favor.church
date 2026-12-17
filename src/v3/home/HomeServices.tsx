@@ -11,11 +11,21 @@ import Link from 'next/link';
 import { Dot, MiniLoading, Streamed, Tag, type Streamable } from '@/v3/ui';
 import { LoadError } from '@/v3/roster/LoadError';
 import { AssignmentDate } from '@/v3/roster/parts';
-import { LATER_LIMIT, type HomeChange, type HomeService, type SectionData } from './types';
+import {
+  LATER_LIMIT,
+  isEventCard,
+  type HomeChange,
+  type HomeEventCard,
+  type HomeEventSession,
+  type HomeService,
+  type HomeServiceItem,
+  type SectionData,
+} from './types';
 
+type Flagged = Pick<HomeService, 'youServe' | 'changed' | 'unfilled' | 'teamOnly'>;
 
-function ServiceRow({ service: s, today }: { service: HomeService; today: string }) {
-  const flags = [
+function serviceFlags(s: Flagged) {
+  return [
     s.youServe !== undefined ? (
       <Tag key="serve" tone="quiet" icon={<UserIcon aria-hidden="true" className="v3-ic-s" />}>
         {s.youServe ? `You serve: ${s.youServe}` : 'You serve'}
@@ -42,6 +52,48 @@ function ServiceRow({ service: s, today }: { service: HomeService; today: string
       </Tag>
     ) : null,
   ].filter(Boolean);
+}
+
+/** One event, one card: each session time is its own link, with the flags of that session. */
+function EventCard({ card, today }: { card: HomeEventCard; today: string }) {
+  return (
+    <li className="v3-evt">
+      <div className="v3-evt-row">
+        <AssignmentDate date={card.date} today={today} />
+        <span className="v3-asg-body">
+          <span className="v3-row-t">{card.title}</span>
+          <ul className="v3-evt-sessions">
+            {card.sessions.map((session) => (
+              <EventSession key={session.id} session={session} title={card.title} />
+            ))}
+          </ul>
+        </span>
+      </div>
+    </li>
+  );
+}
+
+function EventSession({ session, title }: { session: HomeEventSession; title: string }) {
+  const flags = serviceFlags(session);
+  return (
+    <li>
+      <Link className="v3-evt-link" href={session.href}>
+        <span className="v3-evt-main">
+          <span className="v3-evt-time">
+            <span className="v3-vh">{title}, </span>
+            {session.time}
+          </span>
+          {flags.length ? <span className="v3-home-flags">{flags}</span> : null}
+        </span>
+        <ChevronRightIcon aria-hidden="true" className="v3-ic v3-row-chev" />
+      </Link>
+    </li>
+  );
+}
+
+
+function ServiceRow({ service: s, today }: { service: HomeService; today: string }) {
+  const flags = serviceFlags(s);
   return (
     <li>
       <Link className="v3-row v3-row-link" href={s.href}>
@@ -57,6 +109,12 @@ function ServiceRow({ service: s, today }: { service: HomeService; today: string
   );
 }
 
+const entryKey = (item: HomeServiceItem) => (isEventCard(item) ? item.key : item.id);
+
+function ServiceEntry({ item, today }: { item: HomeServiceItem; today: string }) {
+  return isEventCard(item) ? <EventCard card={item} today={today} /> : <ServiceRow service={item} today={today} />;
+}
+
 /** "Services you plan" (planners, with New service) or "Services you can view" (everyone else). */
 export function ServicesSection({
   services,
@@ -65,7 +123,7 @@ export function ServicesSection({
   newServiceHref,
   onReload,
 }: {
-  services: Streamable<SectionData<HomeService>>;
+  services: Streamable<SectionData<HomeServiceItem>>;
   canPlan: boolean;
   today: string;
   newServiceHref: string;
@@ -100,7 +158,7 @@ function ServicesBody({
   today,
   onReload,
 }: {
-  services: SectionData<HomeService>;
+  services: SectionData<HomeServiceItem>;
   canPlan: boolean;
   today: string;
   onReload?: () => void;
@@ -130,9 +188,7 @@ function ServicesBody({
           <>
             <h3 className="v3-group-h v3-group-first">Today</h3>
             <ul className="v3-rows v3-asg-rows">
-              {todays.map((s) => (
-                <ServiceRow key={s.id} service={s} today={today} />
-              ))}
+              {todays.map((s) => <ServiceEntry key={entryKey(s)} item={s} today={today} />)}
             </ul>
           </>
         ) : null}
@@ -140,9 +196,7 @@ function ServicesBody({
           <>
             <h3 className={todays.length ? 'v3-group-h' : 'v3-group-h v3-group-first'}>Coming up</h3>
             <ul className="v3-rows v3-asg-rows">
-              {later.map((s) => (
-                <ServiceRow key={s.id} service={s} today={today} />
-              ))}
+              {later.map((s) => <ServiceEntry key={entryKey(s)} item={s} today={today} />)}
             </ul>
           </>
         ) : null}
