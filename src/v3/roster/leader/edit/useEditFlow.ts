@@ -2,7 +2,6 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GridOccurrence, PickerCandidate, PickerResult, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
-import { WRITE_READ_FAILED } from '@/lib/v3/roster/leader/write/writeMessages';
 import type { LeaderWriteData, LeaderWriteFailure, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import type { LeaderEditTarget } from '../types';
@@ -10,6 +9,7 @@ import {
   availabilityOf,
   destinationsFor,
   FREE,
+  LOST_ANSWER,
   newRequestId,
   outcomeOf,
   placeLine,
@@ -120,6 +120,8 @@ export function useEditFlow({ target, services, online, onDone, initialStep, ini
   const team = target.team;
   const [step, setStep] = useState<Step>(() => initialStep ?? firstStep(target));
   const inflight = useRef(false);
+  /** Something may have been saved in Rock, so closing reads the roster again. */
+  const applied = useRef(false);
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -344,6 +346,8 @@ export function useEditFlow({ target, services, online, onDone, initialStep, ini
       });
       return;
     }
+    // Anything that may have reached Rock means the views must read it again, whichever way the leader leaves.
+    if (outcome.kind === 'stale' || outcome.kind === 'unsent' || (outcome.kind === 'retry' && outcome.maybeApplied)) applied.current = true;
     setStep({ kind: 'failed', change, id, override, outcome });
   };
 
@@ -358,12 +362,11 @@ export function useEditFlow({ target, services, online, onDone, initialStep, ini
       if (result.ok) onDone({ reload: true, message: savedMessage(change) });
       else land(change, id, override, result);
     } catch {
-      if (alive.current)
-        land(change, id, override, {
-          ok: false,
-          kind: 'read-failed',
-          error: WRITE_READ_FAILED,
-        });
+      // No answer came back, so the change may have been saved: it is asked again under the same id.
+      if (alive.current) {
+        applied.current = true;
+        setStep({ kind: 'failed', change, id, override, outcome: LOST_ANSWER });
+      }
     } finally {
       inflight.current = false;
     }
@@ -401,9 +404,7 @@ export function useEditFlow({ target, services, online, onDone, initialStep, ini
   const busy = step.kind === 'saving';
   const close = () => {
     if (inflight.current) return;
-    onDone({
-      reload: step.kind === 'failed' && (step.outcome.kind === 'stale' || step.outcome.kind === 'unsent'),
-    });
+    onDone({ reload: applied.current });
   };
 
   const { title, context } = useMemo(() => describe(step, target), [step, target]);

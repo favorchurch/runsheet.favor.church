@@ -143,13 +143,14 @@ function PickStep({ flow }: { flow: EditFlow }) {
             </p>
             <Button onClick={flow.retryPeople}>Try again</Button>
           </div>
-        ) : rows ? (
+        ) : rows && !(empty && people.loading) ? (
           <div className={cx(people.loading && 'v3-le-stale')}>
             {rows.team.length ? <Section title="Team members" rows={rows.team} flow={flow} /> : null}
             {rows.guests.length ? <Section title="Guests in Rock" rows={rows.guests} flow={flow} /> : null}
             {!guestsAsked ? <p className="v3-le-muted">Search by name to find a guest in Rock.</p> : null}
-            {empty && searching ? <p className="v3-le-muted">No matches. Try another name.</p> : null}
-            {empty && !searching ? <p className="v3-le-muted">This team has no one else to list.</p> : null}
+            {/* An empty list only counts once Rock has answered for what is typed now. */}
+            {empty && !people.loading && searching ? <p className="v3-le-muted">No matches. Try another name.</p> : null}
+            {empty && !people.loading && !searching ? <p className="v3-le-muted">This team has no one else to list.</p> : null}
             {people.result?.truncated ? <p className="v3-le-muted">More people matched than are listed. Narrow the search.</p> : null}
           </div>
         ) : (
@@ -172,6 +173,7 @@ function Section({ title, rows, flow }: { title: string; rows: PickerRow[]; flow
 }
 
 function TimeStep({ flow }: { flow: EditFlow }) {
+  if (!flow.timeOptions.some((o) => o.cells.length > 0)) return <p className="v3-le-muted">No positions are rostered on this day.</p>;
   return (
     <div className="v3-le-sec">
       {flow.timeOptions.map((o) => (

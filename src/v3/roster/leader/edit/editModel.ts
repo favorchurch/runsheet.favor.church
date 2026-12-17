@@ -189,7 +189,7 @@ export function savedMessage(change: Change): string {
 /** Where a refused or failed write leads. */
 export type Outcome =
   /** Nothing applied: ask again under the same request id. */
-  | { kind: 'retry'; title: string; message: string }
+  | { kind: 'retry'; title: string; message: string; /** No answer came back: the change may have been saved. */ maybeApplied?: boolean }
   /** Another assignment overlaps: back to the review with the warning, and an explicit override. */
   | { kind: 'conflict'; lines: string[] }
   /** A blackout: the change cannot go ahead. */
@@ -271,6 +271,14 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
       };
   }
 }
+
+/** The answer never arrived. The change may have landed, so the roster is read again when the leader leaves. */
+export const LOST_ANSWER: Extract<Outcome, { kind: 'retry' }> = {
+  kind: 'retry',
+  title: 'Couldn’t reach Rock',
+  message: 'We did not hear back from Rock, so the change may have been saved. Try again, or close to see where the roster stands.',
+  maybeApplied: true,
+};
 
 let counter = 0;
 
