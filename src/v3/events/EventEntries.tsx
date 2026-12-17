@@ -4,37 +4,38 @@ import { CalendarDaysIcon, LightBulbIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
-import { CreateEventForm, allowedEventCampuses } from '@/components/runsheet/CreateEventForm';
-import { EventSuggestionsPanel } from '@/components/runsheet/EventSuggestionsPanel';
-import { SuggestEventForm } from '@/components/runsheet/SuggestEventButton';
+import toast from 'react-hot-toast';
+import { eventPermissions } from '@/lib/eventPermissions';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { countPendingEventSuggestions } from '@/server-actions/eventSuggestions';
+import {
+  countPendingEventSuggestions,
+  listEventSuggestions,
+  resolveEventSuggestion,
+  suggestEvent,
+} from '@/server-actions/eventSuggestions';
+import { rockCreateEventRunsheets } from '@/server-actions/rockCreateEventRunsheets';
+import { rockSearchEvents } from '@/server-actions/rockSearchEvents';
 import { Button, Dialog } from '@/v3/ui';
-import type { EventAccess } from './access';
+import { V3CreateEventForm, V3EventSuggestionsPanel, V3SuggestEventForm } from './EventForms';
 import type { EventEntryUi, EventPermissions } from './types';
 
 /**
- * The #149 non-Sunday event flows inside V3: the classic SuggestEventForm, CreateEventForm and
- * EventSuggestionsPanel mounted in V3 dialogs. Same components, same server actions.
+ * The #149 non-Sunday event flows inside V3: the V3 create, suggest and review forms in V3 dialogs.
+ * They share their hooks, rules and server actions with the classic forms on /create.
  */
-const NONE: EventPermissions = { suggestCampuses: [], reviewCampuses: [], canCreateEvent: false, createScope: [], homeCampus: null };
+export { eventPermissions };
 
-/** The same rules as the classic RunsheetManager (growOnly, templateCampuses, suggestCampuses, Special event). */
-export function eventPermissions(access?: EventAccess | null): EventPermissions {
-  if (!access) return NONE;
-  const growOnly = !access.fullEditor;
-  return {
-    suggestCampuses: growOnly ? allowedEventCampuses(access.viewScope) : [],
-    reviewCampuses: growOnly ? [] : allowedEventCampuses(access.editScope),
-    canCreateEvent: access.canEdit && !growOnly && access.editScope.length > 0,
-    createScope: access.editScope,
-    homeCampus: access.homeCampus,
-  };
-}
+const CREATE_ACTIONS = { searchEvents: rockSearchEvents, createEventRunsheets: rockCreateEventRunsheets };
+const SUGGEST_ACTIONS = { searchEvents: rockSearchEvents, suggestEvent };
+const REVIEW_ACTIONS = { listEventSuggestions, resolveEventSuggestion };
+/** Outcomes followed by navigation go to the app-wide toaster, which survives the route change. */
+const announce = (message: string) => {
+  toast.success(message);
+};
 
 const servicePath = (channelId: number) => `/services/${channelId}`;
 
-/** Suggest an event (viewers, view-only and Grow editors): opens the classic suggest form. */
+/** Suggest an event (viewers, view-only and Grow editors): opens the suggest form. */
 export function SuggestEventEntry({ permissions }: { permissions: EventPermissions }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -49,7 +50,8 @@ export function SuggestEventEntry({ permissions }: { permissions: EventPermissio
         Suggest an event
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Suggest an event" size="wide">
-        <SuggestEventForm
+        <V3SuggestEventForm
+          actions={SUGGEST_ACTIONS}
           campuses={permissions.suggestCampuses}
           homeCampus={permissions.homeCampus}
           onOpenSession={(channelId) => {
@@ -62,7 +64,7 @@ export function SuggestEventEntry({ permissions }: { permissions: EventPermissio
   );
 }
 
-/** Special event (full editors): opens the classic event create form. */
+/** Special event (full editors): opens the event create form. */
 export function SpecialEventEntry({ permissions }: { permissions: EventPermissions }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -81,7 +83,9 @@ export function SpecialEventEntry({ permissions }: { permissions: EventPermissio
         Special event
       </Button>
       <Dialog open={open} onClose={() => setOpen(false)} title="Special event" size="wide">
-        <CreateEventForm
+        <V3CreateEventForm
+          actions={CREATE_ACTIONS}
+          announce={announce}
           runsheetCampuses={permissions.createScope}
           homeCampus={permissions.homeCampus}
           onCreated={(channelId) => openService(channelId)}
@@ -114,7 +118,7 @@ export function PendingSuggestionsPanel({
   if (campuses.length === 0) return null;
   return (
     <div id="event-suggestions" className="v3-events-panel" ref={panelRef}>
-      <EventSuggestionsPanel campuses={campuses} onLoaded={() => {
+      <V3EventSuggestionsPanel actions={REVIEW_ACTIONS} announce={announce} campuses={campuses} onLoaded={() => {
         if (arrival.current && window.location.hash === '#event-suggestions') panelRef.current?.scrollIntoView();
         arrival.current = false;
       }} onAccepted={(channelId) => router.push(servicePath(channelId))} />

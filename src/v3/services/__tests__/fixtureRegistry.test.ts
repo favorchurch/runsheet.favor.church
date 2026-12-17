@@ -17,6 +17,7 @@ import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
+import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -41,6 +42,7 @@ describe('fixture registry', () => {
     editorMotionFixtures,
     reorderFixtures,
     uiFixtures,
+    eventFormFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -72,6 +74,12 @@ describe('fixture registry', () => {
     ];
     expect(Object.keys(reorderFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(reorderFixtures[id]);
+  });
+
+  it('serves the event form renders cards-event-create, cards-event-suggest and cards-event-review', () => {
+    const ids = ['cards-event-create', 'cards-event-suggest', 'cards-event-review'];
+    expect(Object.keys(eventFormFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(eventFormFixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {

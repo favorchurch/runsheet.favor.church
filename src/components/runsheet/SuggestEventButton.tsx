@@ -1,29 +1,16 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React from 'react';
 import { HiCheckCircle, HiLightBulb } from 'react-icons/hi2';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { getCampusTodayIso, normalizeSessionTime, type EventMatch } from '@/lib/runsheetEvents';
+import type { EventMatch } from '@/lib/runsheetEvents';
 import { rockSearchEvents } from '@/server-actions/rockSearchEvents';
-import { suggestEvent, type SuggestEventResult } from '@/server-actions/eventSuggestions';
+import { suggestEvent } from '@/server-actions/eventSuggestions';
+import { MAX_EVENT_SESSIONS } from '@/v3/events/useCreateEventForm';
+import { useSuggestEventForm, useSuggestMatch } from '@/v3/events/useSuggestEvent';
 import { EventMatchList } from './EventMatchList';
 
-const SEARCH_DEBOUNCE_MS = 250;
-const MAX_SESSIONS = 12;
-const SUGGEST_FAILED = 'Could not send the suggestion. Please try again.';
-
-function confirmationMessage(result: SuggestEventResult, campus: string, fallbackTitle: string): string {
-  const label = `"${result.suggestion?.title ?? fallbackTitle}"`;
-  return result.existing
-    ? `${label} is already awaiting review by ${campus} editors. The session times and venue you just entered were not added.`
-    : `Suggestion sent. ${campus} editors will review ${label}.`;
-}
-
-type SendState =
-  | { type: 'idle' }
-  | { type: 'sending' }
-  | { type: 'done'; message: string }
-  | { type: 'error'; message: string };
+const ACTIONS = { searchEvents: rockSearchEvents, suggestEvent };
 
 export interface SuggestEventButtonProps {
   /** A Rock event occurrence from the event search. */
@@ -35,50 +22,9 @@ export interface SuggestEventButtonProps {
  * without a runsheet. Renders nothing when no session has a usable time.
  */
 export function SuggestEventButton({ match }: SuggestEventButtonProps) {
-  const pending = match.sessions.filter((s) => !s.hasRunsheet);
-  const sessionTimes = pending
-    .map((s) => s.normalizedTime || s.time)
-    .filter((t) => Boolean(normalizeSessionTime(t)));
-  const scheduleId = pending.find((s) => s.scheduleId != null)?.scheduleId;
-
-  const [state, setState] = useState<SendState>({ type: 'idle' });
-  const sendingRef = useRef(false);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
+  const { sessionTimes, state, suggest } = useSuggestMatch(match, suggestEvent);
 
   if (sessionTimes.length === 0) return null;
-
-  const handleClick = async () => {
-    if (sendingRef.current) return;
-    sendingRef.current = true;
-    setState({ type: 'sending' });
-    try {
-      const result = await suggestEvent({
-        campus: match.campus,
-        title: match.title,
-        date: match.date,
-        sessionTimes,
-        venue: match.venue ?? undefined,
-        source: 'rock',
-        sourceRef: scheduleId != null ? String(scheduleId) : undefined,
-      });
-      if (!mountedRef.current) return;
-      setState(
-        result.success
-          ? { type: 'done', message: confirmationMessage(result, match.campus, match.title) }
-          : { type: 'error', message: result.error || SUGGEST_FAILED },
-      );
-    } catch {
-      if (mountedRef.current) setState({ type: 'error', message: SUGGEST_FAILED });
-    } finally {
-      sendingRef.current = false;
-    }
-  };
 
   if (state.type === 'done') {
     return (
@@ -96,7 +42,7 @@ export function SuggestEventButton({ match }: SuggestEventButtonProps) {
     <div className="flex flex-col items-end gap-1 shrink-0">
       <button
         type="button"
-        onClick={handleClick}
+        onClick={suggest}
         disabled={state.type === 'sending'}
         aria-label={`Suggest this event: ${match.title}`}
         className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
@@ -120,125 +66,21 @@ export interface SuggestEventFormProps {
   onOpenSession: (channelId: number) => void;
 }
 
-function parseSessionTimes(raw: string): { times: string[]; invalid: string | null } {
-  const parts = raw
-    .split(',')
-    .map((t) => t.trim())
-    .filter(Boolean);
-  const invalid = parts.find((t) => !normalizeSessionTime(t)) ?? null;
-  return { times: parts, invalid };
-}
-
 /**
  * Event search plus a typed suggestion form for viewers. Matching Rock events
  * carry their own "Suggest this event" button; existing runsheets open.
+ * The classic view; its V3 counterpart is V3SuggestEventForm.
  */
 export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }: SuggestEventFormProps) {
-  const initialCampus: RunsheetCampusCode | '' =
-    homeCampus && campuses.includes(homeCampus) ? homeCampus : campuses[0] ?? '';
-  const [campus, setCampus] = useState<RunsheetCampusCode | ''>(initialCampus);
-  const [title, setTitle] = useState('');
-  const [date, setDate] = useState(() => (initialCampus ? getCampusTodayIso(initialCampus) : ''));
-  const [dateTouched, setDateTouched] = useState(false);
-  const [timesText, setTimesText] = useState('');
-  const [venue, setVenue] = useState('');
-  const [send, setSend] = useState<SendState>({ type: 'idle' });
-
-  const [matches, setMatches] = useState<EventMatch[]>([]);
-  const [isSearching, setIsSearching] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  const searchRequestIdRef = useRef(0);
-  const sendingRef = useRef(false);
-  const mountedRef = useRef(true);
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    const trimmedTitle = title.trim();
-    if (!campus || !(trimmedTitle.length > 0 || (dateTouched && date))) {
-      searchRequestIdRef.current += 1;
-      setMatches([]);
-      setHasSearched(false);
-      setIsSearching(false);
-      setSearchError(null);
-      return;
-    }
-
-    const reqId = ++searchRequestIdRef.current;
-    setIsSearching(true);
-    setSearchError(null);
-    const timer = setTimeout(async () => {
-      try {
-        const res = await rockSearchEvents({ campus, query: trimmedTitle, date: date || undefined });
-        if (searchRequestIdRef.current !== reqId) return;
-        setMatches(res.success ? res.matches || [] : []);
-        setSearchError(res.success ? null : res.error || 'Could not search events.');
-      } catch (err) {
-        if (searchRequestIdRef.current !== reqId) return;
-        setMatches([]);
-        setSearchError(err instanceof Error ? err.message : 'Could not search events.');
-      } finally {
-        if (searchRequestIdRef.current === reqId) {
-          setHasSearched(true);
-          setIsSearching(false);
-        }
-      }
-    }, SEARCH_DEBOUNCE_MS);
-    return () => clearTimeout(timer);
-  }, [campus, title, date, dateTouched]);
-
-  const parsed = useMemo(() => parseSessionTimes(timesText), [timesText]);
-  const tooManySessions = parsed.times.length > MAX_SESSIONS;
-  const canSubmit =
-    send.type !== 'sending' &&
-    Boolean(campus) &&
-    title.trim().length > 0 &&
-    Boolean(date) &&
-    parsed.times.length > 0 &&
-    !parsed.invalid &&
-    !tooManySessions;
-
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!canSubmit || !campus || sendingRef.current) return;
-    sendingRef.current = true;
-    setSend({ type: 'sending' });
-    try {
-      const result = await suggestEvent({
-        campus,
-        title: title.trim(),
-        date,
-        sessionTimes: parsed.times,
-        venue: venue.trim() || undefined,
-        source: 'runsheet',
-      });
-      if (!mountedRef.current) return;
-      if (result.success) {
-        setSend({ type: 'done', message: confirmationMessage(result, campus, title.trim()) });
-        setTitle('');
-        setTimesText('');
-        setVenue('');
-      } else {
-        setSend({ type: 'error', message: result.error || SUGGEST_FAILED });
-      }
-    } catch {
-      if (mountedRef.current) setSend({ type: 'error', message: SUGGEST_FAILED });
-    } finally {
-      sendingRef.current = false;
-    }
-  };
+  const form = useSuggestEventForm({ campuses, homeCampus, actions: ACTIONS });
+  const { campus, title, date, timesText, venue, send, matches, isSearching, hasSearched, searchError, parsed, tooManySessions, canSubmit } = form;
 
   const fieldClass =
     'w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-600 focus:outline-none';
 
   return (
     <form
-      onSubmit={handleSubmit}
+      onSubmit={form.submit}
       data-testid="suggest-event-form"
       className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-3"
     >
@@ -266,11 +108,7 @@ export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }:
             <select
               id="suggest-campus"
               value={campus}
-              onChange={(e) => {
-                setCampus(e.target.value as RunsheetCampusCode);
-                setMatches([]);
-                setHasSearched(false);
-              }}
+              onChange={(e) => form.changeCampus(e.target.value as RunsheetCampusCode)}
               className={fieldClass}
             >
               {campuses.map((code) => (
@@ -289,10 +127,7 @@ export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }:
             id="suggest-date"
             type="date"
             value={date}
-            onChange={(e) => {
-              setDateTouched(true);
-              setDate(e.target.value);
-            }}
+            onChange={(e) => form.changeDate(e.target.value)}
             className={fieldClass}
           />
         </div>
@@ -306,7 +141,7 @@ export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }:
           id="suggest-title"
           type="text"
           value={title}
-          onChange={(e) => setTitle(e.target.value)}
+          onChange={(e) => form.setTitle(e.target.value)}
           placeholder="e.g., Good Friday Service, Prayer Night"
           className={fieldClass}
         />
@@ -330,7 +165,7 @@ export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }:
             id="suggest-times"
             type="text"
             value={timesText}
-            onChange={(e) => setTimesText(e.target.value)}
+            onChange={(e) => form.setTimesText(e.target.value)}
             placeholder="e.g., 9AM, 11:30AM, 7PM"
             className={fieldClass}
           />
@@ -340,7 +175,7 @@ export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }:
             </p>
           )}
           {tooManySessions && (
-            <p className="mt-1 text-xs font-medium text-rose-600">An event can have at most {MAX_SESSIONS} sessions.</p>
+            <p className="mt-1 text-xs font-medium text-rose-600">An event can have at most {MAX_EVENT_SESSIONS} sessions.</p>
           )}
         </div>
         <div>
@@ -351,7 +186,7 @@ export function SuggestEventForm({ campuses, homeCampus = null, onOpenSession }:
             id="suggest-venue"
             type="text"
             value={venue}
-            onChange={(e) => setVenue(e.target.value)}
+            onChange={(e) => form.setVenue(e.target.value)}
             placeholder="e.g., Main Auditorium"
             className={fieldClass}
           />

@@ -4,6 +4,7 @@ import { loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { plannerCampuses } from '@/lib/v3/services/servicePermissions';
 import { requireV3User } from '@/v3/signin/gate';
 
+jest.mock('@/v3/events/events.css', () => ({}));
 jest.mock('@/v3/home/home.css', () => ({}));
 jest.mock('@/v3/roster/roster.css', () => ({}));
 jest.mock('@/v3/ui/mini-loading.css', () => ({}));
