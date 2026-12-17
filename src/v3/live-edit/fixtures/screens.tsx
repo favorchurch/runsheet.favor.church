@@ -462,8 +462,6 @@ export function R6Screen(options: R6Options) {
   const [serviceId, setServiceId] = useState<ServiceId>(() => (options.entry === 'tab' ? tabDefault(options) : (options.service ?? 'sun9')));
   const [picked, setPicked] = useState(false);
   const { user, rosterCount } = USERS[role];
-  // A template keeps Services highlighted; any open service highlights the Runsheet tab (13.1).
-  const current = SERVICES[serviceId].schedule.dateKey === null ? 'services' : 'runsheet';
   const onPick = (id: number) => {
     const next = (Object.keys(SERVICES) as ServiceId[]).find((key) => SERVICES[key].id === id);
     if (!next || next === serviceId) return;
@@ -471,7 +469,7 @@ export function R6Screen(options: R6Options) {
     setServiceId(next);
   };
   return (
-    <AppShell user={user} rosterCount={rosterCount} current={current}>
+    <AppShell user={user} rosterCount={rosterCount} current="services">
       {/* A new service is a new visit, as on the real route. */}
       <Workspace key={serviceId} options={options} serviceId={serviceId} picked={picked} onPick={onPick} />
     </AppShell>
@@ -481,7 +479,7 @@ export function R6Screen(options: R6Options) {
 /** R6-P18 "No service today": the revision 5 empty state, unchanged. */
 export function R6NoServiceToday() {
   return (
-    <AppShell user={MARA} rosterCount={1} current="runsheet">
+    <AppShell user={MARA} rosterCount={1} current="services">
       <NoServiceToday next={{ title: 'Sunday Service', dateKey: '2026-12-20', time: '9:00 AM' }} />
     </AppShell>
   );
@@ -490,7 +488,7 @@ export function R6NoServiceToday() {
 /** R6-P19 "Loading": the workspace header of the running service over the timeline skeleton. */
 export function R6Loading() {
   return (
-    <AppShell user={MARA} rosterCount={1} current="runsheet">
+    <AppShell user={MARA} rosterCount={1} current="services">
       <WorkspaceSkeleton
         back={false}
         title={

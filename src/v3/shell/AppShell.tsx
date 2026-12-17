@@ -48,14 +48,10 @@ function NavMark({ current }: { current: ActiveNavigation }) {
 function NavLinks({ current, rosterCount, liveHref }: { current: ActiveNavigation; rosterCount: number; liveHref: string | null }) {
   return (
     <>
-      {DESTINATIONS.map(({ id, label, href, Icon, prefetch }) => (
+      {DESTINATIONS.map(({ id, label, href, Icon }) => (
         <Link
           key={id}
           href={href}
-          // Not from the tab itself or an open service: each save there clears the router cache and
-          // visible links prefetch again, which would render the whole tab once per save. `false` because
-          // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
-          prefetch={prefetch && current !== id && current !== 'live-runsheet'}
           className="v3-tab"
           title={label}
           aria-current={current === id ? 'page' : undefined}

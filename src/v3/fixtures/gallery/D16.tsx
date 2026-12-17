@@ -6,7 +6,6 @@ import {
   CheckIcon,
   ChevronDownIcon,
   ChevronUpIcon,
-  DocumentTextIcon,
   EllipsisHorizontalIcon,
   EyeIcon,
   HomeIcon,
@@ -36,7 +35,6 @@ const NAV = [
   { id: 'home', label: 'Home', Icon: HomeIcon },
   { id: 'roster', label: 'Roster', Icon: CalendarIcon },
   { id: 'services', label: 'Services', Icon: QueueListIcon },
-  { id: 'runsheet', label: 'Runsheet', Icon: DocumentTextIcon },
 ] as const;
 
 const VIEWS = ['All', 'Platform', 'Band', 'Screens', 'Broadcast', 'Lighting', 'Audio'];
