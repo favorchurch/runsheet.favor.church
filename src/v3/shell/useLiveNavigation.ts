@@ -43,8 +43,8 @@ export function useLiveNavigation(
     let generation = 0;
     let timer: number | undefined;
     const canRead = () => current && !document.hidden && navigator.onLine;
-    function schedule(services: TodayService[], checkedAt: Date) {
-      if (canRead()) timer = window.setTimeout(refresh, nextRefresh(services, checkedAt));
+    function schedule(delay: number) {
+      if (canRead()) timer = window.setTimeout(refresh, delay);
     }
     async function refresh() {
       if (!canRead() || pending) return;
@@ -59,12 +59,12 @@ export function useLiveNavigation(
         setRead({ campus: scopeCampus, services });
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
-        schedule(services, checkedAt);
+        schedule(nextRefresh(services, checkedAt));
       } catch {
         if (!canRead() || requestGeneration !== generation) return;
-        const checkedAt = new Date();
+        // Fail closed while refreshing promptly; an error is not a confirmed empty day.
         setRead(null);
-        schedule([], checkedAt);
+        schedule(SERVICE_DAY_REFRESH_MS);
       } finally {
         pending = false;
         // Reconnect may have arrived during the invalidated request.

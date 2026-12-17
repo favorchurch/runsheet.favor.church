@@ -148,3 +148,31 @@ it('clears automatic Live when going offline and ignores the old in-flight read'
     online.mockRestore();
   }
 });
+
+it('hides an unverified shortcut and retries a transient error after 15 seconds', async () => {
+  const read = jest.fn()
+    .mockResolvedValueOnce([manila])
+    .mockRejectedValueOnce(new Error('Could not verify live service windows.'))
+    .mockResolvedValueOnce([manila]);
+  render(show(read, <p>Current view</p>));
+  await act(async () => {});
+  expect(links()).toHaveLength(2);
+  await act(async () => { jest.advanceTimersByTime(15_000); });
+  expect(links()).toHaveLength(0);
+  await act(async () => { jest.advanceTimersByTime(14_999); });
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => { jest.advanceTimersByTime(1); });
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(links()).toHaveLength(2);
+});
+
+it('uses the slower discovery cadence for a confirmed empty service day', async () => {
+  const read = jest.fn().mockResolvedValue([]);
+  render(show(read, <p>Current view</p>));
+  await act(async () => {});
+  await act(async () => { jest.advanceTimersByTime(119_999); });
+  expect(read).toHaveBeenCalledTimes(1);
+  await act(async () => { jest.advanceTimersByTime(1); });
+  expect(read).toHaveBeenCalledTimes(2);
+  expect(links()).toHaveLength(0);
+});

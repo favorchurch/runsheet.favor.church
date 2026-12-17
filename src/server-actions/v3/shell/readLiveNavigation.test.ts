@@ -76,3 +76,22 @@ it('does not enumerate Rock channels without runsheet access', async () => {
   await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
   expect(list).not.toHaveBeenCalled();
 });
+
+it('distinguishes a denied channel from an uncertain authorization check', async () => {
+  list.mockResolvedValueOnce([manila]).mockResolvedValueOnce([manila]);
+  authorize.mockResolvedValueOnce({ allowed: false, error: 'No access', notFound: true })
+    .mockResolvedValueOnce({ allowed: false, error: 'Could not verify access' });
+  await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
+  await expect(readLiveNavigation('MNL')).rejects.toThrow('Could not verify live service windows.');
+  expect(window).not.toHaveBeenCalled();
+});
+
+it('rejects an uncertain empty result when a window read fails transiently', async () => {
+  list.mockResolvedValueOnce([manila]);
+  authorize.mockResolvedValueOnce({
+    allowed: true, channelName: manila.Name, canEdit: false, session: {} as never,
+    actor: { personId: 1, displayName: 'Demo' },
+  });
+  window.mockRejectedValueOnce(new Error('Rock timed out'));
+  await expect(readLiveNavigation('MNL')).rejects.toThrow('Could not verify live service windows.');
+});
