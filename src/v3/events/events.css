@@ -86,7 +86,7 @@
   display: grid;
   gap: var(--s1);
   min-width: 0;
-  flex: 1 1 12rem;
+  flex: 1 1 calc(var(--s7) * 4);
 }
 .v3 .v3-ev-title {
   display: flex;
@@ -129,7 +129,7 @@
   align-items: flex-start;
   gap: var(--s1);
   margin: 0;
-  max-width: 20rem;
+  max-width: calc(var(--s6) * 10);
   font-size: var(--t-s);
   font-weight: 700;
   color: var(--ok);
@@ -159,7 +159,7 @@
   margin-top: var(--s5);
 }
 .v3 .v3-ev-time > .v3-field {
-  flex: 1 1 10rem;
+  flex: 1 1 calc(var(--s6) * 5);
 }
 .v3 .v3-ev-check {
   display: flex;
@@ -178,8 +178,8 @@
 }
 .v3 .v3-ev-check input {
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: var(--ic);
+  height: var(--ic);
   margin-top: 2px;
   accent-color: var(--ink);
 }

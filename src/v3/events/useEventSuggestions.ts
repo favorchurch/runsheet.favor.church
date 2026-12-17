@@ -123,4 +123,3 @@ export function useEventSuggestions({
 
   return { suggestions, busyId, rowErrors, resolve };
 }
-
