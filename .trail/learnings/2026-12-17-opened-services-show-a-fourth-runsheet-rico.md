@@ -21,12 +21,12 @@ touches:
 ---
 
 ## Decided
-The bottom bar has three tabs by default. A fourth "Runsheet" tab shows only while a service is open and hides when the person leaves it (Rico, 2026-12-17). It reuses the contextual shortcut from the live navigation work instead of a new tab, labelled Runsheet for an opened service and Live Runsheet for a running service found on its own.
+The bottom bar has three tabs by default. A fourth "Runsheet" tab shows only while a service is open. Leaving the opened service removes its selected-service shortcut, but while a service is running the shell can still show an automatically discovered live shortcut on other routes, so the fourth tab does not always hide when the person leaves an opened service (Rico, 2026-12-17). It reuses the contextual shortcut from the live navigation work instead of a new tab, labelled Runsheet for an opened service and Live Runsheet for a running service found on its own.
 
 ## Tried and ruled out
 A permanent Runsheet tab: Rico removed it because it duplicated the way into a runsheet from Services and Home.
 
 ## Watch out
-The fixture gallery cannot show the fourth tab, because no fixture sets the shell's live-nav scope. For before/after screenshots, use a throwaway dev page that sets the scope and call history.pushState to the service path so the current-tab marker lines up. Delete the page before committing.
+The fixture gallery cannot show the fourth tab, because no fixture sets the shell's live-nav scope, and its AppShell does not pass a readLiveNav reader. Without that reader, useLiveNavigation returns null, so setting the scope alone cannot produce the screenshot. For before/after screenshots, use a throwaway dev page that sets the scope, passes a readLiveNav reader to AppShell, and calls history.pushState to the service path so the current-tab marker lines up. Delete the page before committing.
 
 In the code: src/v3/shell/AppShell.tsx (NavLinks, selected), useShellLiveNavScope in src/v3/shell/ShellContext.tsx.
