@@ -23,7 +23,8 @@ export function earlierSummary(elapsed: ReadonlyArray<Planned>): string {
   return `${count} ${count === 1 ? 'activity' : 'activities'}, ${formatClock(start)} to ${formatClock(end)}`;
 }
 
-/** The thin line between elapsed and upcoming activities of a running service. */
-export function campusTimeLine(minutes: number, campusName: string): string {
-  return `${formatClock(Math.floor(minutes))} ${campusName} time. Activities above were planned for earlier.`;
+/** The campus clock label, with context when activities have elapsed. */
+export function campusTimeLine(minutes: number, campusName: string, elapsed: number): string {
+  const time = `${formatClock(Math.floor(minutes))} ${campusName} time.`;
+  return elapsed > 0 ? `${time} Activities above were planned for earlier.` : time;
 }

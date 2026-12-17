@@ -456,7 +456,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
   const picked = props.picked;
   useLayoutEffect(() => {
-    const line = hideEarlier ? earlierRef.current : nowRef.current;
+    const line = running ? (hideEarlier ? earlierRef.current : nowRef.current) : null;
     if (line) {
       const header = headerRef.current?.offsetHeight ?? 0;
       window.scrollTo(0, Math.max(0, line.getBoundingClientRect().top + window.scrollY - header - (hideEarlier ? 0 : ONE_EARLIER_ROW)));
@@ -1048,10 +1048,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     ) : null;
 
   const nowLine =
-    elapsed > 0 && clock ? (
+    clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd ? (
       <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
-        <span>{campusTimeLine(clock.minutes, campusName ?? '')}</span>
+        <span>{campusTimeLine(clock.minutes, campusName ?? '', elapsed)}</span>
       </li>
     ) : null;
 
