@@ -148,8 +148,15 @@
 .v3 .v3-ev-time {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-end;
+  align-items: flex-start;
   gap: var(--s2);
+}
+/* The row's buttons line up with the input, below its one-line label, whether or not an error shows. */
+.v3 .v3-ev-time .v3-lab {
+  line-height: calc(var(--s5) - var(--s1));
+}
+.v3 .v3-ev-time > .v3-btn {
+  margin-top: var(--s5);
 }
 .v3 .v3-ev-time > .v3-field {
   flex: 1 1 10rem;
