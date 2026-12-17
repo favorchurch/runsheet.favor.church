@@ -18,6 +18,7 @@ import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
+import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -43,6 +44,7 @@ describe('fixture registry', () => {
     reorderFixtures,
     uiFixtures,
     eventFormFixtures,
+    n267Fixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -80,6 +82,12 @@ describe('fixture registry', () => {
     const ids = ['cards-event-create', 'cards-event-suggest', 'cards-event-review'];
     expect(Object.keys(eventFormFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(eventFormFixtures[id]);
+  });
+
+  it('serves the contextual Runsheet tab renders N267-services, -upcoming, -live, -ended and the collapsed rails', () => {
+    const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed'];
+    expect(Object.keys(n267Fixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {
