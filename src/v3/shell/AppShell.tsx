@@ -10,6 +10,9 @@ import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { useServicesScrollReturn } from './scrollMemory';
 import { ShellContext, type ShellContextValue } from './ShellContext';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { LiveNavScope, ReadLiveNav } from './liveNavigation';
+import { useLiveNavigation } from './useLiveNavigation';
 import type { ShellUser } from './shellUser';
 
 export interface AppShellProps {
@@ -21,6 +24,9 @@ export interface AppShellProps {
   initialCollapsed?: boolean;
   /** Overrides the destination taken from the URL (fixtures render outside the real routes). */
   current?: DestinationId | null;
+  homeCampus?: RunsheetCampusCode | null;
+  /** Injected by the authenticated layout; static gallery fixtures omit the reader. */
+  readLiveNav?: ReadLiveNav;
 }
 
 function countLabel(count: number): string {
@@ -36,30 +42,34 @@ function NavMark({ current }: { current: DestinationId | null }) {
   return <span className="v3-mark" aria-hidden="true" data-none={index < 0 ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
 }
 
-function NavLinks({ current, rosterCount }: { current: DestinationId | null; rosterCount: number }) {
+function NavLinks({ current, rosterCount, liveHref }: { current: DestinationId | null; rosterCount: number; liveHref?: string | null }) {
   return (
     <>
-      {DESTINATIONS.map(({ id, label, href, Icon, prefetch }) => (
-        <Link
-          key={id}
-          href={href}
-          // Not from the tab itself or an open service: each save there clears the router cache and
-          // visible links prefetch again, which would render the whole tab once per save. `false` because
-          // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
-          prefetch={prefetch && current !== id}
-          className="v3-tab"
-          title={label}
-          aria-current={current === id ? 'page' : undefined}
-        >
-          <Icon aria-hidden="true" className="v3-ic-l" />
-          <span className="v3-lbl">{label}</span>
-          {id === 'roster' && rosterCount > 0 ? (
-            <span className="v3-count" aria-label={countLabel(rosterCount)}>
-              {rosterCount}
-            </span>
-          ) : null}
-        </Link>
-      ))}
+      {DESTINATIONS.filter(({ id }) => id !== 'runsheet' || liveHref !== null).map(({ id, label: defaultLabel, href, Icon, prefetch }) => {
+        const live = id === 'runsheet' && Boolean(liveHref);
+        const label = live ? 'Live Runsheet' : defaultLabel;
+        return (
+          <Link
+            key={id}
+            href={live && liveHref ? liveHref : href}
+            // Not from the tab itself or an open service: each save there clears the router cache and
+            // visible links prefetch again, which would render the whole tab once per save. `false` because
+            // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
+            prefetch={live ? false : prefetch && current !== id}
+            className={cx('v3-tab', live && 'v3-tab-live')}
+            title={label}
+            aria-current={current === id ? 'page' : undefined}
+          >
+            <Icon aria-hidden="true" className="v3-ic-l" />
+            <span className="v3-lbl">{label}</span>
+            {id === 'roster' && rosterCount > 0 ? (
+              <span className="v3-count" aria-label={countLabel(rosterCount)}>
+                {rosterCount}
+              </span>
+            ) : null}
+          </Link>
+        );
+      })}
     </>
   );
 }
@@ -69,13 +79,18 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
   const [override, setOverride] = useState<DestinationId | null>(null);
-  const active = current === undefined ? (override ?? destinationFor(pathname)) : current;
+  const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
+  const activeScope = scope && scope.path === pathname ? scope : null;
+  const contextualHref = useLiveNavigation(readLiveNav, activeScope ? activeScope.campus : homeCampus, activeScope?.serviceId);
+  const liveHref = readLiveNav ? contextualHref : undefined;
+  const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
+  const active = destination === 'runsheet' && liveHref === null ? null : destination;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -85,7 +100,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride }), [user]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope }), [user]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -115,7 +130,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             </button>
           </div>
           <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={active} rosterCount={rosterCount} />
+            <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
             <NavMark current={active} />
           </nav>
           <button
@@ -137,8 +152,8 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           {children}
         </main>
 
-        <nav className="v3-tabbar v3-chrome" aria-label="Main">
-          <NavLinks current={active} rosterCount={rosterCount} />
+        <nav className="v3-tabbar v3-chrome" data-three-tabs={liveHref === null ? '' : undefined} aria-label="Main">
+          <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
           <NavMark current={active} />
         </nav>
       </div>

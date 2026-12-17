@@ -18,6 +18,7 @@ jest.mock('next/navigation', () => ({
     throw new Error(`NEXT_REDIRECT: ${url}`);
   }),
 }));
+jest.mock('@/server-actions/v3/shell/readLiveNavigation', () => ({ readLiveNavigation: jest.fn(async () => []) }));
 jest.mock('@/v3/signin/gate', () => ({ resolveV3Gate: jest.fn() }));
 // Styles and next/font are build-time only.
 jest.mock('@/v3/shell/V3Root', () => ({

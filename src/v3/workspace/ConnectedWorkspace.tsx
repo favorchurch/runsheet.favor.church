@@ -19,7 +19,8 @@ import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
-import { useShell, useShellDestination } from '@/v3/shell/ShellContext';
+import { extractRunsheetCampus } from '@/lib/runsheetCampus';
+import { useShell, useShellDestination, useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import { OfflineWorkspace } from '@/v3/offline/OfflineWorkspace';
 import { createServerBindings } from '@/v3/offline/serverBindings';
 import type { OfflineIdentity } from '@/v3/offline/types';
@@ -115,6 +116,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
   const channelId = plan.channelId;
+  const workspacePath = entry === 'tab' ? '/runsheet' : '/services/' + channelId;
+  useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template ? channelId : undefined);
 
   const actions = useMemo<WorkspaceActions | undefined>(
     () =>
