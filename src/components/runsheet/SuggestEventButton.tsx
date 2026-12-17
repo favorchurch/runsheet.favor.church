@@ -44,11 +44,11 @@ export function SuggestEventButton({ match }: SuggestEventButtonProps) {
         type="button"
         onClick={suggest}
         disabled={state.type === 'sending'}
-        aria-label={`Suggest this event: ${match.title}`}
+        aria-label={`Suggest this one: ${match.title}`}
         className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-xs font-semibold text-blue-700 hover:bg-blue-100 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
       >
         <HiLightBulb className="h-3.5 w-3.5" />
-        <span>{state.type === 'sending' ? 'Sending…' : 'Suggest this event'}</span>
+        <span>{state.type === 'sending' ? 'Sending…' : 'Suggest this one'}</span>
       </button>
       {state.type === 'error' && (
         <p role="alert" className="text-xs font-medium text-rose-600 max-w-xs text-right">
