@@ -436,7 +436,7 @@ describe('respondToAssignment', () => {
   });
 
   it('accepts a refused write when the read-back confirms it and leaves the other assignment alone', async () => {
-    Object.assign(statusOf(502), { RSVP: 3, ScheduledToAttend: false });
+    Object.assign(db.Attendances.find((row) => row.Id === 502), { RSVP: 3, ScheduledToAttend: false });
     mockPut.mockImplementation((async (url: string, params?: any) => {
       await fakePut(url, params);
       throw new RockHttpError(403, 'refused');
