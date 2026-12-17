@@ -1,5 +1,5 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockEnsureRunsheetTemplate } from '@/server-actions/rockEnsureRunsheetTemplate';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
@@ -9,7 +9,7 @@ import type { RunsheetItemRow } from '@/types/Runsheet';
 
 jest.mock('server-only', () => ({}));
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
-jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn() }));
+jest.mock('@/server-actions/internal/rockFetch', () => ({ rockGet: jest.fn(), rockPost: jest.fn(), rockPatch: jest.fn() }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: jest.fn() }));
 jest.mock('@/server-actions/rockEnsureRunsheetTemplate', () => ({ rockEnsureRunsheetTemplate: jest.fn() }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
@@ -29,6 +29,7 @@ const mockDetails = jest.mocked(rockGetRunsheetDetails);
 const mockSave = jest.mocked(rockBulkSaveRunsheetItems);
 const mockGet = jest.mocked(rockGet);
 const mockPost = jest.mocked(rockPost);
+const mockPatch = jest.mocked(rockPatch);
 
 const TITLE = 'MNL Crowne // October 4, 2026 // 10AM';
 
@@ -125,6 +126,20 @@ describe('rockCreateServiceRunsheet skipIfExists option', () => {
     expect(res.success).toBe(true);
     expect(res.skipped).toBeUndefined();
     expect(mockPost).toHaveBeenCalledWith('/ContentChannels', expect.objectContaining({ Name: TITLE }));
+  });
+
+  it('sends no Guid, ForeignGuid or ForeignId and never patches the channel on the regular create path', async () => {
+    mockGet.mockResolvedValue([]);
+
+    await rockCreateServiceRunsheet(TITLE, 13);
+    await rockCreateServiceRunsheet(TITLE, 13, undefined, { skipIfExists: true });
+
+    expect(mockPost).toHaveBeenCalledTimes(2);
+    for (const [url, body] of mockPost.mock.calls) {
+      expect(url).toBe('/ContentChannels');
+      for (const key of ['Guid', 'ForeignGuid', 'ForeignId', 'Description']) expect(body).not.toHaveProperty(key);
+    }
+    expect(mockPatch).not.toHaveBeenCalled();
   });
 
   it('does not make a lookup GET when options are not provided or skipIfExists is false', async () => {
