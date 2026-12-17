@@ -2,11 +2,10 @@ import 'server-only';
 
 import { rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 
-export const EVENT_PENDING_FOREIGN_ID = 1;
-
 export interface EventChannelIdentity {
   guid: string;
   eventId: string;
+  fillToken: number;
   venue?: string;
 }
 
@@ -14,7 +13,7 @@ export interface EventChannelRow {
   Id: number;
   Name: string;
   ForeignGuid?: string | null;
-  ForeignId?: number | null;
+  ForeignId?: number | string | null;
 }
 
 export async function readEventChannel(guid: string): Promise<EventChannelRow | null> {
@@ -27,7 +26,7 @@ export async function readEventChannel(guid: string): Promise<EventChannelRow | 
 }
 
 export async function postRunsheetChannel(title: string, identity?: EventChannelIdentity): Promise<
-  { id: number; existing: false } | { id: number; existing: true; row: EventChannelRow }
+  { id: number; existing: false; recovered?: boolean } | { id: number; existing: true; row: EventChannelRow }
 > {
   let result: any;
   try {
@@ -39,13 +38,20 @@ export async function postRunsheetChannel(title: string, identity?: EventChannel
       EnablePersonalization: true,
       IsStructuredContent: true,
       ItemsManuallyOrdered: true,
-      ...(identity ? { Guid: identity.guid, ForeignGuid: identity.eventId, ForeignId: EVENT_PENDING_FOREIGN_ID, Description: identity.venue ?? '' } : {}),
+      ...(identity ? { Guid: identity.guid, ForeignGuid: identity.eventId, ForeignId: identity.fillToken, Description: identity.venue ?? '' } : {}),
     });
   } catch (error) {
     if (identity) {
       let row: EventChannelRow | null = null;
       try { row = await readEventChannel(identity.guid); } catch { /* Preserve the POST failure. */ }
-      if (row) return { id: Number(row.Id), existing: true, row };
+      if (row) {
+        // A token belongs to this submission, not to the shared event id.
+        // Do not fill a channel renamed or moved after the original POST.
+        if (row.Name === title && Number(row.ForeignId) === identity.fillToken) {
+          return { id: Number(row.Id), existing: false, recovered: true };
+        }
+        return { id: Number(row.Id), existing: true, row };
+      }
     }
     throw error;
   }
