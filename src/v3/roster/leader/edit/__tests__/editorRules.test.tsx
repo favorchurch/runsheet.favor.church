@@ -85,11 +85,12 @@ describe('Move destinations', () => {
     const { spies, services } = renderEditor(target);
     await settle();
     await click('Move');
-    const chosen = optionsOf().find((o) => o.textContent === 'Camera 1 · 11:30 AM · Open');
+    // A different position at a different time, already holding someone: both ids differ from where Jun is.
+    const chosen = optionsOf().find((o) => o.textContent === 'Camera 2 · 11:30 AM · 1 assigned');
     expect(chosen).toBeDefined();
     fireEvent.change(screen.getByRole('combobox', { name: 'Position' }), { target: { value: chosen?.value } });
     await click('Continue');
-    expect(screen.getByText('Move to Camera 1 · Sunday AM 11:30 AM? Only Jun Dela Cruz will move.')).toBeInTheDocument();
+    expect(screen.getByText('Move to Camera 2 · Sunday AM 11:30 AM? Only Jun Dela Cruz will move.')).toBeInTheDocument();
     // Jun already holds another position at 11:30, so the override gate asks first.
     expect(screen.getByRole('alert')).toHaveTextContent(/^Conflict · .* at 11:30 AM\./);
     await click('Move anyway');
@@ -98,19 +99,20 @@ describe('Move destinations', () => {
       groupId: 1,
       attendanceId: occupantId(target),
       date: DAY,
-      toLocationId: 101,
+      toLocationId: 102,
       toScheduleId: 12,
       overrideConflicts: true,
     });
     const read = await services.grid({ groupId: 1, from: DAY, to: DAY });
-    const at = (time: string) =>
+    const at = (time: string, location: number) =>
       read.ok
         ? occurrenceAt(read.data, time)
-            .cells.find((c) => c.locationId === 101)
+            .cells.find((c) => c.locationId === location)
             ?.occupants.map((o) => o.name)
         : undefined;
-    expect(at('09:00')).toEqual(['Carlo Mendoza']);
-    expect(at('11:30')).toEqual(['Jun Dela Cruz']);
+    expect(at('09:00', 101)).toEqual(['Carlo Mendoza']);
+    // Whoever was there stays; Jun is added.
+    expect(at('11:30', 102)).toEqual(['Tess Navarro-Villaseñor', 'Jun Dela Cruz']);
   });
 });
 
