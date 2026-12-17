@@ -1,6 +1,8 @@
 'use client';
 
 import { createContext, useContext, useEffect } from 'react';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { LiveNavScope } from './liveNavigation';
 import type { DestinationId } from './destinations';
 import type { ShellUser } from './shellUser';
 
@@ -10,6 +12,7 @@ export interface ShellContextValue {
   openAccount: () => void;
   /** A page that knows better than its path which destination is current (a template). Null clears it. */
   setDestination?: (id: DestinationId | null) => void;
+  setLiveNavScope?: (scope: LiveNavScope | null) => void;
 }
 
 export const ShellContext = createContext<ShellContextValue | null>(null);
@@ -30,4 +33,14 @@ export function useShellDestination(id: DestinationId | undefined): void {
     setDestination(id);
     return () => setDestination(null);
   }, [setDestination, id]);
+}
+
+/** Scope the shortcut without changing routes or affecting service access. */
+export function useShellLiveNavScope(path: string, campus: RunsheetCampusCode | null, serviceId?: number): void {
+  const setScope = useShell()?.setLiveNavScope;
+  useEffect(() => {
+    if (!setScope) return;
+    setScope({ path, campus, serviceId });
+    return () => setScope(null);
+  }, [setScope, path, campus, serviceId]);
 }

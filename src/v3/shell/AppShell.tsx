@@ -1,5 +1,6 @@
 'use client';
 
+import { PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -10,6 +11,9 @@ import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { useServicesScrollReturn } from './scrollMemory';
 import { ShellContext, type ShellContextValue } from './ShellContext';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { LiveNavScope, ReadLiveNav } from './liveNavigation';
+import { useLiveNavigation } from './useLiveNavigation';
 import type { ShellUser } from './shellUser';
 
 export interface AppShellProps {
@@ -21,22 +25,27 @@ export interface AppShellProps {
   initialCollapsed?: boolean;
   /** Overrides the destination taken from the URL (fixtures render outside the real routes). */
   current?: DestinationId | null;
+  homeCampus?: RunsheetCampusCode | null;
+  /** Injected by the authenticated layout; static gallery fixtures omit the reader. */
+  readLiveNav?: ReadLiveNav;
 }
 
 function countLabel(count: number): string {
   return count === 1 ? '1 needs a response' : `${count} need a response`;
 }
 
+type ActiveNavigation = DestinationId | 'live-runsheet' | null;
+
 /**
  * The mark of the current destination (SPEC 14.3 C2, C5). One element per bar slides to the current
  * link on spatial-fast, and is the only thing in the bar that moves. The stylesheet reads --i.
  */
-function NavMark({ current }: { current: DestinationId | null }) {
-  const index = DESTINATIONS.findIndex(({ id }) => id === current);
+function NavMark({ current }: { current: ActiveNavigation }) {
+  const index = current === 'live-runsheet' ? DESTINATIONS.length : DESTINATIONS.findIndex(({ id }) => id === current);
   return <span className="v3-mark" aria-hidden="true" data-none={index < 0 ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
 }
 
-function NavLinks({ current, rosterCount }: { current: DestinationId | null; rosterCount: number }) {
+function NavLinks({ current, rosterCount, liveHref }: { current: ActiveNavigation; rosterCount: number; liveHref: string | null }) {
   return (
     <>
       {DESTINATIONS.map(({ id, label, href, Icon, prefetch }) => (
@@ -46,7 +55,7 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
           // Not from the tab itself or an open service: each save there clears the router cache and
           // visible links prefetch again, which would render the whole tab once per save. `false` because
           // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
-          prefetch={prefetch && current !== id}
+          prefetch={prefetch && current !== id && current !== 'live-runsheet'}
           className="v3-tab"
           title={label}
           aria-current={current === id ? 'page' : undefined}
@@ -60,6 +69,18 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
           ) : null}
         </Link>
       ))}
+      {liveHref ? (
+        <Link
+          href={liveHref}
+          prefetch={false}
+          className="v3-tab v3-tab-live"
+          title="Live Runsheet"
+          aria-current={current === 'live-runsheet' ? 'page' : undefined}
+        >
+          <PlayCircleIcon aria-hidden="true" className="v3-ic-l" />
+          <span className="v3-lbl">Live Runsheet</span>
+        </Link>
+      ) : null}
     </>
   );
 }
@@ -69,13 +90,17 @@ function NavLinks({ current, rosterCount }: { current: DestinationId | null; ros
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
   const [override, setOverride] = useState<DestinationId | null>(null);
-  const active = current === undefined ? (override ?? destinationFor(pathname)) : current;
+  const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
+  const activeScope = scope && scope.path === pathname ? scope : null;
+  const liveHref = useLiveNavigation(readLiveNav, activeScope ? activeScope.campus : homeCampus, activeScope?.serviceId, pathname);
+  const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
+  const active = activeScope?.serviceId && liveHref === pathname ? 'live-runsheet' : destination;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -85,7 +110,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
     setCollapsed(next);
   };
 
-  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride }), [user]);
+  const shell = useMemo<ShellContextValue>(() => ({ user, openAccount: () => setAccountOpen(true), setDestination: setOverride, setLiveNavScope }), [user]);
   const railLabel = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
 
   return (
@@ -115,7 +140,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             </button>
           </div>
           <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={active} rosterCount={rosterCount} />
+            <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
             <NavMark current={active} />
           </nav>
           <button
@@ -137,8 +162,8 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           {children}
         </main>
 
-        <nav className="v3-tabbar v3-chrome" aria-label="Main">
-          <NavLinks current={active} rosterCount={rosterCount} />
+        <nav className="v3-tabbar v3-chrome" data-live-tab={liveHref ? '' : undefined} aria-label="Main">
+          <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
           <NavMark current={active} />
         </nav>
       </div>

@@ -542,10 +542,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setAnnouncement(EDITING_OFF);
   };
 
-  // Another service replaces this one: what was typed is sent first, never left in its typing pause.
+  // Flush pending edits before changing services. Choosing the open service can still turn an
+  // automatic fallback into an explicit selection, without resetting its edit visit.
   const pickService = (id: number) => {
-    if (id === plan.channelId) return;
-    props.flushSaves?.();
+    if (id !== plan.channelId) props.flushSaves?.();
     props.onPickService?.(id);
   };
 
