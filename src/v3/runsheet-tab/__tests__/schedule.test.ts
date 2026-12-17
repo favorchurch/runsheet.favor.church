@@ -215,7 +215,8 @@ describe('labels', () => {
   });
 
   it('words the campus time line and floors to the minute', () => {
-    expect(campusTimeLine(587.9, 'Manila')).toBe('9:47 AM Manila time. Activities above were planned for earlier.');
+    expect(campusTimeLine(587.9, 'Manila', 1)).toBe('9:47 AM Manila time. Activities above were planned for earlier.');
+    expect(campusTimeLine(587.9, 'Manila', 0)).toBe('9:47 AM Manila time.');
   });
 
   it('formats the next service for the empty state', () => {
