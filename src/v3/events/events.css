@@ -179,3 +179,8 @@
 .v3 .v3-ev-strong {
   font-weight: 700;
 }
+.v3 .v3-ev-fixture {
+  max-width: calc(var(--s7) * 15);
+  margin: 0 auto;
+  padding: var(--s4);
+}
