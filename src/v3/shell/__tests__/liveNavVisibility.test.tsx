@@ -25,6 +25,13 @@ function Scope(props: LiveNavScope) {
   return <p>Current view</p>;
 }
 
+function expectPickerLinks() {
+  const pickerLinks = screen.getAllByRole('link', { name: 'Runsheet' });
+  expect(pickerLinks).toHaveLength(2);
+  for (const link of pickerLinks) expect(link).toHaveAttribute('href', '/runsheet');
+  return pickerLinks;
+}
+
 function links() {
   return screen.queryAllByRole('link', { name: 'Live Runsheet' });
 }
@@ -52,6 +59,7 @@ it('shows an explicitly selected upcoming service, then removes it when the camp
   mockPath = '/services/42';
   const view = render(show(read, <Scope path="/services/42" campus="MNL" serviceId={42} />));
   expect(links()).toHaveLength(2);
+  for (const link of expectPickerLinks()) expect(link).not.toHaveAttribute('aria-current');
   for (const link of links()) {
     expect(link).toHaveAttribute('href', '/services/42');
     expect(link).toHaveAttribute('aria-current', 'page');
@@ -61,6 +69,7 @@ it('shows an explicitly selected upcoming service, then removes it when the camp
   await act(async () => {});
   expect(read).toHaveBeenLastCalledWith('BNE');
   expect(links()).toHaveLength(0);
+  expectPickerLinks();
   expect(screen.getByText('Current view')).toBeInTheDocument();
 });
 
@@ -74,4 +83,14 @@ it('ignores a late response from the previous campus after switching', async () 
   expect(read).toHaveBeenLastCalledWith('BNE');
   expect(links()).toHaveLength(2);
   for (const link of links()) expect(link).toHaveAttribute('href', '/services/20');
+});
+
+it('marks the regular picker, not the separate shortcut, while on the picker route', async () => {
+  mockPath = '/runsheet';
+  const read = jest.fn().mockResolvedValue([]);
+  render(show(read, <Scope path="/runsheet" campus="MNL" serviceId={42} />));
+  await act(async () => {});
+  for (const link of expectPickerLinks()) expect(link).toHaveAttribute('aria-current', 'page');
+  expect(links()).toHaveLength(2);
+  for (const link of links()) expect(link).not.toHaveAttribute('aria-current');
 });

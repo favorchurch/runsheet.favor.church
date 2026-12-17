@@ -448,11 +448,16 @@
 }
 
 @media (max-width: 899px) {
-  .v3 .v3-tabbar[data-three-tabs] {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .v3 .v3-tabbar[data-live-tab] {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
   }
 
-  .v3 .v3-tabbar[data-three-tabs] .v3-mark {
-    width: calc(100% / 3);
+  .v3 .v3-tabbar .v3-tab-live .v3-lbl {
+    white-space: normal;
+    text-align: center;
+  }
+
+  .v3 .v3-tabbar[data-live-tab] .v3-mark {
+    width: 20%;
   }
 }

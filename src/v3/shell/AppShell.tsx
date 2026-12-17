@@ -1,5 +1,6 @@
 'use client';
 
+import { PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
@@ -33,43 +34,53 @@ function countLabel(count: number): string {
   return count === 1 ? '1 needs a response' : `${count} need a response`;
 }
 
+type ActiveNavigation = DestinationId | 'live-runsheet' | null;
+
 /**
  * The mark of the current destination (SPEC 14.3 C2, C5). One element per bar slides to the current
  * link on spatial-fast, and is the only thing in the bar that moves. The stylesheet reads --i.
  */
-function NavMark({ current }: { current: DestinationId | null }) {
-  const index = DESTINATIONS.findIndex(({ id }) => id === current);
+function NavMark({ current }: { current: ActiveNavigation }) {
+  const index = current === 'live-runsheet' ? DESTINATIONS.length : DESTINATIONS.findIndex(({ id }) => id === current);
   return <span className="v3-mark" aria-hidden="true" data-none={index < 0 ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
 }
 
-function NavLinks({ current, rosterCount, liveHref }: { current: DestinationId | null; rosterCount: number; liveHref?: string | null }) {
+function NavLinks({ current, rosterCount, liveHref }: { current: ActiveNavigation; rosterCount: number; liveHref: string | null }) {
   return (
     <>
-      {DESTINATIONS.filter(({ id }) => id !== 'runsheet' || liveHref !== null).map(({ id, label: defaultLabel, href, Icon, prefetch }) => {
-        const live = id === 'runsheet' && Boolean(liveHref);
-        const label = live ? 'Live Runsheet' : defaultLabel;
-        return (
-          <Link
-            key={id}
-            href={live && liveHref ? liveHref : href}
-            // Not from the tab itself or an open service: each save there clears the router cache and
-            // visible links prefetch again, which would render the whole tab once per save. `false` because
-            // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
-            prefetch={live ? false : prefetch && current !== id}
-            className={cx('v3-tab', live && 'v3-tab-live')}
-            title={label}
-            aria-current={current === id ? 'page' : undefined}
-          >
-            <Icon aria-hidden="true" className="v3-ic-l" />
-            <span className="v3-lbl">{label}</span>
-            {id === 'roster' && rosterCount > 0 ? (
-              <span className="v3-count" aria-label={countLabel(rosterCount)}>
-                {rosterCount}
-              </span>
-            ) : null}
-          </Link>
-        );
-      })}
+      {DESTINATIONS.map(({ id, label, href, Icon, prefetch }) => (
+        <Link
+          key={id}
+          href={href}
+          // Not from the tab itself or an open service: each save there clears the router cache and
+          // visible links prefetch again, which would render the whole tab once per save. `false` because
+          // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
+          prefetch={prefetch && current !== id && current !== 'live-runsheet'}
+          className="v3-tab"
+          title={label}
+          aria-current={current === id ? 'page' : undefined}
+        >
+          <Icon aria-hidden="true" className="v3-ic-l" />
+          <span className="v3-lbl">{label}</span>
+          {id === 'roster' && rosterCount > 0 ? (
+            <span className="v3-count" aria-label={countLabel(rosterCount)}>
+              {rosterCount}
+            </span>
+          ) : null}
+        </Link>
+      ))}
+      {liveHref ? (
+        <Link
+          href={liveHref}
+          prefetch={false}
+          className="v3-tab v3-tab-live"
+          title="Live Runsheet"
+          aria-current={current === 'live-runsheet' ? 'page' : undefined}
+        >
+          <PlayCircleIcon aria-hidden="true" className="v3-ic-l" />
+          <span className="v3-lbl">Live Runsheet</span>
+        </Link>
+      ) : null}
     </>
   );
 }
@@ -87,10 +98,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const [override, setOverride] = useState<DestinationId | null>(null);
   const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
   const activeScope = scope && scope.path === pathname ? scope : null;
-  const contextualHref = useLiveNavigation(readLiveNav, activeScope ? activeScope.campus : homeCampus, activeScope?.serviceId);
-  const liveHref = readLiveNav ? contextualHref : undefined;
+  const liveHref = useLiveNavigation(readLiveNav, activeScope ? activeScope.campus : homeCampus, activeScope?.serviceId);
   const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
-  const active = destination === 'runsheet' && liveHref === null ? null : destination;
+  const active = activeScope?.serviceId && liveHref === pathname ? 'live-runsheet' : destination;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -152,7 +162,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           {children}
         </main>
 
-        <nav className="v3-tabbar v3-chrome" data-three-tabs={liveHref === null ? '' : undefined} aria-label="Main">
+        <nav className="v3-tabbar v3-chrome" data-live-tab={liveHref ? '' : undefined} aria-label="Main">
           <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
           <NavMark current={active} />
         </nav>
