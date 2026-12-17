@@ -135,10 +135,10 @@ describe('/runsheet', () => {
     expect(screen.queryByRole('link', { name: 'Live Runsheet' })).not.toBeInTheDocument();
   });
 
-  it('shows the shortcut for an explicitly selected upcoming service', async () => {
+  it('shows the Runsheet 4th tab for an explicitly selected upcoming service', async () => {
     jest.setSystemTime(new Date('2026-12-12T23:15:00Z'));
     await open({ service: '2292' }, true);
-    expect(screen.getAllByRole('link', { name: 'Live Runsheet' })[0]).toHaveAttribute('href', '/services/2292');
+    expect(screen.getAllByRole('link', { name: 'Runsheet' })[0]).toHaveAttribute('href', '/services/2292');
   });
 
   it('reads first for a planner on the running service: Edit, and no edit controls until then', async () => {
@@ -256,7 +256,7 @@ describe('/runsheet', () => {
 
     automatic.unmount();
     await open({ service: '2291' }, true);
-    expect(screen.getAllByRole('link', { name: 'Live Runsheet' })[0]).toHaveAttribute('href', '/services/2291');
+    expect(screen.getAllByRole('link', { name: 'Runsheet' })[0]).toHaveAttribute('href', '/services/2291');
   });
 
   it('shows no picker when one service runs today', async () => {

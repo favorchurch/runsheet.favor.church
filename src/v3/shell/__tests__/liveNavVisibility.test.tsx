@@ -25,15 +25,21 @@ function Scope(props: LiveNavScope) {
   return <p>Current view</p>;
 }
 
+/** The regular destination for a service or the /runsheet path is Services. */
 function expectPickerLinks() {
-  const pickerLinks = screen.getAllByRole('link', { name: 'Runsheet' });
+  const pickerLinks = screen.getAllByRole('link', { name: 'Services' });
   expect(pickerLinks).toHaveLength(2);
-  for (const link of pickerLinks) expect(link).toHaveAttribute('href', '/runsheet');
+  for (const link of pickerLinks) expect(link).toHaveAttribute('href', '/services');
   return pickerLinks;
 }
 
-function links() {
-  return screen.queryAllByRole('link', { name: 'Live Runsheet' });
+function links(name = 'Live Runsheet') {
+  return screen.queryAllByRole('link', { name });
+}
+
+/** The 4th tab of a service the person opened: labelled Runsheet, not Live Runsheet. */
+function selectedLinks() {
+  return links('Runsheet');
 }
 
 function show(read: (campus: 'MNL' | 'BNE' | 'SEL') => Promise<TodayService[]>, children: ReactNode) {
@@ -54,13 +60,14 @@ it('includes a current-campus live service only during its exact scheduled windo
   expect(liveNavHref('MNL', undefined, [manila], new Date('2026-12-20T03:00:00Z'))).toBeNull();
 });
 
-it('shows an explicitly selected upcoming service, then removes it when the campus/route changes', async () => {
+it('shows a Runsheet 4th tab for an opened service, then removes it when the campus/route changes', async () => {
   const read = jest.fn().mockResolvedValue([manila]);
   mockPath = '/services/42';
   const view = render(show(read, <Scope path="/services/42" campus="MNL" serviceId={42} />));
-  expect(links()).toHaveLength(2);
+  expect(links()).toHaveLength(0);
+  expect(selectedLinks()).toHaveLength(2);
   for (const link of expectPickerLinks()) expect(link).not.toHaveAttribute('aria-current');
-  for (const link of links()) {
+  for (const link of selectedLinks()) {
     expect(link).toHaveAttribute('href', '/services/42');
     expect(link).toHaveAttribute('aria-current', 'page');
   }
@@ -69,6 +76,7 @@ it('shows an explicitly selected upcoming service, then removes it when the camp
   await act(async () => {});
   expect(read).toHaveBeenLastCalledWith('BNE');
   expect(links()).toHaveLength(0);
+  expect(selectedLinks()).toHaveLength(0);
   expectPickerLinks();
   expect(screen.getByText('Current view')).toBeInTheDocument();
 });
@@ -85,14 +93,14 @@ it('ignores a late response from the previous campus after switching', async () 
   for (const link of links()) expect(link).toHaveAttribute('href', '/services/20');
 });
 
-it('marks the regular picker, not the separate shortcut, while on the picker route', async () => {
+it('marks Services, not the separate shortcut, while on the old /runsheet path', async () => {
   mockPath = '/runsheet';
   const read = jest.fn().mockResolvedValue([]);
   render(show(read, <Scope path="/runsheet" campus="MNL" serviceId={42} />));
   await act(async () => {});
   for (const link of expectPickerLinks()) expect(link).toHaveAttribute('aria-current', 'page');
-  expect(links()).toHaveLength(2);
-  for (const link of links()) expect(link).not.toHaveAttribute('aria-current');
+  expect(selectedLinks()).toHaveLength(2);
+  for (const link of selectedLinks()) expect(link).not.toHaveAttribute('aria-current');
 });
 
 it('refreshes an open shell after a duration edit shortens then extends the current service', async () => {
@@ -142,8 +150,9 @@ it('clears automatic Live when going offline and ignores the old in-flight read'
 
     mockPath = '/services/42';
     view.rerender(show(read, <Scope path="/services/42" campus="MNL" serviceId={42} />));
-    expect(links()).toHaveLength(2);
-    expect(links()[0]).toHaveAttribute('href', '/services/42');
+    expect(links()).toHaveLength(0);
+    expect(selectedLinks()).toHaveLength(2);
+    expect(selectedLinks()[0]).toHaveAttribute('href', '/services/42');
   } finally {
     online.mockRestore();
   }

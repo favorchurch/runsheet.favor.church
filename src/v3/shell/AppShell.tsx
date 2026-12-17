@@ -45,17 +45,16 @@ function NavMark({ current }: { current: ActiveNavigation }) {
   return <span className="v3-mark" aria-hidden="true" data-none={index < 0 ? '' : undefined} style={{ '--i': Math.max(index, 0) } as CSSProperties} />;
 }
 
-function NavLinks({ current, rosterCount, liveHref }: { current: ActiveNavigation; rosterCount: number; liveHref: string | null }) {
+function NavLinks({ current, rosterCount, liveHref, selected }: { current: ActiveNavigation; rosterCount: number; liveHref: string | null; selected: boolean }) {
+  // A service the person opened shows as the Runsheet tab. Only the shortcut found on its own, for a
+  // service that is running now, is labelled Live Runsheet.
+  const liveLabel = selected ? 'Runsheet' : 'Live Runsheet';
   return (
     <>
-      {DESTINATIONS.map(({ id, label, href, Icon, prefetch }) => (
+      {DESTINATIONS.map(({ id, label, href, Icon }) => (
         <Link
           key={id}
           href={href}
-          // Not from the tab itself or an open service: each save there clears the router cache and
-          // visible links prefetch again, which would render the whole tab once per save. `false` because
-          // `undefined` is Next's automatic prefetch, not off. Links without `prefetch` stay automatic.
-          prefetch={prefetch && current !== id && current !== 'live-runsheet'}
           className="v3-tab"
           title={label}
           aria-current={current === id ? 'page' : undefined}
@@ -74,11 +73,11 @@ function NavLinks({ current, rosterCount, liveHref }: { current: ActiveNavigatio
           href={liveHref}
           prefetch={false}
           className="v3-tab v3-tab-live"
-          title="Live Runsheet"
+          title={liveLabel}
           aria-current={current === 'live-runsheet' ? 'page' : undefined}
         >
           <PlayCircleIcon aria-hidden="true" className="v3-ic-l" />
-          <span className="v3-lbl">Live Runsheet</span>
+          <span className="v3-lbl">{liveLabel}</span>
         </Link>
       ) : null}
     </>
@@ -140,7 +139,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             </button>
           </div>
           <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
+            <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} selected={activeScope?.serviceId !== undefined} />
             <NavMark current={active} />
           </nav>
           <button
@@ -163,7 +162,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
         </main>
 
         <nav className="v3-tabbar v3-chrome" data-live-tab={liveHref ? '' : undefined} aria-label="Main">
-          <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} />
+          <NavLinks current={active} rosterCount={rosterCount} liveHref={liveHref} selected={activeScope?.serviceId !== undefined} />
           <NavMark current={active} />
         </nav>
       </div>

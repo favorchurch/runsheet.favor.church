@@ -34,7 +34,7 @@ beforeEach(() => {
 });
 
 describe('AppShell navigation', () => {
-  it('renders the four destinations in the rail and in the tab bar', () => {
+  it('renders the three destinations in the rail and in the tab bar', () => {
     renderShell();
     const navs = screen.getAllByRole('navigation', { name: 'Main' });
     expect(navs).toHaveLength(2);
@@ -43,7 +43,6 @@ describe('AppShell navigation', () => {
         ['Home', '/'],
         ['Roster', '/roster'],
         ['Services', '/services'],
-        ['Runsheet', '/runsheet'],
       ]);
     }
   });
@@ -72,16 +71,16 @@ describe('AppShell navigation', () => {
         <Template id={undefined} />
       </AppShell>,
     );
-    expect(current()).toEqual([['Runsheet'], ['Runsheet']]);
+    expect(current()).toEqual([['Services'], ['Services']]);
   });
 
   it.each([
     ['/', 'Home'],
     ['/roster', 'Roster'],
-    // Revision 6 (SPEC 13.1): an open service highlights the Runsheet tab, whichever entry was used.
-    ['/services/42', 'Runsheet'],
+    ['/services/42', 'Services'],
     ['/services', 'Services'],
-    ['/runsheet', 'Runsheet'],
+    // The old tab path still works and highlights Services.
+    ['/runsheet', 'Services'],
   ])('marks only the destination for %p as the current page', (path, label) => {
     mockPathname.mockReturnValue(path);
     renderShell();
@@ -93,7 +92,7 @@ describe('AppShell navigation', () => {
     }
   });
 
-  it('marks nothing current on a path outside the four destinations', () => {
+  it('marks nothing current on a path outside the three destinations', () => {
     mockPathname.mockReturnValue('/create');
     renderShell();
     expect(document.querySelectorAll('[aria-current]')).toHaveLength(0);
@@ -184,7 +183,7 @@ describe('AppShell rail collapse (SPEC section 5)', () => {
   it('keeps destination labels for screen readers and as tooltips when collapsed', () => {
     renderShell({ initialCollapsed: true });
     const rail = screen.getByRole('complementary', { name: 'Sidebar' });
-    for (const label of ['Home', 'Roster', 'Services', 'Runsheet']) {
+    for (const label of ['Home', 'Roster', 'Services']) {
       const link = within(rail).getByRole('link', { name: label });
       expect(link).toHaveAttribute('title', label);
     }
