@@ -296,6 +296,13 @@ function MemberBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid
   }
   return (
     <>
+      {L.peopleFailed ? (
+        <div className="v3-lr-state" role="alert">
+          <p className="v3-lr-state-t">Couldn’t check members and blackouts</p>
+          <p>Days may show as free when they are not.</p>
+          <Button onClick={L.retry}>Try again</Button>
+        </div>
+      ) : null}
       {L.groups.map((g, i) => {
         const duties = memberDuties(grid, person.personId, g.date);
         const blackout = !g.past && L.isBlackedOut(g.date);

@@ -337,6 +337,38 @@ describe('Member schedule', () => {
     expect(people.mock.calls.length).toBe(before * 2);
   });
 
+  it('says a failed members or blackout read with Try again, which reads them afresh', async () => {
+    const base = fixtureLoaders();
+    let fail = true;
+    const people: LeaderLoaders['people'] = (input) => (fail ? Promise.reject(new Error('offline')) : base.people!(input));
+    renderLeader({ loaders: { grid: base.grid, people }, initial: { view: 'member', personId: personIdOf(2) } });
+    await settle();
+    await settle();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Couldn’t check members and blackouts');
+    fail = false;
+    fireEvent.click(within(alert).getByRole('button', { name: 'Try again' }));
+    await settle();
+    await settle();
+    await settle();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Sun 20 Dec' })).getByText('Blackout · Unavailable all day')).toBeInTheDocument();
+  });
+
+  it('starts the member list again at its first person when the team or campus changes', async () => {
+    // Tess leads neither list but is in both teams, so only the reset moves the choice off her.
+    renderLeader({ initial: { view: 'member', personId: personIdOf(3) } });
+    await settle();
+    await settle();
+    const who = () => (screen.getByRole('combobox', { name: 'Member schedule' }) as HTMLSelectElement).value;
+    expect(who()).toBe(String(personIdOf(3)));
+    fireEvent.change(screen.getByRole('combobox', { name: 'Team' }), { target: { value: '3' } });
+    await settle();
+    await settle();
+    expect(who()).not.toBe(String(personIdOf(3)));
+    expect(who()).toBe((screen.getByRole('combobox', { name: 'Member schedule' }) as HTMLSelectElement).options[0].value);
+  });
+
   it('anchors the members read on the first upcoming date that has a rostered position', async () => {
     const full = fixtureGrid(PRODUCTION);
     const grid = { ...full, occurrences: full.occurrences.map((o) => (o.date === '2026-12-20' ? { ...o, cells: [], gapCount: 0 } : o)) };
