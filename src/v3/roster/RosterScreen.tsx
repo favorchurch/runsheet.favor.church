@@ -99,7 +99,8 @@ function RosterBody({
   const offlineId = useId();
   const selectId = useId();
 
-  const list = filterRoster(assignments, filter, today);
+  const filteredIds = new Set(filterRoster(assignments, filter, today).map((a) => a.attendanceId));
+  const list = assignments.filter((a) => filteredIds.has(a.attendanceId) || ui[a.attendanceId]?.phase === 'failed');
   const swiping = useAssignmentSwiping(responses, {
     hasEligible: list.some((a) => a.status === 'needs-response' && ui[a.attendanceId]?.phase !== 'sending'),
     overlayOpen: actions.sheet !== null,
@@ -140,6 +141,7 @@ function RosterBody({
             <AssignmentItem
               key={a.attendanceId}
               assignment={a}
+              announceFailure={false}
               today={today}
               ui={ui[a.attendanceId]}
               offlineReasonId={offline ? offlineId : undefined}

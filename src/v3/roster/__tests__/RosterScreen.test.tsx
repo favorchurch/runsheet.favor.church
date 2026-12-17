@@ -6,7 +6,9 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { RespondToAssignmentResult } from '@/lib/v3/roster/rosterModel';
 import { FIXTURE_TODAY, volunteerAssignments } from '../fixtureData';
 import { RosterScreen, type RosterScreenProps } from '../RosterScreen';
+import { AssignmentSheets } from '../AssignmentSheets';
 import { OFFLINE_REASON } from '../parts';
+import { PAST_SERVICE_MESSAGE } from '../responseMessages';
 
 type Deferred = { resolve: (r: RespondToAssignmentResult) => void; reject: (e: unknown) => void };
 
@@ -122,6 +124,58 @@ describe('Roster month grid and filters (M05, M11)', () => {
 });
 
 describe('Responding (M06-M10)', () => {
+  it('leaves the other same-day assignment and its failure state untouched', async () => {
+    const fixtures = volunteerAssignments();
+    const first = fixtures[1];
+    const other = { ...fixtures[3], date: first.date };
+    const { calls } = renderRoster({ data: { state: 'ready', assignments: [first, other] } });
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'temporary' }));
+    expect(row(YOUTH)).toHaveTextContent('Response unconfirmed');
+    const untouched = row(XMAS);
+    expect(untouched).toHaveTextContent('Needs response');
+    expect(untouched).not.toHaveTextContent('Response unconfirmed');
+    expect(within(untouched).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('keeps a changed assignment visible under the needs-response filter', async () => {
+    const { calls } = renderRoster({ initial: { filter: { status: 'needs-response', day: null } } });
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Decline' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null, failureKind: 'other', error: 'Changed; refresh.' }));
+    expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText(/refresh/i)).toBeInTheDocument();
+  });
+
+  it('announces an identical retry failure as a new event even when sending is batched', () => {
+    const assignments = volunteerAssignments();
+    const actions = { sheet: null, setSheet: jest.fn() } as any;
+    const responses = { assignments, ui: {}, toast: null } as any;
+    const { container, rerender } = render(<AssignmentSheets responses={responses} actions={actions} offline={false} />);
+    const failure = () => ({ phase: 'failed', response: 'accept', reasonValueId: null, failureKind: 'temporary' });
+    rerender(<AssignmentSheets responses={{ ...responses, ui: { 102: failure() } }} actions={actions} offline={false} />);
+    const live = container.querySelector('[aria-live="assertive"]')!;
+    const first = live.firstChild;
+    expect(first).toHaveTextContent(/team leader/i);
+    rerender(<AssignmentSheets responses={{ ...responses, ui: { 102: failure() } }} actions={actions} offline={false} />);
+    expect(live.firstChild).toHaveTextContent(/team leader/i);
+    expect(live.firstChild).not.toBe(first);
+  });
+
+  it('announces a failure once while another detail is open, without announcing on reopening', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    fireEvent.click(within(row(XMAS)).getByRole('button', { name: /Christmas Eve/ }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'temporary' }));
+    const dialog = screen.getByRole('dialog');
+    const live = dialog.querySelector('[aria-live="assertive"]');
+    expect(live).toHaveTextContent(/Favor Youth Night.*team leader/i);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: /Favor Youth Night/ }));
+    expect(screen.getByRole('dialog').querySelector('[aria-live="assertive"]')).toBeEmptyDOMElement();
+    expect(screen.getByRole('dialog').querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+  });
+
   it('Accept locks the row while sending and shows Confirmed only after Rock confirms', async () => {
     const { respond, calls } = renderRoster();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
@@ -148,14 +202,58 @@ describe('Responding (M06-M10)', () => {
       calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, error: 'Rock did not record your response. Try again.' }),
     );
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
-    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
+    expect(row(YOUTH)).toHaveTextContent(/team leader/i);
+    expect(within(row(YOUTH)).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: /Favor Youth Night/ }));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(screen.getByRole('dialog').querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
 
     expect(within(row(YOUTH)).getByRole('button', { name: 'Decline' })).toBeEnabled();
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 102, response: 'accept', reasonValueId: null });
     await act(async () => calls[1].d.resolve({ success: true, status: 'confirmed', declineReasonId: null }));
     expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
-    expect(within(row(YOUTH)).queryByText('Response not sent')).toBeNull();
+    expect(within(row(YOUTH)).queryByText('Response unconfirmed')).toBeNull();
+  });
+
+  it('keeps a refused cancel confirmed without row response buttons', async () => {
+    const { calls } = renderRoster();
+    const item = row('Sunday Service · 9:00 AM');
+    fireEvent.click(within(item).getByRole('button', { name: /Sunday Service/ }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /no longer serve/i }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null, failureKind: 'refused' }));
+    expect(item).toHaveTextContent('Confirmed');
+    expect(item).toHaveTextContent(/team leader/i);
+    expect(within(item).queryByRole('button', { name: /^(Accept|Decline)$/ })).toBeNull();
+  });
+
+  it('shows refusal guidance on the row and sheet without a retry', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'refused' }));
+    expect(within(row(YOUTH)).getByText(/team leader/i)).toBeInTheDocument();
+    expect(within(row(YOUTH)).queryByRole('button', { name: 'Try again' })).toBeNull();
+    expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: /Favor Youth Night/ }));
+    const dialog = screen.getByRole('dialog', { name: 'Favor Youth Night' });
+    expect(dialog.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+    expect(within(dialog).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('keeps an applied write with a failed read-back unconfirmed and retryable', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    // This is the server result when the write succeeded but its read-back failed.
+    await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'temporary' }));
+    const item = row(YOUTH);
+    expect(within(item).getByText('Needs response')).toBeInTheDocument();
+    expect(within(item).getByText('Response unconfirmed')).toBeInTheDocument();
+    expect(within(item).queryByText(/response not (sent|saved)/i)).toBeNull();
+    expect(within(item).getByRole('button', { name: 'Try again' })).toBeEnabled();
+    expect(item.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
   });
 
   it('a network failure is a failed send, not a confirmation', async () => {
@@ -163,7 +261,7 @@ describe('Responding (M06-M10)', () => {
     fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
     await act(async () => calls[0].d.reject(new Error('fetch failed')));
     expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
-    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
   });
 
   it('the detail sheet shows the failure with Try again (M09)', async () => {
@@ -173,10 +271,14 @@ describe('Responding (M06-M10)', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
     expect(within(dialog).getByRole('button', { name: 'Sending to Rock' })).toBeDisabled();
     await act(async () => calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null }));
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Your response was not sent.');
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('still needs a response');
+    expect(dialog.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+    expect(dialog.querySelector('.v3-asg-note')).toHaveTextContent(/could not confirm/i);
+    expect(within(dialog).queryByText(/Your response is saved to the Rock roster/)).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     expect(respond).toHaveBeenCalledTimes(2);
+    await act(async () => calls[1].d.resolve({ success: true, status: 'confirmed', declineReasonId: null }));
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    expect(within(dialog).getByText('Confirmed')).toBeInTheDocument();
   });
 
   it('Decline asks for confirmation and sends no reason when the team does not ask for one', () => {
@@ -206,7 +308,7 @@ describe('Responding (M06-M10)', () => {
     expect(reasons).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).not.toHaveBeenCalled();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose a reason to decline.');
+    expect(within(dialog).getByRole('alert')).not.toBeEmptyDOMElement();
     expect(reasons[0]).toHaveAttribute('aria-invalid', 'true');
     expect(reasons[0]).toHaveFocus();
 
@@ -290,7 +392,7 @@ describe('What a failed response shows', () => {
     await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null }));
     const dialog = screen.getByRole('dialog', { name: 'Kids Church' });
     expect(within(dialog).getByText('Confirmed')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('shows your earlier answer');
+    expect(dialog.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Try again' }));
     expect(respond).toHaveBeenLastCalledWith({ attendanceId: 106, response: 'cancel', reasonValueId: null });
   });
@@ -301,7 +403,46 @@ describe('What a failed response shows', () => {
     await act(async () => calls[0].d.resolve({ success: false, status: 'declined', declineReasonId: null }));
     expect(within(row(YOUTH)).getByText('Declined')).toBeInTheDocument();
     expect(within(row(YOUTH)).queryByText('Confirmed')).toBeNull();
-    expect(within(row(YOUTH)).getByText('Response not sent')).toBeInTheDocument();
+    expect(within(row(YOUTH)).getByText('Response unconfirmed')).toBeInTheDocument();
+  });
+
+  it('a server message replaces the generic text on the row, and no Try again is offered', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () =>
+      calls[0].d.resolve({
+        success: false,
+        status: 'confirmed',
+        declineReasonId: null,
+        failureKind: 'other',
+        error: 'This assignment has already changed. Refresh to see where it stands.',
+      }),
+    );
+    expect(within(row(YOUTH)).getByText('Confirmed')).toBeInTheDocument();
+    expect(row(YOUTH).querySelector('.v3-asg-note')).toHaveTextContent(/already changed/);
+    expect(within(row(YOUTH)).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a past service shows the server message on the row, keeps Needs response and offers no Try again', async () => {
+    const { calls } = renderRoster();
+    fireEvent.click(within(row(YOUTH)).getByRole('button', { name: 'Accept' }));
+    await act(async () =>
+      calls[0].d.resolve({ success: false, status: 'needs-response', declineReasonId: null, failureKind: 'other', error: PAST_SERVICE_MESSAGE }),
+    );
+    expect(within(row(YOUTH)).getByText('Needs response')).toBeInTheDocument();
+    expect(row(YOUTH).querySelector('.v3-asg-note')).toHaveTextContent(/already happened/);
+    expect(within(row(YOUTH)).queryByRole('button', { name: 'Try again' })).toBeNull();
+  });
+
+  it('a refused cancel on a confirmed row keeps Confirmed and offers no Try again', () => {
+    renderRoster({
+      initial: { ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' } } },
+    });
+    const item = row('Kids Church · 9:00 AM');
+    expect(within(item).getByText('Confirmed')).toBeInTheDocument();
+    expect(within(item).getByText('Response not saved')).toBeInTheDocument();
+    expect(item.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
+    expect(within(item).queryByRole('button', { name: 'Try again' })).toBeNull();
   });
 
   it('paging to another month clears a tapped day from the other month', () => {

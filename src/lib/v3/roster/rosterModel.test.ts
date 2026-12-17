@@ -1,4 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
+import { REASON_INVALID, REASON_ONLY_DECLINE, REASON_REQUIRED_MESSAGE } from '@/v3/roster/responseMessages';
 import {
   addIsoDays,
   assignmentSlotKey,
@@ -69,8 +70,8 @@ describe('responses', () => {
 
 describe('declineReasonError', () => {
   it('requires a reason when the team asks for one', () => {
-    expect(declineReasonError({ response: 'decline', requiresReason: true, reasonValueId: null, options: REASONS })).toMatch(/reason/);
-    expect(declineReasonError({ response: 'cancel', requiresReason: true, reasonValueId: undefined, options: REASONS })).toMatch(/reason/);
+    expect(declineReasonError({ response: 'decline', requiresReason: true, reasonValueId: null, options: REASONS })).toBe(REASON_REQUIRED_MESSAGE);
+    expect(declineReasonError({ response: 'cancel', requiresReason: true, reasonValueId: undefined, options: REASONS })).toBe(REASON_REQUIRED_MESSAGE);
   });
 
   it('accepts a listed reason, or no reason when none is required', () => {
@@ -79,8 +80,8 @@ describe('declineReasonError', () => {
   });
 
   it('rejects an unlisted reason and a reason sent with accept', () => {
-    expect(declineReasonError({ response: 'decline', requiresReason: false, reasonValueId: 9999, options: REASONS })).toMatch(/listed/);
-    expect(declineReasonError({ response: 'accept', requiresReason: true, reasonValueId: 728, options: REASONS })).toMatch(/only/);
+    expect(declineReasonError({ response: 'decline', requiresReason: false, reasonValueId: 9999, options: REASONS })).toBe(REASON_INVALID);
+    expect(declineReasonError({ response: 'accept', requiresReason: true, reasonValueId: 728, options: REASONS })).toBe(REASON_ONLY_DECLINE);
   });
 
   it('narrows reasons to the occurrence list when Rock sets one', () => {

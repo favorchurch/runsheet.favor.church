@@ -75,7 +75,7 @@ describe('homeServing', () => {
   });
 
   it('has no next when nothing is upcoming', () => {
-    expect(homeServing([], FIXTURE_TODAY)).toEqual({ next: null, needsResponse: [], comingUp: [], total: 0 });
+    expect(homeServing([], FIXTURE_TODAY)).toEqual({ next: null, needsResponse: [], failed: [], comingUp: [], total: 0 });
   });
 });
 

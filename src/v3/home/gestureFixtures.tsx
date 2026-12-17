@@ -117,7 +117,7 @@ export function AssignmentConfirmed() {
 export function AssignmentFailed() {
   return (
     <Roster
-      initial={{ ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: 'Rock did not confirm your response.' } } }}
+      initial={{ ui: { 102: { phase: 'failed', response: 'accept', reasonValueId: null, error: '', failureKind: 'refused' } } }}
       scroll={LEGEND}
     />
   );
@@ -167,6 +167,28 @@ export function HomeSwipe() {
         />
       </AppShell>
       <ScrollTo selector=".v3-asg-sw[data-dir]" top={344} />
+    </Page>
+  );
+}
+
+/** A refused cancellation remains confirmed and is excluded from Home's response list. */
+export function HomeCancelRefused() {
+  return (
+    <Page>
+      <AppShell user={VOLUNTEER} rosterCount={3} current="home">
+        <HomeScreen
+          today={FIXTURE_TODAY}
+          campusName={VOLUNTEER.campus}
+          canPlan={false}
+          roster={{ state: 'ready', assignments: volunteerAssignments() }}
+          respond={fixtureRespond}
+          services={{ state: 'ready', items: [] }}
+          changes={{ state: 'ready', items: [] }}
+          loadedAt={FIXTURE_LOADED_AT}
+          online
+          initial={{ tip: false, ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' } } }}
+        />
+      </AppShell>
     </Page>
   );
 }

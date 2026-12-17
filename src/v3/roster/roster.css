@@ -373,6 +373,20 @@
   line-height: 1.4;
 }
 
+/* Keep detail actions visible even when the facts and warning fill a phone screen. */
+@media (max-width: 599px) {
+  .v3 .v3-sheet:has(.v3-asg-sheet-k) {
+    max-height: calc(100dvh - var(--s4));
+  }
+  .v3 .v3-sheet:has(.v3-asg-sheet-k) .v3-sheet-b {
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .v3 .v3-sheet:has(.v3-asg-sheet-k) .v3-sheet-f {
+    flex-shrink: 0;
+  }
+}
+
 /* detail sheet */
 .v3 .v3-asg-sheet-k {
   display: flex;
