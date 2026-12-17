@@ -422,9 +422,8 @@ describe('ServiceActionsHost', () => {
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   const itemNames = () => screen.getAllByRole('menuitem').map((el) => el.textContent);
 
-  it('gives editors the full menu in design order, with Grow sync linking to the classic editor', () => {
-    const navigate = jest.fn();
-    renderHost({ navigate, extraItems: [{ id: 'history', label: 'Version history' }] });
+  it('keeps the service action menu scoped to the open service, without the Classic Grow creator', () => {
+    renderHost({ extraItems: [{ id: 'history', label: 'Version history' }] });
     openMenu();
     expect(itemNames()).toEqual([
       'Share',
@@ -433,11 +432,9 @@ describe('ServiceActionsHost', () => {
       'Duplicate',
       'Compare with another service',
       'Copy rows to another service',
-      'Grow sync in classic Runsheet',
       'Delete service',
     ]);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Grow sync in classic Runsheet' }));
-    expect(navigate).toHaveBeenCalledWith('/create');
+    expect(screen.queryByRole('menuitem', { name: /grow/i })).not.toBeInTheDocument();
   });
 
   it('does not render actions a viewer cannot use', () => {

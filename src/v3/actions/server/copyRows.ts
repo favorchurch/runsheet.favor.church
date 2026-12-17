@@ -7,7 +7,7 @@ import { buildServicePlan } from '@/lib/v3/plan/planModel';
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { loadSharedPlanDetails } from '@/server-actions/v3/internal/sharedPlanSource';
-import { appendCopiedActivity, runSaveField } from '@/server-actions/v3/plan/operations';
+import { appendCopiedActivity, rollbackCopiedField, runSaveField, type CopiedFieldWrite, type PlanWriteContext, type RollbackOutcome, type SaveTrace } from '@/server-actions/v3/plan/operations';
 import { ChannelIdSchema, ItemIdSchema } from '@/server-actions/v3/plan/schemas';
 import { COPY_ROWS_LIMIT, planCopyRows, selectedCopyUpdates, type CopyRowsApplyInput, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from '../copyRows';
 import { copyTargets } from '../services';
@@ -25,6 +25,44 @@ const Application = Selection.extend({
 const badSelection = 'Select valid rows and a different destination service.';
 const outdated = 'This plan changed since preview. Review it again before copying.';
 const failed = 'Could not finish this copy. Reload the destination and check what saved before retrying.';
+const interrupted = 'The copy was interrupted.';
+const FATAL_REASONS = new Set(['unauthorized', 'rock-error']);
+
+interface CopiedField {
+  label: string;
+  write: CopiedFieldWrite;
+}
+
+function sentence(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/** Takes back, newest first, the fields already copied to one row, and says in plain words how that went. */
+async function putRowBack(ctx: PlanWriteContext, fields: readonly CopiedField[]): Promise<string> {
+  const outcomes: Array<{ label: string; outcome: RollbackOutcome }> = [];
+  for (const { label, write } of [...fields].reverse()) {
+    let outcome: RollbackOutcome;
+    try {
+      outcome = await rollbackCopiedField(ctx, write);
+    } catch {
+      outcome = 'unknown';
+    }
+    outcomes.push({ label, outcome });
+  }
+  const labels = (outcome: RollbackOutcome) => outcomes.filter((entry) => entry.outcome === outcome).map((entry) => entry.label);
+  const stillHold = labels('still-held');
+  const mayHold = labels('unknown');
+  const changed = labels('changed');
+  const restored = labels('restored');
+  const others = restored.length > 0 && changed.length + stillHold.length + mayHold.length > 0;
+  return [
+    stillHold.length || mayHold.length ? 'This row could not be fully put back.' : '',
+    stillHold.length ? `Still holds copied values: ${stillHold.join(', ')}.` : '',
+    mayHold.length ? `May still hold copied values: ${mayHold.join(', ')}.` : '',
+    restored.length ? (others ? 'The other copied fields were put back to how they were.' : 'This row was put back to how it was.') : '',
+    changed.length ? `Left as someone else changed it: ${changed.join(', ')}.` : '',
+  ].filter(Boolean).join(' ');
+}
 
 function eligible(input: CopyRowsInput): boolean {
   return input.sourceId !== input.targetId && new Set(input.itemIds).size === input.itemIds.length;
@@ -109,19 +147,49 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
           }
           continue;
         }
-        let updated = false;
+        // The first field that does not save ends this row, and the fields already written to it are taken back.
+        const copied: CopiedField[] = [];
+        let saves = 0;
+        let halt: { label: string; message: string; fatal: boolean } | null = null;
         for (const { field, base } of selectedCopyUpdates(row, replacements)) {
-          await checkLease();
-          const saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue: base.raw, value: field.raw }, row.identity);
-          if (saved.status === 'saved') {
-            if (!updated) result.updated += 1;
-            updated = true;
+          const trace: SaveTrace = {};
+          let saved: Awaited<ReturnType<typeof runSaveField>> | null = null;
+          let copyLeaseLost = false;
+          try {
+            await checkLease();
+            saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue: base.raw, value: field.raw }, row.identity, trace);
+            await checkLease();
+          } catch {
+            // A lost copy lease or an unexpected error: stop, but only after this row is put back.
+            copyLeaseLost = saved !== null;
           }
-          else {
-            result.failures.push(`${row.title} · ${field.label}: ${saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.error}`);
-            if (saved.status === 'failed' && (saved.reason === 'unauthorized' || saved.reason === 'rock-error')) return stop(failed);
+          // Set just before a Rock request that writes the field went out: a save that stopped first has none.
+          // A field reported as saved without a change was not written by this copy, unless Rock errored on the way.
+          const unchanged = saved?.status === 'saved' && saved.history.reason === 'unchanged' && !trace.rockError;
+          if (trace.attempt && !unchanged) copied.push({ label: field.label, write: { ...trace.attempt, itemId: row.targetId!, written: field.raw } });
+          if (saved?.status === 'saved' && !trace.rockError && !copyLeaseLost) {
+            saves += 1;
+            continue;
           }
+          // A Rock write that errored stops the copy, even when the read-back then showed the copied value or another one.
+          halt = !saved
+            ? { label: field.label, message: interrupted, fatal: true }
+            : trace.rockError
+              ? { label: field.label, message: trace.rockError, fatal: true }
+              : {
+                label: field.label,
+                message: saved.status === 'conflict' ? 'Changed during copy; left untouched.' : saved.status === 'failed' ? saved.error : interrupted,
+                fatal: copyLeaseLost || (saved.status === 'failed' && FATAL_REASONS.has(saved.reason)),
+              };
+          break;
         }
+        if (!halt) {
+          if (saves > 0) result.updated += 1;
+          continue;
+        }
+        const note = copied.length ? await putRowBack(access.ctx, copied) : '';
+        result.failures.push(`${row.title} · ${halt.label}: ${sentence(halt.message)}${note ? ` ${note}` : ''}`);
+        if (halt.fatal) return stop(failed);
       }
       return result;
     } finally {

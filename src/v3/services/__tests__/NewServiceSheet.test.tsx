@@ -52,6 +52,20 @@ const radios = () => screen.getAllByRole('radio').filter((r) => (r as HTMLInputE
 const radioNames = () => radios().map((r) => r.closest('label')!.textContent);
 
 describe('New service sheet', () => {
+  it('offers a read-only link to the Classic creator from the New service flow for Grow planners', async () => {
+    const { actions } = setup({ planning: fixturePlanning(true).map((option) => option.campus === 'MNL' ? { ...option, types: [...option.types, 'grow'] } : option) });
+    const grow = within(screen.getByRole('dialog', { name: 'New service' })).getByRole('link', { name: 'Create Grow runsheets (Classic)' });
+    expect(grow).toHaveAttribute('href', '/create');
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    expect(actions.createService).not.toHaveBeenCalled();
+  });
+
+  it('does not offer Classic Grow when the selected campus does not offer the Grow type', async () => {
+    setup({ planning: fixturePlanning(true).map((option) => ({ ...option, types: option.types.filter((type) => type !== 'grow') })) });
+    await waitFor(() => expect(radios()).toHaveLength(4));
+    expect(screen.queryByRole('link', { name: /Create Grow runsheets/ })).not.toBeInTheDocument();
+  });
+
   it('shows the fields in SPEC order and the Rock schedules with New schedule last', async () => {
     const { container, actions } = setup();
     expect(Array.from(container.ownerDocument.querySelectorAll('.v3-ns .v3-lab'), (l) => l.firstChild?.textContent)).toEqual([

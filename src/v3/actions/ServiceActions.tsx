@@ -61,8 +61,6 @@ export interface ServiceActionsHostProps {
   now?: Date;
   /** Origin of the share link. Defaults to the app URL. */
   origin?: string;
-  /** Where the classic Grow sync lives. Editors get a link to it in the More menu. */
-  growSyncHref?: string;
   /** Moves to another page (router.push). Defaults to a full page load. */
   navigate?: (href: string) => void;
   /**
@@ -168,12 +166,6 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   } else if (canEdit) {
     items.push(
       { id: 'propagate', label: needsConnection('Copy rows to another service', offline), icon: icon(ArrowTopRightOnSquareIcon), disabled: offline, onSelect: open('copy') },
-      {
-        id: 'grow-sync',
-        label: 'Grow sync in classic Runsheet',
-        icon: icon(ArrowTopRightOnSquareIcon),
-        onSelect: () => navigate(props.growSyncHref ?? '/create'),
-      },
       { id: 'delete', label: needsConnection('Delete service', offline), icon: icon(TrashIcon), danger: true, disabled: offline, separatorBefore: true, onSelect: open('delete') },
     );
   }
