@@ -27,8 +27,11 @@ function leaderAssignments() {
   ];
 }
 
-/** The picker (T4) wires here; fixtures only record nothing. */
-const noEdit = () => undefined;
+/** The picker (T4) wires here. Fixtures only count calls on window, so captures can show a cell did not call it. */
+const noEdit = () => {
+  const w = window as Window & { __rlEditCalls?: number };
+  w.__rlEditCalls = (w.__rlEditCalls ?? 0) + 1;
+};
 
 function Leader({
   view = 'team',
