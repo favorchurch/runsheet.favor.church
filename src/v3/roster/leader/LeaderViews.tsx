@@ -68,7 +68,8 @@ const Pencil = () => <PencilSquareIcon aria-hidden="true" className="v3-lr-penci
 export function LeaderWorkspace({ leader }: { leader: LeaderRoster }) {
   const L = leader;
   const state = L.gridState;
-  const ready = state?.status === 'ready' && L.options.length > 0;
+  const loaded = state?.status === 'ready';
+  const upcoming = loaded && L.options.length > 0;
   let board: ReactNode;
   if (!state || state.status === 'loading') board = <BoardLoading />;
   else if (state.status === 'error') {
@@ -79,7 +80,7 @@ export function LeaderWorkspace({ leader }: { leader: LeaderRoster }) {
         <Button onClick={L.retry}>Try again</Button>
       </div>
     );
-  } else if (!ready && L.groups.length === 0) {
+  } else if (L.groups.length === 0) {
     board = (
       <div className="v3-lr-state">
         <p className="v3-lr-state-t">No upcoming services</p>
@@ -104,34 +105,35 @@ export function LeaderWorkspace({ leader }: { leader: LeaderRoster }) {
             </option>
           ))}
         </select>
-        {ready ? (
-          <>
-            <select aria-label="Date" className="v3-inp v3-lr-date" value={L.start ?? ''} onChange={(e) => L.setStart(e.target.value)}>
+        {upcoming ? (
+          <select aria-label="Date" className="v3-inp v3-lr-date" value={L.start ?? ''} onChange={(e) => L.setStart(e.target.value)}>
               {L.options.map((d) => (
                 <option key={d} value={d}>
                   {dateOption(d)}
                 </option>
               ))}
-            </select>
-            <button type="button" className="v3-btn v3-lr-past" aria-expanded={L.past} onClick={L.togglePast}>
-              Past
-              {L.past ? <ChevronUpIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
-            </button>
-            {L.canEdit ? (
-              <Button
-                variant={L.edit ? 'primary' : 'outline'}
-                className="v3-lr-edit"
-                aria-pressed={L.edit}
-                disabled={!L.online}
-                onClick={L.toggleEdit}
-              >
-                {L.edit ? 'Done' : 'Edit'}
-              </Button>
-            ) : null}
-          </>
+          </select>
+        ) : null}
+        {/* Past stays on offer when only history is left, e.g. between seasons. */}
+        {loaded ? (
+          <button type="button" className="v3-btn v3-lr-past" aria-expanded={L.past} onClick={L.togglePast}>
+            Past
+            {L.past ? <ChevronUpIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
+          </button>
+        ) : null}
+        {upcoming && L.canEdit ? (
+          <Button
+            variant={L.edit ? 'primary' : 'outline'}
+            className="v3-lr-edit"
+            aria-pressed={L.edit}
+            disabled={!L.online}
+            onClick={L.toggleEdit}
+          >
+            {L.edit ? 'Done' : 'Edit'}
+          </Button>
         ) : null}
       </div>
-      {ready && L.view === 'member' ? (
+      {loaded && L.view === 'member' ? (
         <div className="v3-lr-options">
           <select
             aria-label="Member schedule"

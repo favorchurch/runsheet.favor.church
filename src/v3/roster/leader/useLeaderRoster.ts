@@ -74,6 +74,7 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
   const [people, setPeople] = useState<Record<string, PeopleState>>({});
   const requests = useRef<Record<number, number>>({});
   const asked = useRef(new Set<string>());
+  const peopleRequests = useRef<Record<string, number>>({});
 
   const team: LeaderTeam | null = teams.find((t) => t.groupId === groupId) ?? null;
 
@@ -120,16 +121,27 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     (key: string, input: { groupId: number; locationId: number; scheduleId: number; date: string; query: string }) => {
       if (!loaders?.people || asked.current.has(key)) return;
       asked.current.add(key);
+      const request = (peopleRequests.current[key] ?? 0) + 1;
+      peopleRequests.current[key] = request;
       setPeople((p) => ({ ...p, [key]: { status: 'loading' } }));
+      const settle = (state: PeopleState) => {
+        // A read from before a reload never replaces a newer one.
+        if (peopleRequests.current[key] !== request) return;
+        // A failed read is asked again the next time the view needs it.
+        if (state.status === 'error') asked.current.delete(key);
+        setPeople((p) => ({ ...p, [key]: state }));
+      };
       loaders.people(input).then(
-        (result) => setPeople((p) => ({ ...p, [key]: result.ok ? { status: 'ready', result: result.data } : { status: 'error' } })),
-        () => setPeople((p) => ({ ...p, [key]: { status: 'error' } })),
+        (result) => settle(result.ok ? { status: 'ready', result: result.data } : { status: 'error' }),
+        () => settle({ status: 'error' }),
       );
     },
     [loaders],
   );
 
-  const membersKey = grid && groupId !== null && options[0] ? peopleKey(groupId, options[0], '') : null;
+  // Team members come from the first upcoming date that has a rostered position to anchor the read on.
+  const membersDate = grid ? (options.find((d) => anchorFor(grid, d) !== null) ?? null) : null;
+  const membersKey = groupId !== null && membersDate ? peopleKey(groupId, membersDate, '') : null;
   const membersState = membersKey ? people[membersKey] : undefined;
   const members = useMemo(
     () => (membersState?.status === 'ready' ? teamMembers(membersState.result) : []),
@@ -140,13 +152,13 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
   const isMember = person !== null && members.some((m) => m.personId === person.personId);
 
   useEffect(() => {
-    if (view !== 'member' || !grid || groupId === null || !membersKey || !options[0]) return;
-    const anchor = anchorFor(grid, options[0]);
-    if (anchor) requestPeople(membersKey, { groupId, ...anchor, date: options[0], query: '' });
-  }, [view, grid, groupId, membersKey, options, requestPeople]);
+    if (view !== 'member' || !grid || groupId === null || !membersKey || !membersDate) return;
+    const anchor = anchorFor(grid, membersDate);
+    if (anchor) requestPeople(membersKey, { groupId, ...anchor, date: membersDate, query: '' });
+  }, [view, grid, groupId, membersKey, membersDate, requestPeople]);
 
   const blackoutQuery = person && !isMember ? person.name : '';
-  const membersSettled = !loaders?.people || (membersState !== undefined && membersState.status !== 'loading');
+  const membersSettled = !loaders?.people || !membersKey || (membersState !== undefined && membersState.status !== 'loading');
   useEffect(() => {
     if (view !== 'member' || !grid || groupId === null || !person || !membersSettled) return;
     for (const g of groups) {
@@ -162,10 +174,15 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     return state?.status === 'ready' && blackedOut(state.result, person.personId);
   };
 
+  /** Re-reads the team grid and drops its people reads, so members and blackouts are read afresh. */
   const reload = useCallback(() => {
     if (groupId === null) return;
     const prefix = `${groupId}|`;
-    for (const key of [...asked.current]) if (key.startsWith(prefix)) asked.current.delete(key);
+    for (const key of Object.keys(peopleRequests.current)) {
+      if (!key.startsWith(prefix)) continue;
+      asked.current.delete(key);
+      peopleRequests.current[key] += 1;
+    }
     setPeople((p) => Object.fromEntries(Object.entries(p).filter(([k]) => !k.startsWith(prefix))));
     loadGrid(groupId);
   }, [groupId, loadGrid]);
@@ -205,7 +222,7 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     },
     gridState,
     grid,
-    retry: () => groupId !== null && loadGrid(groupId),
+    retry: reload,
     reload,
     options,
     start,

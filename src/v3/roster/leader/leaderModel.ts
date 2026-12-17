@@ -140,7 +140,7 @@ export interface Duty {
 
 /**
  * One person's duties on a date: role first, then service and time. Simultaneous duties all stay,
- * ordered by start time, then the service's place in the grid, then the position's.
+ * in the grid's service order (the read sorts by date, start time, then schedule), then position order.
  */
 export function memberDuties(grid: Pick<TeamGrid, 'occurrences' | 'positions'>, personId: number, date: string): Duty[] {
   const duties: Duty[] = [];

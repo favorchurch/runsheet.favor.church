@@ -36,7 +36,8 @@
     font-size: min(var(--t-m), 4.4vw);
   }
 }
-.v3 .v3-roster-lead .v3-roster-side {
+.v3 .v3-roster-lead .v3-roster-side,
+.v3 .v3-main:has(.v3-roster-lead):has(> .v3-offline-strip) > .v3-offline-strip {
   position: static;
 }
 

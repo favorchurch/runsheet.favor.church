@@ -175,10 +175,11 @@ function RosterBody({
   const assignments = leader ? campusAssignments(responses.assignments, leader.campus, leader.campuses) : responses.assignments;
   const [filter, setFilter] = useState<RosterFilter>(start.filter ?? { status: 'all', day: null });
   const [campus, setCampus] = useState(leader?.campus ?? null);
-  if ((leader?.campus ?? null) !== campus) {
-    // A campus change clears the personal filters too.
-    setCampus(leader?.campus ?? null);
-    setFilter({ status: 'all', day: null });
+  const leaderCampus = leader?.campus ?? null;
+  if (leaderCampus !== campus) {
+    setCampus(leaderCampus);
+    // Switching campus clears the personal filters too; the scope landing after the roster does not.
+    if (campus !== null && leaderCampus !== null) setFilter({ status: 'all', day: null });
   }
   const first = months?.first ?? monthOf(today);
   const last = months?.last ?? addMonths(first, 12);

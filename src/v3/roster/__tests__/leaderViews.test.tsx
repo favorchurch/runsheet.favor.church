@@ -4,7 +4,7 @@
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { LeaderReadResult, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
-import { FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
+import { assignment, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
 import { fixtureGrid, fixtureLoaders, fixtureScope, personIdOf, PRODUCTION } from '../leader/fixtureData';
 import type { LeaderInitial, LeaderLoaders, OnLeaderEdit } from '../leader/types';
 import { ROSTER_SUB, RosterScreen, type RosterScreenProps } from '../RosterScreen';
@@ -17,6 +17,7 @@ function renderLeader({
   edit = true,
   scope = { ok: true as const, data: fixtureScope() },
   roster,
+  data = { state: 'ready', assignments: volunteerAssignments() },
 }: {
   initial?: LeaderInitial;
   loaders?: LeaderLoaders;
@@ -25,11 +26,12 @@ function renderLeader({
   edit?: boolean;
   scope?: NonNullable<RosterScreenProps['leader']>['scope'];
   roster?: RosterScreenProps['initial'];
+  data?: RosterScreenProps['data'];
 } = {}) {
   render(
     <RosterScreen
       today={FIXTURE_TODAY}
-      data={{ state: 'ready', assignments: volunteerAssignments() }}
+      data={data}
       respond={fixtureRespond}
       online={online}
       initial={roster}
@@ -59,6 +61,69 @@ describe('Roster for volunteers', () => {
 });
 
 describe('Roster for leaders', () => {
+  it('waits for a streamed scope before showing the leader views', async () => {
+    renderLeader({ scope: Promise.resolve({ ok: true as const, data: fixtureScope() }) });
+    expect(screen.queryByRole('group', { name: 'Roster views' })).not.toBeInTheDocument();
+    await settle();
+    expect(screen.getByRole('group', { name: 'Roster views' })).toBeInTheDocument();
+  });
+
+  it('shows My roster alone when the streamed scope read rejects', async () => {
+    renderLeader({ scope: Promise.reject(new Error('down')) });
+    await settle();
+    expect(screen.queryByRole('group', { name: 'Roster views' })).not.toBeInTheDocument();
+    expect(screen.getByText(ROSTER_SUB)).toBeInTheDocument();
+  });
+
+  it('scopes My roster to the chosen campus and clears the personal filters on a switch', async () => {
+    const brisbane = assignment({ attendanceId: 501, date: '2026-12-27', service: 'Brisbane Sunday', startTime: '10:00', role: 'Usher', team: 'Welcome', campus: 'BNE' });
+    renderLeader({
+      data: { state: 'ready', assignments: [...volunteerAssignments(), brisbane] },
+      roster: { filter: { status: 'all', day: '2026-12-18' } },
+    });
+    await settle();
+    expect(screen.getByRole('button', { name: /clear day/ })).toBeInTheDocument();
+    expect(screen.queryByText(/Brisbane Sunday/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Campus: Manila' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'Brisbane' }));
+    await settle();
+    expect(screen.queryByRole('button', { name: /clear day/ })).not.toBeInTheDocument();
+    expect(screen.getByText(/Brisbane Sunday/)).toBeInTheDocument();
+    expect(screen.queryByText(/Favor Youth Night/)).not.toBeInTheDocument();
+  });
+
+  it('keeps the team workspace when the personal roster read failed', async () => {
+    renderLeader({ initial: { view: 'team' }, data: { state: 'error' } });
+    await settle();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(screen.queryByText(/Your roster/)).not.toBeInTheDocument();
+  });
+
+  it('resets the date, Past and Edit when the team changes, and reads the new team', async () => {
+    const loaders = fixtureLoaders();
+    const grid = jest.spyOn(loaders, 'grid');
+    renderLeader({ loaders, initial: { view: 'team', start: '2027-01-03', past: true, edit: true } });
+    await settle();
+    fireEvent.change(screen.getByRole('combobox', { name: 'Team' }), { target: { value: '3' } });
+    await settle();
+    expect(grid).toHaveBeenLastCalledWith(expect.objectContaining({ groupId: 3 }));
+    expect((screen.getByRole('combobox', { name: 'Date' }) as HTMLSelectElement).value).toBe('2026-12-20');
+    expect(screen.getByRole('button', { name: 'Past' })).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByRole('button', { name: 'Edit' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getAllByRole('rowheader').map((h) => h.textContent)).toEqual(['Team lead', 'Main doors', 'Balcony', 'Welcome desk']);
+  });
+
+  it('keeps Past on offer when a team has only history left', async () => {
+    const history = fixtureGrid(PRODUCTION);
+    const pastOnly = { ...history, occurrences: history.occurrences.filter((o) => o.date < FIXTURE_TODAY) };
+    renderLeader({ initial: { view: 'team' }, loaders: { grid: () => Promise.resolve({ ok: true, data: pastOnly }) } });
+    await settle();
+    expect(screen.getByText('No upcoming services')).toBeInTheDocument();
+    expect(screen.queryByRole('combobox', { name: 'Date' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Past' }));
+    expect(screen.getByText('Sun 6 Dec')).toBeInTheDocument();
+  });
+
   it('opens on My roster with the personal list, and offers Team grid and Member schedule beside it', async () => {
     const loaders = fixtureLoaders();
     const grid = jest.spyOn(loaders, 'grid');
@@ -234,6 +299,73 @@ describe('Roster for leaders', () => {
 });
 
 describe('Member schedule', () => {
+  it('keeps past dates read-only: no Assign and no duty shortcuts', async () => {
+    const { onEdit } = renderLeader({ initial: { view: 'member', personId: personIdOf(0) } });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Past' }));
+    const past = screen.getByRole('group', { name: 'Sun 6 Dec' });
+    expect(past).toHaveClass('v3-lr-old');
+    expect(within(past).queryAllByRole('button')).toHaveLength(0);
+    expect(within(past).getAllByText(/Sunday (AM|PM)/).length).toBeGreaterThan(0);
+    expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('reads a scheduled guest’s blackouts by their name', async () => {
+    const loaders = fixtureLoaders();
+    const people = jest.spyOn(loaders, 'people' as never) as unknown as jest.Mock;
+    renderLeader({ loaders, initial: { view: 'member', personId: personIdOf(7) } });
+    await settle();
+    await settle();
+    const day = screen.getByRole('group', { name: 'Sun 27 Dec' });
+    expect(within(day).getByText('Blackout · Unavailable all day')).toBeInTheDocument();
+    expect(people).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-27', query: 'Liza Ramos' }));
+    expect(within(screen.getByRole('group', { name: 'Sun 20 Dec' })).queryByText(/Blackout/)).toBeNull();
+  });
+
+  it('reads members and blackouts afresh after a confirmed write reloads the grid', async () => {
+    const loaders = fixtureLoaders();
+    const people = jest.spyOn(loaders, 'people' as never) as unknown as jest.Mock;
+    const { onEdit } = renderLeader({ loaders, initial: { view: 'member', personId: personIdOf(0) } });
+    await settle();
+    await settle();
+    const before = people.mock.calls.length;
+    expect(before).toBeGreaterThan(0);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Sun 20 Dec' })).getAllByRole('button', { name: /Manage/ })[0]);
+    await act(async () => (onEdit as jest.Mock).mock.calls[0][1].reload());
+    await settle();
+    await settle();
+    expect(people.mock.calls.length).toBe(before * 2);
+  });
+
+  it('anchors the members read on the first upcoming date that has a rostered position', async () => {
+    const full = fixtureGrid(PRODUCTION);
+    const grid = { ...full, occurrences: full.occurrences.map((o) => (o.date === '2026-12-20' ? { ...o, cells: [], gapCount: 0 } : o)) };
+    const base = fixtureLoaders();
+    const people = jest.fn(base.people!);
+    renderLeader({ loaders: { grid: () => Promise.resolve({ ok: true, data: grid }), people }, initial: { view: 'member', personId: personIdOf(2) } });
+    await settle();
+    await settle();
+    expect(people).toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-27', query: '' }));
+    expect(people).toHaveBeenCalledWith(expect.objectContaining({ date: '2027-01-03', query: '' }));
+    expect(people).not.toHaveBeenCalledWith(expect.objectContaining({ date: '2026-12-20' }));
+  });
+
+  it('asks again for people reads that failed, the next time the view needs them', async () => {
+    const base = fixtureLoaders();
+    let fail = true;
+    const people: LeaderLoaders['people'] = (input) => (fail ? Promise.reject(new Error('offline')) : base.people!(input));
+    renderLeader({ loaders: { grid: base.grid, people }, initial: { view: 'member', personId: personIdOf(2) } });
+    await settle();
+    await settle();
+    expect(screen.queryByText('Blackout · Unavailable all day')).not.toBeInTheDocument();
+    fail = false;
+    fireEvent.click(tab('Team grid'));
+    fireEvent.click(tab('Member schedule'));
+    await settle();
+    await settle();
+    expect(within(screen.getByRole('group', { name: 'Sun 20 Dec' })).getByText('Blackout · Unavailable all day')).toBeInTheDocument();
+  });
+
   it('groups a member’s duties by date, with a Not scheduled line for an empty date', async () => {
     renderLeader({ initial: { view: 'member', personId: personIdOf(0) } });
     await settle();

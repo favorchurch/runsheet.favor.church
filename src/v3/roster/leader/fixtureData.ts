@@ -50,8 +50,11 @@ const TIMES: Record<number, string[]> = { 1: ['09:00', '11:30', '16:00'], 2: ['1
 const MEMBERS: Record<number, number[]> = { 1: [0, 1, 2, 3, 4, 5, 6], 2: [7, 8, 2, 3, 4, 5], 3: [7, 8, 2, 3, 4, 5] };
 const SHIFT = [4, 0, 3, 1, 5, 2, 4];
 const STATUS: AssignmentStatus[] = ['confirmed', 'needs-response', 'declined'];
-/** Hannah has a blackout on 20 December. */
-export const BLACKOUT = { person: 2, date: '2026-12-20' };
+/** Hannah (a Production member) is away on 20 December; Liza (a guest in Production) on 27 December. */
+export const BLACKOUTS = [
+  { person: 2, date: '2026-12-20' },
+  { person: 7, date: '2026-12-27' },
+];
 
 const service = (time: string) => (time < '12:00' ? 'Sunday AM' : 'Sunday PM');
 const scheduleIdOf = (groupId: number, t: number) => groupId * 10 + t + 1;
@@ -121,7 +124,7 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
   const candidates: PickerCandidate[] = PEOPLE.map((name, i) => ({ name, i }))
     .filter(({ name, i }) => (q ? name.toLowerCase().includes(q) : members.includes(i)))
     .map(({ name, i }) => {
-      const blackout = i === BLACKOUT.person && date === BLACKOUT.date ? { reason: 'Family trip' } : null;
+      const blackout = BLACKOUTS.some((b) => b.person === i && b.date === date) ? { reason: 'Family trip' } : null;
       return {
         personId: personIdOf(i),
         name,
