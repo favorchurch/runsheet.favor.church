@@ -5,6 +5,12 @@ import { requireV3User } from '@/v3/signin/gate';
 jest.mock('@/v3/roster/roster.css', () => ({}));
 jest.mock('@/v3/ui/mini-loading.css', () => ({}));
 jest.mock('@/v3/roster/leader/leader.css', () => ({}));
+// The page asks for the editor stylesheet: counted on the global because the mock runs as the page's imports are read.
+jest.mock('@/v3/roster/leader/edit/edit.css', () => {
+  const counter = globalThis as { editCssLoads?: number };
+  counter.editCssLoads = (counter.editCssLoads ?? 0) + 1;
+  return {};
+});
 jest.mock('@/v3/ui/campus-menu/campus-menu.css', () => ({}));
 jest.mock('@/v3/signin/gate', () => ({ requireV3User: jest.fn() }));
 jest.mock('@/v3/roster/loadRoster', () => ({ rosterFrame: jest.fn(), loadRosterData: jest.fn(), loadLeaderScope: jest.fn() }));
@@ -48,6 +54,10 @@ describe('/roster page', () => {
     const element = await RosterPage();
     expect(loadLeaderScope).toHaveBeenCalledTimes(1);
     expect(element.props.leader).toEqual({ scope, homeCampus: 'MNL' });
+  });
+
+  it('loads the leader editor stylesheet with the page', () => {
+    expect((globalThis as { editCssLoads?: number }).editCssLoads).toBeGreaterThan(0);
   });
 
   it('reads nothing when the gate turns the visitor away', async () => {
