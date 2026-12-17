@@ -6,8 +6,11 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent, type RefObje
 export const LEAVE_GIVE_UP_MS = 4000;
 
 const SKIPPED_TAGS = new Set(['SCRIPT', 'STYLE', 'LINK', 'TEMPLATE', 'NOSCRIPT']);
-/** Sheets, dialogs, menus and toasts live in main too, and animate themselves. Their ghosts while closing are inert. */
-const OVERLAY = '.v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role="dialog"], [role="alertdialog"], [inert]';
+/**
+ * Sheets, dialogs, menus and toasts live in main too, and animate themselves. Their ghosts while closing are inert.
+ * The update toast's wrapper (.v3-update, see UpdatePrompt) is one of them: it is the app's, not the page's.
+ */
+const OVERLAY = '.v3-scrim, .v3-sheet, .v3-toast, .v3-update, .v3-pop, [role="dialog"], [role="alertdialog"], [inert]';
 
 const isOverlay = (el: Element) => el.matches(OVERLAY);
 /** The page bar, the offline strip and the workspace bars. The read-first row under 900 is ReadingRow (.v3-ws-reading). */

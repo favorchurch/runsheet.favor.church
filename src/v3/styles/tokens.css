@@ -101,6 +101,10 @@
   /* sticky offset below the workspace bar: bar height plus its 1px rule */
   --bar-offset: calc(var(--row-min) + var(--s1) + 1px);
   --mark: 3px;
+  /* hairline rules, and the activity swipe buttons' widths (prototype --wl 88px, --wr 160px) */
+  --hair: 1px;
+  --swipe-start: 88px;
+  --swipe-end: 160px;
   /* prose (notes): reading measure, list indent and paragraph gap from the stamped prototype .prose */
   --measure: 62ch;
   --prose-indent: 1.3em;

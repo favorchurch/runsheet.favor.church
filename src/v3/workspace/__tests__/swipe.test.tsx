@@ -156,12 +156,21 @@ describe('what a row offers', () => {
 });
 
 describe('the gesture', () => {
+  it('preserves the identity inset for an initially open row and clears it when closed', () => {
+    setup({ initial: { swiped: { id: ACT.fastSongs, side: 'end' } } });
+    const row = slide('Fast Songs');
+    expect(row.style.getPropertyValue('--swipe-reveal-end')).toBe('160px');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(row.style.getPropertyValue('--swipe-reveal-end')).toBe('0');
+  });
+
   it('follows the finger exactly up to the action width, then at 22% of it (a left swipe)', () => {
     setup();
     const row = slide('Fast Songs');
     pointer(row, 'pointerdown', 300);
     for (const x of [280, 250, 200]) pointer(row, 'pointermove', x);
     expect(row.style.translate).toBe('-100px 0');
+    expect(row.style.getPropertyValue('--swipe-reveal-end')).toBe('100px');
     // 160 px of action width: 100 px of finger past it moves the row 22 px.
     for (const x of [140, 40]) pointer(row, 'pointermove', x);
     expect(row.style.translate).toBe('-' + (160 + 100 * 0.22) + 'px 0');
@@ -179,6 +188,7 @@ describe('the gesture', () => {
     drag(slide('MC1'), 300, [280, 240, 200]);
     expect(item('MC1')).toHaveAttribute('data-swipe', 'end');
     expect(slide('MC1').style.translate).toBe('-160px 0');
+    expect(slide('MC1').style.getPropertyValue('--swipe-reveal-end')).toBe('160px');
   });
 
   it('closes a short slow pull, and lets a flick open a short one', () => {

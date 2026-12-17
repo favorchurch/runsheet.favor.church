@@ -402,7 +402,11 @@
 /* ---------- navigation fade through (SPEC 14.3 C1 to C5, C13) ---------- */
 /* The bar is not part of the body: the page bar, the workspace bar and the offline strip stay.
    data-leaving is on main from the tap until the new page is in place. data-fade is put on each
-   body element that is inserted (src/v3/shell/pageTransition.ts). */
+   body element that is inserted (src/v3/shell/pageTransition.ts). The update toast is a child of
+   main too, but it belongs to the app and not to the page, so it stays put (.v3-update). A workspace
+   inside the MotionProvider wrapper (display: contents) is reached through the wrapper: its body
+   fades out the way a direct child does, and the header, the workspace bars (the read-first row is
+   .v3-ws-reading) and the wrapper itself never fade. */
 @keyframes v3-body-in {
   from {
     opacity: 0;
@@ -418,8 +422,9 @@
 .v3 .v3-main > [data-motion] > .v3-ws > [data-fade] {
   animation: v3-body-in var(--nav-in) var(--m-effects) var(--nav-in-delay) backwards;
 }
-.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws),
-.v3 .v3-main[data-leaving] > .v3-ws > :not(header) {
+.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-update),
+.v3 .v3-main[data-leaving] > .v3-ws > :not(header),
+.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading) {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
 
@@ -431,8 +436,9 @@
   .v3 .v3-main > [data-motion] > .v3-ws > [data-fade] {
     animation: v3-body-in 100ms linear !important;
   }
-  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws),
-  .v3 .v3-main[data-leaving] > .v3-ws > :not(header) {
+  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-update),
+  .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
+  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading) {
     animation: v3-body-out 100ms linear forwards !important;
   }
 }
