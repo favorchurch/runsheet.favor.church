@@ -157,8 +157,9 @@
 .v3 .v3-fmt-more {
   display: grid;
   place-items: center;
-  min-height: var(--touch);
-  min-width: var(--touch);
+  /* As tall as the joined buttons beside it, their 44 px and the segment's two 1px borders, and as wide as the stamped 46. */
+  min-height: calc(var(--touch) + var(--nudge));
+  min-width: calc(var(--touch) + var(--nudge));
   border: 1px solid var(--ink);
   border-left: 0;
   border-radius: 0 var(--r1) var(--r1) 0;

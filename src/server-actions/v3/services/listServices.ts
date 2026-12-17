@@ -74,7 +74,15 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
       const title = channel.Name;
       if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);
-      const row = buildServiceRow({ id: Number(channel.Id), title, canEdit, session, growSchedules, now });
+      const row = buildServiceRow({
+        id: Number(channel.Id),
+        title,
+        canEdit,
+        session,
+        growSchedules,
+        now,
+        eventId: typeof channel.ForeignGuid === 'string' ? channel.ForeignGuid : null,
+      });
       // Finished services are listed only when asked for, and only to people who may edit them.
       if (row.group === 'archived' && !(input.archived && canEdit)) continue;
       rows.push(row);

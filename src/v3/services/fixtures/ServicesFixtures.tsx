@@ -13,6 +13,7 @@ import { ROCK_REJECTED_ALERT, type NewServiceSheetProps } from '../NewServiceShe
 import { ServicesScreen } from '../ServicesScreen';
 import type { ServicesPageData } from '../types';
 import {
+  FIXTURE_EVENT_GROUPS,
   FIXTURE_NOW,
   FIXTURE_TEMPLATES,
   PLANNER,
@@ -46,6 +47,7 @@ function Screen({
   sheetProps,
   scrollTo,
   campuses,
+  groups,
 }: {
   canAddSchedules?: boolean;
   sheet?: 'newService' | 'newTemplate' | null;
@@ -53,6 +55,7 @@ function Screen({
   sheetProps?: Partial<NewServiceSheetProps>;
   scrollTo?: 'templates' | 'bottom';
   campuses?: ServicesPageData['campuses'];
+  groups?: ServicesPageData['groups'];
 }) {
   useEffect(() => {
     if (scrollTo === 'bottom') window.scrollTo(0, document.body.scrollHeight);
@@ -62,7 +65,7 @@ function Screen({
   return (
     <AppShell user={PLANNER} rosterCount={1} current="services">
       <ServicesScreen
-        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null) }}
+        data={{ ...fixtureData(canAddSchedules), ...(campuses ? { campuses } : null), ...(groups ? { groups } : null) }}
         serviceActions={fixtureServiceActions(canAddSchedules)}
         templateActions={fixtureTemplateActions}
         initialSheet={sheet}
@@ -80,6 +83,8 @@ function Screen({
 
 /** M12 and D04: Services, planner who also serves, Manila. */
 export const ServicesList = () => <Screen />;
+/** cards-event-services: a two-session special event is one card, beside two separate Sunday services. */
+export const ServicesEventCard = () => <Screen campuses={['MNL']} groups={FIXTURE_EVENT_GROUPS} />;
 /** Services for a planner with one campus: the second line reads "Manila campus" and there is no campus picker (T3). */
 export const ServicesOneCampus = () => <Screen campuses={['MNL']} />;
 /** Services with no services for a one-campus planner: the second line keeps "Manila campus" (T3). */

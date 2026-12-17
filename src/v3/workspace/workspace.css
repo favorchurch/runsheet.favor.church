@@ -448,6 +448,13 @@
     padding-left: var(--s4);
     padding-right: var(--s4);
   }
+  /* The title column starts at the reference's 108 px at 390 (16 gutter + 80 time column + 12 gap). */
+  .v3 .v3-ws .v3-act-h {
+    grid-template-columns: calc(var(--time-col) - var(--s3)) minmax(0, 1fr) var(--ic-l);
+  }
+  .v3 .v3-ws-sk-list li {
+    grid-template-columns: calc(var(--time-col) - var(--s3)) minmax(0, 1fr);
+  }
   .v3 .v3-ws-disc-b {
     padding: 0 var(--s4) var(--s4);
   }
@@ -821,12 +828,32 @@
   z-index: 1;
   background: var(--bg);
   touch-action: pan-y;
+  /* Keep the time and title at the list edge while the end actions are revealed. */
+  padding-left: var(--swipe-reveal-end, 0);
 }
 .v3 .v3-ws-item.v3-act-past .v3-ws-slide {
   background: var(--sunk);
 }
 .v3 .v3-ws-item[data-swipe] .v3-ws-slide {
   user-select: none;
+}
+/* Give the activity identity the remaining width, rather than wrapping it into a tall row. */
+.v3 .v3-ws .v3-ws-item[data-swipe='end'] .v3-act-h {
+  grid-template-columns: var(--time-col) minmax(0, 1fr);
+}
+.v3 .v3-ws-item[data-swipe='end'] .v3-chev {
+  display: none;
+}
+.v3 .v3-ws-item[data-swipe='end'] .v3-act-title,
+.v3 .v3-ws-item[data-swipe='end'] .v3-act-ppl {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-item[data-swipe='end'] .v3-act-h {
+    grid-template-columns: calc(var(--time-col) - var(--s3)) minmax(0, 1fr);
+  }
 }
 .v3 .v3-ws-act {
   position: absolute;
@@ -836,15 +863,14 @@
   z-index: 0;
   color: var(--nav-ink);
 }
-/* The swipe widths and the 1px hairline below belong in tokens.css later. */
 .v3 .v3-ws-act-start {
   left: 0;
-  width: calc(var(--touch) * 2); /* 88px, prototype --wl 88px */
+  width: var(--swipe-start);
   background: var(--nav-bg);
 }
 .v3 .v3-ws-act-end {
   right: 0;
-  width: calc(var(--s6) * 5); /* 160px, prototype --wr 160px */
+  width: var(--swipe-end);
 }
 .v3 .v3-ws-act-b {
   flex: 1 1 0;
@@ -852,8 +878,9 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: var(--s1);
+  justify-content: flex-start;
+  gap: calc(var(--s1) / 2);
+  padding: calc(var(--s3) - var(--hair)) 0 0;
   color: inherit;
   font-size: var(--t-s);
   font-weight: 700;
@@ -873,13 +900,13 @@
   opacity: 0.6;
 }
 .v3 .v3-ws-act-b .v3-ic {
-  width: var(--s5);
-  height: var(--s5);
+  width: var(--ic);
+  height: var(--ic);
 }
 
 /* ---------- 14.21 T4 to T6, 14.20 S1: header heights never tween ---------- */
 .v3 .v3-ws {
-  --ws-hair: 1px;
+  --ws-hair: var(--hair);
   --ws-head-read: calc(var(--tab-h) + var(--ws-hair));
   --ws-head-edit: calc(var(--s7) * 2 + var(--s6));
   --ws-bar-row: calc(var(--ws-head-edit) - var(--ws-head-read));
@@ -1116,17 +1143,5 @@
   .v3 .v3-ws-tip {
     padding-left: var(--s4);
     padding-right: var(--s4);
-  }
-}
-
-/* A workspace inside the MotionProvider wrapper (display: contents). Its body fades out the way shell.css
-   fades a direct child. This belongs in shell.css with that rule later. The wrapper, the header and the
-   workspace bars (the read-first row is .v3-ws-reading) never fade. */
-.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading) {
-  animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
-}
-@media (prefers-reduced-motion: reduce) {
-  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading) {
-    animation: v3-body-out 100ms linear forwards !important;
   }
 }

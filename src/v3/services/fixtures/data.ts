@@ -115,6 +115,54 @@ export const FIXTURE_GROUPS: ServiceGroupView[] = [
   },
 ];
 
+const EVENT_ID = '5b1f7c52-8a43-8e10-9d2b-0c6a4f3e1a77';
+
+/**
+ * cards-event-services: a two-session special event beside two separate Sunday services. The
+ * Sunday services carry no event id, so they stay two rows; the event's sessions share one.
+ */
+export const FIXTURE_EVENT_GROUPS: ServiceGroupView[] = [
+  {
+    key: 'today',
+    label: 'Today',
+    services: [
+      row({ id: 301, name: 'Sunday Service', time: '9AM', date: '2026-12-13', group: 'today', meta: SUNDAY_META('10:46 AM') }),
+      row({ id: 302, name: 'Sunday Service', time: '11AM', date: '2026-12-13', group: 'today', meta: SUNDAY_META('1:16 PM') }),
+    ],
+  },
+  {
+    key: 'week',
+    label: 'This week',
+    services: [
+      row({
+        id: 311,
+        name: 'Harvest Prayer Night',
+        time: '9AM',
+        date: '2026-12-18',
+        group: 'week',
+        kind: 'other',
+        eventId: EVENT_ID,
+        meta: 'Level 2 Hall · 9 activities, ends 10:30 AM',
+        youServeRole: 'Prayer Lead',
+        flags: flags({ youServe: true }),
+      }),
+      row({
+        id: 312,
+        name: 'Harvest Prayer Night',
+        time: '7PM',
+        date: '2026-12-18',
+        group: 'week',
+        kind: 'other',
+        eventId: EVENT_ID,
+        meta: 'Main Auditorium · 11 activities, ends 8:45 PM',
+        changedLabel: 'Changed 12 min ago',
+        keyRolesLabel: '2 key roles unfilled',
+        flags: flags({ changed: true, keyRolesUnfilled: true }),
+      }),
+    ],
+  },
+];
+
 export const FIXTURE_TEMPLATES: TemplateView[] = [
   { id: 901, name: 'Sunday Service', campus: 'MNL', type: 'sunday', isDefault: true, activityCount: 18, updated: '2026-12-02', canEdit: true },
   { id: 902, name: 'Youth Night', campus: 'MNL', type: 'youth', isDefault: true, activityCount: 11, updated: '2026-11-14', canEdit: true },

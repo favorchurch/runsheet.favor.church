@@ -13,6 +13,7 @@ import { getRunsheetDateKey } from '@/lib/runsheetLiveProgress';
 import { getRunsheetKind, type RunsheetKind } from '@/lib/runsheetKind';
 import { addDays } from '@/lib/v3/schedule/scheduleRule';
 import { campusToday } from '@/lib/v3/schedule/campusTime';
+import { normalizeEventId } from '@/lib/v3/services/eventCards';
 
 export type ServiceGroupKey = 'today' | 'week' | 'later' | 'archived';
 
@@ -50,6 +51,12 @@ export interface ServiceRow {
   group: ServiceGroupKey;
   canEdit: boolean;
   flags: ServiceFlags;
+  /**
+   * The ContentChannel ForeignGuid the special-event create path writes: runsheets of one event
+   * share it. Null or absent for every other runsheet (and for a cached list read before it was
+   * stored), which is then never grouped.
+   */
+  eventId?: string | null;
 }
 
 export interface ServiceGroup {
@@ -93,6 +100,7 @@ export function buildServiceRow(input: {
   session: ChannelAccessSession;
   growSchedules: GrowSchedule[];
   now: Date;
+  eventId?: string | null;
 }): ServiceRow {
   const { title } = input;
   const campus = extractRunsheetCampus(title);
@@ -110,6 +118,7 @@ export function buildServiceRow(input: {
     time: extractChannelTime(title),
     group: serviceGroup(date, today),
     canEdit: input.canEdit,
+    eventId: normalizeEventId(input.eventId),
     flags: {
       youServe: youServe(input.session, title, input.growSchedules),
       changed: false,
