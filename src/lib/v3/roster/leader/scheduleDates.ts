@@ -83,13 +83,116 @@ function ruleParts(ical: string): Record<string, string> {
   );
 }
 
+const SUPPORTED_FREQUENCIES = new Set(['DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY']);
+
 /**
- * A recurrence the shared expander cannot walk (monthly or yearly). Its dates
- * cannot be listed, so the schedule is reported instead of showing only its first date.
+ * A repeat rule no expander here can walk (hourly, by the minute or second).
+ * A schedule with one has no listable dates, so it is reported instead of
+ * showing only its first date.
  */
 export function hasUnsupportedRecurrence(ical: string | null | undefined): boolean {
   const freq = ruleParts(ical || '').FREQ;
-  return freq !== undefined && freq !== 'WEEKLY' && freq !== 'DAILY';
+  return freq !== undefined && !SUPPORTED_FREQUENCIES.has(freq);
+}
+
+const WEEKDAYS = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
+const MAX_MONTH_STEPS = 6000;
+
+const pad = (n: number) => String(n).padStart(2, '0');
+const isoOf = (y: number, m: number, d: number) => `${y}-${pad(m)}-${pad(d)}`;
+const daysInMonth = (y: number, m: number) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+const weekdayOf = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+const numberList = (value: string | undefined) =>
+  (value || '').split(',').map((v) => parseInt(v, 10)).filter((n) => Number.isInteger(n) && n !== 0);
+
+/** The day numbers of one month a monthly rule's BYDAY, BYMONTHDAY and BYSETPOS select. */
+function monthDays(y: number, m: number, rule: Record<string, string>, startDay: number): number[] {
+  const dim = daysInMonth(y, m);
+  const byMonthDay = numberList(rule.BYMONTHDAY).map((n) => (n > 0 ? n : dim + 1 + n)).filter((d) => d >= 1 && d <= dim);
+  let byDay: number[] | null = null;
+  if (rule.BYDAY) {
+    const picked = new Set<number>();
+    for (const token of rule.BYDAY.split(',')) {
+      const t = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(token.trim());
+      if (!t) continue;
+      const weekday = WEEKDAYS.indexOf(t[2]);
+      const matching = Array.from({ length: dim }, (_, i) => i + 1).filter((d) => weekdayOf(y, m, d) === weekday);
+      if (!t[1]) matching.forEach((d) => picked.add(d));
+      else {
+        const n = parseInt(t[1], 10);
+        const day = n > 0 ? matching[n - 1] : matching[matching.length + n];
+        if (day !== undefined) picked.add(day);
+      }
+    }
+    byDay = [...picked];
+  }
+  let days: number[];
+  if (rule.BYMONTHDAY && byDay) days = byMonthDay.filter((d) => byDay.includes(d));
+  else if (rule.BYMONTHDAY) days = byMonthDay;
+  else if (byDay) days = byDay;
+  else days = startDay <= dim ? [startDay] : [];
+  days = [...new Set(days)].sort((a, b) => a - b);
+  const setPos = numberList(rule.BYSETPOS);
+  if (setPos.length > 0) days = setPos.map((n) => (n > 0 ? days[n - 1] : days[days.length + n])).filter((d) => d !== undefined);
+  return days.sort((a, b) => a - b);
+}
+
+/** The start date of each RDATE value, as `YYYY-MM-DD`. */
+function rdates(ical: string): string[] {
+  const out: string[] = [];
+  for (const line of ical.split(/\r?\n/)) {
+    if (!/^RDATE[:;]/i.test(line)) continue;
+    for (const value of line.slice(line.indexOf(':') + 1).split(',')) {
+      const m = /^\s*(\d{4})(\d{2})(\d{2})/.exec(value);
+      if (m) out.push(`${m[1]}-${m[2]}-${m[3]}`);
+    }
+  }
+  return out;
+}
+
+/**
+ * The dates of a monthly or yearly rule in `[from, to]`: BYDAY with or without
+ * an ordinal (`2SU`, `-1FR`), BYMONTHDAY (negative counts from the month's
+ * end), BYSETPOS, BYMONTH (yearly), INTERVAL, COUNT and UNTIL. Without a day
+ * rule it repeats DTSTART's day. DTSTART itself and RDATE dates are always
+ * occurrences. Months are walked from DTSTART so INTERVAL and COUNT keep their
+ * phase and total.
+ */
+function expandMonthlyYearly(ical: string, from: string, to: string): string[] {
+  const start = DTSTART_DATE.exec(ical)?.[2];
+  const rule = ruleParts(ical);
+  if (!start) return [];
+  const sy = Number(start.slice(0, 4));
+  const sm = Number(start.slice(4, 6));
+  const sd = Number(start.slice(6, 8));
+  const startIso = isoOf(sy, sm, sd);
+  const yearly = rule.FREQ === 'YEARLY';
+  const interval = Math.max(1, parseInt(rule.INTERVAL || '1', 10) || 1);
+  const count = rule.COUNT ? parseInt(rule.COUNT, 10) : Infinity;
+  const untilRaw = /^(\d{4})(\d{2})(\d{2})/.exec(rule.UNTIL || '');
+  const until = untilRaw ? `${untilRaw[1]}-${untilRaw[2]}-${untilRaw[3]}` : null;
+  const last = until && until < to ? until : to;
+  const yearMonths = numberList(rule.BYMONTH).filter((n) => n >= 1 && n <= 12).sort((a, b) => a - b);
+
+  const found = new Set<string>([startIso]);
+  let produced = 1;
+  const stepMonths = yearly ? 12 * interval : interval;
+  for (let step = 0, index = sy * 12 + (sm - 1); step < MAX_MONTH_STEPS && produced < count; step++, index += stepMonths) {
+    const y = Math.floor(index / 12);
+    const months = yearly ? (yearMonths.length > 0 ? yearMonths : [sm]) : [(index % 12) + 1];
+    if (isoOf(y, months[0], 1) > last) break;
+    for (const m of months) {
+      for (const d of monthDays(y, m, rule, sd)) {
+        const iso = isoOf(y, m, d);
+        if (iso < startIso || found.has(iso)) continue;
+        if (produced >= count || (until && iso > until)) continue;
+        found.add(iso);
+        produced++;
+      }
+    }
+  }
+  for (const date of rdates(ical)) found.add(date);
+  return [...found].filter((d) => d >= from && d <= to).sort();
 }
 
 /** The expander walks the calendar day by day from DTSTART and stops after about ten years. */
@@ -120,9 +223,12 @@ export function scheduleRunDates(schedule: ScheduleRecord, from: string, to: str
   const end = schedule.effectiveEndDate && schedule.effectiveEndDate < to ? schedule.effectiveEndDate : to;
   if (end < from) return [];
   const excluded = excludedDates(schedule.iCalendarContent);
-  return expandIcalOccurrences(alignedToWindow(schedule.iCalendarContent, from), from, end, MAX_RANGE_DAYS + 1)
-    .map((occurrence) => occurrence.date)
-    .filter((date) => !excluded.has(date) && (!schedule.effectiveStartDate || date >= schedule.effectiveStartDate));
+  const freq = ruleParts(schedule.iCalendarContent).FREQ;
+  const dates =
+    freq === 'MONTHLY' || freq === 'YEARLY'
+      ? expandMonthlyYearly(schedule.iCalendarContent, from, end)
+      : expandIcalOccurrences(alignedToWindow(schedule.iCalendarContent, from), from, end, MAX_RANGE_DAYS + 1).map((o) => o.date);
+  return dates.filter((date) => !excluded.has(date) && (!schedule.effectiveStartDate || date >= schedule.effectiveStartDate));
 }
 
 export function scheduleRunsOn(schedule: ScheduleRecord, date: string): boolean {

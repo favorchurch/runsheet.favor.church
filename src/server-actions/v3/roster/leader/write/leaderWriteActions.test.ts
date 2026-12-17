@@ -875,3 +875,94 @@ describe('the confirmation request', () => {
     expect(rock.writes.calls.some((c) => /SendConfirmationEmail|AddConfirmed/.test(c.path))).toBe(false);
   });
 });
+
+describe('monthly and yearly Rock schedules', () => {
+  const sends = () => rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonSendConfirmationCommunication');
+  /** Replaces a schedule's repeat rule, whatever it was, and optionally adds lines before it. */
+  const setRule = (scheduleId: number, rule: string, extra = '') => {
+    const schedule = db.Schedules.find((s) => s.Id === scheduleId)!;
+    schedule.iCalendarContent = schedule.iCalendarContent.replace(/RRULE:[^\r\n]*/, () => `${extra}${rule}`);
+  };
+  // The world's Sundays are 2026-12-06, -13, -20 and -27: the first Sunday of December is the 6th.
+  const overflow = (date: string, extra: Record<string, unknown> = {}) =>
+    assign({ locationId: 1002, scheduleId: 560, date, ...extra });
+
+  it('writes on the date a monthly rule runs, and sends the confirmation', async () => {
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=1SU');
+    expect(await overflow('2026-12-06')).toMatchObject({ ok: true, data: { status: 'needs-response', confirmation: 'sent' } });
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
+  });
+
+  it('refuses the dates a monthly rule does not run, writing and sending nothing', async () => {
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=1SU');
+    for (const date of ['2026-12-13', '2026-12-20', '2026-12-27']) {
+      expect(await overflow(date)).toMatchObject({ ok: false, kind: 'not-running' });
+    }
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('refuses a monthly date Rock excludes, and the occurrence after it still writes', async () => {
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=1SU', 'EXDATE:20261206/P1D\r\n');
+    expect(await overflow('2026-12-06')).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(rock.writes.calls).toEqual([]);
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=1SU;INTERVAL=1', 'EXDATE:20261206/P1D\r\n');
+    jest.setSystemTime(new Date('2027-01-02T08:00:00+08:00'));
+    expect(await overflow('2027-01-03')).toMatchObject({ ok: true });
+  });
+
+  it('honors a monthly day-of-month rule and a last-Sunday position', async () => {
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYMONTHDAY=20');
+    expect(await overflow('2026-12-20')).toMatchObject({ ok: true });
+    expect(await overflow('2026-12-13', { personId: CARA })).toMatchObject({ ok: false, kind: 'not-running' });
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=SU;BYSETPOS=-1');
+    expect(await overflow('2026-12-27', { personId: CARA })).toMatchObject({ ok: true });
+    expect(await overflow('2026-12-20', { personId: ANA })).toMatchObject({ ok: false, kind: 'not-running' });
+  });
+
+  it('writes on the date a yearly rule runs and refuses the others', async () => {
+    setRule(560, 'RRULE:FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=20');
+    expect(await overflow('2026-12-20')).toMatchObject({ ok: true });
+    expect(await overflow('2026-12-13', { personId: CARA })).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(rock.writes.callsTo('PUT', '/Attendances/ScheduledPersonAddPending')).toHaveLength(1);
+  });
+
+  it('still refuses a schedule whose repeat rule cannot be expanded', async () => {
+    setRule(560, 'RRULE:FREQ=HOURLY;INTERVAL=2');
+    expect(await overflow('2026-12-06')).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('moves into a monthly service on a date it runs, and refuses one it does not', async () => {
+    const source = seedBobby(db, 'confirmed');
+    const move = (toScheduleId: number) =>
+      moveLeaderAssignment({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: source.Id, date: '2026-12-06', toLocationId: 1002, toScheduleId });
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=2SU');
+    expect(await move(560)).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(rock.writes.calls).toEqual([]);
+    setRule(560, 'RRULE:FREQ=MONTHLY;BYDAY=1SU');
+    expect(await move(560)).toMatchObject({ ok: true, data: { confirmation: 'sent' } });
+    expect(rock.writes.order()).toEqual([ADD, REMOVE, SEND]);
+  });
+
+  it('resends and accepts only an entry whose monthly service still runs that day', async () => {
+    const row = seedBobby(db, 'pending');
+    const resend = () => resendLeaderConfirmation({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: row.Id });
+    const accept = () => markLeaderAssignmentAccepted({ clientRequestId: newRequestId(), groupId: 5001, attendanceId: row.Id });
+    setRule(557, 'RRULE:FREQ=MONTHLY;BYDAY=2SU;UNTIL=20270329T000000');
+    expect(await resend()).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(await accept()).toMatchObject({ ok: false, kind: 'not-running' });
+    expect(rock.writes.calls).toEqual([]);
+    setRule(557, 'RRULE:FREQ=MONTHLY;BYDAY=1SU;UNTIL=20270329T000000');
+    expect(await resend()).toMatchObject({ ok: true });
+    expect(sends()).toHaveLength(1);
+  });
+
+  it('counts an assignment at a monthly service as a conflict on the day it runs, and not on the days it does not', async () => {
+    // Ana is confirmed at 11:30 here on 2026-12-06 and Overflow runs at the same time.
+    setRule(557, 'RRULE:FREQ=MONTHLY;BYDAY=1SU;UNTIL=20270329T000000');
+    expect(await overflow('2026-12-06', { personId: ANA })).toMatchObject({ ok: false, kind: 'conflict' });
+    expect(rock.writes.calls).toEqual([]);
+    setRule(557, 'RRULE:FREQ=MONTHLY;BYDAY=2SU;UNTIL=20270329T000000');
+    expect(await overflow('2026-12-06', { personId: ANA })).toMatchObject({ ok: true });
+  });
+});
