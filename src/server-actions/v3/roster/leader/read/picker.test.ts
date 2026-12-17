@@ -80,6 +80,14 @@ describe('picker: who is offered', () => {
     expect(named(r, 'Greta Reyes').campus).toBe('SEL');
   });
 
+  it('finds a person by their legal first name, nickname or last name, and shows the nickname', async () => {
+    for (const query of ['robert', 'bobby', 'lim', 'robert lim']) {
+      expect((await pick({ query })).candidates.map((c) => [c.name, c.source])).toEqual([['Bobby Lim', 'guest']]);
+    }
+    db.GroupMembers.push({ Id: 8100, GroupId: 5001, PersonId: 206, GroupRoleId: 30, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false });
+    expect((await pick({ query: 'robert' })).candidates.map((c) => [c.name, c.source])).toEqual([['Bobby Lim', 'team-member']]);
+  });
+
   it('does not list a team member a second time as a guest', async () => {
     const r = await pick({ query: 'ana' });
     expect(r.candidates.filter((c) => c.name === 'Ana Reyes')).toHaveLength(1);

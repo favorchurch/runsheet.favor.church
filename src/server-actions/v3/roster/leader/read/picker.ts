@@ -38,6 +38,8 @@ const ACTIVE_PERSON = `(RecordStatusValueId eq ${ROCK_RECORD_STATUS_ACTIVE} or R
 interface Person {
   personId: number;
   name: string;
+  /** Everything a search may match: nickname, legal first name and last name. */
+  searchText: string;
   campus: PickerCandidate['campus'];
   source: PickerSource;
 }
@@ -48,7 +50,8 @@ function toPerson(row: any, source: PickerSource): Person | null {
   const personId = Number(row?.Id);
   const name = personName(row);
   if (!Number.isInteger(personId) || personId <= 0 || !name) return null;
-  return { personId, name, campus: campusFromRockId(row.PrimaryCampusId), source };
+  const searchText = [row.NickName, row.FirstName, row.LastName].filter(Boolean).join(' ');
+  return { personId, name, searchText, campus: campusFromRockId(row.PrimaryCampusId), source };
 }
 
 async function readTeamMembers(team: LeaderTeam, query: string): Promise<{ people: Person[]; truncated: boolean }> {
@@ -56,7 +59,7 @@ async function readTeamMembers(team: LeaderTeam, query: string): Promise<{ peopl
   const rows = await readByIds('/People', members.map((m) => Number(m.PersonId)), PERSON_SELECT, { extraFilter: ACTIVE_PERSON });
   const people = rows
     .map((row) => toPerson(row, 'team-member'))
-    .filter((p): p is Person => p !== null && nameMatches(p.name, query))
+    .filter((p): p is Person => p !== null && nameMatches(p.searchText, query))
     .sort((a, b) => a.name.localeCompare(b.name) || a.personId - b.personId);
   return { people: people.slice(0, MEMBER_LIMIT), truncated: people.length > MEMBER_LIMIT };
 }
@@ -80,7 +83,7 @@ async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<
   )) as any[] | null;
   const people = (rows || [])
     .map((row) => toPerson(row, 'guest'))
-    .filter((p): p is Person => p !== null && !exclude.has(p.personId) && nameMatches(p.name, query));
+    .filter((p): p is Person => p !== null && !exclude.has(p.personId) && nameMatches(p.searchText, query));
   return { people: people.slice(0, GUEST_LIMIT), truncated: people.length > GUEST_LIMIT };
 }
 
