@@ -4,7 +4,9 @@
 import '@testing-library/jest-dom';
 import React from 'react';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { CreateEventForm } from '@/components/runsheet/CreateEventForm';
+import toast from 'react-hot-toast';
+import { CreateEventForm, type CreateEventFormProps } from '@/components/runsheet/CreateEventForm';
+import { V3CreateEventForm } from '@/v3/events/EventForms';
 import { rockSearchEvents } from '@/server-actions/rockSearchEvents';
 import { rockCreateEventRunsheets } from '@/server-actions/rockCreateEventRunsheets';
 import type { EventMatch } from '@/lib/runsheetEvents';
@@ -82,7 +84,20 @@ async function flushSearch() {
   });
 }
 
-describe('CreateEventForm', () => {
+// The V3 form shares the hook; it gets the same server actions as props.
+function V3Form(props: CreateEventFormProps) {
+  return (
+    <V3CreateEventForm
+      {...props}
+      actions={{ searchEvents: mockSearchEvents, createEventRunsheets: mockCreateEventRunsheets }}
+    />
+  );
+}
+
+describe.each([
+  ['classic', CreateEventForm],
+  ['V3', V3Form],
+] as const)('CreateEventForm (%s)', (_variant, CreateEventForm) => {
   beforeEach(() => {
     jest.useFakeTimers();
     jest.clearAllMocks();
@@ -517,5 +532,44 @@ describe('CreateEventForm', () => {
 
     fireEvent.change(screen.getByLabelText(/session 1 time/i), { target: { value: '7PM' } });
     expect(screen.getByRole('button', { name: /create runsheet/i })).toBeEnabled();
+  });
+});
+
+describe('V3CreateEventForm outcomes', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+    jest.clearAllMocks();
+    mockSearchEvents.mockResolvedValue({ success: true, matches: [] });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('shows create success and failure inline and never raises the classic toast', async () => {
+    mockCreateEventRunsheets
+      .mockResolvedValueOnce({ success: false, sessions: [], error: 'Rock rejected create.' })
+      .mockResolvedValueOnce({
+        success: true,
+        sessions: [{ time: '9AM', title: 'MNL Prayer Night // April 4, 2026 // 9AM', status: 'created', id: 931 }],
+      });
+    const onCreated = jest.fn();
+    render(<V3Form runsheetCampuses={['MNL']} onCreated={onCreated} />);
+
+    fireEvent.change(screen.getByLabelText(/date/i), { target: { value: '2026-04-04' } });
+    fireEvent.change(screen.getByLabelText(/event title/i), { target: { value: 'Prayer Night' } });
+    await flushSearch();
+    await waitFor(() => expect(screen.getByTestId('event-match-empty')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: /create runsheet/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Rock rejected create.');
+
+    fireEvent.click(screen.getByRole('button', { name: /create runsheet/i }));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(931, 'MNL Prayer Night // April 4, 2026 // 9AM', undefined, undefined, [
+      { id: 931, name: 'MNL Prayer Night // April 4, 2026 // 9AM' },
+    ]));
+    expect(screen.getByRole('status')).toHaveTextContent('Created "MNL Prayer Night // April 4, 2026 // 9AM"!');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 });

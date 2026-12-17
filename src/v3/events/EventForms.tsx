@@ -315,7 +315,7 @@ export function V3CreateEventForm({
             onChange={(e) => form.setCopyFromFirst(e.target.checked)}
           />
           <span>
-            <span className="v3-b">Copy the first session&apos;s program</span>
+            <span className="v3-ev-strong">Copy the first session&apos;s program</span>
             <span className="v3-ev-meta">
               When creating multiple sessions, later sessions copy the first session&apos;s program instead of the campus
               template.
