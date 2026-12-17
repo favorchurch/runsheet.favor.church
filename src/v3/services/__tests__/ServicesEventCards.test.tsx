@@ -55,7 +55,7 @@ describe('Services: one card for a special event', () => {
 
   it('keeps each flag on the session it belongs to', () => {
     renderScreen();
-    const morning = sessionLink(/9:00 AM/ && /Harvest Prayer Night, 9:00 AM/);
+    const morning = sessionLink(/Harvest Prayer Night, 9:00 AM/);
     const evening = sessionLink(/Harvest Prayer Night, 7:00 PM/);
     expect(morning).toHaveTextContent('You serve: Prayer Lead');
     expect(morning).not.toHaveTextContent('Changed');

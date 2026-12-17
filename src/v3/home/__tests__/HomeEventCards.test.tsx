@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { render, screen, within } from '@testing-library/react';
+import { render, within } from '@testing-library/react';
 import { FIXTURE_TODAY, volunteerAssignments } from '@/v3/roster/fixtureData';
 import { fixtureRegistry } from '@/v3/fixtures/registry';
 import { HomeEventCards } from '../fixtures';
