@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fakeRock, type FakeDb } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
-import { BEN, CARA, DEV, GUS, ME, aliasOf, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
+import { CARA, DEV, GUS, ME, aliasOf, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { GUEST_LIMIT, MEMBER_LIMIT } from '@/server-actions/v3/roster/leader/read/picker';
@@ -26,7 +26,7 @@ let rock: ReturnType<typeof fakeRock>;
 
 type FaultWhen = NonNullable<Parameters<typeof fakeRock>[1]>['faultWhen'];
 
-function useRock(faults: Record<string, number> = {}, faultWhen: FaultWhen = []) {
+function installRock(faults: Record<string, number> = {}, faultWhen: FaultWhen = []) {
   rock = fakeRock(db, { faults, faultWhen });
   mockGet.mockImplementation(rock.get as any);
 }
@@ -37,7 +37,7 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   db = leaderWorld();
-  useRock();
+  installRock();
   mockSession.mockResolvedValue(leaderSession(ME));
 });
 
@@ -303,7 +303,7 @@ describe('picker: Rock refusals', () => {
   it.each(['/PersonScheduleExclusions', '/People', '/GroupMembers', '/PersonAlias', '/Attendances', '/AttendanceOccurrences'])(
     'a refused %s read is a typed refusal naming the call, never an empty or all-available list',
     async (path) => {
-      useRock({ [path]: 401 });
+      installRock({ [path]: 401 });
       const result = await searchLeaderPicker({ ...TARGET, query: 'guest' });
       expect(result).toMatchObject({ ok: false, kind: 'refused', call: `GET ${path}`, status: 401 });
       expect(result).not.toHaveProperty('data');
@@ -311,7 +311,7 @@ describe('picker: Rock refusals', () => {
   );
 
   it('keeps the role-name lookup on a conflict failing soft', async () => {
-    useRock({ '/Locations': 403 });
+    installRock({ '/Locations': 403 });
     const r = await pick({ locationId: 1002 });
     expect(named(r, 'Ana Reyes').conflicts.map((c) => c.role)).toEqual(['', '']);
     expect(r.degraded).toContainEqual({ call: 'GET /Locations', status: 403 });
@@ -333,7 +333,7 @@ describe('picker: Rock refusals', () => {
 });
 
 describe('picker: a refusal inside one read is never swallowed', () => {
-  const refusedAt = (path: string, when: (params: Record<string, any>) => boolean) => useRock({}, [{ path, status: 401, when }]);
+  const refusedAt = (path: string, when: (params: Record<string, any>) => boolean) => installRock({}, [{ path, status: 401, when }]);
 
   it('refuses when only the guest search is refused, instead of listing members alone', async () => {
     refusedAt('/People', (p) => String(p.$filter).includes('substringof'));
@@ -380,6 +380,11 @@ describe('picker: conflict details', () => {
     db.Attendances.find((a) => a.OccurrenceId === 9007)!.StartDateTime = '2026-12-07T01:15:00';
     const dev = named(await pick({ query: 'dev' }), 'Dev Eze');
     expect(dev.conflicts.map((c) => c.service)).toEqual(['MNL Overflow 11:30AM']);
+  });
+
+  it('finds an assignment whose check-in moved StartDateTime to the day before, by its occurrence date', async () => {
+    db.Attendances.find((a) => a.OccurrenceId === 9007)!.StartDateTime = '2026-12-05T23:40:00';
+    expect(named(await pick({ query: 'dev' }), 'Dev Eze').conflicts.map((c) => c.service)).toEqual(['MNL Overflow 11:30AM']);
   });
 
   it('ignores an assignment whose start falls in the window but whose occurrence is on another date', async () => {
@@ -462,7 +467,7 @@ describe('picker: team member rules', () => {
 
 describe('picker: notices', () => {
   it('lists a refused Locations lookup once even though two reads of it ran', async () => {
-    useRock({ '/Locations': 403 });
+    installRock({ '/Locations': 403 });
     const r = await pick({ locationId: 1002 });
     expect(r.degraded).toEqual([{ call: 'GET /Locations', status: 403 }]);
   });

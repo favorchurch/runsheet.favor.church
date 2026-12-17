@@ -26,7 +26,7 @@ const mockGet = jest.mocked(rockGet);
 let db: FakeDb;
 let rock: ReturnType<typeof fakeRock>;
 
-function useRock(faults: Record<string, number> = {}) {
+function installRock(faults: Record<string, number> = {}) {
   rock = fakeRock(db, { faults });
   mockGet.mockImplementation(rock.get as any);
 }
@@ -37,7 +37,7 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   db = leaderWorld();
-  useRock();
+  installRock();
   mockSession.mockResolvedValue(leaderSession(ME));
 });
 
@@ -150,7 +150,7 @@ describe('Rock refusals surface as refusals, never as empty data', () => {
     ['picker', '/PersonScheduleExclusions'],
     ['picker', '/People'],
   ])('a %s read refused on %s names the call', async (surface, path) => {
-    useRock({ [path]: 403 });
+    installRock({ [path]: 403 });
     const result =
       surface === 'scope'
         ? await getLeaderScope()
@@ -162,7 +162,7 @@ describe('Rock refusals surface as refusals, never as empty data', () => {
   });
 
   it('keeps the lookups that already fail soft failing soft, on every surface', async () => {
-    useRock({ '/Locations': 401, '/GroupTypeRoles': 401 });
+    installRock({ '/Locations': 401, '/GroupTypeRoles': 401 });
     const scope = ok(await getLeaderScope());
     expect(scope.isLeader).toBe(true);
     expect(scope.degraded).toEqual([{ call: 'GET /GroupTypeRoles', status: 401 }]);

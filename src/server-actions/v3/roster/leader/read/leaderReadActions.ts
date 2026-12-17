@@ -12,7 +12,7 @@ import type {
   PickerResult,
   TeamGrid,
 } from '@/lib/v3/roster/leader/leaderTypes';
-import { LeaderRockRefused, refusalStatus, refusedFailure } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { LeaderRockRefused, refusedFailure } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadPicker } from '@/server-actions/v3/roster/leader/read/picker';
 import { loadTeamGrid } from '@/server-actions/v3/roster/leader/read/teamGrid';
 import {
@@ -26,17 +26,13 @@ import {
 const LEADER_NOT_FOUND = 'That team was not found.';
 const LEADER_INVALID = 'That request could not be read.';
 
-/** Rock refusals (401 or 403) become a refusal naming the call. Everything else is a plain read failure. */
+/** A Rock refusal (401 or 403) becomes a refusal naming the call. Everything else is a plain read failure. */
 function failureOf(error: unknown, label: string): LeaderReadFailure {
-  const refused = error instanceof LeaderRockRefused ? error : null;
-  if (refused) {
-    console.error(`[v3-leader-roster] ${label} refused`, refused.message);
-    return refusedFailure(refused.call, refused.status);
+  if (error instanceof LeaderRockRefused) {
+    console.error(`[v3-leader-roster] ${label} refused`, error.message);
+    return refusedFailure(error.call, error.status);
   }
-  const status = refusalStatus(error);
   console.error(`[v3-leader-roster] ${label} failed`, error instanceof Error ? error.message.slice(0, 120) : error);
-  // A refusal that carries no call (a session or access read) is still a refusal.
-  if (status !== null) return refusedFailure('GET (unnamed Rock read)', status);
   return { ok: false, kind: 'read-failed', error: LEADER_READ_FAILED };
 }
 

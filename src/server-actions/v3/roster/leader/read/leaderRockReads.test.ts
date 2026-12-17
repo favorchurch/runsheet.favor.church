@@ -19,7 +19,7 @@ let rock: ReturnType<typeof fakeRock>;
 
 const things = (n: number) => Array.from({ length: n }, (_, i) => ({ Id: i + 1, Group: 7 }));
 
-function useRock(faults: Record<string, number> = {}) {
+function installRock(faults: Record<string, number> = {}) {
   rock = fakeRock(db, { faults });
   mockGet.mockImplementation(rock.get as any);
 }
@@ -27,7 +27,7 @@ function useRock(faults: Record<string, number> = {}) {
 beforeEach(() => {
   jest.clearAllMocks();
   db = { Things: things(PAGE_SIZE + 120) };
-  useRock();
+  installRock();
 });
 
 describe('refusalStatus', () => {
@@ -47,9 +47,9 @@ describe('refusalStatus', () => {
 
 describe('rockRead', () => {
   it('turns a refusal into LeaderRockRefused naming the call and leaves other errors alone', async () => {
-    useRock({ '/Things': 401 });
+    installRock({ '/Things': 401 });
     await expect(rockRead('/Things', {})).rejects.toMatchObject({ name: 'LeaderRockRefused', call: 'GET /Things', status: 401 });
-    useRock({ '/Things': 500 });
+    installRock({ '/Things': 500 });
     await expect(rockRead('/Things', {})).rejects.not.toBeInstanceOf(LeaderRockRefused);
   });
 });

@@ -23,7 +23,7 @@ const mockGet = jest.mocked(rockGet);
 let db: FakeDb;
 let rock: ReturnType<typeof fakeRock>;
 
-function useRock(faults: Record<string, number> = {}) {
+function installRock(faults: Record<string, number> = {}) {
   rock = fakeRock(db, { faults });
   mockGet.mockImplementation(rock.get as any);
 }
@@ -34,7 +34,7 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   db = leaderWorld();
-  useRock();
+  installRock();
   mockSession.mockResolvedValue(leaderSession(ME));
 });
 
@@ -122,7 +122,7 @@ describe('leader scope: who leads', () => {
 
 describe('leader scope: Rock lookups and failures', () => {
   it('uses the known leader roles when the role lookup fails soft, and says so', async () => {
-    useRock({ '/GroupTypeRoles': 500 });
+    installRock({ '/GroupTypeRoles': 500 });
     const data = await scope();
     expect(data.usedLeaderRoleFallback).toBe(true);
     expect(data.teams.map((t) => t.groupId)).toEqual([5002, 5001, 5004]);
@@ -130,7 +130,7 @@ describe('leader scope: Rock lookups and failures', () => {
   });
 
   it('notes a refused role lookup with its status and still decides leadership', async () => {
-    useRock({ '/GroupTypeRoles': 401 });
+    installRock({ '/GroupTypeRoles': 401 });
     const data = await scope();
     expect(data.degraded).toEqual([{ call: 'GET /GroupTypeRoles', status: 401 }]);
     expect(data.isLeader).toBe(true);
@@ -140,13 +140,13 @@ describe('leader scope: Rock lookups and failures', () => {
     ['/GroupMembers', 401],
     ['/Groups', 403],
   ])('a refused %s read is a typed refusal naming the call, never an empty scope', async (path, status) => {
-    useRock({ [path]: status });
+    installRock({ [path]: status });
     const result = await getLeaderScope();
     expect(result).toMatchObject({ ok: false, kind: 'refused', call: `GET ${path}`, status });
   });
 
   it('any other Rock failure is a plain read failure', async () => {
-    useRock({ '/GroupMembers': 500 });
+    installRock({ '/GroupMembers': 500 });
     expect(await getLeaderScope()).toMatchObject({ ok: false, kind: 'read-failed' });
   });
 

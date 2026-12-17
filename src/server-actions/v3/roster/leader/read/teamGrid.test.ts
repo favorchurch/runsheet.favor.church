@@ -23,7 +23,7 @@ const mockGet = jest.mocked(rockGet);
 let db: FakeDb;
 let rock: ReturnType<typeof fakeRock>;
 
-function useRock(faults: Record<string, number> = {}) {
+function installRock(faults: Record<string, number> = {}) {
   rock = fakeRock(db, { faults });
   mockGet.mockImplementation(rock.get as any);
 }
@@ -34,7 +34,7 @@ beforeEach(() => {
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
   db = leaderWorld();
-  useRock();
+  installRock();
   mockSession.mockResolvedValue(leaderSession(ME));
 });
 
@@ -259,7 +259,7 @@ describe('team grid: Rock refusals and failures', () => {
   it.each(['/GroupLocations', '/Schedules', '/AttendanceOccurrences', '/Attendances', '/PersonAlias', '/People'])(
     'a refused %s read is a typed refusal naming the call, never an empty grid',
     async (path) => {
-      useRock({ [path]: 401 });
+      installRock({ [path]: 401 });
       const result = await getLeaderTeamGrid({ groupId: 5001, ...DECEMBER });
       expect(result).toMatchObject({ ok: false, kind: 'refused', call: `GET ${path}`, status: 401 });
       expect(result).not.toHaveProperty('data');
@@ -267,17 +267,17 @@ describe('team grid: Rock refusals and failures', () => {
   );
 
   it('reports a 403 as a refusal too', async () => {
-    useRock({ '/Attendances': 403 });
+    installRock({ '/Attendances': 403 });
     expect(await getLeaderTeamGrid({ groupId: 5001, ...DECEMBER })).toMatchObject({ ok: false, kind: 'refused', call: 'GET /Attendances', status: 403 });
   });
 
   it('reports other Rock failures as a read failure', async () => {
-    useRock({ '/Schedules': 500 });
+    installRock({ '/Schedules': 500 });
     expect(await getLeaderTeamGrid({ groupId: 5001, ...DECEMBER })).toMatchObject({ ok: false, kind: 'read-failed' });
   });
 
   it('keeps position names failing soft: refused names fall back and the grid says so', async () => {
-    useRock({ '/Locations': 401 });
+    installRock({ '/Locations': 401 });
     const g = await grid();
     expect(g.positions.map((p) => p.name)).toEqual(['Position 1001', 'Position 1002']);
     expect(g.degraded).toEqual([{ call: 'GET /Locations', status: 401 }]);
@@ -285,7 +285,7 @@ describe('team grid: Rock refusals and failures', () => {
   });
 
   it('does not repeat a refused soft lookup until the refusal memory lapses', async () => {
-    useRock({ '/Locations': 403 });
+    installRock({ '/Locations': 403 });
     await grid();
     await grid();
     expect(rock.callsTo('/Locations')).toHaveLength(1);
