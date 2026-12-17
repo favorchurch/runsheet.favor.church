@@ -45,7 +45,7 @@ export const PLANNING_ERROR = 'Planning options could not be loaded from Rock. R
  * the list (archived included for planners; the screen hides it until asked), what New service may
  * offer, and the services a new template may copy. The templates come from loadServicesTemplates.
  */
-export async function loadServicesList(user: AuthUser): Promise<ServicesListData> {
+export async function loadServicesList(user: AuthUser, requestedCampus?: string | string[]): Promise<ServicesListData> {
   const [list, planning] = await Promise.all([
     listServices({ archived: true }),
     getServicePlanningOptions().catch(() => ({ campuses: [], failed: true as const })),
@@ -79,7 +79,9 @@ export async function loadServicesList(user: AuthUser): Promise<ServicesListData
   return {
     groups: list.groups,
     campuses,
-    initialCampus: home && campuses.includes(home) ? home : (campuses[0] ?? null),
+    initialCampus: typeof requestedCampus === 'string' && campuses.includes(requestedCampus as typeof campuses[number])
+      ? requestedCampus as typeof campuses[number]
+      : home && campuses.includes(home) ? home : (campuses[0] ?? null),
     canPlan: list.canPlan,
     planning: planning.campuses,
     ...(list.canPlan && 'failed' in planning ? { planningError: PLANNING_ERROR } : {}),

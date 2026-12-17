@@ -3,7 +3,7 @@
 import { CalendarDaysIcon, LightBulbIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CreateEventForm, allowedEventCampuses } from '@/components/runsheet/CreateEventForm';
 import { EventSuggestionsPanel } from '@/components/runsheet/EventSuggestionsPanel';
 import { SuggestEventForm } from '@/components/runsheet/SuggestEventButton';
@@ -106,18 +106,25 @@ export function PendingSuggestionsPanel({
   campus: RunsheetCampusCode | null;
 }) {
   const router = useRouter();
+  const initialCampus = useRef(campus);
+  const arrival = useRef(true);
+  const panelRef = useRef<HTMLDivElement>(null);
+  if (campus !== initialCampus.current) arrival.current = false;
   const campuses = campus ? permissions.reviewCampuses.filter((c) => c === campus) : permissions.reviewCampuses;
   if (campuses.length === 0) return null;
   return (
-    <div id="event-suggestions" className="v3-events-panel">
-      <EventSuggestionsPanel campuses={campuses} onAccepted={(channelId) => router.push(servicePath(channelId))} />
+    <div id="event-suggestions" className="v3-events-panel" ref={panelRef}>
+      <EventSuggestionsPanel campuses={campuses} onLoaded={() => {
+        if (arrival.current && window.location.hash === '#event-suggestions') panelRef.current?.scrollIntoView();
+        arrival.current = false;
+      }} onAccepted={(channelId) => router.push(servicePath(channelId))} />
     </div>
   );
 }
 
 /** Home, editors: a link to Services when suggestions are pending for a campus they review. */
 export function PendingSuggestionsLink({ permissions }: { permissions: EventPermissions }) {
-  const [count, setCount] = useState(0);
+  const [pending, setPending] = useState<{ count: number; firstCampus: RunsheetCampusCode | null }>({ count: 0, firstCampus: null });
   const campusKey = permissions.reviewCampuses.join(',');
 
   useEffect(() => {
@@ -128,16 +135,17 @@ export function PendingSuggestionsLink({ permissions }: { permissions: EventPerm
     void countPendingEventSuggestions({ campuses })
       .catch(() => null)
       .then((result) => {
-        if (live) setCount(result?.success ? result.count : 0);
+        if (live) setPending(result?.success ? result : { count: 0, firstCampus: null });
       });
     return () => {
       live = false;
     };
   }, [campusKey]);
 
-  if (count === 0) return null;
+  const { count, firstCampus } = pending;
+  if (count === 0 || !firstCampus) return null;
   return (
-    <Link className="v3-btn" href="/services#event-suggestions">
+    <Link className="v3-btn" href={`/services?campus=${encodeURIComponent(firstCampus)}#event-suggestions`}>
       <LightBulbIcon aria-hidden="true" className="v3-ic" />
       {count === 1 ? '1 suggested event to review' : `${count} suggested events to review`}
     </Link>

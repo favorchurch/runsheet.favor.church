@@ -222,16 +222,25 @@ describe('countPendingEventSuggestions', () => {
     mockSession.mockResolvedValue(mnlEditor);
 
     // BNE is outside this editor's scope, so it counts nothing.
-    expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE', 'MNL'] })).toEqual({ success: true, count: 2 });
+    expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE', 'MNL'] })).toEqual({ success: true, count: 2, firstCampus: 'MNL' });
+  });
+
+  it('chooses the first campus with pending suggestions, using one store read per campus', async () => {
+    mockSession.mockResolvedValueOnce(principal({ personId: 5, view: ['BNE'] }));
+    expect((await suggestEvent({ ...leadersNight, campus: 'BNE' })).success).toBe(true);
+    mockSession.mockResolvedValue(principal({ personId: 21, view: ['ALL'], edit: ['MNL', 'BNE'], editor: true }));
+    db.calls.length = 0;
+    expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE'] })).toEqual({ success: true, count: 1, firstCampus: 'BNE' });
+    expect(db.calls.filter((c) => c.op === 'select')).toHaveLength(2);
   });
 
   it('reports failure and 0 for a viewer or no campuses', async () => {
     await seedPending();
     mockSession.mockResolvedValue(mnlViewer);
 
-    expect(await countPendingEventSuggestions({ campuses: ['MNL'] })).toEqual({ success: false, count: 0 });
-    expect(await countPendingEventSuggestions({ campuses: [] })).toEqual({ success: false, count: 0 });
-    expect(await countPendingEventSuggestions({ campuses: ['XYZ' as any] })).toEqual({ success: false, count: 0 });
+    expect(await countPendingEventSuggestions({ campuses: ['MNL'] })).toEqual({ success: false, count: 0, firstCampus: null });
+    expect(await countPendingEventSuggestions({ campuses: [] })).toEqual({ success: false, count: 0, firstCampus: null });
+    expect(await countPendingEventSuggestions({ campuses: ['XYZ' as any] })).toEqual({ success: false, count: 0, firstCampus: null });
   });
 });
 

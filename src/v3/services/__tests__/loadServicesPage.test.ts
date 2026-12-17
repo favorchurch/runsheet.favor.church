@@ -1,4 +1,4 @@
-import { loadServicesPage } from '../loadServicesPage';
+import { loadServicesList, loadServicesPage } from '../loadServicesPage';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { getServicePlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import { listTemplates } from '@/server-actions/v3/templates/templateActions';
@@ -46,5 +46,25 @@ describe('loadServicesPage', () => {
     expect(page.templates.map((t) => t.activityCount)).toEqual(Array.from({ length: TEMPLATES }, (_, i) => i + 1));
     expect(rockGetRunsheetDetails).toHaveBeenCalledTimes(TEMPLATES);
     expect(peak).toBeLessThanOrEqual(6);
+  });
+});
+
+
+describe('requested campus', () => {
+  beforeEach(() => {
+    (listServices as jest.Mock).mockResolvedValue({ ok: true, canPlan: true, groups: [], campuses: ['MNL', 'BNE'] });
+    (getServicePlanningOptions as jest.Mock).mockResolvedValue({ campuses: [] });
+  });
+
+  it('opens an offered campus and rejects out-of-scope, malformed and repeated values', async () => {
+    expect((await loadServicesList({} as AuthUser, 'BNE')).initialCampus).toBe('BNE');
+    for (const requested of ['SEL', 'bne', '', ['BNE', 'MNL']]) {
+      expect((await loadServicesList({} as AuthUser, requested)).initialCampus).toBe('MNL');
+    }
+  });
+
+  it('keeps the single offered campus', async () => {
+    (listServices as jest.Mock).mockResolvedValue({ ok: true, canPlan: true, groups: [], campuses: ['MNL'] });
+    expect((await loadServicesList({} as AuthUser, 'BNE')).initialCampus).toBe('MNL');
   });
 });
