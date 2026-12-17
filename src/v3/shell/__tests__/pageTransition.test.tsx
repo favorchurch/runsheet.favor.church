@@ -72,8 +72,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
     ['/', 0],
     ['/roster', 1],
     ['/services', 2],
-    ['/runsheet', 3],
-    ['/services/9', 3],
+    ['/runsheet', 2],
+    ['/services/9', 2],
   ])('puts the mark in both bars at destination %p, index %p', (path, index) => {
     mockPathname.mockReturnValue(path);
     const { container } = render(shell(<Page title="Home" />));
@@ -104,8 +104,8 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
 
   it('leaves the bars as they were: the same links, no extra controls', () => {
     render(shell(<Page title="Home" />));
-    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(4);
-    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(4);
+    expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(3);
+    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(3);
   });
 });
 

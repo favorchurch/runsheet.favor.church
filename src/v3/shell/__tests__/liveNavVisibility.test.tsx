@@ -25,10 +25,12 @@ function Scope(props: LiveNavScope) {
   return <p>Current view</p>;
 }
 
+/** There is no Runsheet tab. The regular destination for a service or the /runsheet path is Services. */
 function expectPickerLinks() {
-  const pickerLinks = screen.getAllByRole('link', { name: 'Runsheet' });
+  expect(screen.queryAllByRole('link', { name: 'Runsheet' })).toHaveLength(0);
+  const pickerLinks = screen.getAllByRole('link', { name: 'Services' });
   expect(pickerLinks).toHaveLength(2);
-  for (const link of pickerLinks) expect(link).toHaveAttribute('href', '/runsheet');
+  for (const link of pickerLinks) expect(link).toHaveAttribute('href', '/services');
   return pickerLinks;
 }
 
@@ -85,7 +87,7 @@ it('ignores a late response from the previous campus after switching', async () 
   for (const link of links()) expect(link).toHaveAttribute('href', '/services/20');
 });
 
-it('marks the regular picker, not the separate shortcut, while on the picker route', async () => {
+it('marks Services, not the separate shortcut, while on the old /runsheet path', async () => {
   mockPath = '/runsheet';
   const read = jest.fn().mockResolvedValue([]);
   render(show(read, <Scope path="/runsheet" campus="MNL" serviceId={42} />));
