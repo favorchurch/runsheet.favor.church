@@ -13,7 +13,7 @@ import { formatWordyDate } from '@/lib/growRunsheets';
 import { ALL_CAMPUSES, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { runsheetEditCampuses } from '@/lib/runsheetChannelAccess';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
-import { buildEventSessionTitle, findDuplicateSession, parseCampusLocalIsoDate } from '@/lib/runsheetEvents';
+import { buildEventSessionTitle, findDuplicateSession, normalizeEventTitle, parseCampusLocalIsoDate } from '@/lib/runsheetEvents';
 
 export interface RockCreateEventRunsheetsInput {
   campus: RunsheetCampusCode;
@@ -115,6 +115,10 @@ export async function rockCreateEventRunsheets(
 
     const venue = input.venue?.trim() || undefined;
 
+    // Duplicate matching and the session identity both read the normalized
+    // title, so a title with no letters or digits could never be matched again.
+    if (!normalizeEventTitle(String(input.title ?? ''), campus)) return fail('Event title needs at least one letter or number.');
+
     // Build every title first: one invalid time rejects the whole request
     // before any Rock call. Times that normalize alike collapse to one session.
     const planned: Array<{ time: string; title: string }> = [];
@@ -198,6 +202,18 @@ export async function rockCreateEventRunsheets(
       };
     }
 
+    // When the first session in order cannot be created, later ones are not
+    // attempted, but a session already found in Rock keeps its id.
+    const abandonRest = () => {
+      for (const rest of order.slice(1)) {
+        if (results[rest.index]) continue;
+        const found = findDuplicateSession(rest.title, existing);
+        results[rest.index] = found
+          ? { time: rest.time, title: rest.title, status: 'existing', id: found.id }
+          : { time: rest.time, title: rest.title, status: 'failed', error: 'The first session could not be created.' };
+      }
+    };
+
     for (const item of order) {
       const { time, title, index } = item;
       let duplicate = findDuplicateSession(title, existing);
@@ -268,7 +284,7 @@ export async function rockCreateEventRunsheets(
         console.error('Error creating event session:', err instanceof Error ? err.message : err);
         results[index] = { time, title, status: 'failed', error: 'Failed to create runsheet.' };
         if (item === order[0]) {
-          for (const rest of order.slice(1)) results[rest.index] = { time: rest.time, title: rest.title, status: 'failed', error: 'The first session could not be created.' };
+          abandonRest();
           break;
         }
         continue;
@@ -277,7 +293,7 @@ export async function rockCreateEventRunsheets(
       if (!created.success || !created.id) {
         results[index] = { time, title, status: 'failed', error: created.error || 'Failed to create runsheet.' };
         if (item === order[0]) {
-          for (const rest of order.slice(1)) results[rest.index] = { time: rest.time, title: rest.title, status: 'failed', error: 'The first session could not be created.' };
+          abandonRest();
           break;
         }
         continue;

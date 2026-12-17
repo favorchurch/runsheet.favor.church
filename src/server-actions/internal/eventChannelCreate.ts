@@ -54,6 +54,18 @@ export async function postRunsheetChannel(title: string, identity?: EventChannel
   return { id, existing: false };
 }
 
+/** A transient PATCH failure must not leave a finished channel looking like it is still filling. */
+async function clearFillMarker(id: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rockPatch(`/ContentChannels/${id}`, { ForeignId: null });
+      return;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+    }
+  }
+}
+
 export async function withEventFill<T extends { success: boolean }>(
   identity: EventChannelIdentity | undefined,
   id: number,
@@ -68,7 +80,7 @@ export async function withEventFill<T extends { success: boolean }>(
   } finally {
     if (identity) {
       try {
-        await rockPatch(`/ContentChannels/${id}`, { ForeignId: null });
+        await clearFillMarker(id);
       } catch (error) {
         if (completed && result?.success) throw error;
         console.error('Could not clear event fill marker:', error);

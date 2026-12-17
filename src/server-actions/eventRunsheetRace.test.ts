@@ -77,7 +77,9 @@ beforeEach(() => {
     if (name) rows = rows.filter((c) => c.Name === name[1].replace(/''/g, "'"));
     if (contains) rows = rows.filter((c) => c.Name.includes(contains[1].replace(/''/g, "'")));
     if (typeof params?.$top === 'number') rows = rows.slice(0, params.$top);
-    return rows.map((c) => ({ ...c }));
+    // Real Rock returns only the selected fields.
+    const select = typeof params?.$select === 'string' ? params.$select.split(',') : null;
+    return rows.map((c) => (select ? Object.fromEntries(select.map((key) => [key, (c as any)[key]])) : { ...c }));
   }) as any);
   jest.mocked(rockPost).mockImplementation((async (url: string, body: any) => {
     if (url !== '/ContentChannels') throw new Error(`Unexpected POST ${url}`);
@@ -165,6 +167,82 @@ describe('event runsheet races', () => {
     expect(channels).toHaveLength(1);
   });
 
+  it('leaves the filling marker on a channel recovered after an ambiguous POST (known limit: its creator cannot be told from a winner still filling it)', async () => {
+    failAfterStore = true;
+    await rockCreateEventRunsheets({ ...input, sessionTimes: ['7PM'] });
+    expect(String(channels[0].ForeignId)).toBe('1');
+    expect(rockPatch).not.toHaveBeenCalled();
+  });
+
+  it('adopts the event id of an existing session of the same submission without modifying it', async () => {
+    // The seeded session sorts last, so the new ones are created before it is reached in the loop.
+    const times = ['7PM', '9PM', '10PM'].sort((a, b) =>
+      eventSessionGuid({ ...input, time: a }).localeCompare(eventSessionGuid({ ...input, time: b })));
+    await rockCreateEventRunsheets({ ...input, sessionTimes: [times[2]] });
+    const eventId = channels[0].ForeignGuid;
+    expect(eventId).toBeTruthy();
+    jest.mocked(rockPatch).mockClear();
+
+    const result = await rockCreateEventRunsheets({ ...input, sessionTimes: times });
+
+    expect(result.success).toBe(true);
+    expect(channels).toHaveLength(3);
+    expect(channels.map((c) => c.ForeignGuid)).toEqual([eventId, eventId, eventId]);
+    expect(jest.mocked(rockPatch).mock.calls.every(([url]) => !String(url).endsWith(`/${channels[0].Id}`))).toBe(true);
+  });
+
+  it('keeps an already existing session when the first session in order cannot be created', async () => {
+    const times = ['7PM', '9PM', '10PM'].sort((a, b) =>
+      eventSessionGuid({ ...input, time: a }).localeCompare(eventSessionGuid({ ...input, time: b })));
+    const last = times[2];
+    await rockCreateEventRunsheets({ ...input, sessionTimes: [last] });
+    const existingId = channels[0].Id;
+    postFailure = new Error('Rock is down');
+
+    const result = await rockCreateEventRunsheets({ ...input, sessionTimes: times });
+
+    expect(result.success).toBe(false);
+    expect(channels).toHaveLength(1);
+    const byTime = new Map(result.sessions.map((s) => [s.time, s]));
+    expect(byTime.get(last)).toMatchObject({ status: 'existing', id: existingId });
+    expect(byTime.get(times[0])).toMatchObject({ status: 'failed' });
+    expect(byTime.get(times[1])).toMatchObject({ status: 'failed', error: 'The first session could not be created.' });
+  });
+
+  it('rejects a title with no letters or numbers before any Rock call', async () => {
+    const result = await rockCreateEventRunsheets({ ...input, title: '!!! ???' });
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/letter or number/i);
+    expect(rockPost).not.toHaveBeenCalled();
+    expect(rockGet).not.toHaveBeenCalled();
+  });
+
+  it('retries a failed marker clear so a finished channel is not left looking like it is filling', async () => {
+    jest.mocked(rockPatch).mockRejectedValueOnce(new Error('blip')).mockRejectedValueOnce(new Error('blip'));
+    const result = await rockCreateEventRunsheets({ ...input, sessionTimes: ['7PM'] });
+    expect(result.success).toBe(true);
+    expect(rockPatch).toHaveBeenCalledTimes(3);
+    expect(channels[0].ForeignId).toBeNull();
+  });
+
+  it('reports a failed session when the marker can never be cleared', async () => {
+    jest.mocked(rockPatch).mockRejectedValue(new Error('down'));
+    const result = await rockCreateEventRunsheets({ ...input, sessionTimes: ['7PM'] });
+    expect(result.success).toBe(false);
+    expect(rockPatch).toHaveBeenCalledTimes(3);
+  });
+
+  it('clears the marker of a copied session whose copy fails partway', async () => {
+    const save = jest.mocked(rockBulkSaveRunsheetItems).getMockImplementation()!;
+    jest.mocked(rockBulkSaveRunsheetItems)
+      .mockImplementationOnce(save)
+      .mockResolvedValueOnce({ success: false } as any);
+    const result = await rockCreateEventRunsheets({ ...input, copyFromFirst: true });
+    expect(result.success).toBe(false);
+    expect(channels).toHaveLength(2);
+    expect(channels.every((c) => c.ForeignId === null)).toBe(true);
+  });
+
   it('does not claim success on a failed POST with no stored row', async () => {
     postFailure = new Error('unrelated Rock error');
     const result = await rockCreateEventRunsheets({ ...input, sessionTimes: ['7PM'] });
@@ -200,7 +278,11 @@ describe('event runsheet races', () => {
     try {
       const second = rockCreateEventRunsheets({ ...input, copyFromFirst: true });
       await read.promise;
-      await jest.advanceTimersByTimeAsync(20_000);
+      let settled = false;
+      void second.then(() => { settled = true; });
+      await jest.advanceTimersByTimeAsync(19_000);
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(2_000);
       const result = await second;
       expect(result.success).toBe(false);
       expect(channels).toHaveLength(1);
