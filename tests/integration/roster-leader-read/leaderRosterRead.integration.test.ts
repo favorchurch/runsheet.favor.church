@@ -119,6 +119,26 @@ describe('#246: switched-off schedules and excluded dates', () => {
   });
 });
 
+describe('a yearly schedule without BYMONTH', () => {
+  const yearlySundays = () => {
+    const row = db.Schedules.find((s: any) => s.Id === 560)!;
+    row.iCalendarContent = row.iCalendarContent.replace(/RRULE:[^\r\n]*/, 'RRULE:FREQ=YEARLY;BYDAY=SU');
+  };
+
+  it('reads: the grid lists its Sundays across the year, not only in the month of DTSTART', async () => {
+    yearlySundays();
+    const grid = ok(await getLeaderTeamGrid({ groupId: 5001, from: '2026-12-06', to: '2026-12-14' }));
+    expect(grid.occurrences.filter((o) => o.service === 'MNL Overflow 11:30AM').map((o) => o.date)).toEqual(['2026-12-06', '2026-12-13']);
+  });
+
+  it('writes: the picker gate accepts a Sunday it runs on and refuses a Monday it does not', async () => {
+    yearlySundays();
+    const target = { groupId: 5001, locationId: 1002, scheduleId: 560, query: '' };
+    expect((await searchLeaderPicker({ ...target, date: '2026-12-13' })).ok).toBe(true);
+    expect(await searchLeaderPicker({ ...target, date: '2026-12-14' })).toMatchObject({ ok: false, kind: 'not-found' });
+  });
+});
+
 describe('a person who leads nothing', () => {
   it('has no scope, and every read for any team is not-found, whatever runsheet access they hold', async () => {
     mockSession.mockResolvedValue(

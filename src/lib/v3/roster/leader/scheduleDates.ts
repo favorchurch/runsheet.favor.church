@@ -105,36 +105,53 @@ const weekdayOf = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 
 const numberList = (value: string | undefined) =>
   (value || '').split(',').map((v) => parseInt(v, 10)).filter((n) => Number.isInteger(n) && n !== 0);
 
-/** The day numbers of one month a monthly rule's BYDAY, BYMONTHDAY and BYSETPOS select. */
-function monthDays(y: number, m: number, rule: Record<string, string>, startDay: number): number[] {
-  const dim = daysInMonth(y, m);
-  const byMonthDay = numberList(rule.BYMONTHDAY).map((n) => (n > 0 ? n : dim + 1 + n)).filter((d) => d >= 1 && d <= dim);
-  let byDay: number[] | null = null;
-  if (rule.BYDAY) {
-    const picked = new Set<number>();
-    for (const token of rule.BYDAY.split(',')) {
-      const t = /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(token.trim());
-      if (!t) continue;
-      const weekday = WEEKDAYS.indexOf(t[2]);
-      const matching = Array.from({ length: dim }, (_, i) => i + 1).filter((d) => weekdayOf(y, m, d) === weekday);
-      if (!t[1]) matching.forEach((d) => picked.add(d));
-      else {
-        const n = parseInt(t[1], 10);
-        const day = n > 0 ? matching[n - 1] : matching[matching.length + n];
-        if (day !== undefined) picked.add(day);
-      }
+/**
+ * The dates one rule period selects: BYDAY, BYMONTHDAY and BYSETPOS applied
+ * within `scopes`, each a run of whole months `[first, last]`. A monthly rule
+ * has one scope, its month. A yearly rule with BYMONTH has one scope per listed
+ * month. A yearly rule without BYMONTH has the whole year as one scope, so BYDAY
+ * reads every such weekday of the year and an ordinal (`20MO`) counts from
+ * January. BYSETPOS then picks from the period's sorted dates. Without a day rule
+ * the period repeats DTSTART's day in each scope month.
+ */
+function periodDates(y: number, scopes: [number, number][], rule: Record<string, string>, startDay: number): string[] {
+  const tokens = (rule.BYDAY || '')
+    .split(',')
+    .map((token) => /^([+-]?\d+)?(SU|MO|TU|WE|TH|FR|SA)$/.exec(token.trim()))
+    .filter((t): t is RegExpExecArray => t !== null);
+  const byMonthDay = numberList(rule.BYMONTHDAY);
+  const dates = new Set<string>();
+  for (const [first, last] of scopes) {
+    const days: { m: number; d: number; dim: number }[] = [];
+    for (let m = first; m <= last; m++) for (let d = 1, dim = daysInMonth(y, m); d <= dim; d++) days.push({ m, d, dim });
+    if (!rule.BYDAY && !rule.BYMONTHDAY) {
+      for (let m = first; m <= last; m++) if (startDay <= daysInMonth(y, m)) dates.add(isoOf(y, m, startDay));
+      continue;
     }
-    byDay = [...picked];
+    let picked = days;
+    if (rule.BYDAY) {
+      const chosen = new Set<(typeof days)[number]>();
+      for (const t of tokens) {
+        const weekday = WEEKDAYS.indexOf(t[2]);
+        const matching = days.filter((x) => weekdayOf(y, x.m, x.d) === weekday);
+        if (!t[1]) matching.forEach((x) => chosen.add(x));
+        else {
+          const n = parseInt(t[1], 10);
+          const day = n > 0 ? matching[n - 1] : matching[matching.length + n];
+          if (day) chosen.add(day);
+        }
+      }
+      picked = days.filter((x) => chosen.has(x));
+    }
+    if (rule.BYMONTHDAY) picked = picked.filter((x) => byMonthDay.some((n) => (n > 0 ? n : x.dim + 1 + n) === x.d));
+    picked.forEach((x) => dates.add(isoOf(y, x.m, x.d)));
   }
-  let days: number[];
-  if (rule.BYMONTHDAY && byDay) days = byMonthDay.filter((d) => byDay.includes(d));
-  else if (rule.BYMONTHDAY) days = byMonthDay;
-  else if (byDay) days = byDay;
-  else days = startDay <= dim ? [startDay] : [];
-  days = [...new Set(days)].sort((a, b) => a - b);
+  let sorted = [...dates].sort();
   const setPos = numberList(rule.BYSETPOS);
-  if (setPos.length > 0) days = setPos.map((n) => (n > 0 ? days[n - 1] : days[days.length + n])).filter((d) => d !== undefined);
-  return days.sort((a, b) => a - b);
+  if (setPos.length > 0) {
+    sorted = setPos.map((n) => (n > 0 ? sorted[n - 1] : sorted[sorted.length + n])).filter((d) => d !== undefined).sort();
+  }
+  return sorted;
 }
 
 /** The start date of each RDATE value, as `YYYY-MM-DD`. */
@@ -179,16 +196,17 @@ function expandMonthlyYearly(ical: string, from: string, to: string): string[] {
   const stepMonths = yearly ? 12 * interval : interval;
   for (let step = 0, index = sy * 12 + (sm - 1); step < MAX_MONTH_STEPS && produced < count; step++, index += stepMonths) {
     const y = Math.floor(index / 12);
-    const months = yearly ? (yearMonths.length > 0 ? yearMonths : [sm]) : [(index % 12) + 1];
-    if (isoOf(y, months[0], 1) > last) break;
-    for (const m of months) {
-      for (const d of monthDays(y, m, rule, sd)) {
-        const iso = isoOf(y, m, d);
-        if (iso < startIso || found.has(iso)) continue;
-        if (produced >= count || (until && iso > until)) continue;
-        found.add(iso);
-        produced++;
-      }
+    let scopes: [number, number][];
+    if (!yearly) scopes = [[(index % 12) + 1, (index % 12) + 1]];
+    else if (yearMonths.length > 0) scopes = yearMonths.map((m) => [m, m]);
+    else if (rule.BYDAY || rule.BYMONTHDAY) scopes = [[1, 12]];
+    else scopes = [[sm, sm]];
+    if (isoOf(y, yearly ? 1 : scopes[0][0], 1) > last) break;
+    for (const iso of periodDates(y, scopes, rule, sd)) {
+      if (iso < startIso || found.has(iso)) continue;
+      if (produced >= count || (until && iso > until)) continue;
+      found.add(iso);
+      produced++;
     }
   }
   for (const date of rdates(ical)) found.add(date);
