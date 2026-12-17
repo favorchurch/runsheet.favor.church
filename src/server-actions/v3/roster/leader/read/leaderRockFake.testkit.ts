@@ -96,7 +96,7 @@ export function compileFilter(filter: string): (row: Row) => boolean {
   return predicate;
 }
 
-function project(row: Row, select: string | undefined): Row {
+function project(row: Row, select: string | undefined, expanded: ReadonlySet<string> = new Set()): Row {
   if (!select) return JSON.parse(JSON.stringify(row));
   const out: Row = {};
   const nested = new Map<string, string[]>();
@@ -112,6 +112,8 @@ function project(row: Row, select: string | undefined): Row {
     }
   }
   for (const [parent, fields] of nested) {
+    // Rock returns a related collection only when $expand asks for it.
+    if (!expanded.has(parent)) continue;
     const value = row[parent];
     if (Array.isArray(value)) out[parent] = value.map((item) => project(item, fields.join(',')));
     else if (value && typeof value === 'object') out[parent] = project(value, fields.join(','));
@@ -122,6 +124,8 @@ function project(row: Row, select: string | undefined): Row {
 export interface FakeRockOptions {
   /** Paths that answer with this HTTP status, e.g. `{ '/PersonScheduleExclusions': 401 }`. */
   faults?: Record<string, number>;
+  /** Faults for one call only: the path, and a test of that call's query parameters. */
+  faultWhen?: { path: string; status: number; when: (params: Record<string, any>) => boolean }[];
 }
 
 export interface FakeRockCall {
@@ -138,7 +142,7 @@ export function fakeRock(db: FakeDb, options: FakeRockOptions = {}) {
   const calls: FakeRockCall[] = [];
   const get = async (path: string, params: Record<string, any> = {}, noCache?: boolean): Promise<any> => {
     calls.push({ path, params, noCache: Boolean(noCache) });
-    const status = options.faults?.[path];
+    const status = options.faults?.[path] ?? options.faultWhen?.find((f) => f.path === path && f.when(params))?.status;
     if (status) throw new RockHttpError(status, `Rock API error: ${status} fake refusal for ${path}`);
     const table = db[path.replace(/^\//, '')];
     if (!table) throw new Error(`fake Rock has no table for ${path}`);
@@ -157,7 +161,8 @@ export function fakeRock(db: FakeDb, options: FakeRockOptions = {}) {
       rows = [...rows].reverse();
     }
     if (params.$top !== undefined) rows = rows.slice(0, Number(params.$top));
-    return rows.map((row) => project(row, params.$select));
+    const expanded = new Set(String(params.$expand || '').split(',').map((s) => s.trim()).filter(Boolean));
+    return rows.map((row) => project(row, params.$select, expanded));
   };
   return { get, calls, callsTo: (path: string) => calls.filter((c) => c.path === path) };
 }

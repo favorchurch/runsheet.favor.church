@@ -1,25 +1,21 @@
 import 'server-only';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import {
-  campusFromRockId,
-  campusOfMinistryRoot,
-  ledGroupIds,
-  leaderRoleIds,
-  SERVING_TEAM_GROUP_TYPE_ID,
-} from '@/lib/v3/roster/leader/leaderRules';
-import type { LeaderScope, LeaderTeam, LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
+import { ledGroupIds, leaderRoleIds, SERVING_TEAM_GROUP_TYPE_ID } from '@/lib/v3/roster/leader/leaderRules';
+import type { LeaderRefusal, LeaderScope, LeaderTeam, LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { campusTimeZone } from '@/lib/v3/roster/rosterModel';
 import { NO_PERSON, SIGNED_OUT } from '@/v3/roster/responseMessages';
-import { readAll, readByIds, readSoft, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
-
-/** How far up a team's parent chain the campus is looked for when the team has no Rock campus. */
-const MAX_ANCESTRY_DEPTH = 10;
+import { readAll, readByIds, readSoft, refusalStatus, refusedFailure, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
 
 export type LeaderIdentity =
   | { ok: true; personId: number }
-  | { ok: false; kind: 'signed-out' | 'no-person' | 'read-failed'; error: string };
+  | { ok: false; kind: 'signed-out' | 'no-person' | 'read-failed'; error: string }
+  | LeaderRefusal;
+
+/** The call named when Rock refuses the key while the session resolves the person's access. */
+export const SESSION_CALL = 'GET (Rock access resolution)';
 
 export const LEADER_READ_FAILED = 'Could not read your teams from Rock. Try again.';
 
@@ -36,43 +32,14 @@ export async function signedInLeaderCandidate(): Promise<LeaderIdentity> {
   } catch (error) {
     if (error instanceof Error && error.message === 'FORBIDDEN') return { ok: false, kind: 'signed-out', error: SIGNED_OUT };
     console.error('[v3-leader-roster] session lookup failed', error instanceof Error ? error.message : error);
+    // The access resolver reads Rock with the same key, so its refusal is a refusal here too.
+    const status = refusalStatus(error);
+    if (status !== null) return refusedFailure(SESSION_CALL, status);
     return { ok: false, kind: 'read-failed', error: LEADER_READ_FAILED };
   }
   const personId = Number(session?.contact?.id);
   if (!Number.isInteger(personId) || personId <= 0) return { ok: false, kind: 'no-person', error: NO_PERSON };
   return { ok: true, personId };
-}
-
-/**
- * Campus of teams that carry no Rock campus: the campus ministry root above
- * them. Walks one parent level per read, so a deep chain costs one read a level.
- */
-async function campusFromAncestry(groups: Map<number, any>): Promise<Map<number, RunsheetCampusCode>> {
-  const found = new Map<number, RunsheetCampusCode>();
-  // team id -> the ancestor currently being checked
-  let frontier = new Map<number, number>();
-  for (const [id, group] of groups) {
-    if (group.ParentGroupId != null) frontier.set(id, Number(group.ParentGroupId));
-  }
-  const seen = new Map<number, number | null>();
-  for (let depth = 0; depth < MAX_ANCESTRY_DEPTH && frontier.size > 0; depth++) {
-    const unread = [...new Set(frontier.values())].filter((id) => !seen.has(id) && !campusOfMinistryRoot(id));
-    for (const row of await readByIds('/Groups', unread, 'Id,ParentGroupId,CampusId')) {
-      seen.set(Number(row.Id), row.ParentGroupId != null ? Number(row.ParentGroupId) : null);
-    }
-    const next = new Map<number, number>();
-    for (const [teamId, ancestorId] of frontier) {
-      const campus = campusOfMinistryRoot(ancestorId);
-      if (campus) {
-        found.set(teamId, campus);
-        continue;
-      }
-      const parent = seen.get(ancestorId);
-      if (parent) next.set(teamId, parent);
-    }
-    frontier = next;
-  }
-  return found;
 }
 
 /**
@@ -106,12 +73,11 @@ export async function resolveLeaderScope(personId: number): Promise<LeaderScope>
       .filter((g) => groupIds.includes(Number(g.Id)) && Number(g.GroupTypeId) === SERVING_TEAM_GROUP_TYPE_ID && g.IsActive !== false)
       .map((g) => [Number(g.Id), g]),
   );
-  const withoutCampus = new Map([...groups].filter(([, g]) => campusFromRockId(g.CampusId) === null));
-  const ancestry = withoutCampus.size > 0 ? await campusFromAncestry(withoutCampus) : new Map<number, RunsheetCampusCode>();
+  const campuses = await resolveGroupCampuses([...groups.values()]);
 
   const teams: LeaderTeam[] = [...groups.values()]
     .map((g) => {
-      const campus = campusFromRockId(g.CampusId) ?? ancestry.get(Number(g.Id)) ?? null;
+      const campus = campuses.get(Number(g.Id)) ?? null;
       return { groupId: Number(g.Id), name: String(g.Name || '').trim(), campus, timeZone: campusTimeZone(campus) };
     })
     .sort((a, b) => (a.campus ?? '').localeCompare(b.campus ?? '') || a.name.localeCompare(b.name) || a.groupId - b.groupId);

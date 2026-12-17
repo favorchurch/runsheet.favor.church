@@ -1,6 +1,6 @@
 import 'server-only';
 
-import type { LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
+import type { LeaderRefusal, LookupNotice } from '@/lib/v3/roster/leader/leaderTypes';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { MAX_PAGES, PAGE_SIZE, RockPagingLimitError } from '@/server-actions/v3/roster/rockMyRoster';
 
@@ -16,6 +16,13 @@ export class LeaderRockRefused extends Error {
     super(`Rock refused ${call} (${status})`);
     this.name = 'LeaderRockRefused';
   }
+}
+
+const refusedMessage = (call: string) => `Rock refused ${call}. Message the app's admin.`;
+
+/** The typed refusal a leader read returns when Rock refuses the app's key on `call`. */
+export function refusedFailure(call: string, status: number): LeaderRefusal {
+  return { ok: false, kind: 'refused', call, status, error: refusedMessage(call) };
 }
 
 /** 401 or 403 from Rock, whether it arrives as a RockHttpError or as the access resolver's plain message. */
@@ -115,9 +122,13 @@ export async function readSoft<T>(
   fallback: T,
 ): Promise<T> {
   const call = `GET ${path}`;
+  // Two lookups of one controller in a request are one notice.
+  const note = (status: number | null) => {
+    if (!notices.some((n) => n.call === call && n.status === status)) notices.push({ call, status });
+  };
   const remembered = refusedUntil.get(path);
   if (remembered && remembered.until > Date.now()) {
-    notices.push({ call, status: remembered.status });
+    note(remembered.status);
     return fallback;
   }
   try {
@@ -125,7 +136,7 @@ export async function readSoft<T>(
   } catch (error) {
     const status = refusalStatus(error);
     if (status !== null) refusedUntil.set(path, { until: Date.now() + REFUSED_LOOKUP_TTL_MS, status });
-    notices.push({ call, status });
+    note(status);
     console.warn(`[v3-leader-roster] optional lookup unavailable: ${call}`, error instanceof Error ? error.message.slice(0, 80) : error);
     return fallback;
   }

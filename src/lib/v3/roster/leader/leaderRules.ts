@@ -205,7 +205,9 @@ export interface ServiceWindow {
 function windowOf(w: ServiceWindow): [number, number] | null {
   if (!w.startTime) return null;
   const start = absoluteMinutes(w.date, w.startTime, w.timeZone);
-  const end = w.endTime ? absoluteMinutes(w.date, w.endTime, w.timeZone) : start;
+  let end = w.endTime ? absoluteMinutes(w.date, w.endTime, w.timeZone) : start;
+  // A service that ends after midnight has an end clock earlier than its start clock.
+  if (end < start) end += 24 * 60;
   return [start, Math.max(end, start + 1)];
 }
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fakeRock, type FakeDb } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
-import { CARA, DEV, GUS, ME, aliasOf, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
+import { BEN, CARA, DEV, GUS, ME, aliasOf, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { GUEST_LIMIT, MEMBER_LIMIT } from '@/server-actions/v3/roster/leader/read/picker';
@@ -24,8 +24,10 @@ const mockGet = jest.mocked(rockGet);
 let db: FakeDb;
 let rock: ReturnType<typeof fakeRock>;
 
-function useRock(faults: Record<string, number> = {}) {
-  rock = fakeRock(db, { faults });
+type FaultWhen = NonNullable<Parameters<typeof fakeRock>[1]>['faultWhen'];
+
+function useRock(faults: Record<string, number> = {}, faultWhen: FaultWhen = []) {
+  rock = fakeRock(db, { faults, faultWhen });
   mockGet.mockImplementation(rock.get as any);
 }
 
@@ -327,5 +329,141 @@ describe('picker: Rock refusals', () => {
     const r = await pick({ locationId: 1002 });
     expect(r.position).toEqual({ locationId: 1002, name: 'FOH Engineer' });
     expect(r.occurrence).toEqual({ scheduleId: 557, service: 'MNL Crowne 11:30AM', date: '2026-12-06', startTime: '11:30', endTime: '13:30', timeZone: 'Asia/Manila' });
+  });
+});
+
+describe('picker: a refusal inside one read is never swallowed', () => {
+  const refusedAt = (path: string, when: (params: Record<string, any>) => boolean) => useRock({}, [{ path, status: 401, when }]);
+
+  it('refuses when only the guest search is refused, instead of listing members alone', async () => {
+    refusedAt('/People', (p) => String(p.$filter).includes('substringof'));
+    expect(await searchLeaderPicker({ ...TARGET, query: 'guest' })).toMatchObject({ ok: false, kind: 'refused', call: 'GET /People', status: 401 });
+  });
+
+  it('refuses when only the team member list is refused', async () => {
+    refusedAt('/GroupMembers', (p) => String(p.$filter).startsWith('GroupId eq 5001'));
+    expect(await searchLeaderPicker(TARGET)).toMatchObject({ ok: false, kind: 'refused', call: 'GET /GroupMembers' });
+  });
+
+  it('refuses when only the group read behind the conflicts is refused, instead of showing no conflicts', async () => {
+    // The scope read asks /Groups for the led teams by id; the conflict read asks for the groups of other assignments.
+    let calls = 0;
+    refusedAt('/Groups', () => ++calls > 1);
+    expect(await searchLeaderPicker({ ...TARGET, locationId: 1002 })).toMatchObject({ ok: false, kind: 'refused', call: 'GET /Groups' });
+  });
+
+  it('refuses when only the schedule read behind the conflicts is refused', async () => {
+    // loadTeamStructure reads /Schedules first; the conflict read is the second.
+    let calls = 0;
+    refusedAt('/Schedules', () => ++calls > 1);
+    expect(await searchLeaderPicker({ ...TARGET, locationId: 1002 })).toMatchObject({ ok: false, kind: 'refused', call: 'GET /Schedules' });
+  });
+
+  it('refuses when only the occurrence read behind the conflicts is refused', async () => {
+    refusedAt('/AttendanceOccurrences', () => true);
+    expect(await searchLeaderPicker({ ...TARGET, locationId: 1002 })).toMatchObject({ ok: false, kind: 'refused', call: 'GET /AttendanceOccurrences' });
+  });
+});
+
+describe('picker: conflict details', () => {
+  it('lists a same-service conflict ahead of a different-service one, whatever the attendance ids', async () => {
+    // Dev is on the Overflow 11:30 service (a different service, low id from the fixture) and now also on 557 elsewhere.
+    db.Attendances.push({ Id: 99999, OccurrenceId: 9008, PersonAliasId: aliasOf(DEV), RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: '2026-12-06T00:00:00' });
+    const dev = named(await pick({ query: 'dev' }), 'Dev Eze');
+    expect(dev.conflicts.map((c) => [c.attendanceId === 99999, c.sameService])).toEqual([
+      [true, true],
+      [false, false],
+    ]);
+  });
+
+  it('finds an assignment whose check-in moved StartDateTime to another day, by its occurrence date', async () => {
+    db.Attendances.find((a) => a.OccurrenceId === 9007)!.StartDateTime = '2026-12-07T01:15:00';
+    const dev = named(await pick({ query: 'dev' }), 'Dev Eze');
+    expect(dev.conflicts.map((c) => c.service)).toEqual(['MNL Overflow 11:30AM']);
+  });
+
+  it('ignores an assignment whose start falls in the window but whose occurrence is on another date', async () => {
+    db.AttendanceOccurrences.find((o) => o.Id === 9007)!.OccurrenceDate = '2026-12-07T00:00:00';
+    db.Attendances.find((a) => a.OccurrenceId === 9007)!.StartDateTime = '2026-12-06T11:30:00';
+    expect(named(await pick({ query: 'dev' }), 'Dev Eze').conflicts).toEqual([]);
+  });
+
+  it('reads the campus of a conflicting team that has none from its place under a campus root', async () => {
+    // BNE Audio loses its campus and hangs under the BNE ministry root (59): its 9AM Brisbane service must stay Brisbane.
+    db.Groups.find((g) => g.Id === 5002)!.CampusId = null;
+    db.Groups.push({ Id: 59, Name: 'BNE Ministry Teams', GroupTypeId: 23, CampusId: null, ParentGroupId: null, IsActive: true });
+    // Gus 13:00 Brisbane is 11:00 Manila: it overlaps the 11:30 service only if read as Brisbane.
+    const bne = db.Schedules.find((s) => s.Id === 600)!;
+    bne.iCalendarContent = bne.iCalendarContent.replace('T090000', 'T130000').replace('T103000', 'T143000');
+    const gus = named(await pick({ query: 'gus' }), 'Gus Guest');
+    expect(gus.conflicts).toEqual([expect.objectContaining({ campus: 'BNE', team: 'BNE Audio' })]);
+  });
+});
+
+describe('picker: team member rules', () => {
+  const addMember = (personId: number, extra: Record<string, unknown> = {}, person: Record<string, unknown> = {}) => {
+    db.People.push({ Id: personId, NickName: `P${personId}`, FirstName: `P${personId}`, LastName: 'Added', PrimaryCampusId: 1, RecordStatusValueId: 3, IsDeceased: false, ...person });
+    db.PersonAlias.push({ Id: aliasOf(personId), PersonId: personId });
+    db.GroupMembers.push({ Id: 8000 + personId, GroupId: 5001, PersonId: personId, GroupRoleId: 30, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false, ...extra });
+  };
+
+  it('leaves out a pending-status or inactive group member, and a member whose person record is inactive or deceased', async () => {
+    addMember(6001, { GroupMemberStatus: 0 });
+    addMember(6002, { GroupMemberStatus: 2 });
+    addMember(6003, {}, { RecordStatusValueId: 5 });
+    addMember(6004, {}, { IsDeceased: true });
+    addMember(6005);
+    const names = (await pick()).candidates.map((c) => c.name);
+    expect(names).toContain('P6005 Added');
+    for (const left of ['P6001 Added', 'P6002 Added', 'P6003 Added', 'P6004 Added']) expect(names).not.toContain(left);
+  });
+
+  it('keeps every matching member out of the guest list, including those past the member limit', async () => {
+    for (let i = 0; i < MEMBER_LIMIT + 6; i++) addMember(6100 + i, {}, { NickName: `Pad${String(i).padStart(3, '0')}`, FirstName: 'Pad', LastName: 'Memberson' });
+    const r = await pick({ query: 'memberson' });
+    expect(r.candidates).toHaveLength(MEMBER_LIMIT);
+    expect(r.candidates.every((c) => c.source === 'team-member')).toBe(true);
+    expect(r.truncated).toBe(true);
+  });
+
+  it('is not truncated at exactly the member limit, and is truncated one past it', async () => {
+    const fill = (n: number) => {
+      for (let i = 0; i < n; i++) addMember(6300 + i, {}, { NickName: `Edge${String(i).padStart(3, '0')}`, FirstName: 'Edge', LastName: 'Case' });
+    };
+    fill(MEMBER_LIMIT);
+    const exact = await pick({ query: 'edge case' });
+    expect([exact.candidates.length, exact.truncated]).toEqual([MEMBER_LIMIT, false]);
+    addMember(6900, {}, { NickName: 'Edge999', FirstName: 'Edge', LastName: 'Case' });
+    const over = await pick({ query: 'edge case' });
+    expect([over.candidates.length, over.truncated]).toEqual([MEMBER_LIMIT, true]);
+  });
+
+  it('is not truncated at exactly the guest limit, and is truncated one past it', async () => {
+    const add = (i: number) => {
+      db.People.push({ Id: 7000 + i, NickName: `Guesty${i}`, FirstName: 'Guesty', LastName: 'Visitor', PrimaryCampusId: 1, RecordStatusValueId: 3, IsDeceased: false });
+      db.PersonAlias.push({ Id: aliasOf(7000 + i), PersonId: 7000 + i });
+    };
+    for (let i = 0; i < GUEST_LIMIT; i++) add(i);
+    const exact = await pick({ query: 'visitor' });
+    expect([exact.candidates.length, exact.truncated]).toEqual([GUEST_LIMIT, false]);
+    add(GUEST_LIMIT);
+    const over = await pick({ query: 'visitor' });
+    expect([over.candidates.length, over.truncated]).toEqual([GUEST_LIMIT, true]);
+  });
+
+  it('still lists guests when team members matching the same search would have filled the first rows', async () => {
+    for (let i = 0; i < 20; i++) addMember(6500 + i, {}, { NickName: `Aa${i}`, FirstName: 'Aa', LastName: 'Aardvark' });
+    db.People.push({ Id: 6600, NickName: 'Zed', FirstName: 'Zed', LastName: 'Aardvarkson', PrimaryCampusId: 1, RecordStatusValueId: 3, IsDeceased: false });
+    db.PersonAlias.push({ Id: aliasOf(6600), PersonId: 6600 });
+    const r = await pick({ query: 'aardvark' });
+    expect(r.candidates.filter((c) => c.source === 'guest').map((c) => c.name)).toEqual(['Zed Aardvarkson']);
+  });
+});
+
+describe('picker: notices', () => {
+  it('lists a refused Locations lookup once even though two reads of it ran', async () => {
+    useRock({ '/Locations': 403 });
+    const r = await pick({ locationId: 1002 });
+    expect(r.degraded).toEqual([{ call: 'GET /Locations', status: 403 }]);
   });
 });

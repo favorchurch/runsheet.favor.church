@@ -311,3 +311,60 @@ describe('team grid: Rock refusals and failures', () => {
     expect(selects.join(',')).not.toMatch(/Email|Phone|Address|Birth/i);
   });
 });
+
+describe('team grid: Rock wiring', () => {
+  it('asks Rock to expand the schedules of each position, or Rock would send none', async () => {
+    await grid();
+    const call = rock.callsTo('/GroupLocations')[0];
+    expect(call.params.$expand).toBe('Schedules');
+    expect(String(call.params.$select)).toContain('Schedules/Id');
+    // A fake that sends schedules only when asked proves the positions got them.
+    expect((await grid()).positions.every((p) => p.scheduleIds.length > 0)).toBe(true);
+  });
+
+  it('names a person Rock knows by alias but has no People row for', async () => {
+    db.People = db.People.filter((p) => p.Id !== ANA);
+    const c = cell(await grid(), '557:2026-12-06', 1001);
+    expect(c?.occupants.find((o) => o.status === 'confirmed')).toMatchObject({ name: 'Name unavailable', personId: ANA });
+  });
+
+  it('names a person whose People row holds no name', async () => {
+    Object.assign(db.People.find((p) => p.Id === ANA)!, { NickName: '', FirstName: '', LastName: '' });
+    expect(cell(await grid(), '557:2026-12-06', 1001)?.occupants.find((o) => o.status === 'confirmed')?.name).toBe('Name unavailable');
+  });
+});
+
+describe('team grid: schedules this roster cannot expand', () => {
+  it('reports an active monthly schedule instead of dropping it silently', async () => {
+    db.Schedules.find((s) => s.Id === 560)!.iCalendarContent = db.Schedules.find((s) => s.Id === 560)!.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=MONTHLY;BYDAY=1SU');
+    const g = await grid();
+    expect(g.unsupportedSchedules).toEqual([{ scheduleId: 560, service: 'MNL Overflow 11:30AM' }]);
+    expect(g.occurrences.some((o) => o.scheduleId === 560)).toBe(false);
+  });
+
+  it('reports nothing when every schedule is a weekly or daily rule', async () => {
+    expect((await grid()).unsupportedSchedules).toEqual([]);
+  });
+
+  it('does not report a monthly schedule that is switched off', async () => {
+    const s = db.Schedules.find((s) => s.Id === 558)!;
+    s.iCalendarContent = s.iCalendarContent.replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=MONTHLY');
+    expect((await grid()).unsupportedSchedules).toEqual([]);
+  });
+});
+
+describe('team grid: a long-running weekly schedule', () => {
+  it('still appears when it began more than ten years ago', async () => {
+    const s = db.Schedules.find((s) => s.Id === 560)!;
+    s.iCalendarContent = s.iCalendarContent.replace(/20260816/g, '20130505').replace('RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU', 'RRULE:FREQ=WEEKLY;BYDAY=SU');
+    s.EffectiveStartDate = null;
+    s.EffectiveEndDate = null;
+    expect((await grid()).occurrences.filter((o) => o.scheduleId === 560).map((o) => o.date)).toEqual(['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27']);
+  });
+
+  it('omits every date of a week-long exclusion', async () => {
+    const s = db.Schedules.find((s) => s.Id === 560)!;
+    s.iCalendarContent = s.iCalendarContent.replace('RRULE:', 'EXDATE:20261213/P8D\r\nRRULE:');
+    expect((await grid()).occurrences.filter((o) => o.scheduleId === 560).map((o) => o.date)).toEqual(['2026-12-06', '2026-12-27']);
+  });
+});

@@ -14,7 +14,8 @@ jest.mock('@/server-actions/internal/rockFetch', () => ({
     }
   },
 }));
-import { getLeaderScope } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import { getLeaderScope, getLeaderTeamGrid, searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import * as actionModule from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 
 const mockSession = jest.mocked(getRockSession);
 const mockGet = jest.mocked(rockGet);
@@ -162,5 +163,66 @@ describe('leader scope: Rock lookups and failures', () => {
   it('keeps a team Rock holds in more than one leader membership once', async () => {
     db.GroupMembers.push({ Id: 960, GroupId: 5001, PersonId: ME, GroupRoleId: 75, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false });
     expect((await scope()).teams.filter((t) => t.groupId === 5001)).toHaveLength(1);
+  });
+});
+
+describe('leader scope: campus of a team with none', () => {
+  const lead = (groupId: number, parent: number | null, extra: Record<string, unknown> = {}) => {
+    db.Groups.push({ Id: groupId, Name: `Team ${groupId}`, GroupTypeId: 23, CampusId: null, ParentGroupId: parent, IsActive: true, ...extra });
+    db.GroupMembers.push({ Id: groupId, GroupId: groupId, PersonId: 600, GroupRoleId: 20, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false });
+  };
+  const campusOf = async (groupId: number) => (await scope()).teams.find((t) => t.groupId === groupId)?.campus;
+
+  beforeEach(() => {
+    mockSession.mockResolvedValue(leaderSession(600));
+    db.Groups.push({ Id: 59, Name: 'BNE Ministry Teams', GroupTypeId: 23, CampusId: null, ParentGroupId: null, IsActive: true });
+  });
+
+  it('follows a chain of several parents up to the campus ministry root', async () => {
+    db.Groups.push({ Id: 8801, Name: 'Dept', GroupTypeId: 23, CampusId: null, ParentGroupId: 59, IsActive: true }, { Id: 8802, Name: 'Unit', GroupTypeId: 23, CampusId: null, ParentGroupId: 8801, IsActive: true });
+    lead(8803, 8802);
+    const team = (await scope()).teams.find((t) => t.groupId === 8803);
+    expect(team).toMatchObject({ campus: 'BNE', timeZone: 'Australia/Brisbane' });
+  });
+
+  it('has no campus when the chain never reaches a root, and keeps the default zone', async () => {
+    db.Groups.push({ Id: 8811, Name: 'Orphan parent', GroupTypeId: 23, CampusId: null, ParentGroupId: null, IsActive: true });
+    lead(8812, 8811);
+    expect(await campusOf(8812)).toBeNull();
+  });
+
+  it('ends on a parent cycle with no campus', async () => {
+    db.Groups.push({ Id: 8821, Name: 'A', GroupTypeId: 23, CampusId: null, ParentGroupId: 8822, IsActive: true }, { Id: 8822, Name: 'B', GroupTypeId: 23, CampusId: null, ParentGroupId: 8821, IsActive: true });
+    lead(8823, 8821);
+    expect(await campusOf(8823)).toBeNull();
+  });
+
+  it('prefers the team\'s own Rock campus over its place in the tree', async () => {
+    lead(8831, 59, { CampusId: 3 });
+    expect(await campusOf(8831)).toBe('SEL');
+  });
+});
+
+describe('leader scope: a refusal that comes from the session read', () => {
+  it('is a typed refusal naming the access resolution, never a plain read failure', async () => {
+    mockSession.mockRejectedValueOnce(new Error('Rock API error 403: forbidden'));
+    expect(await getLeaderScope()).toMatchObject({ ok: false, kind: 'refused', call: 'GET (Rock access resolution)', status: 403 });
+    mockSession.mockRejectedValueOnce(Object.assign(new Error('nope'), { status: 401 }));
+    expect(await getLeaderTeamGrid({ groupId: 5001, from: '2026-12-06', to: '2026-12-06' })).toMatchObject({ ok: false, kind: 'refused', status: 401 });
+    mockSession.mockRejectedValueOnce(new Error('Rock API error: 401 nope'));
+    expect(await searchLeaderPicker({ groupId: 5001, locationId: 1001, scheduleId: 557, date: '2026-12-06' })).toMatchObject({ ok: false, kind: 'refused', status: 401 });
+    expect(rock.calls).toHaveLength(0);
+  });
+
+  it('still reports any other session failure as a read failure', async () => {
+    mockSession.mockRejectedValueOnce(new Error('Rock API error 500: boom'));
+    expect(await getLeaderScope()).toMatchObject({ ok: false, kind: 'read-failed' });
+  });
+});
+
+describe('the actions module', () => {
+  it('exports only its async actions, which is all a Next "use server" file may export', () => {
+    expect(Object.keys(actionModule).sort()).toEqual(['getLeaderScope', 'getLeaderTeamGrid', 'searchLeaderPicker']);
+    for (const value of Object.values(actionModule)) expect(typeof value).toBe('function');
   });
 });

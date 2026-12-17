@@ -98,8 +98,17 @@ export interface TeamGrid {
   to: string;
   positions: GridPosition[];
   occurrences: GridOccurrence[];
+  /**
+   * Active schedules wired to a position whose repeat rule (monthly, yearly)
+   * this roster cannot expand into dates. They have no occurrences here, so
+   * the leader is told instead of seeing the service missing.
+   */
+  unsupportedSchedules: { scheduleId: number; service: string }[];
   degraded: LookupNotice[];
 }
+
+/** Rock refused the app's key on a read. */
+export type LeaderRefusal = Extract<LeaderReadFailure, { kind: 'refused' }>;
 
 export type PickerSource = 'team-member' | 'guest';
 

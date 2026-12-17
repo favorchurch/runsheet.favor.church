@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { excludedDates, scheduleClock, scheduleFromRow, scheduleRunDates, scheduleRunsOn, type ScheduleRecord } from './scheduleDates';
+import { excludedDates, hasUnsupportedRecurrence, scheduleClock, scheduleFromRow, scheduleRunDates, scheduleRunsOn, type ScheduleRecord } from './scheduleDates';
 
 const ical = (extra = '', rule = 'RRULE:FREQ=WEEKLY;UNTIL=20270329T000000;BYDAY=SU\r\n') =>
   `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTEND:20260816T133000\r\nDTSTART:20260816T113000\r\n${extra}${rule}END:VEVENT\r\nEND:VCALENDAR`;
@@ -87,5 +87,70 @@ describe('scheduleFromRow', () => {
 
   it('keeps the date part of Rock\'s offset date-times', () => {
     expect(scheduleFromRow({ Id: 2, EffectiveEndDate: '2027-03-29T00:00:00+08:00' })?.effectiveEndDate).toBe('2027-03-29');
+  });
+});
+
+describe('excluded periods', () => {
+  it('reads how long an exclusion lasts: days, weeks and hours', () => {
+    expect([...excludedDates('EXDATE:20261220/P7D')].sort()).toEqual(['2026-12-20', '2026-12-21', '2026-12-22', '2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26']);
+    expect(excludedDates('EXDATE:20261220/P2W').size).toBe(14);
+    expect([...excludedDates('EXDATE:20261230T000000/PT48H')].sort()).toEqual(['2026-12-30', '2026-12-31']);
+    expect([...excludedDates('EXDATE:20261231/P2D')].sort()).toEqual(['2026-12-31', '2027-01-01']);
+  });
+
+  it('counts a period it cannot read as one day', () => {
+    expect([...excludedDates('EXDATE:20261220/PXD,20261227/')].sort()).toEqual(['2026-12-20', '2026-12-27']);
+  });
+
+  it('drops every date of a week-long exclusion from a daily schedule', () => {
+    const s = schedule({ iCalendarContent: ical('EXDATE:20261220/P7D\r\n', 'RRULE:FREQ=DAILY\r\n') });
+    const dates = scheduleRunDates(s, '2026-12-18', '2026-12-29');
+    expect(dates).toEqual(['2026-12-18', '2026-12-19', '2026-12-27', '2026-12-28', '2026-12-29']);
+  });
+});
+
+describe('long-running and unsupported repeat rules', () => {
+  const old = (rule: string) => schedule({ iCalendarContent: ical('', rule).replace(/20260816/g, '20130505') });
+
+  it('still expands an open weekly schedule that started more than ten years before the window', () => {
+    expect(scheduleRunDates(old('RRULE:FREQ=WEEKLY;BYDAY=SU\r\n'), '2026-12-01', '2026-12-31')).toEqual(['2026-12-06', '2026-12-13', '2026-12-20', '2026-12-27']);
+  });
+
+  it('keeps an every-other-week schedule\'s phase from its real first date', () => {
+    const dates = scheduleRunDates(old('RRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=SU\r\n'), '2026-12-01', '2026-12-31');
+    // 2013-05-05 + 14 days at a time: Dec 6 and Dec 20 are on the phase, Dec 13 and Dec 27 are not.
+    const weeksSince = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse('2013-05-05T00:00:00Z')) / (7 * 86400000));
+    expect(dates.length).toBeGreaterThan(0);
+    for (const d of dates) expect(weeksSince(d) % 2).toBe(0);
+    expect(dates).toHaveLength(2);
+  });
+
+  it('keeps a daily every-third-day phase', () => {
+    const dates = scheduleRunDates(old('RRULE:FREQ=DAILY;INTERVAL=3\r\n'), '2026-12-01', '2026-12-10');
+    const daysSince = (d: string) => Math.round((Date.parse(`${d}T00:00:00Z`) - Date.parse('2013-05-05T00:00:00Z')) / 86400000);
+    expect(dates.length).toBeGreaterThanOrEqual(3);
+    for (const d of dates) expect(daysSince(d) % 3).toBe(0);
+  });
+
+  it('does not move a rule that counts from its real first date', () => {
+    expect(scheduleRunDates(old('RRULE:FREQ=WEEKLY;COUNT=40;BYDAY=SU\r\n'), '2026-12-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('leaves a recent schedule exactly as written', () => {
+    expect(scheduleRunDates(schedule(), '2026-12-01', '2026-12-31')).toHaveLength(4);
+  });
+
+  it('has no dates for a monthly or yearly rule and says so', () => {
+    const monthly = schedule({ iCalendarContent: ical('', 'RRULE:FREQ=MONTHLY;BYDAY=1SU\r\n') });
+    expect(hasUnsupportedRecurrence(monthly.iCalendarContent)).toBe(true);
+    expect(hasUnsupportedRecurrence(ical('', 'RRULE:FREQ=YEARLY\r\n'))).toBe(true);
+    expect(scheduleRunDates(monthly, '2026-08-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('does not call weekly, daily or a one-off supported-rule problems', () => {
+    expect(hasUnsupportedRecurrence(ical())).toBe(false);
+    expect(hasUnsupportedRecurrence(ical('', 'RRULE:FREQ=DAILY\r\n'))).toBe(false);
+    expect(hasUnsupportedRecurrence(ical('RDATE:20261224T190000\r\n', ''))).toBe(false);
+    expect(hasUnsupportedRecurrence('')).toBe(false);
   });
 });

@@ -22,6 +22,7 @@ import { scheduleClock, scheduleFromRow, scheduleRunsOn, type ScheduleRecord } f
 import { addIsoDays, campusTimeZone, isoDatePart } from '@/lib/v3/roster/rosterModel';
 import { readAll, readByIds, readSoft, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
+import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
 
 /** The most team members and guests one search lists. A longer match list asks the leader to narrow the search. */
 export const MEMBER_LIMIT = 60;
@@ -54,14 +55,18 @@ function toPerson(row: any, source: PickerSource): Person | null {
   return { personId, name, searchText, campus: campusFromRockId(row.PrimaryCampusId), source };
 }
 
-async function readTeamMembers(team: LeaderTeam, query: string): Promise<{ people: Person[]; truncated: boolean }> {
+async function readTeamMembers(
+  team: LeaderTeam,
+  query: string,
+): Promise<{ people: Person[]; matchedIds: Set<number>; truncated: boolean }> {
   const members = await readAll('/GroupMembers', { filter: `GroupId eq ${team.groupId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,PersonId' }, true);
   const rows = await readByIds('/People', members.map((m) => Number(m.PersonId)), PERSON_SELECT, { extraFilter: ACTIVE_PERSON });
   const people = rows
     .map((row) => toPerson(row, 'team-member'))
     .filter((p): p is Person => p !== null && nameMatches(p.searchText, query))
     .sort((a, b) => a.name.localeCompare(b.name) || a.personId - b.personId);
-  return { people: people.slice(0, MEMBER_LIMIT), truncated: people.length > MEMBER_LIMIT };
+  // Every matching member is kept out of the guest search, including those past the list limit.
+  return { people: people.slice(0, MEMBER_LIMIT), matchedIds: new Set(people.map((m) => m.personId)), truncated: people.length > MEMBER_LIMIT };
 }
 
 async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<{ people: Person[]; truncated: boolean }> {
@@ -155,7 +160,7 @@ export async function loadPicker(
   const occurrence = { scheduleId: schedule.id, service: schedule.name, date: target.date, ...clock, timeZone: team.timeZone };
 
   const members = await readTeamMembers(team, query);
-  const guests = await readGuests(query, new Set(members.people.map((p) => p.personId)));
+  const guests = await readGuests(query, members.matchedIds);
   const people = [...members.people, ...guests.people];
 
   const aliasRows = await readByIds('/PersonAlias', people.map((p) => p.personId), 'Id,PersonId', { property: 'PersonId', noCache: true });
@@ -221,11 +226,12 @@ async function conflictsFor(
   if (assignments.length === 0) return out;
 
   const [groups, scheduleRows] = await Promise.all([
-    readByIds('/Groups', assignments.map((r) => r.groupId), 'Id,Name,CampusId'),
+    readByIds('/Groups', assignments.map((r) => r.groupId), 'Id,Name,CampusId,ParentGroupId'),
     readByIds('/Schedules', assignments.map((r) => r.scheduleId), 'Id,Name,IsActive,iCalendarContent,WeeklyTimeOfDay,EffectiveStartDate,EffectiveEndDate', { noCache: true }),
   ]);
   const locations = await readSoft('/Locations', notices, () => readByIds('/Locations', assignments.map((r) => r.locationId), 'Id,Name'), [] as any[]);
   const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
+  const campusByGroup = await resolveGroupCampuses(groups);
   const locationName = new Map<number, string>(locations.map((l) => [Number(l.Id), String(l.Name || '').trim()]));
   const scheduleById = new Map<number, ScheduleRecord>();
   for (const row of scheduleRows) {
@@ -246,7 +252,7 @@ async function conflictsFor(
       continue;
     }
     const group = groupById.get(row.groupId);
-    const campus = campusFromRockId(group?.CampusId);
+    const campus = campusByGroup.get(row.groupId) ?? null;
     const clock = scheduleClock(schedule);
     const { clash, sameService } = servicesClash(
       { scheduleId: target.scheduleId, date: target.date, startTime: target.startTime, endTime: target.endTime, timeZone: target.timeZone },

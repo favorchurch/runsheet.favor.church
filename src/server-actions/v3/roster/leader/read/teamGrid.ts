@@ -9,7 +9,7 @@ import type {
   LookupNotice,
   TeamGrid,
 } from '@/lib/v3/roster/leader/leaderTypes';
-import { scheduleClock, scheduleRunDates } from '@/lib/v3/roster/leader/scheduleDates';
+import { hasUnsupportedRecurrence, scheduleClock, scheduleRunDates } from '@/lib/v3/roster/leader/scheduleDates';
 import { addIsoDays, isoDatePart } from '@/lib/v3/roster/rosterModel';
 import { readAll, readByIds } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadTeamStructure, type TeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
@@ -67,7 +67,12 @@ async function readPeopleByAlias(aliasIds: number[]): Promise<Map<number, { pers
 export async function loadTeamGrid(team: LeaderTeam, from: string, to: string, notices: LookupNotice[]): Promise<TeamGrid> {
   const structure = await loadTeamStructure(team, notices);
   const planned = plannedOccurrences(team, structure, from, to);
-  const base = { team, from, to, positions: structure.positions, degraded: notices };
+  const wired = new Set(structure.positions.flatMap((p) => p.scheduleIds));
+  const unsupportedSchedules = [...wired]
+    .map((id) => structure.schedules.get(id))
+    .filter((s): s is NonNullable<typeof s> => s !== undefined && s.isActive && hasUnsupportedRecurrence(s.iCalendarContent))
+    .map((s) => ({ scheduleId: s.id, service: s.name }));
+  const base = { team, from, to, positions: structure.positions, unsupportedSchedules, degraded: notices };
   if (planned.length === 0) return { ...base, occurrences: [] };
 
   const occurrenceRows = await readAll(

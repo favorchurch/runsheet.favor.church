@@ -5,6 +5,7 @@ import {
   blackoutOn,
   buildCell,
   cellStatus,
+  compareConflicts,
   dedupeOccupants,
   isGap,
   ledGroupIds,
@@ -218,5 +219,43 @@ describe('services that clash', () => {
 
   it('two services at the same minute with no end clash', () => {
     expect(servicesClash(svc(1, '11:30', null), svc(2, '11:30', null)).clash).toBe(true);
+  });
+});
+
+describe('dedupeOccupants: which row wins', () => {
+  it('a live row beats a declined row even when the declined row is newer', () => {
+    const out = dedupeOccupants([occupant(10, 5, 'Ben Cruz', 'needs-response'), occupant(11, 5, 'Ben Cruz', 'declined')]);
+    expect(out.map((o) => [o.attendanceId, o.status])).toEqual([[10, 'needs-response']]);
+  });
+
+  it('a confirmed row beats a pending row even when the pending row is newer', () => {
+    const out = dedupeOccupants([occupant(10, 5, 'Ben Cruz', 'confirmed'), occupant(11, 5, 'Ben Cruz', 'needs-response')]);
+    expect(out.map((o) => [o.attendanceId, o.status])).toEqual([[10, 'confirmed']]);
+  });
+
+  it('shows a person with only a decline as declined', () => {
+    expect(dedupeOccupants([occupant(1, 5, 'Ben Cruz', 'declined'), occupant(2, 5, 'Ben Cruz', 'declined')]).map((o) => o.attendanceId)).toEqual([2]);
+  });
+});
+
+describe('compareConflicts', () => {
+  const conflict = (attendanceId: number, sameService: boolean, startTime: string | null) =>
+    ({ attendanceId, sameService, sameTeam: false, team: '', role: '', service: '', campus: null, date: '2026-12-06', startTime, endTime: null, status: 'confirmed' }) as const;
+
+  it('puts the same service first, then the earlier clock, then the lower attendance id', () => {
+    const sorted = [conflict(5, false, '09:00'), conflict(4, true, '15:00'), conflict(3, false, '09:00'), conflict(2, false, null), conflict(1, true, '11:30')].sort(compareConflicts);
+    expect(sorted.map((c) => c.attendanceId)).toEqual([1, 4, 3, 5, 2]);
+  });
+});
+
+describe('a service that ends after midnight', () => {
+  const at = (scheduleId: number, startTime: string, endTime: string | null) => ({ scheduleId, date: '2026-12-06', startTime, endTime, timeZone: 'Asia/Manila' });
+
+  it('clashes with a service that starts before it ends', () => {
+    expect(servicesClash(at(1, '23:00', '01:00'), at(2, '23:30', '23:59')).clash).toBe(true);
+  });
+
+  it('does not clash with one that starts after it ends', () => {
+    expect(servicesClash(at(1, '20:00', '01:00'), at(2, '02:00', '03:00')).clash).toBe(false);
   });
 });
