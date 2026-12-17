@@ -222,16 +222,16 @@ describe('countPendingEventSuggestions', () => {
     mockSession.mockResolvedValue(mnlEditor);
 
     // BNE is outside this editor's scope, so it counts nothing.
-    expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE', 'MNL'] })).toEqual({ success: true, count: 2 });
+    expect(await countPendingEventSuggestions({ campuses: ['MNL', 'BNE', 'MNL'] })).toEqual({ success: true, count: 2, firstCampus: 'MNL' });
   });
 
   it('reports failure and 0 for a viewer or no campuses', async () => {
     await seedPending();
     mockSession.mockResolvedValue(mnlViewer);
 
-    expect(await countPendingEventSuggestions({ campuses: ['MNL'] })).toEqual({ success: false, count: 0 });
-    expect(await countPendingEventSuggestions({ campuses: [] })).toEqual({ success: false, count: 0 });
-    expect(await countPendingEventSuggestions({ campuses: ['XYZ' as any] })).toEqual({ success: false, count: 0 });
+    expect(await countPendingEventSuggestions({ campuses: ['MNL'] })).toEqual({ success: false, count: 0, firstCampus: null });
+    expect(await countPendingEventSuggestions({ campuses: [] })).toEqual({ success: false, count: 0, firstCampus: null });
+    expect(await countPendingEventSuggestions({ campuses: ['XYZ' as any] })).toEqual({ success: false, count: 0, firstCampus: null });
   });
 });
 

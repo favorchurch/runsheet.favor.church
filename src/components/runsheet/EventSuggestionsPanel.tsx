@@ -17,6 +17,7 @@ export interface EventSuggestionsPanelProps {
   campuses: RunsheetCampusCode[];
   /** An accept created (or found) runsheets: open the first session. */
   onAccepted?: (channelId: number) => void;
+  onLoaded?: () => void;
 }
 
 function byDateThenCreated(a: EventSuggestion, b: EventSuggestion): number {
@@ -32,7 +33,7 @@ function firstSessionId(result: ResolveEventSuggestionResult): number | null {
  * Pending event suggestions for the campuses this editor may review. Renders
  * nothing while loading, when the store is unavailable, or when none are pending.
  */
-export function EventSuggestionsPanel({ campuses, onAccepted }: EventSuggestionsPanelProps) {
+export function EventSuggestionsPanel({ campuses, onAccepted, onLoaded }: EventSuggestionsPanelProps) {
   const [suggestions, setSuggestions] = useState<EventSuggestion[]>([]);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
@@ -40,6 +41,11 @@ export function EventSuggestionsPanel({ campuses, onAccepted }: EventSuggestions
   const mountedRef = useRef(true);
   const loadIdRef = useRef(0);
   const campusKey = campuses.join(',');
+  const sectionRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (suggestions.length > 0 && sectionRef.current) onLoaded?.();
+  }, [suggestions, onLoaded]);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -114,6 +120,7 @@ export function EventSuggestionsPanel({ campuses, onAccepted }: EventSuggestions
 
   return (
     <section
+      ref={sectionRef}
       aria-label="Pending event suggestions"
       data-testid="event-suggestions-panel"
       className="rounded-2xl border border-amber-200 bg-amber-50/60 p-4 space-y-3"

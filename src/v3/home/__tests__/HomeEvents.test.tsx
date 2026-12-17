@@ -57,7 +57,7 @@ function renderHome(events: EventAccess | null, canPlan = false) {
 
 beforeEach(() => {
   list.mockReset().mockResolvedValue({ success: true, suggestions: [] });
-  count.mockReset().mockResolvedValue({ success: true, count: 0 });
+  count.mockReset().mockResolvedValue({ success: true, count: 0, firstCampus: null });
   push.mockClear();
   refresh.mockClear();
 });
@@ -75,10 +75,10 @@ describe('Home: #149 event entries', () => {
   });
 
   it('editor gets a link to the pending suggestions on Services, with the count', async () => {
-    count.mockResolvedValue({ success: true, count: 2 });
+    count.mockResolvedValue({ success: true, count: 2, firstCampus: 'MNL' });
     renderHome(EDITOR, true);
     const link = await screen.findByRole('link', { name: '2 suggested events to review' });
-    expect(link).toHaveAttribute('href', '/services#event-suggestions');
+    expect(link).toHaveAttribute('href', '/services?campus=MNL#event-suggestions');
     expect(count).toHaveBeenCalledWith({ campuses: ['MNL'] });
     expect(screen.queryByRole('button', { name: 'Suggest an event' })).toBeNull();
   });
@@ -91,9 +91,9 @@ describe('Home: #149 event entries', () => {
   });
 
   it('landing makes one count request for every campus it reviews, and never refreshes itself', async () => {
-    count.mockResolvedValue({ success: true, count: 1 });
+    count.mockResolvedValue({ success: true, count: 1, firstCampus: 'BNE' });
     renderHome({ ...EDITOR, editScope: ['MNL', 'BNE', 'SEL'] }, true);
-    await screen.findByRole('link', { name: '1 suggested event to review' });
+    expect(await screen.findByRole('link', { name: '1 suggested event to review' })).toHaveAttribute('href', '/services?campus=BNE#event-suggestions');
     // Let any chained effect or refresh run before counting.
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(count).toHaveBeenCalledTimes(1);
