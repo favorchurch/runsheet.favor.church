@@ -9,8 +9,10 @@ import {
   isGap,
   ledGroupIds,
   leaderRoleIds,
+  isRealIsoDate,
   nameMatches,
   normalizeQuery,
+  windowError,
   personName,
   servicesClash,
 } from './leaderRules';
@@ -123,6 +125,25 @@ describe('names and queries', () => {
     expect(normalizeQuery('  ana   re ')).toBe('ana re');
     expect(normalizeQuery(42)).toBe('');
     expect(normalizeQuery('x'.repeat(100))).toHaveLength(60);
+  });
+});
+
+describe('windowError', () => {
+  it('accepts a real window and rejects month 13 without throwing', () => {
+    expect(windowError('2026-12-06', '2026-12-27')).toBeNull();
+    expect(windowError('2026-13-01', '2026-12-27')).toMatch(/real/);
+    expect(windowError('2026-02-30', '2026-03-01')).toMatch(/real/);
+    expect(windowError('12/06/2026', '2026-12-27')).toMatch(/real/);
+  });
+
+  it('keeps the personal roster\'s window rules for real dates', () => {
+    expect(windowError('2026-12-27', '2026-12-06')).toMatch(/before/);
+    expect(windowError('2026-01-01', '2027-12-31')).toMatch(/at most/);
+  });
+
+  it('knows a real calendar date', () => {
+    expect(isRealIsoDate('2028-02-29')).toBe(true);
+    expect(isRealIsoDate('2027-02-29')).toBe(false);
   });
 });
 

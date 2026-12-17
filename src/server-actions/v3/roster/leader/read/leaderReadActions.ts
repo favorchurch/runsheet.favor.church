@@ -2,7 +2,7 @@
 
 import { z } from 'zod';
 import { timed } from '@/lib/perfTiming';
-import { normalizeQuery } from '@/lib/v3/roster/leader/leaderRules';
+import { normalizeQuery, windowError } from '@/lib/v3/roster/leader/leaderRules';
 import type {
   LeaderReadFailure,
   LeaderReadResult,
@@ -12,7 +12,6 @@ import type {
   PickerResult,
   TeamGrid,
 } from '@/lib/v3/roster/leader/leaderTypes';
-import { rangeError } from '@/lib/v3/roster/rosterModel';
 import { LeaderRockRefused, refusalStatus } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadPicker } from '@/server-actions/v3/roster/leader/read/picker';
 import { loadTeamGrid } from '@/server-actions/v3/roster/leader/read/teamGrid';
@@ -85,7 +84,7 @@ const gridSchema = z.object({ groupId: z.number().int().positive(), from: z.stri
  */
 export async function getLeaderTeamGrid(input: { groupId: number; from: string; to: string }): Promise<LeaderReadResult<TeamGrid>> {
   const parsed = gridSchema.safeParse(input);
-  const invalid = parsed.success ? rangeError(parsed.data.from, parsed.data.to) : LEADER_INVALID;
+  const invalid = parsed.success ? windowError(parsed.data.from, parsed.data.to) : LEADER_INVALID;
   if (!parsed.success || invalid) return { ok: false, kind: 'invalid', error: invalid ?? LEADER_INVALID };
   const { groupId, from, to } = parsed.data;
   return timed('leader-team-grid', () =>
@@ -116,7 +115,7 @@ export async function searchLeaderPicker(input: {
   query?: string;
 }): Promise<LeaderReadResult<PickerResult>> {
   const parsed = pickerSchema.safeParse(input);
-  const invalid = parsed.success ? rangeError(parsed.data.date, parsed.data.date) : LEADER_INVALID;
+  const invalid = parsed.success ? windowError(parsed.data.date, parsed.data.date) : LEADER_INVALID;
   if (!parsed.success || invalid) return { ok: false, kind: 'invalid', error: invalid ?? LEADER_INVALID };
   const { groupId, locationId, scheduleId, date } = parsed.data;
   const query = normalizeQuery(parsed.data.query);

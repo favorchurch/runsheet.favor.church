@@ -158,9 +158,10 @@ export function leaderWorld(): FakeDb {
       person(GUS, 'Gus', 'Guest', { PrimaryCampusId: 2 }),
       person(202, 'Gina', 'Guest', { RecordStatusValueId: 5 }),
       person(203, 'Gil', 'Guest', { IsDeceased: true }),
+      person(205, 'Greta', 'Reyes', { PrimaryCampusId: 3 }),
       person(300, 'Ned', 'Editor'),
     ],
-    PersonAlias: [ME, ANA, BEN, CARA, DEV, GUS, 202, 203, 300].map((p) => ({ Id: aliasOf(p), PersonId: p })),
+    PersonAlias: [ME, ANA, BEN, CARA, DEV, GUS, 202, 203, 205, 300].map((p) => ({ Id: aliasOf(p), PersonId: p })),
     Locations: [
       { Id: 1001, Name: 'Audio Lead' },
       { Id: 1002, Name: 'FOH Engineer' },

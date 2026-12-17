@@ -9,6 +9,7 @@ import { CAMPUS_MINISTRY_TEAM_ROOT_IDS } from '@/lib/runsheetAccessRoots';
 import {
   assignmentStatus,
   isoDatePart,
+  rangeError,
   type AssignmentStatus,
   type AttendanceFlags,
 } from '@/lib/v3/roster/rosterModel';
@@ -120,6 +121,21 @@ export function nameMatches(name: string, query: string): boolean {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean);
   const haystack = name.toLowerCase();
   return words.every((word) => haystack.includes(word));
+}
+
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A `YYYY-MM-DD` that is a real calendar date. Unlike rangeError, it never throws on month 13. */
+export function isRealIsoDate(value: string): boolean {
+  if (!ISO_DATE.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+}
+
+/** The error for a requested `[from, to]` window, or null. */
+export function windowError(from: string, to: string): string | null {
+  if (!isRealIsoDate(from) || !isRealIsoDate(to)) return 'Dates must be real YYYY-MM-DD calendar dates.';
+  return rangeError(from, to);
 }
 
 /** A picker search term: trimmed, single-spaced, at most `max` characters. */
