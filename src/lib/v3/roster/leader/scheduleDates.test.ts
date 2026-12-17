@@ -140,17 +140,92 @@ describe('long-running and unsupported repeat rules', () => {
     expect(scheduleRunDates(schedule(), '2026-12-01', '2026-12-31')).toHaveLength(4);
   });
 
-  it('has no dates for a monthly or yearly rule and says so', () => {
-    const monthly = schedule({ iCalendarContent: ical('', 'RRULE:FREQ=MONTHLY;BYDAY=1SU\r\n') });
-    expect(hasUnsupportedRecurrence(monthly.iCalendarContent)).toBe(true);
-    expect(hasUnsupportedRecurrence(ical('', 'RRULE:FREQ=YEARLY\r\n'))).toBe(true);
-    expect(scheduleRunDates(monthly, '2026-08-01', '2026-12-31')).toEqual([]);
+  it('has no dates for an hourly rule and says so', () => {
+    const hourly = schedule({ iCalendarContent: ical('', 'RRULE:FREQ=HOURLY;INTERVAL=2\r\n') });
+    expect(hasUnsupportedRecurrence(hourly.iCalendarContent)).toBe(true);
+    expect(scheduleRunDates(hourly, '2026-08-01', '2026-12-31')).toEqual([]);
   });
 
-  it('does not call weekly, daily or a one-off supported-rule problems', () => {
+  it('does not call weekly, daily, monthly, yearly or a one-off a problem', () => {
+    expect(hasUnsupportedRecurrence(ical('', 'RRULE:FREQ=MONTHLY;BYDAY=1SU\r\n'))).toBe(false);
+    expect(hasUnsupportedRecurrence(ical('', 'RRULE:FREQ=YEARLY\r\n'))).toBe(false);
     expect(hasUnsupportedRecurrence(ical())).toBe(false);
     expect(hasUnsupportedRecurrence(ical('', 'RRULE:FREQ=DAILY\r\n'))).toBe(false);
     expect(hasUnsupportedRecurrence(ical('RDATE:20261224T190000\r\n', ''))).toBe(false);
     expect(hasUnsupportedRecurrence('')).toBe(false);
+  });
+});
+
+describe('monthly and yearly schedules', () => {
+  // DTSTART 2026-08-16 is a Sunday.
+  const rule = (r: string, extra = '', dtstart = '20260816') =>
+    schedule({ iCalendarContent: ical(extra, `RRULE:${r}\r\n`).replace(/20260816/g, dtstart) });
+  const run = (s: ScheduleRecord, from: string, to: string) => scheduleRunDates(s, from, to);
+
+  it('lists the first Sunday of each month and keeps DTSTART itself', () => {
+    const s = rule('FREQ=MONTHLY;BYDAY=1SU');
+    expect(run(s, '2026-08-01', '2026-12-31')).toEqual(['2026-08-16', '2026-09-06', '2026-10-04', '2026-11-01', '2026-12-06']);
+  });
+
+  it('reads an ordinal from the end of the month', () => {
+    const s = rule('FREQ=MONTHLY;BYDAY=-1FR');
+    expect(run(s, '2026-09-01', '2026-12-31')).toEqual(['2026-09-25', '2026-10-30', '2026-11-27', '2026-12-25']);
+  });
+
+  it('lists a day of the month, skips months without it, and counts back from the end', () => {
+    expect(run(rule('FREQ=MONTHLY;BYMONTHDAY=31'), '2026-09-01', '2027-01-31')).toEqual(['2026-10-31', '2026-12-31', '2027-01-31']);
+    expect(run(rule('FREQ=MONTHLY;BYMONTHDAY=-1'), '2026-09-01', '2026-11-30')).toEqual(['2026-09-30', '2026-10-31', '2026-11-30']);
+    expect(run(rule('FREQ=MONTHLY;BYMONTHDAY=1,15'), '2026-10-01', '2026-10-31')).toEqual(['2026-10-01', '2026-10-15']);
+  });
+
+  it('repeats DTSTART\'s day of the month when the rule names none', () => {
+    expect(run(rule('FREQ=MONTHLY'), '2026-08-01', '2026-11-30')).toEqual(['2026-08-16', '2026-09-16', '2026-10-16', '2026-11-16']);
+  });
+
+  it('keeps an every-other-month phase from DTSTART', () => {
+    expect(run(rule('FREQ=MONTHLY;INTERVAL=2;BYDAY=3SU'), '2026-08-01', '2027-02-28')).toEqual(['2026-08-16', '2026-10-18', '2026-12-20', '2027-02-21']);
+  });
+
+  it('takes the nth position of a weekday set and the intersection of BYDAY and BYMONTHDAY', () => {
+    expect(run(rule('FREQ=MONTHLY;BYDAY=SU;BYSETPOS=2'), '2026-09-01', '2026-11-30')).toEqual(['2026-09-13', '2026-10-11', '2026-11-08']);
+    // Friday the 13th.
+    expect(run(rule('FREQ=MONTHLY;BYDAY=FR;BYMONTHDAY=13'), '2026-09-01', '2027-03-31')).toEqual(['2026-11-13']);
+  });
+
+  it('stops at UNTIL and at COUNT, counting from DTSTART not from the window', () => {
+    expect(run(rule('FREQ=MONTHLY;BYDAY=1SU;UNTIL=20261031T000000'), '2026-08-01', '2026-12-31')).toEqual(['2026-08-16', '2026-09-06', '2026-10-04']);
+    // UNTIL inside a month cuts that month's later dates.
+    expect(run(rule('FREQ=MONTHLY;BYMONTHDAY=1,15;UNTIL=20261010'), '2026-10-01', '2026-12-31')).toEqual(['2026-10-01']);
+    expect(run(rule('FREQ=MONTHLY;BYMONTHDAY=1,20;COUNT=3'), '2026-08-01', '2026-12-31')).toEqual(['2026-08-16', '2026-08-20', '2026-09-01']);
+    expect(run(rule('FREQ=MONTHLY;BYDAY=1SU;COUNT=3'), '2026-08-01', '2026-12-31')).toEqual(['2026-08-16', '2026-09-06', '2026-10-04']);
+    expect(run(rule('FREQ=MONTHLY;BYDAY=1SU;COUNT=3'), '2026-11-01', '2026-12-31')).toEqual([]);
+  });
+
+  it('removes excluded dates and honours the effective window and an inactive switch', () => {
+    const s = rule('FREQ=MONTHLY;BYDAY=1SU', 'EXDATE:20261004/P1D\r\n');
+    expect(run(s, '2026-09-01', '2026-11-30')).toEqual(['2026-09-06', '2026-11-01']);
+    expect(scheduleRunsOn(s, '2026-10-04')).toBe(false);
+    expect(scheduleRunsOn(s, '2026-11-01')).toBe(true);
+    expect(run({ ...s, effectiveEndDate: '2026-09-30' }, '2026-09-01', '2026-11-30')).toEqual(['2026-09-06']);
+    expect(run({ ...s, isActive: false }, '2026-09-01', '2026-11-30')).toEqual([]);
+  });
+
+  it('reaches a monthly schedule that began many years before the window', () => {
+    expect(run(rule('FREQ=MONTHLY;BYDAY=1SU', '', '20130505'), '2026-12-01', '2026-12-31')).toEqual(['2026-12-06']);
+  });
+
+  it('adds RDATE dates to a monthly schedule', () => {
+    expect(run(rule('FREQ=MONTHLY;BYDAY=1SU', 'RDATE:20261224T190000\r\n'), '2026-12-01', '2026-12-31')).toEqual(['2026-12-06', '2026-12-24']);
+  });
+
+  it('lists a yearly schedule on DTSTART\'s date, and on BYMONTH with a day or an ordinal weekday', () => {
+    expect(run(rule('FREQ=YEARLY'), '2026-01-01', '2029-12-31')).toEqual(['2026-08-16', '2027-08-16', '2028-08-16', '2029-08-16']);
+    expect(run(rule('FREQ=YEARLY;BYMONTH=12;BYMONTHDAY=24'), '2026-01-01', '2028-12-31')).toEqual(['2026-08-16', '2026-12-24', '2027-12-24', '2028-12-24']);
+    expect(run(rule('FREQ=YEARLY;BYMONTH=11;BYDAY=4TH'), '2026-09-01', '2027-12-31')).toEqual(['2026-11-26', '2027-11-25']);
+    expect(run(rule('FREQ=YEARLY;INTERVAL=2'), '2026-01-01', '2030-12-31')).toEqual(['2026-08-16', '2028-08-16', '2030-08-16']);
+  });
+
+  it('does not list dates before DTSTART', () => {
+    expect(run(rule('FREQ=MONTHLY;BYDAY=1SU'), '2026-06-01', '2026-08-31')).toEqual(['2026-08-16']);
   });
 });
