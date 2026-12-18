@@ -95,16 +95,19 @@ function kindLabel(row: Pick<ServiceRow, 'kind'>): string | null {
   return row.kind === 'sunday' ? 'Sunday service' : RUNSHEET_KIND_LABELS[row.kind];
 }
 
+/** The venue with its campus code ("BNE Kingsway"), or the bare code when the venue is the code. */
+export function campusVenue(row: ServiceRow): string {
+  const venue = venueName(row);
+  if (!row.campus || venue.toUpperCase() === row.campus) return venue;
+  return `${row.campus} ${venue}`;
+}
+
 /**
  * "Crowne · Sunday service". The venue is left out when it is already the card's heading (no service
  * time), and the campus code stays on it when the day spans campuses, so cards can be told apart.
  */
 export function cardMeta(row: ServiceRow, opts: { headingIsVenue?: boolean; multiCampus?: boolean } = {}): string {
-  const venue = opts.headingIsVenue
-    ? ''
-    : opts.multiCampus && row.campus
-      ? `${row.campus} ${venueName(row)}`
-      : venueName(row);
+  const venue = opts.headingIsVenue ? '' : opts.multiCampus ? campusVenue(row) : venueName(row);
   return [venue, kindLabel(row)].filter(Boolean).join(' · ');
 }
 
@@ -124,7 +127,9 @@ const TITLE_TIME = /^(\d{1,2})(?::(\d{2}))?\s*(AM|PM)$/i;
  * which Home must not show as a real time.
  */
 export function hasOwnStart(details: { startTime?: string | null; name: string }): boolean {
-  if (details.startTime?.trim()) return true;
+  // The plan reads a stored start only when it holds a clock; text like "TBD" falls back to the
+  // default clock, which must not show as a real time.
+  if (details.startTime?.trim()) return /\d/.test(details.startTime);
   const last = details.name.split('//').pop()?.trim() ?? '';
   return TITLE_TIME.test(last);
 }

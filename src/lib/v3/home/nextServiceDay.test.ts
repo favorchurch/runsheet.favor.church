@@ -146,6 +146,10 @@ describe('labels', () => {
   it('drops the venue from the meta when it is the heading, and keeps the campus code when the day spans campuses', () => {
     expect(cardMeta(row(1, '2026-12-20', ''), { headingIsVenue: true })).toBe('Sunday service');
     expect(cardMeta(row(1, '2026-12-20', '10AM'), { multiCampus: true })).toBe('MNL Crowne · Sunday service');
+    // Brisbane and Seoul runsheets are often titled by the campus code alone.
+    expect(cardMeta(row(1, '2026-12-20', '10AM', { name: 'BNE', campus: 'BNE' }), { multiCampus: true })).toBe(
+      'BNE · Sunday service',
+    );
   });
 
   it('gives the day line the campus, a shared venue and the count', () => {
@@ -206,6 +210,7 @@ describe('hasOwnStart', () => {
     ).toBe(true);
     expect(hasOwnStart({ startTime: '', name: 'MNL Crowne // 2026-12-20 // 10AM' })).toBe(true);
     expect(hasOwnStart({ startTime: '', name: 'MNL Crowne // 2026-12-20' })).toBe(false);
+    expect(hasOwnStart({ startTime: 'TBD', name: 'MNL Crowne // 2026-12-20' })).toBe(false);
     expect(hasOwnStart({ name: 'Leaders night' })).toBe(false);
   });
 });

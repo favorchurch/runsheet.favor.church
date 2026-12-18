@@ -23,11 +23,19 @@ if (typeof window !== 'undefined') {
   });
 }
 
-/** A full page load reached by Back or Forward (the page was not kept in memory). */
+/** Whether this document's first Home mount has happened; later mounts are in-app navigations. */
+let firstMountDone = false;
+
+/**
+ * A full page load of Home reached by Back or Forward (the page was not kept in memory). Only the
+ * document's first Home mount counts, since the navigation entry keeps its type for the document's life.
+ */
 function loadedByHistory(): boolean {
+  if (firstMountDone) return false;
+  firstMountDone = true;
   try {
     const nav = window.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
-    return nav?.type === 'back_forward';
+    return nav?.type === 'back_forward' && new URL(nav.name).pathname === '/';
   } catch {
     return false;
   }

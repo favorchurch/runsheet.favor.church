@@ -1,6 +1,6 @@
 /*
  * Home R1: the next service day (Runsheet Home R1 reference). Tokens only; the only literal lengths
- * are 1px hairlines and the 2px cue nudge. Favorvetica comes from the shared .v3-page-title and .v3-date-num rules.
+ * are 1px hairlines. Favorvetica comes from the shared .v3-page-title and .v3-date-num rules.
  */
 
 /* At 900 and up the rail names the page, so the header's "Home" stays for screen readers only. */
@@ -88,9 +88,14 @@
   border-radius: var(--home-card-r);
   box-shadow: var(--home-card-shadow);
 }
-.v3 .v3-hd-card:hover {
-  border-color: var(--home-card-rule-hover);
-  box-shadow: var(--home-card-shadow-hover);
+@media (hover: hover) {
+  .v3 .v3-hd-card:hover {
+    border-color: var(--home-card-rule-hover);
+    box-shadow: var(--home-card-shadow-hover);
+  }
+  .v3 .v3-hd-card:hover .v3-hd-go {
+    background: var(--home-go-bg-hover);
+  }
 }
 .v3 .v3-hd-card:has(:focus-visible) {
   outline: var(--ring) solid var(--focus);
@@ -201,7 +206,6 @@
 .v3 .v3-hd-go:focus-visible {
   outline: none;
 }
-.v3 .v3-hd-card:hover .v3-hd-go,
 .v3 .v3-hd-card:active .v3-hd-go {
   background: var(--home-go-bg-hover);
 }

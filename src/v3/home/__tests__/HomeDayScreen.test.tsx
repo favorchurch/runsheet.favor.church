@@ -66,7 +66,10 @@ describe('Home R1 screen', () => {
   it('shows one card per service, in the order given, each a labelled article with a heading', () => {
     renderDay(ready([card(1), card(2)]));
     const articles = screen.getAllByRole('article');
-    expect(articles.map((a) => a.getAttribute('aria-labelledby'))).toEqual(['v3-hd-title-1 v3-hd-meta-1', 'v3-hd-title-2 v3-hd-meta-2']);
+    expect(articles.map((a) => a.getAttribute('aria-labelledby'))).toEqual([
+      'v3-hd-title-1 v3-hd-meta-1',
+      'v3-hd-title-2 v3-hd-meta-2',
+    ]);
     expect(articles.map((a) => within(a).getByRole('heading', { level: 3 }).textContent)).toEqual(['10 AM', '4 PM']);
   });
 
@@ -167,6 +170,26 @@ describe('Home R1 screen', () => {
     markHistoryStep(false);
     renderDay(ready([card(1), card(2)]));
     expect(document.body).toHaveFocus();
+  });
+
+  it('restores on a real Back that lands on Home, and not on a history step to another page', () => {
+    const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    const day = ready([card(1), card(2)]);
+
+    window.history.pushState({}, '', '/services/2');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    window.history.pushState({}, '', '/');
+    window.sessionStorage.setItem(HOME_RETURN_KEY, JSON.stringify({ id: 2, y: 300 }));
+    const away = renderDay(day);
+    expect(scrollTo).not.toHaveBeenCalled();
+    away.unmount();
+
+    window.sessionStorage.setItem(HOME_RETURN_KEY, JSON.stringify({ id: 2, y: 300 }));
+    window.dispatchEvent(new PopStateEvent('popstate'));
+    renderDay(day);
+    expect(scrollTo).toHaveBeenCalledWith(0, 300);
+    expect(screen.getAllByRole('link')[1]).toHaveFocus();
+    scrollTo.mockRestore();
   });
 
   it('shows No upcoming service with a way to Services', () => {

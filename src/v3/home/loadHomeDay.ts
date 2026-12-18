@@ -6,6 +6,7 @@ import { buildServicePlan } from '@/lib/v3/plan/planModel';
 import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import {
+  campusVenue,
   cardMeta,
   compactRundown,
   dayMeta,
@@ -85,7 +86,7 @@ export async function loadHomeDay(input: HomeDayInput): Promise<HomeDay> {
       const time = serviceTimeLabel(row.time);
       return {
         id: row.id,
-        heading: time || venueName(row),
+        heading: time || (multiCampus ? campusVenue(row) : venueName(row)),
         meta: cardMeta(row, { headingIsVenue: !time, multiCampus }),
         serving: servingOn(row, assignments),
         rundown: rundowns[i],
