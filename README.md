@@ -100,13 +100,14 @@ Good Friday, a conference) gets one runsheet per session, all named
   lists matches so an editor opens the existing runsheet instead of making a
   duplicate. Rock is only read here; nothing is written to Rock calendars or
   RSVP.
-- **Viewers suggest.** "Can't find an event? Suggest one" on the home page runs
+- **Viewers suggest.** "Can't find an event? Suggest one" on the Services page runs
   the same check, then saves a suggestion for the campus editors. A pending
   suggestion for the same event is not duplicated.
 - **Editors accept** suggestions for their own campus from the suggestions
   panel; accepting creates the runsheets through the normal create flow.
-- Sessions of one special event on the same day are grouped as one card on the
-  home list. Sunday services are not grouped.
+- Sessions of one special event on the same day are grouped as one card in the
+  Services list. Sunday services are not grouped. Home shows every session of
+  the next service day as its own card, since each has its own rundown.
 
 Suggestions live in the shared-apps Supabase project, in
 `<SUPABASE_PREFIX>event_suggestions` (DDL in `supabase/`). Row-level

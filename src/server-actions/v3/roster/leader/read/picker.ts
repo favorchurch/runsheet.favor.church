@@ -1,0 +1,277 @@
+import 'server-only';
+
+import {
+  blackoutOn,
+  campusFromRockId,
+  cellStatus,
+  compareConflicts,
+  nameMatches,
+  personName,
+  servicesClash,
+  type ExclusionRow,
+} from '@/lib/v3/roster/leader/leaderRules';
+import type {
+  LeaderTeam,
+  LookupNotice,
+  PickerCandidate,
+  PickerConflict,
+  PickerResult,
+  PickerSource,
+} from '@/lib/v3/roster/leader/leaderTypes';
+import { scheduleClock, scheduleFromRow, scheduleRunsOn, type ScheduleRecord } from '@/lib/v3/roster/leader/scheduleDates';
+import { addIsoDays, campusTimeZone, isoDatePart } from '@/lib/v3/roster/rosterModel';
+import { readAll, readByIds, readSoft, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
+import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
+import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
+
+/** The most team members and guests one search lists. A longer match list asks the leader to narrow the search. */
+export const MEMBER_LIMIT = 60;
+export const GUEST_LIMIT = 15;
+/** A guest search needs this many characters, so it never lists the whole of Rock. */
+export const GUEST_MIN_QUERY = 2;
+const GUEST_MAX_WORDS = 3;
+
+const ROCK_RECORD_STATUS_ACTIVE = 3;
+/** Name and campus only. No email, phone or address is ever selected. */
+const PERSON_SELECT = 'Id,NickName,FirstName,LastName,PrimaryCampusId';
+const ACTIVE_PERSON = `(RecordStatusValueId eq ${ROCK_RECORD_STATUS_ACTIVE} or RecordStatusValueId eq null) and IsDeceased eq false`;
+
+interface Person {
+  personId: number;
+  name: string;
+  /** Everything a search may match: nickname, legal first name and last name. */
+  searchText: string;
+  campus: PickerCandidate['campus'];
+  source: PickerSource;
+}
+
+const escapeOData = (value: string) => value.replace(/'/g, "''");
+
+function toPerson(row: any, source: PickerSource): Person | null {
+  const personId = Number(row?.Id);
+  const name = personName(row);
+  if (!Number.isInteger(personId) || personId <= 0 || !name) return null;
+  const searchText = [row.NickName, row.FirstName, row.LastName].filter(Boolean).join(' ');
+  return { personId, name, searchText, campus: campusFromRockId(row.PrimaryCampusId), source };
+}
+
+async function readTeamMembers(
+  team: LeaderTeam,
+  query: string,
+): Promise<{ people: Person[]; matchedIds: Set<number>; truncated: boolean }> {
+  const members = await readAll('/GroupMembers', { filter: `GroupId eq ${team.groupId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,PersonId' }, true);
+  const rows = await readByIds('/People', members.map((m) => Number(m.PersonId)), PERSON_SELECT, { extraFilter: ACTIVE_PERSON });
+  const people = rows
+    .map((row) => toPerson(row, 'team-member'))
+    .filter((p): p is Person => p !== null && nameMatches(p.searchText, query))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.personId - b.personId);
+  // Every matching member is kept out of the guest search, including those past the list limit.
+  return { people: people.slice(0, MEMBER_LIMIT), matchedIds: new Set(people.map((m) => m.personId)), truncated: people.length > MEMBER_LIMIT };
+}
+
+async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<{ people: Person[]; truncated: boolean }> {
+  const words = query.split(' ').filter(Boolean).slice(0, GUEST_MAX_WORDS);
+  if (query.length < GUEST_MIN_QUERY || words.length === 0) return { people: [], truncated: false };
+  const matchesWord = (word: string) => {
+    const w = escapeOData(word);
+    return `(substringof('${w}', FirstName) or substringof('${w}', NickName) or substringof('${w}', LastName))`;
+  };
+  const rows = (await rockRead(
+    '/People',
+    {
+      $filter: `${ACTIVE_PERSON} and ${words.map(matchesWord).join(' and ')}`,
+      $select: PERSON_SELECT,
+      $orderby: 'LastName asc',
+      $top: GUEST_LIMIT + exclude.size + 1,
+    },
+    true,
+  )) as any[] | null;
+  const people = (rows || [])
+    .map((row) => toPerson(row, 'guest'))
+    .filter((p): p is Person => p !== null && !exclude.has(p.personId) && nameMatches(p.searchText, query));
+  return { people: people.slice(0, GUEST_LIMIT), truncated: people.length > GUEST_LIMIT };
+}
+
+interface PersonAssignment {
+  attendanceId: number;
+  personId: number;
+  groupId: number;
+  locationId: number;
+  scheduleId: number;
+  status: 'needs-response' | 'confirmed';
+}
+
+/**
+ * Each person's live (not declined, not removed) assignments on one date, read
+ * through their aliases. The window is padded a day each side because Rock
+ * overwrites an attendance's StartDateTime with the check-in time, so the
+ * occurrence date decides.
+ */
+async function readAssignmentsOn(date: string, aliasToPerson: ReadonlyMap<number, number>): Promise<PersonAssignment[]> {
+  if (aliasToPerson.size === 0) return [];
+  const rows = await readByIds('/Attendances', [...aliasToPerson.keys()], 'Id,OccurrenceId,PersonAliasId,RSVP,RequestedToAttend,ScheduledToAttend', {
+    property: 'PersonAliasId',
+    extraFilter: `StartDateTime ge datetime'${addIsoDays(date, -1)}T00:00:00' and StartDateTime lt datetime'${addIsoDays(date, 2)}T00:00:00'`,
+    noCache: true,
+  });
+  const live = rows
+    .filter((r) => aliasToPerson.has(Number(r.PersonAliasId)))
+    .map((row) => ({ row, status: cellStatus(row) }))
+    .filter((r): r is { row: any; status: 'needs-response' | 'confirmed' } => r.status !== null && r.status !== 'declined');
+  const occurrences = await readByIds('/AttendanceOccurrences', live.map((r) => Number(r.row.OccurrenceId)), 'Id,GroupId,LocationId,ScheduleId,OccurrenceDate', { noCache: true });
+  const occurrenceById = new Map<number, any>(occurrences.map((o) => [Number(o.Id), o]));
+  const out: PersonAssignment[] = [];
+  for (const { row, status } of live) {
+    const occurrence = occurrenceById.get(Number(row.OccurrenceId));
+    if (!occurrence || occurrence.ScheduleId == null || isoDatePart(occurrence.OccurrenceDate) !== date) continue;
+    out.push({
+      attendanceId: Number(row.Id),
+      personId: aliasToPerson.get(Number(row.PersonAliasId)) as number,
+      groupId: Number(occurrence.GroupId),
+      locationId: Number(occurrence.LocationId),
+      scheduleId: Number(occurrence.ScheduleId),
+      status,
+    });
+  }
+  return out;
+}
+
+/**
+ * Candidates for one position at one service: the team's members first, then
+ * (from `GUEST_MIN_QUERY` characters) guests from anywhere in Rock. Each is
+ * checked against Rock's scheduler blackouts (unassignable, with the reason)
+ * and against their other assignments that overlap the service (a conflict
+ * entry, a warning rather than a block). Only the name and campus of anyone is
+ * ever read. A refused read, blackouts included, is a refusal and never an
+ * empty answer.
+ */
+export async function loadPicker(
+  team: LeaderTeam,
+  target: { locationId: number; scheduleId: number; date: string },
+  query: string,
+  notices: LookupNotice[],
+): Promise<PickerResult | null> {
+  const structure = await loadTeamStructure(team, notices);
+  const position = structure.positions.find((p) => p.locationId === target.locationId);
+  const schedule: ScheduleRecord | undefined = structure.schedules.get(target.scheduleId);
+  // Only a service the team really runs, in a position wired to it, can be filled.
+  if (!position || !schedule || !position.scheduleIds.includes(schedule.id) || !scheduleRunsOn(schedule, target.date)) return null;
+  const clock = scheduleClock(schedule);
+  const occurrence = { scheduleId: schedule.id, service: schedule.name, date: target.date, ...clock, timeZone: team.timeZone };
+
+  const members = await readTeamMembers(team, query);
+  const guests = await readGuests(query, members.matchedIds);
+  const people = [...members.people, ...guests.people];
+
+  const aliasRows = await readByIds('/PersonAlias', people.map((p) => p.personId), 'Id,PersonId', { property: 'PersonId', noCache: true });
+  const personIds = new Set(people.map((p) => p.personId));
+  // Re-checked in memory so a malformed reply can never attach someone else's rows.
+  const aliasToPerson = new Map<number, number>(
+    aliasRows.filter((a) => personIds.has(Number(a.PersonId))).map((a) => [Number(a.Id), Number(a.PersonId)]),
+  );
+
+  const [exclusions, assignments] = await Promise.all([
+    readByIds('/PersonScheduleExclusions', [...aliasToPerson.keys()], 'Id,PersonAliasId,StartDate,EndDate,Title,GroupId', {
+      property: 'PersonAliasId',
+      extraFilter: `StartDate le datetime'${target.date}T00:00:00'`,
+      noCache: true,
+    }) as Promise<ExclusionRow[]>,
+    readAssignmentsOn(target.date, aliasToPerson),
+  ]);
+
+  const conflictsByPerson = await conflictsFor(team, occurrence, position.locationId, assignments, notices);
+  const aliasesByPerson = new Map<number, Set<number>>();
+  for (const [aliasId, personId] of aliasToPerson) aliasesByPerson.set(personId, (aliasesByPerson.get(personId) ?? new Set()).add(aliasId));
+
+  const candidates: PickerCandidate[] = people.map((person) => {
+    const blackout = blackoutOn(exclusions, aliasesByPerson.get(person.personId) ?? new Set(), target.date, team.groupId);
+    const mine = conflictsByPerson.get(person.personId);
+    const alreadyAssigned = Boolean(mine?.inThisPosition);
+    return {
+      personId: person.personId,
+      name: person.name,
+      campus: person.campus,
+      source: person.source,
+      blackout,
+      unassignable: blackout !== null || alreadyAssigned,
+      unassignableReason: blackout ? 'blackout' : alreadyAssigned ? 'already-assigned' : null,
+      conflicts: mine?.conflicts ?? [],
+    };
+  });
+
+  return {
+    team,
+    position: { locationId: position.locationId, name: position.name },
+    occurrence,
+    query,
+    candidates,
+    truncated: members.truncated || guests.truncated,
+    degraded: notices,
+  };
+}
+
+/**
+ * The assignments that overlap the service, per person. The person's own
+ * assignment in this position at this service is reported separately, as
+ * "already assigned", and is not a conflict.
+ */
+async function conflictsFor(
+  team: LeaderTeam,
+  target: { scheduleId: number; date: string; startTime: string | null; endTime: string | null; timeZone: string },
+  locationId: number,
+  assignments: PersonAssignment[],
+  notices: LookupNotice[],
+): Promise<Map<number, { conflicts: PickerConflict[]; inThisPosition: boolean }>> {
+  const out = new Map<number, { conflicts: PickerConflict[]; inThisPosition: boolean }>();
+  if (assignments.length === 0) return out;
+
+  const [groups, scheduleRows] = await Promise.all([
+    readByIds('/Groups', assignments.map((r) => r.groupId), 'Id,Name,CampusId,ParentGroupId'),
+    readByIds('/Schedules', assignments.map((r) => r.scheduleId), 'Id,Name,IsActive,iCalendarContent,WeeklyTimeOfDay,EffectiveStartDate,EffectiveEndDate', { noCache: true }),
+  ]);
+  const locations = await readSoft('/Locations', notices, () => readByIds('/Locations', assignments.map((r) => r.locationId), 'Id,Name'), [] as any[]);
+  const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
+  const campusByGroup = await resolveGroupCampuses(groups);
+  const locationName = new Map<number, string>(locations.map((l) => [Number(l.Id), String(l.Name || '').trim()]));
+  const scheduleById = new Map<number, ScheduleRecord>();
+  for (const row of scheduleRows) {
+    const schedule = scheduleFromRow(row);
+    if (schedule) scheduleById.set(schedule.id, schedule);
+  }
+
+  for (const row of assignments) {
+    const schedule = scheduleById.get(row.scheduleId);
+    // A service that no longer runs on that date (switched off, or the date excluded) holds nobody.
+    if (!schedule || !scheduleRunsOn(schedule, target.date)) continue;
+    const entry = out.get(row.personId) ?? { conflicts: [], inThisPosition: false };
+    out.set(row.personId, entry);
+
+    const sameTeam = row.groupId === team.groupId;
+    if (sameTeam && row.locationId === locationId && row.scheduleId === target.scheduleId) {
+      entry.inThisPosition = true;
+      continue;
+    }
+    const group = groupById.get(row.groupId);
+    const campus = campusByGroup.get(row.groupId) ?? null;
+    const clock = scheduleClock(schedule);
+    const { clash, sameService } = servicesClash(
+      { scheduleId: target.scheduleId, date: target.date, startTime: target.startTime, endTime: target.endTime, timeZone: target.timeZone },
+      { scheduleId: row.scheduleId, date: target.date, ...clock, timeZone: campusTimeZone(campus) },
+    );
+    if (!clash) continue;
+    entry.conflicts.push({
+      attendanceId: row.attendanceId,
+      sameService,
+      sameTeam,
+      team: String(group?.Name || '').trim(),
+      role: locationName.get(row.locationId) ?? '',
+      service: schedule.name,
+      campus,
+      date: target.date,
+      ...clock,
+      status: row.status,
+    });
+  }
+  for (const entry of out.values()) entry.conflicts.sort(compareConflicts);
+  return out;
+}

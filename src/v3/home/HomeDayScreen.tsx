@@ -1,0 +1,220 @@
+'use client';
+
+import { ArrowRightIcon, UserGroupIcon } from '@heroicons/react/24/outline';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useEffect, useRef } from 'react';
+import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
+import { LoadError } from '@/v3/roster/LoadError';
+import { OfflineStrip } from '@/v3/roster/OfflineStrip';
+import { useOnline } from '@/v3/roster/useOnline';
+import { PageHeader } from '@/v3/shell/PageHeader';
+
+/** The card whose runsheet was opened last, so Back can put focus and scroll where they were. */
+export const HOME_RETURN_KEY = 'v3-home-return';
+/**
+ * Set when a Back or Forward step lands on Home ('/'), however long Home then takes to render, and
+ * consumed by the next Home mount. A link or nav tap to Home never sets it, so those start at the top.
+ */
+let backToHome = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('popstate', () => {
+    backToHome = window.location.pathname === '/';
+  });
+}
+
+/** Whether this document's first Home mount has happened; later mounts are in-app navigations. */
+let firstMountDone = false;
+
+/**
+ * A full page load of Home reached by Back or Forward (the page was not kept in memory). Only the
+ * document's first Home mount counts, since the navigation entry keeps its type for the document's life.
+ */
+function loadedByHistory(): boolean {
+  if (firstMountDone) return false;
+  firstMountDone = true;
+  try {
+    const nav = window.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === 'back_forward' && new URL(nav.name).pathname === '/';
+  } catch {
+    return false;
+  }
+}
+
+/** Test seam: marks a history step as if Back had just landed on Home. */
+export function markHistoryStep(landed = true) {
+  backToHome = landed;
+}
+
+function readReturn(): { id: number; y: number } | null {
+  try {
+    const raw = window.sessionStorage.getItem(HOME_RETURN_KEY);
+    if (!raw) return null;
+    window.sessionStorage.removeItem(HOME_RETURN_KEY);
+    const value = JSON.parse(raw) as { id?: unknown; y?: unknown };
+    return typeof value.id === 'number' && typeof value.y === 'number' ? { id: value.id, y: value.y } : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberReturn(id: number) {
+  try {
+    window.sessionStorage.setItem(HOME_RETURN_KEY, JSON.stringify({ id, y: window.scrollY }));
+  } catch {
+    // Storage can be unavailable (private mode); Back then lands at the top as before.
+  }
+}
+
+function Rundown({ card }: { card: HomeServiceCard }) {
+  const { rundown } = card;
+  if (rundown.state === 'error') return <p className="v3-hd-none">Couldn&rsquo;t load this rundown.</p>;
+  if (rundown.state === 'empty') return <p className="v3-hd-none">No rundown yet.</p>;
+  const timed = rundown.cues.some((cue) => cue.time);
+  return (
+    <ol className={timed ? 'v3-hd-cues' : 'v3-hd-cues v3-hd-untimed'}>
+      {rundown.cues.map((cue) => (
+        <li key={cue.id} className="v3-hd-cue">
+          {timed ? <span className="v3-hd-time">{cue.time}</span> : null}
+          <span className="v3-hd-cue-t">{cue.title}</span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+function ServiceCard({ card }: { card: HomeServiceCard }) {
+  const titleId = `v3-hd-title-${card.id}`;
+  const metaId = `v3-hd-meta-${card.id}`;
+  const openId = `v3-hd-open-${card.id}`;
+  const count = card.rundown.state === 'ready' ? card.rundown.cues.length : 0;
+  return (
+    <article className="v3-hd-card" aria-labelledby={`${titleId} ${metaId}`}>
+      <div className="v3-hd-top">
+        <h3 id={titleId} className="v3-hd-when v3-date-num">
+          {card.heading}
+        </h3>
+        <p id={metaId} className="v3-hd-meta">
+          {card.meta}
+        </p>
+      </div>
+      {card.serving ? (
+        <p className="v3-hd-role">
+          <UserGroupIcon aria-hidden="true" className="v3-ic-s" />
+          <strong>You&rsquo;re serving</strong>
+          {card.serving.role ? <span>· {card.serving.role}</span> : null}
+        </p>
+      ) : null}
+      <div className="v3-hd-sec">
+        <p className="v3-hd-sub">
+          <span>Rundown</span>
+          {count ? <span className="v3-hd-count">{count === 1 ? '1 cue' : `${count} cues`}</span> : null}
+        </p>
+        <Rundown card={card} />
+      </div>
+      <Link
+        id={`v3-hd-go-${card.id}`}
+        className="v3-hd-go"
+        href={card.href}
+        aria-labelledby={`${titleId} ${metaId} ${openId}`}
+        data-card={card.id}
+        onClick={() => rememberReturn(card.id)}
+      >
+        <span id={openId}>Open full runsheet</span>
+        <ArrowRightIcon aria-hidden="true" className="v3-ic-s" />
+      </Link>
+    </article>
+  );
+}
+
+/**
+ * Home R1: the next service day for the person's campus. Every visible service that day is one
+ * card with its whole rundown in runsheet order; anywhere on a card opens the existing full runsheet
+ * route. Later dates live in Services and later assignments in Roster. Like the other pages, the
+ * offline strip, the page bar and the page are direct children of the shell's main.
+ */
+export function HomeDayScreen({
+  day,
+  loadedAt,
+  onReload,
+  online: forcedOnline,
+}: {
+  day: HomeDay;
+  /** Campus-local clock of this read, for the offline strip. */
+  loadedAt?: string;
+  onReload?: () => void;
+  /** Fixtures and tests pin the connection; the app follows the browser. */
+  online?: boolean;
+}) {
+  const router = useRouter();
+  const online = useOnline(forcedOnline);
+  const grid = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const viaHistory = backToHome || loadedByHistory();
+    backToHome = false;
+    const back = readReturn();
+    if (!back || !viaHistory) return;
+    const link = grid.current?.querySelector<HTMLAnchorElement>(`[data-card="${back.id}"]`);
+    if (!link) return;
+    window.scrollTo(0, back.y);
+    link.focus({ preventScroll: true });
+  }, []);
+
+  return (
+    <>
+      {online ? null : <OfflineStrip loadedAt={loadedAt} />}
+      <PageHeader title="Home" />
+      <div className="v3-page v3-hd-page">
+        <section aria-labelledby="v3-hd-day">
+          <p className="v3-hd-eyebrow" aria-hidden={day.state === 'error' ? true : undefined}>
+            Next service day
+          </p>
+          {day.state === 'ready' ? (
+            <>
+              <h2 className="v3-page-title v3-hd-date" id="v3-hd-day">
+                {day.heading}
+              </h2>
+              <p className="v3-hd-daymeta">
+                {day.meta.map((part) => (
+                  <span key={part}>{part}</span>
+                ))}
+              </p>
+              <div className="v3-hd-grid" ref={grid}>
+                {day.cards.map((card) => (
+                  <ServiceCard key={card.id} card={card} />
+                ))}
+              </div>
+            </>
+          ) : day.state === 'none' ? (
+            <>
+              <h2 className="v3-page-title v3-hd-date" id="v3-hd-day">
+                No upcoming service
+              </h2>
+              {day.campusName ? (
+                <p className="v3-hd-daymeta">
+                  <span>{day.campusName}</span>
+                </p>
+              ) : null}
+              <div className="v3-hd-panel">
+                <p>When a service is scheduled for this campus, it&rsquo;ll show here.</p>
+                <Link className="v3-hd-plain" href="/services">
+                  Browse Services
+                </Link>
+              </div>
+            </>
+          ) : (
+            <>
+              <h2 className="v3-vh" id="v3-hd-day">
+                Next service day
+              </h2>
+              <div className="v3-hd-err">
+                <LoadError what="Your next service day" onRetry={onReload ?? (() => router.refresh())} />
+              </div>
+            </>
+          )}
+        </section>
+      </div>
+    </>
+  );
+}
