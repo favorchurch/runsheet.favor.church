@@ -9,19 +9,12 @@ import { LoadError } from '@/v3/roster/LoadError';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/roster/useOnline';
 import { PageHeader } from '@/v3/shell/PageHeader';
+import { takeHistoryStep } from './homeReturn';
+
+export { markHistoryStep } from './homeReturn';
 
 /** The card whose runsheet was opened last, so Back can put focus and scroll where they were. */
 export const HOME_RETURN_KEY = 'v3-home-return';
-/**
- * Set when a Back or Forward step lands on Home ('/'), however long Home then takes to render, and
- * consumed by the next Home mount. A link or nav tap to Home never sets it, so those start at the top.
- */
-let backToHome = false;
-if (typeof window !== 'undefined') {
-  window.addEventListener('popstate', () => {
-    backToHome = window.location.pathname === '/';
-  });
-}
 
 /** Whether this document's first Home mount has happened; later mounts are in-app navigations. */
 let firstMountDone = false;
@@ -39,11 +32,6 @@ function loadedByHistory(): boolean {
   } catch {
     return false;
   }
-}
-
-/** Test seam: marks a history step as if Back had just landed on Home. */
-export function markHistoryStep(landed = true) {
-  backToHome = landed;
 }
 
 function readReturn(): { id: number; y: number } | null {
@@ -151,8 +139,7 @@ export function HomeDayScreen({
   const grid = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const viaHistory = backToHome || loadedByHistory();
-    backToHome = false;
+    const viaHistory = takeHistoryStep() || loadedByHistory();
     const back = readReturn();
     if (!back || !viaHistory) return;
     const link = grid.current?.querySelector<HTMLAnchorElement>(`[data-card="${back.id}"]`);

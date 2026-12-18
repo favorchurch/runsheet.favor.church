@@ -22,6 +22,7 @@ import {
 import { requireV3ChannelViewAccess } from '@/server-actions/v3/internal/channelAccess';
 import { readSharedPlanDetails } from '@/server-actions/v3/internal/planCache';
 import { listServices } from '@/server-actions/v3/services/listServices';
+import { homeServiceHref } from './homeReturn';
 
 const log = serverLog('v3HomeDay');
 
@@ -90,7 +91,7 @@ export async function loadHomeDay(input: HomeDayInput): Promise<HomeDay> {
         meta: cardMeta(row, { headingIsVenue: !time, multiCampus }),
         serving: servingOn(row, assignments),
         rundown: rundowns[i],
-        href: `/services/${row.id}`,
+        href: homeServiceHref(row.id),
       };
     }),
   };

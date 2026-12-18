@@ -5,6 +5,7 @@ import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/roster/roster.css';
 import { HomeDayScreen } from './HomeDayScreen';
+import { homeServiceHref } from './homeReturn';
 import './home-day.css';
 
 const USER = { name: 'Rina Torres', initials: 'RT', campus: 'Manila', email: 'rina.torres@example.org' };
@@ -52,7 +53,7 @@ const card = (id: number, heading: string, meta: string, extra: Partial<HomeServ
   meta,
   serving: null,
   rundown: { state: 'empty' },
-  href: `/services/${id}`,
+  href: homeServiceHref(id),
   ...extra,
 });
 

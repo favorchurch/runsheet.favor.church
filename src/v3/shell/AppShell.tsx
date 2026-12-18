@@ -3,7 +3,7 @@
 import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { AccountDialog } from './AccountDialog';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
@@ -51,6 +51,29 @@ function NavMark({ current, live }: { current: ActiveNavigation | null; live: bo
 
 const LIVE_NAME = 'Runsheet, service is live';
 
+/**
+ * The rail (900 and up) always carries the Runsheet link (runsheet#280). With no selected service it
+ * opens the Runsheet tab, today's service for the person's campus; the bottom bar keeps showing the
+ * link only for a selected service (#243).
+ */
+const RUNSHEET_TAB: RunsheetNav = { href: '/runsheet', live: false };
+
+function isRunsheetTab(pathname: string | null): boolean {
+  return (pathname || '').split(/[?#]/)[0].replace(/\/+$/, '') === '/runsheet';
+}
+
+/**
+ * A plain tap on the Runsheet link of the page already open stays on it, so the address keeps its
+ * query (a runsheet opened from Home keeps Back to Home), and goes to the top as the same-address
+ * navigation it replaces did. Other clicks behave as links.
+ */
+function stayOnCurrentPage(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (new URL(event.currentTarget.href, window.location.href).pathname !== window.location.pathname) return;
+  event.preventDefault();
+  window.scrollTo(0, 0);
+}
+
 function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
   return (
     <>
@@ -75,6 +98,7 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
         <Link
           href={runsheet.href}
           prefetch={false}
+          onClick={stayOnCurrentPage}
           className={cx('v3-tab', runsheet.live && 'v3-tab-live')}
           title={runsheet.live ? LIVE_NAME : 'Runsheet'}
           aria-label={runsheet.live ? LIVE_NAME : undefined}
@@ -113,6 +137,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   // A selected service whose scope matches this page makes Runsheet current, including the legacy
   // /runsheet path, where the destination alone would say Services.
   const active = current === undefined && runsheet ? 'runsheet' : destination;
+  const railRunsheet = runsheet ?? RUNSHEET_TAB;
+  // In the rail the Runsheet tab's own page makes its link current, even before a service is chosen.
+  const railActive = current === undefined && override === null && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -152,8 +179,8 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             </button>
           </div>
           <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={active} rosterCount={rosterCount} runsheet={runsheet} />
-            <NavMark current={active} live={runsheet?.live === true} />
+            <NavLinks current={railActive} rosterCount={rosterCount} runsheet={railRunsheet} />
+            <NavMark current={railActive} live={railRunsheet.live} />
           </nav>
           <button
             type="button"
