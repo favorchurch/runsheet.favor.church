@@ -138,7 +138,7 @@ export function OpenServiceMid() {
   return (
     <HeldNavigation
       fromCurrent="services"
-      toCurrent="runsheet"
+      toCurrent="services"
       atMs={OPEN_SERVICE_MS}
       fromPage={
         <>

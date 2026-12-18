@@ -15,6 +15,7 @@ import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from './gallery/rev5';
+import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
@@ -55,4 +56,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...eventFormFixtures,
   ...rosterLeaderFixtures,
   ...rosterLeaderEditFixtures,
+  ...n267Fixtures,
 };

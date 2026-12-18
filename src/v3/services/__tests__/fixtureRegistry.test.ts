@@ -20,6 +20,7 @@ import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
+import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -47,6 +48,7 @@ describe('fixture registry', () => {
     eventFormFixtures,
     rosterLeaderFixtures,
     rosterLeaderEditFixtures,
+    n267Fixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -96,6 +98,12 @@ describe('fixture registry', () => {
   it('serves the leader editor renders the visual gate captures', () => {
     expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused', 'RL-quick-picker', 'RL-quick-actions', 'RL-team-editing', 'RL-member-editing', 'RL-member-blackout', 'RL-independent']));
     for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
+  });
+
+  it('serves the contextual Runsheet tab renders N267-services, -upcoming, -live, -ended and the collapsed rails', () => {
+    const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed'];
+    expect(Object.keys(n267Fixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {

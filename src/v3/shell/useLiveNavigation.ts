@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
-import { liveNavHref, type ReadLiveNav } from './liveNavigation';
+import { runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
 
 const DISCOVERY_MS = 120_000;
 const SERVICE_DAY_REFRESH_MS = 15_000;
@@ -26,20 +26,26 @@ function nextRefresh(services: readonly TodayService[], now: Date): number {
   return services.length ? Math.min(SERVICE_DAY_REFRESH_MS, nextBoundary(services, now)) : DISCOVERY_MS;
 }
 
+/**
+ * The Runsheet link for the selected service, or null when no service is selected. With a selection
+ * it reads that campus's services (never without one) and reports whether this exact service is
+ * running. A read for another campus or service, an error or being offline all mean not live.
+ */
 export function useLiveNavigation(
   readServices: ReadLiveNav | undefined,
   campus: RunsheetCampusCode | null,
   selectedId?: number,
   pathname?: string | null,
-): string | null {
-  const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
+): RunsheetNav | null {
+  const [read, setRead] = useState<{ campus: RunsheetCampusCode; selectedId: number; services: TodayService[] } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
   useEffect(() => setRead(null), [campus, selectedId]);
 
   useEffect(() => {
-    if (!readServices || !campus || selectedId !== undefined) return;
+    if (!readServices || !campus || selectedId === undefined) return;
     const scopeCampus = campus;
+    const scopeSelectedId = selectedId;
     const readForCampus = () => readServices(scopeCampus);
     let current = true;
     let pending = false;
@@ -59,7 +65,7 @@ export function useLiveNavigation(
         if (!canRead() || requestGeneration !== generation) return;
         const checkedAt = new Date();
         setNow(checkedAt);
-        setRead({ campus: scopeCampus, services });
+        setRead({ campus: scopeCampus, selectedId: scopeSelectedId, services });
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
         schedule(nextRefresh(services, checkedAt));
@@ -104,7 +110,7 @@ export function useLiveNavigation(
   // The last verified window still expires on the local clock even while a refresh is pending.
   // Keep its timer independent of network requests and tick immediately when returning to the tab.
   useEffect(() => {
-    if (!readServices || !read || read.campus !== campus || selectedId !== undefined || !read.services.length) return;
+    if (!readServices || !read || read.campus !== campus || read.selectedId !== selectedId || !read.services.length) return;
     const { services } = read;
     let timer: number | undefined;
     function tick() {
@@ -125,6 +131,6 @@ export function useLiveNavigation(
     };
   }, [read, readServices, campus, selectedId]);
 
-  if (!readServices) return null;
-  return liveNavHref(campus, selectedId, read?.campus === campus ? read.services : [], now);
+  const current = read?.campus === campus && read.selectedId === selectedId ? read.services : [];
+  return runsheetNav(selectedId, current, now);
 }
