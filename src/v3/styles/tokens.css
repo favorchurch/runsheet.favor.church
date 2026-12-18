@@ -145,6 +145,26 @@
   --z-sheet: 50;
   --z-pop: 60;
   --z-toast: 70;
+
+  /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
+  --home-card-r: 16px;
+  --home-card-shadow: 0 1px 1px rgba(23, 43, 23, 0.06);
+  --home-card-shadow-hover: 0 7px 21px rgba(23, 43, 23, 0.09);
+  --home-card-rule-hover: #688b71;
+  --home-tint: #e4efe2;
+  --home-go-bg: #edf5ec;
+  --home-go-bg-hover: #d6e8d4;
+  --home-go-ink: #234832;
+  --home-cue-time: #465e4e;
+  --home-date-size: clamp(36px, 5vw, 58px);
+  --home-time-size: clamp(28px, 4vw, 40px);
+  --home-eyebrow-track: 0.105em;
+  --home-caps-track: 0.07em;
+  --home-dot: 8px;
+  --home-dot-r: 3px;
+  --home-cue-col: 3.6em;
+  --home-cue-min: 26px;
+  --home-track-display: -0.035em;
 }
 
 /* var() resolves where the custom property is declared, so the stacks live on the element that
