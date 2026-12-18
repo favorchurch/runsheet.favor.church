@@ -106,3 +106,88 @@ describe('shell CSS (SPEC sections 4 and 5)', () => {
     expect(reduced).toMatch(/animation: v3-body-out 100ms linear forwards !important/);
   });
 });
+
+describe('contextual Runsheet tab, R2 geometry (issue 267)', () => {
+  const tokens = fs.readFileSync(path.join(__dirname, '../../styles/tokens.css'), 'utf8');
+  const px = (name: string) => Number(new RegExp(`--${name}:\\s*(\\d+)px;`).exec(tokens)?.[1]);
+  /** Evaluates a calc() made of tokens, numbers and * + - to pixels. */
+  const evaluate = (expression: string) =>
+    Function(`return ${expression.replace(/calc/g, '').replace(/var\(--([\w-]+)\)/g, (_, name) => String(px(name)))}`)() as number;
+  // The reduced-motion block has its own .v3-tab-live rule first, so find the one that sizes the tile.
+  const tile = /\.v3 \.v3-tab-live \{([^}]*--live-tile-w[^}]*)\}/.exec(shellCss)?.[1] ?? '';
+  const declared = (name: string) => new RegExp(`--${name}:\\s*([^;]+);`).exec(tile)?.[1] ?? '';
+
+  it('draws a 92 by 50 tile with a 17 radius, inset 10 from the column, from tokens', () => {
+    expect(evaluate(declared('live-tile-w'))).toBe(92);
+    expect(evaluate(declared('live-tile-h'))).toBe(50);
+    expect(evaluate(declared('live-tile-r'))).toBe(17);
+    expect(evaluate(declared('live-tile-gap'))).toBe(10);
+    const tileRule = rule(shellCss, ".v3 .v3-tab-live[aria-current='page']::after");
+    expect(tileRule).toMatch(/width: min\(var\(--live-tile-w\), calc\(100% - var\(--live-tile-gap\)\)\)/);
+    expect(tileRule).toMatch(/height: var\(--live-tile-h\)/);
+    expect(tileRule).toMatch(/border-radius: var\(--live-tile-r\)/);
+    expect(tileRule).toMatch(/background: var\(--accent-soft\)/);
+  });
+
+  it('uses the existing soft orange and orange ink tokens, #ffe2d2 and #a53400', () => {
+    expect(tokens).toMatch(/--accent-soft: #ffe2d2;/);
+    expect(tokens).toMatch(/--accent-text: #a53400;/);
+    const current = rule(shellCss, ".v3 .v3-chrome .v3-tab.v3-tab-live[aria-current='page']");
+    expect(current).toMatch(/background: transparent/);
+    expect(current).toMatch(/color: var\(--accent-text\)/);
+    expect(current).toMatch(/--live-signal: var\(--accent-text\)/);
+    expect(current).toMatch(/--live-halo: var\(--accent-soft\)/);
+  });
+
+  it('removes the old flat tint and the Live Runsheet label wrapping', () => {
+    expect(shellCss).not.toMatch(/\.v3-tab\.v3-tab-live \{[^}]*background: var\(--accent-soft\)/);
+    expect(shellCss).not.toMatch(/v3-tab-live \.v3-lbl/);
+    expect(shellCss).not.toMatch(/data-live-tab/);
+  });
+
+  it('makes a steady 8px dot with a 2px halo, no animation, and a 1.8 selected stroke', () => {
+    const dot = rule(shellCss, '.v3 .v3-live-dot');
+    expect(dot).toMatch(/width: var\(--s2\)/);
+    expect(dot).toMatch(/height: var\(--s2\)/);
+    expect(dot).toMatch(/box-shadow: 0 0 0 2px var\(--live-halo\)/);
+    expect(dot).not.toMatch(/animation/);
+    expect(px('s2')).toBe(8);
+    expect(rule(shellCss, ".v3 .v3-tab-live[aria-current='page'] .v3-ic-l")).toMatch(/stroke-width: 1\.8/);
+  });
+
+  it('compresses the fill to 96% over 120ms on press, and removes the transition under reduced motion', () => {
+    expect(tile).toMatch(/--live-press: 120ms/);
+    expect(rule(shellCss, ".v3 .v3-tab-live[aria-current='page']::after")).toMatch(/transition: transform var\(--live-press\) var\(--ease\)/);
+    expect(rule(shellCss, ".v3 .v3-tab-live[aria-current='page']:active::after")).toMatch(/scale\(0\.96\)/);
+    expect(rule(media(shellCss, 'prefers-reduced-motion: reduce'), '.v3 .v3-tab-live')).toMatch(/--live-press: 0ms/);
+    expect(rule(shellCss, ".v3 [data-motion='reduced'] .v3-tab-live")).toMatch(/--live-press: 0ms/);
+  });
+
+  it('gives the bar four columns with a 25% mark when the tab is there, under 900', () => {
+    const narrowTab = media(shellCss.slice(shellCss.indexOf('--live-tile-w')), 'max-width: 899px');
+    expect(rule(narrowTab, '.v3 .v3-tabbar[data-runsheet-tab]')).toMatch(/grid-template-columns: repeat\(4, minmax\(0, 1fr\)\)/);
+    expect(rule(narrowTab, '.v3 .v3-tabbar[data-runsheet-tab] .v3-mark')).toMatch(/width: 25%/);
+  });
+
+  it('fills the 44 high rail row with a 14 radius, expanded or collapsed, from 900', () => {
+    const railTab = media(shellCss.slice(shellCss.indexOf('--live-tile-w')), 'min-width: 900px');
+    const fill = rule(railTab, ".v3 .v3-rail .v3-tab-live[aria-current='page']::after");
+    expect(fill).toMatch(/width: 100%/);
+    expect(fill).toMatch(/height: 100%/);
+    expect(evaluate(fill.match(/border-radius: ([^;]+);/)![1])).toBe(14);
+    expect(px('touch')).toBe(44);
+  });
+
+  it('holds collapsed rail tabs to the 48 wide column with the label out of flow, so the tile is 48 by 44', () => {
+    const railTab = media(shellCss.slice(shellCss.indexOf('--live-tile-w')), 'min-width: 900px');
+    expect(rule(railTab, '.v3 .v3-rail-min .v3-rail .v3-nav')).toMatch(/grid-template-columns: minmax\(0, 1fr\)/);
+    const tab = rule(railTab, '.v3 .v3-rail-min .v3-rail .v3-tab');
+    expect(tab).toMatch(/min-width: 0/);
+    expect(tab).toMatch(/width: 100%/);
+    // Hidden visually only: out of flow, never display: none, so the name stays for screen readers.
+    const label = rule(railTab, '.v3 .v3-rail-min .v3-rail .v3-tab .v3-lbl');
+    expect(label).toMatch(/position: absolute/);
+    expect(label).not.toMatch(/display: none|visibility: hidden/);
+    expect(px('rail-min') - 2 * px('s3')).toBe(48);
+  });
+});

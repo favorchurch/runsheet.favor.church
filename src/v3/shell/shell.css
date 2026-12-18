@@ -431,6 +431,9 @@
 /* Reduced motion: the body still fades, in 100 ms and linear. The rule in v3.css stops every
    other animation and transition, so the mark jumps. */
 @media (prefers-reduced-motion: reduce) {
+  .v3 .v3-tab-live {
+    --live-press: 0ms;
+  }
   .v3 .v3-main > [data-fade],
   .v3 .v3-main > .v3-ws > [data-fade],
   .v3 .v3-main > [data-motion] > .v3-ws > [data-fade] {
@@ -443,27 +446,101 @@
   }
 }
 
-/* Contextual navigation: keep the regular tab states and make this shortcut distinct. */
-.v3 .v3-chrome .v3-tab.v3-tab-live {
-  background: var(--accent-soft);
-  color: var(--accent-text);
+/* ---------- contextual Runsheet tab (R2) ----------
+   The fourth link of an open service. Live puts a soft orange tile behind the current tab and a
+   steady dot on its icon: no pulse, and the tile is a pseudo-element so the link keeps its full
+   target. Sizes are composed from tokens (tile 92 x 50, radius 17, press 120ms), and the colours
+   are --accent-soft (#ffe2d2) and --accent-text (#a53400), 5.52:1. */
+.v3 .v3-tab-live {
+  --live-tile-w: calc(var(--s7) * 2 - var(--s1));
+  --live-tile-h: calc(var(--touch) + var(--r1));
+  --live-tile-r: calc(var(--s4) + var(--hair));
+  --live-tile-gap: calc(var(--s2) + var(--hair) * 2);
+  --live-press: 120ms;
+  --live-halo: var(--nav-bg);
+  --live-signal: var(--accent);
+  isolation: isolate;
 }
-
-.v3 .v3-chrome .v3-tab.v3-tab-live:focus-visible {
-  outline-color: var(--accent-text);
+.v3 .v3-chrome .v3-tab.v3-tab-live[aria-current='page'] {
+  background: transparent;
+  color: var(--accent-text);
+  --live-halo: var(--accent-soft);
+  --live-signal: var(--accent-text);
+}
+.v3 .v3-tab-live[aria-current='page'] .v3-ic-l {
+  stroke-width: 1.8;
+}
+.v3 .v3-tab-live[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  top: 50%;
+  left: 50%;
+  width: min(var(--live-tile-w), calc(100% - var(--live-tile-gap)));
+  height: var(--live-tile-h);
+  border-radius: var(--live-tile-r);
+  background: var(--accent-soft);
+  transform: translate(-50%, -50%);
+  transition: transform var(--live-press) var(--ease);
+}
+.v3 .v3-tab-live[aria-current='page']:active::after {
+  transform: translate(-50%, -50%) scale(0.96);
+}
+.v3 .v3-live-ic {
+  position: relative;
+  display: block;
+  width: var(--ic-l);
+  height: var(--ic-l);
+  flex: none;
+}
+.v3 .v3-live-dot {
+  position: absolute;
+  top: 0;
+  right: calc(var(--s1) * -1);
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: var(--r-round);
+  background: var(--live-signal);
+  box-shadow: 0 0 0 2px var(--live-halo);
+}
+/* The account-level reduced motion setting removes the press transition too. */
+.v3 [data-motion='reduced'] .v3-tab-live,
+[data-motion='reduced'] .v3 .v3-tab-live {
+  --live-press: 0ms;
 }
 
 @media (max-width: 899px) {
-  .v3 .v3-tabbar[data-live-tab] {
+  .v3 .v3-tabbar[data-runsheet-tab] {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
-
-  .v3 .v3-tabbar .v3-tab-live .v3-lbl {
-    white-space: normal;
-    text-align: center;
-  }
-
-  .v3 .v3-tabbar[data-live-tab] .v3-mark {
+  .v3 .v3-tabbar[data-runsheet-tab] .v3-mark {
     width: 25%;
+  }
+}
+
+/* The rail row is the tile: it fills the 44 high row, with a 14 radius, expanded or collapsed.
+   Collapsed, the tab is held to the 48 wide column (the label leaves the flow, hidden visually
+   only) so the tile is 48 by 44 and the icon stays where it was. */
+@media (min-width: 900px) {
+  .v3 .v3-rail-min .v3-rail .v3-nav {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .v3 .v3-rail-min .v3-rail .v3-tab {
+    min-width: 0;
+    width: 100%;
+  }
+  .v3 .v3-rail-min .v3-rail .v3-tab .v3-lbl {
+    position: absolute;
+  }
+  .v3 .v3-rail .v3-tab-live[aria-current='page']::after {
+    width: 100%;
+    height: 100%;
+    border-radius: calc(var(--r2) + var(--hair) * 2);
+  }
+  .v3 .v3-rail .v3-tab-live:focus-visible {
+    outline-offset: var(--hair);
+  }
+  .v3 .v3-rail .v3-live-dot {
+    right: calc(var(--mark) * -1);
   }
 }
