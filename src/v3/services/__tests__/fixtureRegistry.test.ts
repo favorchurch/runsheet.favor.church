@@ -19,6 +19,7 @@ import { reorderFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
+import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -45,6 +46,7 @@ describe('fixture registry', () => {
     uiFixtures,
     eventFormFixtures,
     rosterLeaderFixtures,
+    rosterLeaderEditFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -89,6 +91,11 @@ describe('fixture registry', () => {
       expect(rosterLeaderFixtures[id]).toBeDefined();
       expect(fixtureRegistry[id]).toBe(rosterLeaderFixtures[id]);
     }
+  });
+
+  it('serves the leader editor renders the visual gate captures', () => {
+    expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused', 'RL-quick-picker', 'RL-quick-actions', 'RL-team-editing', 'RL-member-editing', 'RL-member-blackout', 'RL-independent']));
+    for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
   });
 
   it('serves the services renders from the services fixtures', () => {
