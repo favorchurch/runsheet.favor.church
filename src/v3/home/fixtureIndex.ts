@@ -6,6 +6,7 @@ import type { ComponentType } from 'react';
 const home = () => import('./fixtures');
 const roster = () => import('@/v3/roster/fixtures');
 const gestures = () => import('./gestureFixtures');
+const homeDay = () => import('./homeDayFixtures');
 
 /** Home and Roster renders (SPEC section 9) for /dev/v3/[render]. */
 export const homeRosterFixtures: Record<string, ComponentType> = {
@@ -20,6 +21,13 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   M10: dynamic(() => home().then((m) => m.HomeOffline)),
   'cards-event-home': dynamic(() => home().then((m) => m.HomeEventCards)),
   'home-error': dynamic(() => home().then((m) => m.HomeError)),
+  // Home R1: the next service day
+  'home-day': dynamic(() => homeDay().then((m) => m.HomeDayTypical)),
+  'home-day-long': dynamic(() => homeDay().then((m) => m.HomeDayLong)),
+  'home-day-blank': dynamic(() => homeDay().then((m) => m.HomeDayBlank)),
+  'home-day-mixed': dynamic(() => homeDay().then((m) => m.HomeDayMixed)),
+  'home-day-none': dynamic(() => homeDay().then((m) => m.HomeDayNone)),
+  'home-day-error': dynamic(() => homeDay().then((m) => m.HomeDayError)),
   M05: dynamic(() => roster().then((m) => m.RosterDefault)),
   D03: dynamic(() => roster().then((m) => m.RosterDefault)),
   T05: dynamic(() => roster().then((m) => m.RosterDefault)),
