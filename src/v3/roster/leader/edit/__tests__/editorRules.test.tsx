@@ -240,7 +240,7 @@ describe('availability at the review', () => {
     await settle();
     await click('Sunday AM · 9:00 AM');
     await click('Continue');
-    expect(screen.getByRole('alert')).toHaveTextContent('Unavailable · Family trip. They cannot be assigned on this date.');
+    expect(screen.getByRole('alert')).toHaveTextContent('Unavailable · Blackout on 20 Dec. They cannot be assigned on this date.');
     expect(screen.queryByRole('button', { name: /^Assign/ })).not.toBeInTheDocument();
     expect(spies.assign).not.toHaveBeenCalled();
   });
