@@ -1,9 +1,10 @@
 /**
  * Expands the iCalendar content Rock stores on a Schedule into concrete
  * occurrence dates. Covers what Rock's schedule editor actually writes:
- * DTSTART, RDATE lists, and WEEKLY/DAILY RRULEs with BYDAY, INTERVAL,
- * UNTIL and COUNT. Dates are handled as plain YYYY-MM-DD strings in UTC
- * arithmetic, so the server timezone never shifts a day.
+ * DTSTART, RDATE lists, WEEKLY/DAILY RRULEs with BYDAY, INTERVAL,
+ * UNTIL and COUNT, and EXDATE exclusions (plain and period form). Dates
+ * are handled as plain YYYY-MM-DD strings in UTC arithmetic, so the server
+ * timezone never shifts a day.
  */
 
 export interface ScheduleOccurrence {
@@ -13,6 +14,7 @@ export interface ScheduleOccurrence {
 
 const DAY_CODES = ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'];
 const MAX_RRULE_ITERATIONS = 3660;
+const MAX_EXDATE_PERIOD_DAYS = 366;
 
 /** `"190000"` → `"7PM"`, `"083000"` → `"8:30AM"`. */
 export function formatIcalTime(hhmm: string): string {
@@ -39,6 +41,7 @@ function dayOfWeek(isoDate: string): number {
 
 function readLines(ical: string, name: string): string[] {
   return ical
+    .replace(/\r?\n[ \t]/g, '')
     .split(/\r?\n/)
     .filter((line) => line.toUpperCase().startsWith(`${name}:`) || line.toUpperCase().startsWith(`${name};`))
     .map((line) => line.slice(line.indexOf(':') + 1).trim());
@@ -113,6 +116,41 @@ function expandRrule(rule: string, start: { date: string; time: string }, lastDa
   return out;
 }
 
+/** Whole days an EXDATE period covers: `P1D` → 1, `P7D`/`P1W` → 7, `PT24H` → 1. */
+function exdatePeriodDays(period: string): number {
+  const m = /^P(?:(\d+)D|(\d+)W|T(\d+)H)$/i.exec(period.trim());
+  if (!m) return 1;
+  const days = m[1] ? Number(m[1]) : m[2] ? Number(m[2]) * 7 : Math.ceil(Number(m[3]) / 24);
+  return Math.min(Math.max(days, 1), MAX_EXDATE_PERIOD_DAYS);
+}
+
+/**
+ * EXDATE values, split into whole excluded dates and excluded date+times.
+ * Rock's schedule builder writes a period: `EXDATE:20270120/P1D,20270201/P7D`,
+ * a start date and how many days it excludes. A plain date (`20270120`)
+ * excludes that day. A bare date-time (`20270120T190000`) excludes only that
+ * start. Unparseable values are ignored. The roster's `excludedDates`
+ * (src/lib/v3/roster/leader/scheduleDates.ts) reads periods the same way.
+ */
+function readExclusions(ical: string): { excludedDates: Set<string>; excludedTimes: Set<string> } {
+  const excludedDates = new Set<string>();
+  const excludedTimes = new Set<string>();
+  for (const line of readLines(ical, 'EXDATE')) {
+    for (const raw of line.split(',')) {
+      const m = raw.trim().match(/^(\d{8})(T\d{6}Z?)?(?:\/(\S+))?$/i);
+      if (!m) continue;
+      const stamp = parseStamp(m[1] + (m[2] || ''));
+      if (!stamp) continue;
+      if (m[3]) {
+        const days = exdatePeriodDays(m[3]);
+        for (let day = 0; day < days; day++) excludedDates.add(addDays(stamp.date, day));
+      } else if (!m[2]) excludedDates.add(stamp.date);
+      else excludedTimes.add(`${stamp.date}:${stamp.time}`);
+    }
+  }
+  return { excludedDates, excludedTimes };
+}
+
 export function expandIcalOccurrences(
   ical: string,
   fromDate: string,
@@ -136,9 +174,12 @@ export function expandIcalOccurrences(
   const rrule = readLines(ical, 'RRULE')[0];
   if (rrule) all.push(...expandRrule(rrule, start, lastDate));
 
+  const { excludedDates, excludedTimes } = readExclusions(ical);
+
   const byDate = new Map<string, ScheduleOccurrence>();
   for (const occ of all) {
     if (occ.date < fromDate || (endFromEffective && occ.date > endFromEffective)) continue;
+    if (excludedDates.has(occ.date) || excludedTimes.has(`${occ.date}:${occ.time}`)) continue;
     if (!byDate.has(occ.date)) byDate.set(occ.date, occ);
   }
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date)).slice(0, limit);
