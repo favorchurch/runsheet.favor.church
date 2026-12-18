@@ -128,9 +128,12 @@ function exdatePeriodDays(period: string): number {
  * EXDATE values, split into whole excluded dates and excluded date+times.
  * Rock's schedule builder writes a period: `EXDATE:20270120/P1D,20270201/P7D`,
  * a start date and how many days it excludes. A plain date (`20270120`)
- * excludes that day. A bare date-time (`20270120T190000`) excludes only that
- * start. Unparseable values are ignored. The roster's `excludedDates`
- * (src/lib/v3/roster/leader/scheduleDates.ts) reads periods the same way.
+ * excludes that day. A period always excludes whole days, even when its start
+ * carries a time. A bare date-time (`20270120T190000`) excludes only that
+ * start. Unparseable values are ignored. Exclusions apply after RRULE
+ * expansion, so an excluded date still counts toward COUNT (RFC 5545). The
+ * roster's `excludedDates` (src/lib/v3/roster/leader/scheduleDates.ts) reads
+ * periods the same way but treats a bare date-time as the whole day.
  */
 function readExclusions(ical: string): { excludedDates: Set<string>; excludedTimes: Set<string> } {
   const excludedDates = new Set<string>();

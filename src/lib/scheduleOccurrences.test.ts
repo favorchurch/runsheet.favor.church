@@ -106,6 +106,20 @@ describe('expandIcalOccurrences', () => {
       expect(expandIcalOccurrences(ical, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-02-01']);
     });
 
+    it('applies exclusions after COUNT, the window start and the effective end', () => {
+      const counted = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;COUNT=4\r\nEXDATE:20270120/P1D');
+      expect(expandIcalOccurrences(counted, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-19', '2027-01-21']);
+      const daily = wrap('DTSTART:20270101T190000\r\nRRULE:FREQ=DAILY\r\nEXDATE:20270108/P1W');
+      expect(expandIcalOccurrences(daily, '2027-01-10', '2027-01-16T00:00:00').map((o) => o.date)).toEqual([
+        '2027-01-15',
+        '2027-01-16',
+      ]);
+    });
+
+    it('excludes a lone DTSTART date', () => {
+      expect(expandIcalOccurrences(wrap('DTSTART:20270118T190000\r\nEXDATE:20270118/PT24H'), '2027-01-01')).toEqual([]);
+    });
+
     it('ignores malformed values without dropping other dates', () => {
       const ical = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;UNTIL=20270121T000000\r\nEXDATE:garbage,2027-01-19,,/P1D,20270120/P1D');
       expect(expandIcalOccurrences(ical, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-19', '2027-01-21']);
