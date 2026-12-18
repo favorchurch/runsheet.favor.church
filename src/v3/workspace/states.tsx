@@ -3,15 +3,46 @@
 import { ArrowLeftIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
 const SKELETON_ROWS = 7;
 
-export function BackLink({ href = '/services' }: { href?: string }) {
+/** Whether the address says this runsheet was opened from Home. Read after mount, so it is never a hydration mismatch. */
+function useOpenedFromHome(): boolean {
+  const [fromHome, setFromHome] = useState(false);
+  useEffect(() => {
+    setFromHome(openedFromHome(new URLSearchParams(window.location.search).get('from')));
+  }, []);
+  return fromHome;
+}
+
+/** A plain tap on Back to Home marks the step; a new-tab or new-window click leaves this page's Home alone. */
+function markOnPlainClick(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  markHistoryStep();
+}
+
+/**
+ * Back from a service runsheet: to Home when it was opened from a Home card (the card's link carries
+ * ?from=home), otherwise to Services. The route passes `href` when it already read the address on the
+ * server; the loading and error states read it here. Going back to Home marks the step so Home puts
+ * the card's scroll and focus back, as the browser's Back would.
+ */
+export function BackLink({ href }: { href?: string }) {
+  const fromAddress = useOpenedFromHome();
+  const target = backTarget(href === undefined ? fromAddress : href === '/');
+  const toHome = target.href === '/';
   return (
-    <Link href={href} className="v3-btn v3-btn-icon" aria-label="Back to Services" title="Back to Services">
+    <Link
+      href={href ?? target.href}
+      className="v3-btn v3-btn-icon"
+      aria-label={target.label}
+      title={target.label}
+      onClick={toHome ? markOnPlainClick : undefined}
+    >
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
     </Link>
   );
@@ -61,13 +92,13 @@ export function WorkspaceSkeleton({ title, sub, back = true }: { title?: ReactNo
 }
 
 /** The plan could not be read: nothing was changed, and trying again is safe. */
-export function WorkspaceError({ onRetry }: { onRetry?: () => void }) {
+export function WorkspaceError({ onRetry, fromHome }: { onRetry?: () => void; fromHome?: boolean }) {
   const router = useRouter();
   return (
     <div className="v3-ws">
       <header className="v3-svc-top v3-ws-top">
         <div className="v3-svc-bar">
-          <BackLink />
+          <BackLink href={fromHome ? '/' : undefined} />
           <div className="v3-svc-ttl">
             <h1>Runsheet</h1>
           </div>
@@ -93,7 +124,10 @@ export function WorkspaceError({ onRetry }: { onRetry?: () => void }) {
  * No access (M36). The server decides and never says which team a runsheet belongs to, so the
  * copy is the same for another campus, Kids, Grow or a runsheet that no longer exists.
  */
-export function WorkspaceNoAccess() {
+export function WorkspaceNoAccess({ fromHome }: { fromHome?: boolean } = {}) {
+  // The route passes what it read on the server; other callers read the address after mount.
+  const fromAddress = useOpenedFromHome();
+  const back = backTarget(fromHome || fromAddress);
   return (
     <>
       <PageHeader title="No access" />
@@ -101,9 +135,9 @@ export function WorkspaceNoAccess() {
         <div className="v3-ws-empty">
           <p className="v3-ws-empty-t">You do not have access to this runsheet.</p>
           <p>It belongs to another campus or team. Access follows your Rock groups.</p>
-          <Link href="/services" className="v3-btn">
+          <Link href={back.href} className="v3-btn" onClick={back.href === '/' ? markOnPlainClick : undefined}>
             <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
-            Back to Services
+            {back.label}
           </Link>
         </div>
       </div>
