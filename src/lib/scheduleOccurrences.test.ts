@@ -116,12 +116,18 @@ describe('expandIcalOccurrences', () => {
       ]);
     });
 
+    it('rounds a mixed duration up to whole days', () => {
+      const ical = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;UNTIL=20270122T000000\r\nEXDATE:20270119/P1DT12H');
+      expect(expandIcalOccurrences(ical, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-21', '2027-01-22']);
+    });
+
     it('excludes a lone DTSTART date', () => {
       expect(expandIcalOccurrences(wrap('DTSTART:20270118T190000\r\nEXDATE:20270118/PT24H'), '2027-01-01')).toEqual([]);
     });
 
     it('ignores malformed values without dropping other dates', () => {
-      const ical = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;UNTIL=20270121T000000\r\nEXDATE:garbage,2027-01-19,,/P1D,20270120/P1D');
+      const ical = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;UNTIL=20270121T000000\r\n' +
+          'EXDATE:garbage,2027-01-19,,/P1D,20270119/garbage,20270119/P,20270119/PT,20270119/P0D,20270120/P1D');
       expect(expandIcalOccurrences(ical, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-19', '2027-01-21']);
     });
   });

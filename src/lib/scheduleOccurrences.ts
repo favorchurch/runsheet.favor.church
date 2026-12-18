@@ -116,12 +116,18 @@ function expandRrule(rule: string, start: { date: string; time: string }, lastDa
   return out;
 }
 
-/** Whole days an EXDATE period covers: `P1D` → 1, `P7D`/`P1W` → 7, `PT24H` → 1. */
-function exdatePeriodDays(period: string): number {
-  const m = /^P(?:(\d+)D|(\d+)W|T(\d+)H)$/i.exec(period.trim());
-  if (!m) return 1;
-  const days = m[1] ? Number(m[1]) : m[2] ? Number(m[2]) * 7 : Math.ceil(Number(m[3]) / 24);
-  return Math.min(Math.max(days, 1), MAX_EXDATE_PERIOD_DAYS);
+/**
+ * Whole days an EXDATE period's duration covers: `P1D` → 1, `P7D`/`P1W` → 7,
+ * `PT24H` → 1, `P1DT12H` → 2. Null for anything that is not a duration, so a
+ * malformed value excludes nothing.
+ */
+function exdatePeriodDays(period: string): number | null {
+  const m = /^P(?:(\d+)W|(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?)?)$/i.exec(period.trim());
+  if (!m || /^PT?$/i.test(period.trim())) return null;
+  const [, w, d, h, min, s] = m.map((v) => Number(v || 0));
+  const seconds = ((w * 7 + d) * 24 + h) * 3600 + min * 60 + s;
+  if (seconds <= 0) return null;
+  return Math.min(Math.max(Math.ceil(seconds / 86400), 1), MAX_EXDATE_PERIOD_DAYS);
 }
 
 /**
@@ -146,6 +152,7 @@ function readExclusions(ical: string): { excludedDates: Set<string>; excludedTim
       if (!stamp) continue;
       if (m[3]) {
         const days = exdatePeriodDays(m[3]);
+        if (days === null) continue;
         for (let day = 0; day < days; day++) excludedDates.add(addDays(stamp.date, day));
       } else if (!m[2]) excludedDates.add(stamp.date);
       else excludedTimes.add(`${stamp.date}:${stamp.time}`);
