@@ -15,6 +15,18 @@ jest.mock('@/server-actions/v3/roster/leader/read/leaderReadActions', () => ({
   searchLeaderPicker: jest.fn(() => new Promise(() => undefined)),
 }));
 jest.mock('@/server-actions/v3/roster/rosterActions', () => ({ respondToAssignment: jest.fn() }));
+// The editor's live services import the write server actions (rockFetch, server-only), which Jest cannot load. This test never opens the editor.
+jest.mock('@/v3/roster/leader/edit/liveServices', () => ({
+  LIVE_EDIT_SERVICES: {
+    grid: jest.fn(),
+    people: jest.fn(),
+    assign: jest.fn(),
+    remove: jest.fn(),
+    move: jest.fn(),
+    resend: jest.fn(),
+    markAccepted: jest.fn(),
+  },
+}));
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), refresh: jest.fn(), prefetch: jest.fn() }),
   usePathname: () => '/roster',

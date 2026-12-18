@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import '@/v3/roster/roster.css';
 import '@/v3/ui/mini-loading.css';
 import '@/v3/roster/leader/leader.css';
+import '@/v3/roster/leader/edit/edit.css';
 import '@/v3/ui/campus-menu/campus-menu.css';
 import { loadLeaderScope, loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
 import { RosterPageClient } from '@/v3/roster/RosterPageClient';
