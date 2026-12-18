@@ -20,6 +20,7 @@ import type {
   RemoveResult,
   ResendResult,
 } from '@/lib/v3/roster/leader/write/writeTypes';
+import { dateOption } from '../leaderModel';
 import { fixtureGrid, fixtureLoaders, PEOPLE, personIdOf, PRODUCTION, WELCOME_BNE, WELCOME_MNL } from '../fixtureData';
 import type { LeaderEditServices } from './editTypes';
 
@@ -165,6 +166,8 @@ export function createFixtureStore({ refuseFirstWrite = false }: FixtureStoreOpt
         const held = here?.occupants.some((o) => o.personId === c.personId) ?? false;
         return {
           ...c,
+          // One reason for a fixture blackout, as the stamped renders word it.
+          blackout: c.blackout ? { reason: `Blackout on ${dateOption(input.date)}` } : null,
           conflicts: conflictsFor(grid, occurrence, input.locationId, c.personId),
           unassignable: c.unassignable || held,
           unassignableReason: c.unassignableReason ?? (held ? 'already-assigned' : null),

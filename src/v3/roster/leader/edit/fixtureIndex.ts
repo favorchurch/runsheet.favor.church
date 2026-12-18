@@ -7,6 +7,11 @@ const edit = () => import('./fixtures');
 /** Leader editor renders (R3c) for /dev/v3/[render]. Fixture data only; no server action is called. */
 export const rosterLeaderEditFixtures: Record<string, ComponentType> = {
   'RL-picker': dynamic(() => edit().then((m) => m.PickerOpen)),
+  'RL-quick-picker': dynamic(() => edit().then((m) => m.QuickPicker)),
+  'RL-quick-actions': dynamic(() => edit().then((m) => m.QuickActions)),
+  'RL-team-editing': dynamic(() => edit().then((m) => m.TeamEditing)),
+  'RL-member-editing': dynamic(() => edit().then((m) => m.MemberEditing)),
+  'RL-member-blackout': dynamic(() => edit().then((m) => m.MemberBlackedOut)),
   'RL-picker-shared': dynamic(() => edit().then((m) => m.PickerShared)),
   'RL-picker-guest': dynamic(() => edit().then((m) => m.PickerGuest)),
   'RL-picker-none': dynamic(() => edit().then((m) => m.PickerNone)),
@@ -24,6 +29,7 @@ export const rosterLeaderEditFixtures: Record<string, ComponentType> = {
   'RL-member-assign': dynamic(() => edit().then((m) => m.MemberTime)),
   'RL-member-position': dynamic(() => edit().then((m) => m.MemberPosition)),
   'RL-added': dynamic(() => edit().then((m) => m.AfterAdd)),
-  'RL-midday': dynamic(() => edit().then((m) => m.AfterMidday)),
+  'RL-midday': dynamic(() => edit().then((m) => m.MiddayPicker)),
+  'RL-independent': dynamic(() => edit().then((m) => m.AfterMidday)),
   'RL-person-save': dynamic(() => edit().then((m) => m.AfterMemberSave)),
 };

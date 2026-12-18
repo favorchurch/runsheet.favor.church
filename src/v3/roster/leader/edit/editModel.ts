@@ -206,12 +206,12 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
         return {
           kind: 'stale',
           title: 'Rock refused part of this move',
-          message: failure.error,
+          message: 'Rock couldn’t finish this move. Refresh to see where things stand.',
         };
       return {
         kind: 'retry',
         title: 'Rock refused this change',
-        message: failure.error,
+        message: 'Rock couldn’t save this change. Nothing changed.',
       };
     case 'write-failed':
       if (failure.move?.added)

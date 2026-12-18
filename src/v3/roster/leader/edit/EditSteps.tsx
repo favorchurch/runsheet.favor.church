@@ -138,7 +138,7 @@ function PickStep({ flow }: { flow: EditFlow }) {
           <div className="v3-le-fail" role="alert">
             <p>
               {people.failed.refused
-                ? `Rock did not allow ${people.failed.refused}. Nobody is listed rather than a partial list.`
+                ? 'Rock didn’t allow this search. Nobody is listed rather than a partial list.'
                 : 'Couldn’t load people.'}
             </p>
             <Button onClick={flow.retryPeople}>Try again</Button>

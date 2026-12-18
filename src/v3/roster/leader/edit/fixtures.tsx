@@ -13,7 +13,7 @@ import '../leader.css';
 import { useLeaderEditing } from '../LeaderWorkspace';
 import type { LeaderEditTarget, LeaderInitial } from '../types';
 import './edit.css';
-import { placeOf, subjectOf } from './editModel';
+import { destinationsFor, placeOf, subjectOf } from './editModel';
 import type { Change } from './editTypes';
 import { createFixtureStore, type FixtureStore } from './fixtureServices';
 import type { Step } from './useEditFlow';
@@ -121,6 +121,8 @@ const MIGS = { personId: personIdOf(6), name: 'Migs Fernandez' };
 interface Setup {
   view?: 'team' | 'member';
   personId?: number;
+  /** Edit mode on (a Done button) or off (an Edit button, cells read "Open"). On unless named. */
+  edit?: boolean;
   online?: boolean;
   /** Pre-applied changes: the roster as it reads after a confirmed write. */
   place?: Parameters<FixtureStore['place']>[0][];
@@ -145,12 +147,12 @@ function EditScreen({ setup }: { setup: Setup }) {
   // Stable across the editor's own renders: a new scope or data object would restart the leader views.
   const stable = useMemo(
     () => ({
-      initial: { view: setup.view ?? 'team', edit: true, personId: setup.personId } satisfies LeaderInitial,
+      initial: { view: setup.view ?? 'team', edit: setup.edit ?? true, personId: setup.personId } satisfies LeaderInitial,
       data: { state: 'ready', assignments: assignments() } as const,
       scope: { ok: true, data: fixtureScope([PRODUCTION]) } as const,
       loaders: { grid: store.services.grid, people: store.services.people },
     }),
-    [setup.view, setup.personId, store],
+    [setup.view, setup.personId, setup.edit, store],
   );
   const { initial, data, scope, loaders } = stable;
   return (
@@ -183,6 +185,12 @@ const screen = (setup: Setup) => {
 
 /** picker, desktop-picker, quick-picker: an open position, team members first. */
 export const PickerOpen = screen({ open: { target: cellTarget('Camera 2') } });
+/** quick-picker: one tap on an open cell with Edit off opens the picker. */
+export const QuickPicker = screen({ edit: false, open: { target: cellTarget('Camera 2') } });
+/** quick-actions: one tap on an occupied cell with Edit off lists who is in it, each with their actions. */
+export const QuickActions = screen({ edit: false, open: { target: cellTarget('Director') } });
+/** midday: the 11:30 AM service's picker; the 9:00 AM column stays as it was. */
+export const MiddayPicker = screen({ open: { target: cellTarget('Camera 1', '11:30') } });
 /** shared, add: an occupied cell lists who is in it above the search. */
 export const PickerShared = screen({
   open: { target: cellTarget('Camera 1') },
@@ -260,7 +268,10 @@ export const MoveWhere = screen({
     },
   },
 });
-const camera2Late = cellOn('Camera 2', '11:30');
+/** The option the Move step has selected (the first, an open position), so the review names the same place and time. */
+const [moveChoice] = destinationsFor(sample(), DAY, jun.occupant.personId, {
+  except: { locationId: jun.at.locationId, scheduleId: jun.at.scheduleId },
+});
 /** review: the move is confirmed before it is sent. */
 export const MoveReview = screen({
   open: {
@@ -271,7 +282,7 @@ export const MoveReview = screen({
         action: 'move',
         subject: subjectOf(jun.occupant),
         from: jun.at,
-        to: camera2Late.place,
+        to: moveChoice.place,
       },
       id: 'fixture-move',
       availability: { warnings: [], blocked: null },
@@ -327,7 +338,7 @@ export const WriteRefused = screen({
       outcome: {
         kind: 'retry',
         title: 'Rock refused this change',
-        message: 'Rock refused POST /Attendances. Nothing changed. Message the app’s admin.',
+        message: 'Rock couldn’t save this change. Nothing changed.',
       },
     },
   },
@@ -345,6 +356,15 @@ export const WriteOffline = screen({
     },
   },
 });
+
+// ---- the editor closed, for captures that tap through a whole change ----
+
+/** The Team grid in edit mode, no sheet open. */
+export const TeamEditing = screen({});
+/** Member schedule for Migs in edit mode, no sheet open. */
+export const MemberEditing = screen({ view: 'member', personId: MIGS.personId });
+/** Member schedule for Hannah Lim (blacked out on 20 December), in edit mode. */
+export const MemberBlackedOut = screen({ view: 'member', personId: personIdOf(2) });
 
 // ---- Member schedule ----
 
@@ -382,7 +402,7 @@ const migsAt = (position: string, time: string) => {
 };
 /** added: Camera 1 at 9:00 AM keeps Jun and Carlo and gains Migs, pending. */
 export const AfterAdd = screen({ place: [migsAt('Camera 1', '09:00')] });
-/** midday, independent: an 11:30 AM assignment changes only that column. */
+/** independent: an 11:30 AM assignment changes only that column. */
 export const AfterMidday = screen({ place: [migsAt('Camera 1', '11:30')] });
 /** person-save: the same change in Member schedule. */
 export const AfterMemberSave = screen({

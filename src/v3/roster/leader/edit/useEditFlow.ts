@@ -155,19 +155,15 @@ export function useEditFlow({ target, services, online, onDone, initialStep, ini
         query: asked,
       })
       .then(
-        (read) =>
-          live &&
-          setPeople(
-            read.ok
-              ? { result: read.data, loading: false, failed: null }
-              : {
-                  result: null,
-                  loading: false,
-                  failed: {
-                    refused: read.kind === 'refused' ? read.call : null,
-                  },
-                },
-          ),
+        (read) => {
+          if (!read.ok && read.kind === 'refused') console.error('[v3-roster-leader] refused', read.call, read.status, read.error);
+          if (live)
+            setPeople(
+              read.ok
+                ? { result: read.data, loading: false, failed: null }
+                : { result: null, loading: false, failed: { refused: read.kind === 'refused' ? read.call : null } },
+            );
+        },
         () =>
           live &&
           setPeople({
@@ -335,6 +331,8 @@ export function useEditFlow({ target, services, online, onDone, initialStep, ini
   };
 
   const land = (change: Change, id: string, override: boolean, failure: LeaderWriteFailure) => {
+    // The words shown to the leader stay plain; the call and status stay here for whoever reads the logs.
+    if (failure.kind === 'refused') console.error('[v3-roster-leader] refused', failure.call, failure.status, failure.error);
     const outcome = outcomeOf(failure);
     if (outcome.kind === 'conflict') {
       // A fresh id: the override changes what is asked.

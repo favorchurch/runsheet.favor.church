@@ -70,7 +70,7 @@ describe('picking someone for a cell', () => {
     await settle();
     const row = within(results()).getByRole('button', { name: /Hannah Lim/ });
     expect(row).toBeDisabled();
-    expect(row).toHaveTextContent('Unavailable · Family trip');
+    expect(row).toHaveTextContent('Unavailable · Blackout on 20 Dec');
     fireEvent.click(row);
     await settle();
     expect(screen.getByRole('dialog', { name: 'Assign someone' })).toBeInTheDocument();
@@ -187,7 +187,7 @@ describe('picking someone for a cell', () => {
       services: { ...store.services, people },
     });
     await settle();
-    expect(screen.getByRole('alert')).toHaveTextContent('Rock did not allow GET /PersonScheduleExclusions');
+    expect(screen.getByRole('alert')).toHaveTextContent('Rock didn’t allow this search');
     expect(within(results()).queryByText('Migs Fernandez')).not.toBeInTheDocument();
   });
 });
@@ -331,18 +331,23 @@ describe('saving', () => {
 
   it('keeps the context when Rock refuses, and Try again repeats the same request id', async () => {
     const store = createFixtureStore({ refuseFirstWrite: true });
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { spies, onDone } = renderEditor(cellTarget('Camera 2'), {
       services: store.services,
     });
     await settle();
     await click('Migs Fernandez');
     await click('Assign');
+    // The call and status stay in the logs, off the screen.
+    expect(logged).toHaveBeenCalledWith('[v3-roster-leader] refused', 'POST /Attendances', 403, expect.any(String));
+    logged.mockRestore();
     const dialog = screen.getByRole('dialog', {
       name: 'Rock refused this change',
     });
     expect(within(dialog).getByText('Camera 2 · Sun 20 Dec · Sunday AM 9:00 AM')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Rock refused POST /Attendances');
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Rock couldn’t save this change.');
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Nothing changed.');
+    expect(within(dialog).getByRole('alert')).not.toHaveTextContent(/POST|GET|\/Attendances/);
     expect(onDone).not.toHaveBeenCalled();
     await click('Try again');
     expect(spies.assign).toHaveBeenCalledTimes(2);
@@ -618,6 +623,35 @@ describe('an assignee’s actions', () => {
       toLocationId: expect.any(Number),
       toScheduleId: expect.any(Number),
     });
+  });
+
+  it('words the move review from the option chosen, not from another one', async () => {
+    const labels = async () => {
+      const { unmount } = renderEditor(dutyTarget('Camera 1', 'Jun'));
+      await settle();
+      await click('Move');
+      await settle();
+      const select = screen.getByRole('combobox', { name: 'Position' }) as HTMLSelectElement;
+      const all = Array.from(select.options).map((o) => ({ value: o.value, text: o.textContent ?? '' }));
+      unmount();
+      return all;
+    };
+    const options = await labels();
+    // Three different times are on offer, so a review that names the wrong one cannot match by luck.
+    expect(new Set(options.map((o) => o.text.split(' · ')[1])).size).toBeGreaterThan(1);
+    for (const option of [options[0], options[Math.floor(options.length / 2)], options[options.length - 1]]) {
+      const [position, time] = option.text.split(' · ');
+      const view = renderEditor(dutyTarget('Camera 1', 'Jun'));
+      await settle();
+      await click('Move');
+      await settle();
+      fireEvent.change(screen.getByRole('combobox', { name: 'Position' }), { target: { value: option.value } });
+      await click('Continue');
+      const review = screen.getByText(/^Move to .*\? Only Jun Dela Cruz will move\.$/);
+      expect(review.textContent).toMatch(new RegExp(`^Move to ${position} · Sunday (AM|PM) ${time}\\?`));
+      expect(screen.getByRole('dialog', { name: 'Move?' })).toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it('says so when the day’s positions cannot be read, and reads them again on Try again', async () => {
