@@ -45,11 +45,11 @@ export default async function ServiceWorkspacePage({
   const backHref = fromHome ? '/' : undefined;
   // A sign-in bounce returns to the same address, so Back still goes Home afterwards.
   const user = await requireV3User(`/services/${encodeURIComponent(channelId)}${fromHome ? '?from=home' : ''}`);
-  if (!isChannelId(channelId)) return <WorkspaceNoAccess />;
+  if (!isChannelId(channelId)) return <WorkspaceNoAccess fromHome={fromHome} />;
 
   const result = await getServicePlan(Number(channelId));
   if (!result.success) {
-    return planLoadState(result) === 'no-access' ? <WorkspaceNoAccess /> : <WorkspaceError />;
+    return planLoadState(result) === 'no-access' ? <WorkspaceNoAccess fromHome={fromHome} /> : <WorkspaceError fromHome={fromHome} />;
   }
 
   const { plan } = result;

@@ -128,6 +128,7 @@ describe('runsheetNav', () => {
 describe('the open service\'s own Runsheet link', () => {
   it('does nothing on a plain tap, so the address keeps its query; another service\'s link still opens', async () => {
     const read = jest.fn().mockResolvedValue([manila]);
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     window.history.replaceState({}, '', '/services/10?from=home');
     open(read, 10);
     await settle();
@@ -140,12 +141,28 @@ describe('the open service\'s own Runsheet link', () => {
       fireEvent(link, newTab);
       expect(newTab.defaultPrevented).toBe(false);
     }
+    expect(window.scrollTo).toHaveBeenCalledWith(0, 0);
     window.history.replaceState({}, '', '/services');
     const link = within(navs()[0]).getByRole('link', { name: LIVE_NAME });
     const away = createEvent.click(link, { button: 0 });
     fireEvent(link, away);
     expect(away.defaultPrevented).toBe(false);
     window.history.replaceState({}, '', '/');
+    jest.mocked(window.scrollTo).mockRestore();
+  });
+
+  it('keeps the rail\'s Runsheet tab link on the tab page, with its query, on a plain tap', async () => {
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    mockPath = '/runsheet';
+    window.history.replaceState({}, '', '/runsheet?autoService=7');
+    render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
+    await settle();
+    const link = within(navs()[0]).getByRole('link', { name: 'Runsheet' });
+    const event = createEvent.click(link, { button: 0 });
+    fireEvent(link, event);
+    expect(event.defaultPrevented).toBe(true);
+    window.history.replaceState({}, '', '/');
+    jest.mocked(window.scrollTo).mockRestore();
   });
 });
 

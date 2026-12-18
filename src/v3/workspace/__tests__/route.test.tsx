@@ -181,11 +181,18 @@ describe('/services/[channelId]', () => {
       expect(mockUser).toHaveBeenCalledWith('/services/42?from=home');
     });
 
+    it('offers Back to Home on No access and the error state from the first paint, as the route read it', async () => {
+      mockPlan.mockResolvedValueOnce({ success: false, error: 'Rock did not respond.' } as never);
+      await open('42', { from: 'home' });
+      expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
+    });
+
     it('offers Back to Home on No access for a runsheet opened from Home', async () => {
       window.history.replaceState({}, '', '/services/42?from=home');
       mockPlan.mockResolvedValueOnce({ success: false, error: 'This runsheet no longer exists. It may have been deleted already.', notFound: true });
       await open('42', { from: 'home' });
-      expect(await screen.findByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
+      // Synchronous: the route passed fromHome, so it is right before any effect runs.
+      expect(screen.getByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
     });
 
     it('keeps Services while loading a runsheet opened from anywhere else', () => {

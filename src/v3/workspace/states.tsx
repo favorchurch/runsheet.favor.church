@@ -92,13 +92,13 @@ export function WorkspaceSkeleton({ title, sub, back = true }: { title?: ReactNo
 }
 
 /** The plan could not be read: nothing was changed, and trying again is safe. */
-export function WorkspaceError({ onRetry }: { onRetry?: () => void }) {
+export function WorkspaceError({ onRetry, fromHome }: { onRetry?: () => void; fromHome?: boolean }) {
   const router = useRouter();
   return (
     <div className="v3-ws">
       <header className="v3-svc-top v3-ws-top">
         <div className="v3-svc-bar">
-          <BackLink />
+          <BackLink href={fromHome ? '/' : undefined} />
           <div className="v3-svc-ttl">
             <h1>Runsheet</h1>
           </div>
@@ -124,8 +124,10 @@ export function WorkspaceError({ onRetry }: { onRetry?: () => void }) {
  * No access (M36). The server decides and never says which team a runsheet belongs to, so the
  * copy is the same for another campus, Kids, Grow or a runsheet that no longer exists.
  */
-export function WorkspaceNoAccess() {
-  const back = backTarget(useOpenedFromHome());
+export function WorkspaceNoAccess({ fromHome }: { fromHome?: boolean } = {}) {
+  // The route passes what it read on the server; other callers read the address after mount.
+  const fromAddress = useOpenedFromHome();
+  const back = backTarget(fromHome || fromAddress);
   return (
     <>
       <PageHeader title="No access" />

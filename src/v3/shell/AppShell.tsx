@@ -63,12 +63,15 @@ function isRunsheetTab(pathname: string | null): boolean {
 }
 
 /**
- * A plain tap on the Runsheet link of the service already open does nothing, so the address keeps
- * its query (a runsheet opened from Home keeps Back to Home). Other clicks behave as links.
+ * A plain tap on the Runsheet link of the page already open stays on it, so the address keeps its
+ * query (a runsheet opened from Home keeps Back to Home), and goes to the top as the same-address
+ * navigation it replaces did. Other clicks behave as links.
  */
 function stayOnCurrentPage(event: MouseEvent<HTMLAnchorElement>) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-  if (new URL(event.currentTarget.href, window.location.href).pathname === window.location.pathname) event.preventDefault();
+  if (new URL(event.currentTarget.href, window.location.href).pathname !== window.location.pathname) return;
+  event.preventDefault();
+  window.scrollTo(0, 0);
 }
 
 function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
@@ -136,7 +139,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const active = current === undefined && runsheet ? 'runsheet' : destination;
   const railRunsheet = runsheet ?? RUNSHEET_TAB;
   // In the rail the Runsheet tab's own page makes its link current, even before a service is chosen.
-  const railActive = current === undefined && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;
+  const railActive = current === undefined && override === null && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
