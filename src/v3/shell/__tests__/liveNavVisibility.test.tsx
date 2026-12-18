@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, render, renderHook, screen, within } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, renderHook, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { AppShell } from '../AppShell';
 import { useShellLiveNavScope } from '../ShellContext';
@@ -122,6 +122,30 @@ describe('runsheetNav', () => {
     const at = new Date('2026-12-20T02:30:00Z');
     expect(runsheetNav(20, [brisbane], at)?.live).toBe(true);
     expect(runsheetNav(20, [brisbane], new Date('2026-12-20T01:30:00Z'))?.live).toBe(false);
+  });
+});
+
+describe('the open service\'s own Runsheet link', () => {
+  it('does nothing on a plain tap, so the address keeps its query; another service\'s link still opens', async () => {
+    const read = jest.fn().mockResolvedValue([manila]);
+    window.history.replaceState({}, '', '/services/10?from=home');
+    open(read, 10);
+    await settle();
+    for (const nav of navs()) {
+      const link = within(nav).getByRole('link', { name: LIVE_NAME });
+      const event = createEvent.click(link, { button: 0 });
+      fireEvent(link, event);
+      expect(event.defaultPrevented).toBe(true);
+      const newTab = createEvent.click(link, { button: 0, metaKey: true });
+      fireEvent(link, newTab);
+      expect(newTab.defaultPrevented).toBe(false);
+    }
+    window.history.replaceState({}, '', '/services');
+    const link = within(navs()[0]).getByRole('link', { name: LIVE_NAME });
+    const away = createEvent.click(link, { button: 0 });
+    fireEvent(link, away);
+    expect(away.defaultPrevented).toBe(false);
+    window.history.replaceState({}, '', '/');
   });
 });
 

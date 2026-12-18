@@ -3,7 +3,7 @@
 import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { AccountDialog } from './AccountDialog';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
@@ -62,6 +62,15 @@ function isRunsheetTab(pathname: string | null): boolean {
   return (pathname || '').split(/[?#]/)[0].replace(/\/+$/, '') === '/runsheet';
 }
 
+/**
+ * A plain tap on the Runsheet link of the service already open does nothing, so the address keeps
+ * its query (a runsheet opened from Home keeps Back to Home). Other clicks behave as links.
+ */
+function stayOnCurrentPage(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (new URL(event.currentTarget.href, window.location.href).pathname === window.location.pathname) event.preventDefault();
+}
+
 function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
   return (
     <>
@@ -86,6 +95,7 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
         <Link
           href={runsheet.href}
           prefetch={false}
+          onClick={stayOnCurrentPage}
           className={cx('v3-tab', runsheet.live && 'v3-tab-live')}
           title={runsheet.live ? LIVE_NAME : 'Runsheet'}
           aria-label={runsheet.live ? LIVE_NAME : undefined}

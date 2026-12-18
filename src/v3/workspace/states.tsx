@@ -3,7 +3,7 @@
 import { ArrowLeftIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
 import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
@@ -17,6 +17,12 @@ function useOpenedFromHome(): boolean {
     setFromHome(openedFromHome(new URLSearchParams(window.location.search).get('from')));
   }, []);
   return fromHome;
+}
+
+/** A plain tap on Back to Home marks the step; a new-tab or new-window click leaves this page's Home alone. */
+function markOnPlainClick(event: MouseEvent<HTMLAnchorElement>) {
+  if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  markHistoryStep();
 }
 
 /**
@@ -35,7 +41,7 @@ export function BackLink({ href }: { href?: string }) {
       className="v3-btn v3-btn-icon"
       aria-label={target.label}
       title={target.label}
-      onClick={toHome ? () => markHistoryStep() : undefined}
+      onClick={toHome ? markOnPlainClick : undefined}
     >
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
     </Link>
@@ -119,6 +125,7 @@ export function WorkspaceError({ onRetry }: { onRetry?: () => void }) {
  * copy is the same for another campus, Kids, Grow or a runsheet that no longer exists.
  */
 export function WorkspaceNoAccess() {
+  const back = backTarget(useOpenedFromHome());
   return (
     <>
       <PageHeader title="No access" />
@@ -126,9 +133,9 @@ export function WorkspaceNoAccess() {
         <div className="v3-ws-empty">
           <p className="v3-ws-empty-t">You do not have access to this runsheet.</p>
           <p>It belongs to another campus or team. Access follows your Rock groups.</p>
-          <Link href="/services" className="v3-btn">
+          <Link href={back.href} className="v3-btn" onClick={back.href === '/' ? markOnPlainClick : undefined}>
             <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
-            Back to Services
+            {back.label}
           </Link>
         </div>
       </div>

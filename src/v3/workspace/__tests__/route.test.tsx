@@ -167,6 +167,27 @@ describe('/services/[channelId]', () => {
       expect(await screen.findByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
     });
 
+    it('does not mark the step for a new-tab click on Back to Home', async () => {
+      mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: false }), channelId: 42 } });
+      await open('42', { from: 'home' });
+      takeHistoryStep();
+      fireEvent.click(screen.getByRole('link', { name: 'Back to Home' }), { metaKey: true });
+      expect(takeHistoryStep()).toBe(false);
+    });
+
+    it('keeps from=home through a sign-in bounce', async () => {
+      mockUser.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
+      await expect(ServiceWorkspacePage({ params: Promise.resolve({ channelId: '42' }), searchParams: Promise.resolve({ from: 'home' }) })).rejects.toThrow('NEXT_REDIRECT');
+      expect(mockUser).toHaveBeenCalledWith('/services/42?from=home');
+    });
+
+    it('offers Back to Home on No access for a runsheet opened from Home', async () => {
+      window.history.replaceState({}, '', '/services/42?from=home');
+      mockPlan.mockResolvedValueOnce({ success: false, error: 'This runsheet no longer exists. It may have been deleted already.', notFound: true });
+      await open('42', { from: 'home' });
+      expect(await screen.findByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
+    });
+
     it('keeps Services while loading a runsheet opened from anywhere else', () => {
       window.history.replaceState({}, '', '/services/42');
       render(<ServiceWorkspaceLoading />);

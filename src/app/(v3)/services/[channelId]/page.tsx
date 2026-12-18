@@ -41,8 +41,10 @@ export default async function ServiceWorkspacePage({
 }) {
   const { channelId } = await params;
   // A runsheet opened from a Home card goes Back to Home; from anywhere else, Back is Services.
-  const backHref = openedFromHome((await searchParams)?.from) ? '/' : undefined;
-  const user = await requireV3User(`/services/${encodeURIComponent(channelId)}`);
+  const fromHome = openedFromHome((await searchParams)?.from);
+  const backHref = fromHome ? '/' : undefined;
+  // A sign-in bounce returns to the same address, so Back still goes Home afterwards.
+  const user = await requireV3User(`/services/${encodeURIComponent(channelId)}${fromHome ? '?from=home' : ''}`);
   if (!isChannelId(channelId)) return <WorkspaceNoAccess />;
 
   const result = await getServicePlan(Number(channelId));
