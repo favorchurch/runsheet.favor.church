@@ -36,7 +36,12 @@ export async function readHomeRundown(channelId: number): Promise<HomeRundown> {
     const access = await requireV3ChannelViewAccess(channelId);
     if (!access.allowed) return { state: 'error' };
     const shared = await readSharedPlanDetails(channelId, access);
-    const plan = buildServicePlan({ details: shared.details, canEdit: false, roster: null, preacherNotes: null });
+    const plan = buildServicePlan({
+      details: shared.details,
+      canEdit: false,
+      roster: null,
+      preacherNotes: null,
+    });
     return compactRundown(plan.activities, hasOwnStart(shared.details));
   } catch (error) {
     log.warn('Rundown read failed:', error instanceof Error ? error.message : error);
@@ -70,18 +75,22 @@ export async function loadHomeDay(input: HomeDayInput): Promise<HomeDay> {
     input.assignments,
     Promise.all(day.rows.map((row) => readHomeRundown(row.id))),
   ]);
+  const multiCampus = new Set(day.rows.map((row) => row.campus)).size > 1;
   return {
     state: 'ready',
     date: day.date,
     heading: serviceDayHeading(day.date),
     meta: dayMeta(input.campusName, day.rows),
-    cards: day.rows.map((row: ServiceRow, i) => ({
-      id: row.id,
-      heading: serviceTimeLabel(row.time) || venueName(row),
-      meta: cardMeta(row),
-      serving: servingOn(row, assignments),
-      rundown: rundowns[i],
-      href: `/services/${row.id}`,
-    })),
+    cards: day.rows.map((row: ServiceRow, i) => {
+      const time = serviceTimeLabel(row.time);
+      return {
+        id: row.id,
+        heading: time || venueName(row),
+        meta: cardMeta(row, { headingIsVenue: !time, multiCampus }),
+        serving: servingOn(row, assignments),
+        rundown: rundowns[i],
+        href: `/services/${row.id}`,
+      };
+    }),
   };
 }

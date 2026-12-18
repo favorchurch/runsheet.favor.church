@@ -10,7 +10,11 @@ const refresh = jest.fn();
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
 
 const cues = (n: number, base = 1) =>
-  Array.from({ length: n }, (_, i) => ({ id: base + i, title: `Cue ${i + 1}`, time: `10:${String(i).padStart(2, '0')}` }));
+  Array.from({ length: n }, (_, i) => ({
+    id: base + i,
+    title: `Cue ${i + 1}`,
+    time: `10:${String(i).padStart(2, '0')}`,
+  }));
 
 const card = (id: number, extra: Partial<HomeServiceCard> = {}): HomeServiceCard => ({
   id,
@@ -62,7 +66,7 @@ describe('Home R1 screen', () => {
   it('shows one card per service, in the order given, each a labelled article with a heading', () => {
     renderDay(ready([card(1), card(2)]));
     const articles = screen.getAllByRole('article');
-    expect(articles.map((a) => a.getAttribute('aria-labelledby'))).toEqual(['v3-hd-title-1', 'v3-hd-title-2']);
+    expect(articles.map((a) => a.getAttribute('aria-labelledby'))).toEqual(['v3-hd-title-1 v3-hd-meta-1', 'v3-hd-title-2 v3-hd-meta-2']);
     expect(articles.map((a) => within(a).getByRole('heading', { level: 3 }).textContent)).toEqual(['10 AM', '4 PM']);
   });
 
@@ -71,12 +75,25 @@ describe('Home R1 screen', () => {
     renderDay(ready([card(1, { rundown: { state: 'ready', cues: long } })]));
     const list = screen.getByRole('list');
     expect(list.tagName).toBe('OL');
-    expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual(long.map((c) => `${c.time}${c.title}`));
+    expect(
+      within(list)
+        .getAllByRole('listitem')
+        .map((li) => li.textContent),
+    ).toEqual(long.map((c) => `${c.time}${c.title}`));
     expect(screen.getByText('25 cues')).toBeInTheDocument();
   });
 
   it('leaves the time column out when the runsheet has no times of its own', () => {
-    renderDay(ready([card(1, { rundown: { state: 'ready', cues: [{ id: 1, title: 'Welcome', time: null }] } })]));
+    renderDay(
+      ready([
+        card(1, {
+          rundown: {
+            state: 'ready',
+            cues: [{ id: 1, title: 'Welcome', time: null }],
+          },
+        }),
+      ]),
+    );
     expect(screen.getByRole('listitem').textContent).toBe('Welcome');
     expect(screen.getByText('1 cue')).toBeInTheDocument();
   });
@@ -106,19 +123,38 @@ describe('Home R1 screen', () => {
     renderDay(ready([card(1), card(2)]));
     const links = screen.getAllByRole('link');
     expect(links.map((a) => a.getAttribute('href'))).toEqual(['/services/1', '/services/2']);
-    expect(links[0]).toHaveAccessibleName('10 AM Open full runsheet');
+    expect(links[0]).toHaveAccessibleName('10 AM Crowne · Sunday service Open full runsheet');
+  });
+
+  it('tells two services at the same time apart by venue in the card and link names', () => {
+    renderDay(
+      ready([
+        card(1, { heading: '11:30 AM', meta: 'Crowne · Sunday service' }),
+        card(2, { heading: '11:30 AM', meta: 'Metrotent · Sunday service' }),
+      ]),
+    );
+    const names = screen.getAllByRole('link').map((a) => a.textContent && a.getAttribute('aria-labelledby'));
+    expect(new Set(names).size).toBe(2);
+    expect(screen.getAllByRole('link')[1]).toHaveAccessibleName(
+      '11:30 AM Metrotent · Sunday service Open full runsheet',
+    );
+    expect(screen.getByRole('article', { name: '11:30 AM Crowne · Sunday service' })).toBeInTheDocument();
   });
 
   it('remembers the opened card and restores focus and scroll on Back', () => {
     const scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     const day = ready([card(1), card(2)]);
     const first = renderDay(day);
-    Object.defineProperty(window, 'scrollY', { value: 640, configurable: true });
+    Object.defineProperty(window, 'scrollY', {
+      value: 640,
+      configurable: true,
+    });
     fireEvent.click(screen.getAllByRole('link')[1]);
     expect(JSON.parse(window.sessionStorage.getItem(HOME_RETURN_KEY) as string)).toEqual({ id: 2, y: 640 });
     first.unmount();
 
-    markHistoryStep();
+    // Home can take a while to render after Back; the restore does not depend on a clock.
+    markHistoryStep(true);
     renderDay(day);
     expect(scrollTo).toHaveBeenCalledWith(0, 640);
     expect(screen.getAllByRole('link')[1]).toHaveFocus();
@@ -128,7 +164,7 @@ describe('Home R1 screen', () => {
 
   it('does not move focus when Home is reached by a fresh visit rather than Back', () => {
     window.sessionStorage.setItem(HOME_RETURN_KEY, JSON.stringify({ id: 2, y: 100 }));
-    markHistoryStep(0);
+    markHistoryStep(false);
     renderDay(ready([card(1), card(2)]));
     expect(document.body).toHaveFocus();
   });

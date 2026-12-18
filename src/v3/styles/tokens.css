@@ -163,7 +163,12 @@
   --home-dot: 8px;
   --home-dot-r: 3px;
   --home-cue-col: 3.6em;
-  --home-cue-min: 26px;
+  --home-cue-min: 23px;
+  --home-cue-min-wide: 26px;
+  --home-cue-pad: 2px;
+  --home-cue-pad-wide: 3px;
+  --home-card-pad: 20px;
+  --home-panel-max: 760px;
   --home-track-display: -0.035em;
 }
 

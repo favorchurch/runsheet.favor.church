@@ -25,7 +25,12 @@ function row(id: number, date: string | null, time: string, extra: Partial<Servi
     time,
     group: 'later',
     canEdit: false,
-    flags: { youServe: false, changed: false, keyRolesUnfilled: false, teamOnly: null },
+    flags: {
+      youServe: false,
+      changed: false,
+      keyRolesUnfilled: false,
+      teamOnly: null,
+    },
     ...extra,
   };
 }
@@ -47,7 +52,11 @@ function activity(id: number, order: number, title: string, start: number): Plan
   };
 }
 
-function assignment(channelId: number | null, role: string, status: MyAssignment['status'] = 'confirmed'): MyAssignment {
+function assignment(
+  channelId: number | null,
+  role: string,
+  status: MyAssignment['status'] = 'confirmed',
+): MyAssignment {
   return {
     attendanceId: Math.floor(Math.random() * 1e6),
     date: '2026-12-20',
@@ -76,7 +85,10 @@ describe('nextServiceDay', () => {
       row(3, '2026-12-20', '10AM'),
       row(4, null, ''),
     ];
-    expect(nextServiceDay(rows, '2026-12-21')).toEqual({ date: '2026-12-23', rows: [rows[1]] });
+    expect(nextServiceDay(rows, '2026-12-21')).toEqual({
+      date: '2026-12-23',
+      rows: [rows[1]],
+    });
   });
 
   it('counts today as a service day and never a past one', () => {
@@ -125,8 +137,15 @@ describe('labels', () => {
   it('names the venue without the campus code, and the kind', () => {
     expect(venueName(row(1, '2026-12-20', '10AM'))).toBe('Crowne');
     expect(cardMeta(row(1, '2026-12-20', '10AM'))).toBe('Crowne · Sunday service');
-    expect(cardMeta(row(1, '2026-12-23', '7PM', { name: 'BNE Youth Night', kind: 'youth' }))).toBe('Youth Night · Youth');
+    expect(cardMeta(row(1, '2026-12-23', '7PM', { name: 'BNE Youth Night', kind: 'youth' }))).toBe(
+      'Youth Night · Youth',
+    );
     expect(cardMeta(row(1, '2026-12-23', '7PM', { name: 'Leaders Summit', kind: 'other' }))).toBe('Leaders Summit');
+  });
+
+  it('drops the venue from the meta when it is the heading, and keeps the campus code when the day spans campuses', () => {
+    expect(cardMeta(row(1, '2026-12-20', ''), { headingIsVenue: true })).toBe('Sunday service');
+    expect(cardMeta(row(1, '2026-12-20', '10AM'), { multiCampus: true })).toBe('MNL Crowne · Sunday service');
   });
 
   it('gives the day line the campus, a shared venue and the count', () => {
@@ -154,7 +173,10 @@ describe('compactRundown', () => {
 
   it('shows no times when the runsheet has no start of its own', () => {
     const rundown = compactRundown([activity(1, 1, 'Welcome', 8 * 60)], false);
-    expect(rundown).toEqual({ state: 'ready', cues: [{ id: 1, title: 'Welcome', time: null }] });
+    expect(rundown).toEqual({
+      state: 'ready',
+      cues: [{ id: 1, title: 'Welcome', time: null }],
+    });
   });
 
   it('is empty, not an error, for a runsheet with no cues yet', () => {
@@ -176,7 +198,12 @@ describe('compactRundown', () => {
 
 describe('hasOwnStart', () => {
   it('is true for a stored start or a time in the title, false for the default fallback', () => {
-    expect(hasOwnStart({ startTime: '9:00:00 AM', name: 'MNL Crowne // 2026-12-20' })).toBe(true);
+    expect(
+      hasOwnStart({
+        startTime: '9:00:00 AM',
+        name: 'MNL Crowne // 2026-12-20',
+      }),
+    ).toBe(true);
     expect(hasOwnStart({ startTime: '', name: 'MNL Crowne // 2026-12-20 // 10AM' })).toBe(true);
     expect(hasOwnStart({ startTime: '', name: 'MNL Crowne // 2026-12-20' })).toBe(false);
     expect(hasOwnStart({ name: 'Leaders night' })).toBe(false);
@@ -187,8 +214,12 @@ describe('servingOn', () => {
   const service = row(42, '2026-12-20', '4PM');
 
   it('names the person’s own role on this exact service', () => {
-    expect(servingOn(service, [assignment(42, 'Troubleshooters')])).toEqual({ role: 'Troubleshooters' });
-    expect(servingOn(service, [assignment(42, 'Camera 1'), assignment(42, 'Camera 1'), assignment(42, 'Graphics')])).toEqual({
+    expect(servingOn(service, [assignment(42, 'Troubleshooters')])).toEqual({
+      role: 'Troubleshooters',
+    });
+    expect(
+      servingOn(service, [assignment(42, 'Camera 1'), assignment(42, 'Camera 1'), assignment(42, 'Graphics')]),
+    ).toEqual({
       role: 'Camera 1, Graphics',
     });
   });
@@ -196,7 +227,9 @@ describe('servingOn', () => {
   it('ignores assignments on other services, unlinked ones and declined ones', () => {
     expect(servingOn(service, [assignment(41, 'Host'), assignment(null, 'Usher')])).toBeNull();
     expect(servingOn(service, [assignment(42, 'Host', 'declined')])).toBeNull();
-    expect(servingOn({ ...service, flags: { ...service.flags, youServe: true } }, [assignment(42, 'Host', 'declined')])).toBeNull();
+    expect(
+      servingOn({ ...service, flags: { ...service.flags, youServe: true } }, [assignment(42, 'Host', 'declined')]),
+    ).toBeNull();
   });
 
   it('counts a pending response as serving', () => {
@@ -208,5 +241,19 @@ describe('servingOn', () => {
     expect(servingOn(flagged, null)).toEqual({ role: '' });
     expect(servingOn(flagged, [])).toEqual({ role: '' });
     expect(servingOn(service, null)).toBeNull();
+  });
+});
+
+describe('campus-local service day', () => {
+  // Imported here so the boundary is checked with the same clock helper Home's page uses.
+  const { campusToday } = jest.requireActual(
+    '@/lib/v3/roster/rosterModel',
+  ) as typeof import('@/lib/v3/roster/rosterModel');
+
+  it('rolls to the next day on the campus clock, not the server clock', () => {
+    const now = new Date('2026-12-19T16:30:00Z');
+    expect(campusToday('MNL', now)).toBe('2026-12-20');
+    const rows = [row(1, '2026-12-19', '6PM'), row(2, '2026-12-20', '10AM')];
+    expect(nextServiceDay(rows, campusToday('MNL', now))?.rows.map((r) => r.id)).toEqual([2]);
   });
 });

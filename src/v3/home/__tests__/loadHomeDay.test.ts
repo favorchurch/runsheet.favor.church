@@ -7,11 +7,19 @@ import { readSharedPlanDetails } from '@/server-actions/v3/internal/planCache';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { loadHomeDay, readHomeRundown } from '../loadHomeDay';
 
-jest.mock('@/server-actions/v3/services/listServices', () => ({ listServices: jest.fn() }));
-jest.mock('@/server-actions/v3/internal/channelAccess', () => ({ requireV3ChannelViewAccess: jest.fn() }));
-jest.mock('@/server-actions/v3/internal/planCache', () => ({ readSharedPlanDetails: jest.fn() }));
+jest.mock('@/server-actions/v3/services/listServices', () => ({
+  listServices: jest.fn(),
+}));
+jest.mock('@/server-actions/v3/internal/channelAccess', () => ({
+  requireV3ChannelViewAccess: jest.fn(),
+}));
+jest.mock('@/server-actions/v3/internal/planCache', () => ({
+  readSharedPlanDetails: jest.fn(),
+}));
 jest.mock('@/lib/v3/plan/planModel', () => ({ buildServicePlan: jest.fn() }));
-jest.mock('@/lib/serverLog', () => ({ serverLog: () => ({ warn: jest.fn(), error: jest.fn(), info: jest.fn() }) }));
+jest.mock('@/lib/serverLog', () => ({
+  serverLog: () => ({ warn: jest.fn(), error: jest.fn(), info: jest.fn() }),
+}));
 
 const mockList = jest.mocked(listServices);
 const mockAccess = jest.mocked(requireV3ChannelViewAccess);
@@ -29,13 +37,23 @@ function row(id: number, date: string | null, time: string, over: Partial<Servic
     time,
     group: 'later',
     canEdit: false,
-    flags: { youServe: false, changed: false, keyRolesUnfilled: false, teamOnly: null },
+    flags: {
+      youServe: false,
+      changed: false,
+      keyRolesUnfilled: false,
+      teamOnly: null,
+    },
     ...over,
   };
 }
 
 const listed = (rows: ServiceRow[]) =>
-  ({ ok: true, groups: [{ key: 'later', label: 'Later', services: rows }], campuses: ['MNL'], canPlan: false }) as never;
+  ({
+    ok: true,
+    groups: [{ key: 'later', label: 'Later', services: rows }],
+    campuses: ['MNL'],
+    canPlan: false,
+  }) as never;
 
 /** Each channel's activities; the mocked plan model hands them back in this order. */
 const PLANS: Record<number, { start: string; titles: string[] }> = {};
@@ -57,7 +75,14 @@ beforeEach(() => {
   mockShared.mockReset().mockImplementation(async (channelId: number) => {
     const plan = PLANS[channelId];
     if (!plan) throw new Error('Rock is down');
-    return { details: { name: `MNL Crowne // 2026-12-20 // ${plan.start}`, startTime: '', id: channelId }, loadedAt: '' } as never;
+    return {
+      details: {
+        name: `MNL Crowne // 2026-12-20 // ${plan.start}`,
+        startTime: '',
+        id: channelId,
+      },
+      loadedAt: '',
+    } as never;
   });
   mockPlan.mockReset().mockImplementation(({ details }) => {
     const id = (details as unknown as { id: number }).id;
@@ -78,16 +103,35 @@ describe('loadHomeDay', () => {
     PLANS[1] = { start: '10AM', titles: ['Welcome'] };
     const day = await loadHomeDay(input({ today: '2026-12-21' }));
     expect(mockList).toHaveBeenCalledWith({ campus: 'MNL' });
-    expect(day).toMatchObject({ state: 'ready', date: '2026-12-27', heading: 'Sunday, Dec 27' });
+    expect(day).toMatchObject({
+      state: 'ready',
+      date: '2026-12-27',
+      heading: 'Sunday, Dec 27',
+    });
+  });
+
+  it('shows only what the campus-scoped list returned, and labels cards by campus when a day spans campuses', async () => {
+    mockList.mockResolvedValue(
+      listed([row(1, '2026-12-20', '10AM'), row(2, '2026-12-20', '10AM', { campus: 'BNE', name: 'BNE Kingsway' })]),
+    );
+    PLANS[1] = { start: '10AM', titles: ['Welcome'] };
+    PLANS[2] = { start: '10AM', titles: ['Welcome'] };
+    const mixed = await loadHomeDay(input({ campus: null as never }));
+    expect(mockList).toHaveBeenCalledWith({ campus: null });
+    expect(mixed.state === 'ready' && mixed.cards.map((c) => c.meta)).toEqual([
+      'BNE Kingsway · Sunday service',
+      'MNL Crowne · Sunday service',
+    ]);
+
+    mockList.mockResolvedValue(listed([row(1, '2026-12-20', '10AM')]));
+    const own = await loadHomeDay(input());
+    expect(mockList).toHaveBeenLastCalledWith({ campus: 'MNL' });
+    expect(own.state === 'ready' && own.cards.map((c) => [c.id, c.meta])).toEqual([[1, 'Crowne · Sunday service']]);
   });
 
   it('shows every service of the day as one card each, in time order, with the full rundown', async () => {
     mockList.mockResolvedValue(
-      listed([
-        row(2, '2026-12-20', '4PM'),
-        row(1, '2026-12-20', '10AM'),
-        row(3, '2026-12-27', '10AM'),
-      ]),
+      listed([row(2, '2026-12-20', '4PM'), row(1, '2026-12-20', '10AM'), row(3, '2026-12-27', '10AM')]),
     );
     const many = Array.from({ length: 30 }, (_, i) => `Cue ${i + 1}`);
     PLANS[1] = { start: '10AM', titles: many };
@@ -111,25 +155,41 @@ describe('loadHomeDay', () => {
     await loadHomeDay(input());
     expect(mockAccess).toHaveBeenCalledWith(1);
     expect(mockAccess.mock.invocationCallOrder[0]).toBeLessThan(mockShared.mock.invocationCallOrder[0]);
-    expect(mockPlan).toHaveBeenCalledWith(expect.objectContaining({ canEdit: false, preacherNotes: null, roster: null }));
+    expect(mockPlan).toHaveBeenCalledWith(
+      expect.objectContaining({
+        canEdit: false,
+        preacherNotes: null,
+        roster: null,
+      }),
+    );
   });
 
   it('marks the person’s own role on the exact service they serve', async () => {
     mockList.mockResolvedValue(listed([row(1, '2026-12-20', '10AM'), row(2, '2026-12-20', '4PM')]));
     PLANS[1] = { start: '10AM', titles: ['Welcome'] };
     PLANS[2] = { start: '4PM', titles: ['Welcome'] };
-    const mine = [{ runsheet: { channelId: 2 }, role: 'Troubleshooters', status: 'confirmed' }] as unknown as MyAssignment[];
+    const mine = [
+      {
+        runsheet: { channelId: 2 },
+        role: 'Troubleshooters',
+        status: 'confirmed',
+      },
+    ] as unknown as MyAssignment[];
     const day = await loadHomeDay(input({ assignments: Promise.resolve(mine) }));
     if (day.state !== 'ready') throw new Error(day.state);
     expect(day.cards.map((c) => c.serving)).toEqual([null, { role: 'Troubleshooters' }]);
   });
 
   it('keeps a card with no cues yet apart from a card whose rundown failed', async () => {
-    mockList.mockResolvedValue(listed([row(1, '2026-12-20', '10AM'), row(2, '2026-12-20', '4PM'), row(4, '2026-12-20', '6PM')]));
+    mockList.mockResolvedValue(
+      listed([row(1, '2026-12-20', '10AM'), row(2, '2026-12-20', '4PM'), row(4, '2026-12-20', '6PM')]),
+    );
     PLANS[1] = { start: '10AM', titles: [] };
     // Channel 2 has no plan: the read throws. Channel 4 is refused by its own access check.
     PLANS[4] = { start: '6PM', titles: ['Welcome'] };
-    mockAccess.mockImplementation(async (id: number) => (id === 4 ? { allowed: false, error: 'No' } : { allowed: true, canEdit: false }) as never);
+    mockAccess.mockImplementation(
+      async (id: number) => (id === 4 ? { allowed: false, error: 'No' } : { allowed: true, canEdit: false }) as never,
+    );
     const day = await loadHomeDay(input());
     if (day.state !== 'ready') throw new Error(day.state);
     expect(day.cards.map((c) => c.rundown)).toEqual([{ state: 'empty' }, { state: 'error' }, { state: 'error' }]);
@@ -138,14 +198,31 @@ describe('loadHomeDay', () => {
 
   it('says No upcoming service when nothing is scheduled, and an error when the list fails', async () => {
     mockList.mockResolvedValue(listed([row(1, '2026-12-13', '10AM'), row(2, null, '')]));
-    await expect(loadHomeDay(input())).resolves.toEqual({ state: 'none', campusName: 'Manila' });
+    await expect(loadHomeDay(input())).resolves.toEqual({
+      state: 'none',
+      campusName: 'Manila',
+    });
     mockList.mockResolvedValue({ ok: false, error: 'Rock is down' } as never);
-    await expect(loadHomeDay(input())).resolves.toEqual({ state: 'error', campusName: 'Manila' });
+    await expect(loadHomeDay(input())).resolves.toEqual({
+      state: 'error',
+      campusName: 'Manila',
+    });
     expect(mockShared).not.toHaveBeenCalled();
   });
 
   it('still shows the day when the roster could not be read', async () => {
-    mockList.mockResolvedValue(listed([row(1, '2026-12-20', '10AM', { flags: { youServe: true, changed: false, keyRolesUnfilled: false, teamOnly: null } })]));
+    mockList.mockResolvedValue(
+      listed([
+        row(1, '2026-12-20', '10AM', {
+          flags: {
+            youServe: true,
+            changed: false,
+            keyRolesUnfilled: false,
+            teamOnly: null,
+          },
+        }),
+      ]),
+    );
     PLANS[1] = { start: '10AM', titles: ['Welcome'] };
     const day = await loadHomeDay(input({ assignments: Promise.resolve(null) }));
     expect(day.state === 'ready' && day.cards[0].serving).toEqual({ role: '' });
@@ -154,8 +231,14 @@ describe('loadHomeDay', () => {
 
 describe('readHomeRundown', () => {
   it('shows no times for a runsheet without a start of its own', async () => {
-    mockShared.mockResolvedValue({ details: { name: 'Leaders night', startTime: '', id: 9 }, loadedAt: '' } as never);
+    mockShared.mockResolvedValue({
+      details: { name: 'Leaders night', startTime: '', id: 9 },
+      loadedAt: '',
+    } as never);
     PLANS[9] = { start: '', titles: ['Welcome'] };
-    await expect(readHomeRundown(9)).resolves.toEqual({ state: 'ready', cues: [{ id: 900, title: 'Welcome', time: null }] });
+    await expect(readHomeRundown(9)).resolves.toEqual({
+      state: 'ready',
+      cues: [{ id: 900, title: 'Welcome', time: null }],
+    });
   });
 });

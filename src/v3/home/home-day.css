@@ -1,6 +1,6 @@
 /*
  * Home R1: the next service day (Runsheet Home R1 reference). Tokens only; the only literal lengths
- * are 1px hairlines. Favorvetica comes from the shared .v3-page-title and .v3-date-num rules.
+ * are 1px hairlines and the 2px cue nudge. Favorvetica comes from the shared .v3-page-title and .v3-date-num rules.
  */
 
 /* At 900 and up the rail names the page, so the header's "Home" stays for screen readers only. */
@@ -127,9 +127,6 @@
 .v3 .v3-hd-role strong {
   color: var(--ok);
 }
-.v3 .v3-hd-role svg {
-  color: var(--ok);
-}
 
 .v3 .v3-hd-sec {
   border-top: 1px solid var(--rule);
@@ -164,7 +161,7 @@
   gap: var(--s2);
   align-items: baseline;
   min-height: var(--home-cue-min);
-  padding: 2px 0;
+  padding: var(--home-cue-pad) 0;
   font-size: var(--t-m);
 }
 .v3 .v3-hd-untimed .v3-hd-cue {
@@ -211,25 +208,27 @@
 
 @media (min-width: 600px) {
   .v3 .v3-hd-top {
-    padding: var(--s4) var(--s5) var(--s4);
+    padding: var(--s4) var(--home-card-pad) var(--s4);
   }
   .v3 .v3-hd-role {
-    margin: 0 var(--s5) var(--s3);
+    margin: 0 var(--home-card-pad) var(--s3);
   }
   .v3 .v3-hd-sec {
-    padding: var(--s3) var(--s5) var(--s3);
+    padding: var(--s3) var(--home-card-pad) var(--s3);
   }
   .v3 .v3-hd-cue {
     gap: var(--s3);
+    min-height: var(--home-cue-min-wide);
+    padding: var(--home-cue-pad-wide) 0;
   }
   .v3 .v3-hd-go {
-    padding: var(--s2) var(--s5);
+    padding: var(--s2) var(--home-card-pad);
   }
 }
 
 /* empty and error states */
 .v3 .v3-hd-panel {
-  max-width: var(--measure);
+  max-width: var(--home-panel-max);
   margin-top: var(--s5);
   padding: var(--s4);
   background: var(--surface);

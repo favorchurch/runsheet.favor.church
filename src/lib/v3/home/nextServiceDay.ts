@@ -3,6 +3,7 @@
  * list's access checks (campus, Kids and Grow rules) and plans read through the runsheet's own
  * view-access check.
  */
+import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
 import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
 import type { PlanActivity } from '@/lib/v3/plan/types';
@@ -34,11 +35,17 @@ export interface HomeServiceCard {
 }
 
 export type HomeDay =
-  | { state: 'ready'; date: string; heading: string; meta: string[]; cards: HomeServiceCard[] }
+  | {
+      state: 'ready';
+      date: string;
+      heading: string;
+      meta: string[];
+      cards: HomeServiceCard[];
+    }
   | { state: 'none'; campusName: string }
   | { state: 'error'; campusName: string };
 
-const CAMPUS_PREFIX = /^(?:MNL|BNE|SEL)\b\s*/i;
+const CAMPUS_PREFIX = new RegExp(`^(?:${RUNSHEET_CAMPUS_CODES.join('|')})\\b\\s*`, 'i');
 
 function sortKey(row: ServiceRow): string {
   return parseTimeToSortSignature(row.time) || '99:99:99';
@@ -55,10 +62,7 @@ export function nextServiceDay(rows: ServiceRow[], today: string): { date: strin
   const date = upcoming.reduce((min, row) => (row.date < min ? row.date : min), upcoming[0].date);
   const day = upcoming
     .filter((row) => row.date === date)
-    .sort(
-      (a, b) =>
-        sortKey(a).localeCompare(sortKey(b)) || a.name.localeCompare(b.name) || a.id - b.id,
-    );
+    .sort((a, b) => sortKey(a).localeCompare(sortKey(b)) || a.name.localeCompare(b.name) || a.id - b.id);
   return { date, rows: day };
 }
 
@@ -91,9 +95,17 @@ function kindLabel(row: Pick<ServiceRow, 'kind'>): string | null {
   return row.kind === 'sunday' ? 'Sunday service' : RUNSHEET_KIND_LABELS[row.kind];
 }
 
-/** "Crowne · Sunday service". */
-export function cardMeta(row: ServiceRow): string {
-  return [venueName(row), kindLabel(row)].filter(Boolean).join(' · ');
+/**
+ * "Crowne · Sunday service". The venue is left out when it is already the card's heading (no service
+ * time), and the campus code stays on it when the day spans campuses, so cards can be told apart.
+ */
+export function cardMeta(row: ServiceRow, opts: { headingIsVenue?: boolean; multiCampus?: boolean } = {}): string {
+  const venue = opts.headingIsVenue
+    ? ''
+    : opts.multiCampus && row.campus
+      ? `${row.campus} ${venueName(row)}`
+      : venueName(row);
+  return [venue, kindLabel(row)].filter(Boolean).join(' · ');
 }
 
 /** Day line under the date: campus, the venue when every service shares one, and the count. */
@@ -149,7 +161,10 @@ export function servingOn(row: ServiceRow, assignments: MyAssignment[] | null): 
   if (assignments) {
     const mine = assignments.filter((a) => a.runsheet?.channelId === row.id);
     const active = mine.filter((a) => a.status !== 'declined');
-    if (active.length) return { role: [...new Set(active.map((a) => a.role.trim()).filter(Boolean))].join(', ') };
+    if (active.length)
+      return {
+        role: [...new Set(active.map((a) => a.role.trim()).filter(Boolean))].join(', '),
+      };
     // Declined everything on this service: not serving, whatever the list's flag says.
     if (mine.length) return null;
   }

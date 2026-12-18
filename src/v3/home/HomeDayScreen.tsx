@@ -12,19 +12,30 @@ import { PageHeader } from '@/v3/shell/PageHeader';
 
 /** The card whose runsheet was opened last, so Back can put focus and scroll where they were. */
 export const HOME_RETURN_KEY = 'v3-home-return';
-/** A Back that lands on Home within this long after the history step restores the card. */
-const RETURN_WINDOW_MS = 3000;
-
-let lastHistoryStep = 0;
+/**
+ * Set when a Back or Forward step lands on Home ('/'), however long Home then takes to render, and
+ * consumed by the next Home mount. A link or nav tap to Home never sets it, so those start at the top.
+ */
+let backToHome = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
-    lastHistoryStep = Date.now();
+    backToHome = window.location.pathname === '/';
   });
 }
 
-/** Test seam: marks a history step as if Back had just been pressed. */
-export function markHistoryStep(at = Date.now()) {
-  lastHistoryStep = at;
+/** A full page load reached by Back or Forward (the page was not kept in memory). */
+function loadedByHistory(): boolean {
+  try {
+    const nav = window.performance?.getEntriesByType?.('navigation')[0] as PerformanceNavigationTiming | undefined;
+    return nav?.type === 'back_forward';
+  } catch {
+    return false;
+  }
+}
+
+/** Test seam: marks a history step as if Back had just landed on Home. */
+export function markHistoryStep(landed = true) {
+  backToHome = landed;
 }
 
 function readReturn(): { id: number; y: number } | null {
@@ -66,15 +77,18 @@ function Rundown({ card }: { card: HomeServiceCard }) {
 
 function ServiceCard({ card }: { card: HomeServiceCard }) {
   const titleId = `v3-hd-title-${card.id}`;
+  const metaId = `v3-hd-meta-${card.id}`;
   const openId = `v3-hd-open-${card.id}`;
   const count = card.rundown.state === 'ready' ? card.rundown.cues.length : 0;
   return (
-    <article className="v3-hd-card" aria-labelledby={titleId}>
+    <article className="v3-hd-card" aria-labelledby={`${titleId} ${metaId}`}>
       <div className="v3-hd-top">
         <h3 id={titleId} className="v3-hd-when v3-date-num">
           {card.heading}
         </h3>
-        <p className="v3-hd-meta">{card.meta}</p>
+        <p id={metaId} className="v3-hd-meta">
+          {card.meta}
+        </p>
       </div>
       {card.serving ? (
         <p className="v3-hd-role">
@@ -94,7 +108,7 @@ function ServiceCard({ card }: { card: HomeServiceCard }) {
         id={`v3-hd-go-${card.id}`}
         className="v3-hd-go"
         href={card.href}
-        aria-labelledby={`${titleId} ${openId}`}
+        aria-labelledby={`${titleId} ${metaId} ${openId}`}
         data-card={card.id}
         onClick={() => rememberReturn(card.id)}
       >
@@ -129,8 +143,10 @@ export function HomeDayScreen({
   const grid = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    const viaHistory = backToHome || loadedByHistory();
+    backToHome = false;
     const back = readReturn();
-    if (!back || Date.now() - lastHistoryStep > RETURN_WINDOW_MS) return;
+    if (!back || !viaHistory) return;
     const link = grid.current?.querySelector<HTMLAnchorElement>(`[data-card="${back.id}"]`);
     if (!link) return;
     window.scrollTo(0, back.y);
@@ -143,7 +159,9 @@ export function HomeDayScreen({
       <PageHeader title="Home" />
       <div className="v3-page v3-hd-page">
         <section aria-labelledby="v3-hd-day">
-          <p className="v3-hd-eyebrow">Next service day</p>
+          <p className="v3-hd-eyebrow" aria-hidden={day.state === 'error' ? true : undefined}>
+            Next service day
+          </p>
           {day.state === 'ready' ? (
             <>
               <h2 className="v3-page-title v3-hd-date" id="v3-hd-day">
