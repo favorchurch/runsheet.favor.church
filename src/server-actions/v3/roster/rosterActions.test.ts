@@ -176,7 +176,7 @@ describe('upcoming roster schedule eligibility', () => {
     add(621, '21', day, { EffectiveStartDate: '2026-12-21T00:00:00+08:00' });
   });
 
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => { jest.useRealTimers(); });
 
   it('keeps same-day controls and history but omits explicitly cancelled upcoming assignments and counts', async () => {
     const result = await getMyAssignments({ from: '2026-12-01', to: '2026-12-31' });
