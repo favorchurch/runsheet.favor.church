@@ -78,6 +78,18 @@ function expectCurrent(label: string) {
 }
 
 const settle = () => act(async () => {});
+
+/** The rail's Runsheet link with no selected service (#280): the Runsheet tab, never live. */
+function expectRailTabLink() {
+  expect(within(navs()[0]).getByRole('link', { name: 'Runsheet' })).toHaveAttribute('href', '/runsheet');
+}
+
+/** The current link in the rail, then in the tab bar. */
+function currentPerNav() {
+  return navs().map((nav) =>
+    within(nav).getAllByRole('link').filter((link) => link.getAttribute('aria-current') === 'page').map((link) => link.textContent?.replace(/\d+$/, '')),
+  );
+}
 const advance = (ms: number) => act(async () => { jest.advanceTimersByTime(ms); });
 
 beforeEach(() => {
@@ -120,11 +132,12 @@ describe('nothing selected', () => {
     await settle();
     await advance(120_000);
     expect(read).not.toHaveBeenCalled();
-    expect(runsheet()).toEqual(['none', 'none']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services'], ['Home', 'Roster', 'Services']]);
+    expect(runsheet()).toEqual(['ordinary', 'none']);
+    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
     expect(screen.queryByRole('link', { name: LIVE_NAME })).toBeNull();
     expect(document.querySelector('.v3-live-dot')).toBeNull();
     expect(document.querySelector('[data-runsheet-tab]')).toBeNull();
+    expectRailTabLink();
     expectCurrent('Services');
   });
 
@@ -133,7 +146,7 @@ describe('nothing selected', () => {
     render(show(read, <p>Current view</p>));
     await settle();
     expect(read).not.toHaveBeenCalled();
-    expect(runsheet()).toEqual(['none', 'none']);
+    expect(runsheet()).toEqual(['ordinary', 'none']);
   });
 });
 
@@ -229,11 +242,11 @@ describe('a selected service', () => {
     expect(runsheet()).toEqual(['live', 'live']);
     mockPath = '/services';
     view.rerender(show(read, <Scope path="/services" campus="MNL" />));
-    expect(runsheet()).toEqual(['none', 'none']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services'], ['Home', 'Roster', 'Services']]);
+    expect(runsheet()).toEqual(['ordinary', 'none']);
+    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
     expectCurrent('Services');
     await advance(120_000);
-    expect(runsheet()).toEqual(['none', 'none']);
+    expect(runsheet()).toEqual(['ordinary', 'none']);
   });
 
   it('removes the link when the scope no longer matches the path, even before the page clears it', async () => {
@@ -242,7 +255,7 @@ describe('a selected service', () => {
     await settle();
     mockPath = '/roster';
     view.rerender(show(read, <Open id={10} />));
-    expect(runsheet()).toEqual(['none', 'none']);
+    expect(runsheet()).toEqual(['ordinary', 'none']);
     expectCurrent('Roster');
   });
 
@@ -256,12 +269,13 @@ describe('a selected service', () => {
     expect(document.querySelectorAll('.v3-mark[data-none]')).toHaveLength(2);
   });
 
-  it('keeps Services current on the old /runsheet path when no service is selected', async () => {
+  it('on the /runsheet tab with no selection, marks the rail\'s Runsheet link and keeps Services in the tab bar', async () => {
     mockPath = '/runsheet';
     render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
     await settle();
-    expect(runsheet()).toEqual(['none', 'none']);
-    expectCurrent('Services');
+    expect(runsheet()).toEqual(['ordinary', 'none']);
+    expectRailTabLink();
+    expect(currentPerNav()).toEqual([['Runsheet'], ['Services']]);
   });
 
   it('does not show a live state for a previous service when the selection changes', async () => {

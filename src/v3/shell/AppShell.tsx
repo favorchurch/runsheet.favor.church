@@ -51,6 +51,17 @@ function NavMark({ current, live }: { current: ActiveNavigation | null; live: bo
 
 const LIVE_NAME = 'Runsheet, service is live';
 
+/**
+ * The rail (900 and up) always carries the Runsheet link (runsheet#280). With no selected service it
+ * opens the Runsheet tab, today's service for the person's campus; the bottom bar keeps showing the
+ * link only for a selected service (#243).
+ */
+const RUNSHEET_TAB: RunsheetNav = { href: '/runsheet', live: false };
+
+function isRunsheetTab(pathname: string | null): boolean {
+  return (pathname || '').split(/[?#]/)[0].replace(/\/+$/, '') === '/runsheet';
+}
+
 function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigation | null; rosterCount: number; runsheet: RunsheetNav | null }) {
   return (
     <>
@@ -113,6 +124,9 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   // A selected service whose scope matches this page makes Runsheet current, including the legacy
   // /runsheet path, where the destination alone would say Services.
   const active = current === undefined && runsheet ? 'runsheet' : destination;
+  const railRunsheet = runsheet ?? RUNSHEET_TAB;
+  // In the rail the Runsheet tab's own page makes its link current, even before a service is chosen.
+  const railActive = current === undefined && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;
   const [collapsed, setCollapsed] = useState(initialCollapsed);
   const [accountOpen, setAccountOpen] = useState(false);
 
@@ -152,8 +166,8 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             </button>
           </div>
           <nav className="v3-nav" aria-label="Main">
-            <NavLinks current={active} rosterCount={rosterCount} runsheet={runsheet} />
-            <NavMark current={active} live={runsheet?.live === true} />
+            <NavLinks current={railActive} rosterCount={rosterCount} runsheet={railRunsheet} />
+            <NavMark current={railActive} live={railRunsheet.live} />
           </nav>
           <button
             type="button"

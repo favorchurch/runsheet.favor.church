@@ -3,15 +3,40 @@
 import { ArrowLeftIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
 const SKELETON_ROWS = 7;
 
-export function BackLink({ href = '/services' }: { href?: string }) {
+/** Whether the address says this runsheet was opened from Home. Read after mount, so it is never a hydration mismatch. */
+function useOpenedFromHome(): boolean {
+  const [fromHome, setFromHome] = useState(false);
+  useEffect(() => {
+    setFromHome(openedFromHome(new URLSearchParams(window.location.search).get('from')));
+  }, []);
+  return fromHome;
+}
+
+/**
+ * Back from a service runsheet: to Home when it was opened from a Home card (the card's link carries
+ * ?from=home), otherwise to Services. The route passes `href` when it already read the address on the
+ * server; the loading and error states read it here. Going back to Home marks the step so Home puts
+ * the card's scroll and focus back, as the browser's Back would.
+ */
+export function BackLink({ href }: { href?: string }) {
+  const fromAddress = useOpenedFromHome();
+  const target = backTarget(href === undefined ? fromAddress : href === '/');
+  const toHome = target.href === '/';
   return (
-    <Link href={href} className="v3-btn v3-btn-icon" aria-label="Back to Services" title="Back to Services">
+    <Link
+      href={href ?? target.href}
+      className="v3-btn v3-btn-icon"
+      aria-label={target.label}
+      title={target.label}
+      onClick={toHome ? () => markHistoryStep() : undefined}
+    >
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
     </Link>
   );

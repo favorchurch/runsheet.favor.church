@@ -9,6 +9,7 @@ import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
 import { requireV3User } from '@/v3/signin/gate';
 import { fixturePlan } from '../fixtures/data';
 import { loadWorkspaceSongs } from '../loadSongs';
+import { takeHistoryStep } from '@/v3/home/homeReturn';
 import { WorkspaceError } from '../states';
 
 // Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
@@ -43,8 +44,8 @@ const mockPlan = jest.mocked(getServicePlan);
 const mockUser = jest.mocked(requireV3User);
 const mockSongs = jest.mocked(loadWorkspaceSongs);
 
-async function open(channelId: string) {
-  render(await ServiceWorkspacePage({ params: Promise.resolve({ channelId }) }));
+async function open(channelId: string, search?: { from?: string | string[] }) {
+  render(await ServiceWorkspacePage({ params: Promise.resolve({ channelId }), searchParams: search && Promise.resolve(search) }));
 }
 
 beforeEach(() => {
@@ -130,6 +131,47 @@ describe('/services/[channelId]', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  describe('Back (#281)', () => {
+    afterEach(() => window.history.replaceState({}, '', '/'));
+
+    it('goes to Home for a runsheet opened from a Home card, and marks the step so Home restores its card', async () => {
+      mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: false }), channelId: 42 } });
+      await open('42', { from: 'home' });
+      const back = screen.getByRole('link', { name: 'Back to Home' });
+      expect(back).toHaveAttribute('href', '/');
+      expect(back).toHaveAttribute('title', 'Back to Home');
+      expect(screen.queryByRole('link', { name: 'Back to Services' })).toBeNull();
+      takeHistoryStep();
+      fireEvent.click(back);
+      expect(takeHistoryStep()).toBe(true);
+    });
+
+    it.each([[undefined], [{}], [{ from: 'roster' }], [{ from: ['services'] }]])('goes to Services from anywhere else (%p)', async (search) => {
+      mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: false }), channelId: 42 } });
+      await open('42', search);
+      const back = screen.getByRole('link', { name: 'Back to Services' });
+      expect(back).toHaveAttribute('href', '/services');
+      takeHistoryStep();
+      fireEvent.click(back);
+      expect(takeHistoryStep()).toBe(false);
+    });
+
+    it('matches the final Back while loading and on the error state, read from the address', async () => {
+      window.history.replaceState({}, '', '/services/42?from=home');
+      const loading = render(<ServiceWorkspaceLoading />);
+      expect(await screen.findByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
+      loading.unmount();
+      render(<WorkspaceError />);
+      expect(await screen.findByRole('link', { name: 'Back to Home' })).toHaveAttribute('href', '/');
+    });
+
+    it('keeps Services while loading a runsheet opened from anywhere else', () => {
+      window.history.replaceState({}, '', '/services/42');
+      render(<ServiceWorkspaceLoading />);
+      expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
+    });
   });
 
   it('gives editors the planner controls, bound to this channel', async () => {

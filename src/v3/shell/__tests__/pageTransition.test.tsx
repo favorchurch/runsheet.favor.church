@@ -69,19 +69,20 @@ afterEach(() => {
 
 describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
   it.each([
-    ['/', 0],
-    ['/roster', 1],
-    ['/services', 2],
-    ['/runsheet', 2],
-    ['/services/9', 2],
-  ])('puts the mark in both bars at destination %p, index %p', (path, index) => {
+    ['/', 0, 0],
+    ['/roster', 1, 1],
+    ['/services', 2, 2],
+    // The rail's Runsheet link (#280) is current on the Runsheet tab; the tab bar marks Services.
+    ['/runsheet', 3, 2],
+    ['/services/9', 2, 2],
+  ])('puts the mark in both bars at destination %p, rail %p, bar %p', (path, rail, bar) => {
     mockPathname.mockReturnValue(path);
     const { container } = render(shell(<Page title="Home" />));
     const marks = container.querySelectorAll<HTMLElement>('.v3-mark');
     expect(marks).toHaveLength(2);
     expect(Array.from(marks, (m) => m.parentElement?.className)).toEqual(['v3-nav', 'v3-tabbar v3-chrome']);
+    expect(Array.from(marks, (m) => m.style.getPropertyValue('--i'))).toEqual([String(rail), String(bar)]);
     marks.forEach((mark) => {
-      expect(mark.style.getPropertyValue('--i')).toBe(String(index));
       expect(mark).toHaveAttribute('aria-hidden', 'true');
       expect(mark).not.toHaveAttribute('data-none');
     });
@@ -102,10 +103,10 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
     container.querySelectorAll('.v3-mark').forEach((mark) => expect(mark).toHaveAttribute('data-none'));
   });
 
-  it('leaves the bars as they were: the same links, no extra controls', () => {
+  it('leaves the bars as they were: the same links, no extra controls, plus the rail\'s Runsheet link', () => {
     render(shell(<Page title="Home" />));
     expect(within(document.querySelector('.v3-tabbar') as HTMLElement).getAllByRole('link')).toHaveLength(3);
-    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(3);
+    expect(within(document.querySelector('.v3-nav') as HTMLElement).getAllByRole('link')).toHaveLength(4);
   });
 });
 

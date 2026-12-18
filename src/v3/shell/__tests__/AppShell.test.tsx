@@ -34,17 +34,20 @@ beforeEach(() => {
 });
 
 describe('AppShell navigation', () => {
-  it('renders the three destinations in the rail and in the tab bar', () => {
+  it('renders the three destinations in both bars, and the rail always adds Runsheet (#280)', () => {
     renderShell();
     const navs = screen.getAllByRole('navigation', { name: 'Main' });
     expect(navs).toHaveLength(2);
-    for (const nav of navs) {
-      expect(within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
-        ['Home', '/'],
-        ['Roster', '/roster'],
-        ['Services', '/services'],
-      ]);
-    }
+    const links = navs.map((nav) => within(nav).getAllByRole('link').map((link) => [link.textContent, link.getAttribute('href')]));
+    const destinations = [
+      ['Home', '/'],
+      ['Roster', '/roster'],
+      ['Services', '/services'],
+    ];
+    // Rail (desktop): with no selected service the fourth link opens the Runsheet tab.
+    expect(links[0]).toEqual([...destinations, ['Runsheet', '/runsheet']]);
+    // Tab bar (mobile): unchanged, three tabs until a service is selected (#243).
+    expect(links[1]).toEqual(destinations);
   });
 
   it('keeps Services current for a template, which is not a service, until the template closes', () => {
@@ -75,21 +78,22 @@ describe('AppShell navigation', () => {
   });
 
   it.each([
-    ['/', 'Home'],
-    ['/roster', 'Roster'],
-    ['/services/42', 'Services'],
-    ['/services', 'Services'],
-    // The old tab path still works and highlights Services.
-    ['/runsheet', 'Services'],
-  ])('marks only the destination for %p as the current page', (path, label) => {
+    ['/', 'Home', 'Home'],
+    ['/roster', 'Roster', 'Roster'],
+    ['/services/42', 'Services', 'Services'],
+    ['/services', 'Services', 'Services'],
+    // The Runsheet tab's path: the rail's Runsheet link is current; the tab bar has none, so Services.
+    ['/runsheet', 'Runsheet', 'Services'],
+  ])('marks only the destination for %p as the current page', (path, rail, bar) => {
     mockPathname.mockReturnValue(path);
     renderShell();
-    for (const nav of screen.getAllByRole('navigation', { name: 'Main' })) {
-      const current = within(nav)
+    const current = screen.getAllByRole('navigation', { name: 'Main' }).map((nav) =>
+      within(nav)
         .getAllByRole('link')
-        .filter((link) => link.getAttribute('aria-current') === 'page');
-      expect(current.map((link) => link.textContent)).toEqual([label]);
-    }
+        .filter((link) => link.getAttribute('aria-current') === 'page')
+        .map((link) => link.textContent),
+    );
+    expect(current).toEqual([[rail], [bar]]);
   });
 
   it('marks nothing current on a path outside the three destinations', () => {

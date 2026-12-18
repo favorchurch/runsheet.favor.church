@@ -5,6 +5,7 @@ import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import { isValidChannelId } from '@/server-actions/v3/internal/channelAccess';
 import { getServicePlan } from '@/server-actions/v3/plan/getServicePlan';
+import { openedFromHome } from '@/v3/home/homeReturn';
 import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { ConnectedOfflineWorkspace } from '@/v3/offline/ConnectedOfflineWorkspace';
 import { requireV3User } from '@/v3/signin/gate';
@@ -31,8 +32,16 @@ function isChannelId(value: string): boolean {
  * A16: it works offline too (T15), keyed to the signed-in person and the runsheet's campus, with the
  * same per-visit edit state (T21).
  */
-export default async function ServiceWorkspacePage({ params }: { params: Promise<{ channelId: string }> }) {
+export default async function ServiceWorkspacePage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ channelId: string }>;
+  searchParams?: Promise<{ from?: string | string[] }>;
+}) {
   const { channelId } = await params;
+  // A runsheet opened from a Home card goes Back to Home; from anywhere else, Back is Services.
+  const backHref = openedFromHome((await searchParams)?.from) ? '/' : undefined;
   const user = await requireV3User(`/services/${encodeURIComponent(channelId)}`);
   if (!isChannelId(channelId)) return <WorkspaceNoAccess />;
 
@@ -51,6 +60,7 @@ export default async function ServiceWorkspacePage({ params }: { params: Promise
     songs,
     schedule,
     clock: readCampusClock(new Date(), schedule.timeZone),
+    backHref,
   };
   const personId = user?.contact?.id;
   const campus = extractRunsheetCampus(plan.name) ?? runsheetHomeCampus(user);
