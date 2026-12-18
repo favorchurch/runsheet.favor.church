@@ -121,13 +121,25 @@ describe('expandIcalOccurrences', () => {
       expect(expandIcalOccurrences(ical, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-21', '2027-01-22']);
     });
 
+    it('applies a period longer than a year in full', () => {
+      const ical = wrap('DTSTART:20270101T190000\r\nRRULE:FREQ=DAILY\r\nEXDATE:20270101/P368D');
+      expect(expandIcalOccurrences(ical, '2027-01-01', '2028-01-06T00:00:00').map((o) => o.date)).toEqual([
+        '2028-01-04',
+        '2028-01-05',
+        '2028-01-06',
+      ]);
+      const huge = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;UNTIL=20270121T000000\r\nEXDATE:20270120/P99999999999999D');
+      expect(expandIcalOccurrences(huge, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-19']);
+    });
+
     it('excludes a lone DTSTART date', () => {
       expect(expandIcalOccurrences(wrap('DTSTART:20270118T190000\r\nEXDATE:20270118/PT24H'), '2027-01-01')).toEqual([]);
     });
 
     it('ignores malformed values without dropping other dates', () => {
       const ical = wrap('DTSTART:20270118T190000\r\nRRULE:FREQ=DAILY;UNTIL=20270121T000000\r\n' +
-          'EXDATE:garbage,2027-01-19,,/P1D,20270119/garbage,20270119/P,20270119/PT,20270119/P0D,20270120/P1D');
+          'EXDATE:garbage,2027-01-19,,/P1D,20270119/garbage,20270119/P,20270119/PT,20270119/P0D,20270119/P1DT,20270119/P1W2D,' +
+          '20270119/,20271301/P1D,20270132,20270119T250000,20270119Z,20270120/P1D');
       expect(expandIcalOccurrences(ical, '2027-01-01').map((o) => o.date)).toEqual(['2027-01-18', '2027-01-19', '2027-01-21']);
     });
   });
