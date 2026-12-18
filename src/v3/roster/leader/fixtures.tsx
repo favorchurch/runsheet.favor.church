@@ -6,7 +6,7 @@ import '@/v3/ui/campus-menu/campus-menu.css';
 import { assignment, FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond } from '../fixtureData';
 import '../roster.css';
 import { RosterScreen, type RosterScreenProps } from '../RosterScreen';
-import { fixtureLoaders, fixtureScope, LEADER_USER, personIdOf, PRODUCTION, WELCOME_BNE, type FixtureGridMode } from './fixtureData';
+import { fixtureLoaders, fixtureScope, LEADER_TODAY, LEADER_USER, personIdOf, PRODUCTION, WELCOME_BNE, type FixtureGridMode } from './fixtureData';
 import './leader.css';
 import type { LeaderInitial } from './types';
 
@@ -62,6 +62,7 @@ function Leader({
           loaders: fixtureLoaders(grid),
           onEdit: noEdit,
           homeCampus: 'MNL',
+          today: LEADER_TODAY,
           initial: { view, ...initial },
         }}
       />

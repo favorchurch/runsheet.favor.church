@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { LeaderReadResult, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { assignment, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
-import { fixtureGrid, fixtureLoaders, fixtureScope, personIdOf, PRODUCTION } from '../leader/fixtureData';
+import { fixtureGrid, fixtureLoaders, fixtureScope, LEADER_TODAY, personIdOf, PRODUCTION } from '../leader/fixtureData';
 import type { LeaderInitial, LeaderLoaders, OnLeaderEdit } from '../leader/types';
 import { ROSTER_SUB, RosterScreen, type RosterScreenProps } from '../RosterScreen';
 
@@ -35,7 +35,7 @@ function renderLeader({
       respond={fixtureRespond}
       online={online}
       initial={roster}
-      leader={{ scope, loaders, onEdit: edit ? onEdit : undefined, homeCampus: 'MNL', initial }}
+      leader={{ scope, loaders, onEdit: edit ? onEdit : undefined, homeCampus: 'MNL', today: LEADER_TODAY, initial }}
     />,
   );
   return { onEdit, loaders };
@@ -115,13 +115,13 @@ describe('Roster for leaders', () => {
 
   it('keeps Past on offer when a team has only history left', async () => {
     const history = fixtureGrid(PRODUCTION);
-    const pastOnly = { ...history, occurrences: history.occurrences.filter((o) => o.date < FIXTURE_TODAY) };
+    const pastOnly = { ...history, occurrences: history.occurrences.filter((o) => o.date < LEADER_TODAY) };
     renderLeader({ initial: { view: 'team' }, loaders: { grid: () => Promise.resolve({ ok: true, data: pastOnly }) } });
     await settle();
     expect(screen.getByText('No upcoming services')).toBeInTheDocument();
     expect(screen.queryByRole('combobox', { name: 'Date' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Past' }));
-    expect(screen.getByText('Sun 6 Dec')).toBeInTheDocument();
+    expect(screen.getByText('Sun 13 Dec')).toBeInTheDocument();
   });
 
   it('opens on My roster with the personal list, and offers Team grid and Member schedule beside it', async () => {
@@ -157,8 +157,8 @@ describe('Roster for leaders', () => {
       'Audio',
       'Stage manager',
     ]);
-    // Sun 6 Dec is history: hidden until Past.
-    expect(within(table).queryByText('Sun 6 Dec')).not.toBeInTheDocument();
+    // Sun 13 Dec is history: hidden until Past.
+    expect(within(table).queryByText('Sun 13 Dec')).not.toBeInTheDocument();
     expect((screen.getByRole('combobox', { name: 'Date' }) as HTMLSelectElement).value).toBe('2026-12-20');
   });
 
@@ -190,9 +190,9 @@ describe('Roster for leaders', () => {
     const { onEdit } = renderLeader({ initial: { view: 'team' } });
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Past' }));
-    const past = screen.getByText('Sun 6 Dec').closest('th') as HTMLElement;
+    const past = screen.getByText('Sun 13 Dec').closest('th') as HTMLElement;
     expect(past).toHaveClass('v3-lr-old');
-    expect(screen.queryByRole('button', { name: /Sun 6 Dec/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Sun 13 Dec/ })).not.toBeInTheDocument();
     expect(screen.getAllByText(/· Past$/).length).toBe(3);
     fireEvent.change(screen.getByRole('combobox', { name: 'Date' }), { target: { value: '2027-01-10' } });
     expect(screen.getByRole('button', { name: 'Past' })).toHaveAttribute('aria-expanded', 'false');
@@ -213,6 +213,13 @@ describe('Roster for leaders', () => {
     await settle();
     expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
     expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
+  });
+
+  it('shows the campus switch to a leader of one campus too (A10)', async () => {
+    renderLeader({ scope: { ok: true, data: fixtureScope([PRODUCTION]) }, initial: { view: 'team' } });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Campus: Manila' }));
+    expect(screen.getAllByRole('menuitemradio').map((i) => i.textContent)).toEqual(['Manila']);
   });
 
   it('resets team, member, date, Past and Edit when the campus changes', async () => {
@@ -241,7 +248,7 @@ describe('Roster for leaders', () => {
     fireEvent.click(tab('Team grid'));
     await settle();
     expect(grid).toHaveBeenCalledTimes(1);
-    expect(grid).toHaveBeenCalledWith({ groupId: 1, from: '2026-11-15', to: '2027-04-17' });
+    expect(grid).toHaveBeenCalledWith({ groupId: 1, from: '2026-11-16', to: '2027-04-18' });
   });
 
   it('keeps a newer read when an older one lands late', async () => {
@@ -303,7 +310,7 @@ describe('Member schedule', () => {
     const { onEdit } = renderLeader({ initial: { view: 'member', personId: personIdOf(0) } });
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Past' }));
-    const past = screen.getByRole('group', { name: 'Sun 6 Dec' });
+    const past = screen.getByRole('group', { name: 'Sun 13 Dec' });
     expect(past).toHaveClass('v3-lr-old');
     expect(within(past).queryAllByRole('button')).toHaveLength(0);
     expect(within(past).getAllByText(/Sunday (AM|PM)/).length).toBeGreaterThan(0);

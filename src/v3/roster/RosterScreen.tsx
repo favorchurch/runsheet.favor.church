@@ -46,6 +46,11 @@ export interface RosterLeaderProps {
   homeCampus?: RunsheetCampusCode | null;
   /** Fixtures: start in a given view and state. */
   initial?: LeaderInitial;
+  /**
+   * Fixtures: the leader views' campus-local today when it differs from My roster's, so the stamped
+   * renders can show a Sunday as Past while My roster still marks it Today. Defaults to `today`.
+   */
+  today?: string;
 }
 
 export interface RosterScreenProps {
@@ -105,7 +110,7 @@ export function RosterScreen(props: RosterScreenProps) {
   const leader = useLeaderRoster({
     scope: scope?.ok ? scope.data : null,
     loaders: props.leader?.loaders,
-    today: props.today,
+    today: props.leader?.today ?? props.today,
     online,
     homeCampus: props.leader?.homeCampus,
     onEdit: props.leader?.onEdit,
@@ -114,7 +119,8 @@ export function RosterScreen(props: RosterScreenProps) {
   const lead = leader.active;
   const teamView = lead && leader.view !== 'mine';
   const campusAction =
-    lead && leader.campuses.length > 1 && leader.campus ? (
+    // Every leader sees the campus switch next to the avatar, as on every stamped phone render (A10).
+    lead && leader.campus ? (
       <CampusMenu campuses={leader.campuses} value={leader.campus} onChange={leader.setCampus} names={CAMPUS_NAMES} />
     ) : null;
   const workspace = <LeaderSplit leader={leader} aside={null} />;
