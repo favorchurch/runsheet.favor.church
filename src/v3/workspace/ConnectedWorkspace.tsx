@@ -80,6 +80,8 @@ export interface ConnectedWorkspaceProps {
   clock: CampusClock;
   /** The Runsheet tab (no Back, title picker) or a link from Services, Home, Roster or a share. */
   entry?: 'tab' | 'link';
+  /** Where Back goes when the route already knows: '/' for a runsheet opened from Home. Default Services. */
+  backHref?: string;
   /** For the picker, distinguish a chosen service from its automatic fallback. */
   explicitSelection?: boolean;
   /** Today's services on the campus, for the tab's picker. */
@@ -113,7 +115,7 @@ function LiveEditingWorkspace({
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
  * a running service reads first and turns editing on for this visit only (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', explicitSelection = false, services, identity }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity }: ConnectedWorkspaceProps) {
   const router = useRouter();
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
@@ -246,6 +248,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
             actions,
             savedAt,
             entry,
+            backHref,
             live,
             services,
             onPickService,
