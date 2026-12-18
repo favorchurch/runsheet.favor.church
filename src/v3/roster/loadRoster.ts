@@ -2,7 +2,9 @@ import 'server-only';
 
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
+import type { LeaderReadResult, LeaderScope } from '@/lib/v3/roster/leader/leaderTypes';
 import { addIsoDays, campusTimeZone, campusToday } from '@/lib/v3/roster/rosterModel';
+import { getLeaderScope } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import type { AuthUser } from '@/types/AuthUser';
 import { addMonths, CAMPUS_NAMES, monthOf } from './model';
@@ -69,4 +71,17 @@ export async function loadRosterData({ months }: Pick<RosterFrame, 'months'>): P
 export async function loadRoster(user: AuthUser, now: Date = new Date()): Promise<LoadedRoster> {
   const frame = rosterFrame(user, now);
   return { ...frame, data: await loadRosterData(frame) };
+}
+
+/**
+ * Which teams the signed-in person leads, per campus, for the leader views. getLeaderScope reads
+ * leadership from Rock for the signed-in person; Runsheet edit access never makes anyone a leader.
+ * A failed read is null: the person sees My roster alone, as every volunteer does.
+ */
+export async function loadLeaderScope(): Promise<LeaderReadResult<LeaderScope> | null> {
+  try {
+    return await getLeaderScope();
+  } catch {
+    return null;
+  }
 }

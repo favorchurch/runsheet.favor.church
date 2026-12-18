@@ -18,6 +18,8 @@ import { motionFixtures } from '@/v3/motion/fixtures';
 import { reorderFixtures } from '@/v3/live-edit/fixtures';
 import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
+import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
+import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
 import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 
 describe('fixture registry', () => {
@@ -44,6 +46,8 @@ describe('fixture registry', () => {
     reorderFixtures,
     uiFixtures,
     eventFormFixtures,
+    rosterLeaderFixtures,
+    rosterLeaderEditFixtures,
     n267Fixtures,
   };
 
@@ -82,6 +86,18 @@ describe('fixture registry', () => {
     const ids = ['cards-event-create', 'cards-event-suggest', 'cards-event-review'];
     expect(Object.keys(eventFormFixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(eventFormFixtures[id]);
+  });
+
+  it('serves the leader roster renders the visual gate captures', () => {
+    for (const id of ['RL-team-phone', 'RL-team-desktop', 'RL-member-phone', 'RL-beside', 'RL-volunteer']) {
+      expect(rosterLeaderFixtures[id]).toBeDefined();
+      expect(fixtureRegistry[id]).toBe(rosterLeaderFixtures[id]);
+    }
+  });
+
+  it('serves the leader editor renders the visual gate captures', () => {
+    expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused', 'RL-quick-picker', 'RL-quick-actions', 'RL-team-editing', 'RL-member-editing', 'RL-member-blackout', 'RL-independent']));
+    for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
   });
 
   it('serves the contextual Runsheet tab renders N267-services, -upcoming, -live, -ended and the collapsed rails', () => {
