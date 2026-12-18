@@ -1,0 +1,545 @@
+/*
+ * Leader Roster views (R3c): sibling tabs, the compact team/date/Past/Edit row, the Team grid matrix
+ * and Member schedule. Tokens only: literal lengths are 1px hairlines. Selectors start at .v3 so
+ * they outrank v3.css whatever the load order.
+ */
+
+/* Header, tabs, calendar and filters scroll with the page; only the matrix pins its headings. */
+.v3:has(.v3-roster-lead) .v3-top {
+  position: static;
+  height: auto;
+}
+@media (min-width: 1180px) {
+  .v3 .v3-page.v3-roster-lead,
+  .v3:has(.v3-roster-lead) .v3-top {
+    max-width: calc(var(--s7) * 31 + var(--s6));
+  }
+  .v3:has(.v3-roster-lead) .v3-top {
+    padding-inline: var(--s6);
+  }
+}
+/* Phones: the campus button and the title share the bar down to 320. */
+@media (max-width: 419px) {
+  .v3:has(.v3-roster-lead) :is(.v3-top-row, .v3-top-l, .v3-top-r) {
+    gap: var(--s1);
+  }
+  .v3:has(.v3-roster-lead) .v3-top .v3-page-title {
+    font-size: min(var(--t-2xl), 7.5vw);
+  }
+  .v3:has(.v3-roster-lead) .v3-top .v3-top-mark {
+    width: min(calc(var(--s6) + var(--s1)), 9vw);
+    height: min(calc(var(--s6) + var(--s1)), 9vw);
+  }
+  .v3:has(.v3-roster-lead) .v3-top .v3-campus-btn {
+    gap: min(var(--s1), 1vw);
+    padding-inline: min(var(--s2), 1.25vw);
+    font-size: min(var(--t-m), 4.4vw);
+  }
+}
+.v3 .v3-roster-lead .v3-roster-side,
+.v3 .v3-main:has(.v3-roster-lead):has(> .v3-offline-strip) > .v3-offline-strip {
+  position: static;
+}
+
+/* ---------- sibling views ---------- */
+.v3 .v3-lr-tabs {
+  display: flex;
+  gap: var(--s5);
+  border-bottom: 1px solid var(--rule-2);
+  margin-bottom: var(--s4);
+}
+.v3 .v3-lr-tabs button {
+  font-size: var(--t-m);
+  min-height: var(--touch);
+  color: var(--muted);
+  border-bottom: var(--mark) solid transparent;
+  padding: 0 2px;
+}
+.v3 .v3-lr-tabs button[aria-pressed='true'] {
+  color: var(--ink);
+  border-color: var(--ink);
+  font-weight: 700;
+}
+@media (hover: hover) {
+  .v3 .v3-lr-tabs button:hover {
+    background: var(--sunk);
+  }
+}
+@media (max-width: 599px) {
+  .v3 .v3-lr-tabs {
+    gap: var(--s2);
+    justify-content: space-between;
+    margin-top: var(--s1);
+  }
+}
+/* Phones: 14px tabs, easing to 13px by 320 so the three labels keep one line. */
+@media (max-width: 599px) {
+  .v3 .v3-lr-tabs button {
+    font-size: min(calc(var(--t-s) + var(--nudge) / 2), 4.1vw);
+  }
+}
+
+/* ---------- beside layout ---------- */
+.v3 .v3-lr-cal {
+  display: none;
+}
+@media (min-width: 1180px) {
+  .v3 .v3-lr-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) calc(var(--s7) * 7 + var(--s5));
+    gap: var(--s5);
+    align-items: start;
+  }
+  .v3 .v3-lr-cal {
+    display: block;
+  }
+  .v3 .v3-lr-cal h2 {
+    display: flex;
+    align-items: center;
+    min-height: var(--touch);
+    margin-bottom: var(--s4);
+    font-size: var(--t-l);
+    font-weight: 700;
+  }
+  .v3 .v3-lr-cal .v3-roster-cal {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: var(--r2);
+    padding: var(--s4) var(--s4) var(--s5);
+  }
+  .v3 .v3-lr-cal .v3-month {
+    margin-top: 0;
+  }
+}
+
+/* ---------- team, date, Past, Edit ---------- */
+.v3 .v3-lr {
+  container-type: inline-size;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-size: var(--t-m);
+}
+.v3 .v3-lr-filters,
+.v3 .v3-lr-options {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-bottom: var(--s4);
+}
+.v3 .v3-lr-options {
+  margin-top: calc(var(--s2) * -1);
+}
+.v3 .v3-lr .v3-inp {
+  width: auto;
+  min-width: 0;
+  border-color: var(--muted);
+  padding: 0 var(--s2);
+}
+.v3 .v3-lr .v3-lr-team {
+  flex: 1;
+  max-width: calc(var(--s7) * 5 + var(--s1) * 5);
+  font-weight: 700;
+}
+.v3 .v3-lr .v3-lr-date {
+  flex: none;
+  width: calc(var(--s7) * 2 + var(--s3));
+}
+.v3 .v3-lr .v3-lr-who {
+  flex: 1;
+  max-width: calc(var(--s7) * 7 + var(--s5));
+}
+/* The member picker keeps its full size on phones; only the compact row shrinks. */
+.v3 .v3-lr .v3-inp.v3-lr-who {
+  font-size: var(--t-b);
+}
+.v3 .v3-lr-filters .v3-btn {
+  padding: 0 var(--s3);
+  min-width: calc(var(--s7) + var(--s2));
+}
+.v3 .v3-lr-filters .v3-lr-past {
+  gap: var(--s1);
+  border-color: transparent;
+  background: transparent;
+  padding: 0 var(--s1);
+  min-width: 0;
+  font-weight: 400;
+  color: var(--link);
+}
+.v3 .v3-lr-edit {
+  margin-left: auto;
+}
+@container (max-width: 490px) {
+  .v3 .v3-lr-filters {
+    gap: var(--s1);
+  }
+  .v3 .v3-lr .v3-inp {
+    font-size: var(--t-m);
+    padding: 0 var(--s1);
+  }
+  .v3 .v3-lr .v3-lr-date {
+    width: calc(var(--s7) + var(--s6) + var(--s1));
+  }
+  .v3 .v3-lr-filters .v3-btn {
+    font-size: var(--t-s);
+    padding: 0 var(--s2);
+  }
+  .v3 .v3-lr-filters .v3-lr-past {
+    gap: 2px;
+    padding: 0;
+  }
+}
+@container (max-width: 340px) {
+  .v3 .v3-lr .v3-inp {
+    font-size: calc(var(--t-s) + var(--nudge) / 2);
+  }
+  .v3 .v3-lr .v3-lr-date {
+    width: calc(var(--s7) + var(--s5) + var(--s1));
+  }
+  .v3 .v3-lr-filters .v3-btn {
+    min-width: var(--touch);
+    padding: 0 var(--s1);
+  }
+}
+
+/* ---------- board ---------- */
+.v3 .v3-lr-board {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  overflow: clip;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 599px) {
+  .v3 .v3-lr-board {
+    margin-inline: calc(var(--s4) * -1);
+    border-inline: 0;
+    border-radius: 0;
+  }
+}
+.v3 .v3-lr-state {
+  padding: var(--s4);
+  color: var(--muted);
+  line-height: 1.5;
+}
+.v3 .v3-lr-state-t {
+  color: var(--ink);
+  font-weight: 700;
+  margin-bottom: var(--s1);
+}
+.v3 .v3-lr-state .v3-btn {
+  margin-top: var(--s3);
+}
+.v3 .v3-lr-note {
+  margin-top: var(--s3);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-lr-sk-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  min-height: calc(var(--s7) + var(--s6) - var(--s1));
+  padding-right: var(--s4);
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-lr-sk-row:first-child {
+  border-top: 0;
+}
+.v3 .v3-lr-sk-row i,
+.v3 .v3-lr-sk-row b {
+  display: block;
+  background: var(--bg);
+  border-radius: var(--r1);
+}
+.v3 .v3-lr-sk-row i {
+  width: var(--s7);
+  height: calc(var(--s7) + var(--s1));
+  flex: none;
+}
+.v3 .v3-lr-sk-row span {
+  flex: 1;
+  display: grid;
+  gap: var(--s2);
+}
+.v3 .v3-lr-sk-row b {
+  height: var(--s4);
+  width: 55%;
+}
+.v3 .v3-lr-sk-row b + b {
+  height: var(--s3);
+  width: 50%;
+}
+
+/* ---------- Team grid matrix ---------- */
+.v3 .v3-lr-table {
+  overflow: auto;
+  max-height: calc(100dvh - var(--s7) * 2);
+  scroll-padding: calc(var(--s7) * 2 + var(--s3)) 0 0 calc(var(--s7) * 2 + var(--s3));
+}
+@media (max-width: 899px) {
+  .v3 .v3-lr-table {
+    max-height: calc(100dvh - var(--s7) - var(--s5) - var(--s1));
+  }
+}
+.v3 .v3-lr-table:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+.v3 .v3-lr table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: calc(var(--t-s) + var(--nudge) / 2);
+}
+/* Plain selectors: an :is() list compiles to :-webkit-any(), which outranks the th rules below. */
+.v3 .v3-lr td,
+.v3 .v3-lr th {
+  padding: 0;
+  border-right: 1px solid var(--rule);
+  border-top: 1px solid var(--rule);
+  vertical-align: top;
+  text-align: left;
+}
+.v3 .v3-lr thead tr:first-child > th {
+  border-top: 0;
+}
+.v3 .v3-lr td:last-child,
+.v3 .v3-lr th:last-child {
+  border-right: 0;
+}
+.v3 .v3-lr tbody th {
+  vertical-align: middle;
+}
+.v3 .v3-lr th {
+  background: var(--bg);
+  padding: calc(var(--s2) + var(--nudge));
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  min-width: calc(var(--s7) * 2 + var(--s3));
+  max-width: calc(var(--s7) * 2 + var(--s6));
+  font-weight: 700;
+}
+.v3 .v3-lr thead th {
+  top: 0;
+  z-index: 2;
+  background: var(--sunk);
+  vertical-align: middle;
+}
+.v3 .v3-lr thead th[rowspan] {
+  z-index: 5;
+}
+.v3 .v3-lr thead .v3-lr-group {
+  height: calc(var(--s6) + var(--s1) + var(--nudge));
+  padding: 0 var(--s2);
+  left: auto;
+  z-index: 4;
+  background: var(--nav-cur);
+  color: var(--nav-ink);
+  font-size: var(--t-m);
+  white-space: nowrap;
+}
+.v3 .v3-lr-group span {
+  display: inline-block;
+  position: sticky;
+  left: calc(var(--s7) * 2 + var(--s5) - var(--s1));
+}
+.v3 .v3-lr thead .v3-lr-group.v3-lr-old {
+  background: var(--sunk);
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-lr thead .v3-lr-time {
+  left: auto;
+  top: calc(var(--s6) + var(--s1) + var(--nudge));
+  z-index: 2;
+  min-width: calc(var(--s7) * 2 + var(--s6) + var(--s1));
+  padding: var(--s2);
+  font-size: var(--t-b);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+.v3 .v3-lr-time span {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--t-s);
+  color: var(--muted);
+  font-weight: 400;
+  letter-spacing: var(--track-tight);
+}
+.v3 .v3-lr .v3-lr-start {
+  border-left: 1px solid var(--rule-2);
+}
+.v3 .v3-lr td {
+  height: 1px;
+}
+.v3 .v3-lr-cell {
+  position: relative;
+  display: grid;
+  gap: var(--s1);
+  align-content: center;
+  width: 100%;
+  height: 100%;
+  min-height: calc(var(--s7) + var(--s5));
+  padding: calc(var(--s2) + var(--nudge));
+  text-align: left;
+  font-weight: 700;
+}
+.v3 .v3-lr td:has(.v3-lr-gap) {
+  background: var(--accent-soft);
+}
+.v3 .v3-lr-cell.v3-lr-gap {
+  color: var(--accent-text);
+}
+.v3 .v3-lr-gap .v3-tag {
+  color: inherit;
+}
+.v3 .v3-lr-none {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-lr .v3-lr-old,
+.v3 .v3-lr .v3-lr-old .v3-lr-cell,
+.v3 .v3-lr .v3-lr-old .v3-tag {
+  background: var(--bg);
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-lr-entry {
+  display: grid;
+  gap: var(--s1);
+}
+.v3 .v3-lr-entry + .v3-lr-entry {
+  border-top: 1px solid var(--rule);
+  padding-top: var(--s2);
+  margin-top: var(--s1);
+}
+.v3 .v3-lr-cell .v3-tag {
+  padding-right: var(--s3);
+}
+@media (hover: hover) {
+  .v3 button.v3-lr-cell:hover {
+    background: var(--bg);
+  }
+  .v3 button.v3-lr-cell.v3-lr-gap:hover {
+    background: var(--warn-soft);
+  }
+}
+.v3 button.v3-lr-cell:is(:hover, :focus-visible) {
+  box-shadow: inset 0 0 0 1px var(--muted);
+}
+.v3 .v3-lr-cell:focus-visible,
+.v3 .v3-lr-line:focus-visible,
+.v3 .v3-lr-fill:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+
+/* The pencil is a cue inside the one hit target, not a nested button. */
+.v3 .v3-lr-pencil {
+  width: calc(var(--ic-s) + var(--nudge));
+  height: calc(var(--ic-s) + var(--nudge));
+  flex: none;
+  color: var(--nav-bg);
+  opacity: 0;
+  transition: opacity var(--d-fast) var(--ease);
+  pointer-events: none;
+}
+.v3 .v3-lr-cell .v3-lr-pencil {
+  position: absolute;
+  right: calc(var(--s1) + var(--nudge));
+  bottom: var(--s2);
+}
+.v3 :is(.v3-lr-cell, .v3-lr-line):is(:hover, :focus-visible) .v3-lr-pencil {
+  opacity: 1;
+}
+
+/* ---------- Member schedule ---------- */
+.v3 .v3-lr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+  min-height: calc(var(--s7) + var(--s1));
+  padding: var(--s1) var(--s4);
+  background: var(--sunk);
+}
+.v3 .v3-lr-day + .v3-lr-day .v3-lr-head {
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-lr-head h2 {
+  font-size: var(--t-l);
+  font-weight: 700;
+}
+.v3 .v3-lr-old .v3-lr-head {
+  background: var(--bg);
+}
+.v3 .v3-lr .v3-lr-fill {
+  gap: var(--s2);
+  border-color: transparent;
+  background: transparent;
+  padding: 0 var(--s1);
+  margin-right: calc(var(--s1) * -1);
+  color: var(--link);
+  font-weight: 700;
+}
+.v3 .v3-lr-fill .v3-ic {
+  width: calc(var(--ic-s) + var(--nudge));
+}
+.v3 .v3-lr-line {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--row-min);
+  padding: calc(var(--s2) + var(--nudge)) var(--s4);
+  border-top: 1px solid var(--rule);
+  text-align: left;
+  background: var(--surface);
+}
+@media (hover: hover) {
+  .v3 button.v3-lr-line:hover {
+    background: var(--bg);
+  }
+}
+.v3 button.v3-lr-line:focus-visible {
+  background: var(--bg);
+}
+.v3 .v3-lr-duty {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.v3 .v3-lr-duty small,
+.v3 .v3-lr-free {
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+.v3 .v3-lr-duty small {
+  font-weight: 700;
+}
+.v3 .v3-lr-free {
+  padding: var(--s3) var(--s4);
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-lr-blackout {
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--t-s);
+}
+.v3 .v3-lr-line .v3-tag {
+  flex: none;
+}
+@container (min-width: 570px) {
+  .v3 .v3-lr-line,
+  .v3 .v3-lr-head {
+    padding-inline: calc(var(--s4) + var(--s1));
+  }
+  .v3 .v3-lr-line .v3-tag {
+    min-width: calc(var(--s7) * 2 + var(--s4));
+  }
+}
+@container (max-width: 520px) {
+  .v3 .v3-lr-line {
+    gap: var(--s2);
+  }
+}
