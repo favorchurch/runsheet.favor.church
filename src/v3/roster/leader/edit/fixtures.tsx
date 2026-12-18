@@ -8,7 +8,7 @@ import '@/v3/ui/campus-menu/campus-menu.css';
 import { assignment, FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond } from '../../fixtureData';
 import '../../roster.css';
 import { RosterScreen } from '../../RosterScreen';
-import { fixtureGrid, fixtureScope, LEADER_USER, personIdOf, PRODUCTION } from '../fixtureData';
+import { fixtureGrid, fixtureScope, LEADER_TODAY, LEADER_USER, personIdOf, PRODUCTION } from '../fixtureData';
 import '../leader.css';
 import { useLeaderEditing } from '../LeaderWorkspace';
 import type { LeaderEditTarget, LeaderInitial } from '../types';
@@ -168,6 +168,7 @@ function EditScreen({ setup }: { setup: Setup }) {
           loaders,
           onEdit: editing.onEdit,
           homeCampus: 'MNL',
+          today: LEADER_TODAY,
           initial,
         }}
       />
