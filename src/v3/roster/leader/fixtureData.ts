@@ -34,8 +34,14 @@ export const PEOPLE = [
 ];
 export const personIdOf = (index: number) => 101 + index;
 
-/** One past Sunday, then the six sample weeks. */
-export const FIXTURE_DATES = ['2026-12-06', '2026-12-20', '2026-12-27', '2027-01-03', '2027-01-10', '2027-01-17', '2027-01-24'];
+/**
+ * The leader views' today: Monday 14 December, the day after My roster's Sunday 13 December, so
+ * Past opens on Sun 13 Dec as in the stamped past.png while My roster still marks 13 Dec Today.
+ */
+export const LEADER_TODAY = '2026-12-14';
+
+/** One past Sunday (13 Dec, before LEADER_TODAY), then the six sample weeks. */
+export const FIXTURE_DATES = ['2026-12-13', '2026-12-20', '2026-12-27', '2027-01-03', '2027-01-10', '2027-01-17', '2027-01-24'];
 
 export const PRODUCTION: LeaderTeam = { groupId: 1, name: 'Production', campus: 'MNL', timeZone: 'Asia/Manila' };
 export const WELCOME_BNE: LeaderTeam = { groupId: 2, name: 'Welcome', campus: 'BNE', timeZone: 'Australia/Brisbane' };

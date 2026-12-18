@@ -13,8 +13,8 @@ export interface CampusMenuProps<C extends string> {
 }
 
 /**
- * The header campus switch Services uses (building icon, campus, chevron), for a person with more
- * than one campus. Load campus-menu.css with the page. It sits in the page bar before the avatar;
+ * The header campus switch Services uses (building icon, campus, chevron). Services shows it for a
+ * person with more than one campus; Roster shows it for every leader. Load campus-menu.css with the page. It sits in the page bar before the avatar;
  * on desktop the rail keeps the account.
  */
 export function CampusMenu<C extends string>({ campuses, value, onChange, names }: CampusMenuProps<C>) {
