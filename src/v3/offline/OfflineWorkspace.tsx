@@ -13,7 +13,7 @@ import { rowMarks, summarize, type FieldEntry, type FieldSaveTransport, type Fie
 import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
-import { clearUnsaved, loadUnsaved, saveUnsaved, unsavedFrom, unsavedKey, type UnsavedEdit } from '@/v3/sync/unsavedStore';
+import { clearUnsaved, loadUnsaved, saveUnsaved, siteStorage, unsavedFrom, unsavedKey, type UnsavedEdit } from '@/v3/sync/unsavedStore';
 import { Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
@@ -574,14 +574,14 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   const [restore, setRestore] = useState<{ key: string; edits: UnsavedEdit[] } | null>(null);
   const restorable = restore && restore.key === restoreKey ? restore.edits : null;
   useEffect(() => {
-    const found = loadUnsaved(window.localStorage, restoreKey);
+    const found = loadUnsaved(siteStorage(), restoreKey);
     const detailKey = detailColumnKey(plan.columns);
     // What the service already holds as typed was saved after all: nothing to offer.
     const open = found.filter((edit) => {
       const activity = plan.activities.find((a) => a.id === edit.itemId);
       return activity !== undefined && storedValue(activity as PlanActivity, edit.field, detailKey) !== edit.value;
     });
-    if (open.length === 0) clearUnsaved(window.localStorage, restoreKey);
+    if (open.length === 0) clearUnsaved(siteStorage(), restoreKey);
     setRestore({ key: restoreKey, edits: open });
     // Read once per service and person: the plan moves on as saves land.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -592,7 +592,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     if (restorable === null) return;
     const live = unsavedFrom(liveSnapshot);
     const taken = new Set(live.map((edit) => `${edit.itemId}|${edit.field}`));
-    saveUnsaved(window.localStorage, restoreKey, [...live, ...restorable.filter((edit) => !taken.has(`${edit.itemId}|${edit.field}`))]);
+    saveUnsaved(siteStorage(), restoreKey, [...live, ...restorable.filter((edit) => !taken.has(`${edit.itemId}|${edit.field}`))]);
   }, [liveSnapshot, restorable, restoreKey]);
   const restoreEdits = () => {
     const detailKey = detailColumnKey(plan.columns);
@@ -601,13 +601,15 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       const activity = plan.activities.find((a) => a.id === edit.itemId);
       // Typed again this visit: what is on screen now is newer than the offer.
       if (!activity || entries.has(`${edit.itemId}|${edit.field}`)) continue;
-      // Against the value it was typed from: if the service changed since, the save asks Keep mine or Use theirs.
-      liveSync.edit(edit.itemId, edit.field, edit.value, edit.base ?? storedValue(activity as PlanActivity, edit.field, detailKey));
+      // Sent against the value it was typed from, so a change made since asks Keep mine or Use theirs.
+      // Loaded is what the service holds now, so the screen keeps showing the restored value.
+      const current = storedValue(activity as PlanActivity, edit.field, detailKey);
+      liveSync.edit(edit.itemId, edit.field, edit.value, current, edit.base ?? current);
     }
     setRestore({ key: restoreKey, edits: [] });
   };
   const discardEdits = () => {
-    clearUnsaved(window.localStorage, restoreKey);
+    clearUnsaved(siteStorage(), restoreKey);
     setRestore({ key: restoreKey, edits: [] });
   };
 

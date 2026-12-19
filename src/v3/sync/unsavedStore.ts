@@ -22,6 +22,15 @@ const WAITING = new Set(['pending', 'saving', 'failed', 'invalid', 'conflict']);
 /** A guard against a stored value that is not ours. */
 const MAX_EDITS = 200;
 
+/** This browser's site storage, or null where it is blocked (reading it throws there). */
+export function siteStorage(read: () => UnsavedStorage = () => window.localStorage): UnsavedStorage | null {
+  try {
+    return read();
+  } catch {
+    return null;
+  }
+}
+
 export function unsavedKey(personId: number, channelId: number): string {
   return `${PREFIX}${personId}:${channelId}`;
 }
@@ -35,8 +44,9 @@ export function unsavedFrom(snapshot: FieldSyncSnapshot): UnsavedEdit[] {
   return edits;
 }
 
-export function saveUnsaved(storage: UnsavedStorage, key: string, edits: readonly UnsavedEdit[]): void {
+export function saveUnsaved(storage: UnsavedStorage | null, key: string, edits: readonly UnsavedEdit[]): void {
   try {
+    if (!storage) return;
     if (edits.length === 0) storage.removeItem(key);
     else storage.setItem(key, JSON.stringify(edits.slice(0, MAX_EDITS)));
   } catch {
@@ -44,9 +54,9 @@ export function saveUnsaved(storage: UnsavedStorage, key: string, edits: readonl
   }
 }
 
-export function loadUnsaved(storage: UnsavedStorage, key: string): UnsavedEdit[] {
+export function loadUnsaved(storage: UnsavedStorage | null, key: string): UnsavedEdit[] {
   try {
-    const raw = storage.getItem(key);
+    const raw = storage?.getItem(key);
     if (!raw) return [];
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return [];
@@ -66,9 +76,9 @@ export function loadUnsaved(storage: UnsavedStorage, key: string): UnsavedEdit[]
   }
 }
 
-export function clearUnsaved(storage: UnsavedStorage, key: string): void {
+export function clearUnsaved(storage: UnsavedStorage | null, key: string): void {
   try {
-    storage.removeItem(key);
+    storage?.removeItem(key);
   } catch {
     // Nothing to clear.
   }
