@@ -11,6 +11,8 @@ export interface UnsavedEdit {
   field: string;
   /** What the person had typed. */
   value: string;
+  /** The value the service held when it was typed: Restore sends against this, so a change made since still asks. */
+  base: string | null;
 }
 
 export type UnsavedStorage = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
@@ -28,7 +30,7 @@ export function unsavedKey(personId: number, channelId: number): string {
 export function unsavedFrom(snapshot: FieldSyncSnapshot): UnsavedEdit[] {
   const edits: UnsavedEdit[] = [];
   for (const entry of snapshot.entries.values()) {
-    if (WAITING.has(entry.state)) edits.push({ itemId: entry.itemId, field: entry.field, value: entry.value });
+    if (WAITING.has(entry.state)) edits.push({ itemId: entry.itemId, field: entry.field, value: entry.value, base: entry.base });
   }
   return edits;
 }
@@ -50,14 +52,15 @@ export function loadUnsaved(storage: UnsavedStorage, key: string): UnsavedEdit[]
     if (!Array.isArray(parsed)) return [];
     return parsed
       .filter(
-        (edit): edit is UnsavedEdit =>
+        (edit) =>
           typeof edit === 'object' &&
           edit !== null &&
-          Number.isSafeInteger((edit as UnsavedEdit).itemId) &&
-          typeof (edit as UnsavedEdit).field === 'string' &&
-          typeof (edit as UnsavedEdit).value === 'string',
+          Number.isSafeInteger(edit.itemId) &&
+          typeof edit.field === 'string' &&
+          typeof edit.value === 'string' &&
+          (edit.base === null || typeof edit.base === 'string'),
       )
-      .slice(0, MAX_EDITS);
+      .slice(0, MAX_EDITS) as UnsavedEdit[];
   } catch {
     return [];
   }
