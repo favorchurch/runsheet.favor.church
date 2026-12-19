@@ -218,6 +218,28 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   return next;
 }
 
+/** A song key at the end of a title, as planners type it: "Manger Throne (B)", "(Eb)", "(F#m)". */
+const TITLE_KEY = /^(.*\S)\s+\(([A-G](?:#|b|♯|♭)?m?)\)$/;
+
+/**
+ * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The brackets
+ * stay in the text for screen readers and copy, only hidden from sight.
+ */
+function TitleWithKey({ title }: { title: string }) {
+  const parts = TITLE_KEY.exec(title);
+  if (!parts) return <>{title}</>;
+  return (
+    <>
+      {parts[1]}{' '}
+      <span className="v3-act-key">
+        <span className="v3-vh">(</span>
+        {parts[2]}
+        <span className="v3-vh">)</span>
+      </span>
+    </>
+  );
+}
+
 function changeLine(change: WorkspaceChange): string {
   return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
 }
@@ -982,7 +1004,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const open = expanded.has(activity.id);
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
-    const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+    const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
     const editor = editingBy?.[activity.id];
     const title = editor ? (
@@ -1094,8 +1116,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       </li>
     ) : null;
 
+  const showTip = hint.tip && canEdit && !reorder.active;
+  const nowShown = Boolean(clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd);
+  // Before the service, the campus time and the first-use tip share one row above the list (Dec 2026
+  // prototype). The tip never shows while the service runs, so the time line keeps its place then.
+  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes)) : null;
   const nowLine =
-    clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd ? (
+    clock && nowShown && !tipWithTime ? (
       <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
         <span>{campusTimeLine(clock.minutes, campusName ?? '', elapsed)}</span>
@@ -1120,10 +1147,18 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
-          {hint.tip && canEdit && !reorder.active ? (
-            <div className="v3-ws-tip" role="note">
-              <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />
-              <span>{HINT_TIPS.activities}</span>
+          {showTip ? (
+            <div className="v3-ws-tip" role="note" data-time={tipWithTime ? '' : undefined}>
+              {tipWithTime ? <ClockIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />}
+              <span>
+                {tipWithTime ? (
+                  <span className="v3-ws-tip-now">
+                    <b>{tipWithTime}</b>
+                    {campusName ? ` ${campusName} time` : ''} ·{' '}
+                  </span>
+                ) : null}
+                <span>{HINT_TIPS.activities}</span>
+              </span>
               <button type="button" className="v3-ws-tip-ok" onClick={hint.dismiss}>
                 Got it
               </button>

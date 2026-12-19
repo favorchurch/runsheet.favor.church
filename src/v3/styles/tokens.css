@@ -212,6 +212,9 @@
   --cmp-when-pt: 3px;
   /* the View button's dot when a team view other than All is on */
   --fab-dot: 10px;
+  /* the timeline's song key badge, and Favor Sans word spacing in the content */
+  --key-pad: 6px;
+  --tc-ws-favor: -0.05em;
 
   /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
   --home-card-r: 16px;

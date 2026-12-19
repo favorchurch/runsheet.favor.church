@@ -27,6 +27,21 @@ import type { TimeChange } from './reorder';
 import type { DragStart } from './reorderDrag';
 import { useLongPress } from './useLongPress';
 
+/** An activity with no length reads as a dash, its "0 min" kept for screen readers (Dec 2026 prototype). */
+const NO_TIME = '0 min';
+
+/** "10:00 AM" with a smaller, muted AM or PM (Dec 2026 prototype); the text reads the same. */
+function Clock({ time }: { time: string }) {
+  const parts = /^(\d{1,2}:\d{2}) ([AP]M)$/.exec(time);
+  if (!parts) return <>{time}</>;
+  return (
+    <>
+      {parts[1]}
+      <span className="v3-act-ap"> {parts[2]}</span>
+    </>
+  );
+}
+
 /** Which side of the row is open: start = swiped right (Edit), end = swiped left (Duplicate, Delete). */
 export type SwipeSide = 'start' | 'end';
 
@@ -462,8 +477,19 @@ export function ActivityItem(props: ActivityItemProps) {
           onKeyDown={reorder?.onKeyDown}
         >
           <span className="v3-act-time">
-            <span className="v3-act-start">{start}</span>
-            <span className="v3-act-dur">{duration}</span>
+            <span className="v3-act-start">
+              <Clock time={start} />
+            </span>
+            <span className="v3-act-dur">
+              {duration === NO_TIME ? (
+                <>
+                  <span aria-hidden="true">–</span>
+                  <VisuallyHidden>{duration}</VisuallyHidden>
+                </>
+              ) : (
+                duration
+              )}
+            </span>
           </span>
           <span>
             <span className="v3-act-title">

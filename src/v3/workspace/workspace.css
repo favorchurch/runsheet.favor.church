@@ -1238,3 +1238,96 @@
     padding-right: var(--s2);
   }
 }
+
+/* ================= Timeline spacing (Rico's mobile prototype, Dec 2026, "keep it") ================= */
+/* times in Inter with tabular figures, a smaller muted AM or PM; no length reads as a dash */
+.v3 .v3-ws-list .v3-act-start {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1;
+}
+.v3 .v3-ws-list .v3-act-ap {
+  font-size: max(var(--tc-xs), var(--t-xs));
+  font-weight: 400;
+  color: var(--muted);
+}
+/* small muted text never goes under 12px, whatever the text size */
+.v3 .v3-ws-list .v3-act-dur,
+.v3 .v3-ws-list .v3-act-chg,
+.v3 .v3-ws-list .v3-act-sub:not(:has(> .v3-ws-lens)) {
+  font-size: max(var(--tc-xs), var(--t-s));
+}
+/* a song key typed at the end of a title reads as a small outlined badge */
+.v3 .v3-act-key {
+  display: inline-block;
+  margin-left: var(--s1);
+  padding: 0 var(--key-pad);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 2px;
+}
+.v3 .v3-act-title .v3-act-key {
+  align-self: center;
+}
+/* a team's note in its view reads up to four lines */
+.v3 .v3-ws-list .v3-act-sub:has(> .v3-ws-lens) {
+  -webkit-line-clamp: 4;
+}
+/* Favor Sans sets wide word gaps: a touch tighter in the content */
+html:not([data-tc-font='inter']) .v3 .v3-ws-list,
+html:not([data-tc-font='inter']) .v3 .v3-bk-grid tbody,
+html:not([data-tc-font='inter']) .v3 .v3-cmp-tb tbody {
+  word-spacing: var(--tc-ws-favor);
+}
+/* the expanded row's labels and team note labels: small capitals */
+.v3 .v3-ws-list .v3-ws-lab,
+.v3 .v3-ws-list .v3-ws-team dt {
+  font-size: var(--tc-xs);
+  font-weight: 700;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.v3 .v3-ws-list .v3-ws-lab {
+  margin-bottom: var(--s1);
+}
+/* the first-use tip and the campus time share one row before the service */
+.v3 .v3-ws-tip[data-time] {
+  min-height: var(--touch);
+  padding-top: 0;
+  padding-bottom: 0;
+  color: var(--muted);
+}
+.v3 .v3-ws-tip-now b {
+  color: var(--ink);
+  font-weight: 700;
+}
+@media (max-width: 599px) {
+  /* team notes stack: the team over its note */
+  .v3 .v3-ws-list .v3-ws-team > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+  }
+}
+@media (max-width: 1179px) {
+  /* key roles in the disclosure: the role, small and muted, above the name */
+  .v3 .v3-ws-disc .v3-ws-roles li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    align-items: start;
+    min-height: 0;
+    padding: var(--s2) 0;
+  }
+  .v3 .v3-ws-disc .v3-ws-roles .v3-r,
+  .v3 .v3-ws-disc .v3-ws-roles .v3-r .v3-ws-rock {
+    font-size: var(--t-s);
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .v3 .v3-ws-disc .v3-ws-role-n {
+    font-weight: 400;
+  }
+}
