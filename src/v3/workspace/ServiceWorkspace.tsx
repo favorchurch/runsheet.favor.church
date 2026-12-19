@@ -66,6 +66,8 @@ import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
 import { useHeld, useSwipeRows } from './useSwipeRows';
 import { TypeControls } from '@/v3/type-controls/TypeControls';
+import { CompareTable } from '@/v3/actions/CompareTable';
+import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
 
 /**
@@ -118,8 +120,11 @@ export interface ServiceWorkspaceProps {
   presence?: ReactNode;
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
-  /** Opens compare from the Timeline / Bulk edit row (issue 300). */
-  onCompare?: () => void;
+  /**
+   * Issue 303 (Rico's compare R4): the same-day compare toggles in the second bar. A pressed toggle
+   * shows the compare table in place of the timeline or the grid, under the same header.
+   */
+  compare?: CompareSet;
   /** Work still on its way to Rock, for the Finish editing toast. */
   pending?: PendingWork;
   /** Sends values still waiting out their typing pause (before another service replaces this one). */
@@ -278,6 +283,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editorAllowed = plan.canEdit && !readFirst;
   // #305: view-only people may switch to the table too; theirs renders read-only.
   const viewer = !plan.canEdit;
+  // Issue 303: compare shows in place of the timeline or grid while another service is toggled on.
+  // Reading a running service has no toggles, so it never shows compare.
+  const compare = props.compare;
+  const comparing = Boolean(compare?.active) && !readFirst;
   const bulk = (editorAllowed || viewer) && props.layout === 'bulk' && props.renderBulk !== undefined;
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);
@@ -544,6 +553,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     focusToggle.current = true;
     live?.setEditing(false);
     setEditingId(null);
+    compare?.clear();
     if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
     setToast({ message: finishEditingMessage(props.pending) });
     setAnnouncement(EDITING_OFF);
@@ -789,7 +799,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // T21: the workspace bar (13.3). Planners get the full bar; view-only people only the Timeline / Table switch (#305).
   const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
-  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  const compareToggles = Boolean(compare && compare.toggles.length > 0);
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: reorder.moves,
@@ -812,14 +823,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
         onLayoutChange={layoutSwitch}
-        onCompare={layoutSwitch ? props.onCompare : undefined}
+        compare={compare}
         onEdit={startEditing}
         onFinish={finishEditing}
         toggleRef={toggleRef}
@@ -829,7 +840,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // 14.21 T5: a planner reading a running service also finds Edit first in the More menu, at every width.
   // 14.5: Reorder activities, after Export PDF. Planners with editing on, when there is something to reorder.
   const reorderItem: MenuItem | null =
-    canEdit && !bulk && !reorder.active && rows.length > 1
+    canEdit && !bulk && !comparing && !reorder.active && rows.length > 1
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => reorder.start() }
       : null;
   const menuBase = props.moreItems ?? [];
@@ -884,6 +895,30 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
     </header>
   );
+
+  // Issue 303 (Rico's compare R4): compare under the same header and bar, the whole run of each
+  // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
+  if (comparing && compare) {
+    const openService = (id: number) => {
+      if (id === plan.channelId) {
+        compare.clear();
+        return;
+      }
+      props.flushSaves?.();
+      window.location.assign(`/services/${id}`);
+    };
+    return (
+      <div className="v3-ws v3-ws-cmp" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
+        {header}
+        <section className="v3-ws-cmp-body" aria-label="Compare">
+          <CompareTable slots={compare.slots} self={compare.self} viewId={viewId} songTitle={compare.songTitle} onOpen={openService} onRetry={compare.retry} />
+        </section>
+        <ViewSelector value={viewId} onChange={changeView} />
+        <TypeControls />
+        {toastEl}
+      </div>
+    );
+  }
 
   // T11: bulk edit under the same header. T22: on every width, with the same View button and team
   // selection as the timeline (13.6) and the campus time row of a running service (13.5).

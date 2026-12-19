@@ -203,10 +203,13 @@
   --cmp-fab-room: 96px;
   --cmp-hatch: 7px;
   --cmp-hatch-step: 8px;
-  --switch-w: 36px;
-  --switch-h: 20px;
-  --switch-knob: 14px;
-  --switch-travel: 18px;
+  /* Compare as one table in the workspace (issue 303, Rico compare R4, Dec 2026 prototype) */
+  --cmp-lab-phone: 84px;
+  --cmp-col-min: 120px;
+  --cmp-len-ink: #5f6a5e;
+  --cmp-lab-bg: #f1f5ef;
+  --cmp-chip-bar-h: 40px;
+  --cmp-when-pt: 3px;
 
   /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
   --home-card-r: 16px;

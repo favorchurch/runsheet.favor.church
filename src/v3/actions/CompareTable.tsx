@@ -1,0 +1,444 @@
+'use client';
+
+import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { Fragment, useMemo, type CSSProperties, type ReactNode } from 'react';
+import { Button, VisuallyHidden, cx } from '@/v3/ui';
+import type { TeamViewId } from '@/v3/workspace/model';
+import {
+  buildComparison,
+  compactName,
+  compactTime,
+  shortName,
+  type CompareCell,
+  type CompareRow,
+  type CompareService,
+  type CompareSlot,
+  type OkCell,
+} from './compareModel';
+import { diffBlocks, sameTokens, type Fmt, type Tok, type TokDiff } from './richDiff';
+import { compareLabel } from './useCompareSet';
+
+function wrapFormat(fmt: Fmt, child: ReactNode, key: number): ReactNode {
+  switch (fmt.tag) {
+    case 'strong':
+      return <strong key={key}>{child}</strong>;
+    case 'em':
+      return <em key={key}>{child}</em>;
+    case 'u':
+      return <u key={key}>{child}</u>;
+    case 's':
+      return <s key={key}>{child}</s>;
+    case 'code':
+      return <code key={key}>{child}</code>;
+    case 'mark':
+      return (
+        <mark key={key} style={fmt.color ? { backgroundColor: fmt.color } : undefined}>
+          {child}
+        </mark>
+      );
+    default:
+      return (
+        <span key={key} style={fmt.color ? { color: fmt.color } : undefined}>
+          {child}
+        </span>
+      );
+  }
+}
+
+const fmtKey = (f: readonly Fmt[]) => f.map((x) => x.tag + (x.color ?? '')).join(',');
+
+/** Words with their formatting: tokens of the same formatting read as one stretch. */
+function Words({ toks }: { toks: readonly Tok[] }) {
+  const segments: Array<{ f: Fmt[]; text: string; sp: boolean }> = [];
+  toks.forEach((k, i) => {
+    const last = segments[segments.length - 1];
+    if (last && fmtKey(last.f) === fmtKey(k.f)) last.text += (i > 0 && k.sp ? ' ' : '') + k.t;
+    else segments.push({ f: k.f, text: k.t, sp: i > 0 && k.sp });
+  });
+  return (
+    <>
+      {segments.map((s, i) => (
+        <Fragment key={i}>
+          {s.sp ? ' ' : ''}
+          {s.f.reduce<ReactNode>((child, fmt, at) => wrapFormat(fmt, child, at), s.text)}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/**
+ * One value as this service has it, the words that differ from the reference highlighted (design C2).
+ * Removed words are not shown: the reference's own column already reads them (Rico, compare R4).
+ */
+export function Diff({ d }: { d: TokDiff }) {
+  const blocks = diffBlocks({
+    ...d,
+    ops: d.ops.filter((op) => op.op !== 'del'),
+  });
+  const inner = (runs: ReturnType<typeof diffBlocks>[number]['runs']) =>
+    runs.map((run, i) => (
+      <Fragment key={i}>
+        {run.lead ? ' ' : null}
+        {run.kind === 'ins' ? (
+          <ins className="v3-cmp-n">
+            <VisuallyHidden>Added: </VisuallyHidden>
+            <Words toks={run.toks} />
+          </ins>
+        ) : (
+          <Words toks={run.toks} />
+        )}
+      </Fragment>
+    ));
+  if (!d.hasList) {
+    return (
+      <>
+        {blocks.map((b, i) => (
+          <Fragment key={i}>
+            {i > 0 ? ' ' : ''}
+            {inner(b.runs)}
+          </Fragment>
+        ))}
+      </>
+    );
+  }
+  const out: ReactNode[] = [];
+  let list: { type: 'ul' | 'ol'; items: ReactNode[] } | null = null;
+  const close = () => {
+    if (!list) return;
+    const List = list.type;
+    out.push(<List key={out.length}>{list.items}</List>);
+    list = null;
+  };
+  blocks.forEach((b, i) => {
+    if (b.li) {
+      if (list && list.type !== b.li) close();
+      if (!list) list = { type: b.li, items: [] };
+      list.items.push(<li key={i}>{inner(b.runs)}</li>);
+    } else {
+      close();
+      out.push(<p key={'p' + i}>{inner(b.runs)}</p>);
+    }
+  });
+  close();
+  return <>{out}</>;
+}
+
+function Tags({ tags }: { tags: readonly string[] }) {
+  if (tags.length === 0) return null;
+  return (
+    <span className="v3-cmp-tags">
+      {tags.map((tag) => (
+        <span key={tag} className="v3-cmp-tag">
+          <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic-s" />
+          {tag}
+        </span>
+      ))}
+    </span>
+  );
+}
+
+/** A value as the cell shows it: the differing words highlighted, or the value as it is. */
+function Val({ cell, field }: { cell: OkCell; field: string }) {
+  if (field === 'duration') {
+    if (!cell.differs.duration) return <>{tightDuration(cell.values.duration)}</>;
+    // A differing duration is wholly highlighted (Rico R3, AC16).
+    return (
+      <ins className="v3-cmp-n">
+        <VisuallyHidden>Differs: </VisuallyHidden>
+        {tightDuration(cell.values.duration)}
+      </ins>
+    );
+  }
+  const d = cell.diffs[field];
+  if (d?.changed) return <Diff d={d} />;
+  const toks = cell.toks[field] ?? [];
+  return toks.length ? <Diff d={sameTokens(toks)} /> : null;
+}
+
+const filled = (cell: OkCell, field: string) => (cell.toks[field]?.length ?? 0) > 0 || Boolean(cell.diffs[field]?.changed);
+
+/** "15 min" kept on one line with a narrow no-break space; no time at all reads as a dash. */
+export function tightDuration(duration: string): string {
+  return duration === '0 min' ? '–' : duration.replace(/ min$/, '\u202Fmin');
+}
+
+function Skeleton() {
+  return <i className="v3-cmp-sk v3-cmp-sk-b" />;
+}
+
+/** A service's column heading: its name (a link that opens it), time and day, and how its read went. */
+export function Head({
+  slot,
+  onOpen,
+  onRetry,
+  onRemove,
+  canRemove = false,
+}: {
+  slot: CompareSlot;
+  onOpen: () => void;
+  onRetry: () => void;
+  /** The full-screen compare removes a service here; the workspace uses its toggles instead. */
+  onRemove?: () => void;
+  canRemove?: boolean;
+}) {
+  const { service } = slot;
+  return (
+    <div className="v3-cmp-head">
+      <div className="v3-cmp-head-t">
+        <a
+          href={`/services/${service.channelId}`}
+          title="Open this service"
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            onOpen();
+          }}
+        >
+          <span>{service.title || 'Service'}</span>
+          <ArrowTopRightOnSquareIcon aria-hidden="true" className="v3-ic-s" />
+        </a>
+        <span className="v3-cmp-head-s">{[service.time, service.day].filter(Boolean).join(' · ')}</span>
+        {slot.status === 'loading' ? (
+          <span className="v3-cmp-head-s" role="status">
+            <ArrowPathIcon aria-hidden="true" className="v3-ic-s v3-cmp-spin" />
+            Reading this service
+          </span>
+        ) : null}
+        {slot.status === 'failed' ? (
+          <>
+            <span className="v3-cmp-head-s v3-cmp-bad" role="alert">
+              Could not read this service.
+            </span>
+            <Button variant="quiet" className="v3-cmp-retry" onClick={onRetry}>
+              Try again
+            </Button>
+          </>
+        ) : null}
+      </div>
+      {onRemove ? (
+        <button
+          type="button"
+          className="v3-btn v3-btn-icon"
+          aria-label={`Remove ${compareLabel(service)} from compare`}
+          disabled={!canRemove}
+          onClick={onRemove}
+        >
+          <XMarkIcon aria-hidden="true" className="v3-ic" />
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
+/** "Not in 10AM": a service that does not have the activity, named as its toggle is. */
+function notIn(cell: CompareCell, reference: CompareService): string {
+  return 'Not in ' + compactName(cell.service, reference);
+}
+
+/**
+ * One activity: a green band with its title and tag, then, in the same band and the table's own
+ * columns, its length under the field labels and each service's start time (no Start row). Then a
+ * row per field: a value the same everywhere is one cell across, a differing one has a cell per
+ * service with the changed words highlighted (design AC23, Rico compare R4).
+ */
+function ActivityRows({ row, n, reference }: { row: CompareRow; n: number; reference: CompareService }) {
+  const lines: Array<{ key: string; label: string }> = [];
+  if (row.titleDiffers) lines.push({ key: 'title', label: 'Title' });
+  for (const field of row.fields) {
+    if (field.key === 'duration') {
+      if (!row.same.duration) lines.push(field);
+    } else if (row.present.some((cell) => filled(cell, field.key))) lines.push(field);
+  }
+  const allOk = row.cells.every((cell) => cell.status === 'ok');
+  const ref = row.present[0];
+  return (
+    <>
+      <tr className="v3-cmp-band">
+        <th colSpan={n + 1} scope="colgroup">
+          <div>
+            <span className="v3-cmp-tt">{row.title}</span>
+            <Tags tags={row.tags} />
+          </div>
+        </th>
+      </tr>
+      {row.uncertain ? (
+        <tr className="v3-cmp-when">
+          <td colSpan={n + 1} className="v3-cmp-pairnote">
+            Paired by its place in the order. The titles are only partly the same.
+          </td>
+        </tr>
+      ) : null}
+      <tr className="v3-cmp-when">
+        <td className="v3-cmp-f v3-cmp-len">
+          {ref && row.same.duration ? (
+            <>
+              <VisuallyHidden>Length </VisuallyHidden>
+              {tightDuration(ref.values.duration)}
+            </>
+          ) : null}
+        </td>
+        {row.cells.map((cell) => (
+          <td key={cell.service.channelId} className="v3-cmp-at">
+            {cell.status === 'ok' ? (
+              <>
+                <VisuallyHidden>Starts </VisuallyHidden>
+                {cell.start}
+                {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
+              </>
+            ) : cell.status === 'missing' ? (
+              <span className="v3-cmp-none">{notIn(cell, reference)}</span>
+            ) : cell.status === 'loading' ? (
+              <Skeleton />
+            ) : null}
+          </td>
+        ))}
+      </tr>
+      {lines.map((line) => {
+        const shared = allOk && row.cells.length > 1 && line.key !== 'title' && row.same[line.key];
+        return (
+          <tr key={line.key} className="v3-cmp-fr">
+            <th className="v3-cmp-f" scope="row">
+              {line.label}
+            </th>
+            {shared ? (
+              <td className="v3-cmp-rt v3-cmp-one" colSpan={row.cells.length}>
+                <Val cell={row.present[0]} field={line.key} />
+              </td>
+            ) : (
+              row.cells.map((cell) => {
+                const key = cell.service.channelId;
+                if (cell.status === 'loading') {
+                  return (
+                    <td key={key}>
+                      <Skeleton />
+                    </td>
+                  );
+                }
+                if (cell.status === 'failed') return <td key={key} className="v3-cmp-tfail" />;
+                if (cell.status === 'missing') {
+                  return (
+                    <td key={key} className="v3-cmp-none">
+                      <span aria-hidden="true">—</span>
+                      <VisuallyHidden>{notIn(cell, reference)}</VisuallyHidden>
+                    </td>
+                  );
+                }
+                if (line.key === 'title') {
+                  const changed = Boolean(cell.titleDiff?.changed);
+                  return (
+                    <td key={key} className={changed ? 'v3-cmp-d' : undefined}>
+                      <b>{changed && cell.titleDiff ? <Diff d={cell.titleDiff} /> : cell.title}</b>
+                    </td>
+                  );
+                }
+                const changed = cell.differs[line.key];
+                return (
+                  <td key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')}>
+                    {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <span className="v3-muted">Empty</span>}
+                  </td>
+                );
+              })
+            )}
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+export interface CompareTableProps {
+  slots: readonly CompareSlot[];
+  /** This service: the toggles and "Not in" name others against it. */
+  self: CompareService;
+  viewId: TeamViewId;
+  songTitle: (songId: number) => string;
+  onOpen: (channelId: number) => void;
+  onRetry: (channelId: number) => void;
+  /** The full-screen compare removes a service from its column heading. */
+  onRemove?: (channelId: number) => void;
+}
+
+/**
+ * Compare as one table (issue 303, Rico's compare R4): the whole run of every service in compare,
+ * activity by activity in order, never filtered. Values are diffed word by word against the first
+ * service that has the activity, and only what differs is highlighted. Read only.
+ */
+export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, onRemove }: CompareTableProps) {
+  const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
+  const n = slots.length;
+  const total = comparison.rows.length;
+  const differing = comparison.differCount;
+  const base = comparison.ready[0] ?? self;
+  const baseName = compactTime(base.time);
+  const loadingSlot = slots.find((slot) => slot.status === 'loading');
+  const others = comparison.ready.slice(1);
+
+  let strip: ReactNode;
+  if (comparison.ready.length < 2) {
+    strip = loadingSlot ? <span>Reading {shortName(loadingSlot.service)}.</span> : <span>Nothing to compare yet.</span>;
+  } else if (differing === 0) {
+    strip = (
+      <span>
+        <b>No differences.</b> These {comparison.ready.length} services match.
+      </span>
+    );
+  } else {
+    strip = (
+      <>
+        <span>
+          <b>
+            {differing} of {total}
+          </b>{' '}
+          activities differ from {baseName}
+          <span className="v3-cmp-long">, or from the first service that has the activity</span>.
+        </span>
+        <span className="v3-cmp-key">
+          <span className="v3-cmp-hlkey">Highlighted</span> = different {others.length === 1 ? 'in ' + compactName(others[0], base) : 'from ' + baseName}
+        </span>
+      </>
+    );
+  }
+
+  return (
+    <div className="v3-cmp-t" style={{ '--n': n } as CSSProperties}>
+      <div className="v3-cmp-strip" role="status">
+        {strip}
+      </div>
+      <div className="v3-cmp-xs">
+        <table className="v3-cmp-tb">
+          <colgroup>
+            <col className="v3-cmp-f" />
+            {slots.map((slot) => (
+              <col key={slot.service.channelId} />
+            ))}
+          </colgroup>
+          <thead>
+            <tr>
+              <th className="v3-cmp-f" scope="col">
+                <VisuallyHidden>Field</VisuallyHidden>
+              </th>
+              {slots.map((slot) => (
+                <th key={slot.service.channelId} scope="col">
+                  <Head
+                    slot={slot}
+                    onOpen={() => onOpen(slot.service.channelId)}
+                    onRetry={() => onRetry(slot.service.channelId)}
+                    onRemove={onRemove ? () => onRemove(slot.service.channelId) : undefined}
+                    canRemove={n > 1}
+                  />
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {comparison.rows.map((row) => (
+              <ActivityRows key={row.key} row={row} n={n} reference={self} />
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <p className="v3-cmp-end">Read only. To change something, open that service.</p>
+    </div>
+  );
+}

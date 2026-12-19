@@ -78,7 +78,7 @@ export function D11Compare() {
 
 /**
  * D11 diff (issue 323): Compare on the design fixture. Query as the prototype: with=b,c (services
- * after 9AM: b 11AM, c 4PM, d 6:30PM, e last week, f BNE), l=timeline|table, diff=1,
+ * after 9AM: b 11AM, c 4PM, d 6:30PM, e last week, f BNE),
  * s=loading|failed|same, y=scroll px.
  */
 export function D11CompareDiff() {
@@ -107,7 +107,7 @@ export function D11CompareDiff() {
         offline={false}
         onClose={noNavigation}
         onOpen={noNavigation}
-        initial={{ with: ids, layout: query.get('l') === 'table' ? 'table' : 'timeline', diffOnly: query.get('diff') === '1' }}
+        initial={{ with: ids }}
       />
     </div>
   );

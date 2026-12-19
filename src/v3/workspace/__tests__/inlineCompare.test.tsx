@@ -1,0 +1,91 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { fixtureActions } from '../fixtures/data';
+import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+
+configure({ asyncUtilTimeout: 5000 });
+
+const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
+const ELEVEN = 'MNL Sunday Service · 11:00 AM · today';
+
+/** The workspace with the same compare set the real route hands it (ServiceActionsHost). */
+function Workspace({ plan, ...props }: Partial<ServiceWorkspaceProps> & { plan: ServicePlan }) {
+  const compare = useCompareSet({ plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+  return <ServiceWorkspace {...HEADING} offline={false} {...props} plan={plan} compare={compare} />;
+}
+
+function setup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
+  const plan = sourcePlan(canEdit);
+  const onLayoutChange = jest.fn();
+  const utils = render(
+    <Workspace
+      plan={plan}
+      actions={canEdit ? fixtureActions(plan) : undefined}
+      renderBulk={() => <p>grid</p>}
+      onLayoutChange={onLayoutChange}
+      layout="timeline"
+      {...over}
+    />,
+  );
+  return { ...utils, onLayoutChange };
+}
+
+const toggles = () => screen.findByRole('group', { name: 'Services on the same day' });
+const layoutIcons = () => within(screen.getByRole('group', { name: 'Workspace layout' })).getAllByRole('button');
+
+describe('compare in the workspace (issue 303, Rico compare R4)', () => {
+  it('puts the same-day toggles in the second bar; a toggle shows the whole run as one table in place of the timeline', async () => {
+    setup();
+    const group = await toggles();
+    await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['11AM', '4PM']));
+    expect(group).toHaveTextContent(/^9AM with/);
+    expect(screen.queryByRole('button', { name: 'Compare' })).not.toBeInTheDocument();
+    expect(layoutIcons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'false']);
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent('3 of 13 activities differ from 9AM'));
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    const table = screen.getByRole('table');
+    expect(table.querySelectorAll('tr.v3-cmp-band')).toHaveLength(13);
+    expect(screen.queryByRole('switch', { name: 'Differences only' })).not.toBeInTheDocument();
+    expect(document.querySelectorAll('del')).toHaveLength(0);
+    // Neither layout is pressed while comparing; the header stays.
+    expect(layoutIcons().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'false']);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
+  });
+
+  it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
+    const { onLayoutChange } = setup();
+    const group = await toggles();
+    const eleven = await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
+    fireEvent.click(eleven);
+    await screen.findByRole('table');
+    fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + ELEVEN + ' from compare' }));
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    expect(onLayoutChange).toHaveBeenLastCalledWith('timeline');
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+
+    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await screen.findByRole('table');
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    expect(onLayoutChange).toHaveBeenLastCalledWith('bulk');
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  });
+
+  it('gives view-only people the toggles too, beside Timeline and Table', async () => {
+    setup({}, false);
+    const group = await toggles();
+    await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
+    expect(layoutIcons().map((b) => b.getAttribute('aria-label'))).toEqual(['Timeline', 'Table']);
+  });
+});

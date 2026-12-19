@@ -13,7 +13,8 @@ html[data-tc-size='2'] .v3 { --tc: 1.25; }
 html[data-tc-size='3'] .v3 { --tc: 1.5; }
 
 .v3 .v3-ws-list,
-.v3 .v3-bk-grid tbody {
+.v3 .v3-bk-grid tbody,
+.v3 .v3-cmp-tb tbody {
   --t-2xs: calc(var(--tc-2xs) * var(--tc, 1));
   --t-badge: calc(var(--tc-badge) * var(--tc, 1));
   --t-xs: calc(var(--tc-xs) * var(--tc, 1));
@@ -30,7 +31,8 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
 .v3 .v3-bk .v3-bk-grid { --v3-bk-min: calc(var(--tc-dur-col) * max(1, var(--tc, 1))); }
 
 html[data-tc-font='inter'] .v3 .v3-ws-list,
-html[data-tc-font='inter'] .v3 .v3-bk-grid tbody {
+html[data-tc-font='inter'] .v3 .v3-bk-grid tbody,
+html[data-tc-font='inter'] .v3 .v3-cmp-tb tbody {
   --f-ui: var(--font-inter), Arial, sans-serif;
   font-family: var(--f-ui);
   font-feature-settings: 'tnum' 1, 'cv11' 1;

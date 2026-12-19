@@ -1145,3 +1145,82 @@
     padding-right: var(--s4);
   }
 }
+
+/* ================= issue 303 (Rico compare R4): the second bar =================
+   The same-day compare toggles lead the bar ("10AM with [4PM]"), Timeline and Bulk edit are two icons
+   at its end. One row: it scrolls sideways rather than wrap. */
+.v3 .v3-ws-top {
+  --wsbar-on-ink: var(--surface);
+}
+.v3 .v3-wsbar[data-compare] {
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+}
+.v3 .v3-wsbar[data-compare]::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-wsbar-cmp {
+  flex: none;
+  gap: var(--s2);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-quick-l {
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  height: var(--cmp-chip-bar-h);
+  padding: 0 var(--s3);
+  border-color: var(--muted);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt::after {
+  inset: calc((var(--touch) - var(--cmp-chip-bar-h)) / -2) 0;
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--wsbar-on-ink);
+  padding-left: var(--s2);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-cmp .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-wsbar-lay {
+  display: flex;
+  flex: none;
+  gap: var(--s1);
+}
+.v3 .v3-wsbar-li {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+}
+.v3 .v3-wsbar-li[aria-pressed='true'] {
+  border-color: var(--muted);
+  background: var(--sunk);
+}
+.v3 .v3-wsbar-li:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-li:hover:not([aria-pressed='true']) {
+    background: var(--sunk);
+  }
+}
+@media (max-width: 899px) {
+  .v3 .v3-ws-top {
+    --wsbar-on-ink: var(--nav-bg);
+  }
+  .v3 .v3-wsbar[data-compare] {
+    padding-right: var(--s2);
+  }
+}
