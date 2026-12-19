@@ -63,7 +63,7 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
     roster: payload.includeKeyRoles
       ? {
           serviceRoles: plan.keyRoles.map((role) => ({ label: sanitizeTextForFont(role.role), value: sanitizeTextForFont(role.value) })),
-          platformRoles: [],
+          platformRoles: payload.platformRoles.map((role) => ({ label: sanitizeTextForFont(role.label), value: sanitizeTextForFont(role.value) })),
         }
       : null,
   };
