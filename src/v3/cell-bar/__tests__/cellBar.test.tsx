@@ -103,10 +103,10 @@ describe('C9 the cell bar in the grid', () => {
     (window as { visualViewport?: unknown }).visualViewport = { height: 500, offsetTop: 0, addEventListener: jest.fn(), removeEventListener: jest.fn() };
     render(<Harness />);
     expect(bar()).toBeNull();
-    const min = within(grid()).getByRole('textbox', { name: 'Minutes, MC2' });
+    const min = within(grid()).getByRole('textbox', { name: 'Duration in minutes, MC2' });
     act(() => min.focus());
     expect(min).toHaveAttribute('inputmode', 'numeric');
-    expect(bar()).toHaveTextContent('Minutes');
+    expect(bar()).toHaveTextContent('Duration');
     expect(bar()).toHaveTextContent('MC2');
     expect(bar()!.parentElement).toHaveStyle({ bottom: '344px' });
     expect(frame()).toHaveAttribute('data-kb');
@@ -126,16 +126,16 @@ describe('C9 the cell bar in the grid', () => {
   it('shows the save state of the focused cell', () => {
     mockMedia({ touch: true });
     render(<Harness save={never} />);
-    const min = within(grid()).getByRole('textbox', { name: 'Minutes, MC2' });
+    const min = within(grid()).getByRole('textbox', { name: 'Duration in minutes, MC2' });
     act(() => min.focus());
     fireEvent.change(min, { target: { value: '7' } });
-    expect(bar()).toHaveTextContent('Minutes · Saving');
+    expect(bar()).toHaveTextContent('Duration · Saving');
   });
 
   it('stays away with a hardware keyboard (900 and up, no touch)', () => {
     mockMedia({ touch: false });
     render(<Harness />);
-    act(() => within(grid()).getByRole('textbox', { name: 'Minutes, MC2' }).focus());
+    act(() => within(grid()).getByRole('textbox', { name: 'Duration in minutes, MC2' }).focus());
     expect(bar()).toBeNull();
     expect(frame()).not.toHaveAttribute('data-kb');
   });
