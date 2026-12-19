@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { FONT_NAMES, otherFont, sizeStep, stepSize, MAX_SIZE, MIN_SIZE } from './prefs';
-import { applyTypePrefs, setTypePrefs, useTypePrefs } from './useTypePrefs';
+import { applyStoredTypePrefs, setTypePrefs, useTypePrefs } from './useTypePrefs';
 
 const SAY_MS = 1500;
 
@@ -20,7 +20,8 @@ export function TypeControls() {
   useEffect(() => () => window.clearTimeout(timer.current), []);
   // The boot script runs only on a full page load: entering a V3 screen by client navigation from a
   // classic page applies the saved choice here.
-  useEffect(() => applyTypePrefs(prefs), [prefs]);
+  // It reads storage, never the hydration default, so nothing flashes back to Default.
+  useEffect(() => applyStoredTypePrefs(), []);
 
   const announce = (text: string) => {
     setSay({ text, on: true });

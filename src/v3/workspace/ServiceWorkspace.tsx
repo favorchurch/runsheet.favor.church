@@ -1127,7 +1127,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       </div>
 
       <ViewSelector value={viewId} onChange={changeView} />
-        <TypeControls />
+      <TypeControls />
 
       <Dialog
         open={confirmDelete !== null}

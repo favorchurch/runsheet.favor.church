@@ -34,6 +34,11 @@ export function applyTypePrefs(prefs: TypePrefs, root: HTMLElement = document.do
   else root.removeAttribute('data-tc-font');
 }
 
+/** Applies what this device has saved (or the default) to <html>. */
+export function applyStoredTypePrefs(): void {
+  applyTypePrefs(snapshot());
+}
+
 export function setTypePrefs(prefs: TypePrefs): void {
   const raw = JSON.stringify({ size: prefs.size, font: prefs.font });
   try {

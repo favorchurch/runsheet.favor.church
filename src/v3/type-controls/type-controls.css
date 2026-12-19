@@ -37,15 +37,6 @@ html[data-tc-font='inter'] .v3 .v3-bk-grid tbody {
   letter-spacing: var(--tc-track);
 }
 
-/* Touch screens zoom into a focused field under 16px (iOS Safari). While a cell is being typed in it
-   keeps at least the Default size; the read view still scales. A deviation recorded on PR 325. */
-@media (pointer: coarse) {
-  .v3 .v3-bk-grid tbody input,
-  .v3 .v3-bk-grid tbody textarea,
-  .v3 .v3-bk-grid tbody .v3-bk-on .v3-rte-c,
-  .v3 .v3-bk-num .tc-dur .tc-dur-size input { font-size: max(var(--tc-b), var(--t-b)); }
-}
-
 /* ---------- 2. floating controls, bottom right: Font above the text size buttons ---------- */
 .v3 .tc-float {
   position: fixed;
@@ -178,3 +169,13 @@ html[data-tc-font='inter'] .v3 .tc-font { font-family: var(--font-inter), Arial,
 /* the cell being edited is ringed; the shared bar above the grid formats it */
 .v3 .v3-bk-on .v3-rte { outline: calc(var(--tc-slash) * 2) solid var(--focus); outline-offset: calc(var(--tc-slash) * -2); background: var(--surface); }
 .v3 .v3-bk-view ol { list-style: decimal; padding-left: var(--prose-indent); }
+
+/* ---------- 7. Touch screens zoom into a focused field under 16px (iOS Safari). While a cell is being
+   typed in it keeps at least the Default size; the read view still scales. Kept last so it wins over the
+   rules above. A deviation recorded on PR 325. ---------- */
+@media (pointer: coarse) {
+  .v3 .v3-bk-grid tbody input,
+  .v3 .v3-bk-grid tbody textarea,
+  .v3 .v3-bk-grid tbody .v3-bk-on .v3-rte-c,
+  .v3 .v3-bk-num .tc-dur .tc-dur-size { font-size: max(var(--tc-b), var(--t-b)); }
+}
