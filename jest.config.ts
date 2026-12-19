@@ -62,7 +62,7 @@ const config: Config = {
     '^.+\\.jsx?$': '<rootDir>/src/lib/runsheetExport/jestJsTransform.cjs',
   },
   transformIgnorePatterns: [
-    'node_modules/(?!(?:.*[\\/])?(@react-pdf|color-string|color-name|yoga-layout|jose|@auth0/nextjs-auth0|@uidotdev/usehooks|lodash-es)[\\/])',
+    'node_modules/(?!(?:.*[\\/])?(@react-pdf|color-string|color-name|yoga-layout|jose|@auth0/nextjs-auth0|lodash-es)[\\/])',
     '\\.pnp\\.[^\\/]+$'
   ],
   verbose: resolveVerbose(),
