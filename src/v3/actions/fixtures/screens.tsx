@@ -36,8 +36,9 @@ function Screen({ canEdit = true, sheet, song }: { canEdit?: boolean; sheet?: Ac
         initialSheet={sheet}
         initialSong={song}
       >
-        {({ moreItems, headerTools }) => (
+        {({ moreItems, headerTools, compare }) => (
           <ServiceWorkspace
+            compare={compare}
             plan={plan}
             {...HEADING}
             savedAt="9:46 AM"

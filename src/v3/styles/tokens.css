@@ -215,6 +215,8 @@
   /* the timeline's song key badge, and Favor Sans word spacing in the content */
   --key-pad: 6px;
   --tc-ws-favor: -0.05em;
+  /* Bulk edit: "15 min", the unit a small space after the number */
+  --tc-unit-gap: 0.25em;
 
   /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
   --home-card-r: 16px;

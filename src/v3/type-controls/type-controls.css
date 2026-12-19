@@ -208,7 +208,7 @@ html[data-tc-font='inter'] .v3 .v3-cmp-tb tbody {
 .v3 .tc-dur-size::after { content: attr(data-v); visibility: hidden; white-space: pre; }
 .v3 .v3-bk-num .tc-dur .tc-dur-size input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; padding: 0; text-align: left; font: inherit; }
 .v3 .v3-bk-num .tc-dur:not(:has(input)) { padding: var(--s2) var(--s3) var(--tc-cell-pb); font-size: var(--t-b); line-height: 1.25; }
-.v3 .tc-unit { font-size: var(--t-s); font-weight: 400; color: var(--muted); }
+.v3 .tc-unit { margin-left: var(--tc-unit-gap); font-size: var(--t-s); font-weight: 400; color: var(--muted); }
 .v3 .tc-dur-n { font-weight: 700; }
 
 /* ---------- 6. Tighter table cells: less line-height, less bottom padding ---------- */
