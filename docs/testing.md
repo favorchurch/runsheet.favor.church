@@ -8,11 +8,13 @@ The repository provides explicit npm scripts for running tests:
 
 | Command | Description | Scope / Tier |
 | --- | --- | --- |
-| `pnpm test` | Runs the complete test suite | Full gate (unit + integration) |
+| `pnpm test` | Runs the complete test suite in two jest runs (see below) | Full gate (unit + integration) |
 | `pnpm test:full` | Runs the complete test suite | Full gate (unit + integration; alias for `pnpm test`) |
 | `pnpm test:unit` | Runs unit tests | All tests outside `tests/integration/` |
 | `pnpm test:integration` | Runs integration tests | Tests located in `tests/integration/` |
 | `pnpm test:changed` | Runs tests related to changed files | Git working tree diff (`jest --onlyChanged`) |
+
+`pnpm test` runs `scripts/jest-gate.mjs`. It runs every suite except those in `jest.slow-suites.json`, then runs those slow suites in a second jest run with one worker, and fails if either run fails. The slow suites timed out under host load when they shared workers with the rest. Passing any argument (`pnpm test path/to/file`) skips the split and runs plain jest with it.
 
 Which tier to run when (changeset checks, final-ready PR proof, deep runs) is defined once in the testing section of [AGENTS.md](../AGENTS.md).
 
