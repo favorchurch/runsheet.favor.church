@@ -210,6 +210,9 @@
   --cmp-lab-bg: #f1f5ef;
   --cmp-chip-bar-h: 40px;
   --cmp-when-pt: 3px;
+  /* a compared service's start time is a link (Rico compare R5): its underline offset and line box */
+  --cmp-at-ul: 3px;
+  --cmp-at-line: 1.4em;
   /* the View button's dot when a team view other than All is on */
   --fab-dot: 10px;
   /* the timeline's song key badge, and Favor Sans word spacing in the content */

@@ -113,8 +113,8 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
     if (comparing) compare?.clear();
     onLayoutChange?.(next);
   };
-  return (
-    <div className="v3-wsbar" data-state={state} data-compare={toggles ? '' : undefined}>
+  const parts = (
+    <>
       {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : null}
       <span className="v3-wsbar-gap" />
       {presence}
@@ -142,6 +142,13 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
           </button>
         </div>
       ) : null}
+    </>
+  );
+  return (
+    <div className="v3-wsbar" data-state={state} data-compare={toggles ? '' : undefined}>
+      {/* With many services the toggles, presence and layout icons scroll sideways in one row;
+          Finish editing stays outside that part, so it is always on screen. */}
+      {toggles ? <div className="v3-wsbar-scroll">{parts}</div> : parts}
       {state === 'live-edit' ? (
         <Button ref={toggleRef} variant="primary" className="v3-wsbar-done" aria-label="Finish editing and return to reading" onClick={onFinish}>
           <span>

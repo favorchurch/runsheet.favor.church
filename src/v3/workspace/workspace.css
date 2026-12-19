@@ -1166,13 +1166,27 @@
 .v3 .v3-ws-top {
   --wsbar-on-ink: var(--surface);
 }
-.v3 .v3-wsbar[data-compare] {
+/* Every same-day service is its own toggle; with three or more they, presence and the layout icons
+   scroll sideways in one row. Finish editing sits after that part, so it never scrolls away. */
+.v3 .v3-wsbar-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  align-self: stretch;
   overflow-x: auto;
   overflow-y: hidden;
+  overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
-.v3 .v3-wsbar[data-compare]::-webkit-scrollbar {
+.v3 .v3-wsbar-scroll::-webkit-scrollbar {
   display: none;
+}
+.v3 .v3-wsbar-cmp,
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  flex: none;
+  white-space: nowrap;
 }
 .v3 .v3-wsbar-cmp {
   flex: none;

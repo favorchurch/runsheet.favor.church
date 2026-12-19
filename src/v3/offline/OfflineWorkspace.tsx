@@ -73,6 +73,8 @@ export interface OfflineWorkspaceProps
     | 'editing'
     | 'onEditingChange'
     | 'compare'
+    | 'focusActivityId'
+    | 'navigate'
   > {
   plan: ServicePlan | CachedServicePlan;
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
@@ -783,6 +785,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         presence={props.presence}
         headerTools={props.headerTools}
         compare={online ? props.compare : undefined}
+        focusActivityId={props.focusActivityId}
+        navigate={props.navigate}
         flash={props.flash}
         editing={props.editing}
         onEditingChange={props.onEditingChange}

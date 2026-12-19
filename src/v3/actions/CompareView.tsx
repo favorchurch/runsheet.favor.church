@@ -121,8 +121,8 @@ export interface CompareViewProps {
   view?: TeamViewId;
   offline: boolean;
   onClose: () => void;
-  /** Opens another service and leaves compare (column heading link). */
-  onOpen: (channelId: number) => void;
+  /** Opens another service and leaves compare (column heading link, or an activity's start time). */
+  onOpen: (channelId: number, activityId?: number) => void;
   /** Dev fixtures only: services to start with. */
   initial?: { with?: number[] };
 }
@@ -176,7 +176,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen, in
     setPicking(false);
     focusAdd();
   };
-  const open = (channelId: number) => (channelId === plan.channelId ? onClose() : onOpen(channelId));
+  const open = (channelId: number, activityId?: number) => (channelId === plan.channelId ? onClose() : onOpen(channelId, activityId));
 
   // Escape leaves compare; a menu or the picker that handled it first marks it handled.
   useEffect(() => {
@@ -225,7 +225,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen, in
         </div>
       </>
     ) : (
-      <CompareTable slots={slots} self={self} viewId={viewId} songTitle={set.songTitle} onOpen={open} onRetry={set.retry} onRemove={set.remove} />
+      <CompareTable slots={slots} self={self} viewId={viewId} songTitle={set.songTitle} onOpen={open} onRetry={set.retry} onRemove={set.remove} editable={plan.canEdit} />
     );
 
   const screen = (

@@ -1,4 +1,4 @@
-import { alignOrder, alignServices, buildComparison, compactName, compactTime, timelineForm, type CompareSlot, type OkCell } from '../compareModel';
+import { alignOrder, alignServices, buildComparison, compactName, compactTime, timelineForm, type CompareCell, type CompareSlot, type OkCell } from '../compareModel';
 import { diffBlocks, diffTokens, richTokens, textTokens, tokText } from '../richDiff';
 import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from '../fixtures/compareDiff';
 import { laterPlan, SERVICES, sourcePlan } from '../fixtures/data';
@@ -161,6 +161,74 @@ describe('buildComparison', () => {
     const result = buildComparison([ready(2291, '9:00 AM'), ready(2292, '11:00 AM', laterPlan(2292, SERVICES[1].name))], 'lighting', () => '');
     expect(result.rows[0].fields.map((field) => field.key)).toEqual(['duration', 'team']);
     expect(result.differCount).toBe(1);
+  });
+});
+
+describe('buildComparison with three other services (Rico: more than two services a day)', () => {
+  const load = async (id: number) => {
+    const result = await diffServiceApi('').loadPlan(id);
+    if (!result.success) throw new Error('fixture');
+    return result.plan;
+  };
+  const four = async () => {
+    const slots: CompareSlot[] = [{ service: svc(3301, '9:00 AM'), status: 'ready', plan: diffSourcePlan() }];
+    for (const [id, time] of [
+      [3302, '11:00 AM'],
+      [3303, '4:00 PM'],
+      [3304, '6:30 PM'],
+    ] as const) {
+      slots.push({ service: svc(id, time), status: 'ready', plan: await load(id) });
+    }
+    return buildComparison(slots, 'all', () => '');
+  };
+  const differing = (cell: CompareCell) => (cell.status === 'ok' ? Object.keys(cell.differs).filter((key) => cell.differs[key]) : cell.status);
+
+  it('lines up every activity across four services and counts each differing activity once', async () => {
+    const result = await four();
+    expect(result.ready.map((s) => s.channelId)).toEqual([3301, 3302, 3303, 3304]);
+    expect(result.rows).toHaveLength(22);
+    expect(result.rows.every((row) => row.cells.length === 4)).toBe(true);
+    expect(result.differCount).toBe(10);
+  });
+
+  it('marks each column against this service, so only the service that changed a value is highlighted', async () => {
+    const result = await four();
+    const silent = result.rows.find((r) => r.title === 'Silent Night (A)')!;
+    expect(silent.cells.map(differing)).toEqual([[], [], ['note:BAND'], []]);
+    expect(silent.cells.map((cell) => (cell as OkCell).titleDiff?.changed ?? false)).toEqual([false, false, true, false]);
+    const mc1 = result.rows.find((r) => r.title === 'MC1')!;
+    expect(mc1.cells.map(differing)).toEqual([[], ['people'], [], []]);
+    // 6:30PM is the same as 9AM throughout.
+    expect(result.rows.every((row) => differing(row.cells[3]) === 'missing' || (differing(row.cells[3]) as string[]).length === 0)).toBe(true);
+  });
+
+  it('says Only in and Not in with several services, named as their toggles are', async () => {
+    const result = await four();
+    const tags = (title: string) => result.rows.find((r) => r.title === title)!.tags;
+    expect(tags('Child Dedication')).toEqual(['Only in 11AM']);
+    expect(tags('Baptism Video')).toEqual(['Not in 11AM']);
+    const plan = diffSourcePlan();
+    const without = (k: string) => ({ ...plan, activities: plan.activities.filter((a) => a.titleText !== k) });
+    const two = buildComparison(
+      [
+        { service: svc(3301, '9:00 AM'), status: 'ready', plan },
+        { service: svc(3302, '11:00 AM'), status: 'ready', plan: without('Team Debrief') },
+        { service: svc(3303, '4:00 PM'), status: 'ready', plan: without('Team Debrief') },
+        { service: svc(3304, '6:30 PM'), status: 'ready', plan },
+      ],
+      'all',
+      () => '',
+    );
+    expect(two.rows.find((r) => r.title === 'Team Debrief')!.tags).toEqual(['Not in 11AM, 4PM']);
+    expect(two.rows.find((r) => r.title === 'Team Debrief')!.cells.map((c) => c.status)).toEqual(['ok', 'missing', 'missing', 'ok']);
+  });
+
+  it('carries each service its own activity id, for links that open the activity there', async () => {
+    const result = await four();
+    const sermon = result.rows.find((r) => r.title === 'Sermon')!;
+    const plans = await Promise.all([3302, 3303, 3304].map(load));
+    const ids = [diffSourcePlan(), ...plans].map((p) => p.activities.find((a) => a.titleText === 'Sermon')!.id);
+    expect(sermon.cells.map((cell) => (cell as OkCell).activityId)).toEqual(ids);
   });
 });
 

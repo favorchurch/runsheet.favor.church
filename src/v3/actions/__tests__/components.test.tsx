@@ -127,7 +127,10 @@ describe('CompareView (issue 300, issue 323)', () => {
     expect(screen.getAllByText('Differs').length).toBeGreaterThanOrEqual(3);
     expect(document.querySelectorAll('ins.v3-cmp-n').length).toBeGreaterThan(0);
     expect(document.querySelector('.v3-cmp-diff')).toBeNull();
-    expect(screen.getAllByRole('link', { name: /Sunday Service/ }).map((a) => a.getAttribute('href'))).toEqual(['/services/2291', '/services/2292']);
+    expect(screen.getAllByRole('link', { name: /^Open \S+ to edit$/ }).map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
+      ['Open 9AM to edit', '/services/2291'],
+      ['Open 11AM to edit', '/services/2292'],
+    ]);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
@@ -161,9 +164,14 @@ describe('CompareView (issue 300, issue 323)', () => {
     const { onOpen, onClose } = setup();
     await toggle(ELEVEN);
     await findDiffer();
-    const [self, other] = screen.getAllByRole('link', { name: /Sunday Service/ });
+    const [self, other] = screen.getAllByRole('link', { name: /^Open \S+ to edit$/ });
     fireEvent.click(other);
-    expect(onOpen).toHaveBeenCalledWith(2292);
+    expect(onOpen).toHaveBeenCalledWith(2292, undefined);
+    // An activity's start time opens that activity in its service.
+    const sermonTime = screen.getAllByRole('link', { name: /, open Sermon in 11AM$/ })[0];
+    expect(sermonTime.getAttribute('href')).toMatch(/^\/services\/2292\?activity=\d+$/);
+    fireEvent.click(sermonTime);
+    expect(onOpen).toHaveBeenLastCalledWith(2292, Number(sermonTime.getAttribute('href')!.split('=')[1]));
     fireEvent.click(self);
     expect(onClose).toHaveBeenCalled();
   });

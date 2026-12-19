@@ -20,6 +20,21 @@ export function compareService(option: Pick<ServiceOption, 'channelId' | 'name' 
   return { channelId: option.channelId, ...serviceParts(option, now, { keepCampus: true }), campus: extractRunsheetCampus(option.name) ?? undefined };
 }
 
+/** How long the same-day list waits for an idle moment before it is read anyway. */
+const IDLE_WAIT_MS = 1500;
+
+/** Resolves when the browser is next idle (at most IDLE_WAIT_MS later), or on the next task without idle callbacks. */
+function whenIdle(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof window === 'undefined') {
+      resolve();
+      return;
+    }
+    if (typeof window.requestIdleCallback === 'function') window.requestIdleCallback(() => resolve(), { timeout: IDLE_WAIT_MS });
+    else window.setTimeout(resolve, 0);
+  });
+}
+
 /** Minutes past midnight of "11:00 AM", for ordering the toggles. */
 function clockMinutes(time: string): number {
   const match = time.match(/(\d{1,2}):(\d{2})\s*([AP]M)/i);
@@ -94,8 +109,10 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
   const requested = useRef(new Set<number>());
   const reads = useRef(new Map<number, number>());
   const started = useRef(false);
-  // A listing that cannot be read leaves no toggles; the timeline is unaffected.
-  const listing = useLoad(() => Promise.resolve().then(() => api.listServices({ includeArchived: true })), plan.channelId);
+  // A listing that cannot be read leaves no toggles; the timeline is unaffected. It is one light read
+  // (runsheet ids and names, from the shared Rock read cache), asked for once the page is idle after
+  // its first paint so it never queues ahead of the workspace's own first reads.
+  const listing = useLoad(() => whenIdle().then(() => api.listServices({ includeArchived: true })), plan.channelId);
 
   // The workspace refreshes its plan when someone else saves; keep this service's column current.
   useEffect(() => {

@@ -66,7 +66,7 @@ import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
 import { useHeld, useSwipeRows } from './useSwipeRows';
 import { TypeControls } from '@/v3/type-controls/TypeControls';
-import { CompareTable } from '@/v3/actions/CompareTable';
+import { CompareTable, serviceHref } from '@/v3/actions/CompareTable';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
 
@@ -82,6 +82,8 @@ export const NEW_ACTIVITY_MINUTES = 5;
 const TOAST_MS = 10_000;
 /** A running service opens with this much of the last earlier activity above the campus time line. */
 const ONE_EARLIER_ROW = 56;
+/** Room left above an activity opened from compare, under the sticky header. */
+const REVEAL_GAP = 8;
 
 // T11: editing layouts. Bulk edit replaces the timeline under the same header.
 export type WorkspaceLayout = 'timeline' | 'bulk';
@@ -191,6 +193,13 @@ export interface ServiceWorkspaceProps {
   onRowsChange?: (rows: readonly PlanActivity[]) => void;
   /** Opens the editor on this activity at first render (fixtures and deep links). */
   initialEditingId?: number;
+  /**
+   * Opens the workspace at this activity (a link from compare, `?activity=`): scrolled to it, with its
+   * editor open for a planner who may edit now. Reading a running service only scrolls to it.
+   */
+  focusActivityId?: number;
+  /** Moves to another page in the app (router.push). Defaults to a full page load. */
+  navigate?: (href: string) => void;
   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
   personId?: number;
 }
@@ -327,7 +336,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
-  const [editingId, setEditingId] = useState<number | null>(props.initialEditingId ?? null); // T11: initialEditingId
+  // T11: initialEditingId. A link from compare opens its activity's editor only where editing is on now.
+  const [editingId, setEditingId] = useState<number | null>(
+    () => props.initialEditingId ?? (editorAllowed && !bulk && props.focusActivityId !== undefined ? props.focusActivityId : null),
+  );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
@@ -483,6 +495,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (verdict === 'apply') applyIncomingRef.current(plan.activities);
   }, [plan.activities, swipe.holding, admit, reorder.dragging]);
 
+  /** Scrolls an activity's row to just under the sticky header. False when the row is not on the page. */
+  const scrollToRow = (id: number): boolean => {
+    const row = rowRefs.current.get(id)?.closest('li');
+    if (!row) return false;
+    const header = headerRef.current?.offsetHeight ?? 0;
+    window.scrollTo(0, Math.max(0, row.getBoundingClientRect().top + window.scrollY - header - REVEAL_GAP));
+    return true;
+  };
+
+  // An activity's time in this service's own compare column leaves compare at that activity.
+  const revealId = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const id = revealId.current;
+    if (comparing || id === null) return;
+    revealId.current = null;
+    scrollToRow(id);
+    // Only when compare closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comparing]);
+
   // Leaving Bulk edit returns to where the timeline was read.
   const wasBulk = useRef(bulk);
   useLayoutEffect(() => {
@@ -494,6 +526,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
   const picked = props.picked;
   useLayoutEffect(() => {
+    // A link from compare opens at its activity, whatever the phase.
+    if (props.focusActivityId !== undefined && scrollToRow(props.focusActivityId)) return;
     const line = running ? (hideEarlier ? earlierRef.current : nowRef.current) : null;
     if (line) {
       const header = headerRef.current?.offsetHeight ?? 0;
@@ -921,19 +955,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Issue 303 (Rico's compare R4): compare under the same header and bar, the whole run of each
   // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
   if (comparing && compare) {
-    const openService = (id: number) => {
+    // Rico (compare R5): a compared service opens in the app, at the activity whose time was tapped,
+    // after values still in their typing pause are sent. This service's own column leaves compare,
+    // at that activity with its editor open where editing is on.
+    const openService = (id: number, activityId?: number) => {
       if (id === plan.channelId) {
+        if (activityId !== undefined && !bulk) {
+          revealId.current = activityId;
+          if (editorAllowed && renderEditor) setEditingId(activityId);
+        }
         compare.clear();
         return;
       }
       props.flushSaves?.();
-      window.location.assign(`/services/${id}`);
+      const href = serviceHref(id, activityId);
+      if (props.navigate) props.navigate(href);
+      else window.location.assign(href);
     };
     return (
       <div className="v3-ws v3-ws-cmp" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
         <section className="v3-ws-cmp-body" aria-label="Compare">
-          <CompareTable slots={compare.slots} self={compare.self} viewId={viewId} songTitle={compare.songTitle} onOpen={openService} onRetry={compare.retry} />
+          <CompareTable slots={compare.slots} self={compare.self} viewId={viewId} songTitle={compare.songTitle} onOpen={openService} onRetry={compare.retry} editable={plan.canEdit} />
         </section>
         <ViewSelector value={viewId} onChange={changeView} />
         <TypeControls />

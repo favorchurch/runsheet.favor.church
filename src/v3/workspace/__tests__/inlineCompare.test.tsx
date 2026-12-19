@@ -4,6 +4,7 @@
 import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { fixtureActions } from '../fixtures/data';
@@ -87,5 +88,98 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     const group = await toggles();
     await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
     expect(layoutIcons().map((b) => b.getAttribute('aria-label'))).toEqual(['Timeline', 'Table']);
+  });
+});
+
+describe('compare with more than two services a day, and opening a compared service (Rico compare R5)', () => {
+  const OTHER = (time: string) => 'MNL Sunday Service · ' + time + ' · today';
+
+  function DiffWorkspace(props: Partial<ServiceWorkspaceProps> & { plan: ServicePlan }) {
+    const compare = useCompareSet({ plan: props.plan, api: diffServiceApi(''), now: FIXTURE_NOW, offline: false });
+    return <ServiceWorkspace {...HEADING} offline={false} {...props} compare={compare} />;
+  }
+
+  function diffSetup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
+    const plan = { ...diffSourcePlan(), canEdit };
+    const navigate = jest.fn();
+    const flushSaves = jest.fn();
+    const utils = render(
+      <DiffWorkspace
+        plan={plan}
+        actions={canEdit ? fixtureActions(plan) : undefined}
+        renderEditor={canEdit ? (activity) => <p>Editing {activity.titleText}</p> : undefined}
+        navigate={navigate}
+        flushSaves={flushSaves}
+        {...over}
+      />,
+    );
+    return { ...utils, plan, navigate, flushSaves };
+  }
+
+  async function compareAll() {
+    const group = await toggles();
+    await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['11AM', '4PM', '6:30PM']));
+    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + OTHER(time) }));
+    await waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent('10 of 22 activities differ from 9AM'));
+    return group;
+  }
+
+  beforeEach(() => {
+    jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('compares three other services at once, a column each, every toggle pressed', async () => {
+    diffSetup();
+    const group = await compareAll();
+    expect(within(group).getAllByRole('button').map((b) => b.getAttribute('aria-pressed'))).toEqual(['true', 'true', 'true']);
+    expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(5);
+    // Turning one off keeps the other two.
+    fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' }));
+    expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(4);
+  });
+
+  it('opens a compared service in the app from its heading, after sending unsaved values', async () => {
+    const { navigate, flushSaves } = diffSetup();
+    await compareAll();
+    fireEvent.click(screen.getByRole('link', { name: 'Open 4PM to edit' }));
+    expect(flushSaves).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('/services/3303');
+    expect(flushSaves.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
+  });
+
+  it("opens a compared service at an activity from that activity's start time", async () => {
+    const { navigate } = diffSetup();
+    await compareAll();
+    const time = screen.getAllByRole('link', { name: /, open Sermon in 6:30PM$/ })[0];
+    fireEvent.click(time);
+    expect(navigate).toHaveBeenCalledWith(time.getAttribute('href'));
+    expect(time.getAttribute('href')).toMatch(/^\/services\/3304\?activity=\d+$/);
+  });
+
+  it("leaves compare at the activity, its editor open, from this service's own time", async () => {
+    const { navigate } = diffSetup();
+    await compareAll();
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalled();
+  });
+
+  it('opens at the linked activity with its editor for a planner (?activity=)', () => {
+    const plan = diffSourcePlan();
+    const sermon = plan.activities.find((a) => a.titleText === 'Sermon')!;
+    diffSetup({ focusActivityId: sermon.id });
+    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalled();
+  });
+
+  it('only scrolls to the linked activity for a view-only person', () => {
+    const plan = diffSourcePlan();
+    const sermon = plan.activities.find((a) => a.titleText === 'Sermon')!;
+    diffSetup({ focusActivityId: sermon.id }, false);
+    expect(screen.queryByText(/^Editing/)).not.toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalled();
   });
 });

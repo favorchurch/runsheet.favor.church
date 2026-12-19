@@ -62,6 +62,38 @@ describe('WorkspaceBar compare toggles (issue 303, Rico compare R4)', () => {
     expect(onLayoutChange).toHaveBeenCalledWith('timeline');
   });
 
+  it('shows every same-day service as its own toggle in one scrolling part, with Finish editing outside it', () => {
+    const svc = (channelId: number, time: string, text: string, on: boolean) => ({
+      service: { ...FOUR, channelId, time },
+      text,
+      on,
+      blocked: false,
+      name: (on ? 'Remove ' : 'Compare with ') + 'MNL Crowne · ' + time,
+    });
+    const compare = {
+      ...set(true),
+      toggles: [svc(2, '12:00 PM', '12PM', true), svc(3, '4:00 PM', '4PM', true), svc(4, '6:00 PM', '6PM', true)],
+    };
+    render(<WorkspaceBar {...base} state="live-edit" onLayoutChange={() => undefined} compare={compare} presence={<span>JD</span>} />);
+    const group = screen.getByRole('group', { name: 'Services on the same day' });
+    expect(within(group).getAllByRole('button').map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([
+      ['12PM', 'true'],
+      ['4PM', 'true'],
+      ['6PM', 'true'],
+    ]);
+    const scroller = document.querySelector('.v3-wsbar-scroll')!;
+    expect(scroller).toContainElement(group);
+    expect(scroller).toContainElement(screen.getByRole('group', { name: 'Workspace layout' }));
+    const finish = screen.getByRole('button', { name: 'Finish editing and return to reading' });
+    expect(scroller).not.toContainElement(finish);
+    expect(finish.parentElement).toBe(scroller.parentElement);
+  });
+
+  it('has no scrolling part without toggles', () => {
+    render(<WorkspaceBar {...base} state="live-edit" onLayoutChange={() => undefined} compare={{ ...set(false), toggles: [] }} />);
+    expect(document.querySelector('.v3-wsbar-scroll')).toBeNull();
+  });
+
   it('has no toggles without another service that day, and names the table Table for view-only people', () => {
     render(<WorkspaceBar {...base} state="view" onLayoutChange={() => undefined} compare={{ ...set(false), toggles: [] }} />);
     expect(screen.queryByRole('group', { name: 'Services on the same day' })).not.toBeInTheDocument();

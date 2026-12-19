@@ -26,6 +26,8 @@ export interface CompareField {
 export interface OkCell {
   service: CompareService;
   status: 'ok';
+  /** The activity's id in this service's own plan, for a link that opens it there. */
+  activityId: number;
   start: string;
   title: string;
   /** Title words against the row's reference title; null on the reference itself. */
@@ -351,6 +353,7 @@ export function buildComparison(
       const cell: OkCell = {
         service: slot.service,
         status: 'ok',
+        activityId: activity.id,
         start: formatClock(activity.plannedStartMinutes),
         title,
         titleDiff: isRef ? null : diffTokens(refTitle, titleToks),

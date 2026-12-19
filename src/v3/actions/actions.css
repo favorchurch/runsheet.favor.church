@@ -1449,3 +1449,68 @@
 .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td {
   font-size: var(--t-m);
 }
+
+/* Rico (compare R5): a compared service is one tap from its editor. The column heading is one 44px
+   link, its time large with Open; each activity's start time links to that activity in that service. */
+.v3 .v3-cmp-t .v3-cmp-head a.v3-cmp-open {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--s2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--s1) var(--s2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.v3 .v3-cmp-t .v3-cmp-head a.v3-cmp-open::after {
+  display: none;
+}
+.v3 .v3-cmp-t .v3-cmp-open-n {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1;
+  font-size: var(--t-b);
+  font-weight: 700;
+}
+.v3 .v3-cmp-t .v3-cmp-head a .v3-cmp-open-a {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  overflow: visible;
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--link);
+}
+.v3 .v3-cmp-t .v3-cmp-head-t > .v3-cmp-head-s {
+  margin-top: var(--s1);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-t .v3-cmp-head a.v3-cmp-open:hover {
+    border-color: var(--ink);
+    background: var(--sunk);
+  }
+}
+.v3 .v3-cmp-t a.v3-cmp-at-a {
+  position: relative;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: var(--cmp-at-ul);
+}
+/* a 44px tall target around the time, without making the band taller */
+.v3 .v3-cmp-t a.v3-cmp-at-a::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--touch) - var(--cmp-at-line)) / -2) calc(var(--s2) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-t a.v3-cmp-at-a:hover {
+    text-decoration-color: currentColor;
+  }
+}

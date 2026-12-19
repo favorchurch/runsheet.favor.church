@@ -16,6 +16,7 @@ import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
+import { serviceHref } from './CompareTable';
 import { CompareView } from './CompareView';
 import { useCompareSet, type CompareSet } from './useCompareSet';
 import { CopyRowsSheet } from './CopyRowsSheet';
@@ -218,7 +219,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         />
       ) : null}
       {sheet === 'compare' ? (
-        <CompareView plan={plan} api={api} now={now} view={props.view} offline={offline} onClose={close} onOpen={(id) => navigate(`/services/${id}`)} />
+        <CompareView plan={plan} api={api} now={now} view={props.view} offline={offline} onClose={close} onOpen={(id, activityId) => navigate(serviceHref(id, activityId))} />
       ) : null}
       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
       {canEdit && !readFirst && sheet === 'delete' ? (
