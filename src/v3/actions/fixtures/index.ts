@@ -11,6 +11,7 @@ export const actionFixtures: Record<string, ComponentType> = {
   M38: dynamic(() => screens().then((m) => m.M38Share)),
   M41: dynamic(() => screens().then((m) => m.M41CopyChanges)),
   D11: dynamic(() => screens().then((m) => m.D11Compare)),
+  'D11-diff': dynamic(() => screens().then((m) => m.D11CompareDiff)),
   'actions-export': dynamic(() => screens().then((m) => m.ExportSheetScreen)),
   'actions-duplicate': dynamic(() => screens().then((m) => m.DuplicateSheetScreen)),
   'actions-delete': dynamic(() => screens().then((m) => m.DeleteSheetScreen)),
