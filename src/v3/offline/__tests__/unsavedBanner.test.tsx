@@ -92,6 +92,23 @@ describe('restore unsaved changes', () => {
     await waitFor(() => expect(ok).toHaveBeenCalledWith(expect.objectContaining({ baseValue: 'Sermon yesterday', value: 'Sermon part 3' })));
   });
 
+  it('keeps showing the restored value after Keep mine when someone changed it since', async () => {
+    let conflictOnce = true;
+    const save = jest.fn(async (r: { itemId: number; field: string; value: string }): Promise<SaveFieldResult> => {
+      if (conflictOnce) {
+        conflictOnce = false;
+        return { status: 'conflict', itemId: r.itemId, field: r.field, theirs: 'Sermon', by: null };
+      }
+      return { status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY };
+    });
+    saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon yesterday' }]);
+    mount(save, ACT.sermon);
+    fireEvent.click(await screen.findByRole('button', { name: 'Restore unsaved changes' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Keep mine/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Title')).toHaveValue('Sermon part 3'));
+  });
+
   it('does not replace what was typed this visit with the older offer', async () => {
     saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Older offer', base: 'Sermon' }]);
     mount(ok, ACT.sermon);

@@ -32,6 +32,16 @@ function setup(online = true) {
 const KEY = fieldKey(11, 'DURATION');
 
 describe('createFieldSync', () => {
+  it('sends a restored edit against the base it was typed from, while loaded stays the current plan value', async () => {
+    const { sync, save } = setup();
+    sync.edit(11, 'ACTIVITYTITLE', 'Mine', 'Theirs now', 'Before');
+    const entry = sync.getSnapshot().entries.get(fieldKey(11, 'ACTIVITYTITLE'))!;
+    expect(entry.base).toBe('Before');
+    expect(entry.loaded).toBe('Theirs now');
+    jest.advanceTimersByTime(500);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ baseValue: 'Before', value: 'Mine' }));
+  });
+
   it('sends after the pause with the loaded value as base, and reads Saved only once the server confirms', async () => {
     const { sync, save, calls } = setup();
     sync.edit(11, 'DURATION', '46', '45');
