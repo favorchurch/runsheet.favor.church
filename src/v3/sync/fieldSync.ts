@@ -96,6 +96,11 @@ export interface FieldSync {
   getSnapshot(): FieldSyncSnapshot;
   subscribe(listener: () => void): () => void;
   dispose(): void;
+  /**
+   * Undoes dispose when the same engine is mounted again (React strict mode in next dev mounts,
+   * cleans up and mounts again with the same refs). Fields that were waiting to be sent are scheduled again.
+   */
+  resume(): void;
 }
 
 export function fieldKey(itemId: number, field: string): string {
@@ -351,6 +356,12 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       disposed = true;
       for (const key of [...timers.keys()]) cancel(key);
       listeners.clear();
+    },
+
+    resume() {
+      if (!disposed) return;
+      disposed = false;
+      for (const [key, entry] of entries) if (entry.state === 'pending' && !inFlight.has(key)) schedule(key);
     },
   };
 }

@@ -29,7 +29,11 @@ export function useFieldSync({ save, online, debounceMs }: UseFieldSyncOptions):
   const sync = syncRef.current;
 
   useEffect(() => sync.setOnline(online), [sync, online]);
-  useEffect(() => () => sync.dispose(), [sync]);
+  // Resume on setup: strict mode (next dev) runs this cleanup and setup again on the same engine.
+  useEffect(() => {
+    sync.resume();
+    return () => sync.dispose();
+  }, [sync]);
 
   const snapshot = useSyncExternalStore(sync.subscribe, sync.getSnapshot, sync.getSnapshot);
 
