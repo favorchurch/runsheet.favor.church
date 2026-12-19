@@ -89,8 +89,8 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * The workspace bar (SPEC 13.3), the one place for workspace mode. Under 900 it is the second row
  * of the dark header while editing; at 900 and up it sits in the header row between the sync chip and
  * Share, in one fixed height in every state. Reading a running service under 900 moves to ReadingRow
- * (14.21 T4), so the header is not taller for it. Only planners get it: the host does not render it for
- * volunteers or view-only people.
+ * (14.21 T4), so the header is not taller for it. Planners get it in full; view-only people get only the
+ * Timeline / Table switch ('view', #305).
  */
 export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, onCompare, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
