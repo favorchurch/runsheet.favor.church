@@ -210,6 +210,8 @@
   --cmp-lab-bg: #f1f5ef;
   --cmp-chip-bar-h: 40px;
   --cmp-when-pt: 3px;
+  /* the View button's dot when a team view other than All is on */
+  --fab-dot: 10px;
 
   /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
   --home-card-r: 16px;

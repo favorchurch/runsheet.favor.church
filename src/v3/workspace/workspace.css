@@ -338,8 +338,22 @@
   left: 50%;
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
 }
-.v3 .v3-ws-fab .v3-fab-btn b {
-  font-weight: 700;
+/* a round eye: the view is in its name, a dot marks a team view other than All (Dec 2026 prototype) */
+.v3 .v3-ws-fab .v3-fab-eye {
+  position: relative;
+  justify-content: center;
+  width: var(--touch);
+  padding: 0;
+}
+.v3 .v3-ws-fab .v3-fab-dot {
+  position: absolute;
+  top: var(--s1);
+  right: var(--s1);
+  width: var(--fab-dot);
+  height: var(--fab-dot);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--accent);
 }
 .v3 .v3-ws-fab .v3-pop {
   min-width: calc(var(--pop-min) + var(--s5));
