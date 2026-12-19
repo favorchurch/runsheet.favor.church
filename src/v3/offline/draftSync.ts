@@ -92,5 +92,7 @@ export function createDraftSync(options: DraftSyncOptions, initial: OfflineDraft
     dispose() {
       listeners.clear();
     },
+    // Nothing to re-arm: listeners come back through subscribe.
+    resume: noop,
   };
 }

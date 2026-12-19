@@ -25,7 +25,7 @@ const nextConfig = {
         ? `https://${process.env.VERCEL_URL}`
         : process.env.AUTH0_BASE_URL,
   },
-  reactStrictMode: false,
+  reactStrictMode: true,
   outputFileTracingIncludes: {
     // pdfkit loads its built-in fonts via a dynamic `require('#standard-fonts/…')` that
     // file tracing cannot follow, so without these the Vercel function throws MODULE_NOT_FOUND.

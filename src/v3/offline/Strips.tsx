@@ -30,17 +30,19 @@ export function AlertStrip({
 }: {
   icon?: 'warn' | 'lock';
   children: ReactNode;
-  action: string;
-  onAction: () => void;
+  action?: string;
+  onAction?: () => void;
 }) {
   const Icon = icon === 'lock' ? LockClosedIcon : ExclamationTriangleIcon;
   return (
     <div className="v3-off-strip v3-off-strip-alert" role={icon === 'lock' ? 'alert' : 'status'}>
       <Icon aria-hidden="true" className="v3-ic-s" />
       <span className="v3-off-strip-t">{children}</span>
-      <button type="button" className="v3-off-strip-act" onClick={onAction}>
-        {action}
-      </button>
+      {action && onAction ? (
+        <button type="button" className="v3-off-strip-act" onClick={onAction}>
+          {action}
+        </button>
+      ) : null}
     </div>
   );
 }

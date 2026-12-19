@@ -2,7 +2,8 @@ import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
 import type { PlanActivity, PlanColumn, ServicePlan, ServicePlanExport } from '@/lib/v3/plan/types';
 import { teamView, type TeamViewId } from '@/v3/workspace/model';
-import { DETAIL_KEYS } from './fieldModel';
+import { computePlanPlatformRoles, type PlatformRole } from '@/lib/v3/plan/platformRoles';
+import { DETAIL_KEYS, plainText } from './fieldModel';
 
 export interface ExportOptions {
   /** The team view the PDF is cut for. */
@@ -15,6 +16,8 @@ export interface ExportPayload {
   plan: ServicePlanExport;
   view: { id: TeamViewId; label: string };
   includeKeyRoles: boolean;
+  /** Huddle, MC, Preacher and wrap-up people, read before the view cut. Empty unless key roles are included. */
+  platformRoles: PlatformRole[];
 }
 
 /** Columns a view puts on the page: all of them, the people columns and detail, or one team's note. */
@@ -63,5 +66,6 @@ export function buildExportPayload(plan: ServicePlan, options: ExportOptions): E
     },
     view: { id: view.id, label: view.label },
     includeKeyRoles: options.includeKeyRoles,
+    platformRoles: options.includeKeyRoles ? computePlanPlatformRoles(exported.activities, plainText) : [],
   };
 }
