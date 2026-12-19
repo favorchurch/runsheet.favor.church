@@ -1,6 +1,6 @@
 {
   "name": "runsheet-favor-church",
-  "version": "2.5.1",
+  "version": "2.5.2",
   "private": true,
   "ts-node": {
     "esm": true,
@@ -18,8 +18,8 @@
     "start": "next start -p 8000",
     "lint": "next lint --fix && tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "jest",
-    "test:full": "jest",
+    "test": "node scripts/jest-gate.mjs",
+    "test:full": "node scripts/jest-gate.mjs",
     "test:unit": "jest --testPathIgnorePatterns=\"<rootDir>/.claude/\" --testPathIgnorePatterns=\"<rootDir>/.worktrees/\" --testPathIgnorePatterns=\"tests/integration\"",
     "test:integration": "jest --testPathPattern=tests/integration",
     "test:changed": "jest --onlyChanged",
