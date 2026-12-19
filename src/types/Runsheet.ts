@@ -58,6 +58,8 @@ export interface ItemResult {
 
 export interface BulkSaveResult {
   success: boolean;
+  /** 403 when the save was refused because the person is signed out. */
+  status?: number;
   error?: string;
   results?: ItemResult[];
 }

@@ -48,6 +48,12 @@ it('checks the same-campus dated channel and never loads a window for a denied s
   expect(window.mock.calls).toEqual([[1, 'MNL', allowed]]);
 });
 
+it('shows no live services, not a server error, once the session has signed out', async () => {
+  jest.mocked(getRockSession).mockRejectedValueOnce(new Error('FORBIDDEN'));
+  await expect(readLiveNavigation('MNL')).resolves.toEqual([]);
+  expect(list).not.toHaveBeenCalled();
+});
+
 it('does not look up any channels when campus input is invalid', async () => {
   await expect(readLiveNavigation('OTHER' as never)).resolves.toEqual([]);
   expect(list).not.toHaveBeenCalled();
