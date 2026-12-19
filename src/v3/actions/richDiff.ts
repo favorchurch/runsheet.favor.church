@@ -54,8 +54,8 @@ const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"'
 function decode(text: string): string {
   return text.replace(/&(#x[0-9a-f]+|#\d+|[a-z0-9]+);/gi, (whole, name: string) => {
     const lower = name.toLowerCase();
-    if (lower.startsWith('#x')) return String.fromCodePoint(parseInt(lower.slice(2), 16) || 32);
-    if (lower.startsWith('#')) return String.fromCodePoint(Number(lower.slice(1)) || 32);
+    const code = lower.startsWith('#x') ? parseInt(lower.slice(2), 16) : lower.startsWith('#') ? Number(lower.slice(1)) : -1;
+    if (code >= 0) return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : ' ';
     return ENTITIES[lower] ?? whole;
   });
 }
@@ -106,7 +106,7 @@ export function richTokens(html: string): Tok[] {
     state.any = false;
     state.sp = false;
   };
-  const re = /<!--[\s\S]*?-->|<\/?([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|([^<]+)/g;
+  const re = /<!--[\s\S]*?-->|<\/?([a-zA-Z][a-zA-Z0-9]*)([^>]*)>|([^<]+|<)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html || ''))) {
     if (m[3] !== undefined) {
@@ -224,11 +224,14 @@ export function diffBlocks(d: TokDiff): Block[] {
   const map = new Map<number, number>();
   for (const o of d.ops) if (o.op === 'same' && !map.has(o.r.blk)) map.set(o.r.blk, o.k.blk);
   const blocks: DraftBlock[] = [];
+  const byId = new Map<string, DraftBlock>();
+  // Removed words come before added ones, so a block can be reopened after another: look it up by id.
   const block = (id: string, li: Tok['li']): DraftBlock => {
-    const last = blocks[blocks.length - 1];
-    if (last && last.id === id) return last;
+    const found = byId.get(id);
+    if (found) return found;
     const next: DraftBlock = { id, li, items: [] };
     blocks.push(next);
+    byId.set(id, next);
     return next;
   };
   for (const o of d.ops) {

@@ -380,7 +380,7 @@ function StackedCells({ row, reference }: { row: CompareRow; reference: CompareS
 }
 
 /** Desktop and tablet Timeline: one column per service under a shared title (AC20, AC21). */
-function ColumnCells({ row, pad }: { row: CompareRow; pad: boolean }) {
+function ColumnCells({ row }: { row: CompareRow }) {
   const shared = row.gap ? [] : sharedParts(row, false);
   return (
     <>
@@ -399,7 +399,6 @@ function ColumnCells({ row, pad }: { row: CompareRow; pad: boolean }) {
             )}
           </div>
         ))}
-        {pad ? <div /> : null}
       </div>
     </>
   );
@@ -1000,7 +999,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen, in
                 <Tags tags={row.tags} />
               </div>
               {row.uncertain ? <p className="v3-cmp-pairnote">Paired by its place in the order. The titles are only partly the same.</p> : null}
-              {phone ? <StackedCells row={row} reference={base} /> : <ColumnCells row={row} pad={false} />}
+              {phone ? <StackedCells row={row} reference={base} /> : <ColumnCells row={row} />}
             </section>
           ))}
         </>

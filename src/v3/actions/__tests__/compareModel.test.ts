@@ -38,6 +38,18 @@ describe('word diff over rich text (issue 323 C2)', () => {
     expect(blocks[1].runs.map((r) => r.kind)).toEqual(['del']);
   });
 
+  it('keeps a changed word in its own list item when the next item is removed (review M1)', () => {
+    const blocks = diffBlocks(diffTokens(richTokens('<ul><li>one two</li><li>three</li></ul>'), richTokens('<ul><li>one 2</li></ul>')));
+    expect(blocks).toHaveLength(2);
+    expect(blocks[0].runs.map((r) => r.kind)).toEqual(['same', 'del', 'ins']);
+    expect(blocks[0].runs[2].arrow).toBe(true);
+    expect(blocks[1].runs.map((r) => r.kind)).toEqual(['del']);
+  });
+
+  it('survives out-of-range entities and a bare less-than sign', () => {
+    expect(tokText(richTokens('a &#99999999; b < c'))).toBe('a b < c');
+  });
+
   it('decodes entities and drops unsafe colours', () => {
     const toks = richTokens('<span style="color: url(x)">Tom &amp; Jerry</span> <mark data-color="#ffe680">hi</mark>');
     expect(tokText(toks)).toBe('Tom & Jerry hi');
