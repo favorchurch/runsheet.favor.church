@@ -504,6 +504,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return true;
   };
 
+  // Compare replaces the timeline: let go of the open editor so others no longer see it claimed.
+  useEffect(() => {
+    if (comparing) setEditingId(null);
+  }, [comparing]);
+
   // An activity's time in this service's own compare column leaves compare at that activity.
   const revealId = useRef<number | null>(null);
   useLayoutEffect(() => {

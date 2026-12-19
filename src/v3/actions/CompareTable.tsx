@@ -475,7 +475,7 @@ export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, 
                   <Head
                     slot={slot}
                     reference={self}
-                    editable={editable}
+                    editable={editable && (slot.status !== 'ready' || slot.plan.canEdit)}
                     onOpen={() => onOpen(slot.service.channelId)}
                     onRetry={() => onRetry(slot.service.channelId)}
                     onRemove={onRemove ? () => onRemove(slot.service.channelId) : undefined}

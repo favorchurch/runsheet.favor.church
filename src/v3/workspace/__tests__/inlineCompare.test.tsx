@@ -175,6 +175,20 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(window.scrollTo).toHaveBeenCalled();
   });
 
+  it('only scrolls to the linked activity for a planner reading a running service', () => {
+    const plan = diffSourcePlan();
+    const sermon = plan.activities.find((a) => a.titleText === 'Sermon')!;
+    const live = {
+      phase: 'running',
+      readFirst: true,
+      clock: null,
+      schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
+    } as unknown as ServiceWorkspaceProps['live'];
+    diffSetup({ focusActivityId: sermon.id, live });
+    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+    expect(window.scrollTo).toHaveBeenCalled();
+  });
+
   it('only scrolls to the linked activity for a view-only person', () => {
     const plan = diffSourcePlan();
     const sermon = plan.activities.find((a) => a.titleText === 'Sermon')!;

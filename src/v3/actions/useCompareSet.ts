@@ -113,6 +113,16 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
   // (runsheet ids and names, from the shared Rock read cache), asked for once the page is idle after
   // its first paint so it never queues ahead of the workspace's own first reads.
   const listing = useLoad(() => whenIdle().then(() => api.listServices({ includeArchived: true })), plan.channelId);
+  // Back online after a failed read: try the listing once more so the toggles return without a
+  // reload. Only on the offline-to-online change, so a lasting Rock error never retries in a loop.
+  const listingFailed = listing.state.status === 'error';
+  const retryListing = listing.retry;
+  const wasOffline = useRef(offline);
+  useEffect(() => {
+    const cameBack = wasOffline.current && !offline;
+    wasOffline.current = offline;
+    if (cameBack && listingFailed) retryListing();
+  }, [offline, listingFailed, retryListing]);
 
   // The workspace refreshes its plan when someone else saves; keep this service's column current.
   useEffect(() => {
