@@ -1,0 +1,181 @@
+/*
+ * Runsheet text size, font and the floating controls (issue 322, Gold Stamped design
+ * .scratch/design-type-controls-1220). Size and font change only the Runsheet content: the timeline
+ * list and the grid body. <html data-tc-size data-tc-font> is set before paint from local storage.
+ */
+
+/* ---------- 1. content text size and font ---------- */
+html[data-tc-size='-3'] .v3 { --tc: 0.625; }
+html[data-tc-size='-2'] .v3 { --tc: 0.75; }
+html[data-tc-size='-1'] .v3 { --tc: 0.875; }
+html[data-tc-size='1'] .v3 { --tc: 1.125; }
+html[data-tc-size='2'] .v3 { --tc: 1.25; }
+html[data-tc-size='3'] .v3 { --tc: 1.5; }
+
+.v3 .v3-ws-list,
+.v3 .v3-bk-grid tbody {
+  --t-2xs: calc(var(--tc-2xs) * var(--tc, 1));
+  --t-badge: calc(var(--tc-badge) * var(--tc, 1));
+  --t-xs: calc(var(--tc-xs) * var(--tc, 1));
+  --t-s: calc(var(--tc-s) * var(--tc, 1));
+  --t-m: calc(var(--tc-m) * var(--tc, 1));
+  --t-b: calc(var(--tc-b) * var(--tc, 1));
+  --t-l: calc(var(--tc-l) * var(--tc, 1));
+  --t-xl: calc(var(--tc-xl) * var(--tc, 1));
+  /* the time column grows with the text so times never wrap */
+  --time-col: calc(var(--tc-time-col) * var(--tc, 1));
+  font-size: var(--t-b);
+}
+/* the Duration column grows with the text so "45min" never wraps */
+.v3 .v3-bk .v3-bk-grid { --v3-bk-min: calc(var(--tc-dur-col) * max(1, var(--tc, 1))); }
+
+html[data-tc-font='inter'] .v3 .v3-ws-list,
+html[data-tc-font='inter'] .v3 .v3-bk-grid tbody {
+  --f-ui: var(--font-inter), Arial, sans-serif;
+  font-family: var(--f-ui);
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+  letter-spacing: var(--tc-track);
+}
+
+/* ---------- 2. floating controls, bottom right: Font above the text size buttons ---------- */
+.v3 .tc-float {
+  position: fixed;
+  z-index: var(--z-fab);
+  right: var(--s3);
+  bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
+  display: grid; justify-items: stretch; gap: var(--tc-gap);
+  width: calc(var(--tc-h) * 2 + var(--s2));
+}
+.v3 .tc-font, .v3 .tc-size {
+  box-sizing: border-box; height: var(--tc-h);
+  border: 1px solid var(--ink); border-radius: var(--r-round);
+  background: var(--surface); color: var(--ink);
+  box-shadow: var(--shadow);
+}
+.v3 .tc-font { font-family: var(--f-ui); font-size: var(--t-s); font-weight: 700; line-height: 1; text-align: center; }
+html[data-tc-font='inter'] .v3 .tc-font { font-family: var(--font-inter), Arial, sans-serif; letter-spacing: var(--tc-track); }
+.v3 .tc-size { display: flex; overflow: hidden; }
+.v3 .tc-size button {
+  flex: 1; display: flex; align-items: baseline; justify-content: center; gap: 1px;
+  height: 100%; font-family: var(--f-ui); font-weight: 700; line-height: calc(var(--tc-h) - var(--tc-slash) * 2); color: inherit;
+}
+.v3 .tc-size button:last-child { box-shadow: inset 1px 0 0 var(--ink); }
+.v3 .tc-size .tc-a-s { font-size: var(--t-xs); }
+.v3 .tc-size .tc-a-l { font-size: var(--t-b); }
+.v3 .tc-size .tc-sign { font-size: var(--t-s); font-weight: 400; }
+.v3 .tc-size button[aria-disabled='true'] > * { opacity: 0.35; }
+.v3 .tc-size button[aria-disabled='true'] { cursor: not-allowed; }
+.v3 .tc-font:focus-visible, .v3 .tc-size button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: 2px; }
+.v3 .tc-size button:focus-visible { outline-offset: calc(var(--ring) * -1); }
+@media (hover: hover) {
+  .v3 .tc-font:hover, .v3 .tc-size button:hover:not([aria-disabled='true']) { background: var(--sunk); }
+}
+.v3 .tc-font:active, .v3 .tc-size button:active:not([aria-disabled='true']) { background: var(--sunk); }
+@media (max-width: 379px) {
+  /* narrow phones: the View button moves left so the longest view name clears the floating controls */
+  .v3 .v3-ws-fab:has(+ .tc-float) { left: calc(50% - var(--ic)); }
+}
+.v3 .tc-size-say {
+  position: absolute; right: 0; bottom: calc(100% + var(--s2));
+  padding: var(--s1) var(--s3); border-radius: var(--r-round);
+  background: var(--ink); color: var(--bg); font-size: var(--t-s); white-space: nowrap; box-shadow: var(--shadow);
+  opacity: 0; transition: opacity 120ms linear; pointer-events: none;
+}
+.v3 .tc-size-say[data-on] { opacity: 1; }
+/* With the keyboard up in Bulk edit the controls step aside, as the View button does. */
+.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .tc-float { display: none; }
+@media (min-width: 900px) {
+  /* right edge of the content column, bottom on the View button's line */
+  .v3 .tc-float { right: calc(var(--side) + var(--s5)); bottom: var(--s5); }
+  .v3 .v3-ws-bulk .tc-float { right: var(--s5); }
+  .v3 .v3-ws-bulk .tc-float { bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair)); }
+}
+@media (min-width: 900px) and (max-width: 1179px) { .v3 .tc-float { right: var(--s5); } }
+
+/* ---------- 3. Timeline rows on white, as in the grid; earlier rows keep the muted green ---------- */
+.v3 .v3-ws-list > .v3-ws-item:not(.v3-act-past):not([data-held]),
+.v3 .v3-ws-list > .v3-ws-item:not(.v3-act-past):not([data-held]) .v3-ws-slide { background: var(--surface); }
+
+/* ---------- 4. shared formatting bar (Bulk edit, editors only) ---------- */
+.v3 .tc-bar {
+  position: relative; flex: none;
+  display: flex; align-items: center; gap: var(--s3);
+  padding: var(--s2) var(--s4);
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .tc-bar-scroll { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
+.v3 .tc-grp { display: inline-grid; grid-auto-flow: column; flex: none; border: 1px solid var(--ink); border-radius: var(--r1); overflow: hidden; background: var(--surface); }
+.v3 .tc-grp button {
+  display: grid; place-items: center; width: var(--touch); height: var(--touch);
+  font-family: var(--f-ui); font-size: var(--t-b); color: var(--ink);
+}
+.v3 .tc-grp button + button { border-left: 1px solid var(--ink); }
+.v3 .tc-grp button .v3-ic { width: var(--ic); height: var(--ic); }
+.v3 .tc-grp button[aria-pressed='true'], .v3 .tc-grp button[aria-expanded='true'] { background: var(--sunk); box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--ink); }
+.v3 .tc-grp button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
+@media (hover: hover) { .v3 .tc-bar[data-active] .tc-grp button:hover { background: var(--sunk); } }
+.v3 .tc-bar:not([data-active]) .tc-grp { border-color: var(--rule-2); background: transparent; }
+.v3 .tc-bar:not([data-active]) .tc-grp button { cursor: not-allowed; border-color: var(--rule-2); }
+.v3 .tc-bar:not([data-active]) .tc-grp button > * { opacity: 0.45; }
+.v3 .tc-it { font-family: Georgia, serif; }
+.v3 .tc-ink { display: grid; justify-items: center; gap: var(--tc-slash); font-weight: 700; line-height: 1; }
+.v3 .tc-ink i { display: block; width: var(--tc-ink-w); height: var(--s1); border-radius: var(--tc-slash); background: var(--tc-cur, var(--ink)); }
+.v3 .tc-hl { display: grid; place-items: center; width: var(--ic-l); height: var(--ic-l); border-radius: var(--tc-hl-r); font-weight: 700; line-height: 1; background: var(--tc-cur, var(--tc-hl-default)); box-shadow: inset 0 0 0 1px var(--tc-sw-edge); color: var(--tc-sw-ink-light); }
+.v3 .tc-bar-note { min-width: 0; font-size: var(--t-s); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.v3 .tc-bar-note b { color: var(--ink); font-weight: 700; }
+.v3 .tc-bar .v3-pop { position: fixed; padding: var(--s2); min-width: 0; }
+.v3 .tc-pop-cap { padding: 0 var(--s1) var(--s2); font-size: var(--t-s); color: var(--muted); }
+.v3 .tc-sw-grid { display: grid; grid-template-columns: repeat(5, var(--touch)); }
+.v3 .tc-sw { display: grid; place-items: center; width: var(--touch); height: var(--touch); border-radius: var(--r1); }
+.v3 .tc-sw span { display: grid; place-items: center; width: var(--tc-sw); height: var(--tc-sw); border-radius: var(--r1); box-shadow: inset 0 0 0 1px var(--tc-sw-edge-strong); color: var(--tc-sw-ink); }
+.v3 .tc-sw[data-kind='highlight'] span { color: var(--tc-sw-ink-light); }
+.v3 .tc-sw span svg { width: var(--ic-s); height: var(--ic-s); display: none; }
+.v3 .tc-sw[aria-checked='true'] span { outline: var(--tc-slash) solid var(--ink); outline-width: calc(var(--tc-slash) * 2); outline-offset: var(--ring-offset); }
+.v3 .tc-sw[aria-checked='true'] span svg { display: block; }
+.v3 .tc-sw-none span { background: linear-gradient(to top right, transparent calc(50% - var(--tc-slash)), var(--bad) calc(50% - var(--tc-slash)), var(--bad) calc(50% + var(--tc-slash)), transparent calc(50% + var(--tc-slash))), var(--surface); }
+.v3 .tc-sw-none span svg { display: none !important; }
+.v3 .tc-sw:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
+@media (hover: hover) { .v3 .tc-sw:hover { background: var(--sunk); } }
+.v3 .tc-pop-now { padding: var(--s2) var(--s1) 0; font-size: var(--t-s); color: var(--ink); }
+@media (max-width: 899px) {
+  /* phone and tablet: one row, edge to edge, scrolls sideways; a shade marks more to the right */
+  .v3 .tc-bar { padding: var(--tc-gap) 0; gap: 0; }
+  .v3 .tc-bar-scroll { overflow-x: auto; scrollbar-width: none; padding: 0 var(--s3); flex: 1; }
+  .v3 .tc-bar-scroll::-webkit-scrollbar { display: none; }
+  .v3 .tc-bar-note { display: none; }
+  .v3 .tc-bar::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: var(--s6); pointer-events: none; background: linear-gradient(to right, transparent, var(--bg)); }
+  .v3 .tc-bar[data-end]::after { display: none; }
+}
+
+/* ---------- 5. Bulk edit Activity column: start time above the name, duration with its unit ---------- */
+.v3 .tc-act-time { display: block; padding: var(--s2) var(--s3) 0; font-size: var(--t-s); font-weight: 400; line-height: 1.25; color: var(--muted); font-variant-numeric: tabular-nums; text-align: left; }
+.v3 .tc-dur { display: flex; align-items: baseline; gap: 0; padding: 0 var(--s3); cursor: text; }
+/* the number box is exactly as wide as its digits */
+.v3 .tc-dur-size { position: relative; display: inline-block; font-size: var(--t-b); font-weight: 700; line-height: calc(var(--t-b) * 1.25 + var(--s2) + var(--tc-cell-pb)); }
+.v3 .tc-dur-size::after { content: attr(data-v); visibility: hidden; white-space: pre; }
+.v3 .v3-bk-num .tc-dur .tc-dur-size input { position: absolute; inset: 0; width: 100%; min-width: 0; height: 100%; padding: 0; text-align: left; font: inherit; }
+.v3 .v3-bk-num .tc-dur:not(:has(input)) { padding: var(--s2) var(--s3) var(--tc-cell-pb); font-size: var(--t-b); line-height: 1.25; }
+.v3 .tc-unit { font-size: var(--t-s); font-weight: 400; color: var(--muted); }
+.v3 .tc-dur-n { font-weight: 700; }
+
+/* ---------- 6. Tighter table cells: less line-height, less bottom padding ---------- */
+.v3 .v3-bk-grid tbody input, .v3 .v3-bk-grid tbody textarea, .v3 .v3-bk-grid tbody .v3-bk-view,
+.v3 .v3-bk-grid tbody .v3-bk-on .v3-rte-c, .v3 .v3-bk-grid tbody td.v3-bk-ro {
+  line-height: 1.25; padding: var(--s2) var(--s3) var(--tc-cell-pb); min-height: calc(var(--t-b) * 1.25 + var(--s2) + var(--tc-cell-pb));
+}
+.v3 .v3-bk-grid tbody th.v3-bk-title:has(.tc-act-time) textarea,
+.v3 .v3-bk-grid tbody th.v3-bk-title:has(.tc-act-time) .v3-bk-view { padding-top: var(--tc-slash); padding-bottom: var(--s2); min-height: 0; }
+/* the cell being edited is ringed; the shared bar above the grid formats it */
+.v3 .v3-bk-on .v3-rte { outline: calc(var(--tc-slash) * 2) solid var(--focus); outline-offset: calc(var(--tc-slash) * -2); background: var(--surface); }
+.v3 .v3-bk-view ol { list-style: decimal; padding-left: var(--prose-indent); }
+
+/* ---------- 7. Touch screens zoom into a focused field under 16px (iOS Safari). While a cell is being
+   typed in it keeps at least the Default size; the read view still scales. Kept last so it wins over the
+   rules above. A deviation recorded on PR 325. ---------- */
+@media (pointer: coarse) {
+  .v3 .v3-bk-grid tbody input,
+  .v3 .v3-bk-grid tbody textarea,
+  .v3 .v3-bk-grid tbody .v3-bk-on .v3-rte-c,
+  .v3 .v3-bk-num .tc-dur .tc-dur-size { font-size: max(var(--tc-b), var(--t-b)); }
+}

@@ -18,6 +18,7 @@ import { RichTextContent } from '@/components/runsheet/RichTextContent';
 import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
+import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
@@ -122,6 +123,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const keepClosed = useRef(false);
   /** A move into a text cell is under way: focus is nowhere until its editor mounts and takes it. */
   const moving = useRef(false);
+  /** The open text cell's editor: the shared formatting bar drives it (issue 322). */
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const onEditor = useCallback((next: Editor | null) => setEditor(next), []);
   const touch = useTouchKeyboard();
   const keyboard = touch && focused !== null;
   const inset = useKeyboardInset(keyboard);
@@ -152,6 +156,24 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const timer = window.setTimeout(() => setHint(null), HINT_MS);
     return () => window.clearTimeout(timer);
   }, [hint]);
+
+  // Focus leaving the open text cell for anywhere but the shared bar closes the cell. The cell's own
+  // blur covers most moves; this covers focus that went to the bar first and then elsewhere.
+  useEffect(() => {
+    if (!active) return;
+    const open = active;
+    const onFocusIn = (event: FocusEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest || target.closest(`[${SHARED_BAR_ATTR}]`)) return;
+      const at = parseCell(target);
+      const row = rows.findIndex((r) => r.id === open.id);
+      if (at && at.row === row && at.col === open.col) return;
+      // Functional, so a cell opened by this same focus move is kept.
+      setActive((current) => (current === open ? null : current));
+    };
+    document.addEventListener('focusin', onFocusIn);
+    return () => document.removeEventListener('focusin', onFocusIn);
+  }, [active, rows]);
 
   // ---- sideways position: Activity's shadow, Show more columns, edge shade, position bar ----------
   const syncScroll = useCallback(() => {
@@ -333,6 +355,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     else heads.current.delete(key);
   };
 
+  const activeRow = active ? rows.find((row) => row.id === active.id) : undefined;
+  const activeColumn = active ? columns[active.col] : undefined;
+
   const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const focusedColumn = focused ? columns[focused.col] : undefined;
   const focusedRow = focused ? rows[focused.row] : undefined;
@@ -346,7 +371,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
     const sticky = column.kind === 'title';
-    const note = column.kind === 'start' ? 'Auto' : column.kind === 'people' ? 'View only' : null;
+    const note = column.kind === 'people' ? 'View only' : null;
     return (
       <th
         key={column.key}
@@ -377,18 +402,22 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const emphasis = teamEmphasis(column, view);
     const tone = cx(emphasis === 'hit' && 'v3-bk-hit', emphasis === 'dim' && 'v3-bk-dim');
 
-    if (column.kind === 'start' || column.kind === 'people') {
+    // Issue 322: the start time shows, muted and not editable, above the activity name.
+    const startLine = (
+      <span className="tc-act-time" data-start={activity.id}>
+        {formatClock(activity.plannedStartMinutes)}
+      </span>
+    );
+
+    if (column.kind === 'people') {
       const names = peopleNames(activity);
       return (
         <td
           key={column.key}
-          className={cx('v3-bk-ro', column.kind === 'people' && 'v3-bk-ppl', tone)}
-          data-start={column.kind === 'start' ? activity.id : undefined}
-          onClick={readOnly ? undefined : () => setHint({ text: column.kind === 'start' ? VIEW_ONLY_HINT.start : VIEW_ONLY_HINT.people, at: Date.now() })}
+          className={cx('v3-bk-ro', 'v3-bk-ppl', tone)}
+          onClick={readOnly ? undefined : () => setHint({ text: VIEW_ONLY_HINT.people, at: Date.now() })}
         >
-          {column.kind === 'start' ? (
-            formatClock(activity.plannedStartMinutes)
-          ) : names.length > 0 ? (
+          {names.length > 0 ? (
             names.join(', ')
           ) : (
             <span className="v3-muted">None</span>
@@ -401,6 +430,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       if (column.kind === 'title') {
         return (
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
+            {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
           </th>
         );
@@ -408,7 +438,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       if (column.kind === 'minutes') {
         return (
           <td key={column.key} className="v3-bk-num">
-            <div className="v3-bk-view">{activity.durationMinutes}</div>
+            <div className="tc-dur">
+              <span className="tc-dur-n">{activity.durationMinutes}</span>
+              <span className="tc-unit">min</span>
+            </div>
           </td>
         );
       }
@@ -433,7 +466,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const conflictNote =
       entry?.state === 'conflict' && entry.theirs !== undefined ? (
         <ConflictNote
-          fieldLabel={column.kind === 'minutes' ? 'Minutes' : column.label}
+          fieldLabel={column.kind === 'minutes' ? 'Duration' : column.label}
           theirs={entry.theirs}
           by={entry.by}
           onKeepMine={() => sync.keepMine(entry.key)}
@@ -450,6 +483,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           className={cx('v3-bk-sticky v3-bk-title', markClass, focused?.row === rowIndex && 'v3-bk-rowf')}
           onClick={focusCell(at)}
         >
+          {startLine}
           <TitleInput
             inputRef={register(rowIndex, colIndex)}
             label={`Activity title, row ${rowIndex + 1}`}
@@ -469,7 +503,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         <td key={column.key} data-cell={cellId(rowIndex, colIndex)} className={cx('v3-bk-num', markClass)} onClick={focusCell(at)}>
           <MinutesInput
             inputRef={register(rowIndex, colIndex)}
-            label={`Minutes, ${name}`}
+            label={`Duration in minutes, ${name}`}
             minutes={activity.durationMinutes}
             onFocus={() => setActive(null)}
             onChange={(value) => edit(activity, column.key, value)}
@@ -489,7 +523,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         className={cx('v3-bk-rich', tone, markClass, isActive && 'v3-bk-on')}
         onClick={focusCell(at)}
         onBlur={(event) => {
-          if (!isActive || event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          const to = event.relatedTarget as Element | null;
+          // Focus in the shared formatting bar or its pickers keeps the cell open.
+          if (!isActive || event.currentTarget.contains(to) || to?.closest?.(`[${SHARED_BAR_ATTR}]`)) return;
           setActive((current) => (current && current.id === activity.id && current.col === colIndex ? null : current));
         }}
       >
@@ -498,7 +534,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             <RichTextEditor
               label={`${column.label}, ${name}`}
               value={value}
-              toolbar="always"
+              toolbar="none"
+              onEditor={onEditor}
               autoFocus
               onChange={(next) => edit(activity, column.key, next)}
               onKeyDown={(event, editor) => onRichKey(event, editor, at)}
@@ -544,6 +581,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   return (
     <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
+      {readOnly ? null : <BulkFormatBar editor={editor} column={activeColumn?.label} activity={activeRow ? activeRow.titleText || 'Untitled activity' : undefined} />}
       <div className="v3-bk-pos" aria-hidden="true">
         <i ref={thumbRef} />
       </div>
@@ -604,7 +642,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       {keyboard && focusedColumn && focusedRow ? (
         <CellBar
           ref={barRef}
-          column={focusedColumn.kind === 'minutes' ? 'Minutes' : focusedColumn.label}
+          column={focusedColumn.kind === 'minutes' ? 'Duration' : focusedColumn.label}
           state={cellSaveLabel(focusedEntry, offline)}
           stateTone={cellMark(focusedEntry)}
           activity={focusedRow.titleText || 'Untitled activity'}
@@ -682,19 +720,27 @@ function MinutesInput({
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
   const box = useMinutesInput(minutes, onChange);
+  // Issue 322: the number, then a small muted "min" right after it ("2min"). Only the number is typed.
   return (
-    <input
-      ref={inputRef}
-      aria-label={label}
-      // Min opens the number pad.
-      inputMode="numeric"
-      pattern="[0-9]*"
-      value={box.draft}
-      aria-invalid={box.invalid || undefined}
-      onFocus={onFocus}
-      onChange={(event) => box.type(event.target.value)}
-      onBlur={box.blur}
-      onKeyDown={onKeyDown}
-    />
+    <label className="tc-dur">
+      <span className="tc-dur-size" data-v={box.draft || '0'}>
+        <input
+          ref={inputRef}
+          aria-label={label}
+          // Opens the number pad.
+          inputMode="numeric"
+          pattern="[0-9]*"
+          value={box.draft}
+          aria-invalid={box.invalid || undefined}
+          onFocus={onFocus}
+          onChange={(event) => box.type(event.target.value)}
+          onBlur={box.blur}
+          onKeyDown={onKeyDown}
+        />
+      </span>
+      <span className="tc-unit" aria-hidden="true">
+        min
+      </span>
+    </label>
   );
 }

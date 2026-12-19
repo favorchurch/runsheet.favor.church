@@ -26,10 +26,12 @@ const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 const wrap = () => screen.getByRole('region', { name: /^Bulk edit\./ });
 const headers = () => within(grid()).getAllByRole('columnheader');
 const header = (name: string) => headers().find((h) => h.getAttribute('data-key') === name)!;
-const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Minutes, ${title}` });
+const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Duration in minutes, ${title}` });
 const title = (row: number) => within(grid()).getByRole('textbox', { name: `Activity title, row ${row}` });
 const bodyRows = () => within(grid()).getAllByRole('row').slice(1).filter((tr) => !tr.classList.contains('v3-bk-now'));
-const startOf = (rowIndex: number) => bodyRows()[rowIndex].querySelectorAll('td')[0];
+/** Issue 322: the start time sits inside the Activity cell (the row header), above the title. */
+const startOf = (rowIndex: number) => bodyRows()[rowIndex].querySelector('th .tc-act-time') as HTMLElement;
+const formatBar = () => screen.queryByRole('toolbar', { name: 'Formatting' });
 
 let scrollTo: jest.Mock;
 beforeEach(() => {
@@ -64,7 +66,7 @@ describe('gridColumns', () => {
   it('puts the activity, minutes, detail and then each team note in Tab order', () => {
     expect(gridColumns(fixturePlan({ canEdit: true })).map((c) => c.label)).toEqual([
       'Activity',
-      'Min',
+      'Duration',
       'Detail',
       'Main instrument',
       'LED / Live screens',
@@ -76,14 +78,13 @@ describe('gridColumns', () => {
 });
 
 describe('C7 grid frame', () => {
-  it('shows all 10 columns in order on every width, with the stated width per column', () => {
+  it('shows all 9 columns in order on every width, with the stated width per column', () => {
     for (const touch of [true, false]) {
       mockMedia({ touch });
       const { unmount } = render(<Harness />);
       expect(headers().map((h) => h.textContent)).toEqual([
         'Activity',
-        'Start Auto',
-        'Min',
+        'Duration',
         'People View only',
         'Detail',
         'Main instrument',
@@ -93,9 +94,9 @@ describe('C7 grid frame', () => {
         'Audio',
       ]);
       expect([...grid().querySelectorAll('col')].map((c) => c.className)).toEqual(
-        ['act', 'start', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
+        ['act', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
       );
-      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 10 columns. Scrolls sideways.');
+      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 9 columns. Scrolls sideways.');
       unmount();
     }
   });
@@ -106,6 +107,9 @@ describe('C7 grid frame', () => {
     expect(within(grid()).getAllByRole('rowheader')[0]).toHaveClass('v3-bk-sticky');
     expect(bodyRows()).toHaveLength(13);
     expect(startOf(0)).toHaveTextContent('8:00 AM');
+    expect(startOf(0)).toHaveAttribute('data-start', String(FIXTURE.activities[0].id));
+    // The start time comes before the title inside the Activity cell.
+    expect(startOf(0).compareDocumentPosition(title(1)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('13 activities · Planned end 10:46 AM')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
   });
@@ -154,11 +158,30 @@ describe('C7 grid frame', () => {
 describe('C8 cells', () => {
   it('explains where to change a view-only cell when it is tapped, and never focuses it', () => {
     render(<Harness />);
-    expect(startOf(0).querySelector('input, textarea, [tabindex]')).toBeNull();
-    fireEvent.click(startOf(0));
-    expect(screen.getByText('Start times follow the durations before them. Change Min to move a start.')).toBeInTheDocument();
-    fireEvent.click(bodyRows()[0].querySelectorAll('td')[2]);
+    const people = bodyRows()[0].querySelectorAll('td')[1];
+    expect(people).toHaveClass('v3-bk-ppl');
+    expect(people.querySelector('input, textarea, [tabindex]')).toBeNull();
+    fireEvent.click(people);
     expect(screen.getByText('People are edited in the timeline.')).toBeInTheDocument();
+    expect(people).not.toHaveFocus();
+  });
+
+  it('shows the start time in the Activity cell, not editable, with no Start cell hint', () => {
+    render(<Harness />);
+    expect(startOf(0)).toHaveClass('tc-act-time');
+    expect(startOf(0).tagName).toBe('SPAN');
+    expect(startOf(0).closest('[contenteditable], input, textarea')).toBeNull();
+    fireEvent.click(startOf(0));
+    expect(screen.queryByText(/Start times follow the durations before them/)).not.toBeInTheDocument();
+  });
+
+  it('shows Duration as a number with a muted min unit', () => {
+    render(<Harness />);
+    const label = minutes('MC1').closest('label')!;
+    expect(label).toHaveClass('tc-dur');
+    expect(label.querySelector('.tc-unit')).toHaveTextContent('min');
+    expect(label.querySelector('.tc-unit')).toHaveAttribute('aria-hidden', 'true');
+    expect(minutes('MC1')).toHaveValue('3');
   });
 
   it("marks the focused cell's row and column so it can be placed after a sideways scroll", async () => {
@@ -220,6 +243,45 @@ describe('a reload while a cell has focus', () => {
     expect(within(grid()).getByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable');
     view.rerender(<Harness plan={without(9)} />);
     expect(grid().querySelector('[contenteditable="true"]')).toBeNull();
+  });
+});
+
+describe('shared formatting bar (issue 322)', () => {
+  it('is inactive with a note until a rich cell is open, then formats that cell', async () => {
+    render(<Harness />);
+    const bar = formatBar()!;
+    expect(bar).toBeInTheDocument();
+    for (const name of ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']) {
+      expect(within(bar).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
+    }
+    expect(bar).toHaveTextContent('Select a cell to format its text');
+    expect(bar).not.toHaveAttribute('data-active');
+
+    act(() => within(grid()).getByRole('textbox', { name: 'Detail, MC2' }).focus());
+    await waitFor(() => expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true'));
+    await waitFor(() => expect(formatBar()).toHaveTextContent('Formatting Detail in MC2'));
+    expect(formatBar()).toHaveAttribute('data-active');
+    expect(within(formatBar()!).getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-disabled', 'false');
+    // The cell itself carries no formatting bar of its own.
+    expect(within(grid()).queryByRole('toolbar')).toBeNull();
+  });
+
+  it('opens the Text colour picker as a radio group starting at Default colour', async () => {
+    render(<Harness />);
+    act(() => within(grid()).getByRole('textbox', { name: 'Detail, MC2' }).focus());
+    await waitFor(() => expect(formatBar()).toHaveAttribute('data-active'));
+    fireEvent.click(within(formatBar()!).getByRole('button', { name: 'Text colour' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Text colour' });
+    const radios = within(within(dialog).getByRole('radiogroup')).getAllByRole('radio');
+    expect(radios[0]).toHaveAccessibleName('Default colour');
+    expect(within(formatBar()!).getByRole('button', { name: 'Text colour' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('is absent for view-only people on the read-only table', () => {
+    render(<Harness plan={fixturePlan({ canEdit: false })} initial={{}} />);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    expect(screen.getByRole('table', { name: 'Runsheet table' })).toBeInTheDocument();
+    expect(formatBar()).toBeNull();
   });
 });
 
@@ -310,11 +372,12 @@ describe('C11 team view in Bulk edit', () => {
     expect(header('AUDIO')).toHaveClass('v3-bk-hit');
     expect(header('AUDIO')).toHaveTextContent('Audio, selected team');
     for (const key of ['MAININSTRUMENT', 'LED WALL', 'OVERLAYBROADCAST', 'LIGHTING', 'PEOPLE']) expect(header(key)).toHaveClass('v3-bk-dim');
-    for (const key of ['ACTIVITYTITLE', 'START', 'DURATION', 'DESCRIPTION']) {
+    for (const key of ['ACTIVITYTITLE', 'DURATION', 'DESCRIPTION']) {
       expect(header(key)).not.toHaveClass('v3-bk-dim');
       expect(header(key)).not.toHaveClass('v3-bk-hit');
     }
-    expect(headers()).toHaveLength(10);
+    expect(headers()).toHaveLength(9);
+    expect(header('START')).toBeUndefined();
     expect(within(grid()).getByRole('textbox', { name: 'Lighting, Sermon' }).closest('td')).toHaveClass('v3-bk-dim');
     choose('All');
     expect(grid().querySelectorAll('.v3-bk-hit, .v3-bk-dim')).toHaveLength(0);
