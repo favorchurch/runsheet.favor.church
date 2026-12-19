@@ -92,6 +92,11 @@ html[data-tc-font='inter'] .v3 .v3-cmp-tb tbody {
 .v3 .tc-fonts { display: flex; gap: var(--s2); }
 .v3 .tc-fo {
   flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--s3);
+  text-align: center;
   min-height: var(--touch);
   border: 1px solid var(--ink);
   border-radius: var(--r1);
@@ -106,7 +111,7 @@ html[data-tc-font='inter'] .v3 .v3-cmp-tb tbody {
 .v3 .tc-fo:focus-visible, .v3 .tc-done:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
 .v3 .tc-size { display: flex; align-items: center; gap: var(--s2); }
 .v3 .tc-size button {
-  display: flex; align-items: baseline; justify-content: center; gap: 1px;
+  display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0;
   width: calc(var(--touch) + var(--s3)); min-height: var(--touch);
   border: 1px solid var(--ink); border-radius: var(--r1);
   background: var(--surface); color: var(--ink);
