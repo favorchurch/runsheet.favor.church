@@ -18,7 +18,8 @@ export type WorkspaceLayoutMode = 'timeline' | 'bulk';
  * read: a planner reading a running service. edit: editing outside a running service. live-edit: editing a
  * running service. reorder: the reordering state (SPEC 14.5), in either of the two editing cases.
  */
-export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder';
+/** 'view': a view-only person; only the Timeline / Table switch (#305). */
+export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder' | 'view';
 
 export const READ_FIRST_MESSAGE = 'Editing is off during the service';
 
@@ -109,7 +110,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
           onChange={(next) => (next === 'compare' ? onCompare?.() : onLayoutChange(next))}
           options={[
             { value: 'timeline', label: 'Timeline', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
-            { value: 'bulk', label: 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
+            { value: 'bulk', label: state === 'view' ? 'Table' : 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
             ...(onCompare ? [{ value: 'compare' as const, label: 'Compare', icon: <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" /> }] : []),
           ]}
         />

@@ -154,7 +154,14 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const rowSync = useMemo(() => rowMarks(snapshot), [snapshot]);
   const songs = useMemo(() => shownSongs(plan, options.songs ?? {}, snapshot, picked), [plan, options.songs, snapshot, picked]);
 
-  if (!plan.canEdit) return {};
+  // #305: view-only people get the table layout with editing off; nothing else of the editing feature.
+  if (!plan.canEdit) {
+    return {
+      layout: mode,
+      onLayoutChange: setMode,
+      renderBulk: (rows) => <BulkGrid rows={rows} plan={plan} snapshot={snapshot} sync={sync} readOnly />,
+    };
+  }
 
   const renderEditor = (activity: PlanActivity, close: () => void): ReactNode => (
     <ActivityEditor
@@ -187,7 +194,15 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     initialEditingId: initial?.editingId,
     renderEditor,
     renderBulk: (rows, controls) => (
-      <BulkGrid rows={rows} plan={plan} snapshot={snapshot} sync={sync} onAddActivity={controls.addActivity} busy={controls.busy} />
+      <BulkGrid
+        rows={rows}
+        plan={plan}
+        snapshot={snapshot}
+        sync={sync}
+        onAddActivity={controls.readOnly ? undefined : controls.addActivity}
+        busy={controls.busy}
+        readOnly={controls.readOnly}
+      />
     ),
   };
 }

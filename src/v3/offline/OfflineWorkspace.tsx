@@ -741,8 +741,9 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             plan={shownPlan}
             snapshot={snapshot}
             sync={engine}
-            onAddActivity={controls.addActivity}
+            onAddActivity={controls.readOnly ? undefined : controls.addActivity}
             busy={controls.busy}
+            readOnly={controls.readOnly}
           />
         ),
         actions: mode === 'draft' ? offlineActions : server.actions,

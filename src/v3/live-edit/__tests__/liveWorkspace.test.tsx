@@ -391,7 +391,10 @@ describe('J7 and J8: no bypass', () => {
 
   it('J8: a volunteer gets no bar and no edit controls, even with editing, bulk and the editor forced on', () => {
     render(<Harness canEdit={false} initialEditing layout="bulk" extra={{ initialEditingId: ACT.sermon }} />);
-    expect(document.querySelector('.v3-wsbar')).toBeNull();
+    // #305: the only bar a viewer gets is the Timeline / Table switch, and the table is read-only.
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'view');
+    expect(document.querySelectorAll('.v3-bk-grid input, .v3-bk-grid [contenteditable="true"], .v3-bk-grid [role="textbox"]')).toHaveLength(0);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Timeline/ }));
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
     expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
@@ -405,7 +408,9 @@ describe('J7 and J8: no bypass', () => {
 
   it('J8: a view-only person with actions but no edit right gets no bar on an upcoming service either', () => {
     render(<Harness canEdit={false} clock={at(7, 15)} />);
-    expect(document.querySelector('.v3-wsbar')).toBeNull();
+    // #305: only the Timeline / Table switch, no Edit.
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'view');
+    expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
   });
 });
 
