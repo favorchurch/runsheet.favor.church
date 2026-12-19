@@ -9,6 +9,7 @@ import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges } from
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
 import { CompareView } from '../CompareView';
+import { useCompareSet } from '../useCompareSet';
 import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from './compareDiff';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
 
@@ -36,8 +37,9 @@ function Screen({ canEdit = true, sheet, song }: { canEdit?: boolean; sheet?: Ac
         initialSheet={sheet}
         initialSong={song}
       >
-        {({ moreItems, headerTools }) => (
+        {({ moreItems, headerTools, compare }) => (
           <ServiceWorkspace
+            compare={compare}
             plan={plan}
             {...HEADING}
             savedAt="9:46 AM"
@@ -78,7 +80,7 @@ export function D11Compare() {
 
 /**
  * D11 diff (issue 323): Compare on the design fixture. Query as the prototype: with=b,c (services
- * after 9AM: b 11AM, c 4PM, d 6:30PM, e last week, f BNE), l=timeline|table, diff=1,
+ * after 9AM: b 11AM, c 4PM, d 6:30PM, e last week, f BNE),
  * s=loading|failed|same, y=scroll px.
  */
 export function D11CompareDiff() {
@@ -107,9 +109,35 @@ export function D11CompareDiff() {
         offline={false}
         onClose={noNavigation}
         onOpen={noNavigation}
-        initial={{ with: ids, layout: query.get('l') === 'table' ? 'table' : 'timeline', diffOnly: query.get('diff') === '1' }}
+        initial={{ with: ids }}
       />
     </div>
+  );
+}
+
+/**
+ * D11 workspace (Rico: more than two services a day): the workspace's own compare on the design
+ * fixture, 9AM with 11AM, 4PM and 6:30PM toggled on. Query with=b,c,d as D11-diff; view=1 for a
+ * view-only person.
+ */
+export function D11WorkspaceCompare() {
+  const [query, setQuery] = useState<URLSearchParams | null>(null);
+  useEffect(() => setQuery(new URLSearchParams(window.location.search)), []);
+  if (!query) return null;
+  const letters = (query.get('with') ?? 'b,c,d').split(',').filter(Boolean);
+  const ids = letters.map((x) => DIFF_SERVICES['abcdef'.indexOf(x)]?.channelId).filter((id): id is number => Boolean(id));
+  return <WorkspaceCompareScreen ids={ids} canEdit={query.get('view') !== '1'} />;
+}
+
+function WorkspaceCompareScreen({ ids, canEdit }: { ids: number[]; canEdit: boolean }) {
+  const plan = useMemo(() => ({ ...diffSourcePlan(), canEdit }), [canEdit]);
+  const api = useMemo(() => diffServiceApi(''), []);
+  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false, initial: ids });
+  return (
+    <AppShell user={canEdit ? MARA : JUN} rosterCount={1} current="services">
+      <ServiceWorkspace compare={compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
+    </AppShell>
   );
 }
 

@@ -66,6 +66,8 @@ import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
 import { useHeld, useSwipeRows } from './useSwipeRows';
 import { TypeControls } from '@/v3/type-controls/TypeControls';
+import { CompareTable, serviceHref } from '@/v3/actions/CompareTable';
+import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
 
 /**
@@ -80,6 +82,8 @@ export const NEW_ACTIVITY_MINUTES = 5;
 const TOAST_MS = 10_000;
 /** A running service opens with this much of the last earlier activity above the campus time line. */
 const ONE_EARLIER_ROW = 56;
+/** Room left above an activity opened from compare, under the sticky header. */
+const REVEAL_GAP = 8;
 
 // T11: editing layouts. Bulk edit replaces the timeline under the same header.
 export type WorkspaceLayout = 'timeline' | 'bulk';
@@ -118,8 +122,11 @@ export interface ServiceWorkspaceProps {
   presence?: ReactNode;
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
-  /** Opens compare from the Timeline / Bulk edit row (issue 300). */
-  onCompare?: () => void;
+  /**
+   * Issue 303 (Rico's compare R4): the same-day compare toggles in the second bar. A pressed toggle
+   * shows the compare table in place of the timeline or the grid, under the same header.
+   */
+  compare?: CompareSet;
   /** Work still on its way to Rock, for the Finish editing toast. */
   pending?: PendingWork;
   /** Sends values still waiting out their typing pause (before another service replaces this one). */
@@ -186,6 +193,13 @@ export interface ServiceWorkspaceProps {
   onRowsChange?: (rows: readonly PlanActivity[]) => void;
   /** Opens the editor on this activity at first render (fixtures and deep links). */
   initialEditingId?: number;
+  /**
+   * Opens the workspace at this activity (a link from compare, `?activity=`): scrolled to it, with its
+   * editor open for a planner who may edit now. Reading a running service only scrolls to it.
+   */
+  focusActivityId?: number;
+  /** Moves to another page in the app (router.push). Defaults to a full page load. */
+  navigate?: (href: string) => void;
   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
   personId?: number;
 }
@@ -211,6 +225,28 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   if (next.has(key)) next.delete(key);
   else next.add(key);
   return next;
+}
+
+/** A song key at the end of a title, as planners type it: "Manger Throne (B)", "(Eb)", "(F#m)". */
+const TITLE_KEY = /^(.*\S)\s+\(([A-G](?:#|b|♯|♭)?m?)\)$/;
+
+/**
+ * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The brackets
+ * stay in the text for screen readers and copy, only hidden from sight.
+ */
+function TitleWithKey({ title }: { title: string }) {
+  const parts = TITLE_KEY.exec(title);
+  if (!parts) return <>{title}</>;
+  return (
+    <>
+      {parts[1]}{' '}
+      <span className="v3-act-key">
+        <span className="v3-vh">(</span>
+        {parts[2]}
+        <span className="v3-vh">)</span>
+      </span>
+    </>
+  );
 }
 
 function changeLine(change: WorkspaceChange): string {
@@ -278,6 +314,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const editorAllowed = plan.canEdit && !readFirst;
   // #305: view-only people may switch to the table too; theirs renders read-only.
   const viewer = !plan.canEdit;
+  // Issue 303: compare shows in place of the timeline or grid while another service is toggled on.
+  // Reading a running service has no toggles, so it never shows compare.
+  const compare = props.compare;
+  const comparing = Boolean(compare?.active) && !readFirst;
   const bulk = (editorAllowed || viewer) && props.layout === 'bulk' && props.renderBulk !== undefined;
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);
@@ -296,7 +336,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
-  const [editingId, setEditingId] = useState<number | null>(props.initialEditingId ?? null); // T11: initialEditingId
+  // T11: initialEditingId. A link from compare opens its activity's editor only where editing is on now.
+  const [editingId, setEditingId] = useState<number | null>(
+    () => props.initialEditingId ?? (editorAllowed && !bulk && props.focusActivityId !== undefined ? props.focusActivityId : null),
+  );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
@@ -452,6 +495,31 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (verdict === 'apply') applyIncomingRef.current(plan.activities);
   }, [plan.activities, swipe.holding, admit, reorder.dragging]);
 
+  /** Scrolls an activity's row to just under the sticky header. False when the row is not on the page. */
+  const scrollToRow = (id: number): boolean => {
+    const row = rowRefs.current.get(id)?.closest('li');
+    if (!row) return false;
+    const header = headerRef.current?.offsetHeight ?? 0;
+    window.scrollTo(0, Math.max(0, row.getBoundingClientRect().top + window.scrollY - header - REVEAL_GAP));
+    return true;
+  };
+
+  // Compare replaces the timeline: let go of the open editor so others no longer see it claimed.
+  useEffect(() => {
+    if (comparing) setEditingId(null);
+  }, [comparing]);
+
+  // An activity's time in this service's own compare column leaves compare at that activity.
+  const revealId = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const id = revealId.current;
+    if (comparing || id === null) return;
+    revealId.current = null;
+    scrollToRow(id);
+    // Only when compare closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comparing]);
+
   // Leaving Bulk edit returns to where the timeline was read.
   const wasBulk = useRef(bulk);
   useLayoutEffect(() => {
@@ -463,6 +531,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
   const picked = props.picked;
   useLayoutEffect(() => {
+    // A link from compare opens at its activity, whatever the phase.
+    if (props.focusActivityId !== undefined && scrollToRow(props.focusActivityId)) return;
     const line = running ? (hideEarlier ? earlierRef.current : nowRef.current) : null;
     if (line) {
       const header = headerRef.current?.offsetHeight ?? 0;
@@ -544,6 +614,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     focusToggle.current = true;
     live?.setEditing(false);
     setEditingId(null);
+    compare?.clear();
     if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
     setToast({ message: finishEditingMessage(props.pending) });
     setAnnouncement(EDITING_OFF);
@@ -789,7 +860,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   // T21: the workspace bar (13.3). Planners get the full bar; view-only people only the Timeline / Table switch (#305).
   const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
-  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  const compareToggles = Boolean(compare && compare.toggles.length > 0);
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: reorder.moves,
@@ -812,14 +884,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
         onLayoutChange={layoutSwitch}
-        onCompare={layoutSwitch ? props.onCompare : undefined}
+        compare={compare}
         onEdit={startEditing}
         onFinish={finishEditing}
         toggleRef={toggleRef}
@@ -829,7 +901,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // 14.21 T5: a planner reading a running service also finds Edit first in the More menu, at every width.
   // 14.5: Reorder activities, after Export PDF. Planners with editing on, when there is something to reorder.
   const reorderItem: MenuItem | null =
-    canEdit && !bulk && !reorder.active && rows.length > 1
+    canEdit && !bulk && !comparing && !reorder.active && rows.length > 1
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => reorder.start() }
       : null;
   const menuBase = props.moreItems ?? [];
@@ -884,6 +956,39 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
     </header>
   );
+
+  // Issue 303 (Rico's compare R4): compare under the same header and bar, the whole run of each
+  // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
+  if (comparing && compare) {
+    // Rico (compare R5): a compared service opens in the app, at the activity whose time was tapped,
+    // after values still in their typing pause are sent. This service's own column leaves compare,
+    // at that activity with its editor open where editing is on.
+    const openService = (id: number, activityId?: number) => {
+      if (id === plan.channelId) {
+        if (activityId !== undefined && !bulk) {
+          revealId.current = activityId;
+          if (editorAllowed && renderEditor) setEditingId(activityId);
+        }
+        compare.clear();
+        return;
+      }
+      props.flushSaves?.();
+      const href = serviceHref(id, activityId);
+      if (props.navigate) props.navigate(href);
+      else window.location.assign(href);
+    };
+    return (
+      <div className="v3-ws v3-ws-cmp" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
+        {header}
+        <section className="v3-ws-cmp-body" aria-label="Compare">
+          <CompareTable slots={compare.slots} self={compare.self} viewId={viewId} songTitle={compare.songTitle} onOpen={openService} onRetry={compare.retry} editable={plan.canEdit} />
+        </section>
+        <ViewSelector value={viewId} onChange={changeView} />
+        <TypeControls />
+        {toastEl}
+      </div>
+    );
+  }
 
   // T11: bulk edit under the same header. T22: on every width, with the same View button and team
   // selection as the timeline (13.6) and the campus time row of a running service (13.5).
@@ -947,7 +1052,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const open = expanded.has(activity.id);
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
-    const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+    const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
     const editor = editingBy?.[activity.id];
     const title = editor ? (
@@ -1059,8 +1164,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       </li>
     ) : null;
 
+  const showTip = hint.tip && canEdit && !reorder.active;
+  const nowShown = Boolean(clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd);
+  // Before the service, the campus time and the first-use tip share one row above the list (Dec 2026
+  // prototype). The tip never shows while the service runs, so the time line keeps its place then.
+  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes)) : null;
   const nowLine =
-    clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd ? (
+    clock && nowShown && !tipWithTime ? (
       <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
         <span>{campusTimeLine(clock.minutes, campusName ?? '', elapsed)}</span>
@@ -1085,10 +1195,18 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
-          {hint.tip && canEdit && !reorder.active ? (
-            <div className="v3-ws-tip" role="note">
-              <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />
-              <span>{HINT_TIPS.activities}</span>
+          {showTip ? (
+            <div className="v3-ws-tip" role="note" data-time={tipWithTime ? '' : undefined}>
+              {tipWithTime ? <ClockIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />}
+              <span>
+                {tipWithTime ? (
+                  <span className="v3-ws-tip-now">
+                    <b>{tipWithTime}</b>
+                    {campusName ? ` ${campusName} time` : ''} ·{' '}
+                  </span>
+                ) : null}
+                <span>{HINT_TIPS.activities}</span>
+              </span>
               <button type="button" className="v3-ws-tip-ok" onClick={hint.dismiss}>
                 Got it
               </button>

@@ -28,6 +28,9 @@ afterEach(() => {
 });
 
 const api = (over: Partial<ServiceActionsApi> = {}): ServiceActionsApi => ({ ...fixtureServiceApi(), ...over });
+/** The compare summary line: "<b>3 of 13</b> activities differ from 9AM." */
+const findDiffer = (text = '3 of 13 activities differ from 9AM') =>
+  waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent(text));
 
 describe('ShareSheet (M38)', () => {
   it('shows the link, a QR code, the sign-in note and copies the link', async () => {
@@ -119,23 +122,27 @@ describe('CompareView (issue 300, issue 323)', () => {
     await waitFor(() => expect(within(group).getAllByRole('button').map((b) => b.textContent)).toEqual(['11AM', '4PM']));
     expect(group).toHaveTextContent(/^9AM with/);
     await toggle(ELEVEN);
-    expect(await screen.findByText('3 of 13 activities differ')).toBeInTheDocument();
+    await findDiffer();
     expect(quick('Remove ' + ELEVEN + ' from compare')).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getAllByText('Differs').length).toBeGreaterThanOrEqual(3);
     expect(document.querySelectorAll('ins.v3-cmp-n').length).toBeGreaterThan(0);
     expect(document.querySelector('.v3-cmp-diff')).toBeNull();
-    expect(screen.getAllByRole('link', { name: /Sunday Service/ }).map((a) => a.getAttribute('href'))).toEqual(['/services/2291', '/services/2292']);
+    expect(screen.getAllByRole('link', { name: /^Open \S+ to edit$/ }).map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
+      ['Open 9AM to edit', '/services/2291'],
+      ['Open 11AM to edit', '/services/2292'],
+    ]);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
   });
 
-  it('marks changed words with hidden Removed and Added text, and highlights a changed duration whole', async () => {
+  it('highlights only the changed words with hidden Added text, strikes nothing, and highlights a changed duration whole (Rico compare R4)', async () => {
     setup();
     await toggle(ELEVEN);
-    await screen.findByText('3 of 13 activities differ');
+    await findDiffer();
     const added = [...document.querySelectorAll('ins.v3-cmp-n')].map((el) => el.textContent);
-    expect(added).toContain('Differs: 42 min');
+    expect(added).toContain('Differs: 42\u202Fmin');
     expect(added.some((text) => text?.startsWith('Added: '))).toBe(true);
-    expect([...document.querySelectorAll('del.v3-cmp-x')].some((el) => el.textContent?.startsWith('Removed: '))).toBe(true);
+    expect(document.querySelectorAll('del, s.v3-cmp-x')).toHaveLength(0);
+    expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent('Highlighted = different in 11AM');
   });
 
   it('is a real modal: the page behind is inert while open, and focus goes back on close', () => {
@@ -156,33 +163,42 @@ describe('CompareView (issue 300, issue 323)', () => {
   it('opens a column service in the app, and closes compare when that service is this one', async () => {
     const { onOpen, onClose } = setup();
     await toggle(ELEVEN);
-    await screen.findByText('3 of 13 activities differ');
-    const [self, other] = screen.getAllByRole('link', { name: /Sunday Service/ });
+    await findDiffer();
+    const [self, other] = screen.getAllByRole('link', { name: /^Open \S+ to edit$/ });
     fireEvent.click(other);
-    expect(onOpen).toHaveBeenCalledWith(2292);
+    expect(onOpen).toHaveBeenCalledWith(2292, undefined);
+    // An activity's start time opens that activity in its service.
+    const sermonTime = screen.getAllByRole('link', { name: /, open Sermon in 11AM$/ })[0];
+    expect(sermonTime.getAttribute('href')).toMatch(/^\/services\/2292\?activity=\d+$/);
+    fireEvent.click(sermonTime);
+    expect(onOpen).toHaveBeenLastCalledWith(2292, Number(sermonTime.getAttribute('href')!.split('=')[1]));
     fireEvent.click(self);
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('hides matching activities with Differences only and counts them', async () => {
+  it('always compares the whole run: every activity in order, no Differences only and no layout switch (Rico compare R4)', async () => {
     setup();
     await toggle(ELEVEN);
-    await screen.findByText('3 of 13 activities differ');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Differences only' }));
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(3);
-    expect(screen.getByText(/10 matching activities are hidden\./)).toBeInTheDocument();
+    await findDiffer();
+    expect(screen.queryByRole('switch', { name: 'Differences only' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Timeline' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Table' })).not.toBeInTheDocument();
+    expect(document.querySelectorAll('tr.v3-cmp-band')).toHaveLength(13);
   });
 
-  it('opens on the Table layout: a field column, one column per service, and shared values in one cell', async () => {
+  it('is one table: a label column, one column per service, start times in the title band and shared values in one cell', async () => {
     setup();
     await toggle(ELEVEN);
-    await screen.findByText('3 of 13 activities differ');
-    expect(screen.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
+    await findDiffer();
     const table = screen.getByRole('table');
     const heads = within(table.querySelector('thead')!).getAllByRole('columnheader');
     expect(heads[0]).toHaveTextContent('Field');
     expect(heads).toHaveLength(3);
+    // No Start row: each service's start time sits in the band under the title, the length under the labels.
+    expect(within(table).queryByRole('rowheader', { name: 'Start' })).not.toBeInTheDocument();
+    const when = table.querySelector('tr.v3-cmp-when')!;
+    expect(when.querySelectorAll('td.v3-cmp-at')).toHaveLength(2);
+    expect(when.querySelector('td.v3-cmp-len')?.textContent).toMatch(/^Length \d+\u202Fmin$|^Length –$/);
     expect(table.querySelectorAll('td.v3-cmp-one').length).toBeGreaterThan(0);
     expect(table.querySelectorAll('td.v3-cmp-d').length).toBeGreaterThan(0);
   });
@@ -194,13 +210,13 @@ describe('CompareView (issue 300, issue 323)', () => {
     expect(await screen.findByText('Could not read this service.')).toBeInTheDocument();
     expect(quick('Remove ' + ELEVEN + ' from compare')).toHaveAttribute('data-state', 'failed');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('3 of 13 activities differ')).toBeInTheDocument();
+    await findDiffer();
   });
 
   it('adds other days through Add, stops at 4, and removes any but the last one', async () => {
     setup();
     await toggle(ELEVEN);
-    await screen.findByText('3 of 13 activities differ');
+    await findDiffer();
     fireEvent.click(screen.getByRole('button', { name: 'Add service' }));
     expect(await screen.findByRole('menuitem', { name: ELEVEN + ' In compare' })).toHaveAttribute('aria-disabled', 'true');
     await pick('MNL Sunday Service · 4:00 PM · today');
@@ -599,7 +615,7 @@ describe('ServiceActionsHost', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Compare with another service' }));
     expect(await screen.findByRole('dialog', { name: 'Compare services' })).toBeInTheDocument();
     fireEvent.click(await screen.findByRole('button', { name: 'Compare with MNL Sunday Service · 11:00 AM · today' }));
-    expect(await screen.findByText('3 of 13 activities differ')).toBeInTheDocument();
+    await findDiffer();
     expect(screen.getByText('Read only. To change something, open that service.')).toBeInTheDocument();
   });
 });

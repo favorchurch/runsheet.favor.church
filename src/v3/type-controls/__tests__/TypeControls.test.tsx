@@ -2,14 +2,20 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { DEFAULT_TYPE_PREFS, TYPE_PREFS_KEY } from '../prefs';
 import { TypeControls } from '../TypeControls';
 import { setTypePrefs } from '../useTypePrefs';
 
+const aa = () => screen.getByRole('button', { name: 'Text font and size' });
 const smaller = () => screen.getByRole('button', { name: 'Smaller text' });
 const larger = () => screen.getByRole('button', { name: 'Larger text' });
-const font = () => screen.getByRole('button', { name: /^Font: / });
+const fontButton = (name: 'Inter' | 'Favorvetica') => within(screen.getByRole('group', { name: 'Font' })).getByRole('button', { name });
+/** Renders the controls with the Text sheet open (the Aa button opens it). */
+const openSheet = () => {
+  render(<TypeControls />);
+  fireEvent.click(aa());
+};
 const chip = () => screen.getByRole('status');
 const html = () => document.documentElement;
 const saved = () => JSON.parse(window.localStorage.getItem(TYPE_PREFS_KEY) ?? 'null');
@@ -20,18 +26,32 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
-it('starts at Default with both size buttons on and an empty chip', () => {
+it('is one round Aa button that opens and closes the Text sheet: Font, then Size, starting at Default', () => {
   render(<TypeControls />);
+  expect(aa()).toHaveTextContent('Aa');
+  expect(aa()).toHaveAttribute('aria-expanded', 'false');
+  expect(screen.queryByRole('dialog', { name: 'Text' })).not.toBeInTheDocument();
+  fireEvent.click(aa());
+  const sheet = screen.getByRole('dialog', { name: 'Text' });
+  expect(aa()).toHaveAttribute('aria-expanded', 'true');
+  expect(sheet).toHaveTextContent(/^TextDoneFontInterFavorvetica\s*SizeA−DefaultA\+$/);
+  expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'true');
+  expect(fontButton('Favorvetica')).toHaveFocus();
   expect(smaller()).toHaveAttribute('aria-disabled', 'false');
   expect(larger()).toHaveAttribute('aria-disabled', 'false');
-  expect(font()).toHaveAccessibleName('Font: Favorvetica. Switch to Inter');
   expect(chip()).toHaveTextContent('');
   expect(html()).not.toHaveAttribute('data-tc-size');
   expect(html()).not.toHaveAttribute('data-tc-font');
+  fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
+  expect(screen.queryByRole('dialog', { name: 'Text' })).not.toBeInTheDocument();
+  expect(aa()).toHaveFocus();
+  fireEvent.click(aa());
+  fireEvent.keyDown(document, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: 'Text' })).not.toBeInTheDocument();
 });
 
 it('steps down to Smallest, then disables A- and goes no further', () => {
-  render(<TypeControls />);
+  openSheet();
   fireEvent.click(smaller());
   expect(chip()).toHaveTextContent('Text size: Small');
   fireEvent.click(smaller());
@@ -49,7 +69,7 @@ it('steps down to Smallest, then disables A- and goes no further', () => {
 });
 
 it('steps up to Largest, then disables A+ and goes no further', () => {
-  render(<TypeControls />);
+  openSheet();
   for (let i = 0; i < 3; i++) fireEvent.click(larger());
   expect(chip()).toHaveTextContent('Text size: Largest');
   expect(larger()).toHaveAttribute('aria-disabled', 'true');
@@ -64,15 +84,16 @@ it('steps up to Largest, then disables A+ and goes no further', () => {
   expect(html()).not.toHaveAttribute('data-tc-size');
 });
 
-it('toggles the font, saves it on this device and sets it on <html>', () => {
-  render(<TypeControls />);
-  fireEvent.click(font());
+it('picks the font, saves it on this device and sets it on <html>', () => {
+  openSheet();
+  fireEvent.click(fontButton('Inter'));
   expect(chip()).toHaveTextContent('Font: Inter');
   expect(html()).toHaveAttribute('data-tc-font', 'inter');
   expect(saved()).toEqual({ size: 0, font: 'inter' });
-  expect(font()).toHaveAccessibleName('Font: Inter. Switch to Favorvetica');
+  expect(fontButton('Inter')).toHaveAttribute('aria-pressed', 'true');
+  expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'false');
 
-  fireEvent.click(font());
+  fireEvent.click(fontButton('Favorvetica'));
   expect(chip()).toHaveTextContent('Font: Favorvetica');
   expect(html()).not.toHaveAttribute('data-tc-font');
   expect(saved()).toEqual({ size: 0, font: 'favor' });
@@ -86,8 +107,9 @@ it('reads a saved choice back and shares it between mounted controls', () => {
       <TypeControls />
     </>,
   );
+  for (const button of screen.getAllByRole('button', { name: 'Text font and size' })) fireEvent.click(button);
   for (const button of screen.getAllByRole('button', { name: 'Larger text' })) expect(button).toHaveAttribute('aria-disabled', 'true');
-  for (const button of screen.getAllByRole('button', { name: /^Font: Inter/ })) expect(button).toBeInTheDocument();
+  for (const group of screen.getAllByRole('group', { name: 'Font' })) expect(within(group).getByRole('button', { name: 'Inter' })).toHaveAttribute('aria-pressed', 'true');
   fireEvent.click(screen.getAllByRole('button', { name: 'Smaller text' })[0]);
   for (const button of screen.getAllByRole('button', { name: 'Larger text' })) expect(button).toHaveAttribute('aria-disabled', 'false');
 });

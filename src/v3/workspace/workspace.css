@@ -338,8 +338,22 @@
   left: 50%;
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
 }
-.v3 .v3-ws-fab .v3-fab-btn b {
-  font-weight: 700;
+/* a round eye: the view is in its name, a dot marks a team view other than All (Dec 2026 prototype) */
+.v3 .v3-ws-fab .v3-fab-eye {
+  position: relative;
+  justify-content: center;
+  width: var(--touch);
+  padding: 0;
+}
+.v3 .v3-ws-fab .v3-fab-dot {
+  position: absolute;
+  top: var(--s1);
+  right: var(--s1);
+  width: var(--fab-dot);
+  height: var(--fab-dot);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--accent);
 }
 .v3 .v3-ws-fab .v3-pop {
   min-width: calc(var(--pop-min) + var(--s5));
@@ -1143,5 +1157,191 @@
   .v3 .v3-ws-tip {
     padding-left: var(--s4);
     padding-right: var(--s4);
+  }
+}
+
+/* ================= issue 303 (Rico compare R4): the second bar =================
+   The same-day compare toggles lead the bar ("10AM with [4PM]"), Timeline and Bulk edit are two icons
+   at its end. One row: it scrolls sideways rather than wrap. */
+.v3 .v3-ws-top {
+  --wsbar-on-ink: var(--surface);
+}
+/* Every same-day service is its own toggle; with three or more they, presence and the layout icons
+   scroll sideways in one row. Finish editing sits after that part, so it never scrolls away. */
+.v3 .v3-wsbar-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  align-self: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.v3 .v3-wsbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-wsbar-cmp,
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  flex: none;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-cmp {
+  flex: none;
+  gap: var(--s2);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-quick-l {
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  height: var(--cmp-chip-bar-h);
+  padding: 0 var(--s3);
+  border-color: var(--muted);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt::after {
+  inset: calc((var(--touch) - var(--cmp-chip-bar-h)) / -2) 0;
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--wsbar-on-ink);
+  padding-left: var(--s2);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-cmp .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-wsbar-lay {
+  display: flex;
+  flex: none;
+  gap: var(--s1);
+}
+.v3 .v3-wsbar-li {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+}
+.v3 .v3-wsbar-li[aria-pressed='true'] {
+  border-color: var(--muted);
+  background: var(--sunk);
+}
+.v3 .v3-wsbar-li:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-li:hover:not([aria-pressed='true']) {
+    background: var(--sunk);
+  }
+}
+@media (max-width: 899px) {
+  .v3 .v3-ws-top {
+    --wsbar-on-ink: var(--nav-bg);
+  }
+  .v3 .v3-wsbar[data-compare] {
+    padding-right: var(--s2);
+  }
+}
+
+/* ================= Timeline spacing (Rico's mobile prototype, Dec 2026, "keep it") ================= */
+/* times in Inter with tabular figures, a smaller muted AM or PM; no length reads as a dash */
+.v3 .v3-ws-list .v3-act-start {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1;
+}
+.v3 .v3-ws-list .v3-act-ap {
+  font-size: max(var(--tc-xs), var(--t-xs));
+  font-weight: 400;
+  color: var(--muted);
+}
+/* small muted text never goes under 12px, whatever the text size */
+.v3 .v3-ws-list .v3-act-dur,
+.v3 .v3-ws-list .v3-act-chg,
+.v3 .v3-ws-list .v3-act-sub:not(:has(> .v3-ws-lens)) {
+  font-size: max(var(--tc-xs), var(--t-s));
+}
+/* a song key typed at the end of a title reads as a small outlined badge */
+.v3 .v3-act-key {
+  display: inline-block;
+  margin-left: var(--s1);
+  padding: 0 var(--key-pad);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 2px;
+}
+.v3 .v3-act-title .v3-act-key {
+  align-self: center;
+}
+/* a team's note in its view reads up to four lines */
+.v3 .v3-ws-list .v3-act-sub:has(> .v3-ws-lens) {
+  -webkit-line-clamp: 4;
+}
+/* Favor Sans sets wide word gaps: a touch tighter in the content */
+html:not([data-tc-font='inter']) .v3 .v3-ws-list,
+html:not([data-tc-font='inter']) .v3 .v3-bk-grid tbody,
+html:not([data-tc-font='inter']) .v3 .v3-cmp-tb tbody {
+  word-spacing: var(--tc-ws-favor);
+}
+/* the expanded row's labels and team note labels: small capitals */
+.v3 .v3-ws-list .v3-ws-lab,
+.v3 .v3-ws-list .v3-ws-team dt {
+  font-size: var(--tc-xs);
+  font-weight: 700;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.v3 .v3-ws-list .v3-ws-lab {
+  margin-bottom: var(--s1);
+}
+/* the first-use tip and the campus time share one row before the service */
+.v3 .v3-ws-tip[data-time] {
+  min-height: var(--touch);
+  padding-top: 0;
+  padding-bottom: 0;
+  color: var(--muted);
+}
+.v3 .v3-ws-tip-now b {
+  color: var(--ink);
+  font-weight: 700;
+}
+@media (max-width: 599px) {
+  /* team notes stack: the team over its note */
+  .v3 .v3-ws-list .v3-ws-team > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+  }
+}
+@media (max-width: 1179px) {
+  /* key roles in the disclosure: the role, small and muted, above the name */
+  .v3 .v3-ws-disc .v3-ws-roles li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    align-items: start;
+    min-height: 0;
+    padding: var(--s2) 0;
+  }
+  .v3 .v3-ws-disc .v3-ws-roles .v3-r,
+  .v3 .v3-ws-disc .v3-ws-roles .v3-r .v3-ws-rock {
+    font-size: var(--t-s);
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .v3 .v3-ws-disc .v3-ws-role-n {
+    font-weight: 400;
   }
 }

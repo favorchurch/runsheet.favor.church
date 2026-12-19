@@ -16,7 +16,9 @@ import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
+import { serviceHref } from './CompareTable';
 import { CompareView } from './CompareView';
+import { useCompareSet, type CompareSet } from './useCompareSet';
 import { CopyRowsSheet } from './CopyRowsSheet';
 import { DeleteServiceSheet } from './DeleteServiceSheet';
 import { DuplicateSheet } from './DuplicateSheet';
@@ -41,8 +43,10 @@ export interface ServiceActionParts {
   moreItems: MenuItem[];
   headerTools: ReactNode;
   openSong: (song: SongRef) => void;
-  /** Opens compare (the Compare segment beside Timeline / Bulk edit). */
+  /** Opens the full-screen compare (any day or campus). */
   openCompare: () => void;
+  /** The workspace's own compare: the same-day toggles in its second bar (issue 303, Rico's compare R4). */
+  compare: CompareSet;
 }
 
 export interface ServiceActionsHostProps {
@@ -129,6 +133,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   const [sheet, setSheet] = useState<ActionSheet | null>(props.initialSheet ?? null);
   const [song, setSong] = useState<SongRef | null>(props.initialSong ?? null);
   const [toast, setToast] = useState<string | null>(null);
+  const compare = useCompareSet({ plan, api, now, offline });
 
   useEffect(() => {
     if (!toast) return;
@@ -190,7 +195,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
 
   return (
     <>
-      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), openCompare: open('compare') })}
+      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), openCompare: open('compare'), compare })}
 
       {sheet === 'share' ? <ShareSheet url={serviceShareUrl(plan.channelId, props.origin ?? APP_URL)} onClose={close} /> : null}
       {sheet === 'export' ? (
@@ -214,7 +219,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         />
       ) : null}
       {sheet === 'compare' ? (
-        <CompareView plan={plan} api={api} now={now} view={props.view} offline={offline} onClose={close} onOpen={(id) => navigate(`/services/${id}`)} />
+        <CompareView plan={plan} api={api} now={now} view={props.view} offline={offline} onClose={close} onOpen={(id, activityId) => navigate(serviceHref(id, activityId))} />
       ) : null}
       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
       {canEdit && !readFirst && sheet === 'delete' ? (
