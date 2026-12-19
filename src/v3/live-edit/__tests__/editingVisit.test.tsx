@@ -27,19 +27,21 @@ function EditingHarness({
   frozen = true,
   onPick = () => undefined,
   edits,
+  canEdit = true,
 }: {
   save: FieldSaveTransport;
   clock?: CampusClock;
   frozen?: boolean;
   onPick?: (id: number) => void;
   edits?: Array<{ itemId: number; field: string; value: string }>;
+  canEdit?: boolean;
 }) {
-  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
-  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  const plan = useMemo(() => fixturePlan({ canEdit }), [canEdit]);
+  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, offline: false, initial: { edits } });
   const live = useLiveService({
     serviceId: plan.channelId,
-    canEdit: true,
+    canEdit,
     schedule: { dateKey: TODAY, timeZone: 'Asia/Manila', campusName: 'Manila' },
     window: serviceWindow(plan.activities, plan.serviceStartMinutes),
     clock,
@@ -90,7 +92,7 @@ describe('Finish editing discards nothing', () => {
     const { save, calls } = deferredSave();
     render(<EditingHarness save={save} edits={[{ itemId: ACT.sermon, field: 'AUDIO', value: '<p>Headset 2</p>' }]} />);
     expect(calls).toHaveLength(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    // Editing is on from the start, during the service too.
     fireEvent.click(screen.getByRole('button', { name: 'Finish editing and return to reading' }));
     expect(screen.getByText('Editing is off. 1 change is still saving.')).toBeInTheDocument();
     await act(async () => {
@@ -110,7 +112,6 @@ describe('choosing another service', () => {
       return save(request);
     };
     render(<EditingHarness save={tracked} onPick={(id) => order.push(`pick ${id}`)} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     fireEvent.click(rowButton('Sermon'));
     fireEvent.click(within(flow()).getByRole('button', { name: 'Edit' }));
     fireEvent.click(screen.getByRole('button', { name: 'One minute longer' }));
@@ -122,18 +123,23 @@ describe('choosing another service', () => {
   });
 });
 
-describe('the clock', () => {
-  it('a device a minute behind the server never turns editing on by itself at the start', () => {
-    // The server read 8:00:20 (running); the device says 7:58:30 and catches up.
-    jest.useFakeTimers({ now: new Date('2026-12-12T23:58:30Z') });
+describe('a running service', () => {
+  it('opens with editing on for a planner (Rico, 2026-12-20: planners edit during the service)', () => {
     const { save } = deferredSave();
-    render(<EditingHarness save={save} clock={{ dateKey: TODAY, minutes: 480.33 }} frozen={false} />);
-    act(() => {
-      jest.advanceTimersByTime(3 * 60_000);
-    });
+    render(<EditingHarness save={save} />);
     expect(screen.getByText('Live')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Finish editing and return to reading' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  });
+
+  it('stays read-only for a viewer, who has no edit controls and no Edit', () => {
+    const { save } = deferredSave();
+    render(<EditingHarness save={save} canEdit={false} />);
+    expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
   });
 });
 

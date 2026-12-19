@@ -141,9 +141,12 @@ describe('/runsheet', () => {
     expect(screen.getAllByRole('link', { name: 'Runsheet' })[0]).toHaveAttribute('href', '/services/2292');
   });
 
-  it('reads first for a planner on the running service: Edit, and no edit controls until then', async () => {
+  it('opens the running service with editing on for a planner; Finish editing reads, Edit edits again', async () => {
     mockPlan.mockImplementation(async (id: number) => planFor(id, true));
     await open();
+    expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Finish editing and return to reading' }));
     expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
