@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { CloudflareBlockError, rockResolveAccess } from './rockResolveAccess';
+import { canEditRunsheetChannel, runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readRockObjectCache, writeRockObjectCache } from './rockObjectCache';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
 
@@ -166,6 +167,34 @@ describe('rockResolveAccess', () => {
 
     expect(result.access.runsheetEditCampuses).toEqual(['MNL']);
     expect(result.access.staffHomeCampus).toBe('MNL');
+  });
+
+  it('never takes the staff home campus from a household member who shares the login email', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      const filter = url.searchParams.get('$filter') || '';
+      if (path === '/People' && filter.includes('Id eq 601')) {
+        return rockResponse([{ Id: 601, FirstName: 'Not', LastName: 'Staff', PrimaryCampusId: 5 }]);
+      }
+      if (path === '/People' && filter.includes('Id eq 602')) {
+        return rockResponse([{ Id: 602, FirstName: 'Mnl', LastName: 'Staff', PrimaryCampusId: 1 }]);
+      }
+      if (path === '/GroupMembers' && filter.includes('PersonId eq 601')) return rockResponse([]);
+      if (path === '/GroupMembers' && filter.includes('PersonId eq 602')) {
+        return rockResponse([{ Id: 7, GroupId: 32894, GroupRoleId: 1, GroupTypeId: 28, GroupMemberStatus: '1' }]);
+      }
+      if (path === '/Groups' && filter === 'GroupTypeId eq 28') {
+        return rockResponse([{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 }]);
+      }
+      return rockResponse([]);
+    });
+
+    const result = await rockResolveAccess([601, 602]);
+
+    expect(result.access.staffHomeCampus).toBeUndefined();
+    expect(runsheetHomeCampus(result)).toBeNull();
+    expect(canEditRunsheetChannel(result, 'MNL Crowne // December 27, 2026 // 3PM', [])).toBe(false);
   });
 
   it('sets no staff home campus when the primary campus is a runsheet campus', async () => {
