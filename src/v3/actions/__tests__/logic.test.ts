@@ -2,7 +2,7 @@ import { ACT } from '@/v3/workspace/fixtures/data';
 import { comparePlans } from '../compare';
 import { duplicateName, isoDateOf, longDate, timeInputOf, timeLabel } from '../duplicate';
 import { base64ToBytes, safeFilename } from '../download';
-import { copyTargets, compareTargets, formatServiceTime, serviceLabel } from '../services';
+import { copyTargets, compareTargets, formatServiceTime, serviceLabel, serviceParts } from '../services';
 import { displayShareUrl, serviceShareUrl } from '../shareLink';
 import { wordDiff } from '../wordDiff';
 import { FIXTURE_NOW, SERVICES, laterPlan, sourcePlan } from '../fixtures/data';
@@ -141,6 +141,12 @@ describe('service labels and targets', () => {
   it('labels services the way the pickers read', () => {
     expect(serviceLabel(SERVICES[1], FIXTURE_NOW)).toBe('Sunday Service · 11:00 AM · today');
     expect(serviceLabel(SERVICES[3], FIXTURE_NOW)).toBe('Sunday Service · 9:00 AM · Sun 6 Dec');
+  });
+
+  it('keeps the campus in the title when asked (compare rows)', () => {
+    const service = { name: 'MNL Sunday Service // December 20, 2026 // 10AM', time: '10AM' };
+    expect(serviceParts(service, FIXTURE_NOW).title).toBe('Sunday Service');
+    expect(serviceParts(service, FIXTURE_NOW, { keepCampus: true }).title).toBe('MNL Sunday Service');
   });
 
   it('formats start times', () => {

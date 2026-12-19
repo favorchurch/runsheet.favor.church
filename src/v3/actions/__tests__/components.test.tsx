@@ -111,7 +111,7 @@ describe('CompareView (issue 300)', () => {
     setup();
     expect(screen.getByRole('dialog', { name: 'Compare services' })).toHaveTextContent('1 of 4 services · Read only');
     expect(screen.getByRole('menu', { name: 'Add a service to compare' })).toBeInTheDocument();
-    await pick('Sunday Service · 11:00 AM · today');
+    await pick('MNL Sunday Service · 11:00 AM · today');
     expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
     expect(screen.getByText(/Marked values differ from 9:00 AM today, or from the first service that has the activity\./)).toBeInTheDocument();
     expect(screen.getAllByText('Differs')).toHaveLength(3);
@@ -137,7 +137,7 @@ describe('CompareView (issue 300)', () => {
 
   it('opens a column service in the app, and closes compare when that service is this one', async () => {
     const { onOpen, onClose } = setup();
-    await pick('Sunday Service · 11:00 AM · today');
+    await pick('MNL Sunday Service · 11:00 AM · today');
     await screen.findByText('3 of 13 activities differ.');
     const [self, other] = screen.getAllByRole('link', { name: /Sunday Service/ });
     fireEvent.click(other);
@@ -148,7 +148,7 @@ describe('CompareView (issue 300)', () => {
 
   it('hides matching activities with Differences only and counts them', async () => {
     setup();
-    await pick('Sunday Service · 11:00 AM · today');
+    await pick('MNL Sunday Service · 11:00 AM · today');
     await screen.findByText('3 of 13 activities differ.');
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
     fireEvent.click(screen.getByRole('switch', { name: 'Differences only' }));
@@ -158,7 +158,7 @@ describe('CompareView (issue 300)', () => {
 
   it('opens on the Table layout (the old Runsheet Comparison): a field column and one column per service', async () => {
     setup();
-    await pick('Sunday Service · 11:00 AM · today');
+    await pick('MNL Sunday Service · 11:00 AM · today');
     await screen.findByText('3 of 13 activities differ.');
     expect(screen.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
     const table = screen.getByRole('table');
@@ -171,7 +171,7 @@ describe('CompareView (issue 300)', () => {
   it('keeps the others compared when one service cannot be read, and reads it again on Try again', async () => {
     const loadPlan = jest.fn().mockResolvedValueOnce({ success: false, error: 'No access' }).mockResolvedValue({ success: true, plan: laterPlan(2292, SERVICES[1].name) });
     setup({ loadPlan });
-    await pick('Sunday Service · 11:00 AM · today');
+    await pick('MNL Sunday Service · 11:00 AM · today');
     expect(await screen.findByText('Could not read this service.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
@@ -179,19 +179,19 @@ describe('CompareView (issue 300)', () => {
 
   it('marks services already in compare, stops at 4, and removes any but the last one', async () => {
     setup();
-    await pick('Sunday Service · 11:00 AM · today');
+    await pick('MNL Sunday Service · 11:00 AM · today');
     await screen.findByText('3 of 13 activities differ.');
     fireEvent.click(screen.getByRole('button', { name: 'Add service' }));
-    expect(await screen.findByRole('menuitem', { name: 'Sunday Service · 11:00 AM · today In compare' })).toHaveAttribute('aria-disabled', 'true');
-    await pick('Sunday Service · 4:00 PM · today');
+    expect(await screen.findByRole('menuitem', { name: 'MNL Sunday Service · 11:00 AM · today In compare' })).toHaveAttribute('aria-disabled', 'true');
+    await pick('MNL Sunday Service · 4:00 PM · today');
     fireEvent.click(await screen.findByRole('button', { name: 'Add service' }));
-    await pick('Sunday Service · 9:00 AM · Sun 6 Dec');
+    await pick('MNL Sunday Service · 9:00 AM · Sun 6 Dec');
     await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('4 of 4 services · Read only'));
     expect(screen.getByRole('button', { name: 'Add service' })).toBeDisabled();
-    for (const name of ['Sunday Service · 11:00 AM · today', 'Sunday Service · 4:00 PM · today', 'Sunday Service · 9:00 AM · Sun 6 Dec']) {
+    for (const name of ['MNL Sunday Service · 11:00 AM · today', 'MNL Sunday Service · 4:00 PM · today', 'MNL Sunday Service · 9:00 AM · Sun 6 Dec']) {
       fireEvent.click(screen.getAllByRole('button', { name: `Remove ${name} from compare` })[0]);
     }
-    expect(screen.getAllByRole('button', { name: 'Remove Sunday Service · 9:00 AM · today from compare' })[0]).toBeDisabled();
+    expect(screen.getAllByRole('button', { name: 'Remove MNL Sunday Service · 9:00 AM · today from compare' })[0]).toBeDisabled();
   });
 
   it('says when there is no other service, and when listing fails', async () => {
@@ -208,7 +208,7 @@ describe('CompareView (issue 300)', () => {
     expect(onClose).not.toHaveBeenCalled();
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Sunday Service · 9:00 AM · today' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to MNL Sunday Service · 9:00 AM · today' }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
@@ -562,7 +562,7 @@ describe('ServiceActionsHost', () => {
     openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Compare with another service' }));
     expect(await screen.findByRole('dialog', { name: 'Compare services' })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sunday Service · 11:00 AM · today' }));
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'MNL Sunday Service · 11:00 AM · today' }));
     expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
     expect(screen.getByText('Read only. To change something, open that service.')).toBeInTheDocument();
   });

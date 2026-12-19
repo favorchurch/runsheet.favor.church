@@ -347,7 +347,7 @@ function Picker({
   } else {
     body = options.map((option) => {
       const on = inCompare.has(option.channelId);
-      const parts = serviceParts(option, now);
+      const parts = serviceParts(option, now, { keepCampus: true });
       return (
         <button
           key={option.channelId}
@@ -399,7 +399,7 @@ export interface CompareViewProps {
  */
 export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: CompareViewProps) {
   const self: CompareService = useMemo(
-    () => ({ channelId: plan.channelId, ...serviceParts({ name: plan.name, time: '' }, now) }),
+    () => ({ channelId: plan.channelId, ...serviceParts({ name: plan.name, time: '' }, now, { keepCampus: true }) }),
     [plan.channelId, plan.name, now],
   );
   const [slots, setSlots] = useState<CompareSlot[]>(() => [{ service: self, status: 'ready', plan }]);
@@ -523,7 +523,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
   const add = (option: ServiceOption) => {
     setPicking(false);
     if (slots.length >= COMPARE_MAX || slots.some((slot) => slot.service.channelId === option.channelId)) return;
-    const service: CompareService = { channelId: option.channelId, ...serviceParts(option, now) };
+    const service: CompareService = { channelId: option.channelId, ...serviceParts(option, now, { keepCampus: true }) };
     setSlots((prev) => [...prev, { service, status: 'loading' }]);
     read(service);
   };
