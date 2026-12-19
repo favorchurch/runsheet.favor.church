@@ -315,7 +315,7 @@ cache/
 ts_errors.txt
 
 # Package Manager
-pnpm-workspace.yaml
+# pnpm-workspace.yaml is tracked: pnpm 10 reads patchedDependencies only from it (F16).
 
 __pycache__/
 

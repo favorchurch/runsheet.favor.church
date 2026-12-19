@@ -4,6 +4,11 @@ settings:
   autoInstallPeers: true
   excludeLinksFromLockfile: false
 
+patchedDependencies:
+  openid-client@5.7.1:
+    hash: 629434605d20c79ed808cef0c21921115b37096dfaa149d1f5e5e711895b61a9
+    path: patches/openid-client@5.7.1.patch
+
 importers:
 
   .:
@@ -4885,7 +4890,7 @@ snapshots:
       jose: 4.15.9
       next: 15.5.14(@babel/core@8.0.7)(babel-plugin-macros@3.1.0)(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
       oauth4webapi: 2.17.0
-      openid-client: 5.7.1
+      openid-client: 5.7.1(patch_hash=629434605d20c79ed808cef0c21921115b37096dfaa149d1f5e5e711895b61a9)
       tslib: 2.8.1
       url-join: 4.0.1
     transitivePeerDependencies:
@@ -9137,7 +9142,7 @@ snapshots:
 
   opener@1.5.2: {}
 
-  openid-client@5.7.1:
+  openid-client@5.7.1(patch_hash=629434605d20c79ed808cef0c21921115b37096dfaa149d1f5e5e711895b61a9):
     dependencies:
       jose: 4.15.9
       lru-cache: 6.0.0
