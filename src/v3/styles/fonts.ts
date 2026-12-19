@@ -22,5 +22,21 @@ export const favorvetica = localFont({
   fallback: ['Arial', 'sans-serif'],
 });
 
-/** Class names that define both font variables; put them on the V3 root element. */
-export const v3FontVariables = `${favorSans.variable} ${favorvetica.variable}`;
+/**
+ * Inter for Runsheet content when someone picks it with the Font button (issue 322): Inter Medium
+ * stands in for regular so it reads as black beside Favor Sans, Inter Bold for bold. Not preloaded:
+ * most people keep the Favor type.
+ */
+export const inter = localFont({
+  src: [
+    { path: '../../../public/fonts/inter/Inter-Medium.woff2', weight: '400', style: 'normal' },
+    { path: '../../../public/fonts/inter/Inter-Bold.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-inter',
+  display: 'swap',
+  preload: false,
+  fallback: ['Arial', 'sans-serif'],
+});
+
+/** Class names that define the font variables; put them on the V3 root element. */
+export const v3FontVariables = `${favorSans.variable} ${favorvetica.variable} ${inter.variable}`;

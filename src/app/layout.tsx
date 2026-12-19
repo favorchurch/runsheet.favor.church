@@ -26,7 +26,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en">
+    // The V3 root sets data-tc-size and data-tc-font here before hydration (issue 322).
+    <html lang="en" suppressHydrationWarning>
       <head>
         {/* Stays mounted across tab switches, so the browser bar never loses its colour. */}
         <meta name="theme-color" content={THEME_COLOR} />

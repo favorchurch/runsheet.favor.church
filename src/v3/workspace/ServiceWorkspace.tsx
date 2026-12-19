@@ -65,6 +65,7 @@ import { useActivitiesHint } from './useActivitiesHint';
 import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
 import { useHeld, useSwipeRows } from './useSwipeRows';
+import { TypeControls } from '@/v3/type-controls/TypeControls';
 import { ViewSelector } from './ViewSelector';
 
 /**
@@ -898,6 +899,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
+        <TypeControls />
         {toastEl}
       </div>
     );
@@ -1125,6 +1127,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       </div>
 
       <ViewSelector value={viewId} onChange={changeView} />
+        <TypeControls />
 
       <Dialog
         open={confirmDelete !== null}
