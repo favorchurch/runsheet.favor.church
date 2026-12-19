@@ -10,6 +10,14 @@ import { HIGHLIGHT_COLOURS, TEXT_COLOURS, type ContentColour } from './palette';
 /** Attribute on the bar and its pickers: focus moving there keeps the cell being edited open. */
 export const SHARED_BAR_ATTR = 'data-v3-shared-bar';
 
+/** One form for stored colours: TipTap may report rgb(r, g, b) for HTML it parsed. */
+export function colourKey(value: string | null | undefined): string | null {
+  if (!value) return null;
+  const rgb = /^rgba?\(\s*(\d+)[,\s]+(\d+)[,\s]+(\d+)/i.exec(value.trim());
+  if (rgb) return `#${rgb.slice(1, 4).map((n) => Number(n).toString(16).padStart(2, '0')).join('')}`;
+  return value.trim().toLowerCase();
+}
+
 const HIGHLIGHT_CHOICES: readonly ContentColour[] = HIGHLIGHT_COLOURS.map((colour) => (colour.value ? colour : { ...colour, label: 'No highlight' }));
 
 function Path({ d }: { d: string }) {
@@ -44,7 +52,7 @@ function SwatchPicker({
   const colours = kind === 'colour' ? TEXT_COLOURS : HIGHLIGHT_CHOICES;
   const selected = Math.max(
     0,
-    colours.findIndex((c) => (c.value ?? null) === (current ? current.toLowerCase() : null)),
+    colours.findIndex((c) => colourKey(c.value) === colourKey(current)),
   );
   const [active, setActive] = useState(selected);
   const [hover, setHover] = useState<string | null>(null);
@@ -225,6 +233,10 @@ export function BulkFormatBar({ editor, column, activity }: { editor: Editor | n
       aria-describedby="tc-bar-note"
       data-active={active ? '' : undefined}
       {...{ [SHARED_BAR_ATTR]: '' }}
+      // A press on the bar's note or gaps keeps focus in the cell being edited.
+      onMouseDown={(event) => {
+        if (!(event.target as Element).closest('button')) event.preventDefault();
+      }}
     >
       <div
         className="tc-bar-scroll"
