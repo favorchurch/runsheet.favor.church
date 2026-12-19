@@ -116,6 +116,87 @@ describe('separate edit and view campuses', () => {
   });
 });
 
+describe('widened edit access (Rico 2026-12-20), own campus only', () => {
+  const BNE_SUNDAY = 'BNE Chapel // September 27, 2026 // 10AM';
+  const SEL_SUNDAY = 'SEL Sunday // September 27, 2026 // 11AM';
+
+  it('lets an MNL Events Team member edit MNL runsheets but not another campus', () => {
+    const member = {
+      rolesMap: { editor: ['19109'], viewer: ['19109'] },
+      contact: { campusId: 1 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'], teamRunsheetCampuses: ['MNL'] },
+    };
+    expect(canEditRunsheetChannel(member, SUNDAY, grow)).toBe(true);
+    expect(canEditRunsheetTitle(member, SUNDAY)).toBe(true);
+    expect(canEditRunsheetChannel(member, BNE_SUNDAY, grow)).toBe(false);
+    expect(canEditRunsheetChannel(member, SEL_SUNDAY, grow)).toBe(false);
+    expect(canViewRunsheetChannel(member, BNE_SUNDAY, grow)).toBe(false);
+  });
+
+  it('keeps an Events Team member whose home campus is elsewhere from editing the team campus', () => {
+    const member = {
+      rolesMap: { editor: ['19109'], viewer: ['19109'] },
+      contact: { campusId: 2 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+    };
+    expect(canEditRunsheetChannel(member, SUNDAY, grow)).toBe(false);
+    expect(canEditRunsheetChannel(member, BNE_SUNDAY, grow)).toBe(false);
+  });
+
+  it('uses the staff campus as home for staff whose Rock primary campus is Global', () => {
+    const staff = {
+      rolesMap: { editor: ['32894'], viewer: ['32894'] },
+      contact: { campusId: 5 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'], staffHomeCampus: 'MNL' },
+    };
+    expect(runsheetHomeCampus(staff)).toBe('MNL');
+    expect(runsheetEditCampuses(staff)).toEqual(['MNL']);
+    expect(canEditRunsheetChannel(staff, SUNDAY, grow)).toBe(true);
+    expect(canEditRunsheetChannel(staff, BNE_SUNDAY, grow)).toBe(false);
+    expect(canViewRunsheetChannel(staff, BNE_SUNDAY, grow)).toBe(false);
+  });
+
+  it('uses the staff campus as home for staff with no Rock primary campus', () => {
+    const staff = {
+      rolesMap: { editor: ['32899'] },
+      contact: { campusId: null },
+      access: { runsheetCampuses: ['BNE'], runsheetEditCampuses: ['BNE'], staffHomeCampus: 'BNE' },
+    };
+    expect(canEditRunsheetChannel(staff, BNE_SUNDAY, grow)).toBe(true);
+    expect(canEditRunsheetChannel(staff, SUNDAY, grow)).toBe(false);
+  });
+
+  it('never lets the staff campus override a known primary campus', () => {
+    const staff = {
+      rolesMap: { editor: ['32894'] },
+      contact: { campusId: 2 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'], staffHomeCampus: 'MNL' },
+    };
+    expect(runsheetHomeCampus(staff)).toBe('BNE');
+    expect(canEditRunsheetChannel(staff, SUNDAY, grow)).toBe(false);
+  });
+
+  it('ignores an unknown staff campus code', () => {
+    const staff = {
+      rolesMap: { editor: ['32894'] },
+      contact: { campusId: 5 },
+      access: { runsheetCampuses: ['ALLX'], runsheetEditCampuses: ['ALLX'], staffHomeCampus: 'ALLX' },
+    };
+    expect(runsheetHomeCampus(staff)).toBeNull();
+    expect(canEditRunsheetChannel(staff, SUNDAY, grow)).toBe(false);
+  });
+
+  it('still fails closed for a non-staff person with a Global primary campus', () => {
+    const member = {
+      rolesMap: { editor: ['19109'] },
+      contact: { campusId: 5 },
+      access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+    };
+    expect(runsheetHomeCampus(member)).toBeNull();
+    expect(canEditRunsheetChannel(member, SUNDAY, grow)).toBe(false);
+  });
+});
+
 describe('runsheetChannelAccess with sparse sessions', () => {
   it('reports no edit campuses for a session without access data', () => {
     expect(runsheetEditCampuses({ rolesMap: { editor: ['1'] } })).toEqual([]);
