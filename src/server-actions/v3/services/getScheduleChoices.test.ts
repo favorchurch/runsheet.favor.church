@@ -62,6 +62,22 @@ describe('getScheduleChoices', () => {
     expect(scheduleFilter()).not.toContain('483');
   });
 
+  it("leaves out a date the schedule's EXDATE excludes (#285)", async () => {
+    session.mockResolvedValue(editorOf('MNL') as never);
+    // Rock schedule 1117: daily Jan 18-21 2027 at 7PM, Jan 20 excluded in the period form Rock's builder writes.
+    const prayerNight =
+      'BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20270118T190000\r\nDTEND:20270118T193000\r\n' +
+      'EXDATE:20270120/P1D\r\nRRULE:FREQ=DAILY;UNTIL=20270121T000000\r\nEND:VEVENT\r\nEND:VCALENDAR';
+    schedules = [{ Id: 1117, Name: 'MNL Prayer Night', CategoryId: 481, iCalendarContent: prayerNight }];
+    const namesOn = async (date: string) => {
+      const result = await getScheduleChoices({ campus: 'MNL', type: 'events', date });
+      return result.ok ? result.choices.map((c) => `${c.name} ${c.time}`) : result;
+    };
+    expect(await namesOn('2027-01-19')).toEqual(['MNL Prayer Night 7PM']);
+    expect(await namesOn('2027-01-20')).toEqual([]);
+    expect(await namesOn('2027-01-21')).toEqual(['MNL Prayer Night 7PM']);
+  });
+
   it('keeps Kids and Youth named schedules out of Sunday', async () => {
     session.mockResolvedValue(editorOf('SEL') as never);
     schedules = [

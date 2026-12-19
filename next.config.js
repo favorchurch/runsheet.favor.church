@@ -7,6 +7,16 @@ const PDF_EXPORT_TRACE_INCLUDES = [
   './node_modules/.pnpm/pdfkit@*/node_modules/pdfkit/js/data/**/*',
 ];
 
+// `next dev` needs eval for Fast Refresh and its source maps. Production code never calls eval or
+// new Function, so the production policy leaves 'unsafe-eval' out. 'unsafe-inline' stays: Next
+// injects inline scripts for hydration and there is no nonce setup.
+const SCRIPT_SRC = [
+  "'self'",
+  "'unsafe-inline'",
+  ...(process.env.NODE_ENV === 'production' ? [] : ["'unsafe-eval'"]),
+  'https://www.googletagmanager.com',
+].join(' ');
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   env: {
@@ -36,8 +46,6 @@ const nextConfig = {
     // prefetched tab never opens the service that was current more than 2 minutes ago.
     staleTimes: { dynamic: 120, static: 120 },
     optimizePackageImports: [
-      '@mui/material',
-      '@mui/icons-material',
       'lodash',
       'react-icons'
     ]
@@ -48,7 +56,7 @@ const nextConfig = {
     },
   },
   compiler: {
-    removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'info'] } : false,
+    removeConsole: process.env.NODE_ENV === 'production' ? { exclude: ['error', 'warn', 'info'] } : false,
   },
   images: {
     remotePatterns: [
@@ -109,7 +117,7 @@ const nextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: "default-src 'self'; img-src 'self' data: https:; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'self'; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://youtube.com https://calendar.google.com https://connectsignups.favor.church https://preview.connectsignups.favor.church https://connect-signups--preview.rico-favor.deno.net",
+            value: `default-src 'self'; img-src 'self' data: https:; script-src ${SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'self'; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://youtube.com https://calendar.google.com https://connectsignups.favor.church https://preview.connectsignups.favor.church https://connect-signups--preview.rico-favor.deno.net`,
           },
         ],
       },
