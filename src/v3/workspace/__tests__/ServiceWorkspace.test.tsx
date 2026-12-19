@@ -113,7 +113,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     const menu = await openActivityMenu('Runsheet Huddle');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Reorder activities', 'Duplicate', 'Delete']);
+    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Reorder activities', 'Add above', 'Duplicate', 'Delete']);
     expect(items[0]).toHaveAttribute('aria-disabled', 'true');
     expect(items[1]).not.toHaveAttribute('aria-disabled');
     fireEvent.keyDown(menu, { key: 'Escape' });
@@ -196,6 +196,27 @@ describe('planner controls', () => {
     fireEvent.click(within(rowButton('Fast Songs').closest('li')!).getByRole('button', { name: 'Add below' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: ACT.fastSongs, title: 'New activity', durationMinutes: 5 }));
     await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') + 1]).toBe('New activity'));
+  });
+
+  it('adds a new activity above, after the one before it (#309)', async () => {
+    const { actions } = setup();
+    const before = titles();
+    const above = before[before.indexOf('Fast Songs') - 1]!;
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(within(await openActivityMenu('Fast Songs')).getByRole('menuitem', { name: 'Add above' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledTimes(1));
+    const call = (actions!.addActivity as jest.Mock).mock.calls[0][0];
+    expect(call).toMatchObject({ title: 'New activity', durationMinutes: 5 });
+    await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') - 1]).toBe('New activity'));
+    expect(titles()[titles().indexOf('New activity') - 1]).toBe(above);
+  });
+
+  it('adds above the first activity at the top (#309)', async () => {
+    const { actions } = setup();
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Add above' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
+    await waitFor(() => expect(titles()[0]).toBe('New activity'));
   });
 
   it('confirms a delete, then offers Undo that brings the activity back in place', async () => {

@@ -1,6 +1,7 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS, sessionOrSignedOut } from '@/lib/signedOut';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import {
   getRockRosterRole,
@@ -18,6 +19,8 @@ import {
 
 export interface RockSyncRosterRoleResult {
   success: boolean;
+  /** 403 when the save was refused because the person is signed out. */
+  status?: number;
   people: { personId: number; name: string }[];
   error?: string;
 }
@@ -48,7 +51,8 @@ export async function rockSyncRosterRole(input: {
 }): Promise<RockSyncRosterRoleResult> {
   const { channelName, roleTitle, personIds } = input;
 
-  const session = await getRockSession();
+  const session = await sessionOrSignedOut(getRockSession);
+  if (!session) return { ...fail(SIGNED_OUT_SAVE_MESSAGE), status: SIGNED_OUT_STATUS };
   // The same per-channel gate every other mutation uses: a coarse "is an
   // editor" check would let a Grow-only Head, or an editor scoped to another
   // campus, write MNL service rosters straight into Rock.

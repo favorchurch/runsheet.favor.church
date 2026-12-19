@@ -149,13 +149,15 @@ describe('service labels and targets', () => {
     expect(formatServiceTime('Noon')).toBe('Noon');
   });
 
-  it('copies to same-campus, same-date siblings only, and compares with siblings first', () => {
+  it('copies to same-campus, same-date siblings only, and compares with nearby services first (issue 300)', () => {
     const source = SERVICES[0];
     expect(copyTargets(source, SERVICES).map((s) => s.channelId)).toEqual([2292, 2293]);
     expect(compareTargets(source, SERVICES).map((s) => s.channelId)).toEqual([2292, 2293, 2290]);
     const otherCampus = { channelId: 5, name: 'BNE Sunday Service // December 13, 2026 // 9AM', time: '9AM' };
+    const farOtherCampus = { channelId: 6, name: 'BNE Sunday Service // November 1, 2026 // 9AM', time: '9AM' };
     expect(copyTargets(source, [...SERVICES, otherCampus])).not.toContainEqual(otherCampus);
-    expect(compareTargets(source, [...SERVICES, otherCampus])).not.toContainEqual(otherCampus);
+    // Same weekend on another campus comes before last week on this campus.
+    expect(compareTargets(source, [...SERVICES, farOtherCampus, otherCampus]).map((s) => s.channelId)).toEqual([2292, 2293, 5, 2290, 6]);
   });
 });
 

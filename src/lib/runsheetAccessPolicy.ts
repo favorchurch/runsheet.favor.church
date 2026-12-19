@@ -10,11 +10,12 @@ export const CAMPUS_EDIT_GROUP_TYPE_IDS = [28] as const;
 /** Rock group types that grant campus-scoped runsheet view access. */
 export const CAMPUS_VIEW_GROUP_TYPE_IDS = [23] as const;
 
-/** Group names ending this way are Events Teams; their Overall/Unit Heads may edit. */
+/**
+ * Group names ending this way are Events Teams. Every member, whatever the
+ * role, may edit their team's campus runsheets (Rico, 2026-12-20: "Let all
+ * Events Team members edit", own campus only).
+ */
 export const EVENTS_TEAM_NAME_PATTERN = /events team$/i;
-
-/** GroupType 23 roles that may edit their Events Team's campus runsheets (20 = Overall Head, 55 = Unit Head). */
-export const EVENTS_TEAM_EDITOR_ROLE_IDS = [20, 55] as const;
 
 /** Worship Teams; their Unit Heads may edit the team's campus runsheets. */
 export const WORSHIP_TEAM_NAME_PATTERN = /worship team$/i;
@@ -71,6 +72,12 @@ export interface RunsheetAccessPolicyResult {
   kidsTeamCampuses: string[];
   /** Campuses whose Grow Team the user belongs to (Manila only today). */
   growTeamCampuses: string[];
+  /**
+   * Campuses of the user's Org Chart staff nodes (GroupType 28 under a campus
+   * root). Used only as the home campus for staff whose Rock primary campus is
+   * not one of the runsheet campuses (unset, or the Global data campus).
+   */
+  staffCampuses: string[];
   usedLeaderRoleFallback: boolean;
 }
 
@@ -150,6 +157,7 @@ export function resolveRunsheetAccessPolicy(
   const teamRunsheetCampuses: string[] = [];
   const kidsTeamCampuses: string[] = [];
   const growTeamCampuses: string[] = [];
+  const staffCampuses: string[] = [];
   // Captain is dropped from both the Rock lookup and the fallback list.
   const leaders: LeaderRoleIds = new Set(
     [...(leaderRoleIds.size > 0 ? leaderRoleIds : GROUP_TYPE_23_LEADER_ROLE_IDS)].filter((id) => id !== CAPTAIN_ROLE_ID),
@@ -194,16 +202,15 @@ export function resolveRunsheetAccessPolicy(
       campus = resolveCampusFromAncestry(membership.groupId, membership.groupTypeId, groups, campusRoots);
       canEdit = true;
       isTeamMember = true;
+      if (campus) addCampus(staffCampuses, campus);
     } else if (isMinistryMember) {
       // Every Ministry Team member gets a campus-wide view of their team's
       // campus (resolved from the team's ancestry, so a future campus only
-      // needs its root registered). Edit stays limited to Events Team
-      // Overall/Unit Heads and Worship Team Unit Heads. The home-campus
-      // boundary in lib/runsheetChannelAccess still applies on top.
+      // needs its root registered). Edit is limited to every Events Team
+      // member and Worship Team Unit Heads. The home-campus boundary in
+      // lib/runsheetChannelAccess still applies on top.
       campus = resolveCampusFromAncestry(membership.groupId, membership.groupTypeId, groups, campusRoots);
-      canEdit =
-        isWorshipUnitHead ||
-        (isEventsTeam && (EVENTS_TEAM_EDITOR_ROLE_IDS as readonly number[]).includes(roleId));
+      canEdit = isWorshipUnitHead || isEventsTeam;
       // Kids and Grow runsheets stay open to team leaders (any Ministry Team)
       // and the whole Events Team; other members are on their own team only.
       isTeamMember = isEventsTeam || leaders.has(roleId);
@@ -232,6 +239,7 @@ export function resolveRunsheetAccessPolicy(
     teamRunsheetCampuses,
     kidsTeamCampuses,
     growTeamCampuses,
+    staffCampuses,
     usedLeaderRoleFallback: leaderRoleLookupFailed,
   };
 }

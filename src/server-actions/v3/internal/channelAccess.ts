@@ -2,6 +2,7 @@ import 'server-only';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import type { GrowSchedule } from '@/lib/growRunsheets';
+import { SIGNED_OUT_SAVE_MESSAGE, isSignedOutError } from '@/lib/signedOut';
 import { canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
 import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import type { V3StoreActor } from '@/lib/v3/store/types';
@@ -201,8 +202,9 @@ export async function requireV3ChannelEditAccess(channelId: number): Promise<V3C
   let session: ResolvedSession;
   try {
     session = await getRockSession();
-  } catch {
-    return { allowed: false, error: AUTH_REQUIRED_ERROR };
+  } catch (error) {
+    // Signed out: a plain refusal the save screen can show. Anything else keeps the old wording.
+    return { allowed: false, error: isSignedOutError(error) ? SIGNED_OUT_SAVE_MESSAGE : AUTH_REQUIRED_ERROR };
   }
 
   const editDecision = await assertRunsheetEditAccess(session, channelId);

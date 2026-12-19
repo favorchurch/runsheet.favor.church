@@ -2,6 +2,7 @@
 
 import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { sessionOrSignedOut } from '@/lib/signedOut';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { fetchAllRunsheetChannels } from '@/server-actions/v3/internal/runsheetChannelList';
@@ -35,8 +36,9 @@ async function checkLiveCandidate(service: Omit<TodayService, 'window'>, campus:
 
 export async function readLiveNavigation(campus: RunsheetCampusCode): Promise<TodayService[]> {
   if (!RUNSHEET_CAMPUS_CODES.includes(campus)) return [];
-  const session = await getRockSession();
-  if (!assertRunsheetViewAccess(session).allowed) return [];
+  // A signed-out poll shows no live services instead of failing the page's request.
+  const session = await sessionOrSignedOut(getRockSession);
+  if (!session || !assertRunsheetViewAccess(session).allowed) return [];
   const channels = (await fetchAllRunsheetChannels()).flatMap(({ Id, Name }) =>
     Number.isSafeInteger(Id) && Id > 0 && Name && !isMasterTemplateName(Name) ? [{ id: Id, name: Name.trim() }] : [],
   );

@@ -1,6 +1,7 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { SIGNED_OUT_SAVE_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { createServiceRunsheetInternal } from '@/server-actions/internal/createServiceRunsheet';
@@ -135,7 +136,8 @@ export async function rockCreateEventRunsheets(
 
     // Every session title must pass the shared edit gate before anything is
     // read or written; the campus must also sit in the caller's edit scope.
-    const session = await getRockSession();
+    const session = await sessionOrSignedOut(getRockSession);
+    if (!session) return fail(SIGNED_OUT_SAVE_MESSAGE);
     for (const { title } of planned) {
       const access = await assertRunsheetEditAccess(session, title);
       if (!access.allowed) return fail(access.error || CAMPUS_DENIAL);

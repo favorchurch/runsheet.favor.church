@@ -1,4 +1,5 @@
 import 'server-only';
+import { SignedOutError } from '@/lib/signedOut';
 
 import { cache } from 'react';
 import { timed } from '@/lib/perfTiming';
@@ -93,7 +94,7 @@ function buildUnionPersonIds(personId: number, personFound: unknown, claimedPers
 async function resolveRockSession(): Promise<RockSession> {
   const session = await getServerSession();
   if (!session?.user) {
-    throw new Error('FORBIDDEN');
+    throw new SignedOutError();
   }
 
   const profile = session.user as Record<string, any>;

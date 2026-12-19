@@ -154,6 +154,12 @@ export function insertAfter<T extends { id: number }>(rows: readonly T[], afterI
   return [...rows.slice(0, at), row, ...rows.slice(at)];
 }
 
+/** The id a new activity goes after to land just above `itemId`: the row before it, or null (the top) for the first or an unknown row. */
+export function previousActivityId(rows: readonly { id: number }[], itemId: number): number | null {
+  const index = rows.findIndex((row) => row.id === itemId);
+  return index > 0 ? rows[index - 1].id : null;
+}
+
 /** The id a new activity goes after to land at the end: the last row, or null on an empty runsheet. */
 export function lastActivityId(rows: readonly { id: number }[]): number | null {
   return rows.length > 0 ? rows[rows.length - 1].id : null;

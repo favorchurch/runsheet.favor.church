@@ -22,6 +22,8 @@ export interface ActivityEditControls {
   /** Present only when an editor is available. */
   onEdit?: () => void;
   onAddBelow: () => void;
+  /** Old view parity (#309): a new activity just above this one. */
+  onAddAbove: () => void;
   onMove: (direction: 'up' | 'down') => void;
   /** Starts the reordering state with this activity selected (14.5). Absent when there is nothing to reorder. */
   onReorder?: () => void;
@@ -156,6 +158,13 @@ export function ActivityBody({
                     },
                   ]
                 : []),
+              {
+                id: 'add-above',
+                label: 'Add above',
+                icon: <PlusIcon aria-hidden="true" className="v3-ic" />,
+                disabled: edit.busy,
+                onSelect: edit.onAddAbove,
+              },
               {
                 id: 'duplicate',
                 label: 'Duplicate',

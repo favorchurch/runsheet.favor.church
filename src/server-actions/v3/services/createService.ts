@@ -2,6 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { SIGNED_OUT_SAVE_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
@@ -175,7 +176,8 @@ async function replaceActivities(
  * first write; a refused schedule leaves nothing behind.
  */
 export async function createService(input: CreateServiceInput): Promise<CreateServiceResult> {
-  const session = await getRockSession();
+  const session = await sessionOrSignedOut(getRockSession);
+  if (!session) return forbidden(SIGNED_OUT_SAVE_MESSAGE);
   if (!canUserEditRunsheet(session)) return forbidden(CREATE_SERVICE_ERRORS.notEditor);
 
   const campus = input?.campus;

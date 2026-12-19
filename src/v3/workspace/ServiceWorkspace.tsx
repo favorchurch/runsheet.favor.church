@@ -49,6 +49,7 @@ import {
   lastActivityId,
   moveLocal,
   peopleNames,
+  previousActivityId,
   retime,
   teamView,
   type TeamViewId,
@@ -116,6 +117,8 @@ export interface ServiceWorkspaceProps {
   presence?: ReactNode;
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
+  /** Opens compare from the Timeline / Bulk edit row (issue 300). */
+  onCompare?: () => void;
   /** Work still on its way to Rock, for the Finish editing toast. */
   pending?: PendingWork;
   /** Sends values still waiting out their typing pause (before another service replaces this one). */
@@ -811,6 +814,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
         onLayoutChange={layoutSwitch}
+        onCompare={layoutSwitch ? props.onCompare : undefined}
         onEdit={startEditing}
         onFinish={finishEditing}
         toggleRef={toggleRef}
@@ -1012,6 +1016,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               ? {
                   onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
                   onAddBelow: () => void addAfter(activity.id),
+                  onAddAbove: () => void addAfter(previousActivityId(rows, activity.id)),
                   onMove: (direction) => void move(activity, direction),
                   onReorder: rows.length > 1 ? () => reorder.start(activity.id) : undefined,
                   onDuplicate: () => void duplicate(activity),

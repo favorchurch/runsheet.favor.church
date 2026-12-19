@@ -3,6 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
 import { rockSyncRosterRole } from './rockSyncRosterRole';
+import { SIGNED_OUT_SAVE_MESSAGE } from '@/lib/signedOut';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({
@@ -33,6 +34,13 @@ describe('rockSyncRosterRole', () => {
     // inherits the previous test's Rock fixtures.
     clearRosterScheduleMapCache();
     mockSession.mockResolvedValue(EDITOR);
+  });
+
+  it('refuses a signed-out roster save with a plain message instead of a server error', async () => {
+    mockSession.mockRejectedValueOnce(new Error('FORBIDDEN'));
+    const res = await rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Host', personIds: [1] });
+    expect(res).toMatchObject({ success: false, status: 403, error: SIGNED_OUT_SAVE_MESSAGE });
+    expect(mockRockPut).not.toHaveBeenCalled();
   });
 
   it('refuses a viewer', async () => {
