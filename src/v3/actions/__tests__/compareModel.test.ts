@@ -46,6 +46,13 @@ describe('word diff over rich text (issue 323 C2)', () => {
     expect(blocks[1].runs.map((r) => r.kind)).toEqual(['del']);
   });
 
+  it('keeps the other service order when an item is added in front (review M2)', () => {
+    const order = (a: string, b: string) => diffBlocks(diffTokens(richTokens(a), richTokens(b))).map((blk) => blk.runs.map((r) => r.kind + ':' + tokText(r.toks)).join(' '));
+    expect(order('<ul><li>x a b</li><li>c</li></ul>', '<ul><li>new</li><li>a b</li><li>c</li></ul>')).toEqual(['ins:new', 'del:x same:a b', 'same:c']);
+    expect(order('<p>x a</p>', '<p>new</p><p>a</p>')).toEqual(['ins:new', 'del:x same:a']);
+    expect(order('<ul><li>a</li><li>gone</li><li>b</li></ul>', '<ul><li>a</li><li>b</li></ul>')).toEqual(['same:a', 'del:gone', 'same:b']);
+  });
+
   it('survives out-of-range entities and a bare less-than sign', () => {
     expect(tokText(richTokens('a &#99999999; b < c'))).toBe('a b < c');
   });

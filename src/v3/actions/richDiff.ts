@@ -210,36 +210,45 @@ export function sameTokens(toks: readonly Tok[]): TokDiff {
 }
 
 interface DraftBlock {
-  id: string;
   li: Tok['li'];
   items: Op[];
+  /** Where the block reads: the other service's block index; a wholly removed block sits after the block before it. */
+  order: number;
 }
 
 /**
- * Groups a difference into blocks of runs. A removed word sits in the block of the other service it
- * was next to; a whole removed paragraph or list item keeps its own block, so it reads as its own
- * struck bullet.
+ * Groups a difference into blocks of runs, in the other service's block order. A removed word sits in
+ * the block of the other service its old block carried on into; a whole removed paragraph or list
+ * item keeps its own block after the block before it, so it reads as its own struck bullet.
  */
 export function diffBlocks(d: TokDiff): Block[] {
   const map = new Map<number, number>();
   for (const o of d.ops) if (o.op === 'same' && !map.has(o.r.blk)) map.set(o.r.blk, o.k.blk);
-  const blocks: DraftBlock[] = [];
   const byId = new Map<string, DraftBlock>();
-  // Removed words come before added ones, so a block can be reopened after another: look it up by id.
-  const block = (id: string, li: Tok['li']): DraftBlock => {
+  const blocks: DraftBlock[] = [];
+  const block = (id: string, li: Tok['li'], order: number): DraftBlock => {
     const found = byId.get(id);
     if (found) return found;
-    const next: DraftBlock = { id, li, items: [] };
+    const next: DraftBlock = { li, items: [], order };
     blocks.push(next);
     byId.set(id, next);
     return next;
   };
+  let lastNew = -1;
+  let removed = 0;
   for (const o of d.ops) {
     if (o.op === 'del') {
       const mapped = map.get(o.k.blk);
-      block(mapped === undefined ? 'r' + o.k.blk : 'o' + mapped, o.k.li).items.push(o);
-    } else block('o' + o.k.blk, o.k.li).items.push(o);
+      if (mapped === undefined) {
+        removed += 1;
+        block('r' + o.k.blk, o.k.li, lastNew + 0.5 + removed / 1e6).items.push(o);
+      } else block('o' + mapped, o.k.li, mapped).items.push(o);
+    } else {
+      lastNew = o.k.blk;
+      block('o' + o.k.blk, o.k.li, o.k.blk).items.push(o);
+    }
   }
+  blocks.sort((x, y) => x.order - y.order);
   return blocks.map((b) => {
     const runs: Run[] = [];
     let i = 0;
