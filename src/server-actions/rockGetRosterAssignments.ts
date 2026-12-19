@@ -1,6 +1,7 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { SIGNED_OUT_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import {
   isRockLinkedCampus,
   ROCK_ROSTER_ROLES,
@@ -59,7 +60,8 @@ export async function rockGetRosterAssignments(
 ): Promise<RockRosterAssignmentsResult> {
   if (!isRockLinkedCampus(channelName)) return NOT_ROCK_MANAGED;
 
-  const session = await getRockSession();
+  const session = await sessionOrSignedOut(getRockSession);
+  if (!session) return { ...UNLINKED, success: false, error: SIGNED_OUT_MESSAGE };
   const access = assertRunsheetViewAccess(session);
   if (!access.allowed) {
     return { ...UNLINKED, success: false, error: access.error };

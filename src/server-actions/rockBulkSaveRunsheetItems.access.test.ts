@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from './rockBulkSaveRunsheetItems';
+import { SIGNED_OUT_SAVE_MESSAGE } from '@/lib/signedOut';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({
   getRockSession: jest.fn(),
@@ -95,6 +96,15 @@ describe('rockBulkSaveRunsheetItems access ordering', () => {
     const result = await rockBulkSaveRunsheetItems(42, [existingItem, newItem], [7], [], 'subtitle', '10AM');
 
     expect(result.success).toBe(false);
+    expectNoRockWrites();
+  });
+
+  it('refuses a signed-out save with a plain 403 instead of a server error', async () => {
+    mockGetRockSession.mockRejectedValue(new Error('FORBIDDEN'));
+
+    const result = await rockBulkSaveRunsheetItems(42, [existingItem], []);
+
+    expect(result).toEqual({ success: false, status: 403, error: SIGNED_OUT_SAVE_MESSAGE });
     expectNoRockWrites();
   });
 

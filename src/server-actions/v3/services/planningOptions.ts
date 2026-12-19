@@ -1,6 +1,7 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { sessionOrSignedOut } from '@/lib/signedOut';
 import { canUserEditRunsheet } from '@/lib/permissions';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { CAMPUS_TIME_ZONES } from '@/lib/v3/schedule/campusTime';
@@ -23,8 +24,8 @@ export interface CampusPlanningOptions {
 
 /** What the New service sheet may offer this person, per campus. Empty for non-planners. */
 export async function getServicePlanningOptions(): Promise<{ campuses: CampusPlanningOptions[] }> {
-  const session = await getRockSession();
-  if (!canUserEditRunsheet(session)) return { campuses: [] };
+  const session = await sessionOrSignedOut(getRockSession);
+  if (!session || !canUserEditRunsheet(session)) return { campuses: [] };
   return {
     campuses: plannerCampuses(session).map((campus) => {
       const types = creatableServiceTypes(session, campus);
@@ -41,6 +42,6 @@ export async function getServicePlanningOptions(): Promise<{ campuses: CampusPla
 /** Whether this person may add a Rock schedule for the campus (and type). */
 export async function canAddSchedules(campus: string, type?: ServiceType): Promise<boolean> {
   if (!isCampusCode(campus)) return false;
-  const session = await getRockSession();
-  return canUserEditRunsheet(session) && sessionCanAddSchedules(session, campus, type);
+  const session = await sessionOrSignedOut(getRockSession);
+  return session !== null && canUserEditRunsheet(session) && sessionCanAddSchedules(session, campus, type);
 }
