@@ -19,8 +19,8 @@ jest.mock('../styles', () => ({}));
 const MARA = { personId: 4021, campus: 'MNL' };
 const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
 
-function setup(offline: boolean) {
-  const plan = fixturePlan({ canEdit: true });
+function setup(offline: boolean, canEdit = true) {
+  const plan = fixturePlan({ canEdit });
   const server: OfflineServer = {
     saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: HISTORY })),
     actions: { ...fixtureActions(plan), refresh: jest.fn() },
@@ -60,4 +60,14 @@ it('marks a cell typed offline as on this device only, in the cell and the cell 
   expect(cell).toHaveClass('v3-bk-pend');
   expect(cell).toHaveTextContent('On this device only');
   expect(screen.getByRole('toolbar', { name: 'Cell navigation' })).toHaveTextContent('Minutes · On this device only');
+});
+
+it('gives a view-only person a read-only table on the service route (#305)', () => {
+  setup(false, false);
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+  const table = screen.getByRole('table', { name: 'Runsheet table' });
+  expect(within(table).queryAllByRole('textbox')).toHaveLength(0);
+  expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Timeline' })).toBeInTheDocument();
 });

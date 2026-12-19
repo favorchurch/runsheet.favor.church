@@ -36,6 +36,8 @@ export interface BulkGridProps {
   sync: Pick<FieldSync, 'edit' | 'keepMine' | 'useTheirs'>;
   onAddActivity?: () => void;
   busy?: boolean;
+  /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. */
+  readOnly?: boolean;
 }
 
 interface GridColumn {
@@ -100,7 +102,7 @@ function parseCell(el: Element | null): At | null {
  * a pending cell is warm with a hollow dot, a failed one red with "!". On a touch keyboard the cell bar
  * sits on the keyboard. The frame takes pans only: no row action starts here.
  */
-export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: BulkGridProps) {
+export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false }: BulkGridProps) {
   const { view, now, offline } = useBulkGridContext();
   const table = useMemo(() => tableColumns(plan), [plan]);
   const columns = useMemo(() => table.filter((column) => column.edit !== undefined), [table]);
@@ -382,7 +384,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
           key={column.key}
           className={cx('v3-bk-ro', column.kind === 'people' && 'v3-bk-ppl', tone)}
           data-start={column.kind === 'start' ? activity.id : undefined}
-          onClick={() => setHint({ text: column.kind === 'start' ? VIEW_ONLY_HINT.start : VIEW_ONLY_HINT.people, at: Date.now() })}
+          onClick={readOnly ? undefined : () => setHint({ text: column.kind === 'start' ? VIEW_ONLY_HINT.start : VIEW_ONLY_HINT.people, at: Date.now() })}
         >
           {column.kind === 'start' ? (
             formatClock(activity.plannedStartMinutes)
@@ -391,6 +393,30 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
           ) : (
             <span className="v3-muted">None</span>
           )}
+        </td>
+      );
+    }
+
+    if (readOnly) {
+      if (column.kind === 'title') {
+        return (
+          <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
+            <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
+          </th>
+        );
+      }
+      if (column.kind === 'minutes') {
+        return (
+          <td key={column.key} className="v3-bk-num">
+            <div className="v3-bk-view">{activity.durationMinutes}</div>
+          </td>
+        );
+      }
+      return (
+        <td key={column.key} className={cx('v3-bk-rich', tone)}>
+          <div className="v3-bk-view">
+            <RichTextContent value={valueOf(activity, column.key)} />
+          </div>
         </td>
       );
     }
@@ -527,13 +553,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
           ref={wrapRef}
           role="region"
           tabIndex={-1}
-          aria-label={`Bulk edit. ${rows.length} ${rows.length === 1 ? 'activity' : 'activities'}, ${table.length} columns. Scrolls sideways.`}
+          aria-label={`${readOnly ? 'Runsheet table' : 'Bulk edit'}. ${rows.length} ${rows.length === 1 ? 'activity' : 'activities'}, ${table.length} columns. Scrolls sideways.`}
           onScroll={syncScroll}
         >
           <table
             className="v3-bk-grid"
             ref={tableRef}
-            aria-label="Bulk edit grid"
+            aria-label={readOnly ? 'Runsheet table' : 'Bulk edit grid'}
             style={{ ['--v3-bk-w' as string]: width }}
             onFocus={onFocusIn}
             onBlur={onFocusOut}
@@ -566,7 +592,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy }: Bu
             <span className="v3-bk-end">
               {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
             </span>
-            <span className="v3-bk-note">Same plan as the timeline. Cells save as you type. People, songs and reordering are edited in the timeline.</span>
+            {readOnly ? null : (
+              <span className="v3-bk-note">Same plan as the timeline. Cells save as you type. People, songs and reordering are edited in the timeline.</span>
+            )}
           </div>
         </div>
         <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>

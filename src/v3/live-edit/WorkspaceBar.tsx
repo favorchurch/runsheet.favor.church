@@ -18,7 +18,8 @@ export type WorkspaceLayoutMode = 'timeline' | 'bulk';
  * read: a planner reading a running service. edit: editing outside a running service. live-edit: editing a
  * running service. reorder: the reordering state (SPEC 14.5), in either of the two editing cases.
  */
-export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder';
+/** 'view': a view-only person; only the Timeline / Table switch (#305). */
+export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder' | 'view';
 
 export const READ_FIRST_MESSAGE = 'Editing is off during the service';
 
@@ -88,8 +89,8 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * The workspace bar (SPEC 13.3), the one place for workspace mode. Under 900 it is the second row
  * of the dark header while editing; at 900 and up it sits in the header row between the sync chip and
  * Share, in one fixed height in every state. Reading a running service under 900 moves to ReadingRow
- * (14.21 T4), so the header is not taller for it. Only planners get it: the host does not render it for
- * volunteers or view-only people.
+ * (14.21 T4), so the header is not taller for it. Planners get it in full; view-only people get only the
+ * Timeline / Table switch ('view', #305).
  */
 export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, onCompare, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
@@ -109,7 +110,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
           onChange={(next) => (next === 'compare' ? onCompare?.() : onLayoutChange(next))}
           options={[
             { value: 'timeline', label: 'Timeline', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
-            { value: 'bulk', label: 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
+            { value: 'bulk', label: state === 'view' ? 'Table' : 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
             ...(onCompare ? [{ value: 'compare' as const, label: 'Compare', icon: <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" /> }] : []),
           ]}
         />

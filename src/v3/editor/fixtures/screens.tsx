@@ -74,15 +74,18 @@ function EditingWorkspace({
   offline = false,
   quiet = false,
   initial,
+  viewer = false,
 }: {
   mode: SaveMode;
+  /** #305: a view-only person (no edit right, no actions). */
+  viewer?: boolean;
   offline?: boolean;
   /** The timeline as the motion renders draw it: changes already seen, no preacher notes row. */
   quiet?: boolean;
   initial: UseActivityEditingOptions['initial'];
 }) {
-  const plan = useMemo(() => fixturePlan({ canEdit: true, entitled: !quiet }), [quiet]);
-  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  const plan = useMemo(() => fixturePlan({ canEdit: !viewer, entitled: !quiet }), [quiet, viewer]);
+  const actions = useMemo(() => (viewer ? undefined : fixtureActions(plan)), [plan, viewer]);
   const save = useMemo(() => fixtureSave(mode), [mode]);
   const [seen, setSeen] = useState(quiet);
   const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, services: SERVICES, initial });
@@ -105,6 +108,16 @@ function EditingWorkspace({
 }
 
 /** D06 "Editor, duration ripple" (also M21, T02, T04 at their widths): Sermon 45 to 47 min, saving. */
+/** #305: a view-only person reading the timeline, with the Timeline / Table switch. */
+export function V305ViewerTimeline() {
+  return <EditingWorkspace mode="ok" viewer initial={{}} />;
+}
+
+/** #305: a view-only person on the read-only table. */
+export function V305ViewerTable() {
+  return <EditingWorkspace mode="ok" viewer initial={{ layout: 'bulk' }} />;
+}
+
 export function D06EditorRipple() {
   return <EditingWorkspace mode="pending" initial={{ editingId: ACT.sermon, edits: [{ itemId: ACT.sermon, field: DURATION_FIELD_KEY, value: '47' }] }} />;
 }

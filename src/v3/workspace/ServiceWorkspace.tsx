@@ -177,7 +177,8 @@ export interface ServiceWorkspaceProps {
   rowSync?: Readonly<Record<number, RowSyncState>>;
   /** `bulk` renders renderBulk in place of the timeline and context column. */
   layout?: WorkspaceLayout;
-  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean }) => ReactNode;
+  /** `readOnly` is set for view-only people (#305): the grid must render with editing off. */
+  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean; readOnly: boolean }) => ReactNode;
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
   overlay?: (rows: PlanActivity[]) => PlanActivity[];
   /** Told which activities the plan holds after every structural change or reload. */
@@ -274,7 +275,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // layout or open activity was asked for. Field edits save through their own transport, so the
   // editor and grid need the edit right, not the structural actions.
   const editorAllowed = plan.canEdit && !readFirst;
-  const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // #305: view-only people may switch to the table too; theirs renders read-only.
+  const viewer = !plan.canEdit;
+  const bulk = (editorAllowed || viewer) && props.layout === 'bulk' && props.renderBulk !== undefined;
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);
   bulkRef.current = bulk;
@@ -783,8 +786,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         }))
       : null;
 
-  // T21: the workspace bar (13.3). Planners only; never for volunteers or view-only people.
-  const barState: WorkspaceBarState | null = !planner ? null : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  // T21: the workspace bar (13.3). Planners get the full bar; view-only people only the Timeline / Table switch (#305).
+  const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: reorder.moves,
@@ -883,14 +887,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // T11: bulk edit under the same header. T22: on every width, with the same View button and team
   // selection as the timeline (13.6) and the campus time row of a running service (13.5).
   // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
-  if (bulk && props.renderBulk) {
+  // #305: a viewer on an empty runsheet gets the empty state below, not an empty table.
+  if (bulk && props.renderBulk && !(viewer && rows.length === 0)) {
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
         <BulkGridContext.Provider value={gridContext}>
-          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
         {toastEl}

@@ -110,7 +110,9 @@ describe('/services/[channelId]', () => {
     expect(mockSongs).toHaveBeenCalledWith(plan);
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
     expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('9:00 AM · Sun 20 Dec · Manila · Main Auditorium');
-    expect(document.querySelector('.v3-wsbar')).toBeNull();
+    // #305: a viewer's bar holds only the Timeline / Table switch, no Edit.
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'view');
+    expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fast Songs/ }));
     expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();

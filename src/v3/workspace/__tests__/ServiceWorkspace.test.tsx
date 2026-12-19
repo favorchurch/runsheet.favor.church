@@ -48,6 +48,19 @@ async function openActivityMenu(title: string) {
   return screen.getByRole('menu', { name: `More actions for ${title}` });
 }
 
+describe('read-only table for view-only people (#305)', () => {
+  it('asks any grid it is given to render read-only for a viewer, and editable for an editor', () => {
+    const renderBulk = jest.fn(() => <p>grid</p>);
+    const { unmount } = setup({ plan: fixturePlan({ canEdit: false }), layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
+    expect(screen.getByText('grid')).toBeInTheDocument();
+    expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: true }));
+    unmount();
+    renderBulk.mockClear();
+    setup({ layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
+    expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: false }));
+  });
+});
+
 describe('timeline content', () => {
   it('shows start, duration, title, people and one line under each collapsed activity', () => {
     setup();

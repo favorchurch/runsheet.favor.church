@@ -741,15 +741,21 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             plan={shownPlan}
             snapshot={snapshot}
             sync={engine}
-            onAddActivity={controls.addActivity}
+            onAddActivity={controls.readOnly ? undefined : controls.addActivity}
             busy={controls.busy}
+            readOnly={controls.readOnly}
           />
         ),
         actions: mode === 'draft' ? offlineActions : server.actions,
       }
     : plan.canEdit
       ? { sync: chip }
-      : {};
+      : {
+          // View-only people get the same Timeline / Table switch, the table read-only (#305).
+          layout,
+          onLayoutChange: setLayout,
+          renderBulk: (rows) => <BulkGrid rows={rows} plan={shownPlan} snapshot={snapshot} sync={engine} readOnly />,
+        };
 
   return (
     <div className="v3-off-ws" ref={rootRef}>
