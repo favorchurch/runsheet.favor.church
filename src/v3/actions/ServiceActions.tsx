@@ -16,7 +16,7 @@ import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
-import { CompareSheet } from './CompareSheet';
+import { CompareView } from './CompareView';
 import { CopyRowsSheet } from './CopyRowsSheet';
 import { DeleteServiceSheet } from './DeleteServiceSheet';
 import { DuplicateSheet } from './DuplicateSheet';
@@ -41,6 +41,8 @@ export interface ServiceActionParts {
   moreItems: MenuItem[];
   headerTools: ReactNode;
   openSong: (song: SongRef) => void;
+  /** Opens compare (the Compare segment beside Timeline / Bulk edit). */
+  openCompare: () => void;
 }
 
 export interface ServiceActionsHostProps {
@@ -154,11 +156,15 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
     onSelect: open('export'),
   });
   items.push(...(props.extraItems ?? []));
+  // Issue 300: compare is read only, so everyone who can read this runsheet gets it, not only editors.
+  const compareItem: MenuItem = { id: 'compare', label: needsConnection('Compare with another service', offline), icon: icon(ArrowsRightLeftIcon), disabled: offline, onSelect: open('compare') };
   if (canEdit) {
     items.push(
       { id: 'duplicate', label: needsConnection('Duplicate', offline), icon: icon(DocumentDuplicateIcon), disabled: offline, separatorBefore: true, onSelect: open('duplicate') },
-      { id: 'compare', label: needsConnection('Compare with another service', offline), icon: icon(ArrowsRightLeftIcon), disabled: offline, onSelect: open('compare') },
+      compareItem,
     );
+  } else {
+    items.push({ ...compareItem, separatorBefore: true });
   }
   if (readFirst) {
     // A caption, not an action: it stays reachable with the arrow keys so it is read.
@@ -184,7 +190,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
 
   return (
     <>
-      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref) })}
+      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), openCompare: open('compare') })}
 
       {sheet === 'share' ? <ShareSheet url={serviceShareUrl(plan.channelId, props.origin ?? APP_URL)} onClose={close} /> : null}
       {sheet === 'export' ? (
@@ -207,8 +213,8 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           }}
         />
       ) : null}
-      {canEdit && sheet === 'compare' ? (
-        <CompareSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onCopyRows={readFirst ? undefined : () => setSheet('copy')} />
+      {sheet === 'compare' ? (
+        <CompareView plan={plan} api={api} now={now} view={props.view} offline={offline} onClose={close} onOpen={(id) => navigate(`/services/${id}`)} />
       ) : null}
       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
       {canEdit && !readFirst && sheet === 'delete' ? (

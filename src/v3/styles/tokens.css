@@ -146,6 +146,24 @@
   --z-pop: 60;
   --z-toast: 70;
 
+  /* Compare services (issue 300, Gold Stamp R1) */
+  --cmp-lab: 84px;
+  --cmp-underline: 3px;
+  --cmp-field: 132px;
+  --cmp-field-narrow: 96px;
+  --cmp-col: 200px;
+  --cmp-pick-w: 360px;
+  --cmp-pick-h: 480px;
+  --cmp-pop-min: 200px;
+  --cmp-empty-w: 560px;
+  --cmp-fab-room: 96px;
+  --cmp-hatch: 7px;
+  --cmp-hatch-step: 8px;
+  --switch-w: 36px;
+  --switch-h: 20px;
+  --switch-knob: 14px;
+  --switch-travel: 18px;
+
   /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
   --home-card-r: 16px;
   --home-card-shadow: 0 1px 1px rgba(23, 43, 23, 0.06);

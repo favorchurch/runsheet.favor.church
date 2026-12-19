@@ -69,7 +69,7 @@ export function M41CopyChanges() {
   return <Screen sheet="copy" />;
 }
 
-/** D11 "Compare": this plan against the 11:00 AM service. */
+/** D11 "Compare" (issue 300): the full-screen compare, opened with this service and the picker. */
 export function D11Compare() {
   return <Screen sheet="compare" />;
 }
