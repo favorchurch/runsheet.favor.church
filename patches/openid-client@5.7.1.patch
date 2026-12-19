@@ -1,8 +1,8 @@
 diff --git a/lib/client.js b/lib/client.js
-index 12b72e941823714b678886edb4d39257d6a320eb..5bf372a51fafe0de001aa16e87787d02eeb80fb7 100644
+index 12b72e941823714b678886edb4d39257d6a320eb..e70aa6147fb9fef6b1c021585d465fb40dc0d748 100644
 --- a/lib/client.js
 +++ b/lib/client.js
-@@ -64,9 +64,10 @@ function authorizationHeaderValue(token, tokenType = 'Bearer') {
+@@ -64,9 +64,12 @@ function authorizationHeaderValue(token, tokenType = 'Bearer') {
  }
  
  function getSearchParams(input) {
@@ -10,13 +10,15 @@ index 12b72e941823714b678886edb4d39257d6a320eb..5bf372a51fafe0de001aa16e87787d02
 -  if (!parsed.search) return {};
 -  return querystring.parse(parsed.search.substring(1));
 +  // WHATWG URL instead of url.parse (DEP0169). search is '' when there is no query.
-+  const { search } = new URL(input);
++  // The base lets a relative callback URL ("/api/auth/callback?code=...") parse as
++  // url.parse did; only the query is read, so the placeholder host is never used.
++  const { search } = new URL(input, 'http://localhost');
 +  if (!search) return {};
 +  return querystring.parse(search.substring(1));
  }
  
  function verifyPresence(payload, jwt, prop) {
-@@ -339,7 +340,7 @@ class BaseClient {
+@@ -339,7 +342,7 @@ class BaseClient {
        id_token_hint = id_token_hint.id_token;
      }
  
@@ -25,7 +27,7 @@ index 12b72e941823714b678886edb4d39257d6a320eb..5bf372a51fafe0de001aa16e87787d02
      const query = defaults(
        getSearchParams(this.issuer.end_session_endpoint),
        params,
-@@ -356,10 +357,10 @@ class BaseClient {
+@@ -356,10 +359,10 @@ class BaseClient {
        }
      });
  

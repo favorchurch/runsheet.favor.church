@@ -46,4 +46,23 @@ describe('openid-client patch (DEP0169)', () => {
     expect(parseSpy).not.toHaveBeenCalled();
     expect(requested).toBe('https://tenant.au.auth0.com/.well-known/openid-configuration');
   });
+
+  it('reads callback params from a relative URL, as url.parse did', () => {
+    const issuer = new Issuer({ issuer: 'https://tenant.au.auth0.com/' });
+    const client = new issuer.Client({ client_id: 'cid', token_endpoint_auth_method: 'none' });
+
+    const params = client.callbackParams('/api/auth/callback?code=abc&state=x%20y');
+
+    expect(parseSpy).not.toHaveBeenCalled();
+    expect({ ...params }).toEqual({ code: 'abc', state: 'x y' });
+  });
+
+  it('reads callback params from an absolute URL', () => {
+    const issuer = new Issuer({ issuer: 'https://tenant.au.auth0.com/' });
+    const client = new issuer.Client({ client_id: 'cid', token_endpoint_auth_method: 'none' });
+
+    const params = client.callbackParams('https://runsheet.example/api/auth/callback?code=abc&state=s');
+
+    expect({ ...params }).toEqual({ code: 'abc', state: 's' });
+  });
 });
