@@ -261,6 +261,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
             editing: awareness.editing,
             onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,
+            onCompare: parts.openCompare,
             // end T12
           };
           // T22 (A16): with the person's identity the workspace also works offline.

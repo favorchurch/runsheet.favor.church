@@ -481,11 +481,11 @@ describe('C5 and J9: menus under read-first', () => {
     expect(screen.getByText(/Turn on Edit to restore a version./)).toBeInTheDocument();
   });
 
-  it('J9: a volunteer on the Runsheet tab under 900 gets Share, Export PDF and Account', () => {
+  it('J9: a volunteer on the Runsheet tab under 900 gets Share, Export PDF, Compare (issue 300) and Account', () => {
     mockNarrow();
     render(<Harness withMenu canEdit={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(menuLabels()).toEqual(['Share', 'Export PDF', 'Account']);
+    expect(menuLabels()).toEqual(['Share', 'Export PDF', 'Compare with another service', 'Account']);
   });
 
   it('R6: a planner reading on the Runsheet tab under 900 ends the menu with Account', () => {

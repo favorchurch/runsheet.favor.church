@@ -4,6 +4,7 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowUturnLeftIcon,
+  ArrowsRightLeftIcon,
   ListBulletIcon,
   PencilSquareIcon,
   TableCellsIcon,
@@ -47,6 +48,8 @@ export interface WorkspaceBarProps {
   layout: WorkspaceLayoutMode;
   /** Without it there is no Timeline / Bulk edit switch. */
   onLayoutChange?: (layout: WorkspaceLayoutMode) => void;
+  /** Issue 300 (Rico's amendment): Compare sits in the same row as Timeline / Bulk edit and opens compare. */
+  onCompare?: () => void;
   onEdit: () => void;
   onFinish: () => void;
   /** Edit and Finish editing share one position; focus follows it across the swap. */
@@ -88,7 +91,7 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * (14.21 T4), so the header is not taller for it. Only planners get it: the host does not render it for
  * volunteers or view-only people.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, onCompare, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
   if (state === 'read') {
     return (
@@ -100,13 +103,14 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
   return (
     <div className="v3-wsbar" data-state={state}>
       {onLayoutChange ? (
-        <SegmentedSwitch<WorkspaceLayoutMode>
+        <SegmentedSwitch<WorkspaceLayoutMode | 'compare'>
           label="Workspace layout"
           value={layout}
-          onChange={onLayoutChange}
+          onChange={(next) => (next === 'compare' ? onCompare?.() : onLayoutChange(next))}
           options={[
             { value: 'timeline', label: 'Timeline', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
             { value: 'bulk', label: 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
+            ...(onCompare ? [{ value: 'compare' as const, label: 'Compare', icon: <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" /> }] : []),
           ]}
         />
       ) : null}
