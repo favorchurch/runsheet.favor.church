@@ -499,6 +499,10 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
       }),
     );
     const memberships = membershipLists.flat();
+    // The signed-in person's own memberships. Identity inputs (the staff home campus) come from these
+    // alone, never from a household member who shares the login email.
+    const identityIndex = membershipPersonIds.indexOf(identityPersonId);
+    const identityMemberships = identityIndex >= 0 ? membershipLists[identityIndex] : [];
     for (const m of memberships) {
       const typeId = Number(m.GroupTypeId ?? m.groupTypeId);
       if (Number.isInteger(typeId) && typeId > 0) {
@@ -563,7 +567,18 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     // otherwise fail the home-campus fence on every runsheet. Their single Org
     // Chart staff campus stands in as home; a known primary campus always wins.
     const primaryCode = contact.campusId != null ? ROCK_CAMPUS_CODES[contact.campusId] : undefined;
-    if (!primaryCode && policy.staffCampuses.length === 1) staffHomeCampus = policy.staffCampuses[0];
+    if (!primaryCode) {
+      const ownStaffCampuses = resolveRunsheetAccessPolicy(
+        identityMemberships.map((m: any) => ({
+          groupId: Number(m.GroupId ?? m.groupId),
+          groupTypeId: Number(m.GroupTypeId ?? m.groupTypeId),
+          groupRoleId: Number(m.GroupRoleId ?? m.groupRoleId),
+        })),
+        groups,
+        campusRoots,
+      ).staffCampuses;
+      if (ownStaffCampuses.length === 1) staffHomeCampus = ownStaffCampuses[0];
+    }
 
     // Grow Course and rostered-only access only ever add to the roles
     // above. Any Rock failure here grants neither, rather than failing the
