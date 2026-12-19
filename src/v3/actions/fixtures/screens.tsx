@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
@@ -8,6 +8,8 @@ import '../actions.css';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
+import { CompareView } from '../CompareView';
+import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from './compareDiff';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
@@ -72,6 +74,43 @@ export function M41CopyChanges() {
 /** D11 "Compare" (issue 300): the full-screen compare, opened with this service and the picker. */
 export function D11Compare() {
   return <Screen sheet="compare" />;
+}
+
+/**
+ * D11 diff (issue 323): Compare on the design fixture. Query as the prototype: with=b,c (services
+ * after 9AM: b 11AM, c 4PM, d 6:30PM, e last week, f BNE), l=timeline|table, diff=1,
+ * s=loading|failed|same, y=scroll px.
+ */
+export function D11CompareDiff() {
+  const [query, setQuery] = useState<URLSearchParams | null>(null);
+  useEffect(() => setQuery(new URLSearchParams(window.location.search)), []);
+  const plan = useMemo(() => diffSourcePlan(), []);
+  const ids = useMemo(() => {
+    const letters = (query?.get('with') ?? 'b').split(',').filter(Boolean);
+    return letters.map((x) => DIFF_SERVICES['abcdef'.indexOf(x)]?.channelId).filter((id): id is number => Boolean(id));
+  }, [query]);
+  const state = (query?.get('s') ?? '') as '' | 'loading' | 'failed' | 'same';
+  const api = useMemo(() => diffServiceApi(state, ids[0]), [state, ids]);
+  useEffect(() => {
+    const y = Number(query?.get('y'));
+    if (!y) return;
+    const timer = window.setTimeout(() => document.querySelector('.v3-cmp-body')?.scrollTo(0, y), 400);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+  if (!query) return null;
+  return (
+    <div className="v3">
+      <CompareView
+        plan={plan}
+        api={api}
+        now={FIXTURE_NOW}
+        offline={false}
+        onClose={noNavigation}
+        onOpen={noNavigation}
+        initial={{ with: ids, layout: query.get('l') === 'table' ? 'table' : 'timeline', diffOnly: query.get('diff') === '1' }}
+      />
+    </div>
+  );
 }
 
 /** Export PDF, Duplicate and Delete service sheets, for the gallery. */

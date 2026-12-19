@@ -147,7 +147,25 @@
   --z-toast: 70;
 
   /* Compare services (issue 300, Gold Stamp R1) */
-  --cmp-lab: 84px;
+  --cmp-lab: 100px;
+  --cmp-chip-h: 32px;
+  --cmp-hl-line: inset 0 -1px 0 #8f6a00;
+  --cmp-arr-gap: 3px;
+  --cmp-hit-y: -6px;
+  --cmp-hit-x: -2px;
+  --cmp-qt-ic: 14px;
+  --cmp-qt-ic-nudge: -2px;
+  --cmp-strip-pad: 6px;
+  --cmp-list-indent: 1.2em;
+  --cmp-row-pad: 5px;
+  --cmp-act-end: 3px;
+  --cmp-lab-gap: 6px;
+  --cmp-lab-min: 34px;
+  --cmp-day-nudge: -4px;
+  --cmp-field-phone: 76px;
+  --cmp-col-phone: 150px;
+  --cmp-hl: #ffe680;
+  --cmp-hl-rule: #8f6a00;
   --cmp-underline: 3px;
   --cmp-field: 132px;
   --cmp-field-narrow: 96px;

@@ -5,7 +5,7 @@ import {
   ArrowPathIcon,
   ArrowTopRightOnSquareIcon,
   ArrowsRightLeftIcon,
-  ChevronDownIcon,
+  CheckIcon,
   ExclamationTriangleIcon,
   PlusIcon,
   SignalSlashIcon,
@@ -24,19 +24,25 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import type { ServicePlan } from '@/lib/v3/plan/types';
-import { Button, Menu, SegmentedSwitch, Spinner, VisuallyHidden, cx } from '@/v3/ui';
+import { extractRunsheetCampus } from '@/lib/runsheetCampus';
+import { Button, SegmentedSwitch, Spinner, VisuallyHidden, cx } from '@/v3/ui';
 import { ViewSelector } from '@/v3/workspace/ViewSelector';
 import type { TeamViewId } from '@/v3/workspace/model';
 import {
   buildComparison,
+  compactName,
+  compactTime,
+  differenceSignature,
   shortName,
   timelineForm,
   type CompareCell,
   type CompareRow,
   type CompareService,
   type CompareSlot,
+  type OkCell,
 } from './compareModel';
-import { compareTargets, serviceParts } from './services';
+import { diffBlocks, sameTokens, type Fmt, type Tok, type TokDiff } from './richDiff';
+import { compareTargets, copyTargets, serviceParts } from './services';
 import type { ServiceActionsApi, ServiceOption } from './types';
 import { useLoad } from './useLoad';
 
@@ -60,24 +66,423 @@ function useWindowWidth(): number {
   return width;
 }
 
-function Mark({ on, inline, small, children }: { on: boolean; inline?: boolean; small?: boolean; children: ReactNode }) {
-  if (!on) return <>{children}</>;
+function wrapFormat(fmt: Fmt, child: ReactNode, key: number): ReactNode {
+  switch (fmt.tag) {
+    case 'strong':
+      return <strong key={key}>{child}</strong>;
+    case 'em':
+      return <em key={key}>{child}</em>;
+    case 'u':
+      return <u key={key}>{child}</u>;
+    case 's':
+      return <s key={key}>{child}</s>;
+    case 'code':
+      return <code key={key}>{child}</code>;
+    case 'mark':
+      return (
+        <mark key={key} style={fmt.color ? { backgroundColor: fmt.color } : undefined}>
+          {child}
+        </mark>
+      );
+    default:
+      return (
+        <span key={key} style={fmt.color ? { color: fmt.color } : undefined}>
+          {child}
+        </span>
+      );
+  }
+}
+
+const fmtKey = (f: readonly Fmt[]) => f.map((x) => x.tag + (x.color ?? '')).join(',');
+
+/** Words with their formatting: tokens of the same formatting read as one stretch. */
+function Words({ toks }: { toks: readonly Tok[] }) {
+  const segments: Array<{ f: Fmt[]; text: string; sp: boolean }> = [];
+  toks.forEach((k, i) => {
+    const last = segments[segments.length - 1];
+    if (last && fmtKey(last.f) === fmtKey(k.f)) last.text += (i > 0 && k.sp ? ' ' : '') + k.t;
+    else segments.push({ f: k.f, text: k.t, sp: i > 0 && k.sp });
+  });
   return (
-    <span className={cx('v3-cmp-diff', inline && 'v3-cmp-in', small && 'v3-cmp-small')}>
-      <VisuallyHidden>Differs: </VisuallyHidden>
-      {children}
+    <>
+      {segments.map((s, i) => (
+        <Fragment key={i}>
+          {s.sp ? ' ' : ''}
+          {s.f.reduce<ReactNode>((child, fmt, at) => wrapFormat(fmt, child, at), s.text)}
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** One word-marked value (design C2, AC8): removed words struck, added words highlighted, an arrow between. */
+function Diff({ d }: { d: TokDiff }) {
+  const blocks = diffBlocks(d);
+  const inner = (runs: ReturnType<typeof diffBlocks>[number]['runs']) =>
+    runs.map((run, i) => (
+      <Fragment key={i}>
+        {run.arrow ? (
+          <span className="v3-cmp-arr" aria-hidden="true">
+            →
+          </span>
+        ) : run.lead ? (
+          ' '
+        ) : null}
+        {run.kind === 'same' ? <Words toks={run.toks} /> : null}
+        {run.kind === 'del' ? (
+          <del className="v3-cmp-x">
+            <VisuallyHidden>Removed: </VisuallyHidden>
+            <Words toks={run.toks} />
+          </del>
+        ) : null}
+        {run.kind === 'ins' ? (
+          <ins className="v3-cmp-n">
+            <VisuallyHidden>Added: </VisuallyHidden>
+            <Words toks={run.toks} />
+          </ins>
+        ) : null}
+      </Fragment>
+    ));
+  if (!d.hasList) {
+    return (
+      <>
+        {blocks.map((b, i) => (
+          <Fragment key={i}>
+            {i > 0 ? ' ' : ''}
+            {inner(b.runs)}
+          </Fragment>
+        ))}
+      </>
+    );
+  }
+  const out: ReactNode[] = [];
+  let list: { type: 'ul' | 'ol'; items: ReactNode[] } | null = null;
+  const close = () => {
+    if (!list) return;
+    const List = list.type;
+    out.push(<List key={out.length}>{list.items}</List>);
+    list = null;
+  };
+  blocks.forEach((b, i) => {
+    if (b.li) {
+      if (list && list.type !== b.li) close();
+      if (!list) list = { type: b.li, items: [] };
+      list.items.push(<li key={i}>{inner(b.runs)}</li>);
+    } else {
+      close();
+      out.push(<p key={'p' + i}>{inner(b.runs)}</p>);
+    }
+  });
+  close();
+  return <>{out}</>;
+}
+
+function Tags({ tags }: { tags: readonly string[] }) {
+  if (tags.length === 0) return null;
+  return (
+    <span className="v3-cmp-tags">
+      {tags.map((tag) => (
+        <span key={tag} className="v3-cmp-tag">
+          <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic-s" />
+          {tag}
+        </span>
+      ))}
     </span>
   );
 }
 
-function Tag({ text }: { text: string }) {
-  if (!text) return null;
+const has = (row: CompareRow, key: string) => row.fields.some((field) => field.key === key);
+
+/** A value as the cell shows it: word marks against the reference, or the value as it is. */
+function Val({ cell, field }: { cell: OkCell; field: string }) {
+  if (field === 'duration') {
+    if (!cell.differs.duration) return <>{cell.values.duration}</>;
+    // A differing duration is wholly highlighted, never struck (Rico R3, AC16).
+    return (
+      <ins className="v3-cmp-n">
+        <VisuallyHidden>Differs: </VisuallyHidden>
+        {cell.values.duration}
+      </ins>
+    );
+  }
+  const d = cell.diffs[field];
+  if (d?.changed) return <Diff d={d} />;
+  const toks = cell.toks[field] ?? [];
+  return toks.length ? <Diff d={sameTokens(toks)} /> : null;
+}
+
+const filled = (cell: OkCell, field: string) => (cell.toks[field]?.length ?? 0) > 0 || Boolean(cell.diffs[field]?.changed);
+
+/** The row title: with two services the change sits inline (AC2); with more, the first service's. */
+function RowTitle({ row }: { row: CompareRow }) {
+  const other = row.present[1];
+  if (row.present.length === 2 && row.titleDiffers && other.titleDiff) return <Diff d={other.titleDiff} />;
+  return <>{row.title}</>;
+}
+
+function SameDuration({ row }: { row: CompareRow }) {
+  if (!row.same.duration || !row.present[0]) return null;
+  return <span className="v3-cmp-dur">{row.present[0].values.duration}</span>;
+}
+
+/** People, songs and Detail that read the same in every service, shown once (design C4). */
+function sharedParts(row: CompareRow, stacked: boolean): ReactNode[] {
+  const ref = row.present[0];
+  if (!ref) return [];
+  const parts: ReactNode[] = [];
+  if (has(row, 'people') && row.same.people && ref.values.people) {
+    parts.push(
+      <div key="p" className="v3-cmp-ppl">
+        {ref.values.people}
+      </div>,
+    );
+  }
+  if (has(row, 'song') && row.same.song && ref.values.song) {
+    parts.push(
+      <div key="s" className="v3-cmp-sub">
+        {ref.values.song}
+      </div>,
+    );
+  }
+  if (has(row, 'detail') && row.same.detail && filled(ref, 'detail')) {
+    parts.push(
+      <div key="d" className={cx('v3-cmp-sub v3-cmp-rt', stacked ? 'v3-cmp-clamp1' : 'v3-cmp-clamp')}>
+        <Val cell={ref} field="detail" />
+      </div>,
+    );
+  }
+  return parts;
+}
+
+/** Team notes shown in Timeline: those that differ somewhere, and a team view's own note. */
+function noteKeys(row: CompareRow): string[] {
+  return row.extraKeys.filter((key) => !row.same[key] || (key === 'team' && row.present.some((cell) => filled(cell, key))));
+}
+
+interface CellBodyProps {
+  row: CompareRow;
+  cell: OkCell;
+  stacked: boolean;
+  /** Also show what is the same everywhere (the activity is missing somewhere, or one phone row holds all). */
+  full: boolean;
+  refGroup: boolean;
+}
+
+/** What one service shows for an activity: only the fields that differ (AC18 to AC22). */
+function CellBody({ row, cell, stacked, full, refGroup }: CellBodyProps) {
+  const multi = row.present.length > 2;
+  const when: ReactNode[] = [];
+  if (!stacked) when.push(<b key="s">{cell.start}</b>);
+  if (!row.same.duration) when.push(<Val key="d" cell={cell} field="duration" />);
+  if (has(row, 'people') && !row.same.people) {
+    when.push(
+      <span key="p" className="v3-cmp-ppl">
+        {filled(cell, 'people') ? <Val cell={cell} field="people" /> : 'No one'}
+      </span>,
+    );
+  }
   return (
-    <span className="v3-cmp-tag">
-      <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic-s" />
-      {text}
-    </span>
+    <>
+      {multi && cell.titleDiff?.changed ? (
+        <div className="v3-cmp-tv">
+          <Diff d={cell.titleDiff} />
+        </div>
+      ) : null}
+      {cell.moved ? <div className="v3-cmp-moved">{cell.moved}</div> : null}
+      {when.length ? (
+        <div className="v3-cmp-when">
+          {when.map((part, i) => (
+            <Fragment key={i}>
+              {i > 0 ? ' · ' : ''}
+              {part}
+            </Fragment>
+          ))}
+        </div>
+      ) : null}
+      {full ? sharedParts(row, stacked) : null}
+      {has(row, 'song') && !row.same.song ? <div className="v3-cmp-sub">{filled(cell, 'song') ? <Val cell={cell} field="song" /> : 'No songs'}</div> : null}
+      {has(row, 'detail') && !row.same.detail ? (
+        <div className={cx('v3-cmp-sub v3-cmp-rt v3-cmp-ink', stacked && refGroup && 'v3-cmp-clamp')}>
+          {filled(cell, 'detail') ? <Val cell={cell} field="detail" /> : <span className="v3-muted">No detail</span>}
+        </div>
+      ) : null}
+      {noteKeys(row).map((key) => (
+        <div key={key} className="v3-cmp-note v3-cmp-rt">
+          <span className="v3-cmp-fl">{row.fields.find((f) => f.key === key)?.label ?? key}</span>
+          {filled(cell, key) ? <Val cell={cell} field={key} /> : <span className="v3-muted">Empty</span>}
+        </div>
+      ))}
+    </>
   );
+}
+
+function Skeleton() {
+  return (
+    <>
+      <i className="v3-cmp-sk v3-cmp-sk-a" />
+      <i className="v3-cmp-sk v3-cmp-sk-b" />
+    </>
+  );
+}
+
+function Missing() {
+  return <div className="v3-cmp-missing">Not in this service</div>;
+}
+
+/** Phone Timeline: services that say the same thing share one row, labelled with each service (AC19, AC24). */
+function StackedCells({ row, reference }: { row: CompareRow; reference: CompareService }) {
+  const groups: Array<{ key: string; cells: CompareCell[] }> = [];
+  for (const cell of row.cells) {
+    if (cell.status === 'failed') continue;
+    const key = cell.status === 'ok' ? 'ok:' + differenceSignature(row, cell) : cell.status + cell.service.channelId;
+    const group = groups.find((g) => g.key === key);
+    if (group) group.cells.push(cell);
+    else groups.push({ key, cells: [cell] });
+  }
+  const one = groups.length === 1 || row.gap;
+  const shared = one ? [] : sharedParts(row, true);
+  return (
+    <>
+      {shared.length ? <div className="v3-cmp-shared">{shared}</div> : null}
+      <div className="v3-cmp-cells">
+        {groups.map((group) => {
+          const first = group.cells[0];
+          return (
+            <div key={group.key} className="v3-cmp-cell">
+              <div className="v3-cmp-lab">
+                {group.cells.map((cell) => {
+                  const s = cell.service;
+                  const campus = s.campus && s.campus !== reference.campus ? s.campus + ' ' : '';
+                  return (
+                    <Fragment key={s.channelId}>
+                      <b>{campus + compactTime(s.time)}</b>
+                      <span>{cell.status === 'ok' ? cell.start : ''}</span>
+                      {s.day !== reference.day ? <i>{s.day}</i> : null}
+                    </Fragment>
+                  );
+                })}
+              </div>
+              <div className="v3-cmp-cell-b">
+                {first.status === 'ok' ? (
+                  <CellBody row={row} cell={first} stacked full={one} refGroup={group.cells.includes(row.present[0])} />
+                ) : first.status === 'loading' ? (
+                  <Skeleton />
+                ) : (
+                  <Missing />
+                )}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** Desktop and tablet Timeline: one column per service under a shared title (AC20, AC21). */
+function ColumnCells({ row }: { row: CompareRow }) {
+  const shared = row.gap ? [] : sharedParts(row, false);
+  return (
+    <>
+      {shared.length ? <div className="v3-cmp-shared">{shared}</div> : null}
+      <div className="v3-cmp-cells">
+        {row.cells.map((cell) => (
+          <div key={cell.service.channelId} className={cx('v3-cmp-cell', cell.status === 'failed' && 'v3-cmp-failed')}>
+            {cell.status === 'failed' ? (
+              <VisuallyHidden>Could not read this service</VisuallyHidden>
+            ) : (
+              <div className="v3-cmp-cell-b">
+                {cell.status === 'ok' ? <CellBody row={row} cell={cell} stacked={false} full={row.gap} refGroup={false} /> : null}
+                {cell.status === 'loading' ? <Skeleton /> : null}
+                {cell.status === 'missing' ? <Missing /> : null}
+              </div>
+            )}
+          </div>
+        ))}
+      </div>
+    </>
+  );
+}
+
+/** Table: field rows by service columns; a value the same everywhere is one cell across (AC23). */
+function TableCells({ row }: { row: CompareRow }) {
+  const lines: Array<{ key: string; label: string }> = [];
+  if (row.present.length > 2 && row.titleDiffers) lines.push({ key: 'title', label: 'Title' });
+  lines.push({ key: 'start', label: 'Start' });
+  for (const field of row.fields) {
+    if (field.key === 'duration') {
+      if (!row.same.duration) lines.push(field);
+    } else if (row.present.some((cell) => filled(cell, field.key))) lines.push(field);
+  }
+  const allOk = row.cells.every((cell) => cell.status === 'ok');
+  return (
+    <>
+      {lines.map((line, index) => {
+        const long = line.key !== 'duration' && line.key !== 'people' && line.key !== 'start' && line.key !== 'title';
+        const shared = allOk && row.cells.length > 1 && line.key !== 'start' && line.key !== 'title' && row.same[line.key];
+        return (
+          <tr key={line.key}>
+            <th className="v3-cmp-f" scope="row">
+              {line.label}
+            </th>
+            {shared ? (
+              <td className={cx('v3-cmp-rt v3-cmp-one', long && 'v3-cmp-long-t')} colSpan={row.cells.length}>
+                <Val cell={row.present[0]} field={line.key} />
+              </td>
+            ) : (
+              row.cells.map((cell) => {
+                const key = cell.service.channelId;
+                if (cell.status === 'loading') {
+                  return (
+                    <td key={key}>
+                      <i className="v3-cmp-sk v3-cmp-sk-b" />
+                    </td>
+                  );
+                }
+                if (cell.status === 'failed') return <td key={key} className="v3-cmp-tfail" />;
+                if (cell.status === 'missing') {
+                  return index === 0 ? (
+                    <td key={key} className="v3-cmp-miss" rowSpan={lines.length}>
+                      <span>Not in this service</span>
+                    </td>
+                  ) : null;
+                }
+                if (line.key === 'start') {
+                  return (
+                    <td key={key} className="v3-cmp-start">
+                      {cell.start}
+                      {cell.moved ? <span className="v3-cmp-moved"> · {cell.moved}</span> : null}
+                    </td>
+                  );
+                }
+                if (line.key === 'title') {
+                  const changed = Boolean(cell.titleDiff?.changed);
+                  return (
+                    <td key={key} className={changed ? 'v3-cmp-d' : undefined}>
+                      <b>{changed && cell.titleDiff ? <Diff d={cell.titleDiff} /> : cell.title}</b>
+                    </td>
+                  );
+                }
+                const changed = cell.differs[line.key];
+                return (
+                  <td key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d', long && 'v3-cmp-long-t')}>
+                    {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <span className="v3-muted">Empty</span>}
+                  </td>
+                );
+              })
+            )}
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+/** Minutes past midnight of "11:00 AM", for ordering the toggles. */
+function clockMinutes(time: string): number {
+  const match = time.match(/(\d{1,2}):(\d{2})\s*([AP]M)/i);
+  if (!match) return Number.MAX_SAFE_INTEGER;
+  return ((Number(match[1]) % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(match[2]);
 }
 
 function Head({
@@ -137,147 +542,6 @@ function Head({
         <XMarkIcon aria-hidden="true" className="v3-ic" />
       </button>
     </div>
-  );
-}
-
-function TimelineCell({ cell, row }: { cell: CompareCell; row: CompareRow }) {
-  const lab = (
-    <div className="v3-cmp-lab">
-      <b>{cell.service.time}</b>
-      {cell.service.day}
-    </div>
-  );
-  if (cell.status === 'loading') {
-    return (
-      <div className="v3-cmp-cell">
-        {lab}
-        <div className="v3-cmp-cell-b">
-          <i className="v3-cmp-sk v3-cmp-sk-a" />
-          <i className="v3-cmp-sk v3-cmp-sk-b" />
-        </div>
-      </div>
-    );
-  }
-  if (cell.status === 'failed') {
-    return (
-      <div className="v3-cmp-cell v3-cmp-failed">
-        <VisuallyHidden>Could not read this service</VisuallyHidden>
-      </div>
-    );
-  }
-  if (cell.status === 'missing') {
-    return (
-      <div className="v3-cmp-cell">
-        {lab}
-        <div className="v3-cmp-cell-b">
-          <div className="v3-cmp-missing">Not in this service</div>
-        </div>
-      </div>
-    );
-  }
-  const v = cell.values;
-  const d = cell.differs;
-  const has = (key: string) => row.fields.some((field) => field.key === key);
-  const team = row.extraKeys.includes('team');
-  return (
-    <div className="v3-cmp-cell">
-      {lab}
-      <div className="v3-cmp-cell-b">
-        <div className="v3-cmp-when">
-          <b>{cell.start}</b> ·{' '}
-          <Mark on={d.duration} inline>
-            {v.duration}
-          </Mark>
-        </div>
-        {has('people') && (v.people || d.people) ? (
-          d.people ? <Mark on>{v.people || 'No one'}</Mark> : <div className="v3-cmp-ppl">{v.people}</div>
-        ) : null}
-        {has('song') && (v.song || d.song) ? (
-          d.song ? (
-            <Mark on small>
-              {v.song || 'No songs'}
-            </Mark>
-          ) : (
-            <div className="v3-cmp-sub">{v.song}</div>
-          )
-        ) : null}
-        {has('detail') && (v.detail || d.detail) ? (
-          d.detail ? (
-            <Mark on small>
-              {v.detail || 'No detail'}
-            </Mark>
-          ) : (
-            <div className="v3-cmp-sub v3-cmp-clamp">{v.detail}</div>
-          )
-        ) : null}
-        {row.extraKeys.map((key) => {
-          const any = row.cells.some((other) => other.status === 'ok' && other.differs[key]);
-          if (!any && !(team && v[key])) return null;
-          const field = row.fields.find((f) => f.key === key);
-          return (
-            <Fragment key={key}>
-              <div className="v3-cmp-fl">{field?.label ?? key}</div>
-              {d[key] ? (
-                <Mark on small>
-                  {v[key] || 'Empty'}
-                </Mark>
-              ) : (
-                <div className="v3-cmp-sub v3-cmp-ink">{v[key] || <span className="v3-muted">Empty</span>}</div>
-              )}
-            </Fragment>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-function TableCells({ row }: { row: CompareRow }) {
-  const shown = row.fields.filter((field) => row.cells.some((cell) => cell.status === 'ok' && cell.values[field.key]));
-  const lines = [{ key: 'start', label: 'Start' }, ...shown];
-  return (
-    <>
-      {lines.map((line, index) => (
-        <tr key={line.key}>
-          <th className="v3-cmp-f" scope="row">
-            {line.label}
-          </th>
-          {row.cells.map((cell) => {
-            const key = cell.service.channelId;
-            if (cell.status === 'loading') {
-              return (
-                <td key={key}>
-                  <i className="v3-cmp-sk v3-cmp-sk-b" />
-                </td>
-              );
-            }
-            if (cell.status === 'failed') return <td key={key} className="v3-cmp-tfail" />;
-            if (cell.status === 'missing') {
-              return index === 0 ? (
-                <td key={key} className="v3-cmp-miss" rowSpan={lines.length}>
-                  <span>Not in this service</span>
-                </td>
-              ) : null;
-            }
-            if (line.key === 'start') {
-              return (
-                <td key={key} className="v3-cmp-start">
-                  {cell.start}
-                </td>
-              );
-            }
-            const value = cell.values[line.key];
-            const differs = cell.differs[line.key];
-            return (
-              <td key={key} className={differs ? 'v3-cmp-d' : value ? undefined : 'v3-cmp-none'}>
-                {differs ? <VisuallyHidden>Differs: </VisuallyHidden> : null}
-                {value || 'None'}
-              </td>
-            );
-          })}
-        </tr>
-      ))}
-    </>
   );
 }
 
@@ -385,37 +649,41 @@ export interface CompareViewProps {
   view?: TeamViewId;
   offline: boolean;
   onClose: () => void;
-  /** Opens another service and leaves compare (chip menu). */
+  /** Opens another service and leaves compare (column heading link). */
   onOpen: (channelId: number) => void;
+  /** Dev fixtures only: services, layout and switch to start with. */
+  initial?: { with?: number[]; layout?: Layout; diffOnly?: boolean };
+}
+
+function compareService(option: Pick<ServiceOption, 'channelId' | 'name' | 'time'>, now: Date): CompareService {
+  return { channelId: option.channelId, ...serviceParts(option, now, { keepCampus: true }), campus: extractRunsheetCampus(option.name) ?? undefined };
 }
 
 /**
- * Compare services side by side (issue 300, Gold Stamp R1; Rico's amendment 2: opens on the Table
- * layout, the old Runsheet Comparison matrix of field rows by service columns with whole values): read only, for everyone who can read the
- * runsheets, 1 to 4 services in columns with activities lined up by name and every value that
- * differs from the first service marked. Timeline stacks the services on a narrow screen; Table keeps
- * columns and scrolls sideways in its own frame. Every read goes through the same server actions as
- * the workspace, so a service the person may not read is never listed or loaded.
+ * Compare services side by side (issue 300; issue 323 design rev 2): read only, for everyone who can
+ * read the runsheets, 1 to 4 services with activities paired by title and place (near-same titles
+ * pair, issue 323 C1) and every value diffed word by word against the first service that has the
+ * activity (C2). Quick toggles add the other services of the same day (C6). Timeline stacks the
+ * services under 720 wide; Table keeps columns and scrolls sideways in its own frame. Every read goes
+ * through the same server actions as the workspace, so a service the person may not read is never
+ * listed or loaded.
  */
-export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: CompareViewProps) {
-  const self: CompareService = useMemo(
-    () => ({ channelId: plan.channelId, ...serviceParts({ name: plan.name, time: '' }, now, { keepCampus: true }) }),
-    [plan.channelId, plan.name, now],
-  );
+export function CompareView({ plan, api, now, view, offline, onClose, onOpen, initial }: CompareViewProps) {
+  const self: CompareService = useMemo(() => compareService({ channelId: plan.channelId, name: plan.name, time: '' }, now), [plan.channelId, plan.name, now]);
   const [slots, setSlots] = useState<CompareSlot[]>(() => [{ service: self, status: 'ready', plan }]);
-  const [picking, setPicking] = useState(true);
-  const [layout, setLayout] = useState<Layout>('table');
-  const [diffOnly, setDiffOnly] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [layout, setLayout] = useState<Layout>(initial?.layout ?? 'table');
+  const [diffOnly, setDiffOnly] = useState(initial?.diffOnly ?? false);
   const [viewId, setViewId] = useState<TeamViewId>(view ?? 'all');
   const [songs, setSongs] = useState<Record<number, string>>({});
   const [layer, setLayer] = useState<Element | null>(null);
   const requested = useRef(new Set<number>());
   const reads = useRef(new Map<number, number>());
+  const started = useRef(false);
   const addRef = useRef<HTMLDivElement>(null);
   const screenRef = useRef<HTMLDivElement>(null);
   const width = useWindowWidth();
   const listing = useLoad(() => api.listServices({ includeArchived: true }), plan.channelId);
-
   useEffect(() => {
     setLayer(document.querySelector('.v3') ?? document.body);
     const root = document.documentElement;
@@ -523,55 +791,128 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
   const add = (option: ServiceOption) => {
     setPicking(false);
     if (slots.length >= COMPARE_MAX || slots.some((slot) => slot.service.channelId === option.channelId)) return;
-    const service: CompareService = { channelId: option.channelId, ...serviceParts(option, now, { keepCampus: true }) };
+    const service = compareService(option, now);
     setSlots((prev) => [...prev, { service, status: 'loading' }]);
     read(service);
   };
   const remove = (channelId: number) =>
     setSlots((prev) => (prev.length > 1 ? prev.filter((slot) => slot.service.channelId !== channelId) : prev));
 
-  const options = useMemo(
-    () =>
-      listing.state.status === 'ready' && listing.state.data.success
-        ? compareTargets({ channelId: plan.channelId, name: plan.name }, listing.state.data.services)
-        : [],
-    [listing.state, plan.channelId, plan.name],
+  const services = useMemo(
+    () => (listing.state.status === 'ready' && listing.state.data.success ? listing.state.data.services : []),
+    [listing.state],
   );
+  const options = useMemo(() => compareTargets({ channelId: plan.channelId, name: plan.name }, services), [services, plan.channelId, plan.name]);
   const pickerStatus = listing.state.status === 'loading' ? 'loading' : listing.state.status === 'error' || !listing.state.data.success ? 'error' : 'ready';
+
+  // Dev fixtures start with services already in compare.
+  useEffect(() => {
+    if (started.current || !initial?.with?.length || services.length === 0) return;
+    started.current = true;
+    const picked = initial.with.map((id) => services.find((s) => s.channelId === id)).filter((s): s is ServiceOption => Boolean(s));
+    const made = picked.slice(0, COMPARE_MAX - 1).map((option) => compareService(option, now));
+    setSlots((prev) => [...prev, ...made.map((service): CompareSlot => ({ service, status: 'loading' }))]);
+    for (const service of made) read(service);
+  }, [initial, services, now, read]);
 
   const songTitle = useCallback((id: number) => songs[id] ?? '', [songs]);
   const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
 
   const n = slots.length;
   const full = n >= COMPARE_MAX;
-  const form = layout === 'timeline' ? timelineForm(width, n) : 'columns';
+  const phone = timelineForm(width) === 'stacked';
+  const form = phone ? 'stacked' : 'columns';
   const total = comparison.rows.length;
   const differing = comparison.differCount;
   const rows = diffOnly && comparison.ready.length > 1 ? comparison.rows.filter((row) => row.differs) : comparison.rows;
   const base = comparison.ready[0] ?? self;
+  const baseName = compactTime(base.time);
   const failed = slots.find((slot) => slot.status === 'failed');
   const loadingSlot = slots.find((slot) => slot.status === 'loading');
-  const viewLabel = viewId === 'all' ? '' : viewId.charAt(0).toUpperCase() + viewId.slice(1);
+
+  // Quick toggles (design C6): every other service of the same campus and day, in time order, then
+  // any service added from another day or campus.
+  const toggles = useMemo(() => {
+    const siblings = copyTargets({ channelId: plan.channelId, name: plan.name }, services)
+      .filter((s) => s.channelId !== plan.channelId)
+      .map((option) => ({ option, service: compareService(option, now) }))
+      .sort((a, b) => clockMinutes(a.service.time) - clockMinutes(b.service.time));
+    const ids = new Set(siblings.map((s) => s.service.channelId));
+    const extra = slots
+      .filter((slot) => slot.service.channelId !== plan.channelId && !ids.has(slot.service.channelId))
+      .map((slot) => ({ option: null as ServiceOption | null, service: slot.service }));
+    return [...siblings.map((s) => ({ option: s.option as ServiceOption | null, service: s.service, sibling: true })), ...extra.map((e) => ({ ...e, sibling: false }))];
+  }, [services, slots, plan.channelId, plan.name, now]);
+
+  const quick = (
+    <div className="v3-cmp-quick" role="group" aria-label="Services on the same day">
+      <span className="v3-cmp-quick-l">
+        <b>{compactTime(self.time)}</b> with
+      </span>
+      {toggles.map(({ option, service, sibling }) => {
+        const slot = slots.find((s) => s.service.channelId === service.channelId);
+        const on = Boolean(slot);
+        const blocked = !on && (full || offline);
+        const state = slot && slot.status !== 'ready' ? slot.status : undefined;
+        return (
+          <button
+            key={service.channelId}
+            type="button"
+            className="v3-cmp-qt"
+            aria-pressed={on}
+            aria-disabled={blocked || undefined}
+            data-state={state}
+            title={blocked ? (full ? 'Compare holds 4 services' : 'Needs a connection') : undefined}
+            aria-label={on ? 'Remove ' + label(service) + ' from compare' : 'Compare with ' + label(service)}
+            onClick={() => {
+              if (on) remove(service.channelId);
+              else if (!blocked && option) add(option);
+            }}
+          >
+            {state === 'loading' ? (
+              <ArrowPathIcon aria-hidden="true" />
+            ) : state === 'failed' ? (
+              <ExclamationTriangleIcon aria-hidden="true" />
+            ) : (
+              <CheckIcon aria-hidden="true" />
+            )}
+            {sibling ? compactTime(service.time) : compactName(service, self)}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   let strip: ReactNode;
   if (n === 1) {
     strip = (
       <span>
-        Add a service to compare with <b>{shortName(base)}</b>.
+        Pick a service to compare with <b>{[baseName, base.day].filter(Boolean).join(' ')}</b>.
       </span>
     );
   } else if (comparison.ready.length < 2) {
     strip = loadingSlot ? <span>Reading {shortName(loadingSlot.service)}.</span> : <span>Nothing to compare yet.</span>;
-  } else {
+  } else if (differing === 0) {
     strip = (
       <span>
-        <b>{differing ? `${differing} of ${total} activities differ.` : 'No differences.'}</b>{' '}
-        {differing
-          ? `Marked values differ from ${shortName(base)}, or from the first service that has the activity.`
-          : `All ${total} activities match.`}
-        {viewLabel ? ` ${viewLabel} view: duration and ${viewId === 'platform' ? 'people' : `${viewLabel} notes`} only.` : ''}
-        {full ? ' 4 services is the most.' : ''}
+        <b>No differences.</b> These {comparison.ready.length} services match.
       </span>
+    );
+  } else {
+    strip = (
+      <>
+        <span>
+          <b>
+            {differing} of {total} activities differ
+          </b>{' '}
+          from {baseName}
+          <span className="v3-cmp-long">, or from the first service that has the activity</span>.
+        </span>
+        <span className="v3-cmp-key" aria-hidden="true">
+          <del className="v3-cmp-x">{baseName} wording</del>
+          <ins className="v3-cmp-n">changed</ins>
+        </span>
+      </>
     );
   }
 
@@ -587,7 +928,14 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
   );
 
   let body: ReactNode;
-  if (diffOnly && n > 1 && rows.length === 0 && comparison.ready.length > 1) {
+  if (n === 1) {
+    body = (
+      <div className="v3-cmp-empty">
+        <b>Nothing to compare yet</b>
+        <p>Tap a time above to compare it with {baseName}, or use Add for a service on another day or campus.</p>
+      </div>
+    );
+  } else if (diffOnly && rows.length === 0 && comparison.ready.length > 1) {
     body = (
       <div className="v3-cmp-empty">
         <b>No differences</b>
@@ -623,8 +971,11 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
                 <tr className="v3-cmp-band">
                   <th colSpan={n + 1} scope="colgroup">
                     <div>
-                      {row.title}
-                      <Tag text={row.tag} />
+                      <span>
+                        <RowTitle row={row} />
+                      </span>
+                      <SameDuration row={row} />
+                      <Tags tags={row.tags} />
                     </div>
                   </th>
                 </tr>
@@ -635,22 +986,20 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
         </table>
       ) : (
         <>
-          <div className="v3-cmp-heads">
-            {slots.map(heads)}
-            {n === 1 ? <div /> : null}
-          </div>
+          {phone ? null : <div className="v3-cmp-heads">{slots.map(heads)}</div>}
           {rows.map((row) => (
             <section key={row.key} className="v3-cmp-act" aria-label={row.title}>
               <div className="v3-cmp-act-t">
-                <h2>{row.title}</h2>
-                <Tag text={row.tag} />
+                <div className="v3-cmp-tt">
+                  <h2>
+                    <RowTitle row={row} />
+                  </h2>
+                  <SameDuration row={row} />
+                </div>
+                <Tags tags={row.tags} />
               </div>
-              <div className="v3-cmp-cells">
-                {row.cells.map((cell) => (
-                  <TimelineCell key={cell.service.channelId} cell={cell} row={row} />
-                ))}
-                {n === 1 ? <div /> : null}
-              </div>
+              {row.uncertain ? <p className="v3-cmp-pairnote">Paired by its place in the order. The titles are only partly the same.</p> : null}
+              {phone ? <StackedCells row={row} reference={base} /> : <ColumnCells row={row} />}
             </section>
           ))}
         </>
@@ -660,48 +1009,12 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
       <>
         {content}
         <p className="v3-cmp-end">
-          {diffOnly && n > 1 ? `${hidden} matching ${hidden === 1 ? 'activity is' : 'activities are'} hidden. ` : ''}
+          {diffOnly ? hidden + ' matching ' + (hidden === 1 ? 'activity is' : 'activities are') + ' hidden. ' : ''}
           Read only. To change something, open that service.
         </p>
       </>
     );
   }
-
-  const chips = slots.map((slot) => {
-    const bad = slot.status === 'failed';
-    return (
-      <Menu
-        key={slot.service.channelId}
-        label={label(slot.service)}
-        triggerClassName={cx('v3-cmp-chip', bad && 'v3-cmp-chip-bad')}
-        placement="start"
-        caption={label(slot.service)}
-        trigger={
-          <>
-            {bad ? <ExclamationTriangleIcon aria-hidden="true" className="v3-ic-s" /> : null}
-            <b>{slot.service.time}</b>
-            {slot.service.day}
-            <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
-          </>
-        }
-        items={[
-          {
-            id: 'open',
-            label: 'Open this service',
-            icon: <ArrowTopRightOnSquareIcon aria-hidden="true" className="v3-ic" />,
-            onSelect: () => open(slot.service.channelId),
-          },
-          {
-            id: 'remove',
-            label: 'Remove from compare',
-            icon: <XMarkIcon aria-hidden="true" className="v3-ic" />,
-            disabled: n <= 1,
-            onSelect: () => remove(slot.service.channelId),
-          },
-        ]}
-      />
-    );
-  });
 
   const screen = (
     <div
@@ -713,10 +1026,10 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
       aria-label="Compare services"
       data-form={form}
       data-layout={layout}
-      style={{ '--n': n === 1 && layout === 'timeline' ? 2 : n } as CSSProperties}
+      style={{ '--n': n } as CSSProperties}
     >
       <header className="v3-cmp-top">
-        <button type="button" className="v3-btn v3-btn-icon" aria-label={`Back to ${label(self)}`} onClick={onClose}>
+        <button type="button" className="v3-btn v3-btn-icon" aria-label={'Back to ' + label(self)} onClick={onClose}>
           <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
         </button>
         <div className="v3-cmp-ttl">
@@ -726,6 +1039,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
           </p>
         </div>
         <div className="v3-cmp-tools">
+          {phone ? null : quick}
           <div className="v3-cmp-row2">
             <SegmentedSwitch
               label="Layout"
@@ -779,15 +1093,13 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
           </div>
         </div>
       ) : null}
-      <div className="v3-cmp-chips" aria-label="Services in compare">
-        {chips}
-      </div>
-      {failed && form === 'stacked' && layout === 'timeline' ? (
+      {phone ? <div className="v3-cmp-chips">{quick}</div> : null}
+      {failed && phone && layout === 'timeline' ? (
         <div className="v3-cmp-alert">
           <div className="v3-note v3-note-bad" role="alert">
             <ExclamationTriangleIcon aria-hidden="true" className="v3-ic" />
             <span>
-              <b>Could not read {shortName(failed.service)}.</b> The others are still compared.
+              <b>Could not read {compactName(failed.service, self)}.</b> The others are still compared.
             </span>
             <Button onClick={() => read(failed.service)}>Try again</Button>
           </div>
