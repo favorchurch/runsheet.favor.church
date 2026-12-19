@@ -36,8 +36,6 @@ const nextConfig = {
     // prefetched tab never opens the service that was current more than 2 minutes ago.
     staleTimes: { dynamic: 120, static: 120 },
     optimizePackageImports: [
-      '@mui/material',
-      '@mui/icons-material',
       'lodash',
       'react-icons'
     ]
