@@ -468,6 +468,64 @@ describe('rockResolveAccess', () => {
     expect(attendanceCalls[0]).toContain("RSVP ne '2'");
   });
 
+  it('reads a long roster in chunks under Rock\'s 100-node filter limit instead of dropping roster access', async () => {
+    const days = Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(2, '0'));
+    const idsIn = (filter: string, field: string) =>
+      [...filter.matchAll(new RegExp(`\\b${field} eq (\\d+)`, 'g'))].map((m) => Number(m[1]));
+    const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      const filter = url.searchParams.get('$filter') ?? '';
+      // Rock 400s past 100 expression nodes; about 25 "x eq n" terms is already over.
+      if ((filter.match(/ eq /g) ?? []).length > 20) {
+        return {
+          ok: false,
+          status: 400,
+          headers: new Headers(),
+          text: async () => '{"Message":"The node count limit of \'100\' has been exceeded."}',
+        } as Response;
+      }
+      if (path === '/People') return rockResponse([{ Id: 415, FirstName: 'Busy', LastName: 'Volunteer' }]);
+      if (path === '/GroupMembers') return rockResponse([]);
+      if (path === '/PersonAlias') return rockResponse([{ Id: 9415 }]);
+      if (path === '/Attendances') {
+        return rockResponse(
+          days.map((dd, i) => ({ OccurrenceId: 100 + i, CampusId: 1, StartDateTime: `2099-10-${dd}T15:00:00` })),
+        );
+      }
+      if (path === '/AttendanceOccurrences') {
+        return rockResponse(
+          idsIn(filter, 'Id').map((id) => ({
+            Id: id,
+            ScheduleId: 2000 + id,
+            OccurrenceDate: `2099-10-${days[id - 100]}T00:00:00`,
+          })),
+        );
+      }
+      return rockResponse([]);
+    });
+
+    const result = await rockResolveAccess([415]);
+
+    expect(result.accessDiagnostics?.rosterLookupFailed).toBeFalsy();
+    expect(warnSpy).not.toHaveBeenCalledWith(
+      expect.stringContaining('roster/Grow access lookup failed'),
+      expect.anything(),
+    );
+    expect(result.rolesMap.rosteredViewer).toEqual(days.map((dd) => `MNL:2099-10-${dd}:15:00:00`));
+
+    const occurrenceCalls = mockFetch.mock.calls
+      .map(([input]) => new URL(String(input)))
+      .filter((url) => url.pathname.endsWith('/AttendanceOccurrences'));
+    expect(occurrenceCalls).toHaveLength(3);
+    for (const url of occurrenceCalls) {
+      expect(idsIn(url.searchParams.get('$filter') ?? '', 'Id').length).toBeLessThanOrEqual(10);
+    }
+    warnSpy.mockRestore();
+  });
+
   it('exercises the full fetch path with a checked-in attendance (CampusId null, StartDateTime 06:33:26) and asserts rosteredViewer keys', async () => {
     mockFetch.mockImplementation(async (input) => {
       const url = new URL(String(input));

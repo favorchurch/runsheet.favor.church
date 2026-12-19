@@ -239,6 +239,43 @@ function manilaDateDaysAgo(days: number): string {
 const orFilter = (field: string, ids: number[]) => ids.map((id) => `${field} eq ${id}`).join(' or ');
 
 /**
+ * Rock rejects an OData query whose expression tree has more than 100 nodes
+ * (400 "The node count limit of '100' has been exceeded"), so a long
+ * `Id eq 1 or Id eq 2 or …` chain fails instead of returning rows. A volunteer
+ * rostered on about 30 occurrences used to hit that here and silently lose
+ * roster and Grow access. Each id list is read in chunks, like
+ * internal/rockRosterQueries. 10 leaves room for the extra predicates on
+ * /Attendances.
+ */
+const OR_CHUNK_SIZE = 10;
+
+function chunk<T>(items: T[], size = OR_CHUNK_SIZE): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < items.length; i += size) out.push(items.slice(i, i + size));
+  return out;
+}
+
+/** Reads `path` for every id in chunks of OR_CHUNK_SIZE, in parallel, and flattens the rows. */
+async function rawRockGetByIds(
+  path: string,
+  field: string,
+  ids: number[],
+  params: Record<string, string | number>,
+  extraFilter?: string,
+): Promise<any[]> {
+  if (ids.length === 0) return [];
+  const pages = await Promise.all(
+    chunk(ids).map((batch) =>
+      rawRockGet(path, {
+        ...params,
+        $filter: extraFilter ? `(${orFilter(field, batch)}) and ${extraFilter}` : orFilter(field, batch),
+      }) as Promise<any[] | null>,
+    ),
+  );
+  return pages.flatMap((page) => page || []);
+}
+
+/**
  * Scheduler assignments (any rostering group) from 7 days ago onward: the
  * Grow occurrences for growViewer, and each attendance's campus/start time
  * (with its schedule) for rosteredViewer.
@@ -248,27 +285,24 @@ async function fetchRosteredOccurrences(personIds: number[]): Promise<{
   attendances: RosteredAttendance[];
 }> {
   const empty = { grow: [], attendances: [] };
-  const aliases = (await rawRockGet('/PersonAlias', {
-    $filter: orFilter('PersonId', personIds),
-    $select: 'Id',
-    $top: 100,
-  })) || [];
-  const aliasIds = (aliases as any[]).map((a) => Number(a.Id)).filter((id) => id > 0);
+  const aliases = await rawRockGetByIds('/PersonAlias', 'PersonId', personIds, { $select: 'Id', $top: 100 });
+  const aliasIds = aliases.map((a) => Number(a.Id)).filter((id) => id > 0);
   if (aliasIds.length === 0) return empty;
 
-  const rawAttendances = ((await rawRockGet('/Attendances', {
-    $filter: `(${orFilter('PersonAliasId', aliasIds)}) and (ScheduledToAttend eq true or RequestedToAttend eq true) and RSVP ne '2' and StartDateTime ge datetime'${manilaDateDaysAgo(7)}T00:00:00'`,
-    $select: 'OccurrenceId,CampusId,StartDateTime',
-    $top: 500,
-  })) || []) as any[];
+  const rawAttendances = await rawRockGetByIds(
+    '/Attendances',
+    'PersonAliasId',
+    aliasIds,
+    { $select: 'OccurrenceId,CampusId,StartDateTime', $top: 500 },
+    `(ScheduledToAttend eq true or RequestedToAttend eq true) and RSVP ne '2' and StartDateTime ge datetime'${manilaDateDaysAgo(7)}T00:00:00'`,
+  );
   const occurrenceIds = [...new Set(rawAttendances.map((a) => Number(a.OccurrenceId)).filter((id) => id > 0))];
   if (occurrenceIds.length === 0) return empty;
 
-  const occurrences = ((await rawRockGet('/AttendanceOccurrences', {
-    $filter: orFilter('Id', occurrenceIds),
+  const occurrences = await rawRockGetByIds('/AttendanceOccurrences', 'Id', occurrenceIds, {
     $select: 'Id,ScheduleId,OccurrenceDate,GroupId',
     $top: 500,
-  })) || []) as any[];
+  });
   const occurrenceById = new Map<number, any>(occurrences.map((o) => [Number(o.Id), o]));
 
   // Check-in overwrites the attendance's start time and clears its campus, so
@@ -276,12 +310,8 @@ async function fetchRosteredOccurrences(personIds: number[]): Promise<{
   const scheduleIds = [...new Set(occurrences.map((o) => Number(o.ScheduleId)).filter((id) => id > 0))];
   const groupIds = [...new Set(occurrences.map((o) => Number(o.GroupId)).filter((id) => id > 0))];
   const [schedules, groups] = await Promise.all([
-    scheduleIds.length
-      ? (rawRockGet('/Schedules', { $filter: orFilter('Id', scheduleIds), $select: 'Id,iCalendarContent,WeeklyTimeOfDay', $top: 500 }) as Promise<any[] | null>)
-      : Promise.resolve([]),
-    groupIds.length
-      ? (rawRockGet('/Groups', { $filter: orFilter('Id', groupIds), $select: 'Id,CampusId', $top: 500 }) as Promise<any[] | null>)
-      : Promise.resolve([]),
+    rawRockGetByIds('/Schedules', 'Id', scheduleIds, { $select: 'Id,iCalendarContent,WeeklyTimeOfDay', $top: 500 }),
+    rawRockGetByIds('/Groups', 'Id', groupIds, { $select: 'Id,CampusId', $top: 500 }),
   ]);
   const startTimeBySchedule = new Map<number, string | null>(
     (schedules || []).map((sc) => [
