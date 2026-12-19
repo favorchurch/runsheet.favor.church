@@ -353,4 +353,16 @@ describe('createFieldSync', () => {
     await flushPromises();
     expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2, retryable: 1 });
   });
+
+  it('sends nothing after dispose, and sends a waiting field again after resume', async () => {
+    const { sync, save } = setup();
+    sync.edit(11, 'DURATION', '46', '45');
+    sync.dispose();
+    jest.advanceTimersByTime(600);
+    expect(save).not.toHaveBeenCalled();
+    sync.resume();
+    jest.advanceTimersByTime(600);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toMatchObject({ itemId: 11, field: 'DURATION', value: '46' });
+  });
 });
