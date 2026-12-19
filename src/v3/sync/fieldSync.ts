@@ -78,7 +78,7 @@ export interface FieldSyncSnapshot {
 
 export interface FieldSync {
   /** Records what the person typed. `loaded` is the plan's current value for the field. */
-  edit(itemId: number, field: string, value: string, loaded: string): void;
+  edit(itemId: number, field: string, value: string, loaded: string, base?: string | null): void;
   /** Sends failed fields again (one field, or all). */
   retry(key?: string): void;
   keepMine(key: string): void;
@@ -218,7 +218,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
   }
 
   return {
-    edit(itemId, field, value, loaded) {
+    edit(itemId, field, value, loaded, typedFrom) {
       const key = fieldKey(itemId, field);
       const found = entries.get(key);
       // A confirmed value the plan has since moved past (reloaded with it, or with a later edit by
@@ -232,7 +232,8 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         return;
       }
 
-      const base = prev ? prev.base : loaded;
+      // A restored edit is sent against the value it was typed from, so a change made since still asks.
+      const base = prev ? prev.base : typedFrom !== undefined ? typedFrom : loaded;
       const invalid = options.validate?.(field, value) ?? null;
       const lastValid = invalid ? (prev ? (prev.lastValid ?? prev.value) : loaded) : undefined;
       let state: FieldSaveState;

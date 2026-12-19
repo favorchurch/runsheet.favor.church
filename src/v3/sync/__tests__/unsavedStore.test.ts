@@ -1,5 +1,5 @@
 import { createFieldSync } from '../fieldSync';
-import { clearUnsaved, loadUnsaved, saveUnsaved, unsavedFrom, unsavedKey } from '../unsavedStore';
+import { clearUnsaved, loadUnsaved, saveUnsaved, siteStorage, unsavedFrom, unsavedKey } from '../unsavedStore';
 
 function memory() {
   const data = new Map<string, string>();
@@ -33,6 +33,17 @@ describe('unsaved edits kept in the browser', () => {
     expect(loadUnsaved(storage, key)).toEqual([]);
     clearUnsaved(storage, key);
     expect(storage.getItem(key)).toBeNull();
+  });
+
+  it('treats blocked site storage as none, and every helper copes with none', () => {
+    const blocked = () => {
+      throw new DOMException('blocked', 'SecurityError');
+    };
+    expect(siteStorage(blocked)).toBeNull();
+    const key = unsavedKey(1, 2);
+    expect(loadUnsaved(null, key)).toEqual([]);
+    expect(() => saveUnsaved(null, key, [{ itemId: 1, field: 'A', value: 'b', base: 'a' }])).not.toThrow();
+    expect(() => clearUnsaved(null, key)).not.toThrow();
   });
 
   it('keeps edits per person and service', () => {
