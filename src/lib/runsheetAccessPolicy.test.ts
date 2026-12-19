@@ -27,17 +27,38 @@ describe('runsheet access policy', () => {
     expect(result.runsheetCampuses).toEqual([ALL_CAMPUSES]);
   });
 
-  it('keeps an Events Team Member (role 19) view-only', () => {
+  // Rico (2026-12-20): "Let all Events Team members edit", own campus only.
+  it.each([
+    ['Member', 19],
+    ['Captain', 69],
+    ['role 75', 75],
+  ])('lets an Events Team %s edit its own campus', (_role, groupRoleId) => {
     const result = resolveRunsheetAccessPolicy(
-      [{ groupId: 19109, groupTypeId: 23, groupRoleId: 19 }],
+      [{ groupId: 19109, groupTypeId: 23, groupRoleId }],
       new Map([[19109, { groupId: 19109, groupTypeId: 23, name: 'MNL Events Team', parentGroupId: 57 }]]),
       new Map([[57, { groupId: 57, groupTypeId: 23, parentGroupId: null, campus: 'MNL' }]]),
-      new Set([69]),
+      new Set([20, 55, 75]),
     );
 
-    expect(result.editorGroupIds).toEqual([]);
+    expect(result.editorGroupIds).toEqual(['19109']);
     expect(result.viewerGroupIds).toEqual(['19109']);
     expect(result.runsheetCampuses).toEqual(['MNL']);
+    expect(result.runsheetEditCampuses).toEqual(['MNL']);
+  });
+
+  it('scopes an Events Team member edit to that team campus only', () => {
+    const result = resolveRunsheetAccessPolicy(
+      [{ groupId: 33310, groupTypeId: 23, groupRoleId: 19 }],
+      new Map([[33310, { groupId: 33310, groupTypeId: 23, name: 'BNE Events Team', parentGroupId: 59 }]]),
+      new Map([
+        [57, { groupId: 57, groupTypeId: 23, parentGroupId: null, campus: 'MNL' }],
+        [59, { groupId: 59, groupTypeId: 23, parentGroupId: null, campus: 'BNE' }],
+      ]),
+      new Set([20, 55]),
+    );
+
+    expect(result.runsheetCampuses).toEqual(['BNE']);
+    expect(result.runsheetEditCampuses).toEqual(['BNE']);
   });
 
   it.each<[string, number, RunsheetCampusCode, number, string, number]>([
@@ -228,12 +249,12 @@ describe('runsheet access policy', () => {
       [
         { groupId: 7001, groupTypeId: 28, groupRoleId: 1 },
         { groupId: 103375, groupTypeId: 28, groupRoleId: 1 },
-        { groupId: 19109, groupTypeId: 23, groupRoleId: 19 },
+        { groupId: 19116, groupTypeId: 23, groupRoleId: 19 },
       ],
       new Map([
         [7001, { groupId: 7001, groupTypeId: 28, name: 'BNE Staff', parentGroupId: 32898 }],
         [103375, { groupId: 103375, groupTypeId: 28, name: 'GLB Department Admins', parentGroupId: 103374 }],
-        [19109, { groupId: 19109, groupTypeId: 23, name: 'MNL Events Team', parentGroupId: 57 }],
+        [19116, { groupId: 19116, groupTypeId: 23, name: 'MNL Hospitality Team', parentGroupId: 57 }],
       ]),
       new Map([
         [32898, { groupId: 32898, groupTypeId: 28, parentGroupId: null, campus: 'BNE' }],
@@ -246,7 +267,7 @@ describe('runsheet access policy', () => {
     expect(result.runsheetEditCampuses).toEqual(['BNE']);
   });
 
-  it('keeps a YTH Events Team leader view-only for its MNL campus', () => {
+  it('lets a YTH Events Team Captain edit its MNL campus', () => {
     const result = resolveRunsheetAccessPolicy(
       [{ groupId: 32929, groupTypeId: 23, groupRoleId: 69 }],
       new Map([
@@ -259,9 +280,47 @@ describe('runsheet access policy', () => {
       new Set([69]),
     );
 
-    expect(result.editorGroupIds).toEqual([]);
+    expect(result.editorGroupIds).toEqual(['32929']);
     expect(result.viewerGroupIds).toEqual(['32929']);
     expect(result.runsheetCampuses).toEqual(['MNL']);
+    expect(result.runsheetEditCampuses).toEqual(['MNL']);
+  });
+
+  it('reports the campus of Org Chart staff nodes as staff campuses', () => {
+    const result = resolveRunsheetAccessPolicy(
+      [
+        { groupId: 32894, groupTypeId: 28, groupRoleId: 1 },
+        { groupId: 32884, groupTypeId: 28, groupRoleId: 1 },
+        { groupId: 19109, groupTypeId: 23, groupRoleId: 19 },
+      ],
+      new Map([
+        [32894, { groupId: 32894, groupTypeId: 28, name: 'MNL Staff', parentGroupId: 32893 }],
+        [32884, { groupId: 32884, groupTypeId: 28, name: 'MNL Dashboard Viewers', parentGroupId: 103377 }],
+        [19109, { groupId: 19109, groupTypeId: 23, name: 'MNL Events Team', parentGroupId: 57 }],
+      ]),
+      new Map([
+        [32893, { groupId: 32893, groupTypeId: 28, parentGroupId: null, campus: 'MNL' }],
+        [57, { groupId: 57, groupTypeId: 23, parentGroupId: null, campus: 'MNL' }],
+      ]),
+    );
+
+    expect(result.staffCampuses).toEqual(['MNL']);
+  });
+
+  it('reports no staff campus for Ministry Team or Access-tree memberships alone', () => {
+    const result = resolveRunsheetAccessPolicy(
+      [
+        { groupId: 32884, groupTypeId: 28, groupRoleId: 1 },
+        { groupId: 19109, groupTypeId: 23, groupRoleId: 19 },
+      ],
+      new Map([
+        [32884, { groupId: 32884, groupTypeId: 28, name: 'MNL Dashboard Viewers', parentGroupId: 103377 }],
+        [19109, { groupId: 19109, groupTypeId: 23, name: 'MNL Events Team', parentGroupId: 57 }],
+      ]),
+      new Map([[57, { groupId: 57, groupTypeId: 23, parentGroupId: null, campus: 'MNL' }]]),
+    );
+
+    expect(result.staffCampuses).toEqual([]);
   });
 
   it('keeps a non-Events Ministry Team leader view-only', () => {
@@ -357,8 +416,8 @@ describe('runsheet access policy', () => {
 
   it('uses the approved leader-role fallback only when the Rock role lookup failed', () => {
     const result = resolveRunsheetAccessPolicy(
-      [{ groupId: 19109, groupTypeId: 23, groupRoleId: GROUP_TYPE_23_LEADER_ROLE_IDS[2] }],
-      new Map([[19109, { groupId: 19109, groupTypeId: 23, name: 'MNL Events Team', parentGroupId: 57 }]]),
+      [{ groupId: 19116, groupTypeId: 23, groupRoleId: GROUP_TYPE_23_LEADER_ROLE_IDS[2] }],
+      new Map([[19116, { groupId: 19116, groupTypeId: 23, name: 'MNL Hospitality Team', parentGroupId: 57 }]]),
       new Map([[57, { groupId: 57, groupTypeId: 23, parentGroupId: null, campus: 'MNL' }]]),
       new Set(),
       true,
@@ -379,11 +438,11 @@ describe('runsheet access policy', () => {
       expectedCampuses: ['BNE'],
     },
     {
-      name: 'Potential Captain remains view-only',
+      name: 'Events Team Potential Captain edits its campus',
       membership: { groupId: 19109, groupTypeId: 23, groupRoleId: 70 },
       group: { groupId: 19109, groupTypeId: 23, name: 'MNL Events Team', parentGroupId: 57 },
       root: { groupId: 57, groupTypeId: 23, name: 'Manila', parentGroupId: null, campus: 'MNL' as const },
-      expectedEditor: [],
+      expectedEditor: ['19109'],
       expectedViewer: ['19109'],
       expectedCampuses: ['MNL'],
     },
@@ -592,8 +651,8 @@ describe('team claims for Kids and Grow runsheets', () => {
   it('K4: any member of an Events Team, whatever the role', () => {
     expect(resolve(19109, 23, 19).teamRunsheetCampuses).toEqual(['MNL']);
     expect(resolve(19120, 23, 19).teamRunsheetCampuses).toEqual(['BNE']);
-    // Still view-only: no edit rights widen.
-    expect(resolve(19109, 23, 19).runsheetEditCampuses).toEqual([]);
+    // Every Events Team member also edits its own campus (Rico, 2026-12-20).
+    expect(resolve(19109, 23, 19).runsheetEditCampuses).toEqual(['MNL']);
   });
 
   it('G: a global edit group is on the team for every campus', () => {

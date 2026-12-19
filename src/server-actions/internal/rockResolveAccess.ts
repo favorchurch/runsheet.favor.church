@@ -17,6 +17,7 @@ import { resolveGrowAccess } from '@/lib/growAccessPolicy';
 import { GROW_EDITOR_ROLE, GROW_VIEWER_ROLE, ROSTERED_VIEWER_ROLE } from '@/lib/permissions';
 import { GROW_TEAM_GROUP_ID } from '@/lib/growRunsheets';
 import {
+  ROCK_CAMPUS_CODES,
   buildRosteredViewerKeys,
   rosteredAttendanceFromOccurrence,
   type RosteredAttendance,
@@ -469,6 +470,7 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
   const teamRunsheetCampuses = new Set<string>();
   const kidsTeamCampuses = new Set<string>();
   const growTeamCampuses = new Set<string>();
+  let staffHomeCampus: string | undefined;
   let isMinistryTeamVolunteer = false;
   let rosterLookupFailed = false;
   const membershipCountsByGroupType: Record<number, number> = {};
@@ -557,6 +559,11 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     for (const campus of policy.teamRunsheetCampuses) teamRunsheetCampuses.add(campus);
     for (const campus of policy.kidsTeamCampuses) kidsTeamCampuses.add(campus);
     for (const campus of policy.growTeamCampuses) growTeamCampuses.add(campus);
+    // Staff whose primary campus is unset or the Global data campus would
+    // otherwise fail the home-campus fence on every runsheet. Their single Org
+    // Chart staff campus stands in as home; a known primary campus always wins.
+    const primaryCode = contact.campusId != null ? ROCK_CAMPUS_CODES[contact.campusId] : undefined;
+    if (!primaryCode && policy.staffCampuses.length === 1) staffHomeCampus = policy.staffCampuses[0];
 
     // Grow Course and rostered-only access only ever add to the roles
     // above. Any Rock failure here grants neither, rather than failing the
@@ -621,6 +628,7 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
       teamRunsheetCampuses: Array.from(teamRunsheetCampuses),
       kidsTeamCampuses: Array.from(kidsTeamCampuses),
       growTeamCampuses: Array.from(growTeamCampuses),
+      ...(staffHomeCampus ? { staffHomeCampus } : {}),
       isMinistryTeamVolunteer,
     },
     isMinistryTeamVolunteer,

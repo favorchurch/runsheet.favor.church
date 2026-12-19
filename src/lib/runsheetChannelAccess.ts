@@ -18,22 +18,33 @@ export type ChannelAccessSession = {
     teamRunsheetCampuses?: string[];
     kidsTeamCampuses?: string[];
     growTeamCampuses?: string[];
+    staffHomeCampus?: string;
   };
 } | null | undefined;
 
 const has = (s: ChannelAccessSession, role: string) => Boolean(s?.rolesMap?.[role]?.length);
+
+/** The resolver's staff home campus claim, only when it names a runsheet campus. */
+function staffHomeCampus(session: ChannelAccessSession): RunsheetCampusCode | null {
+  const claim = session?.access?.staffHomeCampus;
+  return Object.values(ROCK_CAMPUS_CODES).find((code) => code === claim) ?? null;
+}
 
 /**
  * Resolve the user's home campus from trusted Rock identity claims:
  * primary contact.campusId first, then a single campusIds entry.
  * Unknown, ambiguous (multiple distinct campusIds), or absent claims yield null.
  * Never reads runsheetCampuses to grant or infer a home campus.
+ *
+ * Staff whose primary campus is unset or not a runsheet campus (the Global
+ * data campus) fall back to their single Org Chart staff campus, set by the
+ * resolver as `access.staffHomeCampus`. A known primary campus always wins.
  */
 export function runsheetHomeCampus(session: ChannelAccessSession): RunsheetCampusCode | null {
   const primaryCampus = session?.contact?.campusId;
   if (primaryCampus !== undefined) {
-    if (primaryCampus === null) return null;
-    return ROCK_CAMPUS_CODES[primaryCampus] ?? null;
+    const primary = primaryCampus === null ? null : ROCK_CAMPUS_CODES[primaryCampus] ?? null;
+    return primary ?? staffHomeCampus(session);
   }
 
   const campusIds = session?.access?.campusIds;

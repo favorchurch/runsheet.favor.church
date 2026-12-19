@@ -66,6 +66,12 @@ export interface AuthAccess {
   growTeamCampuses?: string[];
   /** Whether the user has an active GroupType 23 (Ministry Team) membership. */
   isMinistryTeamVolunteer?: boolean;
+  /**
+   * Home campus for staff whose Rock primary campus is unset or not a
+   * runsheet campus: their single Org Chart staff campus. Never set when the
+   * primary campus is a runsheet campus or the staff campus is ambiguous.
+   */
+  staffHomeCampus?: string;
 }
 
 export type AuthRolesMap = Record<string, string[]>;
