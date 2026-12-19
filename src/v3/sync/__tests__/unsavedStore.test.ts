@@ -15,20 +15,20 @@ describe('unsaved edits kept in the browser', () => {
     const sync = createFieldSync({ save: jest.fn(() => new Promise(() => undefined)), debounceMs: 500 });
     sync.edit(11, 'DURATION', '46', '45');
     sync.edit(12, 'ACTIVITYTITLE', 'Welcome', 'Welcome'); // unchanged: no entry
-    expect(unsavedFrom(sync.getSnapshot())).toEqual([{ itemId: 11, field: 'DURATION', value: '46' }]);
+    expect(unsavedFrom(sync.getSnapshot())).toEqual([{ itemId: 11, field: 'DURATION', value: '46', base: '45' }]);
   });
 
   it('round-trips, clears when nothing is left, and ignores a stored value that is not ours', () => {
     const storage = memory();
     const key = unsavedKey(4021, 2291);
-    saveUnsaved(storage, key, [{ itemId: 11, field: 'DURATION', value: '46' }]);
-    expect(loadUnsaved(storage, key)).toEqual([{ itemId: 11, field: 'DURATION', value: '46' }]);
+    saveUnsaved(storage, key, [{ itemId: 11, field: 'DURATION', value: '46', base: '45' }]);
+    expect(loadUnsaved(storage, key)).toEqual([{ itemId: 11, field: 'DURATION', value: '46', base: '45' }]);
     saveUnsaved(storage, key, []);
     expect(storage.getItem(key)).toBeNull();
     storage.setItem(key, '{"not":"a list"}');
     expect(loadUnsaved(storage, key)).toEqual([]);
-    storage.setItem(key, '[{"itemId":"x","field":1,"value":2},{"itemId":3,"field":"A","value":"b"}]');
-    expect(loadUnsaved(storage, key)).toEqual([{ itemId: 3, field: 'A', value: 'b' }]);
+    storage.setItem(key, '[{"itemId":"x","field":1,"value":2,"base":null},{"itemId":3,"field":"A","value":"b","base":null},{"itemId":4,"field":"A","value":"b"}]');
+    expect(loadUnsaved(storage, key)).toEqual([{ itemId: 3, field: 'A', value: 'b', base: null }]);
     storage.setItem(key, 'not json');
     expect(loadUnsaved(storage, key)).toEqual([]);
     clearUnsaved(storage, key);
