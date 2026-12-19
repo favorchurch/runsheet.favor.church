@@ -56,7 +56,7 @@ export function sessionCacheKey(primaryId: number, unionIds: number[]): string {
   const digest = isPrimaryOnly
     ? 'none'
     : createHash('sha256').update(sortedUnion.join(',')).digest('hex').slice(0, 12);
-  return `${REDIS_KEY_PREFIX}session:v7:${primaryId}:${digest}`;
+  return `${REDIS_KEY_PREFIX}session:v8:${primaryId}:${digest}`;
 }
 
 /** Read a cached session; falls back to Redis when enabled, otherwise in-memory only. Returns `undefined` on miss. */

@@ -3,6 +3,7 @@
 import { readRunsheetCellValue } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS, sessionOrSignedOut } from '@/lib/signedOut';
 import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
@@ -218,7 +219,8 @@ export async function rockBulkSaveRunsheetItems(
       return { success: false, error: 'Invalid runsheet.' };
     }
 
-    const session = await getRockSession();
+    const session = await sessionOrSignedOut(getRockSession);
+    if (!session) return { success: false, status: SIGNED_OUT_STATUS, error: SIGNED_OUT_SAVE_MESSAGE };
     // This must precede every write, including the self-healing
     // ItemsManuallyOrdered patch inside resolveChannel below.
     await guard();

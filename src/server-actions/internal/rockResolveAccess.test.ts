@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { CloudflareBlockError, rockResolveAccess } from './rockResolveAccess';
+import { canEditRunsheetChannel, runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import { readRockObjectCache, writeRockObjectCache } from './rockObjectCache';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
 
@@ -69,7 +70,8 @@ describe('rockResolveAccess', () => {
 
   it('resolves GroupType 1 global roles and gives them all-campus scope', async () => {
     const result = await rockResolveAccess([101]);
-    expect(result.rolesMap.editor).toEqual(['32879']);
+    // 19109 is the MNL Events Team: every member edits its campus (Rico, 2026-12-20).
+    expect(result.rolesMap.editor).toEqual(['32879', '19109']);
     expect(result.rolesMap.viewer).toEqual(['32879', '19109']);
     expect(result.access.runsheetCampuses).toEqual(['ALL', 'MNL']);
     expect(mockWriteRockObjectCache).toHaveBeenCalled();
@@ -144,6 +146,89 @@ describe('rockResolveAccess', () => {
     expect(result.access.runsheetCampuses).toEqual(['MNL']);
   });
 
+  it.each([
+    ['the Global data campus', 5],
+    ['no primary campus', null],
+  ])('sets the staff campus as home for MNL staff with %s', async (_label, primaryCampusId) => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') return rockResponse([{ Id: 305, FirstName: 'Glb', LastName: 'Staff', PrimaryCampusId: primaryCampusId }]);
+      if (path === '/GroupMembers') {
+        return rockResponse([{ Id: 5, GroupId: 32894, GroupRoleId: 1, GroupTypeId: 28, GroupMemberStatus: '1' }]);
+      }
+      if (path === '/Groups' && url.searchParams.get('$filter') === 'GroupTypeId eq 28') {
+        return rockResponse([{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 }]);
+      }
+      return rockResponse([]);
+    });
+
+    const result = await rockResolveAccess([305]);
+
+    expect(result.access.runsheetEditCampuses).toEqual(['MNL']);
+    expect(result.access.staffHomeCampus).toBe('MNL');
+  });
+
+  it('never takes the staff home campus from a household member who shares the login email', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      const filter = url.searchParams.get('$filter') || '';
+      if (path === '/People' && filter.includes('Id eq 601')) {
+        return rockResponse([{ Id: 601, FirstName: 'Not', LastName: 'Staff', PrimaryCampusId: 5 }]);
+      }
+      if (path === '/People' && filter.includes('Id eq 602')) {
+        return rockResponse([{ Id: 602, FirstName: 'Mnl', LastName: 'Staff', PrimaryCampusId: 1 }]);
+      }
+      if (path === '/GroupMembers' && filter.includes('PersonId eq 601')) return rockResponse([]);
+      if (path === '/GroupMembers' && filter.includes('PersonId eq 602')) {
+        return rockResponse([{ Id: 7, GroupId: 32894, GroupRoleId: 1, GroupTypeId: 28, GroupMemberStatus: '1' }]);
+      }
+      if (path === '/Groups' && filter === 'GroupTypeId eq 28') {
+        return rockResponse([{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 }]);
+      }
+      return rockResponse([]);
+    });
+
+    const result = await rockResolveAccess([601, 602]);
+
+    expect(result.access.staffHomeCampus).toBeUndefined();
+    expect(runsheetHomeCampus(result)).toBeNull();
+    expect(canEditRunsheetChannel(result, 'MNL Crowne // December 27, 2026 // 3PM', [])).toBe(false);
+  });
+
+  it('sets no staff home campus when the primary campus is a runsheet campus', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') return rockResponse([{ Id: 306, FirstName: 'Bne', LastName: 'Home', PrimaryCampusId: 2 }]);
+      if (path === '/GroupMembers') {
+        return rockResponse([{ Id: 6, GroupId: 32894, GroupRoleId: 1, GroupTypeId: 28, GroupMemberStatus: '1' }]);
+      }
+      if (path === '/Groups' && url.searchParams.get('$filter') === 'GroupTypeId eq 28') {
+        return rockResponse([{ Id: 32894, GroupTypeId: 28, Name: 'MNL Staff', ParentGroupId: 32893 }]);
+      }
+      return rockResponse([]);
+    });
+
+    const result = await rockResolveAccess([306]);
+
+    expect(result.access.staffHomeCampus).toBeUndefined();
+  });
+
+  it('sets no staff home campus for a Global-campus Events Team member who is not staff', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') return rockResponse([{ Id: 307, FirstName: 'Ev', LastName: 'Member', PrimaryCampusId: 5 }]);
+      return rockResponse(responseFor(path, url));
+    });
+
+    const result = await rockResolveAccess([307]);
+
+    expect(result.access.staffHomeCampus).toBeUndefined();
+  });
+
   it('falls back when GroupType 23 returns an empty leader-role set', async () => {
     const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
     try {
@@ -163,7 +248,8 @@ describe('rockResolveAccess', () => {
 
       const result = await rockResolveAccess([305]);
 
-      expect(result.rolesMap.editor).toBeUndefined();
+      // An Events Team member edits whatever the leader-role lookup returns.
+      expect(result.rolesMap.editor).toEqual(['19109']);
       expect(result.rolesMap.viewer).toEqual(['19109']);
       expect(result.access.runsheetCampuses).toEqual(['MNL']);
       expect(warnSpy).toHaveBeenCalledWith(
@@ -215,7 +301,7 @@ describe('rockResolveAccess', () => {
     expect(soloResult.access.runsheetCampuses).toEqual(['ALL']);
 
     const unionResult = await rockResolveAccess([501, 502]);
-    expect(unionResult.rolesMap.editor).toEqual(['32879']);
+    expect(unionResult.rolesMap.editor).toEqual(['32879', '19109']);
     expect(unionResult.rolesMap.viewer).toEqual(['32879', '19109']);
     expect(unionResult.access.runsheetCampuses).toEqual(['ALL', 'MNL']);
     expect(unionResult.partial).toBeUndefined();
@@ -831,7 +917,7 @@ describe('rockResolveAccess', () => {
 
       const result = await rockResolveAccess([101]);
 
-      expect(result.rolesMap.editor).toEqual(['32879']);
+      expect(result.rolesMap.editor).toEqual(['32879', '19109']);
       expect(result.rosterLookupFailed).toBe(true);
       expect(result.partial).toBe(true);
     });
