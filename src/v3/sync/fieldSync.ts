@@ -353,6 +353,9 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     },
 
     dispose() {
+      // Leaving the service inside the typing pause (Home, Roster, Back) must not lose the edit:
+      // what still waits is sent now, before the engine shuts down.
+      for (const [key, entry] of [...entries]) if (entry.state === 'pending') void send(key);
       disposed = true;
       for (const key of [...timers.keys()]) cancel(key);
       listeners.clear();
@@ -361,7 +364,12 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     resume() {
       if (!disposed) return;
       disposed = false;
-      for (const [key, entry] of entries) if (entry.state === 'pending' && !inFlight.has(key)) schedule(key);
+      for (const [key, entry] of entries) {
+        // A save that was in flight at dispose and answered while disposed was never recorded: send it
+        // again (Rock answers "already saved" if it landed).
+        if (entry.state === 'saving' && !inFlight.has(key)) entries.set(key, { ...entry, state: 'pending' });
+        if (entries.get(key)?.state === 'pending' && !inFlight.has(key)) schedule(key);
+      }
     },
   };
 }
