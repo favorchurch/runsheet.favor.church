@@ -247,8 +247,8 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
  * header, the timeline with collapsed and expanded activities, the floating team view selector, key
  * roles and restricted preacher notes (a 400 context column at 1180 and up, disclosures below), and
  * the planner controls. A service link and the Runsheet tab render this same workspace; only the
- * entry differs. A running service shows the Earlier band and the campus time line, and a planner
- * reads it first: no edit controls until Edit is tapped (13.4). Controls a person cannot use are
+ * entry differs. A running service shows the Earlier band and the campus time line. A planner edits it
+ * as any other service (2026-12-20); Finish editing switches to reading until Edit is tapped (13.4). Controls a person cannot use are
  * not rendered: viewers and volunteers get no edit controls and no workspace bar.
  */
 export function ServiceWorkspace(props: ServiceWorkspaceProps) {

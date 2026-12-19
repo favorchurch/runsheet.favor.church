@@ -36,7 +36,8 @@ afterEach(() => clearMedia());
 
 it('J7: a planner reading a running service cannot reach the grid until Edit', () => {
   mockMedia({ touch: true });
-  render(<Harness schedule={MANILA} initial={{ layout: 'bulk' }} />);
+  // Reading: as after Finish editing (editing starts on during a service since 2026-12-20).
+  render(<Harness schedule={MANILA} editing={false} initial={{ layout: 'bulk' }} />);
   expect(grid()).toBeNull();
   expect(screen.queryByRole('button', { name: 'Bulk edit' })).toBeNull();
   expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();

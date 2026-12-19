@@ -112,8 +112,8 @@ function LiveEditingWorkspace({
 /**
  * The service workspace on a real runsheet: binds the V3 plan actions (each one authorizes the
  * caller on the server) to this channel and reloads the plan from Rock after a structural change.
- * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
- * a running service reads first and turns editing on for this visit only (13.4).
+ * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
+ * a running service directly and may switch to reading with Finish editing (13.4).
  */
 export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity }: ConnectedWorkspaceProps) {
   const router = useRouter();

@@ -119,16 +119,17 @@ describe('/services/[channelId]', () => {
     expect(screen.queryByText('Preacher notes')).not.toBeInTheDocument();
   });
 
-  it('J18: a running service opened from Services is the same workspace, with Back, read first', async () => {
+  it('J18: a running service opened from Services is the same workspace, with Back, editing on', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-13T01:47:00Z') }); // 9:47 AM Manila
     try {
       const plan = { ...fixturePlan({ canEdit: true }), channelId: 42, name: 'MNL Sunday Service // December 13, 2026 // 9AM' };
       mockPlan.mockResolvedValueOnce({ success: true, plan });
       await open('42');
       expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
-      expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
+      expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Finish editing and return to reading' })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^Earlier/ })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
     } finally {
       jest.useRealTimers();

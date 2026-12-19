@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
 import V3Layout from '@/app/(v3)/layout';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';
@@ -93,11 +93,14 @@ describe('/services/[channelId] offline (A16)', () => {
     expect(runsheetHomeCampus(MARA)).toBeTruthy();
   });
 
-  it('keeps the read-first edit visit on a running service', async () => {
+  it('keeps the edit visit on a running service: editing on, and Finish editing returns to reading', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-13T01:47:00Z') }); // 9:47 AM Manila
     try {
       await open('MNL Sunday Service // December 13, 2026 // 9AM');
       expect(document.querySelector('.v3-off-ws')).toBeInTheDocument();
+      expect(screen.queryByText('Editing is off during the service')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('button', { name: 'Finish editing and return to reading' }));
       expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: 'Add activity' })).toBeNull();
       expect(screen.queryByRole('button', { name: 'Bulk edit' })).toBeNull();
