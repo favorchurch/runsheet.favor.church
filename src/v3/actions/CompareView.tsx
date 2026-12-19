@@ -85,17 +85,27 @@ function Head({
   canRemove,
   onRemove,
   onRetry,
+  onOpen,
 }: {
   slot: CompareSlot;
   canRemove: boolean;
   onRemove: () => void;
   onRetry: () => void;
+  onOpen: () => void;
 }) {
   const { service } = slot;
   return (
     <div className="v3-cmp-head">
       <div className="v3-cmp-head-t">
-        <a href={`/services/${service.channelId}`} title="Open this service">
+        <a
+          href={`/services/${service.channelId}`}
+          title="Open this service"
+          onClick={(event) => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+            event.preventDefault();
+            onOpen();
+          }}
+        >
           <span>{service.title || 'Service'}</span>
           <ArrowTopRightOnSquareIcon aria-hidden="true" className="v3-ic-s" />
         </a>
@@ -400,7 +410,9 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
   const [songs, setSongs] = useState<Record<number, string>>({});
   const [layer, setLayer] = useState<Element | null>(null);
   const requested = useRef(new Set<number>());
+  const reads = useRef(new Map<number, number>());
   const addRef = useRef<HTMLDivElement>(null);
+  const screenRef = useRef<HTMLDivElement>(null);
   const width = useWindowWidth();
   const listing = useLoad(() => api.listServices({ includeArchived: true }), plan.channelId);
 
@@ -414,12 +426,47 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
     };
   }, []);
 
+  // A real modal: everything outside compare is inert while it is open, so Tab and typing can never
+  // reach the workspace behind it. Focus moves in on open and goes back to the opener on close.
+  useEffect(() => {
+    const node = screenRef.current;
+    if (!layer || !node) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const made: HTMLElement[] = [];
+    for (let el: HTMLElement | null = node; el && el !== document.body; el = el.parentElement) {
+      for (const sibling of Array.from(el.parentElement?.children ?? [])) {
+        if (sibling === el || !(sibling instanceof HTMLElement) || sibling.inert) continue;
+        sibling.inert = true;
+        made.push(sibling);
+      }
+    }
+    if (!node.contains(document.activeElement)) node.focus();
+    return () => {
+      for (const el of made) el.inert = false;
+      if (opener && opener.isConnected) opener.focus();
+    };
+  }, [layer]);
+
+  // The workspace refreshes its plan when someone else saves; keep this service's column current.
+  useEffect(() => {
+    setSlots((prev) => prev.map((slot) => (slot.service.channelId === plan.channelId ? { service: self, status: 'ready', plan } : slot)));
+  }, [plan, self]);
+
+  const focusAdd = () => addRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+  const closePicker = () => {
+    setPicking(false);
+    focusAdd();
+  };
+  const open = (channelId: number) => (channelId === plan.channelId ? onClose() : onOpen(channelId));
+
   // Escape leaves compare; a menu or the picker that handled it first marks it handled.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
-      if (picking) setPicking(false);
-      else onClose();
+      if (picking) {
+        setPicking(false);
+        addRef.current?.querySelector<HTMLButtonElement>('button')?.focus();
+      } else onClose();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
@@ -456,12 +503,18 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
 
   const read = useCallback(
     (service: CompareService) => {
+      const id = service.channelId;
+      const seq = (reads.current.get(id) ?? 0) + 1;
+      reads.current.set(id, seq);
       const settle = (next: CompareSlot) =>
-        setSlots((prev) => prev.map((slot) => (slot.service.channelId === service.channelId ? next : slot)));
+        setSlots((prev) => prev.map((slot) => (slot.service.channelId === id ? next : slot)));
+      const settleLatest = (next: CompareSlot) => {
+        if (reads.current.get(id) === seq) settle(next);
+      };
       settle({ service, status: 'loading' });
-      api.loadPlan(service.channelId).then(
-        (result) => settle(result.success ? { service, status: 'ready', plan: result.plan } : { service, status: 'failed' }),
-        () => settle({ service, status: 'failed' }),
+      api.loadPlan(id).then(
+        (result) => settleLatest(result.success ? { service, status: 'ready', plan: result.plan } : { service, status: 'failed' }),
+        () => settleLatest({ service, status: 'failed' }),
       );
     },
     [api],
@@ -494,7 +547,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
   const form = layout === 'timeline' ? timelineForm(width, n) : 'columns';
   const total = comparison.rows.length;
   const differing = comparison.differCount;
-  const rows = diffOnly ? comparison.rows.filter((row) => row.differs) : comparison.rows;
+  const rows = diffOnly && comparison.ready.length > 1 ? comparison.rows.filter((row) => row.differs) : comparison.rows;
   const base = comparison.ready[0] ?? self;
   const failed = slots.find((slot) => slot.status === 'failed');
   const loadingSlot = slots.find((slot) => slot.status === 'loading');
@@ -513,7 +566,9 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
     strip = (
       <span>
         <b>{differing ? `${differing} of ${total} activities differ.` : 'No differences.'}</b>{' '}
-        {differing ? `Marked values differ from ${shortName(base)}.` : `All ${total} activities match.`}
+        {differing
+          ? `Marked values differ from ${shortName(base)}, or from the first service that has the activity.`
+          : `All ${total} activities match.`}
         {viewLabel ? ` ${viewLabel} view: duration and ${viewId === 'platform' ? 'people' : `${viewLabel} notes`} only.` : ''}
         {full ? ' 4 services is the most.' : ''}
       </span>
@@ -527,6 +582,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
       canRemove={n > 1}
       onRemove={() => remove(slot.service.channelId)}
       onRetry={() => read(slot.service)}
+      onOpen={() => open(slot.service.channelId)}
     />
   );
 
@@ -633,7 +689,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
             id: 'open',
             label: 'Open this service',
             icon: <ArrowTopRightOnSquareIcon aria-hidden="true" className="v3-ic" />,
-            onSelect: () => onOpen(slot.service.channelId),
+            onSelect: () => open(slot.service.channelId),
           },
           {
             id: 'remove',
@@ -649,6 +705,8 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
 
   const screen = (
     <div
+      ref={screenRef}
+      tabIndex={-1}
       className="v3-cmp"
       role="dialog"
       aria-modal="true"
@@ -704,7 +762,7 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
                 status={pickerStatus}
                 now={now}
                 onPick={add}
-                onClose={() => setPicking(false)}
+                onClose={closePicker}
                 onRetry={listing.retry}
               />
             ) : null}
@@ -738,9 +796,9 @@ export function CompareView({ plan, api, now, view, offline, onClose, onOpen }: 
       <div className="v3-cmp-strip" role="status">
         {strip}
       </div>
-      <main className="v3-cmp-body" tabIndex={0} aria-label="Comparison">
+      <div className="v3-cmp-body" role="region" tabIndex={0} aria-label="Comparison">
         {body}
-      </main>
+      </div>
       <ViewSelector value={viewId} onChange={setViewId} />
     </div>
   );

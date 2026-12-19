@@ -113,11 +113,37 @@ describe('CompareView (issue 300)', () => {
     expect(screen.getByRole('menu', { name: 'Add a service to compare' })).toBeInTheDocument();
     await pick('Sunday Service · 11:00 AM · today');
     expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
-    expect(screen.getByText(/Marked values differ from 9:00 AM today\./)).toBeInTheDocument();
+    expect(screen.getByText(/Marked values differ from 9:00 AM today, or from the first service that has the activity\./)).toBeInTheDocument();
     expect(screen.getAllByText('Differs')).toHaveLength(3);
     expect(document.querySelectorAll('td.v3-cmp-d').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: /Sunday Service/ }).map((a) => a.getAttribute('href'))).toEqual(['/services/2291', '/services/2292']);
     expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
+  });
+
+  it('is a real modal: the page behind is inert while open, and focus goes back on close', () => {
+    const behind = document.createElement('div');
+    behind.innerHTML = '<button type="button">Edit activity</button>';
+    document.body.appendChild(behind);
+    const opener = behind.querySelector('button')!;
+    opener.focus();
+    const { unmount } = setup();
+    expect(behind.inert).toBe(true);
+    expect(screen.getByRole('dialog', { name: 'Compare services' }).contains(document.activeElement)).toBe(true);
+    unmount();
+    expect(behind.inert).toBe(false);
+    expect(document.activeElement).toBe(opener);
+    behind.remove();
+  });
+
+  it('opens a column service in the app, and closes compare when that service is this one', async () => {
+    const { onOpen, onClose } = setup();
+    await pick('Sunday Service · 11:00 AM · today');
+    await screen.findByText('3 of 13 activities differ.');
+    const [self, other] = screen.getAllByRole('link', { name: /Sunday Service/ });
+    fireEvent.click(other);
+    expect(onOpen).toHaveBeenCalledWith(2292);
+    fireEvent.click(self);
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('hides matching activities with Differences only and counts them', async () => {

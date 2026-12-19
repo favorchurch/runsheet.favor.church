@@ -961,3 +961,7 @@
 .v3 .v3-cmp-retry-row {
   margin-top: var(--s2);
 }
+
+.v3 .v3-cmp:focus {
+  outline: none;
+}
