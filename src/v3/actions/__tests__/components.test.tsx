@@ -381,6 +381,20 @@ describe('SongSheet (M37)', () => {
     expect(screen.getByText('When the night is long and I cannot see')).toBeInTheDocument();
   });
 
+  it('links the YouTube reference video, web links only (#309)', async () => {
+    const song = { ...STEADFAST, youtubeUrl: 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ' };
+    const { unmount } = render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    const video = await screen.findByRole('link', { name: 'Watch on YouTube' });
+    expect(video).toHaveAttribute('href', 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ');
+    expect(video).toHaveAttribute('target', '_blank');
+    expect(video).toHaveAttribute('rel', 'noopener noreferrer');
+    unmount();
+    const bad = { ...STEADFAST, youtubeUrl: 'javascript:alert(1)' };
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song: bad }) })} onClose={() => undefined} />);
+    await screen.findByText('Favor Worship');
+    expect(screen.queryByRole('link', { name: 'Watch on YouTube' })).not.toBeInTheDocument();
+  });
+
   it('only opens web links', async () => {
     expect(safeHref('javascript:alert(1)')).toBeNull();
     expect(safeHref('not a url')).toBeNull();

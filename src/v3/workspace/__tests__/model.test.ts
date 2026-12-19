@@ -7,6 +7,7 @@ import {
   formatDuration,
   formatFileSize,
   insertAfter,
+  previousActivityId,
   lastActivityId,
   isRelevant,
   moveLocal,
@@ -169,6 +170,9 @@ describe('local structural changes', () => {
     expect(insertAfter(rows, 1, extra).map((r) => r.id)).toEqual([1, 9, 2, 3]);
     expect(insertAfter(rows, null, extra).map((r) => r.id)).toEqual([9, 1, 2, 3]);
     expect(insertAfter(rows, 77, extra).map((r) => r.id)).toEqual([1, 2, 3, 9]);
+    expect(previousActivityId(rows, 2)).toBe(1);
+    expect(previousActivityId(rows, 1)).toBeNull();
+    expect(previousActivityId(rows, 77)).toBeNull();
   });
 
   it('adds at the end after the last row, and after nothing on an empty runsheet', () => {

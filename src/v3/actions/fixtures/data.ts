@@ -72,6 +72,7 @@ export const STEADFAST: SongDetails = {
   timeSignature: '6/8',
   ccli: '7177412',
   rockUrl: 'https://rock.example.org/song/4',
+  youtubeUrl: 'https://www.youtube.com/watch?v=steadfast-ref',
   sheetMusicLinks: [
     { label: 'Chord chart (D)', url: 'https://files.example.org/steadfast-d.pdf' },
     { label: 'Vocal parts', url: 'https://files.example.org/steadfast-vocals.pdf' },

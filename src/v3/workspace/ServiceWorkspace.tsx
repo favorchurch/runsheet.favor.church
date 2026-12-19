@@ -49,6 +49,7 @@ import {
   lastActivityId,
   moveLocal,
   peopleNames,
+  previousActivityId,
   retime,
   teamView,
   type TeamViewId,
@@ -1015,6 +1016,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               ? {
                   onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
                   onAddBelow: () => void addAfter(activity.id),
+                  onAddAbove: () => void addAfter(previousActivityId(rows, activity.id)),
                   onMove: (direction) => void move(activity, direction),
                   onReorder: rows.length > 1 ? () => reorder.start(activity.id) : undefined,
                   onDuplicate: () => void duplicate(activity),
