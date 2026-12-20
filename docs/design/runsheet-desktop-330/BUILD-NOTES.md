@@ -25,7 +25,7 @@ Branch `design/330-desktop-workspace` in favorchurch/runsheet.favor.church. Writ
 
 ## Platform notes
 
-14. **Tooltip delay under reduced motion.** The app's reduced-motion rule removes every transition, which also removes the 400ms hover delay: with reduced motion on, the Edit icon's tooltip shows at once on hover (keyboard focus is at once in both cases).
+14. **Tooltip delay under reduced motion.** The 400ms hover delay is kept under reduced motion; keyboard focus shows the tooltip at once.
 15. **Not rendered in a browser by the engineer.** No browser can be installed in this sandbox. Row heights were checked by computing them from the shipped CSS rules (a test asserts 37.5, 42, 48.6, 55.5, 60.4, 67.4 and 79.3px for the two-line row), not measured on screen. The rendered side-by-side screenshots and measurements in handoff section 8 are still to be done by the independent visual review.
 
 ## After the independent design review (2026-12-20, PR #350)

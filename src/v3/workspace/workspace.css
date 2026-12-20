@@ -1791,3 +1791,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-ws-tl:has(> .v3-ws-list[data-reordering]) .v3-ws-cols {
   display: none;
 }
+/* the empty state lines up with the disclosures and the bar title: 24px, 16px on phones */
+@media (min-width: 600px) {
+  .v3 .v3-ws-empty {
+    padding-left: var(--s5);
+    padding-right: var(--s5);
+  }
+}
