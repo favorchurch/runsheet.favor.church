@@ -12,5 +12,7 @@ export const n267Fixtures: Record<string, ComponentType> = {
   'N267-live': dynamic(() => load().then((m) => m.N267Live)),
   'N267-ended': dynamic(() => load().then((m) => m.N267Ended)),
   'N267-live-collapsed': dynamic(() => load().then((m) => m.N267LiveCollapsed)),
+  'N356-roster-live': dynamic(() => load().then((m) => m.N356RosterLive)),
+  'N356-services-live': dynamic(() => load().then((m) => m.N356ServicesLive)),
   'N267-upcoming-collapsed': dynamic(() => load().then((m) => m.N267UpcomingCollapsed)),
 };

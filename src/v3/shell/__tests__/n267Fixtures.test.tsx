@@ -7,7 +7,7 @@ import type { ReactElement } from 'react';
 import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 import { fixtureRegistry } from '@/v3/fixtures/registry';
 import {
-  N267Ended, N267Live, N267LiveCollapsed, N267Services, N267Upcoming, N267UpcomingCollapsed,
+  N356RosterLive, N356ServicesLive, N267Ended, N267Live, N267LiveCollapsed, N267Services, N267Upcoming, N267UpcomingCollapsed,
 } from '@/v3/fixtures/gallery/n267/N267Fixtures';
 
 // The renders import stylesheets, which Jest cannot load. Styles are build-time only.
@@ -29,7 +29,7 @@ afterEach(() => jest.restoreAllMocks());
 
 it('registers the N267 renders once, in the registry, as static fixtures', () => {
   expect(Object.keys(n267Fixtures).sort()).toEqual(
-    ['N267-ended', 'N267-live', 'N267-live-collapsed', 'N267-services', 'N267-upcoming', 'N267-upcoming-collapsed'],
+    ['N267-ended', 'N267-live', 'N267-live-collapsed', 'N267-services', 'N267-upcoming', 'N267-upcoming-collapsed', 'N356-roster-live', 'N356-services-live'],
   );
   for (const [id, screenFixture] of Object.entries(n267Fixtures)) expect(fixtureRegistry[id]).toBe(screenFixture);
 });
@@ -72,4 +72,13 @@ it('never calls the network or a server action: the reader is a static answer', 
   await show(<N267Live />);
   expect(screen.getAllByRole('link', { name: LIVE_NAME })).toHaveLength(2);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['Roster', N356RosterLive],
+  ['Services', N356ServicesLive],
+])('shows the live Runsheet tab on %s, which selects no service (#356)', async (_name, Fixture) => {
+  mockPath = '/dev/v3/N356';
+  await show(<Fixture />);
+  for (const nav of navs()) expect(within(nav).getByRole('link', { name: LIVE_NAME })).toBeInTheDocument();
 });

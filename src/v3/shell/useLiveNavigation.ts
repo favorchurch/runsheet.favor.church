@@ -38,15 +38,16 @@ export function useLiveNavigation(
   pathname?: string | null,
   discover = false,
 ): RunsheetNav | null {
-  const [read, setRead] = useState<{ campus: RunsheetCampusCode; selectedId: number | null; services: TodayService[] } | null>(null);
+  const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  useEffect(() => setRead(null), [campus, selectedId, discover]);
+  // The read is the campus's services, which answers a selected service and discovery alike: only a
+  // change of campus invalidates it, so moving between a service and a list page never hides the tab.
+  useEffect(() => setRead(null), [campus]);
 
   useEffect(() => {
     if (!readServices || !campus || (selectedId === undefined && !discover)) return;
     const scopeCampus = campus;
-    const scopeSelectedId = selectedId ?? null;
     const readForCampus = () => readServices(scopeCampus);
     let current = true;
     let pending = false;
@@ -66,7 +67,7 @@ export function useLiveNavigation(
         if (!canRead() || requestGeneration !== generation) return;
         const checkedAt = new Date();
         setNow(checkedAt);
-        setRead({ campus: scopeCampus, selectedId: scopeSelectedId, services });
+        setRead({ campus: scopeCampus, services });
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
         schedule(nextRefresh(services, checkedAt));
@@ -111,7 +112,7 @@ export function useLiveNavigation(
   // The last verified window still expires on the local clock even while a refresh is pending.
   // Keep its timer independent of network requests and tick immediately when returning to the tab.
   useEffect(() => {
-    if (!readServices || !read || read.campus !== campus || read.selectedId !== (selectedId ?? null) || !read.services.length) return;
+    if (!readServices || !read || read.campus !== campus || !read.services.length) return;
     const { services } = read;
     let timer: number | undefined;
     function tick() {
@@ -132,7 +133,7 @@ export function useLiveNavigation(
     };
   }, [read, readServices, campus, selectedId]);
 
-  const current = read?.campus === campus && read.selectedId === (selectedId ?? null) ? read.services : [];
+  const current = read?.campus === campus ? read.services : [];
   if (selectedId === undefined && discover) return discoverNav(current, now);
   return runsheetNav(selectedId, current, now);
 }
