@@ -1346,3 +1346,18 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     font-weight: 400;
   }
 }
+
+/* Issue 342: opened from compare, the editor is a drawer over the table at every width (under 1180 the
+   rules above already make it one), so closing it leaves the table where it was. */
+@media (min-width: 1180px) {
+  .v3 .v3-ws-cmp-ed {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: calc(var(--side) + var(--s6) + var(--s2));
+    height: 100dvh;
+    z-index: var(--z-sheet);
+    border-left: 1px solid var(--ink);
+    box-shadow: var(--shadow);
+  }
+}

@@ -407,7 +407,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
   // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
-  const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  const announcedId = editorAllowed && (comparing || !bulk) && editingId !== null && has(rows, editingId) ? editingId : null;
   useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
   // end T12
 
@@ -504,10 +504,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return true;
   };
 
-  // Compare replaces the timeline: let go of the open editor so others no longer see it claimed.
+  // Issue 342: the editor belongs to the view that opened it. Compare turning on or off closes it, so
+  // its Close never lands in another view, and others no longer see the activity claimed.
+  const wasComparing = useRef(comparing);
   useEffect(() => {
-    if (comparing) setEditingId(null);
+    if (wasComparing.current === comparing) return;
+    wasComparing.current = comparing;
+    setEditingId(null);
   }, [comparing]);
+  /** The compare time link that opened the editor over compare: focus goes back to it on Close. */
+  const editorOpener = useRef<HTMLElement | null>(null);
 
   // An activity's time in this service's own compare column leaves compare at that activity.
   const revealId = useRef<number | null>(null);
@@ -961,14 +967,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
   if (comparing && compare) {
     // Rico (compare R5): a compared service opens in the app, at the activity whose time was tapped,
-    // after values still in their typing pause are sent. This service's own column leaves compare,
-    // at that activity with its editor open where editing is on.
+    // after values still in their typing pause are sent. Issue 342: a time in this service's own column
+    // opens that activity's editor over compare where editing is on, so Close and Done come back to the
+    // same table at the same scroll. Without editing it leaves compare at that activity.
     const openService = (id: number, activityId?: number) => {
       if (id === plan.channelId) {
-        if (activityId !== undefined && !bulk) {
-          revealId.current = activityId;
-          if (editorAllowed && renderEditor) setEditingId(activityId);
+        if (activityId !== undefined && editorAllowed && renderEditor) {
+          editorOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          setEditingId(activityId);
+          return;
         }
+        if (activityId !== undefined && !bulk) revealId.current = activityId;
         compare.clear();
         return;
       }
@@ -986,6 +995,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <ViewSelector value={viewId} onChange={changeView} />
         <TypeControls surface="grid" />
         {toastEl}
+        {editing && renderEditor ? (
+          <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
+            {renderEditor(editing, () => {
+              setEditingId(null);
+              const opener = editorOpener.current;
+              editorOpener.current = null;
+              if (opener?.isConnected) opener.focus({ preventScroll: true });
+            })}
+          </aside>
+        ) : null}
       </div>
     );
   }
