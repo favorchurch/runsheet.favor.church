@@ -10,6 +10,10 @@ describe('a swipeable row at the smallest text size', () => {
     expect(rule('.v3 .v3-ws-item:has(> .v3-ws-act) .v3-ws-slide')).toContain('min-height: var(--touch)');
   });
 
+  it('hides the swipe buttons unless the row is open or moving, so no colour bleeds at its edge (377)', () => {
+    expect(rule(".v3 .v3-ws-item:not([data-swipe], [data-moved]) .v3-ws-act")).toContain('visibility: hidden');
+  });
+
   it('clips the button labels to the row, so none hang below it', () => {
     expect(rule('.v3 .v3-ws-act')).toContain('overflow: hidden');
   });
