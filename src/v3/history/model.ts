@@ -56,7 +56,7 @@ function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
  * someone wrote is shown as written.
  */
 export function readableSummary(entry: V3ChangeLogEntry, plan?: PlanLike): string {
-  if (!GENERATED_SUMMARY.test(entry.summary) || !entry.fieldKey) return entry.summary;
+  if (!GENERATED_SUMMARY.test(entry.summary) || !entry.fieldKey || isRestrictedPreacherNoteField(entry.fieldKey)) return entry.summary;
   const label = fieldLabel(entry.fieldKey, plan);
   const activity = entry.itemId === null ? undefined : plan?.activities.find((a) => a.id === entry.itemId);
   const stored = /\son "(.*?)"(?:\sto\s|$)/.exec(entry.summary)?.[1];
