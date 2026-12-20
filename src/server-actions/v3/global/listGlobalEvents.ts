@@ -12,6 +12,7 @@ import {
   buildGlobalRunsheetTitle,
   formatFavorTimeString,
   globalRunsheetGuid,
+  hasActiveFillToken,
   isValidIsoDate,
   parseGlobalChannelCreator,
   type GlobalEventOccurrence,
@@ -23,6 +24,7 @@ import {
   chunk,
   effectiveScheduleFromDate,
   fetchGlobalSchedules,
+  globalTitleOwnersOnDate,
   resolveGlobalScheduleTime24,
 } from './rockGlobalSchedules';
 
@@ -51,8 +53,10 @@ interface GlobalChannelRow {
   Name: string;
   Guid?: string | null;
   Description?: string | null;
+  ForeignId?: number | string | null;
 }
 
+// A channel still carrying a fill token is partially seeded, so it counts as not created yet.
 async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, GlobalChannelRow>> {
   const unique = [...new Set(guids.map((g) => g.toLowerCase()))];
   if (unique.length === 0) return new Map();
@@ -63,7 +67,7 @@ async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, Global
         '/ContentChannels',
         {
           $filter: `ContentChannelTypeId eq 13 and (${batch.map((g) => `Guid eq guid'${g}'`).join(' or ')})`,
-          $select: 'Id,Name,Guid,Description',
+          $select: 'Id,Name,Guid,Description,ForeignId',
           $top: Math.max(batch.length * 5, 100),
         },
         true,
@@ -73,6 +77,7 @@ async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, Global
 
   const byGuid = new Map<string, GlobalChannelRow>();
   for (const row of pages.flatMap((p) => p || [])) {
+    if (hasActiveFillToken(row)) continue;
     if (typeof row.Guid === 'string' && row.Guid.trim()) {
       byGuid.set(row.Guid.trim().toLowerCase(), row);
     }
@@ -90,7 +95,7 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
         '/ContentChannels',
         {
           $filter: `ContentChannelTypeId eq 13 and (${batch.map((t) => `Name eq '${t.replace(/'/g, "''")}'`).join(' or ')})`,
-          $select: 'Id,Name,Guid,Description',
+          $select: 'Id,Name,Guid,Description,ForeignId',
           $top: Math.max(batch.length * 5, 100),
         },
         true,
@@ -100,6 +105,7 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
 
   const byTitle = new Map<string, GlobalChannelRow>();
   for (const row of pages.flatMap((p) => p || [])) {
+    if (hasActiveFillToken(row)) continue;
     if (typeof row.Name === 'string' && row.Name.trim()) {
       byTitle.set(row.Name.trim().toLowerCase(), row);
     }
@@ -203,8 +209,26 @@ export async function listGlobalEvents(
     }
 
     const existingByGuid = await fetchChannelsByGuids(rawOccurrences.map((o) => o.guid));
+
+    // The canonical title omits the schedule id: never link an occurrence by title when
+    // another Global schedule produces the same title on the same Manila date.
+    const ownersByDate = new Map<string, Map<string, Set<number>>>();
+    const isTitleAmbiguous = (o: { manilaDate: string; canonicalTitle: string | null }) => {
+      if (!o.canonicalTitle) return true;
+      let owners = ownersByDate.get(o.manilaDate);
+      if (!owners) {
+        owners = globalTitleOwnersOnDate(schedules, o.manilaDate);
+        ownersByDate.set(o.manilaDate, owners);
+      }
+      return (owners.get(o.canonicalTitle.toLowerCase())?.size ?? 0) > 1;
+    };
+    const titleLinkable = new Set(
+      rawOccurrences
+        .filter((o) => !existingByGuid.has(o.guid.toLowerCase()) && !isTitleAmbiguous(o))
+        .map((o) => o.guid),
+    );
     const missingTitles = rawOccurrences
-      .filter((o) => !existingByGuid.has(o.guid.toLowerCase()) && o.canonicalTitle)
+      .filter((o) => titleLinkable.has(o.guid))
       .map((o) => o.canonicalTitle as string);
     const existingByTitle = await fetchChannelsByTitles(missingTitles);
 
@@ -212,7 +236,9 @@ export async function listGlobalEvents(
       .map(({ canonicalTitle, ...occ }) => {
         const existing =
           existingByGuid.get(occ.guid.toLowerCase()) ??
-          (canonicalTitle ? existingByTitle.get(canonicalTitle.toLowerCase()) : undefined) ??
+          (canonicalTitle && titleLinkable.has(occ.guid)
+            ? existingByTitle.get(canonicalTitle.toLowerCase())
+            : undefined) ??
           null;
         return {
           ...occ,

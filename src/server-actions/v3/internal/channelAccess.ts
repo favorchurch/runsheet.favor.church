@@ -5,6 +5,7 @@ import type { GrowSchedule } from '@/lib/growRunsheets';
 import { SIGNED_OUT_SAVE_MESSAGE, isSignedOutError } from '@/lib/signedOut';
 import { canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
 import {
   canEditRunsheetChannel,
   canViewRunsheetChannel,
@@ -47,6 +48,7 @@ export type V3ChannelAccessResult =
 
 type ChannelLookup =
   | { status: 'found'; name: string; guid?: string | null }
+  | { status: 'filling' }
   | { status: 'missing' }
   | { status: 'not-runsheet' };
 
@@ -87,11 +89,16 @@ async function resolveRunsheetChannelName(channelId: number, cached = false): Pr
       const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, !cached)) as {
         Name?: string;
         Guid?: string | null;
+        ForeignId?: number | string | null;
         ContentChannelTypeId?: number;
       } | null;
       if (!channel) return { status: 'missing' };
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
         return { status: 'not-runsheet' };
+      }
+      // A Global channel still carrying its fill token is partially seeded: not found until it clears.
+      if (typeof channel.Name === 'string' && isGlobalRunsheetTitle(channel.Name) && hasActiveFillToken(channel)) {
+        return { status: 'filling' };
       }
       return typeof channel.Name === 'string' && channel.Name.trim()
         ? { status: 'found', name: channel.Name.trim(), guid: typeof channel.Guid === 'string' ? channel.Guid : null }

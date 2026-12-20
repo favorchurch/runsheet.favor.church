@@ -126,4 +126,34 @@ describe('rockGetRunsheetDetails Global direct-load access (defect 197857)', () 
       expect(res.success).toBe(false);
     }
   });
+
+  it('denies a direct load of a Global channel with an active fill token until it clears', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    let foreignId: number | null = 424242;
+    const baseImpl = mockRockGet.getMockImplementation();
+    mockRockGet.mockImplementation((async (path: string, ...rest: unknown[]) => {
+      if (path === '/ContentChannels/500') {
+        return {
+          Id: 500,
+          Name: 'Global Prayer Night // December 20, 2026 // 6PM',
+          Guid: GUID_DEC20,
+          ForeignId: foreignId,
+          ContentChannelTypeId: 13,
+        };
+      }
+      return (baseImpl as (...args: unknown[]) => unknown)(path, ...rest);
+    }) as never);
+
+    for (const session of [
+      makeGlobalRosteredSession(),
+      makeGlobalRosteredSession({ rolesMap: { viewer: ['46'] }, access: { campusIds: [], runsheetCampuses: [], runsheetEditCampuses: [] } }),
+    ]) {
+      mockSession.mockResolvedValue(session);
+      expect(await rockGetRunsheetDetails(500)).toEqual({ success: false, error: 'Runsheet not found.' });
+    }
+
+    foreignId = null;
+    mockSession.mockResolvedValue(makeGlobalRosteredSession());
+    expect((await rockGetRunsheetDetails(500)).success).toBe(true);
+  });
 });
