@@ -15,6 +15,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from 'react';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
+import { durationInputText } from '@/lib/v3/plan/duration';
 import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
@@ -24,7 +25,7 @@ import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } fro
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored } from '@/v3/sync/values';
-import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
+import { Button, cx, EmptyValue, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
 import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
@@ -420,7 +421,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           {names.length > 0 ? (
             names.join(', ')
           ) : (
-            <span className="v3-muted">None</span>
+            <EmptyValue label="None" />
           )}
         </td>
       );
@@ -439,8 +440,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         return (
           <td key={column.key} className="v3-bk-num">
             <div className="tc-dur">
-              <span className="tc-dur-n">{activity.durationMinutes}</span>
-              <span className="tc-unit">min</span>
+              {activity.durationMinutes > 0 ? (
+                <>
+                  <span className="tc-dur-n">{durationInputText(activity.durationMinutes)}</span>
+                  {/* "3:17" carries its own seconds; whole minutes read "3 min" (issue 355). */}
+                  {durationInputText(activity.durationMinutes).includes(':') ? null : <span className="tc-unit">min</span>}
+                </>
+              ) : (
+                <EmptyValue label="0 min" />
+              )}
             </div>
           </td>
         );
@@ -503,7 +511,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         <td key={column.key} data-cell={cellId(rowIndex, colIndex)} className={cx('v3-bk-num', markClass)} onClick={focusCell(at)}>
           <MinutesInput
             inputRef={register(rowIndex, colIndex)}
-            label={`Duration in minutes, ${name}`}
+            label={`Duration, ${name}`}
             minutes={activity.durationMinutes}
             onFocus={() => setActive(null)}
             onChange={(value) => edit(activity, column.key, value)}
@@ -715,21 +723,22 @@ function MinutesInput({
   label: string;
   minutes: number;
   onFocus: () => void;
-  /** The stored value: whole minutes, or the text as typed while it is not a valid number (kept, not sent). */
+  /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid (kept, not sent). */
   onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
   const box = useMinutesInput(minutes, onChange);
   // Issue 322: the number, then a small muted "min" right after it ("2min"). Only the number is typed.
+  // Issue 355: "3:17" takes seconds and shows no unit.
   return (
     <label className="tc-dur">
       <span className="tc-dur-size" data-v={box.draft || '0'}>
         <input
           ref={inputRef}
           aria-label={label}
-          // Opens the number pad.
-          inputMode="numeric"
-          pattern="[0-9]*"
+          // A text keyboard: phone number pads have no ":" for "3:17".
+          inputMode="text"
+          autoComplete="off"
           value={box.draft}
           aria-invalid={box.invalid || undefined}
           onFocus={onFocus}
@@ -738,9 +747,11 @@ function MinutesInput({
           onKeyDown={onKeyDown}
         />
       </span>
-      <span className="tc-unit" aria-hidden="true">
-        min
-      </span>
+      {box.draft.includes(':') ? null : (
+        <span className="tc-unit" aria-hidden="true">
+          min
+        </span>
+      )}
     </label>
   );
 }

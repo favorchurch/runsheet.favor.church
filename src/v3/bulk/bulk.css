@@ -443,7 +443,9 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--s4);
-    padding: var(--s3) var(--s4);
+    /* Issue 360: the bottom padding reserves the View and Aa line: the button's offset below, its height, and a gap,
+       so at the end of the scroll the last row and the footer copy sit above the buttons. */
+    padding: var(--s3) var(--s4) calc(var(--touch) * 2 + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair) + var(--fab-clear));
     border-top: 1px solid var(--rule);
   }
   .v3 .v3-bk-end {

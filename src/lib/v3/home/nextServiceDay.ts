@@ -6,6 +6,7 @@
 import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
 import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
+import { roundToMinute } from '@/lib/v3/plan/duration';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
@@ -76,12 +77,12 @@ export function serviceDayHeading(date: string): string {
   });
 }
 
-/** "10AM" or "10:00 AM" to "10 AM"; "11:30AM" to "11:30 AM". Empty when there is no clock. */
+/** "10:00 AM" to house style "10AM"; "11:30 AM" to "11:30AM". Empty when there is no clock. */
 export function serviceTimeLabel(time: string): string {
   const m = /^\s*(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(AM|PM)\s*$/i.exec(time || '');
   if (!m) return '';
   const minutes = m[2] && m[2] !== '00' ? `:${m[2]}` : '';
-  return `${Number(m[1])}${minutes} ${m[3].toUpperCase()}`;
+  return `${Number(m[1])}${minutes}${m[3].toUpperCase()}`;
 }
 
 /** "MNL Crowne" to "Crowne". */
@@ -136,7 +137,7 @@ export function hasOwnStart(details: { startTime?: string | null; name: string }
 
 /** Minutes past midnight to "9:05" (12-hour, no meridiem, as the reference shows). */
 export function cueTimeLabel(minutes: number): string {
-  const day = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  const day = ((roundToMinute(minutes) % 1440) + 1440) % 1440;
   const h = Math.floor(day / 60);
   return `${h % 12 || 12}:${String(day % 60).padStart(2, '0')}`;
 }

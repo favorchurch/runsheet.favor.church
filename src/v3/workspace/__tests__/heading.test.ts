@@ -5,10 +5,10 @@ describe('serviceHeading', () => {
   it('splits "{prefix} // {date} // {time}" names into title, time and sub line', () => {
     expect(serviceHeading('Sunday Service // Sun 13 Dec // 9AM', 'Main Auditorium')).toEqual({
       title: 'Sunday Service',
-      time: '9:00 AM',
+      time: '9AM',
       sub: 'Sun 13 Dec · Main Auditorium',
     });
-    expect(serviceHeading('Youth Night // 11:30PM')).toEqual({ title: 'Youth Night', time: '11:30 PM', sub: '' });
+    expect(serviceHeading('Youth Night // 11:30PM')).toEqual({ title: 'Youth Night', time: '11:30PM', sub: '' });
   });
 
   it('shows other names as they are', () => {
@@ -17,7 +17,7 @@ describe('serviceHeading', () => {
       sub: 'Main Auditorium',
     });
     expect(serviceHeading('Grow // Session 4')).toEqual({ title: 'Grow // Session 4', sub: '' });
-    expect(serviceHeading('Session // 13:99 PM')).toEqual({ title: 'Session // 13:99 PM', sub: '' });
+    expect(serviceHeading('Session // 13:99PM')).toEqual({ title: 'Session // 13:99PM', sub: '' });
     expect(serviceHeading('Session // 0AM')).toEqual({ title: 'Session // 0AM', sub: '' });
     expect(serviceHeading('  ')).toEqual({ title: 'Runsheet', sub: '' });
   });

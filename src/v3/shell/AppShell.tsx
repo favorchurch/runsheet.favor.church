@@ -3,7 +3,7 @@
 import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { AccountDialog } from './AccountDialog';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
@@ -25,7 +25,7 @@ export interface AppShellProps {
   initialCollapsed?: boolean;
   /** Overrides the destination taken from the URL (fixtures render outside the real routes). */
   current?: ActiveNavigation | null;
-  /** No longer used: the Runsheet link follows the selected service, never the home campus. */
+  /** Where to look for a running service on pages that select none (Roster, the Runsheet tab). */
   homeCampus?: RunsheetCampusCode | null;
   /** Injected by the authenticated layout; static gallery fixtures pass a fixed reader. */
   readLiveNav?: ReadLiveNav;
@@ -125,7 +125,7 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, readLiveNav }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
@@ -133,11 +133,25 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const [override, setOverride] = useState<DestinationId | null>(null);
   const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
   const activeScope = scope && scope.path === pathname ? scope : null;
-  const runsheet = useLiveNavigation(readLiveNav, activeScope?.campus ?? null, activeScope?.serviceId, pathname, activeScope?.discover === true);
+  // A page that selects no service still shows a running one (runsheet#356): the live tab is on every
+  // screen at every width. A page that names no campus (Roster) falls back to the person's home campus.
+  // The fallback waits one tick after a navigation, so a page that does register its scope is read once, for that scope.
+  const [settledPath, setSettledPath] = useState<string | null>(null);
+  useEffect(() => {
+    let current = true;
+    void Promise.resolve().then(() => { if (current) setSettledPath(pathname); });
+    return () => { current = false; };
+  }, [pathname]);
+  // Until then the last campus read stands, so going from page to page never hides the live tab for a round trip.
+  const lastCampus = useRef<RunsheetCampusCode | null>(null);
+  const liveCampus = activeScope ? activeScope.campus ?? (activeScope.discover ? null : homeCampus) : settledPath === pathname ? homeCampus : lastCampus.current;
+  useEffect(() => { lastCampus.current = liveCampus; }, [liveCampus]);
+  const runsheet = useLiveNavigation(readLiveNav, liveCampus, activeScope?.serviceId, pathname, activeScope?.serviceId === undefined);
   const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
   // A selected service whose scope matches this page makes Runsheet current, including the legacy
   // /runsheet path, where the destination alone would say Services.
-  const active = current === undefined && runsheet && activeScope?.serviceId !== undefined ? 'runsheet' : destination;
+  const selected = activeScope?.serviceId !== undefined;
+  const active = current === undefined && runsheet && (selected || (runsheet.live && isRunsheetTab(pathname))) ? 'runsheet' : destination;
   const railRunsheet = runsheet ?? RUNSHEET_TAB;
   // In the rail the Runsheet tab's own page makes its link current, even before a service is chosen.
   const railActive = current === undefined && override === null && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;

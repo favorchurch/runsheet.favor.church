@@ -20,6 +20,8 @@ export const RUNSHEET_CAMPUS_CODES: RunsheetCampusCode[] = ['MNL', 'BNE', 'SEL']
 /** Present in `runsheetCampuses` for Global Staff / Rock Administration — bypasses all campus filtering. */
 export const ALL_CAMPUSES = 'ALL';
 
+const GLOBAL_TITLE_PREFIX_PATTERN = /^(?:global|glb)\b/i;
+
 const CAMPUS_NAME_MARKERS: Record<RunsheetCampusCode, string[]> = {
   MNL: ['MNL', 'MANILA'],
   BNE: ['BNE', 'BRISBANE'],
@@ -48,6 +50,16 @@ export function extractRunsheetCampuses(channelName: string): RunsheetCampusCode
 export function extractRunsheetCampus(channelName: string): RunsheetCampusCode | null {
   const campuses = extractRunsheetCampuses(channelName);
   return campuses.length === 1 ? campuses[0] : null;
+}
+
+/**
+ * True when a runsheet title is explicitly Global (starts with `Global` or
+ * `GLB` and carries no campus marker). An unlabeled campusless title is never
+ * Global, and a title naming a campus (e.g. `MNL Global ...`) stays campus-scoped.
+ */
+export function isGlobalRunsheetTitle(channelName: string): boolean {
+  if (!channelName) return false;
+  return extractRunsheetCampuses(channelName).length === 0 && GLOBAL_TITLE_PREFIX_PATTERN.test(channelName.trim());
 }
 
 /**

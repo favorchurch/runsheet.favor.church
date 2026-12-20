@@ -10,6 +10,7 @@ import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtur
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
@@ -37,6 +38,7 @@ describe('fixture registry', () => {
     offlineFixtures,
     bulkFixtures,
     servicesFixtures,
+    globalServicesFixtures,
     batchFixtures,
     homeRosterFixtures,
     rev5Fixtures,
@@ -112,6 +114,16 @@ describe('fixture registry', () => {
     const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed'];
     expect(Object.keys(n267Fixtures).sort()).toEqual([...ids].sort());
     for (const id of ids) expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
+  });
+
+  it('serves every Global render of the 286 coverage map as G286-<id>', () => {
+    const ids = [
+      ...['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M09', 'M10', 'M11', 'M13'],
+      ...['M16', 'M17', 'M18', 'M19', 'M20', 'M21', 'M22', 'M23', 'M24'],
+      ...['D01', 'D02', 'D03', 'D04', 'D08', 'D10', 'T01'],
+    ].map((id) => `G286-${id}`);
+    expect(Object.keys(globalServicesFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(globalServicesFixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {

@@ -277,7 +277,7 @@ describe('reconnect', () => {
         : { status: 'failed', reason: 'rock-error', error: 'Rock is busy.' };
     const { store, server: srv, goOnline } = setup({ offline: true, editingId: ACT.sermon, reply: mixed });
     await typeTitleOffline(store);
-    fireEvent.change(within(editor()).getByLabelText('Duration in minutes'), { target: { value: '50' } });
+    fireEvent.change(within(editor()).getByLabelText('Duration'), { target: { value: '50' } });
     await waitFor(async () => expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(2));
     goOnline();
 

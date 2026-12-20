@@ -76,8 +76,8 @@ describe('Move destinations', () => {
     renderEditor(dutyTarget('Screens', 'Tess'));
     await settle();
     await click('Move');
-    expect(optionsOf().some((o) => o.textContent?.startsWith('Screens · 9:00 AM'))).toBe(false);
-    expect(optionsOf().some((o) => o.textContent?.startsWith('Screens · 11:30 AM'))).toBe(true);
+    expect(optionsOf().some((o) => o.textContent?.startsWith('Screens · 9AM'))).toBe(false);
+    expect(optionsOf().some((o) => o.textContent?.startsWith('Screens · 11:30AM'))).toBe(true);
   });
 
   it('moves to exactly the cell chosen, and the roster then shows only that person moved', async () => {
@@ -86,13 +86,13 @@ describe('Move destinations', () => {
     await settle();
     await click('Move');
     // A different position at a different time, already holding someone: both ids differ from where Jun is.
-    const chosen = optionsOf().find((o) => o.textContent === 'Camera 2 · 11:30 AM · 1 assigned');
+    const chosen = optionsOf().find((o) => o.textContent === 'Camera 2 · 11:30AM · 1 assigned');
     expect(chosen).toBeDefined();
     fireEvent.change(screen.getByRole('combobox', { name: 'Position' }), { target: { value: chosen?.value } });
     await click('Continue');
-    expect(screen.getByText('Move to Camera 2 · Sunday AM 11:30 AM? Only Jun Dela Cruz will move.')).toBeInTheDocument();
+    expect(screen.getByText('Move to Camera 2 · Sunday AM 11:30AM? Only Jun Dela Cruz will move.')).toBeInTheDocument();
     // Jun already holds another position at 11:30, so the override gate asks first.
-    expect(screen.getByRole('alert')).toHaveTextContent(/^Conflict · .* at 11:30 AM\./);
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Conflict · .* at 11:30AM\./);
     await click('Move anyway');
     expect(spies.move).toHaveBeenCalledWith({
       clientRequestId: expect.any(String),
@@ -161,7 +161,7 @@ describe('retrying', () => {
     const store = createFixtureStore({ refuseFirstWrite: true });
     const { spies } = renderEditor(cellTarget('Screens'), { services: store.services });
     await settle();
-    await click('Paolo Reyes Conflict · Kids check-in at 9:00 AM');
+    await click('Paolo Reyes Conflict · Kids check-in at 9AM');
     await click('Assign anyway');
     await click('Try again');
     expect(spies.assign).toHaveBeenCalledTimes(2);
@@ -238,7 +238,7 @@ describe('availability at the review', () => {
   it('blocks a blackout found for the chosen date, with no way to confirm', async () => {
     const { spies } = renderEditor(dayTarget(2, 'Hannah Lim'));
     await settle();
-    await click('Sunday AM · 9:00 AM');
+    await click('Sunday AM · 9AM');
     await click('Continue');
     expect(screen.getByRole('alert')).toHaveTextContent('Unavailable · Blackout on 20 Dec. They cannot be assigned on this date.');
     expect(screen.queryByRole('button', { name: /^Assign/ })).not.toBeInTheDocument();
@@ -375,8 +375,8 @@ describe('the time step', () => {
     const [first, ...rest] = target.occurrences;
     const view = renderEditor({ ...target, occurrences: [{ ...first, cells: [] }, ...rest] });
     await settle();
-    expect(button('Sunday AM · 9:00 AM')).toBeDisabled();
-    expect(button('Sunday AM · 11:30 AM')).toBeEnabled();
+    expect(button('Sunday AM · 9AM')).toBeDisabled();
+    expect(button('Sunday AM · 11:30AM')).toBeEnabled();
     view.unmount();
     renderEditor({ ...target, occurrences: target.occurrences.map((o) => ({ ...o, cells: [] })) });
     await settle();
@@ -411,7 +411,7 @@ describe('the people list while a search is still being read', () => {
 });
 
 describe('focus when the opening control is replaced after the editor has gone', () => {
-  const NAME = 'Edit Camera 2, Sun 20 Dec, Sunday AM 9:00 AM';
+  const NAME = 'Edit Camera 2, Sun 20 Dec, Sunday AM 9AM';
 
   it('waits for the new control and focuses it, even though the old one was still on screen when the editor closed', async () => {
     const origin = document.createElement('button');
@@ -474,7 +474,7 @@ describe('focus after the roster is read again', () => {
     origin.focus();
     fireEvent.click(origin);
     await settle();
-    await click('Sunday AM · 11:30 AM');
+    await click('Sunday AM · 11:30AM');
     fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
     await settle();
     fireEvent.click(button(/^Assign( anyway)?$/));
@@ -487,7 +487,7 @@ describe('focus after the roster is read again', () => {
     const { grid, read } = slow({ view: 'member', personId: personIdOf(1) });
     await settle();
     const day = await screen.findByRole('group', { name: 'Sun 20 Dec' });
-    const duty = within(day).getByRole('button', { name: /^Camera 1, Sunday AM 9:00 AM, Pending\. Manage Jun Dela Cruz$/ });
+    const duty = within(day).getByRole('button', { name: /^Camera 1, Sunday AM 9AM, Pending\. Manage Jun Dela Cruz$/ });
     grid.mockImplementation(async (input) => {
       await new Promise((resolve) => setTimeout(resolve, 40));
       return read(input);

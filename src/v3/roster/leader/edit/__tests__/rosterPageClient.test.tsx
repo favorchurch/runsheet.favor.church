@@ -63,7 +63,7 @@ describe('the Roster page client', () => {
     await settle();
     fireEvent.click(await screen.findByRole('button', { name: 'Team grid' }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Edit Camera 2, Sun 20 Dec, Sunday AM 9:00 AM, Open' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Camera 2, Sun 20 Dec, Sunday AM 9AM, Open' }));
     await settle();
     expect(screen.getByRole('dialog', { name: 'Assign someone' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Migs Fernandez' }));

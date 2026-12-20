@@ -42,21 +42,21 @@ describe('Services: one card for a special event', () => {
     expect(within(cards()[0] as HTMLElement).getAllByRole('link')).toHaveLength(2);
     expect(screen.getAllByText('Harvest Prayer Night')).toHaveLength(1);
     // Two regular services without an event id are two rows, each its own link.
-    expect(screen.getByRole('link', { name: /Sunday Service · 9:00 AM/ })).toHaveAttribute('href', '/services/301');
-    expect(screen.getByRole('link', { name: /Sunday Service · 11:00 AM/ })).toHaveAttribute('href', '/services/302');
+    expect(screen.getByRole('link', { name: /Sunday Service · 9AM/ })).toHaveAttribute('href', '/services/301');
+    expect(screen.getByRole('link', { name: /Sunday Service · 11AM/ })).toHaveAttribute('href', '/services/302');
   });
 
   it('makes each session time its own link to that session, with a name that says which event', () => {
     renderScreen();
-    expect(sessionLink(/Harvest Prayer Night, 9:00 AM/)).toHaveAttribute('href', '/services/311');
-    expect(sessionLink(/Harvest Prayer Night, 7:00 PM/)).toHaveAttribute('href', '/services/312');
+    expect(sessionLink(/Harvest Prayer Night, 9AM/)).toHaveAttribute('href', '/services/311');
+    expect(sessionLink(/Harvest Prayer Night, 7PM/)).toHaveAttribute('href', '/services/312');
     for (const link of within(cards()[0] as HTMLElement).getAllByRole('link')) expect(link).not.toHaveAttribute('tabindex', '-1');
   });
 
   it('keeps each flag on the session it belongs to', () => {
     renderScreen();
-    const morning = sessionLink(/Harvest Prayer Night, 9:00 AM/);
-    const evening = sessionLink(/Harvest Prayer Night, 7:00 PM/);
+    const morning = sessionLink(/Harvest Prayer Night, 9AM/);
+    const evening = sessionLink(/Harvest Prayer Night, 7PM/);
     expect(morning).toHaveTextContent('You serve: Prayer Lead');
     expect(morning).not.toHaveTextContent('Changed');
     expect(morning).not.toHaveTextContent('key roles unfilled');
@@ -67,10 +67,10 @@ describe('Services: one card for a special event', () => {
 
   it('applies search per session: a card left with one session is a normal row', () => {
     renderScreen();
-    fireEvent.change(screen.getByRole('searchbox', { name: 'Search services' }), { target: { value: '7:00 PM' } });
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search services' }), { target: { value: '7PM' } });
     expect(cards()).toHaveLength(0);
-    expect(screen.getByRole('link', { name: /Harvest Prayer Night · 7:00 PM/ })).toHaveAttribute('href', '/services/312');
-    expect(screen.queryByRole('link', { name: /Harvest Prayer Night · 9:00 AM/ })).toBeNull();
+    expect(screen.getByRole('link', { name: /Harvest Prayer Night · 7PM/ })).toHaveAttribute('href', '/services/312');
+    expect(screen.queryByRole('link', { name: /Harvest Prayer Night · 9AM/ })).toBeNull();
   });
 
   it('applies the type filter per session', () => {
@@ -79,7 +79,7 @@ describe('Services: one card for a special event', () => {
     expect(cards()).toHaveLength(1);
     fireEvent.change(screen.getByRole('combobox', { name: 'Type' }), { target: { value: 'youth' } });
     expect(cards()).toHaveLength(0);
-    expect(screen.getByRole('link', { name: /Harvest Prayer Night · 7:00 PM/ })).toHaveAttribute('href', '/services/312');
+    expect(screen.getByRole('link', { name: /Harvest Prayer Night · 7PM/ })).toHaveAttribute('href', '/services/312');
   });
 
   it('applies the campus filter per session', () => {
@@ -103,7 +103,7 @@ describe('Services: one card for a special event', () => {
   it('renders a lone session of an event as a normal row', () => {
     renderScreen([{ ...week, services: [first] }]);
     expect(cards()).toHaveLength(0);
-    expect(screen.getByRole('link', { name: /Harvest Prayer Night · 9:00 AM/ })).toHaveAttribute('href', '/services/311');
+    expect(screen.getByRole('link', { name: /Harvest Prayer Night · 9AM/ })).toHaveAttribute('href', '/services/311');
   });
 
   it('groups an explicit event on a Sunday and one named Youth, with the Youth kind', () => {

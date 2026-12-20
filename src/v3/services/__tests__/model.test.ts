@@ -46,7 +46,7 @@ describe('filterGroups', () => {
 
   it('searches the shown title and time, case-insensitively, and drops empty groups', () => {
     expect(names(filterGroups(FIXTURE_GROUPS, { ...base, query: 'YOUTH' }))).toEqual([['week', [104]]]);
-    expect(names(filterGroups(FIXTURE_GROUPS, { ...base, query: '4:00 pm' }))).toEqual([['today', [103]]]);
+    expect(names(filterGroups(FIXTURE_GROUPS, { ...base, query: '4pm' }))).toEqual([['today', [103]]]);
     expect(filterGroups(FIXTURE_GROUPS, { ...base, query: 'nothing like this' })).toEqual([]);
   });
 
@@ -67,14 +67,14 @@ describe('filterGroups', () => {
 
 describe('row text', () => {
   it('formats Rock time slots as clock times', () => {
-    expect(formatClock('9AM')).toBe('9:00 AM');
-    expect(formatClock('6:30pm')).toBe('6:30 PM');
+    expect(formatClock('9AM')).toBe('9AM');
+    expect(formatClock('6:30pm')).toBe('6:30PM');
     expect(formatClock('')).toBe('');
     expect(formatClock('Evening')).toBe('Evening');
   });
 
   it('titles a row by name and time, or the name alone when there is no time', () => {
-    expect(serviceRowTitle({ name: 'Sunday Service', time: '11AM', title: 'x' })).toBe('Sunday Service · 11:00 AM');
+    expect(serviceRowTitle({ name: 'Sunday Service', time: '11AM', title: 'x' })).toBe('Sunday Service · 11AM');
     expect(serviceRowTitle({ name: '', time: '', title: 'MNL Crowne' })).toBe('MNL Crowne');
   });
 
@@ -96,7 +96,7 @@ describe('row text', () => {
   });
 
   it('labels a schedule choice with its start unless the name says it', () => {
-    expect(scheduleChoiceLabel({ name: 'Sunday Service', time: '9AM' })).toBe('Sunday Service · 9:00 AM');
+    expect(scheduleChoiceLabel({ name: 'Sunday Service', time: '9AM' })).toBe('Sunday Service · 9AM');
     expect(scheduleChoiceLabel({ name: 'MNL Sunday 9AM', time: '9AM' })).toBe('MNL Sunday 9AM');
     expect(scheduleChoiceLabel({ name: 'Prayer', time: '' })).toBe('Prayer');
   });

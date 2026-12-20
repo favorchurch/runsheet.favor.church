@@ -1,4 +1,5 @@
 import { extractCellUrl, htmlToPlainText } from '@/lib/richText';
+import { roundToMinute } from '@/lib/v3/plan/duration';
 import { computePlannedTimes } from '@/lib/v3/plan/timeline';
 import type { PlanActivity, PlanKeyRole } from '@/lib/v3/plan/types';
 
@@ -28,22 +29,25 @@ export function teamView(id: TeamViewId): TeamView {
   return TEAM_VIEWS.find((view) => view.id === id) ?? TEAM_VIEWS[0];
 }
 
-/** "8:00 AM" from minutes past midnight (campus-local). Wraps past midnight. */
+/**
+ * "8:00 AM" from minutes past midnight (campus-local), rounded to the nearest minute (30 s or more
+ * rounds up; issue 355). Wraps past midnight.
+ */
 export function formatClock(minutes: number): string {
-  const total = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  const total = ((roundToMinute(minutes) % 1440) + 1440) % 1440;
   const h24 = Math.floor(total / 60);
   const mm = String(total % 60).padStart(2, '0');
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return `${h12}:${mm} ${h24 < 12 ? 'AM' : 'PM'}`;
 }
 
-export function formatDuration(minutes: number): string {
-  const safe = Number.isFinite(minutes) && minutes > 0 ? minutes : 0;
-  const totalSeconds = Math.round(safe * 60);
-  const mins = Math.floor(totalSeconds / 60);
-  const secs = totalSeconds % 60;
-  return secs === 0 ? `${mins} min` : `${mins}:${String(secs).padStart(2, '0')} min`;
+/** Favor's house style for a service's own start: "10AM", "4:15PM" (#359). Rundown rows keep formatClock. */
+export function formatServiceClock(minutes: number): string {
+  return formatClock(minutes).replace(':00 ', '').replace(' ', '');
 }
+
+/** "3 min" when the seconds are 0, else "3:17" (issue 355). */
+export { formatDuration } from '@/lib/v3/plan/duration';
 
 /** Everyone named on the activity, once each, in column order. */
 export function peopleNames(activity: Pick<PlanActivity, 'people'>): string[] {

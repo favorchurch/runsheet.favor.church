@@ -77,10 +77,10 @@ describe('export payload (never preacher notes)', () => {
 describe('export model', () => {
   it('carries the title, date, time, scope, rows and clock the PDF reads', () => {
     const model = payloadToExportModel(buildExportPayload(plan, { view: 'all', includeKeyRoles: true }));
-    expect(model).toMatchObject({ channelId: 2291, title: 'MNL Sunday Service // December 13, 2026 // 9AM', campus: 'MNL', time: '9AM', totalDuration: '02:46:00' });
+    expect(model).toMatchObject({ channelId: 2291, title: 'MNL Sunday Service // December 13, 2026 // 9AM', campus: 'MNL', time: '9AM', totalDuration: '166 min' });
     expect(model.scope).toBe('Service: MNL Sunday Service 9AM');
     expect(model.rows).toHaveLength(plan.activities.length);
-    expect(model.rows[0]).toMatchObject({ activityTitle: 'Runsheet Huddle', start: '8:00:00 AM', duration: '00:10:00' });
+    expect(model.rows[0]).toMatchObject({ activityTitle: 'Runsheet Huddle', start: '8:00 AM', duration: '10 min' });
     expect(model.rows[0].values.PLATFORM).toBe('Mara Santos');
   });
 

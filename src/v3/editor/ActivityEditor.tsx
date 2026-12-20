@@ -2,6 +2,7 @@
 
 import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
 import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { durationInputText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
 import {
   DURATION_FIELD_KEY,
@@ -247,20 +248,21 @@ function DurationField({
   minutes: number;
   status: ReactNode;
   ripple: (baselineMinutes: number) => ReturnType<typeof rippleText>;
-  /** The stored value: whole minutes, or the text as typed while it is not a valid number (kept, not sent). */
+  /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid (kept, not sent). */
   onChange: (value: string) => void;
 }) {
   // The ripple counts from the duration the editor opened with.
   const [baseline] = useState(minutes);
   const box = useMinutesInput(minutes, onChange);
   const effect = ripple(baseline);
-  const set = (next: number) => box.type(String(Math.min(MAX_DURATION_MINUTES, Math.max(0, next))));
+  // The buttons step whole minutes and keep the seconds (3:17 + is 4:17).
+  const set = (next: number) => box.type(durationInputText(Math.min(MAX_DURATION_MINUTES, Math.max(0, next))));
   const rippleId = `${id}-ripple`;
   const errorId = `${id}-err`;
   return (
     <div className="v3-field">
       <div className="v3-lab">
-        <label htmlFor={id}>Duration in minutes</label>
+        <label htmlFor={id}>Duration</label>
         {status}
       </div>
       <div className="v3-stepper">
@@ -270,7 +272,9 @@ function DurationField({
         <input
           id={id}
           className="v3-ed-type"
-          inputMode="numeric"
+          // A text keyboard: phone number pads have no ":" for "3:17".
+          inputMode="text"
+          autoComplete="off"
           value={box.draft}
           aria-invalid={box.invalid || undefined}
           aria-describedby={box.invalid ? `${errorId} ${rippleId}` : rippleId}

@@ -38,9 +38,9 @@ describe('groupVersions', () => {
 
   it('joins the changes of one save in order, as sentences, without repeats', () => {
     const versions = groupVersions([
-      entry(7, { entryIndex: 1, summary: 'Updated Lighting on "MC2"' }),
+      entry(7, { entryIndex: 1, fieldKey: 'LIGHTING', summary: 'Updated Lighting on "MC2"' }),
       entry(7, { entryIndex: 0, summary: 'Duration 42 min to 45 min', changedAt: '2026-12-12T22:00:00.000Z' }),
-      entry(7, { entryIndex: 2, summary: 'Updated Lighting on "MC2"' }),
+      entry(7, { entryIndex: 2, fieldKey: 'LIGHTING', summary: 'Updated Lighting on "MC2"' }),
     ]);
     expect(versions).toEqual([
       { revision: 7, at: '2026-12-12T22:00:00.000Z', by: 'Paolo Reyes', summary: 'Duration 42 min to 45 min. Updated Lighting on "MC2"' },
@@ -136,5 +136,43 @@ describe('planRestore', () => {
   it('restores an empty field as empty', () => {
     const { writes } = planRestore([entry(2, { itemId: ACT.mc2, fieldKey: 'LIGHTING', beforeValue: null, afterValue: 'Haze' })], 1, plan);
     expect(writes).toEqual([{ channelId: plan.channelId, itemId: ACT.mc2, field: 'LIGHTING', baseValue: 'Haze', value: '' }]);
+  });
+});
+
+describe('readable history lines (#357)', () => {
+  const generated = (revision: number, over: Partial<V3ChangeLogEntry>) =>
+    entry(revision, { fieldKey: 'ACTIVITYTITLE', itemId: null, summary: 'Updated ACTIVITYTITLE', ...over });
+
+  it('shows field names and plain text, never database keys or markup', () => {
+    const versions = groupVersions(
+      [
+        generated(1, { summary: 'Updated ACTIVITYTITLE on "The Joy x Joy"', beforeValue: 'a', afterValue: 'b' }),
+        generated(2, {
+          fieldKey: 'MCTALKINGPOINTS',
+          summary: 'Set MCTALKINGPOINTS to "<ol><li><p>We\'ll be doing it</p></li></ol><p></p>"',
+          afterValue: '<ol><li><p>We\'ll be doing it</p></li></ol><p></p>',
+        }),
+        generated(3, { fieldKey: 'PLATFORM', summary: 'Cleared PLATFORM', beforeValue: 'x', afterValue: '' }),
+      ],
+      plan,
+    );
+    expect(versions.map((v) => v.summary)).toEqual([
+      'Cleared Anchor / Preacher.',
+      'Set Mctalkingpoints to "We\'ll be doing it"',
+      'Updated Title on "The Joy x Joy"',
+    ]);
+    for (const v of versions) expect(v.summary).not.toMatch(/ACTIVITYTITLE|<\/?[a-z]/);
+  });
+
+  it('leaves a summary someone wrote as written', () => {
+    expect(groupVersions([entry(1, { summary: 'Sermon: duration 42 to 45 min.' })], plan)[0].summary).toBe('Sermon: duration 42 to 45 min.');
+  });
+
+  it('shows one line for a burst of identical saves by one person, under the newest revision', () => {
+    const burst = [1, 2, 3].map((r) =>
+      generated(r, { fieldKey: 'LEDWALL', summary: 'Updated LEDWALL', changedAt: `2026-12-12T23:0${r}:00.000Z`, beforeValue: 'a', afterValue: 'b' }),
+    );
+    const versions = groupVersions([...burst, generated(4, { fieldKey: 'LEDWALL', summary: 'Updated LEDWALL', changedAt: '2026-12-12T23:30:00.000Z', beforeValue: 'b', afterValue: 'c' })], plan);
+    expect(versions.map((v) => v.revision)).toEqual([4, 3]);
   });
 });

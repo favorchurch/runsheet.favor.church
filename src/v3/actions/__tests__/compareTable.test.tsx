@@ -140,4 +140,23 @@ describe('CompareTable with three other services (Rico: more than two services a
     expect(marked).toHaveLength(1);
     expect(marked[0]).toHaveTextContent(/^Sermon\s*You were here/);
   });
+
+  it('heads a service whose name has no time with its plan\'s start clock, so 4PM and 10AM can be told apart (#303)', async () => {
+    const loaded = await plans();
+    const bare = (channelId: number): CompareService => ({ channelId, title: 'MNL Crowne', time: '', day: 'today', campus: 'MNL' });
+    const at = (start: string): ServicePlan => ({ ...loaded[0], serviceStart: start });
+    const slots: CompareSlot[] = [
+      { service: bare(1), status: 'ready', plan: at('10:00:00 AM') },
+      { service: bare(2), status: 'ready', plan: at('4:00:00 PM') },
+    ];
+    render(<CompareTable slots={slots} self={bare(1)} viewId="all" songTitle={() => ''} onOpen={jest.fn()} onRetry={() => undefined} />);
+    expect([...document.querySelectorAll('thead .v3-cmp-time')].map((el) => el.textContent)).toEqual(['10AM', '4PM']);
+  });
+
+  it('names every value cell by its service, so a phone can stack them without the headings (#303)', async () => {
+    await setup();
+    const cells = [...fieldRow('Sermon', 'Detail')?.querySelectorAll('td') ?? []];
+    expect(cells.length).toBeGreaterThan(0);
+    for (const cell of cells) if (!cell.classList.contains('v3-cmp-one')) expect(cell.getAttribute('data-svc')).toMatch(/AM|PM/);
+  });
 });

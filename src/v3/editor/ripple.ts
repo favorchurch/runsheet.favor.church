@@ -1,3 +1,4 @@
+import { durationSeconds, formatShift } from '@/lib/v3/plan/duration';
 import { computeRipple } from '@/lib/v3/plan/timeline';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { formatClock } from '@/v3/workspace/model';
@@ -28,11 +29,13 @@ export function rippleText(
   const lead = `Starts ${formatClock(ripple.newStartMinutes)}, ends ${formatClock(ripple.newEndMinutes)}. ${
     first ? 'Start time is the service start.' : 'Start time follows the activities before it.'
   }`;
-  if (ripple.deltaMinutes === 0) return { lead, effect: null };
+  // Compared in whole seconds, so float noise from 3:17-style durations never reads as a move.
+  const deltaSeconds = durationSeconds(Math.abs(ripple.deltaMinutes));
+  if (deltaSeconds === 0) return { lead, effect: null };
   const end = `Planned end is now ${formatClock(ripple.newPlannedEndMinutes)}.`;
   if (ripple.movedCount === 0) return { lead, effect: end };
   const n = ripple.movedCount;
-  const shift = `${Math.abs(ripple.deltaMinutes)} min ${ripple.deltaMinutes > 0 ? 'later' : 'earlier'}`;
+  const shift = `${formatShift(deltaSeconds / 60)} ${ripple.deltaMinutes > 0 ? 'later' : 'earlier'}`;
   const moved = n === 1 ? `The 1 activity after this moves ${shift}.` : `The ${n} activities after this move ${shift}.`;
   return { lead, effect: `${moved} ${end}` };
 }

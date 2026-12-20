@@ -26,7 +26,7 @@ const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 const wrap = () => screen.getByRole('region', { name: /^Bulk edit\./ });
 const headers = () => within(grid()).getAllByRole('columnheader');
 const header = (name: string) => headers().find((h) => h.getAttribute('data-key') === name)!;
-const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Duration in minutes, ${title}` });
+const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Duration, ${title}` });
 const title = (row: number) => within(grid()).getByRole('textbox', { name: `Activity title, row ${row}` });
 const bodyRows = () => within(grid()).getAllByRole('row').slice(1).filter((tr) => !tr.classList.contains('v3-bk-now'));
 /** Issue 322: the start time sits inside the Activity cell (the row header), above the title. */
@@ -182,6 +182,17 @@ describe('C8 cells', () => {
     expect(label.querySelector('.tc-unit')).toHaveTextContent('min');
     expect(label.querySelector('.tc-unit')).toHaveAttribute('aria-hidden', 'true');
     expect(minutes('MC1')).toHaveValue('3');
+  });
+
+  it('takes "3:17" in the Duration cell and drops the min unit while it has seconds (issue 355)', () => {
+    render(<Harness />);
+    const label = minutes('MC1').closest('label')!;
+    fireEvent.change(minutes('MC1'), { target: { value: '3:17' } });
+    expect(minutes('MC1')).toHaveValue('3:17');
+    expect(minutes('MC1')).not.toHaveAttribute('aria-invalid');
+    expect(label.querySelector('.tc-unit')).toBeNull();
+    fireEvent.change(minutes('MC1'), { target: { value: '4' } });
+    expect(label.querySelector('.tc-unit')).toHaveTextContent('min');
   });
 
   it("marks the focused cell's row and column so it can be placed after a sideways scroll", async () => {

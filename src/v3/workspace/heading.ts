@@ -1,6 +1,6 @@
 import { parseTimeToMinutes } from '@/lib/runsheetTime';
 import type { ServiceSchedule } from '@/v3/live-edit/lifecycle';
-import { formatClock } from './model';
+import { formatServiceClock } from './model';
 
 export interface ServiceHeading {
   title: string;
@@ -18,7 +18,7 @@ export function serviceHeading(name: string, subtitle = ''): ServiceHeading {
   const segments = name.split('//').map((part) => part.trim()).filter(Boolean);
   const description = subtitle.trim();
   if (segments.length >= 2 && TIME_SEGMENT.test(segments[segments.length - 1])) {
-    const time = formatClock(parseTimeToMinutes(segments[segments.length - 1]));
+    const time = formatServiceClock(parseTimeToMinutes(segments[segments.length - 1]));
     const middle = segments.slice(1, -1);
     return {
       title: segments[0],

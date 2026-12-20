@@ -583,4 +583,44 @@ describe('server-action access enforcement', () => {
       expectNoRockWrites();
     });
   });
+
+  describe('Global title create gate', () => {
+    it('accepts a Global title from any campus editor', async () => {
+      mockGetRockSession.mockResolvedValue(session('BNE', true));
+
+      const result = await rockCreateServiceRunsheet('Global Prayer Night // August 16, 2026 // 6PM', 13);
+
+      expect(result.success).toBe(true);
+      expect(mockRockPost).toHaveBeenCalledWith(
+        '/ContentChannels',
+        expect.objectContaining({
+          Name: 'Global Prayer Night // August 16, 2026 // 6PM',
+          ContentChannelTypeId: 13,
+        }),
+      );
+    });
+
+    it('rejects a Global title from a viewer before any Rock write', async () => {
+      mockGetRockSession.mockResolvedValue(session('MNL', false));
+
+      const result = await rockCreateServiceRunsheet('Global Prayer Night // August 16, 2026 // 6PM', 13);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized: Only runsheet editors can perform this action.');
+      expectNoRockWrites();
+    });
+
+    it('still rejects an unlabeled campusless non-Global title even from an ALL editor', async () => {
+      mockGetRockSession.mockResolvedValue({
+        rolesMap: { editor: ['2'], viewer: ['2'] },
+        access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'] },
+      } as any);
+
+      const result = await rockCreateServiceRunsheet('Prayer Night // August 16, 2026 // 6PM', 13);
+
+      expect(result.success).toBe(false);
+      expect(result.error).toBe('Runsheet titles must contain exactly one campus marker.');
+      expectNoRockWrites();
+    });
+  });
 });
