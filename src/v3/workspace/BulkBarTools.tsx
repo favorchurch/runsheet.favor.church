@@ -29,7 +29,7 @@ export function BulkBarTools({ undo, tools }: { undo: BulkUndo; tools: BulkTools
       className="v3-wsbar-tools"
       role="group"
       aria-label="Table tools"
-      data-formatting={tools ? '' : undefined}
+      data-formatting={tools?.formatting ? '' : undefined}
       {...{ [SHARED_BAR_ATTR]: '' }}
       onScroll={edge}
       // A press on a button must not take focus out of the cell being edited.
@@ -49,7 +49,7 @@ export function BulkBarTools({ undo, tools }: { undo: BulkUndo; tools: BulkTools
         disabled={!undo.canRedo}
         onClick={undo.redo}
       />
-      {tools ? (
+      {tools?.formatting ? (
         <>
           <span className="v3-wsbar-tdiv" aria-hidden="true" />
           <BulkFormatBar editor={tools.editor} column={tools.column} activity={tools.activity} />

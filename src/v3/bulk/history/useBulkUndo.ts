@@ -4,7 +4,7 @@ import type { Editor } from '@tiptap/react';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { editorHistory } from './editorHistory';
 import { historyShortcut, isTableTarget } from './keys';
-import type { TableHistory } from './tableHistory';
+import type { HistoryOutcome, TableHistory } from './tableHistory';
 import type { BulkTools } from './tools';
 
 /** Re-renders when an open editor's own undo or redo stack changes (typing, undo, redo). */
@@ -36,13 +36,16 @@ export interface BulkUndo {
 /**
  * The one Undo and Redo of Bulk edit (B3): with a text cell open they take back typing in that cell first, then
  * table changes (text, durations, row changes). Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y do the same
- * (B4) while `enabled` and while focus is in the table or the workspace bar.
+ * (B4) while `enabled` and while focus is in the table or the workspace bar. A step that did nothing is
+ * told to `onMiss`, so the person is not left wondering why nothing happened.
  */
-export function useBulkUndo(history: TableHistory, tools: BulkTools | null, enabled: boolean): BulkUndo {
+export function useBulkUndo(history: TableHistory, tools: BulkTools | null, enabled: boolean, onMiss?: (outcome: 'gone' | 'later') => void): BulkUndo {
   useSyncExternalStore(history.subscribe, history.snapshot, history.snapshot);
   const editorState = useEditorHistory(tools?.editor);
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
+  const missRef = useRef(onMiss);
+  missRef.current = onMiss;
 
   const step = useCallback(
     (way: 'undo' | 'redo') => {
@@ -53,10 +56,14 @@ export function useBulkUndo(history: TableHistory, tools: BulkTools | null, enab
         (way === 'undo' ? chain.undo() : chain.redo()).run();
         return;
       }
+      // A text cell whose editor is not up yet has nothing of its own to take back, and closing it would lose the keys typed so far.
+      if (open?.formatting && !editor) return;
       if (!(way === 'undo' ? history.canUndo : history.canRedo)) return;
       // The table step may change the cell that is open: it closes first, its text kept.
-      open?.closeCell();
-      void (way === 'undo' ? history.undo() : history.redo());
+      if (open && !open.closeCell()) return;
+      void (way === 'undo' ? history.undo() : history.redo()).then((outcome: HistoryOutcome) => {
+        if (outcome === 'gone' || outcome === 'later') missRef.current?.(outcome);
+      });
     },
     [history],
   );

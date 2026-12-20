@@ -241,14 +241,16 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   closeRef.current = close;
   useCellHistory(editing, () => closeRef.current(true));
 
-  // The workspace bar shows the format tools while a text cell is open, and only then (B2). The cell is open
-  // before its editor is up: the tools show at once and take the editor when it arrives.
-  const textOpen = editing && !readOnly && selColumn?.kind === 'rich';
+  // The workspace bar knows the open cell: Undo closes it before it changes the table, and a text cell shows the format
+  // tools there, only then (B2). A text cell is open before its editor is up: the tools show at once and take the
+  // editor when it arrives.
+  const cellOpen = editing && !readOnly && selColumn !== undefined;
+  const textOpen = cellOpen && selColumn?.kind === 'rich';
   const toolsColumn = textOpen ? selColumn.label : undefined;
   const toolsActivity = textOpen && selActivity ? selActivity.titleText || 'Untitled activity' : undefined;
   useLayoutEffect(() => {
-    setTools(textOpen ? { editor, column: toolsColumn, activity: toolsActivity, closeCell: () => closeRef.current(true) } : null);
-  }, [setTools, textOpen, editor, toolsColumn, toolsActivity]);
+    setTools(cellOpen ? { formatting: textOpen, editor: textOpen ? editor : null, column: toolsColumn, activity: toolsActivity, closeCell: () => closeCellRef.current() } : null);
+  }, [setTools, cellOpen, textOpen, editor, toolsColumn, toolsActivity]);
   useEffect(() => () => setTools(null), [setTools]);
 
   // Edits made in one cell, one visit to it, are one step. Moving to another cell or closing this one ends it.
@@ -415,6 +417,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const el = fields.current.get(cellId(selAt.row, selAt.col));
     if (!el || parseDuration(el.value) !== null) return false;
     setProblem(DURATION_HINT);
+    return true;
+  };
+
+  /** Closes the open cell for a table step. A Duration that is not a duration stays open and says why (A5). */
+  const closeCellRef = useRef<() => boolean>(() => true);
+  closeCellRef.current = () => {
+    if (heldByDuration()) return false;
+    close(true);
     return true;
   };
 

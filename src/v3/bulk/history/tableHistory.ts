@@ -8,6 +8,13 @@ export const HISTORY_LIMIT = 50;
  */
 export type StepResult = boolean | 'later';
 
+/**
+ * How a press of Undo or Redo ended. `done`: a step was applied. `empty`: nothing to take back or put back.
+ * `gone`: the steps that were left could not be applied any more (their rows are gone) and were dropped.
+ * `later`: the next step must wait for something, and is still there.
+ */
+export type HistoryOutcome = 'done' | 'empty' | 'gone' | 'later';
+
 export interface HistoryStep {
   undo: () => StepResult | Promise<StepResult>;
   redo: () => StepResult | Promise<StepResult>;
@@ -21,26 +28,25 @@ interface Entry extends HistoryStep {
 
 /**
  * The undo and redo steps of one visit to a table (B3, B4). Cells, durations and row changes record a step each;
- * the bar's Undo and Redo and the keyboard shortcuts walk them. A step records itself as it is made and is
- * never recorded while another one is being applied.
+ * the bar's Undo and Redo and the keyboard shortcuts walk them, one after the other in the order they were asked
+ * for. A change made while a step is still being applied is recorded as it is made, and ends what could be redone.
  */
 export class TableHistory {
   private past: Entry[] = [];
   private future: Entry[] = [];
   private open: string | null = null;
-  private applying = false;
   private version = 0;
+  /** Counts the changes recorded, so a step that was being applied can tell one was made meanwhile. */
+  private recorded = 0;
   private listeners = new Set<() => void>();
   private aliases = new Map<number, number>();
   private writer: ((id: number, key: string, value: string) => boolean) | null = null;
-  /** Steps are applied one after the other, in the order they were asked for. */
   private tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly limit: number = HISTORY_LIMIT) {}
 
   /** Records a step. It clears whatever could have been redone. */
   record(step: HistoryStep): void {
-    if (this.applying) return;
     this.push({ ...step });
   }
 
@@ -56,13 +62,13 @@ export class TableHistory {
     apply: (value: T) => StepResult | Promise<StepResult>,
     same: (a: T, b: T) => boolean = Object.is,
   ): void {
-    if (this.applying) return;
     const top = this.past[this.past.length - 1];
     if (top && this.open === group && top.group === group && top.value) {
       top.value.after = after;
       if (same(top.value.before as T, after)) this.past.pop();
       else top.redo = () => apply(after);
       this.future = [];
+      this.recorded += 1;
       this.changed();
       return;
     }
@@ -88,12 +94,12 @@ export class TableHistory {
     return this.past.length;
   }
 
-  undo(): Promise<boolean> {
-    return this.queue(() => this.walk(this.past, this.future, 'undo'));
+  undo(): Promise<HistoryOutcome> {
+    return this.queue(() => this.walk('undo'));
   }
 
-  redo(): Promise<boolean> {
-    return this.queue(() => this.walk(this.future, this.past, 'redo'));
+  redo(): Promise<HistoryOutcome> {
+    return this.queue(() => this.walk('redo'));
   }
 
   /** A row restored under a new id: steps made against the old one find it by the new one. */
@@ -132,6 +138,7 @@ export class TableHistory {
     if (this.past.length > this.limit) this.past.shift();
     this.future = [];
     this.open = null;
+    this.recorded += 1;
     this.changed();
   }
 
@@ -140,33 +147,45 @@ export class TableHistory {
     this.listeners.forEach((listener) => listener());
   }
 
-  private queue(run: () => Promise<boolean>): Promise<boolean> {
+  private queue(run: () => Promise<HistoryOutcome>): Promise<HistoryOutcome> {
     const next = this.tail.then(run);
     this.tail = next.catch(() => undefined);
     return next;
   }
 
-  private async walk(from: Entry[], to: Entry[], way: 'undo' | 'redo'): Promise<boolean> {
-    const entry = from.pop();
-    if (!entry) return false;
+  /** Applies the next step; one that can no longer be applied is dropped and the one behind it is tried. */
+  private async walk(way: 'undo' | 'redo'): Promise<HistoryOutcome> {
+    let dropped = false;
     this.open = null;
-    this.applying = true;
-    let result: StepResult = false;
-    try {
-      result = await entry[way]();
-    } catch {
-      result = false;
-    } finally {
-      this.applying = false;
+    for (;;) {
+      const from = way === 'undo' ? this.past : this.future;
+      const entry = from.pop();
+      if (!entry) return dropped ? 'gone' : 'empty';
+      const marker = this.recorded;
+      let result: StepResult = false;
+      try {
+        result = await entry[way]();
+      } catch {
+        result = false;
+      }
+      if (result === 'later') {
+        (way === 'undo' ? this.past : this.future).push(entry);
+        this.changed();
+        return 'later';
+      }
+      if (result === true) {
+        // A change made while the step was being applied ended what could be redone: this step is not one of those.
+        if (way === 'redo' || marker === this.recorded) {
+          const to = way === 'undo' ? this.future : this.past;
+          to.push(entry);
+          if (to.length > this.limit) to.shift();
+        }
+        this.changed();
+        return 'done';
+      }
+      dropped = true;
+      this.changed();
     }
-    if (result === true) {
-      to.push(entry);
-      if (to.length > this.limit) to.shift();
-    } else if (result === 'later') {
-      from.push(entry);
-    }
-    this.changed();
-    return result === true;
   }
 }
 

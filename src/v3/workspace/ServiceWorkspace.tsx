@@ -743,7 +743,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     [viewId, gridNow, elapsed, offline, history],
   );
   const tableTools = bulk && !viewer;
-  const tableUndo = useBulkUndo(history, tools, tableTools);
+  const tableUndo = useBulkUndo(history, tools, tableTools, (outcome) =>
+    setToast({ message: outcome === 'gone' ? 'That change cannot be taken back: its activity is gone.' : 'Waiting for the last change to finish. Try again.' }),
+  );
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -883,6 +885,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return null;
     const id = result.itemId as number;
+    // Steps made against the activity under its old id find it under the new one.
+    history.alias(state.activity.id, id);
     const restored = { ...state.activity, id };
     apply((prev) => {
       if (has(prev, id)) return prev;
@@ -915,7 +919,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         if (!held) return false;
         const back = busyRef.current ? null : await rowOps.current.bringBack(held);
         if (back === null) return 'later';
-        history.alias(id, back);
         id = back;
         held = null;
         return true;
@@ -1114,7 +1117,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
         tools={tableTools ? <BulkBarTools undo={tableUndo} tools={tools} /> : undefined}
-        formatting={tableTools && tools !== null}
+        formatting={tableTools && tools?.formatting === true}
         onLayoutChange={layoutSwitch}
         compare={compare}
         onEdit={startEditing}

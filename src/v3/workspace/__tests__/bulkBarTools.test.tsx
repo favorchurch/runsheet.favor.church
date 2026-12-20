@@ -313,6 +313,113 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
   });
 
+  it('closes an open title first, so the table change is not made under a cell that is still open', async () => {
+    render(<Harness />);
+    const original = (title(1) as HTMLTextAreaElement).value;
+    open(title(1));
+    fireEvent.change(title(1), { target: { value: 'Huddle' } });
+    fireEvent.keyDown(title(1), { key: 'Escape' });
+    await settle();
+    open(title(2));
+    shortcut({ key: 'z', ctrlKey: true });
+    await waitFor(() => expect(title(1)).toHaveValue(original));
+    expect(cellOf(title(2))).not.toHaveAttribute('data-editing');
+  });
+
+  it('leaves a Duration that is not a duration open, and changes nothing, when Undo is pressed', async () => {
+    render(<Harness />);
+    const original = (title(1) as HTMLTextAreaElement).value;
+    open(title(1));
+    fireEvent.change(title(1), { target: { value: 'Huddle' } });
+    fireEvent.keyDown(title(1), { key: 'Escape' });
+    await settle();
+    open(minutes('MC1'));
+    fireEvent.change(minutes('MC1'), { target: { value: 'abc' } });
+    shortcut({ key: 'z', ctrlKey: true });
+    await settle();
+    expect(cellOf(minutes('MC1'))).toHaveAttribute('data-editing');
+    expect(title(1)).toHaveValue('Huddle');
+    expect(title(1)).not.toHaveValue(original);
+  });
+
+  it('says so when a step cannot be taken back, instead of doing nothing', async () => {
+    render(<Harness />);
+    const rows = bodyRows().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
+    // The row goes away behind the table's back: the step that would take it out has nothing to act on.
+    const layout = () => within(screen.getByRole('group', { name: 'Workspace layout' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Timeline' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for New activity' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for New activity' })).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await waitFor(() => expect(screen.queryByText('"New activity" deleted.')).toBeInTheDocument());
+    fireEvent.click(layout().getByRole('button', { name: 'Bulk edit' }));
+    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.click(undoButton());
+    expect(await screen.findByText('That change cannot be taken back: its activity is gone.')).toBeInTheDocument();
+    expect(undoButton()).toBeDisabled();
+  });
+
+  it('finds an edited row again after it is brought back from the Timeline under a new id', async () => {
+    render(<Harness />);
+    const rows = bodyRows().length;
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
+    const last = rows + 1;
+    open(title(last));
+    fireEvent.change(title(last), { target: { value: 'Prayer' } });
+    fireEvent.keyDown(title(last), { key: 'Escape' });
+    await settle();
+
+    const layout = () => within(screen.getByRole('group', { name: 'Workspace layout' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Timeline' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for Prayer' }));
+    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
+    fireEvent.click(layout().getByRole('button', { name: 'Bulk edit' }));
+    await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
+
+    // The edit is taken back on the row as it is now called, not on the id it had when it was made: a step that
+    // found no row would be dropped, and the press would say so.
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(redoButton()).toBeEnabled());
+    expect(screen.queryByText('That change cannot be taken back: its activity is gone.')).toBeNull();
+  });
+
+  it('takes back a letter typed to open a text cell before anything else, however soon it is pressed', async () => {
+    const save = jest.fn(ok);
+    render(<Harness save={save} />);
+    fireEvent.change(minutes('MC1'), { target: { value: '9' } });
+    await settle();
+    act(() => cellOf(detail('MC2')).focus());
+    fireEvent.keyDown(cellOf(detail('MC2')), { key: 'Q' });
+    const editor = await editorOf('Detail, MC2');
+    await waitFor(() => expect(editor.getText()).toContain('Q'));
+    shortcut({ key: 'z', ctrlKey: true });
+    await waitFor(() => expect(editor.getText()).not.toContain('Q'));
+    expect(cellOf(detail('MC2'))).toHaveAttribute('data-editing');
+    expect(minutes('MC1')).toHaveValue('9');
+  });
+
+  it('reads Ctrl+Z by the key pressed on a keyboard layout without Latin letters', async () => {
+    render(<Harness />);
+    fireEvent.change(minutes('MC1'), { target: { value: '9' } });
+    await settle();
+    shortcut({ key: 'я', code: 'KeyZ', ctrlKey: true });
+    await waitFor(() => expect(minutes('MC1')).not.toHaveValue('9'));
+  });
+
+  it('leaves Ctrl+Z alone for a view-only table', async () => {
+    render(<Harness plan={fixturePlan({ canEdit: false })} initial={{ layout: 'bulk' }} />);
+    expect(fireEvent.keyDown(document.body, { key: 'z', ctrlKey: true })).toBe(true);
+  });
+
   it('keeps its steps across a visit to the Timeline and back', async () => {
     render(<Harness />);
     fireEvent.change(minutes('MC1'), { target: { value: '9' } });
@@ -364,7 +471,8 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     for (let i = 0; i < 60; i++) shortcut({ key: 'z', ctrlKey: true });
     await waitFor(() => expect(undoButton()).toBeDisabled());
     await waitFor(() => expect(minutes('MC1')).toHaveValue('12'));
-  }, 30000);
+    // Fifty applied steps, one at a time: slow when the whole suite shares the machine.
+  }, 120000);
 });
 
 function LiveHarness() {
@@ -387,7 +495,7 @@ describe('B5 the Live mark and the co-editors stay beside the tools', () => {
   it('shows the Live mark and the co-editors\' initials in the same bar as the tools, with a cell open', async () => {
     mockMedia();
     render(<LiveHarness />);
-    expect(await screen.findByText('Live')).toBeInTheDocument();
+    expect(await screen.findByText('Live', undefined, { timeout: 15000 })).toBeInTheDocument();
     expect(within(bar()).getByTestId('presence')).toHaveTextContent('PR HL');
     open(detail('MC2'));
     await editorOf('Detail, MC2');

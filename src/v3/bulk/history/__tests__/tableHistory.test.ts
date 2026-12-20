@@ -10,9 +10,9 @@ describe('TableHistory', () => {
     history.record(step(log, 'b'));
     expect(history.canUndo).toBe(true);
     expect(history.canRedo).toBe(false);
-    expect(await history.undo()).toBe(true);
-    expect(await history.undo()).toBe(true);
-    expect(await history.undo()).toBe(false);
+    expect(await history.undo()).toBe('done');
+    expect(await history.undo()).toBe('done');
+    expect(await history.undo()).toBe('empty');
     expect(history.canRedo).toBe(true);
     await history.redo();
     expect(log).toEqual(['undo b', 'undo a', 'redo a']);
@@ -24,7 +24,7 @@ describe('TableHistory', () => {
     for (let i = 0; i < HISTORY_LIMIT + 5; i++) history.record(step(log, String(i)));
     expect(history.size).toBe(50);
     let undone = 0;
-    while (await history.undo()) undone += 1;
+    while ((await history.undo()) === 'done') undone += 1;
     expect(undone).toBe(50);
     // The oldest five fell off: the first one undone is the newest, the last is step 5.
     expect(log[0]).toBe('undo 54');
@@ -41,20 +41,31 @@ describe('TableHistory', () => {
     expect(history.canRedo).toBe(false);
   });
 
-  it('records nothing while a step is being applied, so an undo is not itself a change', async () => {
+  it('records a change made while a step is still being applied, and that ends what could be redone', async () => {
     const history = createTableHistory();
-    let recordedWhileApplying = false;
+    let release: () => void = () => undefined;
+    history.record(step([], 'earlier'));
     history.record({
-      undo: () => {
-        history.change('cell', 'x', 'y', () => true);
-        history.record({ undo: () => true, redo: () => true });
-        recordedWhileApplying = history.size > 0;
-        return true;
-      },
+      undo: () => new Promise<boolean>((resolve) => (release = () => resolve(true))),
       redo: () => true,
     });
+    const undoing = history.undo();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // The person edits another cell while the row is still being taken out.
+    history.change('2:DETAIL', 'a', 'b', () => true);
+    release();
+    expect(await undoing).toBe('done');
+    expect(history.size).toBe(2);
+    expect(history.canRedo).toBe(false);
+    expect(await history.undo()).toBe('done');
+    expect(history.canUndo).toBe(true);
+  });
+
+  it('does not count the cell writes of an undo as changes of the person', async () => {
+    const history = createTableHistory();
+    history.setCellWriter(() => true);
+    history.change('1:DETAIL', 'a', 'b', (value) => history.writeCell(1, 'DETAIL', value));
     await history.undo();
-    expect(recordedWhileApplying).toBe(false);
     expect(history.canUndo).toBe(false);
     expect(history.canRedo).toBe(true);
   });
@@ -65,14 +76,24 @@ describe('TableHistory', () => {
     history.record({ undo: () => false, redo: () => true });
     history.record({ undo: () => (ready ? true : 'later'), redo: () => true });
     // The step that must wait is still the next to be undone.
-    expect(await history.undo()).toBe(false);
+    expect(await history.undo()).toBe('later');
     expect(history.size).toBe(2);
     ready = true;
-    expect(await history.undo()).toBe(true);
-    // The one that can no longer be applied is dropped.
-    expect(await history.undo()).toBe(false);
+    expect(await history.undo()).toBe('done');
+    // The one that can no longer be applied is dropped, and the press says so.
+    expect(await history.undo()).toBe('gone');
     expect(history.canUndo).toBe(false);
     expect(history.canRedo).toBe(true);
+  });
+
+  it('goes on to the step behind one that is gone, in the same press', async () => {
+    const log: string[] = [];
+    const history = createTableHistory();
+    history.record(step(log, 'older'));
+    history.record({ undo: () => false, redo: () => true });
+    expect(await history.undo()).toBe('done');
+    expect(log).toEqual(['undo older']);
+    expect(history.size).toBe(0);
   });
 
   it('applies the steps asked for one after the other, in order, even when a key is pressed again at once', async () => {
@@ -89,9 +110,9 @@ describe('TableHistory', () => {
       redo: () => true,
     });
     const [one, two, three] = [history.undo(), history.undo(), history.undo()];
-    expect(await one).toBe(true);
-    expect(await two).toBe(true);
-    expect(await three).toBe(false);
+    expect(await one).toBe('done');
+    expect(await two).toBe('done');
+    expect(await three).toBe('empty');
     expect(order).toEqual(['start', 'end', 'first']);
   });
 
@@ -165,11 +186,11 @@ describe('TableHistory', () => {
     const written: Array<[number, string, string]> = [];
     history.alias(4, 9);
     history.change('4:DETAIL', 'a', 'b', (value) => history.writeCell(4, 'DETAIL', value));
-    expect(await history.undo()).toBe(false);
+    expect(await history.undo()).toBe('later');
     expect(history.canUndo).toBe(true);
     history.setCellWriter((id, key, value) => (written.push([id, key, value]), true));
-    expect(await history.undo()).toBe(true);
-    expect(await history.redo()).toBe(true);
+    expect(await history.undo()).toBe('done');
+    expect(await history.redo()).toBe('done');
     expect(written).toEqual([
       [9, 'DETAIL', 'a'],
       [9, 'DETAIL', 'b'],
