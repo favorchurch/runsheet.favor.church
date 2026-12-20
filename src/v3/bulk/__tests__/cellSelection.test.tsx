@@ -374,6 +374,32 @@ describe('A3 Back closes an open cell and stays on Bulk edit', () => {
   });
 });
 
+describe('leaving Bulk edit with a cell open', () => {
+  it('takes the cell\'s history step back when the grid goes away with it still on top', async () => {
+    const back = jest.spyOn(window.history, 'back');
+    const view = render(<Harness />);
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'F2');
+    await editorOf('Detail, MC1');
+    view.unmount();
+    expect(back).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(window.history.state?.v3BulkCell).toBeUndefined();
+  });
+
+  it('does not pull the page back when it was left by a link, which put its own step on top', async () => {
+    const back = jest.spyOn(window.history, 'back');
+    const view = render(<Harness />);
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'F2');
+    await editorOf('Detail, MC1');
+    window.history.pushState({}, '', '/services');
+    view.unmount();
+    expect(back).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
+  });
+});
+
 describe('S4 Escape and reopening at once', () => {
   it('keeps the cell opened again straight after Escape, and Back still closes it', async () => {
     render(<Harness />);

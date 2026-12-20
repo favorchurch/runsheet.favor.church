@@ -28,7 +28,7 @@ import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
-import { DURATION_HINT, moveCell, selectionMove, typedCharacter, parseDuration, type CellMove } from './cells';
+import { DURATION_HINT, moveCell, parseDuration, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
 import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
@@ -58,25 +58,9 @@ export function gridColumns(plan: Pick<ServicePlan, 'columns'>): GridColumn[] {
     .map(({ key, label, kind }) => ({ key, label, kind }));
 }
 
-/**
- * Where Tab, Shift+Tab and Enter go from a cell (SPEC "Editing": Tab moves across, Enter moves down).
- * Tab wraps to the next row; null when the move would leave the grid. The cell bar's Previous, Next
- * and Same column next activity move the same way.
- */
-export function nextCell(
-  at: { row: number; col: number },
-  key: 'Tab' | 'ShiftTab' | 'Enter',
-  size: { rows: number; cols: number },
-): { row: number; col: number } | null {
-  if (key === 'Enter') return at.row + 1 < size.rows ? { row: at.row + 1, col: at.col } : null;
-  const flat = at.row * size.cols + at.col + (key === 'Tab' ? 1 : -1);
-  if (flat < 0 || flat >= size.rows * size.cols) return null;
-  return { row: Math.floor(flat / size.cols), col: flat % size.cols };
-}
-
 /** A cell by activity, so it stays the same cell when a reload moves its row; col is the column of the table. */
 type CellRef = { id: number; col: number };
-type At = { row: number; col: number };
+type At = CellAt;
 const cellId = (row: number, col: number) => `${row}:${col}`;
 const HINT_MS = 4_000;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */

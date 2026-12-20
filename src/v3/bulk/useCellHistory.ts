@@ -4,6 +4,14 @@ import { useEffect, useRef } from 'react';
 
 const ENTRY = 'v3BulkCell';
 
+/** Takes our step back, unless the page has moved on from it (a link followed with a cell open): then it is not ours to pop. */
+function takeStepBack(): boolean {
+  const state: unknown = window.history.state;
+  if (!state || typeof state !== 'object' || !(ENTRY in state)) return false;
+  window.history.back();
+  return true;
+}
+
 /**
  * Browser Back closes an open cell and stays on Bulk edit (A3). Opening a cell adds one history step;
  * Back takes it and `close` runs. Closing a cell any other way takes the step back with history.back(),
@@ -28,8 +36,7 @@ export function useCellHistory(open: boolean, close: () => void): void {
       if (!now.entry && now.skip === 0) push();
     } else if (now.entry) {
       now.entry = false;
-      now.skip += 1;
-      window.history.back();
+      if (takeStepBack()) now.skip += 1;
     }
   }, [open]);
 
@@ -55,7 +62,7 @@ export function useCellHistory(open: boolean, close: () => void): void {
       const now = state.current;
       if (now.entry) {
         now.entry = false;
-        window.history.back();
+        takeStepBack();
       }
     },
     [],

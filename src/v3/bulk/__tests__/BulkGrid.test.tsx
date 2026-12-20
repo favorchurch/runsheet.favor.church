@@ -14,7 +14,7 @@ const FIXTURE = fixturePlan({ canEdit: true });
 /** A reload from Rock: an activity added at the top, or one removed. */
 const withNewFirst = () => ({ ...FIXTURE, activities: [{ ...FIXTURE.activities[0], id: 99, titleText: 'Prayer', title: 'Prayer' }, ...FIXTURE.activities] });
 const without = (id: number) => ({ ...FIXTURE, activities: FIXTURE.activities.filter((a) => a.id !== id) });
-import { gridColumns, nextCell } from '../BulkGrid';
+import { gridColumns } from '../BulkGrid';
 
 // A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
 configure({ asyncUtilTimeout: 4000 });
@@ -54,21 +54,6 @@ beforeEach(() => {
 afterEach(() => {
   clearMedia();
   delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
-});
-
-describe('nextCell', () => {
-  const size = { rows: 3, cols: 4 };
-  it('moves across with Tab, wrapping to the next row, and down with Enter', () => {
-    expect(nextCell({ row: 0, col: 0 }, 'Tab', size)).toEqual({ row: 0, col: 1 });
-    expect(nextCell({ row: 0, col: 3 }, 'Tab', size)).toEqual({ row: 1, col: 0 });
-    expect(nextCell({ row: 1, col: 0 }, 'ShiftTab', size)).toEqual({ row: 0, col: 3 });
-    expect(nextCell({ row: 1, col: 2 }, 'Enter', size)).toEqual({ row: 2, col: 2 });
-  });
-  it('stops at the edges of the grid', () => {
-    expect(nextCell({ row: 2, col: 3 }, 'Tab', size)).toBeNull();
-    expect(nextCell({ row: 0, col: 0 }, 'ShiftTab', size)).toBeNull();
-    expect(nextCell({ row: 2, col: 1 }, 'Enter', size)).toBeNull();
-  });
 });
 
 describe('gridColumns', () => {
