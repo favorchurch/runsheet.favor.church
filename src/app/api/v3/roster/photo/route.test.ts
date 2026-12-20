@@ -155,6 +155,27 @@ describe('photo route: refused', () => {
     await expectNotFound(await request(5001, 999999));
   });
 
+  it('is 404 for a person assigned only where the grid draws no cell: a day the schedule does not run, an unwired schedule or position', async () => {
+    // Vera is a member nobody scheduled on a drawn service. Each row below is live, yet on no cell of the 5001 grid.
+    db.People.find((p) => p.Id === VERA)!.PhotoId = 4400;
+    const alias = VERA * 10;
+    if (!db.PersonAlias.some((a) => a.Id === alias)) db.PersonAlias.push({ Id: alias, PersonId: VERA });
+    const rows: [number, number, number, string][] = [
+      [9901, 1001, 557, '2026-12-08'], // schedule 557 runs on Sundays; Dec 8 is a Tuesday
+      [9902, 1001, 99999, '2026-12-06'], // a schedule no 5001 position runs
+      [9903, 1003, 557, '2026-12-06'], // a location that is not a 5001 position
+    ];
+    for (const [id, locationId, scheduleId, date] of rows) {
+      db.AttendanceOccurrences.push({ Id: id, GroupId: 5001, LocationId: locationId, ScheduleId: scheduleId, OccurrenceDate: `${date}T00:00:00` });
+      db.Attendances.push({ Id: id * 10, OccurrenceId: id, PersonAliasId: alias, RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: `${date}T00:00:00` });
+    }
+    await expectNotFound(await request(5001, VERA));
+    // The same person on a drawn cell is answered, so the refusal above is the cell rule and nothing else.
+    db.AttendanceOccurrences.push({ Id: 9904, GroupId: 5001, LocationId: 1001, ScheduleId: 557, OccurrenceDate: '2026-12-20T00:00:00' });
+    db.Attendances.push({ Id: 99040, OccurrenceId: 9904, PersonAliasId: alias, RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: '2026-12-20T00:00:00' });
+    expect((await request(5001, VERA)).status).toBe(200);
+  });
+
   it('is 404 for a person whose only row on the team was removed', async () => {
     db.People.find((p) => p.Id === 202)!.PhotoId = 4300;
     db.Attendances.push({ Id: 99100, OccurrenceId: 9001, PersonAliasId: 2020, RSVP: 3, RequestedToAttend: false, ScheduledToAttend: false, StartDateTime: '2026-12-06T00:00:00' });

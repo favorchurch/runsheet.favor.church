@@ -37,7 +37,7 @@ export async function GET(request: Request) {
 
   try {
     const team = await resolveViewerTeam(who.personId, groupId);
-    if (!team || !(await isOnTeamGrid(groupId, personId))) return notFound();
+    if (!team || !(await isOnTeamGrid(team.team, personId))) return notFound();
     const photoId = await readPhotoId(personId);
     const photo = photoId === null ? null : await fetchPersonPhoto(photoId);
     if (!photo) return notFound();
