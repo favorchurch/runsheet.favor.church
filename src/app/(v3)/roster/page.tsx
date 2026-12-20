@@ -22,7 +22,9 @@ export const metadata: Metadata = { title: 'Roster' };
  * scope: everyone else gets a read-only Team grid. `?view=team` (the Open Runsheet button) opens on it.
  */
 export default async function RosterPage({ searchParams }: { searchParams?: Promise<{ view?: string | string[] }> } = {}) {
-  const view = (await searchParams)?.view === 'team' ? ('team' as const) : undefined;
+  const raw = (await searchParams)?.view;
+  // A repeated ?view=team arrives as an array: the first value decides.
+  const view = (Array.isArray(raw) ? raw[0] : raw) === 'team' ? ('team' as const) : undefined;
   // A signed-out person signs in and comes back to the same view.
   const user = await requireV3User(view ? '/roster?view=team' : '/roster');
   const frame = rosterFrame(user);

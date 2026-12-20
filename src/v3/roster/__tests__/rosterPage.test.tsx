@@ -82,6 +82,14 @@ describe('/roster page', () => {
     expect(element.props.view).toBe('team');
   });
 
+  it('takes the first value of a repeated ?view=team', async () => {
+    jest.mocked(requireV3User).mockResolvedValue({ contact: { id: 7 } } as never);
+    jest.mocked(loadRosterData).mockReturnValue(new Promise<never>(() => undefined));
+    const element = await RosterPage({ searchParams: Promise.resolve({ view: ['team', 'team'] }) });
+    expect(requireV3User).toHaveBeenCalledWith('/roster?view=team');
+    expect(element.props.view).toBe('team');
+  });
+
   it('ignores any other view value', async () => {
     jest.mocked(requireV3User).mockResolvedValue({ contact: { id: 7 } } as never);
     jest.mocked(loadRosterData).mockReturnValue(new Promise<never>(() => undefined));
