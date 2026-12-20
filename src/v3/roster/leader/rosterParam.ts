@@ -7,7 +7,7 @@ import type { LeaderRoster } from './useLeaderRoster';
 
 /**
  * Roster's leader tabs in the address (issue 358, same model as the workspace views of issue 336):
- * `?tab=team|member` with the campus, team, start date and person beside it. Each tab switch is one
+ * `?view=team|member` (the key the page and the Open Runsheet button's `?view=team` use) with the campus, team, start date and person beside it. Each tab switch is one
  * history entry, so Back returns to the previous tab; a pick inside a tab only rewrites the entry.
  * An address that names a tab opens it, so a reload or a shared link keeps the place.
  */
@@ -19,7 +19,7 @@ export interface RosterAddress {
   person?: number;
 }
 
-const KEYS = ['tab', 'campus', 'team', 'start', 'person'] as const;
+const KEYS = ['view', 'campus', 'team', 'start', 'person'] as const;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function id(value: string | null): number | undefined {
@@ -31,7 +31,7 @@ function id(value: string | null): number | undefined {
 /** The leader place an address names. No tab, or an unknown one, is My roster with nothing else. */
 export function parseRoster(search: string): RosterAddress {
   const query = new URLSearchParams(search);
-  const tab = query.get('tab');
+  const tab = query.get('view');
   if (tab !== 'team' && tab !== 'member') return { view: 'mine' };
   const out: RosterAddress = { view: tab };
   const campus = query.get('campus');
@@ -50,7 +50,7 @@ export function withRoster(search: string, place: RosterAddress): string {
   const query = new URLSearchParams(search);
   for (const key of KEYS) query.delete(key);
   if (place.view !== 'mine') {
-    query.set('tab', place.view);
+    query.set('view', place.view);
     if (place.campus) query.set('campus', place.campus);
     if (place.team !== undefined) query.set('team', String(place.team));
     if (place.start) query.set('start', place.start);
