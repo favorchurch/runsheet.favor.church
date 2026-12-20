@@ -92,7 +92,7 @@ describe('Team grid for viewers', () => {
   it('draws the matrix: N open notes, Open cells, You with the full name kept, muted Declined', async () => {
     renderViewer();
     await settle();
-    expect(screen.getAllByRole('columnheader', { name: /9:00 AM\s*Sunday AM · 1 open/ })[0]).toBeInTheDocument();
+    expect(screen.getAllByRole('columnheader', { name: /9AM\s*Sunday AM · 1 open/ })[0]).toBeInTheDocument();
     expect(screen.getAllByText('Open').length).toBeGreaterThan(0);
     // Bea's own entry: "You", with her name for assistive tech.
     const you = screen.getAllByText('You')[0];
