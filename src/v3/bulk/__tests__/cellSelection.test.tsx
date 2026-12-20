@@ -265,7 +265,10 @@ describe('A3 editing keys', () => {
     select(detail('MC1'));
     key(cellOf(detail('MC1')), 'F2');
     const editor = await editorOf('Detail, MC1');
-    expect(fireEvent.keyDown(editor, { key: 'Enter', shiftKey: true })).toBeDefined();
+    const lineBreaks = () => editor.querySelectorAll('br:not(.ProseMirror-trailingBreak)');
+    expect(lineBreaks()).toHaveLength(0);
+    key(editor, 'Enter', { shiftKey: true });
+    await waitFor(() => expect(lineBreaks()).toHaveLength(1));
     expect(isOpen(detail('MC1'))).toBe(true);
     expect(grid().querySelector('[data-selected]')).toBe(cellOf(detail('MC1')));
   });
@@ -544,6 +547,96 @@ describe('A5 Duration', () => {
   });
 });
 
+describe('A5 leaving a Duration that is not a duration', () => {
+  const openBad = (mockTouch = false) => {
+    mockMedia({ touch: mockTouch });
+    render(<Harness />);
+    select(minutes('Doors Open'));
+    key(cellOf(minutes('Doors Open')), 'F2');
+    fireEvent.change(minutes('Doors Open'), { target: { value: '2:99' } });
+  };
+  const stillOpen = () => {
+    expect(screen.getByRole('alert')).toHaveTextContent('Use 2, 2:30 or 1:02:30.');
+    expect(isOpen(minutes('Doors Open'))).toBe(true);
+    expect(minutes('Doors Open')).toHaveFocus();
+    expect(minutes('Doors Open')).toHaveValue('2:99');
+  };
+
+  it('holds the cell open on Shift+Tab', () => {
+    openBad();
+    key(minutes('Doors Open'), 'Tab', { shiftKey: true });
+    stillOpen();
+  });
+
+  it('holds the cell open when another cell is pressed or clicked', () => {
+    openBad();
+    const other = cellOf(minutes('Pre-roll Starts'));
+    // The press would take focus out of the box, which puts the old duration back: it is held back.
+    expect(fireEvent.mouseDown(other)).toBe(false);
+    fireEvent.click(other);
+    stillOpen();
+    expect(other).not.toHaveAttribute('data-selected');
+  });
+
+  it('holds the cell open on the cell bar: Previous, Next, Down and Done', () => {
+    openBad(true);
+    for (const name of ['Previous cell', 'Next cell', 'Same column, next activity', 'Hide keyboard']) {
+      fireEvent.click(screen.getByRole('button', { name }));
+      stillOpen();
+    }
+  });
+
+  it('lets Escape leave it, with the old duration back', () => {
+    openBad();
+    key(minutes('Doors Open'), 'Escape');
+    expect(isOpen(minutes('Doors Open'))).toBe(false);
+    expect(minutes('Doors Open')).toHaveValue('26');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
+
+describe('typing races and input methods', () => {
+  it('puts in every key pressed on a closed text cell before its editor is up, in order', async () => {
+    render(<Harness />);
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'a');
+    key(cellOf(detail('MC1')), 'b');
+    const editor = await editorOf('Detail, MC1');
+    await waitFor(() => expect(editor).toHaveTextContent('Welcome and invite for prayer.ab'));
+  });
+
+  it('keeps an open cell open while another window has focus, and closes it when focus goes to the page', async () => {
+    render(<Harness />);
+    select(title(7));
+    key(cellOf(title(7)), 'F2');
+    await settle();
+    const hasFocus = jest.spyOn(document, 'hasFocus').mockReturnValue(false);
+    fireEvent.focusOut(title(7), { relatedTarget: null });
+    expect(isOpen(title(7))).toBe(true);
+    hasFocus.mockReturnValue(true);
+    fireEvent.focusOut(title(7), { relatedTarget: null });
+    expect(isOpen(title(7))).toBe(false);
+  });
+
+  it('does not take the Enter that commits an input method\'s text for a move, in a title or a text cell', async () => {
+    render(<Harness />);
+    select(title(7));
+    key(cellOf(title(7)), 'F2');
+    key(title(7), 'Enter', { isComposing: true });
+    key(title(7), 'Enter', { keyCode: 229 });
+    expect(isOpen(title(7))).toBe(true);
+    expect(isOpen(title(8))).toBe(false);
+    key(title(7), 'Escape');
+
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'F2');
+    const editor = await editorOf('Detail, MC1');
+    key(editor, 'Enter', { keyCode: 229 });
+    expect(isOpen(detail('MC1'))).toBe(true);
+    expect(isOpen(detail('Slow Songs'))).toBe(false);
+  });
+});
+
 describe('A6 the cell bar', () => {
   it('keeps Previous, Next, Down and Done above the keyboard on a phone, for an open cell only', async () => {
     mockMedia({ touch: true });
@@ -597,7 +690,10 @@ describe('A6 the cell bar', () => {
     render(<Harness />);
     select(detail('MC1'));
     key(cellOf(detail('MC1')), 'F2');
-    key(await editorOf('Detail, MC1'), 'Enter');
+    const editor = await editorOf('Detail, MC1');
+    expect(editor.querySelectorAll('p')).toHaveLength(1);
+    key(editor, 'Enter');
+    await waitFor(() => expect(editor.querySelectorAll('p')).toHaveLength(2));
     expect(isOpen(detail('MC1'))).toBe(true);
     expect(grid().querySelectorAll('[data-editing]')).toHaveLength(1);
   });

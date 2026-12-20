@@ -71,6 +71,8 @@ const CELL_GAP = 12;
 const CARET_SETTLE_MS = 50;
 /** Two taps this close on one cell open it (a double-tap; touch screens send no double-click). */
 const DOUBLE_TAP_MS = 500;
+/** What Safari reports for the Enter that commits an input method's text. */
+const COMPOSING_KEY_CODE = 229;
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -198,7 +200,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setEditing(true);
     setProblem(null);
     if (column.kind === 'rich') {
-      typed.current = options.text ?? null;
+      const again = editing && isHere(at.row, at.col);
+      // Already open and its editor up: a key that still reached the cell goes in at the end.
+      if (again && editor && !editor.isDestroyed) {
+        if (options.text) editor.chain().focus('end').insertContent({ type: 'text', text: options.text }).run();
+        return true;
+      }
+      // Keys pressed before the editor is up all go in, in order.
+      typed.current = (again ? (typed.current ?? '') : '') + (options.text ?? '') || null;
       return true;
     }
     // An input opens at once, inside the tap or key press: a phone raises its keyboard only then.
@@ -358,10 +367,20 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
   const edit = (activity: PlanActivity, key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
 
+  /** An open Duration that is not a duration cannot be left by committing: it says so and stays open (A5). */
+  const heldByDuration = (): boolean => {
+    if (!editing || !selAt || table[selAt.col].kind !== 'minutes') return false;
+    const el = fields.current.get(cellId(selAt.row, selAt.col));
+    if (!el || parseDuration(el.value) !== null) return false;
+    setProblem(DURATION_HINT);
+    return true;
+  };
+
   /** Moves to the cell a key leads to: an open cell opens the next one, a selected cell only selects it. */
   const go = (from: At, key: CellMove): boolean => {
     const target = moveCell(from, key, { rows: rows.length, cols: table.length });
     if (!target) return false;
+    if (heldByDuration()) return true;
     if (editing && isEditable(table[target.col])) open(target);
     else select(target);
     return true;
@@ -410,7 +429,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   /** Keys of an open title or Duration: Enter commits and goes down, Tab goes right, Escape closes (A3, A5). */
   const onFieldKey = (event: ReactKeyboardEvent, at: At) => {
-    if (event.nativeEvent.isComposing) return;
+    if (event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       close(true);
@@ -420,18 +439,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (event.key === 'Enter') event.preventDefault();
     const key: CellMove | null = event.key === 'Tab' ? (event.shiftKey ? 'ShiftTab' : 'Tab') : event.key === 'Enter' && !event.shiftKey ? 'Enter' : null;
     if (!key) return;
-    if (table[at.col].kind === 'minutes' && parseDuration((event.target as HTMLInputElement).value) === null) {
-      event.preventDefault();
-      setProblem(DURATION_HINT);
-      return;
-    }
     if (go(at, key)) event.preventDefault();
-    else if (key === 'Enter') close(true);
+    else if (key === 'Enter' && !heldByDuration()) close(true);
   };
 
   /** Keys of an open text cell. Shift+Enter adds a line and Enter inside a list adds an item. */
   const onRichKey = (event: KeyboardEvent, editor: Editor, at: At): boolean => {
-    if (event.isComposing) return false;
+    if (event.isComposing || event.keyCode === COMPOSING_KEY_CODE) return false;
     if (event.key === 'Escape') {
       close(true);
       return true;
@@ -448,6 +462,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   };
 
   const onBarMove = (move: CellBarMove) => {
+    if (heldByDuration()) return;
     if (move === 'done') {
       close(false);
       (document.activeElement as HTMLElement | null)?.blur();
@@ -470,7 +485,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   /** A click or tap selects; a second one, or one while another cell is open, opens it (A1, A3). */
   const onCellClick = (at: At) => (event: ReactMouseEvent) => {
-    if (readOnly || (editing && isHere(at.row, at.col))) return;
+    if (readOnly || (editing && isHere(at.row, at.col)) || heldByDuration()) return;
     const key = cellId(at.row, at.col);
     const time = Date.now();
     const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
@@ -484,6 +499,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   const onCellDoubleClick = (at: At) => () => {
     if (!readOnly && !(editing && isHere(at.row, at.col))) activate(at);
+  };
+
+  /** A press on another cell keeps focus in an open Duration that cannot be left. */
+  const onCellMouseDown = (at: At) => (event: ReactMouseEvent) => {
+    if (!isHere(at.row, at.col) && heldByDuration()) event.preventDefault();
   };
 
   /**
@@ -506,6 +526,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (!editing || moving.current) return;
     const to = event.relatedTarget as Element | null;
     if (to && (tableRef.current?.contains(to) || to.closest?.('[' + SHARED_BAR_ATTR + ']'))) return;
+    // Another window or tab taking focus is not leaving the cell: the browser gives focus back with the window.
+    if (!to && !document.hasFocus()) return;
     close(false);
   };
 
@@ -529,6 +551,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     tabIndex: isHere(at.row, at.col) || (!selAt && at.row === 0 && at.col === 0) ? 0 : -1,
     'data-selected': isHere(at.row, at.col) ? '' : undefined,
     'data-editing': isHere(at.row, at.col) && editing ? '' : undefined,
+    onMouseDown: onCellMouseDown(at),
     onClick: onCellClick(at),
     onDoubleClick: onCellDoubleClick(at),
     onFocus: onCellFocus(at),

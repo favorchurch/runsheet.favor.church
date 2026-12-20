@@ -38,14 +38,14 @@ function useCellSteps(steps: CellSteps | undefined) {
       const row = document.querySelectorAll('.v3-bk-grid tbody tr:not(.v3-bk-now)')[steps.row];
       const cell = row?.children[columns.indexOf(steps.column)] as HTMLElement | undefined;
       if (!cell) {
-        if (++tries < 40) timer = window.setTimeout(play, 100);
+        if (++tries < 80) timer = window.setTimeout(play, 50);
         return;
       }
       cell.focus();
       if (!steps.open) return;
       cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
     };
-    timer = window.setTimeout(play, 300);
+    timer = window.setTimeout(play, 100);
     return () => window.clearTimeout(timer);
   }, [steps]);
 }
