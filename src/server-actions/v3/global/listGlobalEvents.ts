@@ -20,7 +20,12 @@ import { campusToday } from '@/lib/v3/schedule/campusTime';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { fetchAliasIds, fetchAttendanceRows, hydrateAssignments } from '@/server-actions/v3/roster/rockMyRoster';
-import { chunk, fetchGlobalSchedules, resolveGlobalScheduleTime24 } from './rockGlobalSchedules';
+import {
+  chunk,
+  effectiveScheduleFromDate,
+  fetchGlobalSchedules,
+  resolveGlobalScheduleTime24,
+} from './rockGlobalSchedules';
 
 /** A Global occurrence as listed: with the viewer's rostered role name when Rock names one. */
 export type ListedGlobalEvent = GlobalEventOccurrence & { youServeRole?: string };
@@ -193,8 +198,7 @@ export async function listGlobalEvents(
 
     for (const schedule of schedules) {
       if (!blanketView && !rosteredScheduleIds.has(schedule.id)) continue;
-      const effStart = schedule.effectiveStartDate ? schedule.effectiveStartDate.slice(0, 10) : null;
-      const effectiveFrom = effStart && isValidIsoDate(effStart) && effStart > fromDate ? effStart : fromDate;
+      const effectiveFrom = effectiveScheduleFromDate(schedule, fromDate);
       const occurrences = expandIcalOccurrences(
         schedule.iCalendarContent,
         effectiveFrom,

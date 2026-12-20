@@ -75,7 +75,7 @@ export function buildRosteredViewerKeys(
     // Global schedules grant view access to that exact Global schedule + Manila
     // date only, and never generate a campus roster key.
     if (a.scheduleId !== null && globalScheduleIds.has(a.scheduleId)) {
-      const dm = /^(\d{4}-\d{2}-\d{2})T/.exec(a.startDateTime || '');
+      const dm = /^(\d{4}-\d{2}-\d{2})(?:T|$)/.exec(a.startDateTime || '');
       if (dm) keys.add(globalRosterKey(a.scheduleId, dm[1]));
       continue;
     }

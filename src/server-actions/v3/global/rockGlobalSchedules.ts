@@ -6,6 +6,7 @@ import {
 } from '@/lib/scheduleCategoryTree';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { icalStartTime, scheduleStartTime } from '@/lib/scheduleOccurrences';
+import { isValidIsoDate } from '@/lib/v3/global/time';
 import type { GlobalSchedule } from '@/lib/v3/global/types';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 
@@ -130,6 +131,18 @@ export async function fetchGlobalScheduleIds(
     }
   }
   return ids;
+}
+
+/**
+ * Returns the earliest Asia/Manila ISO date to expand occurrences from,
+ * clamping `fromDate` forward when the schedule has a later `EffectiveStartDate`.
+ */
+export function effectiveScheduleFromDate(
+  schedule: Pick<GlobalSchedule, 'effectiveStartDate'>,
+  fromDate: string,
+): string {
+  const effStart = schedule.effectiveStartDate ? schedule.effectiveStartDate.slice(0, 10) : null;
+  return effStart && isValidIsoDate(effStart) && effStart > fromDate ? effStart : fromDate;
 }
 
 /**

@@ -260,6 +260,7 @@ describe('Global roster keys', () => {
         [
           { campusId: null, startDateTime: '2026-12-20T18:00:00', scheduleId: 801 },
           { campusId: 1, startDateTime: '2026-12-27T18:00:00', scheduleId: 801 },
+          { campusId: null, startDateTime: '2027-01-03', scheduleId: 801 },
           // Campusless attendance outside Global schedule tree produces no key.
           { campusId: null, startDateTime: '2026-12-20T18:00:00', scheduleId: 999 },
         ],
@@ -267,6 +268,6 @@ describe('Global roster keys', () => {
         new Set(),
         new Set([801]),
       ),
-    ).toEqual(['global:801:2026-12-20', 'global:801:2026-12-27']);
+    ).toEqual(['global:801:2026-12-20', 'global:801:2026-12-27', 'global:801:2027-01-03']);
   });
 });
