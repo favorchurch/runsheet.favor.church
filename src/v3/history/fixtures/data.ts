@@ -44,10 +44,19 @@ export const HISTORY_ENTRIES: V3ChangeLogEntry[] = [
   entry(1, '2026-12-10T10:40:00.000Z', 'Mara Santos', null, 'activity', 'Created from template "Sunday Service".'),
 ];
 
+/** Entries as the app stored them before readable summaries (runsheet#357): database keys and raw HTML. */
+export const RAW_HISTORY_ENTRIES: V3ChangeLogEntry[] = [
+  entry(9, '2026-12-12T23:48:00.000Z', 'Paolo Reyes', ACT.mc2, 'MCTALKINGPOINTS', 'Set MCTALKINGPOINTS on "MC2" to "<ol><li><p>We\'ll be doing something for our </p></li></ol><p></p>"', null, '<ol><li><p>We\'ll be doing something for our </p></li></ol><p></p>'),
+  entry(8, '2026-12-12T23:47:00.000Z', 'Paolo Reyes', ACT.mc2, 'MCTALKINGPOINTS', 'Updated MCTALKINGPOINTS on "MC2"', '<p>a</p>', '<p>ab</p>'),
+  entry(7, '2026-12-12T23:46:30.000Z', 'Paolo Reyes', ACT.mc2, 'MCTALKINGPOINTS', 'Updated MCTALKINGPOINTS on "MC2"', '<p></p>', '<p>a</p>'),
+  entry(6, '2026-12-12T23:30:00.000Z', 'Mara Santos', ACT.sermon, 'ACTIVITYTITLE', 'Updated ACTIVITYTITLE on "Sermon"', '<p>Sermon</p>', '<p>The Sermon</p>'),
+  ...HISTORY_ENTRIES.slice(2),
+];
+
 /** In-memory history: the log above, and every restore write succeeds. Nothing leaves the browser. */
-export function fixtureHistoryClient(): HistoryClient {
+export function fixtureHistoryClient(entries: V3ChangeLogEntry[] = HISTORY_ENTRIES): HistoryClient {
   return {
-    listChanges: async () => ({ success: true, available: true, currentRevision: 5, entries: HISTORY_ENTRIES }),
+    listChanges: async () => ({ success: true, available: true, currentRevision: 9, entries }),
     saveField: async (input) => ({
       status: 'saved',
       itemId: input.itemId,
