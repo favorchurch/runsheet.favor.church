@@ -41,6 +41,7 @@ import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
+import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import {
   collapsedLine,
@@ -136,6 +137,11 @@ export interface ServiceWorkspaceProps {
   live?: LiveService;
   /** "Sun 13 Dec": joins the sub line, left out while running under 600 and from 900 to 1179. */
   date?: string;
+  /**
+   * A Global runsheet (#286): activity times are planned in Manila and shown shifted to the viewer's
+   * zone, with the Manila strip above the activities for a viewer outside Manila.
+   */
+  globalTime?: GlobalViewerTime;
   /** Today's services on the campus (tab entry). The title becomes a picker when there are two or more. */
   services?: readonly TodayChoice[];
   onPickService?: (id: number) => void;
@@ -707,7 +713,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   }, []);
 
   const view = teamView(viewId);
-  const campusName = live?.schedule.campusName ?? props.campus;
+  // A Global runsheet is read on the viewer's clock: planned times shift, and so does the campus clock.
+  const globalTime = props.globalTime;
+  const shift = globalTime?.shiftMinutes ?? 0;
+  const campusName = globalTime?.campusName ?? live?.schedule.campusName ?? props.campus;
   // SPEC 14.8: the tip line and the peek, once for each person, on a touch layout, never during a running service.
   const hint = useActivitiesHint({
     personId: props.personId ?? personFromRoute,
@@ -730,7 +739,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   });
   // T22: what the bulk grid needs from this visit.
   // A running service shows the time row from its start, before the first row while none is past (C12).
-  const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
+  const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', elapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
     () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
     [viewId, gridNow, elapsed, offline],
@@ -1300,7 +1309,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           if (el) rowRefs.current.set(activity.id, el);
           else rowRefs.current.delete(activity.id);
         }}
-        start={formatClock(reorder.previewStart(activity.id) ?? activity.plannedStartMinutes)}
+        start={formatClock((reorder.previewStart(activity.id) ?? activity.plannedStartMinutes) + shift)}
         duration={formatDuration(activity.durationMinutes)}
         title={
           open && change ? (
@@ -1377,7 +1386,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         >
           {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
           <span>
-            <b>Earlier</b> · {earlierSummary(earlier)}
+            <b>Earlier</b> ·{' '}
+            {earlierSummary(
+              shift ? earlier.map((a) => ({ plannedStartMinutes: a.plannedStartMinutes + shift, plannedEndMinutes: a.plannedEndMinutes + shift })) : earlier,
+            )}
           </span>
           <span className="v3-ws-tog">{hideEarlier ? 'Show' : 'Hide'}</span>
         </button>
@@ -1388,12 +1400,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const nowShown = Boolean(clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd);
   // Before the service, the campus time and the first-use tip share one row above the list (Dec 2026
   // prototype). The tip never shows while the service runs, so the time line keeps its place then.
-  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes)) : null;
+  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes + shift)) : null;
   const nowLine =
     clock && nowShown && !tipWithTime ? (
       <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
-        <span>{campusTimeLine(clock.minutes, campusName ?? '', elapsed)}</span>
+        <span>{campusTimeLine(clock.minutes + shift, campusName ?? '', elapsed)}</span>
       </li>
     ) : null;
 
@@ -1432,6 +1444,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </button>
             </div>
           ) : null}
+          {globalTime?.strip ? (
+            <p className="v3-ws-now v3-ws-tz">
+              <ClockIcon aria-hidden="true" className="v3-ic-s" />
+              <span>{globalTime.strip}</span>
+            </p>
+          ) : null}
           {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
           <div className="v3-ws-cols" aria-hidden="true">
             <span>Time</span>
@@ -1451,7 +1469,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </Button>
             </div>
           ) : null}
-          <p className="v3-ws-end">Planned end {formatClock(plannedEnd)}</p>
+          <p className="v3-ws-end">Planned end {globalTime ? formatFavorMinutes(plannedEnd + shift) : formatClock(plannedEnd)}</p>
         </section>
 
         {editing && renderEditor ? (
