@@ -115,6 +115,10 @@ describe('campus-local dates and times', () => {
     expect(rangeError('2026-12-31', '2026-12-01')).toMatch(/before/);
     expect(rangeError('2026-02-30', '2026-03-01')).toMatch(/real/);
     expect(rangeError('12/01/2026', '2026-12-31')).toMatch(/YYYY/);
+    // Impossible months and days return the message instead of throwing a RangeError (#270).
+    expect(rangeError('2026-13-01', '2026-12-31')).toBe('Dates must be real calendar dates.');
+    expect(rangeError('2026-12-01', '2026-12-32')).toBe('Dates must be real calendar dates.');
+    expect(rangeError('2026-00-10', '2026-00-12')).toBe('Dates must be real calendar dates.');
     expect(rangeError('2026-01-01', addIsoDays('2026-01-01', 401))).toMatch(/at most/);
   });
 });
