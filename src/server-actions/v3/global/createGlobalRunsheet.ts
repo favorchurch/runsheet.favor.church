@@ -12,6 +12,8 @@ import {
   formatFavorTimeString,
   globalRunsheetGuid,
   globalTitlePrefix,
+  hasActiveFillToken,
+  isStaleFillToken,
   isValidIsoDate,
   parseGlobalChannelCreator,
 } from '@/lib/v3/global';
@@ -71,13 +73,11 @@ interface ExistingGlobalChannelRow {
   Guid?: string | null;
   Description?: string | null;
   ForeignId?: number | string | null;
+  CreatedDateTime?: string | null;
+  ModifiedDateTime?: string | null;
 }
 
-function hasActiveFillToken(row: Pick<ExistingGlobalChannelRow, 'ForeignId'>): boolean {
-  if (row.ForeignId == null || row.ForeignId === '') return false;
-  const parsed = Number(row.ForeignId);
-  return Number.isSafeInteger(parsed) && parsed > 0;
-}
+const BEING_CREATED_ERROR = 'This Global runsheet is being created. Try again shortly.';
 
 function createFillToken(): number {
   return Math.floor(Math.random() * 0x7fffffff) + 1;
@@ -99,7 +99,7 @@ async function findGlobalChannelByGuid(guid: string): Promise<ExistingGlobalChan
     '/ContentChannels',
     {
       $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Guid eq guid'${guid}'`,
-      $select: 'Id,Name,Guid,Description,ForeignId',
+      $select: 'Id,Name,Guid,Description,ForeignId,CreatedDateTime,ModifiedDateTime',
       $top: 1,
     },
     true,
@@ -113,7 +113,7 @@ async function findGlobalChannelByTitle(title: string): Promise<ExistingGlobalCh
     '/ContentChannels',
     {
       $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${escaped}'`,
-      $select: 'Id,Name,Guid,Description,ForeignId',
+      $select: 'Id,Name,Guid,Description,ForeignId,CreatedDateTime,ModifiedDateTime',
       $top: 1,
     },
     true,
@@ -319,15 +319,22 @@ export async function createGlobalRunsheet(
     }
 
     // 4. Existence check on deterministic Guid (with canonical title fallback) before POSTing.
-    const existing = (await findGlobalChannelByGuid(guid)) ?? (await findGlobalChannelByTitle(title));
-    if (existing) {
-      if (hasActiveFillToken(existing)) {
+    let existing = (await findGlobalChannelByGuid(guid)) ?? (await findGlobalChannelByTitle(title));
+    if (existing && hasActiveFillToken(existing)) {
+      if (!isStaleFillToken(existing)) {
+        return { ok: false, code: 'rock-error', error: BEING_CREATED_ERROR };
+      }
+      // A crashed seed left a half-filled channel behind: roll it back and create afresh.
+      if (!(await rollbackCreatedChannel(Number(existing.Id)))) {
         return {
           ok: false,
           code: 'rock-error',
-          error: 'This Global runsheet is currently being set up by another editor. Please try again in a moment.',
+          error: 'A previous attempt to create this Global runsheet did not finish, and cleanup failed. Please contact an admin before retrying.',
         };
       }
+      existing = null;
+    }
+    if (existing) {
       return {
         ok: true,
         status: 'already-created',
@@ -372,11 +379,7 @@ export async function createGlobalRunsheet(
         if (fillToken !== null && Number(raced.ForeignId) === fillToken) {
           channelId = extractCreatedId(raced.Id);
         } else if (hasActiveFillToken(raced)) {
-          return {
-            ok: false,
-            code: 'rock-error',
-            error: 'This Global runsheet is currently being set up by another editor. Please try again in a moment.',
-          };
+          return { ok: false, code: 'rock-error', error: BEING_CREATED_ERROR };
         } else {
           return {
             ok: true,

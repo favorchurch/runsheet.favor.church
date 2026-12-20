@@ -65,6 +65,11 @@ const GLOBAL_SCHEDULES = [
   },
 ];
 
+/** A Rock org-local (Asia/Manila, UTC+8) timestamp from `ageMs` ago, as Rock serialises it. */
+function rockTimestampAgo(ageMs: number): string {
+  return new Date(Date.now() + 8 * 3_600_000 - ageMs).toISOString().replace('Z', '');
+}
+
 function makeSession(overrides: Record<string, unknown> = {}) {
   return {
     personId: 101,
@@ -697,7 +702,7 @@ describe('createGlobalRunsheet', () => {
     expect(mockRockPatch).toHaveBeenCalledWith('/ContentChannels/620', { ForeignId: null });
   });
 
-  it('returns retryable rock-error instead of already-created while another editor is still seeding', async () => {
+  it('returns retryable rock-error instead of already-created while a fresh fill token is set', async () => {
     const guid = globalRunsheetGuid(801, '2026-12-20');
     mockSession.mockResolvedValue(makeSession());
     mockRockGet.mockImplementation((async (path: string) => {
@@ -711,6 +716,8 @@ describe('createGlobalRunsheet', () => {
             Guid: guid,
             Description: 'Created by First Editor',
             ForeignId: 987654,
+            CreatedDateTime: rockTimestampAgo(60_000),
+            ModifiedDateTime: rockTimestampAgo(60_000),
           },
         ];
       }
@@ -726,8 +733,87 @@ describe('createGlobalRunsheet', () => {
     expect(res).toEqual({
       ok: false,
       code: 'rock-error',
-      error: 'This Global runsheet is currently being set up by another editor. Please try again in a moment.',
+      error: 'This Global runsheet is being created. Try again shortly.',
     });
+    expect(mockRockPost).not.toHaveBeenCalled();
+    expect(mockRockDelete).not.toHaveBeenCalled();
+  });
+
+  it('rolls back a stale fill token left by a crashed seed and creates the runsheet afresh', async () => {
+    const guid = globalRunsheetGuid(801, '2026-12-20');
+    mockSession.mockResolvedValue(makeSession());
+    let stalePresent = true;
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannelItems') return [{ Id: 951 }, { Id: 952 }];
+      if (path === '/ContentChannels') {
+        return stalePresent
+          ? [
+              {
+                Id: 626,
+                Name: 'Global Prayer Night // December 20, 2026 // 6PM',
+                Guid: guid,
+                Description: 'Created by First Editor',
+                ForeignId: 987654,
+                CreatedDateTime: rockTimestampAgo(10 * 60_000),
+                ModifiedDateTime: rockTimestampAgo(6 * 60_000),
+              },
+            ]
+          : [];
+      }
+      return [];
+    }) as never);
+    mockRockDelete.mockImplementation((async (path: string) => {
+      if (path === '/ContentChannels/626') stalePresent = false;
+      return null;
+    }) as never);
+    mockRockPost.mockResolvedValueOnce({ Id: 627 } as never);
+
+    const res = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'empty' },
+    });
+
+    expect(res).toMatchObject({ ok: true, status: 'created', channelId: 627, createdBy: 'Rico Tiongson' });
+    expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannelItems/951', undefined, [404]);
+    expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannelItems/952', undefined, [404]);
+    expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannels/626', undefined, [404]);
+    expect(mockRockPost).toHaveBeenCalledTimes(1);
+    expect(mockRockPost).toHaveBeenCalledWith('/ContentChannels', expect.objectContaining({ Guid: guid }));
+  });
+
+  it('refuses without creating when rolling back a stale fill token fails', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    const guid = globalRunsheetGuid(801, '2026-12-20');
+    mockSession.mockResolvedValue(makeSession());
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannelItems') return [];
+      if (path === '/ContentChannels') {
+        return [
+          {
+            Id: 628,
+            Name: 'Global Prayer Night // December 20, 2026 // 6PM',
+            Guid: guid,
+            ForeignId: 987654,
+            CreatedDateTime: rockTimestampAgo(30 * 60_000),
+          },
+        ];
+      }
+      return [];
+    }) as never);
+    mockRockDelete.mockRejectedValue(new Error('Rock delete failed') as never);
+
+    const res = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'empty' },
+    });
+
+    expect(res).toMatchObject({ ok: false, code: 'rock-error', error: expect.stringContaining('cleanup failed') });
     expect(mockRockPost).not.toHaveBeenCalled();
   });
 
@@ -1133,5 +1219,67 @@ describe('listGlobalEvents and direct channel load access', () => {
       expect(await requireV3ChannelViewAccess(500)).toMatchObject({ allowed: false });
       expect(await assertRunsheetEditAccess(deniedSession, 500)).toMatchObject({ allowed: false });
     }
+  });
+
+  it('treats a channel with an active fill token as not created, for list rows and direct loads', async () => {
+    const guidDec20 = globalRunsheetGuid(801, '2026-12-20');
+    let foreignId: number | null = 424242;
+    const channel = () => ({
+      Id: 700,
+      Name: 'Global Prayer Night // December 20, 2026 // 6PM',
+      Guid: guidDec20,
+      Description: 'Created by Rico Tiongson',
+      ForeignId: foreignId,
+      ContentChannelTypeId: 13,
+    });
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannels') return [channel()];
+      if (path === '/ContentChannels/700') return channel();
+      return [];
+    }) as never);
+
+    const editor = makeSession();
+    const rostered = makeSession({
+      rolesMap: { rosteredViewer: ['global:801:2026-12-20'] },
+      access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] },
+    });
+    const staff = makeSession({ rolesMap: { viewer: ['46'] }, access: { runsheetCampuses: [], runsheetEditCampuses: [] } });
+
+    // While filling: the list select asks for ForeignId and the row reads as not created.
+    for (const session of [editor, rostered, staff]) {
+      mockSession.mockResolvedValue(session);
+      const listed = await listGlobalEvents({ fromDate: '2026-12-20' });
+      expect(listed.ok).toBe(true);
+      if (!listed.ok) continue;
+      const dec20 = listed.events.find((e) => e.manilaDate === '2026-12-20');
+      expect(dec20).toMatchObject({ runsheetId: null, runsheetTitle: null, createdBy: null });
+    }
+    mockSession.mockResolvedValue(editor);
+    const editorList = await listGlobalEvents({ fromDate: '2026-12-20' });
+    expect(editorList).toMatchObject({ ok: true, canCreate: true });
+    expect(mockRockGet).toHaveBeenCalledWith(
+      '/ContentChannels',
+      expect.objectContaining({ $select: expect.stringContaining('ForeignId') }),
+      true,
+    );
+
+    // Direct loads are denied as not found for everyone who could otherwise view it.
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const session of [editor, rostered, staff]) {
+      mockSession.mockResolvedValue(session);
+      expect(await requireV3ChannelViewAccess(700)).toMatchObject({ allowed: false, notFound: true });
+    }
+
+    // Once the token clears the same channel lists and loads normally.
+    foreignId = null;
+    mockSession.mockResolvedValue(editor);
+    const cleared = await listGlobalEvents({ fromDate: '2026-12-20' });
+    expect(cleared.ok && cleared.events.find((e) => e.manilaDate === '2026-12-20')).toMatchObject({
+      runsheetId: 700,
+      createdBy: 'Rico Tiongson',
+    });
+    expect(await requireV3ChannelViewAccess(700)).toMatchObject({ allowed: true, canEdit: true });
   });
 });

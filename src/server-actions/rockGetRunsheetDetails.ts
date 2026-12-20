@@ -6,6 +6,7 @@ import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetColumnMetadata } 
 import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS } from '@/constants/runsheetColumns';
 import { hasGrowRole } from '@/lib/permissions';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
 import { canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchGlobalSchedules } from '@/server-actions/v3/global/rockGlobalSchedules';
@@ -235,6 +236,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
       Id: number;
       Name: string;
       Guid?: string | null;
+      ForeignId?: number | string | null;
       Description?: string;
       ForeignKey?: string;
       ChannelUrl?: string;
@@ -243,6 +245,11 @@ export async function rockGetRunsheetDetails(channelId: number) {
 
     if (!channel) return notFound(channelId, 'missing');
     if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) return notFound(channelId, 'not-runsheet');
+
+    // A Global channel still carrying its fill token is partially seeded: not found until it clears.
+    if (isGlobalRunsheetTitle(channel.Name) && hasActiveFillToken(channel)) {
+      return notFound(channelId, 'filling');
+    }
 
     // Defense in depth: the channel list already scopes by campus, but this
     // blocks a direct/shared link to a channel outside the user's campus too.
