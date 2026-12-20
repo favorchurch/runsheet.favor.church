@@ -61,6 +61,22 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
   });
 
+  it('shows the toggles to a planner during a running service, with no read-first in the way (Rico, 2026-12-20)', async () => {
+    const live = {
+      phase: 'running',
+      readFirst: false,
+      editing: true,
+      setEditing: () => undefined,
+      clock: null,
+      schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
+    } as unknown as ServiceWorkspaceProps['live'];
+    setup({ live });
+    const group = await toggles();
+    expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
+    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+  });
+
   it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
     const group = await toggles();
@@ -126,6 +142,8 @@ describe('compare with more than two services a day, and opening a compared serv
 
   beforeEach(() => {
     jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+    window.sessionStorage.clear();
+    window.history.replaceState(null, '', '/services/3301');
   });
   afterEach(() => jest.restoreAllMocks());
 
@@ -139,12 +157,12 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(within(screen.getByRole('table').querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(4);
   });
 
-  it('opens a compared service in the app from its heading, after sending unsaved values', async () => {
+  it('opens a compared service in the app from its Edit icon, after sending unsaved values', async () => {
     const { navigate, flushSaves } = diffSetup();
     await compareAll();
-    fireEvent.click(screen.getByRole('link', { name: 'Open 4PM to edit' }));
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
     expect(flushSaves).toHaveBeenCalledTimes(1);
-    expect(navigate).toHaveBeenCalledWith('/services/3303');
+    expect(navigate).toHaveBeenCalledWith(expect.stringMatching(/^\/services\/3303\?back=\w+$/));
     expect(flushSaves.mock.invocationCallOrder[0]).toBeLessThan(navigate.mock.invocationCallOrder[0]);
   });
 
@@ -153,8 +171,8 @@ describe('compare with more than two services a day, and opening a compared serv
     await compareAll();
     const time = screen.getAllByRole('link', { name: /, open Sermon in 6:30PM$/ })[0];
     fireEvent.click(time);
-    expect(navigate).toHaveBeenCalledWith(time.getAttribute('href'));
     expect(time.getAttribute('href')).toMatch(/^\/services\/3304\?activity=\d+$/);
+    expect(navigate).toHaveBeenCalledWith(expect.stringMatching(new RegExp('^' + time.getAttribute('href')!.replace('?', '\\?') + '&back=\\w+$')));
   });
 
   it("opens the activity's editor over compare from this service's own time; Close returns to the same table (issue 342)", async () => {

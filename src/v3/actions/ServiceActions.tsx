@@ -3,7 +3,6 @@
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
-  ArrowsRightLeftIcon,
   DocumentDuplicateIcon,
   ShareIcon,
   TrashIcon,
@@ -16,8 +15,6 @@ import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { Button, Toast, type MenuItem } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { useOnline } from '@/v3/workspace/useOnline';
-import { serviceHref } from './CompareTable';
-import { CompareView } from './CompareView';
 import { useCompareSet, type CompareSet } from './useCompareSet';
 import { CopyRowsSheet } from './CopyRowsSheet';
 import { DeleteServiceSheet } from './DeleteServiceSheet';
@@ -29,7 +26,7 @@ import { serviceShareUrl } from './shareLink';
 import { SongSheet } from './SongSheet';
 import type { ServiceActionsApi } from './types';
 
-export type ActionSheet = 'share' | 'export' | 'duplicate' | 'compare' | 'copy' | 'delete';
+export type ActionSheet = 'share' | 'export' | 'duplicate' | 'copy' | 'delete';
 
 export interface SongRef {
   id: number | string;
@@ -43,9 +40,10 @@ export interface ServiceActionParts {
   moreItems: MenuItem[];
   headerTools: ReactNode;
   openSong: (song: SongRef) => void;
-  /** Opens the full-screen compare (any day or campus). */
-  openCompare: () => void;
-  /** The workspace's own compare: the same-day toggles in its second bar (issue 303, Rico's compare R4). */
+  /**
+   * The workspace's own compare: the same-day toggles in its second bar (issue 303, Rico's compare R4),
+   * the only way into compare (issue 330 removed the separate Compare services page).
+   */
   compare: CompareSet;
 }
 
@@ -71,7 +69,7 @@ export interface ServiceActionsHostProps {
   navigate?: (href: string) => void;
   /**
    * T21: a planner reading a running service (SPEC 13.4, R4). The menu keeps Share, Export PDF,
-   * Version history, Duplicate and Compare, then says "Turn on Edit for more actions."
+   * Version history and Duplicate, then says "Turn on Edit for more actions."
    */
   readFirst?: boolean;
   /** T21: the Runsheet tab under 900 ends the menu with Account (SPEC 13.1, R6). */
@@ -82,9 +80,8 @@ export interface ServiceActionsHostProps {
 }
 
 const TOAST_MS = 6000;
-/** The wide layout breakpoint (SPEC section 4). */
-const WIDE_MIN_WIDTH = 1180;
-const WIDE_QUERY = `(min-width: ${WIDE_MIN_WIDTH}px)`;
+/** Share is a header button from 900 (issue 330: the first header bar); under that it is in More. */
+const DESKTOP_QUERY = `(min-width: ${NARROW_MAX_WIDTH + 1}px)`;
 const NARROW_QUERY = `(max-width: ${NARROW_MAX_WIDTH}px)`;
 export const TURN_ON_EDIT = 'Turn on Edit for more actions.';
 const NEEDS_CONNECTION = 'Needs a connection';
@@ -116,17 +113,18 @@ function needsConnection(label: string, offline: boolean): ReactNode {
 }
 
 /**
- * Service actions: Share (link and QR), Export PDF, Duplicate, Compare, Copy changes, Delete and the
- * song sheet. Controls a person cannot use are not rendered: viewers get Share and Export PDF only.
- * Share is a header button at 1180 and up and a More menu entry below. Everything except Share needs
- * a connection and says so when offline.
+ * Service actions: Share (link and QR), Export PDF, Duplicate, Copy changes, Delete and the song
+ * sheet. Controls a person cannot use are not rendered: viewers get Share and Export PDF only.
+ * Share is a header button at 900 and up and a More menu entry below. Everything except Share needs
+ * a connection and says so when offline. Compare is not here: the same-day toggles in the workspace's
+ * second bar are its one way in (issue 330).
  */
 export function ServiceActionsHost(props: ServiceActionsHostProps) {
   const { plan, api, children } = props;
   const online = useOnline();
   const offline = props.offline ?? !online;
-  // Share sits in the header at 1180 and up and leaves the menu.
-  const wide = useMedia(WIDE_QUERY);
+  // Share sits in the header at 900 and up and leaves the menu.
+  const desktop = useMedia(DESKTOP_QUERY);
   const narrow = useMedia(NARROW_QUERY);
   const now = useMemo(() => props.now ?? new Date(), [props.now]);
   const navigate = props.navigate ?? ((href: string) => window.location.assign(href));
@@ -152,7 +150,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   };
 
   const items: MenuItem[] = [];
-  if (!wide) items.push({ id: 'share', label: 'Share', icon: icon(ShareIcon), onSelect: open('share') });
+  if (!desktop) items.push({ id: 'share', label: 'Share', icon: icon(ShareIcon), onSelect: open('share') });
   items.push({
     id: 'pdf',
     label: needsConnection('Export PDF', offline),
@@ -161,15 +159,8 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
     onSelect: open('export'),
   });
   items.push(...(props.extraItems ?? []));
-  // Issue 300: compare is read only, so everyone who can read this runsheet gets it, not only editors.
-  const compareItem: MenuItem = { id: 'compare', label: needsConnection('Compare with another service', offline), icon: icon(ArrowsRightLeftIcon), disabled: offline, onSelect: open('compare') };
   if (canEdit) {
-    items.push(
-      { id: 'duplicate', label: needsConnection('Duplicate', offline), icon: icon(DocumentDuplicateIcon), disabled: offline, separatorBefore: true, onSelect: open('duplicate') },
-      compareItem,
-    );
-  } else {
-    items.push({ ...compareItem, separatorBefore: true });
+    items.push({ id: 'duplicate', label: needsConnection('Duplicate', offline), icon: icon(DocumentDuplicateIcon), disabled: offline, separatorBefore: true, onSelect: open('duplicate') });
   }
   if (readFirst) {
     // A caption, not an action: it stays reachable with the arrow keys so it is read.
@@ -195,7 +186,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
 
   return (
     <>
-      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), openCompare: open('compare'), compare })}
+      {children({ moreItems: items, headerTools, openSong: (ref) => setSong(ref), compare })}
 
       {sheet === 'share' ? <ShareSheet url={serviceShareUrl(plan.channelId, props.origin ?? APP_URL)} onClose={close} /> : null}
       {sheet === 'export' ? (
@@ -217,9 +208,6 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
             navigate(`/services/${id}`);
           }}
         />
-      ) : null}
-      {sheet === 'compare' ? (
-        <CompareView plan={plan} api={api} now={now} view={props.view} offline={offline} onClose={close} onOpen={(id, activityId) => navigate(serviceHref(id, activityId))} />
       ) : null}
       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
       {canEdit && !readFirst && sheet === 'delete' ? (

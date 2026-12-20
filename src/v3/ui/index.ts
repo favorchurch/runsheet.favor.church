@@ -3,7 +3,7 @@ export { cx } from './cx';
 export { Dialog, type DialogProps } from './Dialog';
 export { Select, Stepper, TextArea, TextField } from './Field';
 export { getTabbable } from './focus';
-export { SidebarIcon } from './icons';
+export { PanelRightIcon, SidebarIcon } from './icons';
 export { LOGO, RunsheetIcon, RunsheetLockup } from './Logo';
 export { Menu, type MenuItem, type MenuProps } from './Menu';
 export { MiniLoading } from './MiniLoading';

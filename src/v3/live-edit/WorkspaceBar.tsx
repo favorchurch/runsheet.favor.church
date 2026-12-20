@@ -59,6 +59,11 @@ export interface WorkspaceBarProps {
   onFinish: () => void;
   /** Edit and Finish editing share one position; focus follows it across the swap. */
   toggleRef?: Ref<HTMLButtonElement>;
+  /**
+   * Issue 330: the right column's details toggle, the bar's last item at 1180 and up (after a divider).
+   * Without it, or under 1180, there is none.
+   */
+  details?: ReactNode;
 }
 
 /**
@@ -91,23 +96,27 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
 
 /**
  * The workspace bar (SPEC 13.3), the one place for workspace mode. Under 900 it is the second row
- * of the dark header while editing; at 900 and up it sits in the header row between the sync chip and
- * Share, in one fixed height in every state. Reading a running service under 900 moves to ReadingRow
+ * of the dark header while editing; at 900 and up it is the header's second bar (issue 330), 48 high
+ * in every state, with the right column's details toggle at its end from 1180. Reading a running service under 900 moves to ReadingRow
  * (14.21 T4), so the header is not taller for it. Planners get it in full; view-only people get only the
  * Timeline / Table switch ('view', #305). Issue 303: the same-day compare toggles lead it, and Timeline
  * and Bulk edit are two icons at its end; the row scrolls sideways rather than wrap.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, compare, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
+  const end = details ? <DetailsSlot>{details}</DetailsSlot> : null;
   if (state === 'read') {
     return (
       <div className="v3-wsbar" data-state="read">
         <ReadControls presence={presence} onEdit={onEdit} toggleRef={toggleRef} />
+        {end}
       </div>
     );
   }
   const toggles = compare && compare.toggles.length > 0 ? compare : null;
   const comparing = Boolean(compare?.active);
+  // Only the details toggle: the bar is shown from 1180, where that toggle is (issue 330).
+  const onlyDetails = !toggles && !onLayoutChange && !presence && (state === 'view' || state === 'edit');
   // A layout icon also leaves compare: while comparing neither is pressed.
   const pick = (next: WorkspaceLayoutMode) => {
     if (comparing) compare?.clear();
@@ -145,10 +154,11 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
     </>
   );
   return (
-    <div className="v3-wsbar" data-state={state} data-compare={toggles ? '' : undefined}>
+    <div className="v3-wsbar" data-state={state} data-compare={toggles ? '' : undefined} data-only-details={onlyDetails || undefined}>
       {/* With many services the toggles, presence and layout icons scroll sideways in one row;
-          Finish editing stays outside that part, so it is always on screen. */}
+          Finish editing and the details toggle stay outside that part, so they are always on screen. */}
       {toggles ? <div className="v3-wsbar-scroll">{parts}</div> : parts}
+      {end}
       {state === 'live-edit' ? (
         <Button ref={toggleRef} variant="primary" className="v3-wsbar-done" aria-label="Finish editing and return to reading" onClick={onFinish}>
           <span>
@@ -157,6 +167,16 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** The divider and the details toggle at the bar's end (issue 330); the stylesheet shows them from 1180. */
+function DetailsSlot({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <span className="v3-wsbar-div" aria-hidden="true" />
+      {children}
+    </>
   );
 }
 

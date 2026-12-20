@@ -246,7 +246,53 @@
   --home-card-pad: 20px;
   --home-panel-max: 760px;
   --home-track-display: -0.035em;
+
+  /* Desktop workspace and tighter timeline (issue 330, Gold Stamped Rev 1) */
+  /* two header bars at 900 and up: 60 and 48, the second bar's chips 36 */
+  --ws-bar1-h: 60px;
+  --ws-bar2-h: 48px;
+  --ws-chip-h: 36px;
+  /* the right column: 320 from 1180 to 1439, 400 from 1440 (--side stays 400 for every other surface) */
+  --ws-side-mid: 320px;
+  /* the campus time strip above the timeline */
+  --ws-now-h: 36px;
+  /* timeline rows: top and bottom padding and the column gap at each text size, Smallest to Largest */
+  --row-pad-n3: 5px;
+  --row-pad-n2: 6px;
+  --row-pad-n1: 7px;
+  --row-pad-0: 8px;
+  --row-pad-p1: 8px;
+  --row-pad-p2: 9px;
+  --row-pad-p3: 10px;
+  --row-gap-n3: 8px;
+  --row-gap-n2: 9px;
+  --row-gap-n1: 10px;
+  --row-gap-0: 12px;
+  /* the time column's floor: 58 on wide layouts, 56 under 600 */
+  --tc-time-min: 58px;
+  --tc-time-min-phone: 56px;
+  --tc-time-col-phone: 80px;
+  /* the Edit icon beside a compared service's time, and its tooltip */
+  --cmp-edit: 32px;
+  --cmp-edit-ic: 18px;
+  --tip-r: 4px;
+  --tip-gap: 6px;
+  --tip-delay: 400ms;
+  /* "You were here": the bar on the band compare was left from */
+  --cmp-here-bar: 4px;
 }
+
+/* Issue 330: row padding and gap step with the Runsheet text size (the size itself is in type-controls.css). */
+.v3 {
+  --row-pad: var(--row-pad-0);
+  --row-gap: var(--row-gap-0);
+}
+html[data-tc-size='-3'] .v3 { --row-pad: var(--row-pad-n3); --row-gap: var(--row-gap-n3); }
+html[data-tc-size='-2'] .v3 { --row-pad: var(--row-pad-n2); --row-gap: var(--row-gap-n2); }
+html[data-tc-size='-1'] .v3 { --row-pad: var(--row-pad-n1); --row-gap: var(--row-gap-n1); }
+html[data-tc-size='1'] .v3 { --row-pad: var(--row-pad-p1); }
+html[data-tc-size='2'] .v3 { --row-pad: var(--row-pad-p2); }
+html[data-tc-size='3'] .v3 { --row-pad: var(--row-pad-p3); }
 
 /* var() resolves where the custom property is declared, so the stacks live on the element that
    carries the next/font variable classes (the V3 root, see src/app/dev/v3/layout.tsx). */

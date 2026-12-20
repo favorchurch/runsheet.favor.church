@@ -78,6 +78,11 @@ export interface CompareSet {
   remove: (channelId: number) => void;
   /** Turns compare off: every other service leaves. */
   clear: () => void;
+  /**
+   * Puts back a compare that was left (issue 330, Back to compare): these services, in this order, read
+   * afresh. It needs no listing, so it starts at once.
+   */
+  restore: (services: readonly CompareService[]) => void;
   /** Reads a service again after it failed. */
   retry: (channelId: number) => void;
   /** A song's title once it has been read ('' until then). */
@@ -192,6 +197,14 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     [plan.channelId],
   );
   const clear = useCallback(() => setSlots((prev) => (prev.length > 1 ? prev.filter((slot) => slot.service.channelId === plan.channelId) : prev)), [plan.channelId]);
+  const restore = useCallback(
+    (others: readonly CompareService[]) => {
+      const made = others.filter((service, index) => service.channelId !== plan.channelId && others.findIndex((s) => s.channelId === service.channelId) === index).slice(0, COMPARE_MAX - 1);
+      setSlots([{ service: self, status: 'ready', plan }, ...made.map((service): CompareSlot => ({ service, status: 'loading' }))]);
+      for (const service of made) read(service);
+    },
+    [plan, self, read],
+  );
   const retry = useCallback(
     (channelId: number) => {
       const slot = slots.find((s) => s.service.channelId === channelId);
@@ -262,6 +275,7 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     add,
     remove,
     clear,
+    restore,
     retry,
     songTitle,
     services,

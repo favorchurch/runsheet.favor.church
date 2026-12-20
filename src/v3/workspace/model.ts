@@ -86,6 +86,33 @@ export function isRelevant(activity: Pick<PlanActivity, 'people' | 'teamNotes'>,
   return teamNoteText(activity, view) !== '';
 }
 
+/**
+ * A note as one line for the wide row's notes column (issue 330): plain text, its lines and bullets
+ * joined with " · ". A link-only note reads as its address.
+ */
+export function noteLine(html: string): string {
+  const lines = htmlToPlainText(html || '')
+    .split('\n')
+    .map((line) => line.replace(/^\s*(?:[-•*]\s+)/, '').replace(/\s+/g, ' ').trim())
+    .filter(Boolean);
+  return lines.length > 0 ? lines.join(' · ') : extractCellUrl(html || '').url || '';
+}
+
+/** The team views whose note an activity has, in the fixed team order (Band, Screens, Broadcast, Lighting, Audio). */
+export function teamsWithNotes(activity: Pick<PlanActivity, 'teamNotes'>): string[] {
+  return TEAM_VIEWS.filter((view) => view.columnKey && teamNoteText(activity, view) !== '').map((view) => view.label);
+}
+
+/** What the wide row's notes column shows for a view (issue 330): MC talking points are the activity's Detail. */
+export const MC_TALKING_POINTS = 'MC talking points';
+
+/** The notes column's label: "Notes" for All, "MC talking points" for Platform, "Band notes" for a team. */
+export function notesColumnLabel(view: TeamView): string {
+  if (view.id === 'all') return 'Notes';
+  if (view.id === 'platform') return MC_TALKING_POINTS;
+  return `${view.label} notes`;
+}
+
 export type CollapsedLine =
   | { kind: 'team'; label: string; text: string }
   | { kind: 'songs'; text: string }
