@@ -12,6 +12,9 @@ import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspac
 
 configure({ asyncUtilTimeout: 5000 });
 
+// The workspace keeps its view in the address (issue 336): one test's compare must not open the next.
+beforeEach(() => window.history.replaceState(null, '', '/'));
+
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
 const ELEVEN = 'MNL Sunday Service · 11:00 AM · today';
 

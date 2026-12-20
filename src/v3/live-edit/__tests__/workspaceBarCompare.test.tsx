@@ -23,6 +23,8 @@ function set(active: boolean): CompareSet {
     clear: jest.fn(),
     restore: jest.fn(),
     retry: jest.fn(),
+    apply: jest.fn(),
+    settling: false,
     songTitle: () => '',
     services: [],
     listing: 'ready',
