@@ -56,6 +56,14 @@ export function typedCharacter(event: { key: string; ctrlKey: boolean; metaKey: 
   return event.key.length === 1 ? event.key : null;
 }
 
+/**
+ * The text waiting for a text cell's editor to come up: keys pressed on the same cell before then all go in, in
+ * order; a different cell starts afresh. Null when there is none.
+ */
+export function pendingText(pending: string | null, text: string | undefined, sameCell: boolean): string | null {
+  return ((sameCell ? (pending ?? '') : '') + (text ?? '')) || null;
+}
+
 export const DURATION_HINT = 'Use 2, 2:30 or 1:02:30.';
 
 /**

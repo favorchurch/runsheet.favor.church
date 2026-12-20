@@ -28,7 +28,7 @@ import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
-import { DURATION_HINT, moveCell, parseDuration, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
+import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
 import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
@@ -207,7 +207,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         return true;
       }
       // Keys pressed before the editor is up all go in, in order.
-      typed.current = (again ? (typed.current ?? '') : '') + (options.text ?? '') || null;
+      typed.current = pendingText(typed.current, options.text, again);
       return true;
     }
     // An input opens at once, inside the tap or key press: a phone raises its keyboard only then.

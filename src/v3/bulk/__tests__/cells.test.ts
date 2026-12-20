@@ -1,4 +1,4 @@
-import { DURATION_HINT, moveCell, parseDuration, selectionMove, typedCharacter } from '../cells';
+import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter } from '../cells';
 
 const size = { rows: 3, cols: 4 };
 
@@ -68,5 +68,20 @@ describe('parseDuration (A5)', () => {
 
   it('names the three forms in its message', () => {
     expect(DURATION_HINT).toBe('Use 2, 2:30 or 1:02:30.');
+  });
+});
+
+describe('pendingText', () => {
+  it('keeps every key pressed on the same cell before its editor is up, in order', () => {
+    expect(pendingText(null, 'a', false)).toBe('a');
+    expect(pendingText('a', 'b', true)).toBe('ab');
+    expect(pendingText('ab', undefined, true)).toBe('ab');
+  });
+
+  it('starts afresh on another cell, and holds nothing when nothing was typed', () => {
+    expect(pendingText('ab', 'c', false)).toBe('c');
+    expect(pendingText('ab', undefined, false)).toBeNull();
+    expect(pendingText(null, undefined, true)).toBeNull();
+    expect(pendingText('', '', true)).toBeNull();
   });
 });
