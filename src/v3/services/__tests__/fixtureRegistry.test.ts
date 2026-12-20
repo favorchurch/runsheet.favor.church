@@ -21,6 +21,7 @@ import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
+import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 
 describe('fixture registry', () => {
@@ -50,6 +51,7 @@ describe('fixture registry', () => {
     eventFormFixtures,
     rosterLeaderFixtures,
     rosterLeaderEditFixtures,
+    rosterViewerFixtures,
     n267Fixtures,
   };
 
@@ -100,6 +102,12 @@ describe('fixture registry', () => {
   it('serves the leader editor renders the visual gate captures', () => {
     expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused', 'RL-quick-picker', 'RL-quick-actions', 'RL-team-editing', 'RL-member-editing', 'RL-member-blackout', 'RL-independent']));
     for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
+  });
+
+  it('serves the read-only Team grid renders V335-vol1 to V335-mine', () => {
+    const ids = ['V335-vol1', 'V335-vol2', 'V335-staff', 'V335-leader', 'V335-next', 'V335-prev', 'V335-loading', 'V335-empty', 'V335-error', 'V335-offline', 'V335-mine'];
+    expect(Object.keys(rosterViewerFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(rosterViewerFixtures[id]);
   });
 
   it('serves the contextual Runsheet tab renders N267-services, -upcoming, -live, -ended and the collapsed rails', () => {

@@ -1,0 +1,147 @@
+/*
+ * Read-only Team grid for viewers (#335): a 24px photo or initials in each entry, muted Declined,
+ * the six-week pager and the View only label. The matrix itself is the leader's (leader.css).
+ * Tokens only. Selectors start at .v3 and sit one class above the leader's filter-row rules so they
+ * win whatever the load order.
+ */
+
+/* ---------- entries ---------- */
+.v3 .pv-entry {
+  display: grid;
+  grid-template-columns: var(--av-s) minmax(0, 1fr);
+  column-gap: var(--s2);
+  row-gap: 2px;
+  align-items: center;
+}
+.v3 .pv-entry > .pv-av {
+  grid-row: 1 / span 2;
+  align-self: start;
+  margin-top: 1px;
+}
+.v3 .pv-entry > .v3-tag {
+  grid-column: 2;
+  justify-self: start;
+}
+.v3 .pv-av {
+  width: var(--av-s);
+  height: var(--av-s);
+  border-radius: var(--r-round);
+  background: var(--sunk);
+  color: var(--muted);
+  font-size: var(--t-2xs);
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex: none;
+  letter-spacing: 0;
+}
+.v3 .pv-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.v3 .pv-name {
+  min-width: 0;
+}
+/* Viewer columns are 160px (leader 132px) so a photo, name and status fit without wrapping most names. */
+.v3 .pv-grid thead .v3-lr-time {
+  min-width: calc(var(--s7) * 3 + var(--s4));
+}
+
+/* Declined: still listed, muted. Grey name and photo, a quiet tag, never red. */
+.v3 .pv-declined .pv-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .pv-declined .pv-av {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+.v3 .pv-declined .v3-tag {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-lr-gap .pv-declined .v3-tag,
+.v3 .v3-lr-gap .pv-declined .pv-name {
+  color: var(--muted);
+}
+.v3 .pv-open {
+  color: var(--accent-text);
+  font-weight: 700;
+}
+
+/* ---------- tabs row: the read-only marker ---------- */
+.v3 .pv-tabs {
+  align-items: center;
+}
+.v3 .pv-ro {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (max-width: 599px) {
+  .v3 .v3-lr-tabs.pv-tabs {
+    justify-content: flex-start;
+    gap: var(--s5);
+  }
+}
+
+/* ---------- filter row: team and the six-week pager ---------- */
+.v3 .pv-pager {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: none;
+}
+.v3 .v3-lr-filters .pv-pager .v3-btn-icon {
+  width: var(--touch);
+  min-width: var(--touch);
+  height: var(--touch);
+  padding: 0;
+  justify-content: center;
+}
+.v3 .pv-win {
+  min-width: calc(var(--s7) * 2 + var(--s4));
+  text-align: center;
+  font-weight: 700;
+  font-size: var(--t-m);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.v3 .v3-lr-filters .pv-today {
+  border-color: transparent;
+  background: transparent;
+  padding: 0 var(--s1);
+  min-width: 0;
+  font-weight: 400;
+  color: var(--link);
+}
+.v3 .pv-team-static {
+  flex: 1;
+  max-width: calc(var(--s7) * 5 + var(--s1) * 5);
+  min-width: 0;
+  font-weight: 700;
+  font-size: var(--t-b);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@container (max-width: 490px) {
+  .v3 .pv-win {
+    min-width: 0;
+    font-size: var(--t-s);
+    padding: 0 2px;
+  }
+  .v3 .pv-pager {
+    gap: 0;
+  }
+  .v3 .v3-lr-filters .pv-today {
+    font-size: var(--t-s);
+  }
+}
