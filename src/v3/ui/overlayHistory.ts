@@ -55,6 +55,33 @@ function ownState(): Record<string, unknown> {
   return rest;
 }
 
+/** The pathname of an href: an overlay belongs to its page, whatever the query says (views, Roster tabs). */
+function pageOf(href: string): string {
+  return new URL(href, 'http://runsheet.local').pathname;
+}
+
+/**
+ * A history state to push for a new step taken while an overlay is open: without the overlay's mark, so
+ * the new entry is a page step and the overlay's close never steps back over it.
+ */
+export function withoutOverlay(state: unknown): Record<string, unknown> {
+  const rest: Record<string, unknown> = state && typeof state === 'object' ? { ...(state as Record<string, unknown>) } : {};
+  delete rest[OVERLAY_KEY];
+  return rest;
+}
+
+/**
+ * The current entry stops being the open overlay's (a feature marks it as a place to come back to, as
+ * leaving compare does): the mark goes, and the overlay's close no longer steps back.
+ */
+export function releaseOverlayEntry(): void {
+  const at = stateOf()[OVERLAY_KEY];
+  if (typeof at !== 'string') return;
+  const entry = stack.find((item) => item.id === at);
+  if (entry) entry.handedOver = true;
+  window.history.replaceState(withoutOverlay(window.history.state), '', window.location.href);
+}
+
 function markStep() {
   overlayStep = true;
   window.dispatchEvent(new Event(OVERLAY_STEP_EVENT));
@@ -89,12 +116,13 @@ function onPop() {
   }
   const at = stateOf()[OVERLAY_KEY];
   const here = window.location.href;
+  const page = pageOf(here);
   let closed = false;
   let samePage = false;
   // Every overlay above the entry Back arrived at closes, innermost first.
   while (stack.length > 0 && stack[stack.length - 1].id !== at) {
     const top = stack[stack.length - 1];
-    if (top.href === here && !top.canClose()) {
+    if (pageOf(top.href) === page && !top.canClose()) {
       // It refuses to close (a save is running): it keeps its entry, so the next Back still closes it.
       window.history.pushState({ ...ownState(), [OVERLAY_KEY]: top.id }, '', here);
       samePage = true;
@@ -104,7 +132,7 @@ function onPop() {
     top.popped = true;
     top.close();
     closed = true;
-    if (top.href === here) samePage = true;
+    if (pageOf(top.href) === page) samePage = true;
   }
   // A Back that left the page (the header arrow going past an open overlay) is a real step, not an overlay one.
   if (samePage) {
@@ -134,8 +162,8 @@ export function listen() {
 
 /** How many overlays are open on this page: a Back that should leave the page steps past their entries. */
 export function openOverlayCount(): number {
-  const here = window.location.href;
-  return stack.filter((entry) => entry.href === here && !entry.popped).length;
+  const page = pageOf(window.location.href);
+  return stack.filter((entry) => pageOf(entry.href) === page && !entry.popped && !entry.handedOver).length;
 }
 
 /**

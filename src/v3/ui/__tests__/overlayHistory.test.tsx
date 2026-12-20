@@ -5,7 +5,15 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { StrictMode, useState } from 'react';
 import { Dialog } from '../Dialog';
-import { isOverlayStep, leavingWithOverlay, OVERLAY_KEY, useOverlayHistory } from '../overlayHistory';
+import {
+  isOverlayStep,
+  leavingWithOverlay,
+  openOverlayCount,
+  OVERLAY_KEY,
+  releaseOverlayEntry,
+  useOverlayHistory,
+  withoutOverlay,
+} from '../overlayHistory';
 
 const tick = () => act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
 const back = async () => {
@@ -190,5 +198,53 @@ describe('Back closes the top overlay (issue 342)', () => {
     await back();
     expect(screen.queryByText('B open')).not.toBeInTheDocument();
     expect(marked()).toBeUndefined();
+  });
+});
+
+describe('steps other features take while an overlay is open (review of #376)', () => {
+  it('a view pushed while the editor is open is not undone when the editor closes', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    act(() => {
+      window.history.pushState(withoutOverlay(window.history.state), '', '/services/1?view=bulk');
+    });
+    expect(marked()).toBeUndefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    await tick();
+    expect(window.location.search).toBe('?view=bulk');
+    // Back steps over the editor's old entry to the page under it.
+    await back();
+    await tick();
+    expect(window.location.search).toBe('');
+    expect(marked()).toBeUndefined();
+  });
+
+  it('an entry released from the overlay is landed on by Back, not stepped over', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    act(() => {
+      releaseOverlayEntry();
+      window.history.replaceState(window.history.state, '', '/services/1?compare=k1');
+    });
+    expect(marked()).toBeUndefined();
+    expect(openOverlayCount()).toBe(0);
+    act(() => {
+      window.history.pushState(null, '', '/services/2');
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    await tick();
+    expect(window.location.pathname).toBe('/services/2');
+    await back();
+    await tick();
+    expect(window.location.pathname + window.location.search).toBe('/services/1?compare=k1');
+  });
+
+  it('counts an open overlay after its page rewrote the query', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    act(() => {
+      window.history.replaceState(window.history.state, '', '/services/1?tab=team');
+    });
+    expect(openOverlayCount()).toBe(1);
   });
 });

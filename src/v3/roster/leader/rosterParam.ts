@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef } from 'react';
-import { isOverlayStep } from '@/v3/ui/overlayHistory';
+import { isOverlayStep, withoutOverlay } from '@/v3/ui/overlayHistory';
 import type { LeaderView } from './types';
 import type { LeaderRoster } from './useLeaderRoster';
 
@@ -77,7 +77,8 @@ export function rosterPlace(leader: Pick<LeaderRoster, 'view' | 'campus' | 'team
 }
 
 function write(method: 'pushState' | 'replaceState', place: RosterAddress) {
-  window.history[method](window.history.state, '', window.location.pathname + withRoster(window.location.search, place) + window.location.hash);
+  const entry = method === 'pushState' ? withoutOverlay(window.history.state) : window.history.state;
+  window.history[method](entry, '', window.location.pathname + withRoster(window.location.search, place) + window.location.hash);
 }
 
 /** Keeps the address and the leader views in step. Leaders only: nothing happens until the views show. */

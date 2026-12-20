@@ -235,6 +235,20 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
   });
 
+  it('keeps the timeline when compare is turned off with the editor open: its close does not step back over the view change (review of #376)', async () => {
+    window.history.replaceState(null, '', '/services/1');
+    diffSetup();
+    const group = await compareAll();
+    expect(window.location.search).toContain('view=compare');
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
+    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER(time) + ' from compare' }));
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(window.location.search).not.toContain('view=compare');
+    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+  });
+
   it("leaves compare at the activity from this service's own time for a view-only person", async () => {
     const { navigate } = diffSetup({}, false);
     await compareAll();
