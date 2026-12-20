@@ -8,7 +8,6 @@ import '../actions.css';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
-import { CompareView } from '../CompareView';
 import { useCompareSet } from '../useCompareSet';
 import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from './compareDiff';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
@@ -73,51 +72,9 @@ export function M41CopyChanges() {
   return <Screen sheet="copy" />;
 }
 
-/** D11 "Compare" (issue 300): the full-screen compare, opened with this service and the picker. */
-export function D11Compare() {
-  return <Screen sheet="compare" />;
-}
-
-/**
- * D11 diff (issue 323): Compare on the design fixture. Query as the prototype: with=b,c (services
- * after 9AM: b 11AM, c 4PM, d 6:30PM, e last week, f BNE),
- * s=loading|failed|same, y=scroll px.
- */
-export function D11CompareDiff() {
-  const [query, setQuery] = useState<URLSearchParams | null>(null);
-  useEffect(() => setQuery(new URLSearchParams(window.location.search)), []);
-  const plan = useMemo(() => diffSourcePlan(), []);
-  const ids = useMemo(() => {
-    const letters = (query?.get('with') ?? 'b').split(',').filter(Boolean);
-    return letters.map((x) => DIFF_SERVICES['abcdef'.indexOf(x)]?.channelId).filter((id): id is number => Boolean(id));
-  }, [query]);
-  const state = (query?.get('s') ?? '') as '' | 'loading' | 'failed' | 'same';
-  const api = useMemo(() => diffServiceApi(state, ids[0]), [state, ids]);
-  useEffect(() => {
-    const y = Number(query?.get('y'));
-    if (!y) return;
-    const timer = window.setTimeout(() => document.querySelector('.v3-cmp-body')?.scrollTo(0, y), 400);
-    return () => window.clearTimeout(timer);
-  }, [query]);
-  if (!query) return null;
-  return (
-    <div className="v3">
-      <CompareView
-        plan={plan}
-        api={api}
-        now={FIXTURE_NOW}
-        offline={false}
-        onClose={noNavigation}
-        onOpen={noNavigation}
-        initial={{ with: ids }}
-      />
-    </div>
-  );
-}
-
 /**
  * D11 workspace (Rico: more than two services a day): the workspace's own compare on the design
- * fixture, 9AM with 11AM, 4PM and 6:30PM toggled on. Query with=b,c,d as D11-diff; view=1 for a
+ * fixture, 9AM with 11AM, 4PM and 6:30PM toggled on. Query with=b,c,d (b 11AM, c 4PM, d 6:30PM, e last week, f BNE); view=1 for a
  * view-only person.
  */
 export function D11WorkspaceCompare() {

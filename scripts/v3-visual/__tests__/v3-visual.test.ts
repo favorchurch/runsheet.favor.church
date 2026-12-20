@@ -49,15 +49,15 @@ async function solidPng(width: number, height: number, rgb: [number, number, num
 describe('v3-visual render manifest and directory resolution', () => {
   const manifest = buildRenderManifest();
 
-  it('includes all 88 rev5, 28 batch/wordmark, and 76 rev6 R6 render targets without duplicates', () => {
+  it('includes all 87 rev5 (D11 compare page removed, issue 330), 28 batch/wordmark, and 76 rev6 R6 render targets without duplicates', () => {
     const rev5 = manifest.filter((t) => t.suite === 'rev5');
     const batch = manifest.filter((t) => t.suite === 'batch');
     const rev6 = manifest.filter((t) => t.suite === 'rev6');
 
-    expect(rev5).toHaveLength(88);
+    expect(rev5).toHaveLength(87);
     expect(batch).toHaveLength(28);
     expect(rev6).toHaveLength(76);
-    expect(manifest).toHaveLength(192);
+    expect(manifest).toHaveLength(191);
 
     const ids = manifest.map((t) => t.id);
     expect(new Set(ids).size).toBe(manifest.length);
@@ -536,7 +536,7 @@ describe('v3-visual captureTarget, comparePrototypes, and runCapture', () => {
       const fullAllOpts = parseCaptureArgs(['--out-dir', outDir], tmp, {});
       fullAllOpts.refs = { rev5: fullAllDirRev5, batch: batchDir, rev6: fullAllDirRev6 };
       const fullAllSummary = await runCapture(fullAllOpts, { launchBrowser: async () => batchBrowser });
-      expect(fullAllSummary.prototypeRev5VsRev6).toHaveLength(88);
+      expect(fullAllSummary.prototypeRev5VsRev6).toHaveLength(87);
       expect(fullAllSummary.prototypeRev5VsRev6.find((r) => r.id === 'D01')?.status).toBe('compared');
       expect(fullAllSummary.prototypeRev5VsRev6.find((r) => r.id === 'D16')?.status).toBe('missing-rev6');
 
