@@ -66,6 +66,18 @@ export function isStoredDuration(value: string): boolean {
   return minutes <= MAX_DURATION_MINUTES && durationToStored(minutes) === value;
 }
 
+/**
+ * How far later activities move: "41 min 43 s", "41 min" when the seconds are 0, "30 s" under a
+ * minute. Rico asked for words here, never "41:43" (2026-12-20).
+ */
+export function formatShift(minutes: number): string {
+  const total = durationSeconds(Math.abs(minutes));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  if (secs === 0) return `${mins} min`;
+  return mins === 0 ? `${secs} s` : `${mins} min ${secs} s`;
+}
+
 /** Minutes rounded to the nearest whole minute (30 s or more rounds up), through whole seconds. */
 export function roundToMinute(minutes: number): number {
   return Math.round(Math.round(minutes * 60) / 60);

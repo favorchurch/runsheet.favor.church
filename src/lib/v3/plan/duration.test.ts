@@ -4,6 +4,7 @@ import {
   durationSeconds,
   durationToStored,
   formatDuration,
+  formatShift,
   isStoredDuration,
   parseDurationText,
   roundToMinute,
@@ -84,5 +85,15 @@ describe('activity durations with optional seconds (issue 355)', () => {
     expect(roundToMinute(times[2].plannedStartMinutes)).toBe(start + 7); // 5:13:34 PM shows 5:14 PM
     expect(durationSeconds(times[3].plannedStartMinutes - start)).toBe(3 * 197);
     expect(roundToMinute(times[3].plannedStartMinutes)).toBe(start + 10); // 5:16:51 PM shows 5:17 PM
+  });
+});
+
+describe('formatShift', () => {
+  it('says how far activities move in words, never as m:ss', () => {
+    expect(formatShift(2)).toBe('2 min');
+    expect(formatShift(-5)).toBe('5 min');
+    expect(formatShift(2503 / 60)).toBe('41 min 43 s');
+    expect(formatShift(-2503 / 60)).toBe('41 min 43 s');
+    expect(formatShift(0.5)).toBe('30 s');
   });
 });

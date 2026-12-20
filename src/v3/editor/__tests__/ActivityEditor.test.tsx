@@ -149,7 +149,7 @@ describe('activity editor', () => {
     expect(input).not.toHaveAttribute('aria-invalid');
     // 9:44 AM + 45:30 ends 10:29:30 AM, shown as 10:30 AM; later activities move 30 s.
     expect(panel).toHaveTextContent('Starts 9:44 AM, ends 10:30 AM.');
-    expect(panel).toHaveTextContent('The 2 activities after this move 0:30 later. Planned end is now 10:47 AM.');
+    expect(panel).toHaveTextContent('The 2 activities after this move 30 s later. Planned end is now 10:47 AM.');
     expect(row('Sermon')).toHaveAccessibleName(/^9:44 AM 45:30 Sermon/);
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls.at(-1)?.[0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '45.500000' });
