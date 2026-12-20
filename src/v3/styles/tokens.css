@@ -216,6 +216,8 @@
   --cmp-at-line: 1.4em;
   /* the View button's dot when a team view other than All is on */
   --fab-dot: 10px;
+  /* Issue 360: the gap kept between the floating View and Aa buttons and the content above them at the end of a scroll */
+  --fab-clear: var(--s3);
   /* the timeline's song key badge, and Favor Sans word spacing in the content */
   --key-pad: 6px;
   --tc-ws-favor: -0.05em;
@@ -297,6 +299,18 @@ html[data-tc-size='3'] .v3 { --row-pad: var(--row-pad-p3); }
 /* var() resolves where the custom property is declared, so the stacks live on the element that
    carries the next/font variable classes (the V3 root, see src/app/dev/v3/layout.tsx). */
 .v3 {
+
+  /* Aa text sheet open and close (issue 346, Gold Stamp R6). The panel is --pop-min times --tc-panel-k wide
+     (272). The sheet grows from the button's circle and starts at --tc-grow-from of its size; the button dips
+     to --tc-press; its two faces turn --tc-face-turn and shrink to --tc-face-scale as they cross-fade.
+     --tc-reach-* is how far the reveal circle must grow, in the sheet's own width, to clear the sheet. */
+  --tc-panel-k: 1.36;
+  --tc-grow-from: 0.94;
+  --tc-press: 0.92;
+  --tc-face-scale: 0.6;
+  --tc-face-turn: 45deg;
+  --tc-reach-docked: 150%;
+  --tc-reach-card: 175%;
   --f-display: var(--font-favorvetica), Arial, sans-serif;
   --f-ui: var(--font-favor-sans), Arial, sans-serif;
 }
