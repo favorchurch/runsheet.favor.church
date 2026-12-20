@@ -4,6 +4,7 @@ import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSq
 import { Fragment, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Button, VisuallyHidden, cx } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
+import { formatServiceTime } from './services';
 import {
   buildComparison,
   compactName,
@@ -203,6 +204,13 @@ export function timeKey(channelId: number, activityId: number): string {
   return `at:${channelId}:${activityId}`;
 }
 
+/** A slot whose service has no time in its name takes the start clock of its plan once that has read. */
+function withStartTime(slot: CompareSlot): CompareSlot {
+  if (slot.service.time || slot.status !== 'ready' || !slot.plan.serviceStart) return slot;
+  const time = formatServiceTime(slot.plan.serviceStart);
+  return time ? { ...slot, service: { ...slot.service, time } } : slot;
+}
+
 /**
  * A service's column heading (issue 330): its time as a plain heading with a quiet Edit icon beside it,
  * a link to that service (a viewer who cannot edit gets the open-in icon instead, never a pencil), and its
@@ -330,7 +338,7 @@ function ActivityRows({
           ) : null}
         </td>
         {row.cells.map((cell) => (
-          <td key={cell.service.channelId} className="v3-cmp-at">
+          <td key={cell.service.channelId} className="v3-cmp-at" data-svc={compactName(cell.service, reference) || cell.service.title}>
             {cell.status === 'ok' ? (
               <>
                 <a
@@ -378,7 +386,7 @@ function ActivityRows({
                 if (cell.status === 'failed') return <td key={key} className="v3-cmp-tfail" />;
                 if (cell.status === 'missing') {
                   return (
-                    <td key={key} className="v3-cmp-none">
+                    <td key={key} className="v3-cmp-none" data-svc={compactName(cell.service, reference) || cell.service.title}>
                       <span aria-hidden="true">—</span>
                       <VisuallyHidden>{notIn(cell, reference)}</VisuallyHidden>
                     </td>
@@ -387,14 +395,14 @@ function ActivityRows({
                 if (line.key === 'title') {
                   const changed = Boolean(cell.titleDiff?.changed);
                   return (
-                    <td key={key} className={changed ? 'v3-cmp-d' : undefined}>
+                    <td key={key} className={changed ? 'v3-cmp-d' : undefined} data-svc={compactName(cell.service, reference) || cell.service.title}>
                       <b>{changed && cell.titleDiff ? <Diff d={cell.titleDiff} /> : cell.title}</b>
                     </td>
                   );
                 }
                 const changed = cell.differs[line.key];
                 return (
-                  <td key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')}>
+                  <td key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')} data-svc={compactName(cell.service, reference) || cell.service.title}>
                     {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <span className="v3-muted">Empty</span>}
                   </td>
                 );
@@ -430,7 +438,11 @@ export interface CompareTableProps {
  * activity by activity in order, never filtered. Values are diffed word by word against the first
  * service that has the activity, and only what differs is highlighted. Read only.
  */
-export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, editable = false, here = null }: CompareTableProps) {
+export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle, onOpen, onRetry, editable = false, here = null }: CompareTableProps) {
+  // A name that carries no time leaves the heading with nothing to tell 4PM from 10AM (#303): a service
+  // that has read reports its own start clock, so use it.
+  const slots = useMemo(() => given.map(withStartTime), [given]);
+  const self = useMemo(() => slots.find((slot) => slot.service.channelId === givenSelf.channelId)?.service ?? givenSelf, [slots, givenSelf]);
   const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
   const n = slots.length;
   const total = comparison.rows.length;
