@@ -119,6 +119,36 @@ describe('/services/[channelId]', () => {
     expect(screen.queryByText('Preacher notes')).not.toBeInTheDocument();
   });
 
+  it('#286: a Global runsheet reads in the Brisbane viewer zone with the Manila strip above the activities', async () => {
+    mockUser.mockResolvedValue({ contact: { id: 7, campusId: 2 } } as never);
+    const plan = { ...fixturePlan({ canEdit: false }), channelId: 42, name: 'Global Prayer Night // January 20, 2027 // 6PM', subtitle: '' };
+    mockPlan.mockResolvedValueOnce({ success: true, plan });
+    await open('42');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Global Prayer Night · 8PM');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Wed 20 Jan · Global');
+    expect(document.querySelector('.v3-ws-tz')).toHaveTextContent('Times are in BNE time. Starts 6PM MNL.');
+    // The fixture plan's first activity starts 8:00 AM in Manila: Brisbane reads it two hours on.
+    expect(document.querySelector('.v3-act-start')).toHaveTextContent('10:00 AM');
+  });
+
+  it('#286: a Manila viewer of a Global runsheet gets no strip', async () => {
+    mockUser.mockResolvedValue({ contact: { id: 7, campusId: 1 } } as never);
+    const plan = { ...fixturePlan({ canEdit: false }), channelId: 42, name: 'Global Prayer Night // January 20, 2027 // 6PM', subtitle: '' };
+    mockPlan.mockResolvedValueOnce({ success: true, plan });
+    await open('42');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Global Prayer Night · 6PM');
+    expect(document.querySelector('.v3-ws-tz')).not.toBeInTheDocument();
+    expect(document.querySelector('.v3-act-start')).toHaveTextContent('8:00 AM');
+  });
+
+  it('#286: a person without Global access opening a Global link gets the shipped No access screen', async () => {
+    mockPlan.mockResolvedValueOnce({ success: false, error: 'This runsheet no longer exists. It may have been deleted already.', notFound: true });
+    await open('42');
+    expect(screen.getByRole('heading', { level: 1, name: 'No access' })).toBeInTheDocument();
+    expect(screen.getByText('You do not have access to this runsheet.')).toBeInTheDocument();
+    expect(screen.queryByText(/Global/)).not.toBeInTheDocument();
+  });
+
   it('J18: a running service opened from Services is the same workspace, with Back, editing on', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-13T01:47:00Z') }); // 9:47 AM Manila
     try {

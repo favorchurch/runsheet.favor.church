@@ -50,6 +50,17 @@ describe('serviceSchedule', () => {
     expect(campusName('Sunday Service // December 13, 2026 // 9AM')).toBe('Manila');
   });
 
+  it('recognises a Global title: Manila clock, campus name "Global", flagged global', () => {
+    expect(serviceSchedule('Global Prayer Night // January 20, 2027 // 6PM')).toEqual({
+      dateKey: '2027-01-20',
+      timeZone: 'Asia/Manila',
+      campusName: 'Global',
+      global: true,
+    });
+    // A title naming a campus stays that campus's runsheet.
+    expect(serviceSchedule('MNL Global Night // January 20, 2027 // 6PM')).not.toHaveProperty('global');
+  });
+
   it('treats a campus master template as a template with no date', () => {
     expect(serviceSchedule('MNL // Runsheet Master Template')).toEqual({ dateKey: null, timeZone: 'Asia/Manila', campusName: 'Manila', template: true });
   });

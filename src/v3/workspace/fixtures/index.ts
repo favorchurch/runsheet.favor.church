@@ -1,5 +1,6 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
+import { globalRundownFixtures } from './globalIndex';
 
 // Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
 // is imported by tests that never render them.
@@ -23,4 +24,6 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   D13: dynamic(() => screens().then((m) => m.D13ViewOnlyBroadcast)),
   T03: dynamic(() => screens().then((m) => m.M14Timeline)),
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
+  // Issue 286 Global rundown renders, G286-<id>.
+  ...globalRundownFixtures,
 };

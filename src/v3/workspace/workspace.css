@@ -719,6 +719,13 @@
 .v3 .v3-ws-now .v3-ic-s {
   flex: none;
 }
+/* Global runsheet, viewer outside Manila: the Manila reference in the Favor orange (#286, R10). */
+.v3 .v3-ws-tz {
+  margin: 0;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
 .v3 .v3-rt-sk {
   border-top: 1px solid var(--rule);
 }

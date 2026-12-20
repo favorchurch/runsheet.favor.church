@@ -26,6 +26,7 @@ import { createServerBindings } from '@/v3/offline/serverBindings';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
+import type { GlobalViewerTime } from './globalTime';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
@@ -73,6 +74,8 @@ export interface ConnectedWorkspaceProps {
   /** "Sun 13 Dec". */
   date?: string;
   sub: string;
+  /** A Global runsheet read in the viewer's zone (#286). */
+  globalTime?: GlobalViewerTime;
   songs: Record<number, WorkspaceSong[]>;
   /** T21: when and where the service runs, read from its runsheet name. */
   schedule: ServiceSchedule;
@@ -117,7 +120,7 @@ function LiveEditingWorkspace({
  * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
  * a running service directly and may switch to reading with Finish editing (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, openActivityId }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, openActivityId }: ConnectedWorkspaceProps) {
   const router = useRouter();
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
@@ -256,6 +259,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
             time,
             date,
             sub,
+            globalTime,
             songs,
             actions,
             savedAt,

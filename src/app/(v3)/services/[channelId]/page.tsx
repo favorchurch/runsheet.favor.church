@@ -10,7 +10,8 @@ import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { ConnectedOfflineWorkspace } from '@/v3/offline/ConnectedOfflineWorkspace';
 import { requireV3User } from '@/v3/signin/gate';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
-import { planLoadState, workspaceHeading } from '@/v3/workspace/heading';
+import { globalViewerTime } from '@/v3/workspace/globalTime';
+import { planLoadState, titleStartMinutes, workspaceHeading } from '@/v3/workspace/heading';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import { WorkspaceError, WorkspaceNoAccess } from '@/v3/workspace/states';
 
@@ -61,11 +62,17 @@ export default async function ServiceWorkspacePage({
 
   const { plan } = result;
   const schedule = serviceSchedule(plan.name);
-  const heading = workspaceHeading(plan.name, plan.subtitle, schedule);
+  // A Global runsheet is planned in Manila and read in the viewer's campus zone (#286).
+  const globalTime =
+    schedule.global && schedule.dateKey
+      ? globalViewerTime(schedule.dateKey, titleStartMinutes(plan.name) ?? plan.serviceStartMinutes, runsheetHomeCampus(user))
+      : undefined;
+  const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
   const songs = await loadWorkspaceSongs(plan);
   const props = {
     plan,
     ...heading,
+    globalTime,
     songs,
     schedule,
     clock: readCampusClock(new Date(), schedule.timeZone),
