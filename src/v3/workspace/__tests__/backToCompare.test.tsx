@@ -139,13 +139,22 @@ describe('Back to compare (issue 330)', () => {
     expect(screen.queryByText('You were here')).not.toBeInTheDocument();
   }, 15000);
 
-  it("this service's own column: its time leaves compare for the timeline as a history step, and the browser's Back returns", async () => {
+  it("this service's own column, planner: its time opens the editor over compare (issue 342), with no history step", async () => {
     renderService(diffSourcePlan());
     await compareWithFour();
     const before = window.history.length;
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
-    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(window.history.length).toBe(before);
+  });
+
+  it("this service's own column, no editor: its time leaves compare for the timeline as a history step, and the browser's Back returns", async () => {
+    renderService({ ...diffSourcePlan(), canEdit: false });
+    await compareWithFour();
+    const before = window.history.length;
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(window.history.length).toBe(before + 1);
     expect(window.location.search).toMatch(/^\?back=\w+$/);
     expect(back()).toHaveAccessibleName('Back to compare');

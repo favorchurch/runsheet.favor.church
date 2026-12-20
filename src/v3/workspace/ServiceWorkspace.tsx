@@ -670,14 +670,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return () => window.clearTimeout(timer);
   }, [here]);
   // Once that compare is closed, its entry stops restoring it, so a reload opens the timeline.
-  const wasComparing = useRef(comparing);
+  const wasComparingMark = useRef(comparing);
   useEffect(() => {
-    if (wasComparing.current && !comparing) {
+    if (wasComparingMark.current && !comparing) {
       clearCompareMark();
       setHere(null);
       setReturnSay('');
     }
-    wasComparing.current = comparing;
+    wasComparingMark.current = comparing;
   }, [comparing]);
 
   // Leaving Bulk edit returns to where the timeline was read.
