@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowDownTrayIcon, ShareIcon } from '@heroicons/react/24/outline';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import type { PlanActivity, PlanKeyRole, SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
@@ -109,15 +109,16 @@ const save = async (request: { itemId: number; field: string; value: string }): 
 function GlobalRundown({ who, empty = false }: { who: Who; empty?: boolean }) {
   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
   const plan = useMemo(() => globalPlan(canEdit, empty), [canEdit, empty]);
+  const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, savedAt: '9:46 AM' });
   const schedule = serviceSchedule(plan.name);
   const globalTime = globalViewerTime(schedule.dateKey ?? '', titleStartMinutes(plan.name) ?? START, viewer);
   const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
   return (
-    <AppShell user={user} rosterCount={rosterCount} current="services">
+    <AppShell user={user} rosterCount={empty ? 0 : rosterCount} current="services">
       <ServiceWorkspace
-        plan={plan}
+        plan={{ ...plan, keyRoles: roles }}
         {...heading}
         globalTime={globalTime}
         savedAt="9:46 AM"
@@ -125,6 +126,8 @@ function GlobalRundown({ who, empty = false }: { who: Who; empty?: boolean }) {
         actions={actions}
         moreItems={MORE}
         roleOptions={ROLE_OPTIONS}
+        // The stamped editor renders show the key-role pickers; a view-only person gets plain names.
+        onChangeRole={canEdit ? (role, value) => setRoles((prev) => prev.map((r) => (r.role === role ? { ...r, value } : r))) : undefined}
         // An editor's rundown here is the plain timeline (no edit bar), as the stamped renders show it.
         {...(canEdit ? {} : editing)}
       />
