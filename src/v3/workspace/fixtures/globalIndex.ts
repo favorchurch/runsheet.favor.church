@@ -1,0 +1,19 @@
+import dynamic from 'next/dynamic';
+import type { ComponentType } from 'react';
+
+// Loaded on demand: these fixtures import stylesheets, which Jest cannot parse.
+const screens = () => import('./global');
+
+/** Issue 286 Global rundown renders, ids G286-<stamped render id>, for /dev/v3/[render]. */
+export const globalRundownFixtures: Record<string, ComponentType> = {
+  'G286-M07': dynamic(() => screens().then((m) => m.G286EditorEmpty)),
+  'G286-M08': dynamic(() => screens().then((m) => m.G286Editor)),
+  'G286-M12': dynamic(() => screens().then((m) => m.G286Staff)),
+  'G286-M14': dynamic(() => screens().then((m) => m.G286Volunteer)),
+  'G286-M15': dynamic(() => screens().then((m) => m.G286Denied)),
+  'G286-D05': dynamic(() => screens().then((m) => m.G286Editor)),
+  'G286-D06': dynamic(() => screens().then((m) => m.G286Volunteer)),
+  'G286-D07': dynamic(() => screens().then((m) => m.G286Denied)),
+  'G286-D09': dynamic(() => screens().then((m) => m.G286EditorEmpty)),
+  'G286-T02': dynamic(() => screens().then((m) => m.G286Volunteer)),
+};

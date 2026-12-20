@@ -65,6 +65,7 @@ export interface OfflineWorkspaceProps
     | 'entry'
     | 'live'
     | 'date'
+    | 'globalTime'
     | 'onPickService'
     | 'picked'
     | 'presence'
@@ -779,6 +780,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         entry={props.entry}
         live={props.live}
         date={props.date}
+        globalTime={props.globalTime}
         services={props.todayServices}
         onPickService={props.onPickService}
         picked={props.picked}

@@ -1,6 +1,7 @@
 import { parseTimeToMinutes } from '@/lib/runsheetTime';
 import type { ServiceSchedule } from '@/v3/live-edit/lifecycle';
 import { formatServiceClock } from './model';
+import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 
 export interface ServiceHeading {
   title: string;
@@ -29,13 +30,19 @@ export function serviceHeading(name: string, subtitle = ''): ServiceHeading {
   return { title: name.trim() || 'Runsheet', sub: description };
 }
 
+/** The start time a `{prefix} // {date} // {time}` name carries, in minutes past midnight, or null. */
+export function titleStartMinutes(name: string): number | null {
+  const last = name.split('//').map((part) => part.trim()).filter(Boolean).at(-1);
+  return last && TIME_SEGMENT.test(last) ? parseTimeToMinutes(last) : null;
+}
+
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-/** "Sun 20 Dec" from YYYY-MM-DD. */
-export function formatServiceDate(dateKey: string): string {
+/** "Sun 20 Dec" from YYYY-MM-DD, `dayShift` days later. */
+export function formatServiceDate(dateKey: string, dayShift = 0): string {
   const [year, month, day] = dateKey.split('-').map(Number);
-  const date = new Date(Date.UTC(year, month - 1, day));
+  const date = new Date(Date.UTC(year, month - 1, day + dayShift));
   return `${WEEKDAYS[date.getUTCDay()]} ${date.getUTCDate()} ${MONTHS[date.getUTCMonth()]}`;
 }
 
@@ -47,10 +54,21 @@ export interface WorkspaceHeading extends ServiceHeading {
 /**
  * T21: the workspace header of a dated service reads time, date, campus and venue (SPEC 13.2), the
  * same from Services and the Runsheet tab. Other runsheets keep the heading split from their name.
+ * A Global runsheet reads "<name> · 6PM" over "Wed 20 Jan · Global", in Favor time and in the viewer's
+ * zone (`viewer`; Manila's own when it is not given).
  */
-export function workspaceHeading(name: string, subtitle: string, schedule: ServiceSchedule): WorkspaceHeading {
+export function workspaceHeading(name: string, subtitle: string, schedule: ServiceSchedule, viewer?: GlobalViewerTime): WorkspaceHeading {
   const heading = serviceHeading(name, subtitle);
   if (!schedule.dateKey) return schedule.template ? { ...heading, sub: '' } : heading;
+  if (schedule.global) {
+    const start = titleStartMinutes(name);
+    return {
+      title: heading.title,
+      time: start === null ? undefined : formatFavorMinutes(start + (viewer?.shiftMinutes ?? 0)),
+      date: formatServiceDate(schedule.dateKey, viewer?.dayShift),
+      sub: [schedule.campusName, subtitle.trim()].filter(Boolean).join(' · '),
+    };
+  }
   return {
     title: heading.title,
     time: heading.time,
