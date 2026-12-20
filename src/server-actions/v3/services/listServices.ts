@@ -22,8 +22,6 @@ import {
   type ServiceRow,
 } from '@/lib/v3/services/serviceList';
 
-export type { ServiceGroup, ServiceRow };
-
 export interface ListServicesInput {
   campus?: string | null;
   type?: RunsheetKind | null;

@@ -2,8 +2,6 @@
 
 import { createServiceRunsheetInternal, type RockCreateServiceRunsheetOptions } from '@/server-actions/internal/createServiceRunsheet';
 
-export type { RockCreateServiceRunsheetOptions } from '@/server-actions/internal/createServiceRunsheet';
-
 export async function rockCreateServiceRunsheet(
   title: string,
   contentChannelTypeId: number,
