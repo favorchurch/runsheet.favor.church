@@ -23,9 +23,10 @@ export const favorvetica = localFont({
 });
 
 /**
- * Inter for Runsheet content when someone picks it with the Font button (issue 322): Inter Medium
- * stands in for regular so it reads as black beside Favor Sans, Inter Bold for bold. Not preloaded:
- * most people keep the Favor type.
+ * Inter for the text people type in the activity editor, the grid and compare table by default, and
+ * the Timeline when someone picks it with the Font button (issue 322): Inter Medium stands in for
+ * regular so it reads as black beside Favor Sans, Inter Bold for bold. Not preloaded: the Timeline,
+ * the first screen, keeps the Favor type unless Inter is picked.
  */
 export const inter = localFont({
   src: [

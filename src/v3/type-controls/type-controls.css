@@ -2,6 +2,7 @@
  * Runsheet text size, font and the floating controls (issue 322, Gold Stamped design
  * .scratch/design-type-controls-1220). Size and font change only the Runsheet content: the timeline
  * list and the grid body. <html data-tc-size data-tc-font> is set before paint from local storage.
+ * With no font picked the Timeline shows Favorvetica and the grid and compare table show Inter.
  */
 
 /* ---------- 1. content text size and font ---------- */
@@ -30,9 +31,11 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
 /* the Duration column grows with the text so "45min" never wraps */
 .v3 .v3-bk .v3-bk-grid { --v3-bk-min: calc(var(--tc-dur-col) * max(1, var(--tc, 1))); }
 
+/* Inter: on the Timeline only when picked; in the grid and compare table unless Favorvetica is picked
+   (data-tc-font is set only for a picked font, see prefs.ts) */
 html[data-tc-font='inter'] .v3 .v3-ws-list,
-html[data-tc-font='inter'] .v3 .v3-bk-grid tbody,
-html[data-tc-font='inter'] .v3 .v3-cmp-tb tbody {
+html:not([data-tc-font='favor']) .v3 .v3-bk-grid tbody,
+html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
   --f-ui: var(--font-inter), Arial, sans-serif;
   font-family: var(--f-ui);
   font-feature-settings: 'tnum' 1, 'cv11' 1;

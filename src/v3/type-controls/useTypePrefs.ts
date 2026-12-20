@@ -1,7 +1,7 @@
 'use client';
 
 import { useSyncExternalStore } from 'react';
-import { DEFAULT_TYPE_PREFS, TYPE_PREFS_KEY, parseTypePrefs, type TypePrefs } from './prefs';
+import { DEFAULT_TYPE_PREFS, TYPE_PREFS_KEY, parseTypePrefs, serializeTypePrefs, type TypePrefs } from './prefs';
 
 /**
  * The device's text size and font, shared by every mounted control (Timeline and Bulk edit read the
@@ -30,7 +30,8 @@ function snapshot(): TypePrefs {
 export function applyTypePrefs(prefs: TypePrefs, root: HTMLElement = document.documentElement): void {
   if (prefs.size === 0) root.removeAttribute('data-tc-size');
   else root.setAttribute('data-tc-size', String(prefs.size));
-  if (prefs.font === 'inter') root.setAttribute('data-tc-font', 'inter');
+  // Set only for a picked font: without it the CSS gives each surface its own default.
+  if (prefs.font) root.setAttribute('data-tc-font', prefs.font);
   else root.removeAttribute('data-tc-font');
 }
 
@@ -40,7 +41,7 @@ export function applyStoredTypePrefs(): void {
 }
 
 export function setTypePrefs(prefs: TypePrefs): void {
-  const raw = JSON.stringify({ size: prefs.size, font: prefs.font });
+  const raw = serializeTypePrefs(prefs);
   try {
     window.localStorage.setItem(TYPE_PREFS_KEY, raw);
     cached = { raw, prefs };

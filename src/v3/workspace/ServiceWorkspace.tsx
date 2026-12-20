@@ -984,7 +984,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           <CompareTable slots={compare.slots} self={compare.self} viewId={viewId} songTitle={compare.songTitle} onOpen={openService} onRetry={compare.retry} editable={plan.canEdit} />
         </section>
         <ViewSelector value={viewId} onChange={changeView} />
-        <TypeControls />
+        <TypeControls surface="grid" />
         {toastEl}
       </div>
     );
@@ -1004,7 +1004,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
-        <TypeControls />
+        <TypeControls surface="grid" />
         {toastEl}
       </div>
     );
