@@ -200,7 +200,7 @@ function RosterGrid({ entries, perRow }: { entries: RunsheetExportRosterEntry[];
           {entry.value ? (
             <Text wrap style={styles.rosterValue}>{entry.value}</Text>
           ) : (
-            <Text style={styles.rosterEmpty}>None</Text>
+            <Text style={styles.rosterEmpty}>–</Text>
           )}
         </View>
       ))}

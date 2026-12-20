@@ -2,7 +2,7 @@
 
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { Fragment, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
-import { Button, VisuallyHidden, cx } from '@/v3/ui';
+import { Button, EmptyValue, VisuallyHidden, cx } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { formatServiceTime } from './services';
 import {
@@ -403,7 +403,7 @@ function ActivityRows({
                 const changed = cell.differs[line.key];
                 return (
                   <td role="cell" key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')} data-svc={compactName(cell.service, reference) || cell.service.title}>
-                    {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <span className="v3-muted">Empty</span>}
+                    {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <EmptyValue />}
                   </td>
                 );
               })

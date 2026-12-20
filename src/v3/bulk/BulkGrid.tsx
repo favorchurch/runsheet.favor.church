@@ -25,7 +25,7 @@ import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } fro
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored } from '@/v3/sync/values';
-import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
+import { Button, cx, EmptyValue, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
 import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
@@ -421,7 +421,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           {names.length > 0 ? (
             names.join(', ')
           ) : (
-            <span className="v3-muted">None</span>
+            <EmptyValue label="None" />
           )}
         </td>
       );
@@ -440,9 +440,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         return (
           <td key={column.key} className="v3-bk-num">
             <div className="tc-dur">
-              <span className="tc-dur-n">{durationInputText(activity.durationMinutes)}</span>
-              {/* "3:17" carries its own seconds; whole minutes read "3 min" (issue 355). */}
-              {durationInputText(activity.durationMinutes).includes(':') ? null : <span className="tc-unit">min</span>}
+              {activity.durationMinutes > 0 ? (
+                <>
+                  <span className="tc-dur-n">{durationInputText(activity.durationMinutes)}</span>
+                  {/* "3:17" carries its own seconds; whole minutes read "3 min" (issue 355). */}
+                  {durationInputText(activity.durationMinutes).includes(':') ? null : <span className="tc-unit">min</span>}
+                </>
+              ) : (
+                <EmptyValue label="0 min" />
+              )}
             </div>
           </td>
         );
