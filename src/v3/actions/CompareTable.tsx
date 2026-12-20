@@ -312,8 +312,8 @@ function ActivityRows({
   const ref = row.present[0];
   return (
     <>
-      <tr className="v3-cmp-band" data-here={here || undefined}>
-        <th colSpan={n + 1} scope="colgroup">
+      <tr role="row" className="v3-cmp-band" data-here={here || undefined}>
+        <th role="rowheader" colSpan={n + 1} scope="colgroup">
           <div>
             <span className="v3-cmp-tt">{row.title}</span>
             {here ? <span className="v3-cmp-here">You were here</span> : null}
@@ -322,14 +322,14 @@ function ActivityRows({
         </th>
       </tr>
       {row.uncertain ? (
-        <tr className="v3-cmp-when">
-          <td colSpan={n + 1} className="v3-cmp-pairnote">
+        <tr role="row" className="v3-cmp-when">
+          <td role="cell" colSpan={n + 1} className="v3-cmp-pairnote">
             Paired by its place in the order. The titles are only partly the same.
           </td>
         </tr>
       ) : null}
-      <tr className="v3-cmp-when">
-        <td className="v3-cmp-f v3-cmp-len">
+      <tr role="row" className="v3-cmp-when">
+        <td role="cell" className="v3-cmp-f v3-cmp-len">
           {ref && row.same.duration ? (
             <>
               <VisuallyHidden>Length </VisuallyHidden>
@@ -338,7 +338,7 @@ function ActivityRows({
           ) : null}
         </td>
         {row.cells.map((cell) => (
-          <td key={cell.service.channelId} className="v3-cmp-at" data-svc={compactName(cell.service, reference) || cell.service.title}>
+          <td role="cell" key={cell.service.channelId} className="v3-cmp-at" data-svc={compactName(cell.service, reference) || cell.service.title}>
             {cell.status === 'ok' ? (
               <>
                 <a
@@ -365,12 +365,12 @@ function ActivityRows({
       {lines.map((line) => {
         const shared = allOk && row.cells.length > 1 && line.key !== 'title' && row.same[line.key];
         return (
-          <tr key={line.key} className="v3-cmp-fr">
-            <th className="v3-cmp-f" scope="row">
+          <tr role="row" key={line.key} className="v3-cmp-fr">
+            <th role="rowheader" className="v3-cmp-f" scope="row">
               {line.label}
             </th>
             {shared ? (
-              <td className="v3-cmp-rt v3-cmp-one" colSpan={row.cells.length}>
+              <td role="cell" className="v3-cmp-rt v3-cmp-one" colSpan={row.cells.length}>
                 <Val cell={row.present[0]} field={line.key} />
               </td>
             ) : (
@@ -378,15 +378,15 @@ function ActivityRows({
                 const key = cell.service.channelId;
                 if (cell.status === 'loading') {
                   return (
-                    <td key={key}>
+                    <td role="cell" key={key}>
                       <Skeleton />
                     </td>
                   );
                 }
-                if (cell.status === 'failed') return <td key={key} className="v3-cmp-tfail" />;
+                if (cell.status === 'failed') return <td role="cell" key={key} className="v3-cmp-tfail" />;
                 if (cell.status === 'missing') {
                   return (
-                    <td key={key} className="v3-cmp-none" data-svc={compactName(cell.service, reference) || cell.service.title}>
+                    <td role="cell" key={key} className="v3-cmp-none" data-svc={compactName(cell.service, reference) || cell.service.title}>
                       <span aria-hidden="true">—</span>
                       <VisuallyHidden>{notIn(cell, reference)}</VisuallyHidden>
                     </td>
@@ -395,14 +395,14 @@ function ActivityRows({
                 if (line.key === 'title') {
                   const changed = Boolean(cell.titleDiff?.changed);
                   return (
-                    <td key={key} className={changed ? 'v3-cmp-d' : undefined} data-svc={compactName(cell.service, reference) || cell.service.title}>
+                    <td role="cell" key={key} className={changed ? 'v3-cmp-d' : undefined} data-svc={compactName(cell.service, reference) || cell.service.title}>
                       <b>{changed && cell.titleDiff ? <Diff d={cell.titleDiff} /> : cell.title}</b>
                     </td>
                   );
                 }
                 const changed = cell.differs[line.key];
                 return (
-                  <td key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')} data-svc={compactName(cell.service, reference) || cell.service.title}>
+                  <td role="cell" key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')} data-svc={compactName(cell.service, reference) || cell.service.title}>
                     {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <span className="v3-muted">Empty</span>}
                   </td>
                 );
@@ -484,20 +484,20 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
         {strip}
       </div>
       <div className="v3-cmp-xs">
-        <table className="v3-cmp-tb">
+        <table role="table" className="v3-cmp-tb">
           <colgroup>
             <col className="v3-cmp-f" />
             {slots.map((slot) => (
               <col key={slot.service.channelId} />
             ))}
           </colgroup>
-          <thead>
-            <tr>
-              <th className="v3-cmp-f" scope="col">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" className="v3-cmp-f" scope="col">
                 <VisuallyHidden>Field</VisuallyHidden>
               </th>
               {slots.map((slot) => (
-                <th key={slot.service.channelId} scope="col">
+                <th role="columnheader" key={slot.service.channelId} scope="col">
                   <Head
                     slot={slot}
                     reference={self}
@@ -509,7 +509,7 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {comparison.rows.map((row) => (
               <ActivityRows
                 key={row.key}
