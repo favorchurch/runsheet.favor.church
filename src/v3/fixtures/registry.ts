@@ -23,6 +23,7 @@ import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
+import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -56,5 +57,6 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...eventFormFixtures,
   ...rosterLeaderFixtures,
   ...rosterLeaderEditFixtures,
+  ...rosterViewerFixtures,
   ...n267Fixtures,
 };

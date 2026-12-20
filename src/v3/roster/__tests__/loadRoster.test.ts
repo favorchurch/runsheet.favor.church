@@ -1,9 +1,11 @@
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import type { AuthUser } from '@/types/AuthUser';
 import { volunteerAssignments } from '../fixtureData';
-import { loadRoster, loadRosterData, rosterFrame } from '../loadRoster';
+import { getViewerScope } from '@/server-actions/v3/roster/viewer/viewerReadActions';
+import { loadRoster, loadRosterData, loadViewerScope, rosterFrame } from '../loadRoster';
 
 jest.mock('@/server-actions/v3/roster/rosterActions', () => ({ getMyAssignments: jest.fn() }));
+jest.mock('@/server-actions/v3/roster/viewer/viewerReadActions', () => ({ getViewerScope: jest.fn() }));
 const mockGet = jest.mocked(getMyAssignments);
 
 // Manila is campus id 1 in ROCK_CAMPUS_CODES; Brisbane 2.
@@ -64,5 +66,18 @@ describe('rosterFrame and loadRosterData', () => {
     expect(mockGet).toHaveBeenCalledWith({ from: '2026-12-01', to: '2027-12-31' });
     mockGet.mockResolvedValueOnce({ success: false, assignments: [], error: 'x' });
     await expect(loadRosterData({ months: { first: '2026-12', last: '2027-12' } })).resolves.toEqual({ state: 'error' });
+  });
+});
+
+describe('loadViewerScope', () => {
+  it('hands back what the read answered, a refusal included', async () => {
+    const refused = { ok: false, kind: 'refused', call: 'GET /GroupMembers', status: 403, error: 'x' } as const;
+    jest.mocked(getViewerScope).mockResolvedValueOnce(refused);
+    await expect(loadViewerScope()).resolves.toBe(refused);
+  });
+
+  it('turns a throw into null, so the person sees My roster alone', async () => {
+    jest.mocked(getViewerScope).mockRejectedValueOnce(new Error('rock down'));
+    await expect(loadViewerScope()).resolves.toBeNull();
   });
 });
