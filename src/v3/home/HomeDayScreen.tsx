@@ -82,15 +82,17 @@ function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
   return (
     <article className="v3-hd-card" aria-labelledby={live ? `${titleId} ${metaId} ${liveId}` : `${titleId} ${metaId}`}>
       <div className="v3-hd-top">
-        {live ? (
-          <p id={liveId} className="v3-hd-live">
-            <i className="v3-hd-live-dot" aria-hidden="true" />
-            Live
-          </p>
-        ) : null}
-        <h3 id={titleId} className="v3-hd-when v3-date-num">
-          {card.heading}
-        </h3>
+        <div className="v3-hd-whenrow">
+          <h3 id={titleId} className="v3-hd-when v3-date-num">
+            {card.heading}
+          </h3>
+          {live ? (
+            <p id={liveId} className="v3-hd-live">
+              <i className="v3-hd-live-dot" aria-hidden="true" />
+              Live
+            </p>
+          ) : null}
+        </div>
         <p id={metaId} className="v3-hd-meta">
           {card.meta}
         </p>
