@@ -1,0 +1,60 @@
+'use client';
+
+import { ArrowUturnLeftIcon, ArrowUturnRightIcon } from '@heroicons/react/24/outline';
+import { useCallback, useLayoutEffect, useRef } from 'react';
+import type { BulkTools, BulkUndo } from '@/v3/bulk/history';
+import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
+import { IconButton } from '@/v3/ui';
+
+/**
+ * What Bulk edit puts in the workspace bar (issue 351, B1 to B3): Undo and Redo always, then the format tools
+ * while a text cell is open and only then. Opening a cell moves nothing else on screen. Under 900 the row
+ * scrolls sideways. Focus in these buttons keeps the cell being edited open.
+ */
+export function BulkBarTools({ undo, tools }: { undo: BulkUndo; tools: BulkTools | null }) {
+  const rowRef = useRef<HTMLDivElement>(null);
+  const edge = useCallback(() => {
+    const row = rowRef.current;
+    if (row) row.toggleAttribute('data-end', row.scrollLeft + row.clientWidth >= row.scrollWidth - 2);
+  }, []);
+  useLayoutEffect(() => {
+    edge();
+    window.addEventListener('resize', edge);
+    return () => window.removeEventListener('resize', edge);
+  }, [edge, tools]);
+
+  return (
+    <div
+      ref={rowRef}
+      className="v3-wsbar-tools"
+      role="group"
+      aria-label="Table tools"
+      data-formatting={tools ? '' : undefined}
+      {...{ [SHARED_BAR_ATTR]: '' }}
+      onScroll={edge}
+      // A press on a button must not take focus out of the cell being edited.
+      onMouseDown={(event) => event.preventDefault()}
+    >
+      <IconButton
+        className="v3-wsbar-ic"
+        label="Undo"
+        icon={<ArrowUturnLeftIcon aria-hidden="true" className="v3-ic" />}
+        disabled={!undo.canUndo}
+        onClick={undo.undo}
+      />
+      <IconButton
+        className="v3-wsbar-ic"
+        label="Redo"
+        icon={<ArrowUturnRightIcon aria-hidden="true" className="v3-ic" />}
+        disabled={!undo.canRedo}
+        onClick={undo.redo}
+      />
+      {tools ? (
+        <>
+          <span className="v3-wsbar-tdiv" aria-hidden="true" />
+          <BulkFormatBar editor={tools.editor} column={tools.column} activity={tools.activity} />
+        </>
+      ) : null}
+    </div>
+  );
+}

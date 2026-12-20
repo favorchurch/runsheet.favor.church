@@ -26,6 +26,7 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
+import { createTableHistory, useBulkUndo, type BulkTools } from '@/v3/bulk/history';
 import { gridTimeLine } from '@/v3/bulk/layout';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
@@ -39,6 +40,7 @@ import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
+import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
@@ -426,6 +428,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  // Issue 351: the table's undo steps for this visit, and the text cell open in the grid (for the bar's format tools).
+  const [history] = useState(() => createTableHistory());
+  const [tools, setTools] = useState<BulkTools | null>(null);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const viewport = useViewportFlags();
@@ -732,9 +739,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // A running service shows the time row from its start, before the first row while none is past (C12).
   const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
-    [viewId, gridNow, elapsed, offline],
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools }),
+    [viewId, gridNow, elapsed, offline, history],
   );
+  const tableTools = bulk && !viewer;
+  const tableUndo = useBulkUndo(history, tools, tableTools);
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -850,6 +859,69 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
     if (renderEditor && !bulkRef.current) setEditingId(id);
     actions?.refresh?.();
+    if (bulkRef.current) recordAdd(id);
+  };
+
+  /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
+  const dropRow = async (id: number): Promise<UndoState | null> => {
+    const activity = rowsRef.current.find((row) => row.id === id);
+    if (!activity) return null;
+    const result = await write(() => actions!.deleteActivity({ itemId: id }), `Could not take out "${label(activity)}".`);
+    if (!result || !('restore' in result)) return null;
+    apply((prev) => prev.filter((row) => row.id !== id));
+    setEditingId((current) => (current === id ? null : current));
+    actions?.refresh?.();
+    return { snapshot: result.restore as ActivitySnapshot, activity };
+  };
+
+  /** Puts a deleted activity back where it was. Its new id, or null when it did not go. */
+  const bringBack = async (state: UndoState): Promise<number | null> => {
+    const result = await write(
+      () => actions!.restoreActivity({ snapshot: state.snapshot }),
+      `Could not bring back "${label(state.activity)}".`,
+      state,
+    );
+    if (!result || !('itemId' in result)) return null;
+    const id = result.itemId as number;
+    const restored = { ...state.activity, id };
+    apply((prev) => {
+      if (has(prev, id)) return prev;
+      const after = state.snapshot.afterItemId;
+      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
+      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
+      return [...prev.slice(0, at), restored, ...prev.slice(at)];
+    });
+    pendingFocus.current = id;
+    actions?.refresh?.();
+    return id;
+  };
+  // Table steps are applied long after the render that recorded them: they use the functions of the latest render.
+  const rowOps = useRef({ dropRow, bringBack });
+  rowOps.current = { dropRow, bringBack };
+
+  /** An activity added in Bulk edit is one table step (B4): Undo takes it out again, Redo brings it back. */
+  const recordAdd = (firstId: number) => {
+    let id = firstId;
+    let held: UndoState | null = null;
+    history.record({
+      label: 'Add activity',
+      undo: async () => {
+        if (!rowsRef.current.some((row) => row.id === id)) return false;
+        const taken = busyRef.current ? null : await rowOps.current.dropRow(id);
+        if (!taken) return 'later';
+        held = taken;
+        return true;
+      },
+      redo: async () => {
+        if (!held) return false;
+        const back = busyRef.current ? null : await rowOps.current.bringBack(held);
+        if (back === null) return 'later';
+        history.alias(id, back);
+        id = back;
+        held = null;
+        return true;
+      },
+    });
   };
 
   /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
@@ -906,24 +978,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const undo = async (state: UndoState) => {
     if (busyRef.current) return;
-    const result = await write(
-      () => actions!.restoreActivity({ snapshot: state.snapshot }),
-      `Could not bring back "${label(state.activity)}".`,
-      state,
-    );
-    if (!result || !('itemId' in result)) return;
-    setToast((current) => (current?.undo === state ? null : current));
-    const id = result.itemId as number;
-    const restored = { ...state.activity, id };
-    apply((prev) => {
-      if (has(prev, id)) return prev;
-      const after = state.snapshot.afterItemId;
-      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
-      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
-      return [...prev.slice(0, at), restored, ...prev.slice(at)];
-    });
-    pendingFocus.current = id;
-    actions?.refresh?.();
+    const id = await bringBack(state);
+    if (id !== null) setToast((current) => (current?.undo === state ? null : current));
   };
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
@@ -1052,12 +1108,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || tableTools) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
+        tools={tableTools ? <BulkBarTools undo={tableUndo} tools={tools} /> : undefined}
+        formatting={tableTools && tools !== null}
         onLayoutChange={layoutSwitch}
         compare={compare}
         onEdit={startEditing}

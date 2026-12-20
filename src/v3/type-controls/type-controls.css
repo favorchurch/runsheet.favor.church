@@ -267,14 +267,8 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 .v3 .v3-ws-list > .v3-ws-item:not(.v3-act-past):not([data-held]),
 .v3 .v3-ws-list > .v3-ws-item:not(.v3-act-past):not([data-held]) .v3-ws-slide { background: var(--surface); }
 
-/* ---------- 4. shared formatting bar (Bulk edit, editors only) ---------- */
-.v3 .tc-bar {
-  position: relative; flex: none;
-  display: flex; align-items: center; gap: var(--s3);
-  padding: var(--s2) var(--s4);
-  background: var(--bg);
-  border-bottom: 1px solid var(--rule);
-}
+/* ---------- 4. format tools (Bulk edit, editors only): they sit in the workspace bar while a text cell is open ---------- */
+.v3 .tc-bar { position: static; flex: none; display: flex; align-items: center; }
 .v3 .tc-bar-scroll { display: flex; align-items: center; gap: var(--s2); min-width: 0; }
 .v3 .tc-grp { display: inline-grid; grid-auto-flow: column; flex: none; border: 1px solid var(--ink); border-radius: var(--r1); overflow: hidden; background: var(--surface); }
 .v3 .tc-grp button {
@@ -286,15 +280,10 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 .v3 .tc-grp button[aria-pressed='true'], .v3 .tc-grp button[aria-expanded='true'] { background: var(--sunk); box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--ink); }
 .v3 .tc-grp button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
 @media (hover: hover) { .v3 .tc-bar[data-active] .tc-grp button:hover { background: var(--sunk); } }
-.v3 .tc-bar:not([data-active]) .tc-grp { border-color: var(--rule-2); background: transparent; }
-.v3 .tc-bar:not([data-active]) .tc-grp button { cursor: not-allowed; border-color: var(--rule-2); }
-.v3 .tc-bar:not([data-active]) .tc-grp button > * { opacity: 0.45; }
 .v3 .tc-it { font-family: Georgia, serif; }
 .v3 .tc-ink { display: grid; justify-items: center; gap: var(--tc-slash); font-weight: 700; line-height: 1; }
 .v3 .tc-ink i { display: block; width: var(--tc-ink-w); height: var(--s1); border-radius: var(--tc-slash); background: var(--tc-cur, var(--ink)); }
 .v3 .tc-hl { display: grid; place-items: center; width: var(--ic-l); height: var(--ic-l); border-radius: var(--tc-hl-r); font-weight: 700; line-height: 1; background: var(--tc-cur, var(--tc-hl-default)); box-shadow: inset 0 0 0 1px var(--tc-sw-edge); color: var(--tc-sw-ink-light); }
-.v3 .tc-bar-note { min-width: 0; font-size: var(--t-s); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.v3 .tc-bar-note b { color: var(--ink); font-weight: 700; }
 .v3 .tc-bar .v3-pop { position: fixed; padding: var(--s2); min-width: 0; }
 .v3 .tc-pop-cap { padding: 0 var(--s1) var(--s2); font-size: var(--t-s); color: var(--muted); }
 .v3 .tc-sw-grid { display: grid; grid-template-columns: repeat(5, var(--touch)); }
@@ -309,16 +298,6 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 .v3 .tc-sw:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: calc(var(--ring) * -1); }
 @media (hover: hover) { .v3 .tc-sw:hover { background: var(--sunk); } }
 .v3 .tc-pop-now { padding: var(--s2) var(--s1) 0; font-size: var(--t-s); color: var(--ink); }
-@media (max-width: 899px) {
-  /* phone and tablet: one row, edge to edge, scrolls sideways; a shade marks more to the right */
-  .v3 .tc-bar { padding: var(--tc-gap) 0; gap: 0; }
-  .v3 .tc-bar-scroll { overflow-x: auto; scrollbar-width: none; padding: 0 var(--s3); flex: 1; }
-  .v3 .tc-bar-scroll::-webkit-scrollbar { display: none; }
-  .v3 .tc-bar-note { display: none; }
-  .v3 .tc-bar::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: var(--s6); pointer-events: none; background: linear-gradient(to right, transparent, var(--bg)); }
-  .v3 .tc-bar[data-end]::after { display: none; }
-}
-
 /* ---------- 5. Bulk edit Activity column: start time above the name, duration with its unit ---------- */
 .v3 .tc-act-time { display: block; padding: var(--s2) var(--s3) 0; font-size: var(--t-s); font-weight: 400; line-height: 1.25; color: var(--muted); font-variant-numeric: tabular-nums; text-align: left; }
 .v3 .tc-dur { display: flex; align-items: baseline; gap: 0; padding: 0 var(--s3); cursor: text; }

@@ -1,0 +1,162 @@
+/** Issue 351 G2: undo reaches the person's own changes in this visit, up to this many steps. */
+export const HISTORY_LIMIT = 50;
+
+/**
+ * What a step did to the table. `true`: applied. `false`: it can no longer be applied (the row is gone),
+ * so the step is dropped. `'later'`: something else is in the way for now (a write still in flight): the
+ * step stays where it was and the person tries again.
+ */
+export type StepResult = boolean | 'later';
+
+export interface HistoryStep {
+  /** Reads as "Undo <label>" for assistive technology. */
+  label: string;
+  undo: () => StepResult | Promise<StepResult>;
+  redo: () => StepResult | Promise<StepResult>;
+}
+
+interface Entry extends HistoryStep {
+  /** Edits of one value made in a row share a group until it is sealed: one step, not one per keystroke. */
+  group?: string;
+  value?: { before: unknown; after: unknown };
+}
+
+/**
+ * The undo and redo steps of one visit to a table (B3, B4). Cells, durations and row changes record a step each;
+ * the bar's Undo and Redo and the keyboard shortcuts walk them. A step records itself as it is made and is
+ * never recorded while another one is being applied.
+ */
+export class TableHistory {
+  private past: Entry[] = [];
+  private future: Entry[] = [];
+  private open: string | null = null;
+  private applying = false;
+  private version = 0;
+  private listeners = new Set<() => void>();
+  private aliases = new Map<number, number>();
+
+  constructor(private readonly limit: number = HISTORY_LIMIT) {}
+
+  /** Records a step. It clears whatever could have been redone. */
+  record(step: HistoryStep): void {
+    if (this.applying) return;
+    this.push({ ...step });
+  }
+
+  /**
+   * Records a change of one value. Changes to the same `group` that follow each other, with no `seal` between,
+   * are one step that goes from the first `before` to the latest `after`; a change back to where it began leaves no step.
+   * `same` says when two values are the same one (text the editor reads alike).
+   */
+  change<T>(
+    group: string,
+    before: T,
+    after: T,
+    apply: (value: T) => StepResult | Promise<StepResult>,
+    label: string,
+    same: (a: T, b: T) => boolean = Object.is,
+  ): void {
+    if (this.applying) return;
+    const top = this.past[this.past.length - 1];
+    if (top && this.open === group && top.group === group && top.value) {
+      top.value.after = after;
+      if (same(top.value.before as T, after)) this.past.pop();
+      else top.redo = () => apply(after);
+      this.future = [];
+      this.changed();
+      return;
+    }
+    if (same(before, after)) return;
+    this.push({ label, group, value: { before, after }, undo: () => apply(before), redo: () => apply(after) });
+    this.open = group;
+  }
+
+  /** Ends the step being added to: what is changed next is a step of its own. */
+  seal(): void {
+    this.open = null;
+  }
+
+  get canUndo(): boolean {
+    return this.past.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.future.length > 0;
+  }
+
+  get size(): number {
+    return this.past.length;
+  }
+
+  /** The label of the step Undo would take back, or Redo would put back again. */
+  nextLabel(direction: 'undo' | 'redo'): string | null {
+    const stack = direction === 'undo' ? this.past : this.future;
+    return stack[stack.length - 1]?.label ?? null;
+  }
+
+  undo(): Promise<boolean> {
+    return this.walk(this.past, this.future, 'undo');
+  }
+
+  redo(): Promise<boolean> {
+    return this.walk(this.future, this.past, 'redo');
+  }
+
+  /** A row restored under a new id: steps made against the old one find it by the new one. */
+  alias(from: number, to: number): void {
+    if (from !== to) this.aliases.set(from, to);
+  }
+
+  resolve(id: number): number {
+    let at = id;
+    for (let hops = 0; this.aliases.has(at) && hops < this.limit * 2; hops++) at = this.aliases.get(at)!;
+    return at;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  /** Changes on every record, undo and redo: what a component reads to know it must look again. */
+  snapshot = (): number => this.version;
+
+  private push(entry: Entry) {
+    this.past.push(entry);
+    if (this.past.length > this.limit) this.past.shift();
+    this.future = [];
+    this.open = null;
+    this.changed();
+  }
+
+  private changed() {
+    this.version += 1;
+    this.listeners.forEach((listener) => listener());
+  }
+
+  private async walk(from: Entry[], to: Entry[], way: 'undo' | 'redo'): Promise<boolean> {
+    if (this.applying) return false;
+    const entry = from.pop();
+    if (!entry) return false;
+    this.open = null;
+    this.applying = true;
+    let result: StepResult = false;
+    try {
+      result = await entry[way]();
+    } catch {
+      result = false;
+    } finally {
+      this.applying = false;
+    }
+    if (result === true) {
+      to.push(entry);
+      if (to.length > this.limit) to.shift();
+    } else if (result === 'later') {
+      from.push(entry);
+    }
+    this.changed();
+    return result === true;
+  }
+}
+
+export const createTableHistory = (limit?: number): TableHistory => new TableHistory(limit);
