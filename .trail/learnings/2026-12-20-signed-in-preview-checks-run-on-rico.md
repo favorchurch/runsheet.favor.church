@@ -12,6 +12,7 @@ touches:
   - src/app/v3-sw.js/route.ts
   - src/v3/home/loadHomeDay.ts
   - src/lib/v3/home/nextServiceDay.ts
+  - src/server-actions/internal/rockResolveAccess.ts
 ---
 
 ## Decided
@@ -22,10 +23,12 @@ It works for two reasons:
 - The rock-auth0 post-login action maps any host ending in "-favor-church.vercel.app" to rock-preview.
 
 To prove which build you are on after sign-in, fetch /v3-sw.js. Its VERSION line is "<package version>-<first 12 chars of the commit sha>".
+A service Rock cancels (inactive schedule, outside its effective window, or an EXDATE on that day) must drop out of the session's rostered access keys too, not only out of My Roster. Home's "You're serving" and the Services list badge fall back to those keys when the roster has no matching row, so filtering only the roster left cancelled services marked as served.
 
 ## Tried and ruled out
 - Assuming hash URLs cannot sign in. Older notes say so, but the host-suffix mapping now covers them.
 - A full-screen screenshot to show the address bar. It captures whatever is on the user's screen, not the test browser. Draw a banner in the page with location.href and the version, then take a page screenshot.
+Making Home trust only the roster and ignore the key fallback: it touches no access code, but it leaves the Services list badge wrong and drops "You're serving" for assignments that don't match a runsheet by slot.
 
 ## Watch out
 - Home marks "You're serving" only on runsheets for the campus's next service day. Preview has no recent runsheets, so a Home check needs a test runsheet for the fixture date: a content channel of type 13 named "MNL <venue> // <Month D, YYYY> // <time>".
@@ -37,3 +40,6 @@ In the code:
 - src/app/v3-sw.js/route.ts: release = version + VERCEL_GIT_COMMIT_SHA.
 - src/v3/home/loadHomeDay.ts and src/lib/v3/home/nextServiceDay.ts: servingOn.
 - rock-auth0 actions/post-login/code.js: SOURCE_CONFIG_BY_HOST_SUFFIX.
+Session access is cached per person (Redis). A fresh sign-in reuses the cached keys, so verifying a key change on a preview needs a logout first (logout invalidates the cache), then a new sign-in. Past occurrences keep their keys on purpose.
+
+In the code: fetchRosteredOccurrences in src/server-actions/internal/rockResolveAccess.ts applies scheduleAllowsRosterDate to occurrences on or after campusToday and reads /Schedules with noCache. servingOn in src/lib/v3/home/nextServiceDay.ts is the fallback. PR 291, head f5f315ea.
