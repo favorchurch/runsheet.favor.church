@@ -554,6 +554,54 @@ describe('rockResolveAccess', () => {
     expect(attendanceCalls[0]).toContain("RSVP ne '2'");
   });
 
+  it('grants no rostered key for an upcoming occurrence Rock cancelled, and keeps past ones (#246)', async () => {
+    mockFetch.mockImplementation(async (input) => {
+      const url = new URL(String(input));
+      const path = url.pathname.replace(/^\/api/, '');
+      if (path === '/People') return rockResponse([{ Id: 4246, FirstName: 'Rostered', LastName: 'Volunteer' }]);
+      if (path === '/GroupMembers') return rockResponse([]);
+      if (path === '/PersonAlias') return rockResponse([{ Id: 94246 }]);
+      if (path === '/Attendances') {
+        return rockResponse([
+          { OccurrenceId: 1, CampusId: 1, StartDateTime: '2099-12-27T10:00:00' },
+          { OccurrenceId: 2, CampusId: 1, StartDateTime: '2099-12-27T15:00:00' },
+          { OccurrenceId: 3, CampusId: 1, StartDateTime: '2099-12-27T17:00:00' },
+          { OccurrenceId: 4, CampusId: 1, StartDateTime: '2000-01-02T17:00:00' },
+        ]);
+      }
+      if (path === '/AttendanceOccurrences') {
+        return rockResponse([
+          { Id: 1, ScheduleId: 501, GroupId: 77, OccurrenceDate: '2099-12-27T00:00:00' },
+          { Id: 2, ScheduleId: 502, GroupId: 77, OccurrenceDate: '2099-12-27T00:00:00' },
+          { Id: 3, ScheduleId: 503, GroupId: 77, OccurrenceDate: '2099-12-27T00:00:00' },
+          { Id: 4, ScheduleId: 503, GroupId: 77, OccurrenceDate: '2000-01-02T00:00:00' },
+        ]);
+      }
+      if (path === '/Groups' && (url.searchParams.get('$filter') || '').includes('Id eq 77')) {
+        return rockResponse([{ Id: 77, CampusId: 1 }]);
+      }
+      if (path === '/Schedules' && (url.searchParams.get('$filter') || '').includes('Id eq 501')) {
+        const ical = (start: string, extra = '') =>
+          `BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nDTSTART:20991213T${start}\r\nRRULE:FREQ=WEEKLY;BYDAY=SU\r\n${extra}END:VEVENT\r\nEND:VCALENDAR`;
+        return rockResponse([
+          { Id: 501, IsActive: true, iCalendarContent: ical('100000') },
+          { Id: 502, IsActive: true, iCalendarContent: ical('150000', 'EXDATE:20991227/P1D\r\n') },
+          { Id: 503, IsActive: false, iCalendarContent: ical('170000') },
+        ]);
+      }
+      return rockResponse([]);
+    });
+
+    const result = await rockResolveAccess([4246]);
+
+    expect(result.rolesMap.rosteredViewer).toEqual(['MNL:2099-12-27:10:00:00', 'MNL:2000-01-02:17:00:00']);
+    const scheduleCalls = mockFetch.mock.calls.filter(([input]) =>
+      decodeURIComponent(String(input).replace(/\+/g, ' ')).includes('Id eq 501'),
+    ).filter(([input]) => String(input).includes('/Schedules'));
+    expect(scheduleCalls.length).toBe(1);
+    for (const [, init] of scheduleCalls) expect((init as RequestInit).cache).toBe('no-store');
+  });
+
   it('reads a long roster in chunks under Rock\'s 100-node filter limit instead of dropping roster access', async () => {
     const days = Array.from({ length: 25 }, (_, i) => String(i + 1).padStart(2, '0'));
     const idsIn = (filter: string, field: string) =>

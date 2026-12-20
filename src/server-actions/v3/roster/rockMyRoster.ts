@@ -4,11 +4,13 @@ import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import { ROCK_CAMPUS_CODES } from '@/lib/rosterAccess';
 import { canViewRunsheetChannel, type ChannelAccessSession } from '@/lib/runsheetChannelAccess';
 import { scheduleStartTime } from '@/lib/scheduleOccurrences';
+import { excludedDates, scheduleAllowsRosterDate, scheduleFromRow } from '@/lib/v3/roster/leader/scheduleDates';
 import {
   addIsoDays,
   assignmentSlotKey,
   assignmentStatus,
   campusTimeZone,
+  campusToday,
   channelSlotKey,
   clockTime,
   compareAssignments,
@@ -228,11 +230,13 @@ export interface HydratedAssignment {
  * Turns attendance rows into assignments: occurrence date, schedule times,
  * team, role, venue, campus and the team's decline-reason rule. Rows that are
  * no longer assignments, or whose occurrence date is outside `[from, to]`
- * when a window is given, are dropped.
+ * when a window is given, are dropped. Explicitly inactive or excluded upcoming
+ * occurrences are also dropped; historical or unverifiable eligibility is retained.
  */
 export async function hydrateAssignments(
   rows: AttendanceRow[],
   window?: { from: string; to: string },
+  now = new Date(),
 ): Promise<HydratedAssignment[]> {
   const live = rows.filter((row) => assignmentStatus(row) !== null);
   if (live.length === 0) return [];
@@ -248,12 +252,22 @@ export async function hydrateAssignments(
   const [groups, locations, schedules, reasons] = await Promise.all([
     readChunked('/Groups', occurrences.map((o) => Number(o.GroupId)), 'Id,Name,GroupTypeId,CampusId'),
     readOptional('/Locations', 'locations', () => readChunked('/Locations', occurrences.map((o) => Number(o.LocationId)), 'Id,Name,ParentLocationId'), [] as any[]),
-    readChunked('/Schedules', occurrences.map((o) => Number(o.ScheduleId)), 'Id,Name,iCalendarContent,WeeklyTimeOfDay'),
+    readChunked(
+      '/Schedules',
+      occurrences.map((o) => Number(o.ScheduleId)),
+      'Id,Name,IsActive,iCalendarContent,WeeklyTimeOfDay,EffectiveStartDate,EffectiveEndDate',
+      // Rock can edit its schedule independently; a roster refresh must not
+      // revive a cancelled assignment using stale schedule metadata.
+      { noCache: true },
+    ),
     readOptional('/DefinedValues', 'decline reasons', fetchDeclineReasons, [] as DeclineReasonOption[]),
   ]);
   const groupById = new Map<number, any>(groups.map((g) => [Number(g.Id), g]));
   const locationById = new Map<number, any>(locations.map((l) => [Number(l.Id), l]));
-  const scheduleById = new Map<number, any>(schedules.map((s) => [Number(s.Id), s]));
+  const scheduleById = new Map(
+    schedules.map(scheduleFromRow).filter((s) => s !== null)
+      .map((schedule) => [schedule.id, { schedule, excluded: excludedDates(schedule.iCalendarContent) }]),
+  );
 
   const [groupTypes, parents] = await Promise.all([
     readChunked('/GroupTypes', groups.map((g) => Number(g.GroupTypeId)), 'Id,RequiresReasonIfDeclineSchedule'),
@@ -265,23 +279,35 @@ export async function hydrateAssignments(
   const parentNameById = new Map<number, string>(parents.map((p) => [Number(p.Id), String(p.Name || '')]));
 
   const out: HydratedAssignment[] = [];
+  const todayByCampus = new Map<string | null, string>();
   for (const row of live) {
     const status = assignmentStatus(row)!;
     const occurrence = occurrenceById.get(Number(row.OccurrenceId));
-    const date = isoDatePart(occurrence?.OccurrenceDate) ?? isoDatePart(row.StartDateTime);
+    const occurrenceDate = isoDatePart(occurrence?.OccurrenceDate);
+    const date = occurrenceDate ?? isoDatePart(row.StartDateTime);
     if (!date) continue;
     if (window && (date < window.from || date > window.to)) continue;
 
     const group = groupById.get(Number(occurrence?.GroupId));
     const location = locationById.get(Number(occurrence?.LocationId));
     const scheduleId = occurrence?.ScheduleId != null ? Number(occurrence.ScheduleId) : null;
-    const schedule = scheduleId !== null ? scheduleById.get(scheduleId) : undefined;
+    const eligibility = scheduleId !== null ? scheduleById.get(scheduleId) : undefined;
+    const schedule = eligibility?.schedule;
+    const campus = group?.CampusId != null ? ROCK_CAMPUS_CODES[Number(group.CampusId)] ?? null : null;
+    if (occurrenceDate && eligibility) {
+      let today = todayByCampus.get(campus);
+      if (today === undefined) {
+        today = campusToday(campus, now);
+        todayByCampus.set(campus, today);
+      }
+      // Never turn an attendance check-in timestamp into a cancellation date.
+      if (occurrenceDate >= today && !scheduleAllowsRosterDate(eligibility.schedule, occurrenceDate, eligibility.excluded)) continue;
+    }
     // The schedule's own clock is the campus-local service time. The
     // attendance StartDateTime is only a fallback: check-in overwrites it.
     const startSignature =
-      scheduleStartTime(schedule?.iCalendarContent, schedule?.WeeklyTimeOfDay) ??
+      scheduleStartTime(schedule?.iCalendarContent, schedule?.weeklyTimeOfDay) ??
       (/T(\d{2}:\d{2}:\d{2})/.exec(String(row.StartDateTime || ''))?.[1] || null);
-    const campus = group?.CampusId != null ? ROCK_CAMPUS_CODES[Number(group.CampusId)] ?? null : null;
     const parentId = location?.ParentLocationId != null ? Number(location.ParentLocationId) : null;
 
     out.push({
@@ -295,7 +321,7 @@ export async function hydrateAssignments(
         callTime: null,
         campus,
         timeZone: campusTimeZone(campus),
-        service: String(schedule?.Name || '').trim(),
+        service: schedule?.name ?? '',
         role: String(location?.Name || '').trim(),
         team: String(group?.Name || '').trim(),
         place: (parentId !== null && parentNameById.get(parentId)?.trim()) || null,

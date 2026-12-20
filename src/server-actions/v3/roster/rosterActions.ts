@@ -104,7 +104,7 @@ export async function getRosterCounts(): Promise<RosterCountsResult> {
     const from = RUNSHEET_CAMPUS_CODES.map((campus) => campusToday(campus, now)).sort()[0];
     const to = addIsoDays(from, COUNTS_WINDOW_DAYS);
     const aliasIds = await fetchAliasIds(who.personId);
-    const hydrated = await hydrateAssignments(await fetchAttendanceRows(aliasIds, from, to), { from, to });
+    const hydrated = await hydrateAssignments(await fetchAttendanceRows(aliasIds, from, to), { from, to }, now);
     const upcoming = hydrated
       .map((h) => h.assignment)
       .filter((a) => a.date >= campusToday(a.campus, now) && a.status !== 'declined');
