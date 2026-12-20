@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { cookies, headers } from 'next/headers';
 import V3Layout from '@/app/(v3)/layout';
 import ServiceWorkspacePage from '@/app/(v3)/services/[channelId]/page';

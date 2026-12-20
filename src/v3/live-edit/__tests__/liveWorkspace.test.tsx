@@ -471,7 +471,6 @@ describe('J21 and 13.9: accessibility of the new controls', () => {
 
 
 describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swipe buttons', () => {
-  const header = () => document.querySelector('header') as HTMLElement;
 
   it('the reading row scrolls away: it is not sticky or fixed and is shown under 900 only', () => {
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');

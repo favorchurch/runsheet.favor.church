@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { DURATION_FIELD_KEY, type SaveFieldResult } from '@/lib/v3/plan/types';
