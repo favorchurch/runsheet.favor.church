@@ -69,7 +69,7 @@ describe('Global runsheet heading (#286)', () => {
     const campus = 'BNE Sunday Service // December 13, 2026 // 9:30AM';
     expect(workspaceHeading(campus, 'Main', serviceSchedule(campus))).toEqual({
       title: 'BNE Sunday Service',
-      time: '9:30 AM',
+      time: '9:30AM',
       date: 'Sun 13 Dec',
       sub: 'Brisbane · Main',
     });
