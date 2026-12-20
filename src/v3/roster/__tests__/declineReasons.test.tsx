@@ -7,7 +7,7 @@ import { installAnimate, setMotionMode } from '@/v3/ui/__fixtures__/animateHarne
 import { FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
 import { RosterScreen } from '../RosterScreen';
 
-const XMAS = 'Christmas Eve Candlelight Service · 6:00 PM';
+const XMAS = 'Christmas Eve Candlelight Service · 6PM';
 
 function renderDecline(id = 104) {
   const respond = jest.fn(fixtureRespond);
@@ -28,7 +28,7 @@ afterEach(() => setMotionMode(undefined));
 describe('the decline confirmation (SPEC 14.7)', () => {
   it('asks with the role, service and date, what happens next, and Keep assignment and Decline', () => {
     const { dialog } = renderDecline();
-    expect(dialog).toHaveTextContent('Audio Assistant, Wireless and Stage Patch, Christmas Eve Candlelight Service, Thu 24 Dec 6:00 PM.');
+    expect(dialog).toHaveTextContent('Audio Assistant, Wireless and Stage Patch, Christmas Eve Candlelight Service, Thu 24 Dec 6PM.');
     expect(dialog).toHaveTextContent('Your team leader is told through Rock so they can find someone else.');
     expect(within(dialog).getByRole('button', { name: 'Keep assignment' })).toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: 'Decline' })).toBeInTheDocument();

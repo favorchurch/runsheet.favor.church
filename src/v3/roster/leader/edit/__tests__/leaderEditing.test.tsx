@@ -42,8 +42,8 @@ function open(initial?: LeaderInitial, options?: FixtureStoreOptions) {
 
 const settle = () => act(async () => undefined);
 const cell = (name: RegExp | string) => screen.getByRole('button', { name });
-const CAMERA_2 = 'Edit Camera 2, Sun 20 Dec, Sunday AM 9:00 AM, Open';
-const CAMERA_2_MIGS = /^Edit Camera 2, Sun 20 Dec, Sunday AM 9:00 AM, Migs Fernandez, Pending$/;
+const CAMERA_2 = 'Edit Camera 2, Sun 20 Dec, Sunday AM 9AM, Open';
+const CAMERA_2_MIGS = /^Edit Camera 2, Sun 20 Dec, Sunday AM 9AM, Migs Fernandez, Pending$/;
 
 async function assignMigsToCamera2() {
   fireEvent.click(cell(CAMERA_2));
@@ -81,14 +81,14 @@ describe('the editor on the leader views', () => {
     fireEvent.change(screen.getByRole('combobox', { name: 'Member schedule' }), { target: { value: String(personIdOf(6)) } });
     await settle();
     const day = screen.getByRole('group', { name: 'Sun 20 Dec' });
-    expect(within(day).getByRole('button', { name: /^Camera 2, Sunday AM 9:00 AM, Pending\. Manage Migs Fernandez$/ })).toBeInTheDocument();
+    expect(within(day).getByRole('button', { name: /^Camera 2, Sunday AM 9AM, Pending\. Manage Migs Fernandez$/ })).toBeInTheDocument();
     expect(grid).toHaveBeenCalledTimes(2);
   });
 
   it('keeps what was there when someone is added to an occupied position', async () => {
     open();
     await settle();
-    fireEvent.click(cell(/^Edit Camera 1, Sun 20 Dec, Sunday AM 9:00 AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted$/));
+    fireEvent.click(cell(/^Edit Camera 1, Sun 20 Dec, Sunday AM 9AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted$/));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Migs Fernandez' }));
     await settle();
@@ -96,7 +96,7 @@ describe('the editor on the leader views', () => {
     await settle();
     expect(
       await screen.findByRole('button', {
-        name: /^Edit Camera 1, Sun 20 Dec, Sunday AM 9:00 AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted; Migs Fernandez, Pending$/,
+        name: /^Edit Camera 1, Sun 20 Dec, Sunday AM 9AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted; Migs Fernandez, Pending$/,
       }),
     ).toBeInTheDocument();
   });
@@ -146,7 +146,7 @@ describe('the editor on the leader views', () => {
     open({ view: 'member', personId: personIdOf(1) });
     await settle();
     const day = await screen.findByRole('group', { name: 'Sun 20 Dec' });
-    fireEvent.click(within(day).getByRole('button', { name: /^Camera 1, Sunday AM 9:00 AM, Pending\. Manage Jun Dela Cruz$/ }));
+    fireEvent.click(within(day).getByRole('button', { name: /^Camera 1, Sunday AM 9AM, Pending\. Manage Jun Dela Cruz$/ }));
     await settle();
     const dialog = screen.getByRole('dialog', { name: 'Jun Dela Cruz' });
     expect(within(dialog).getByRole('button', { name: 'Mark accepted' })).toBeInTheDocument();
@@ -158,10 +158,10 @@ describe('the editor on the leader views', () => {
     await settle();
     fireEvent.click(await screen.findByRole('button', { name: 'Assign Migs Fernandez on Sun 20 Dec' }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Sunday AM · 11:30 AM' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Sunday AM · 11:30AM' }));
     await settle();
     const select = screen.getByRole('combobox', { name: 'Position' }) as HTMLSelectElement;
-    const camera1 = Array.from(select.options).find((o) => o.textContent?.startsWith('Camera 1 · 11:30 AM'));
+    const camera1 = Array.from(select.options).find((o) => o.textContent?.startsWith('Camera 1 · 11:30AM'));
     expect(camera1).toBeDefined();
     fireEvent.change(select, { target: { value: camera1?.value } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
@@ -172,7 +172,7 @@ describe('the editor on the leader views', () => {
     await waitFor(() => expect(grid.mock.calls.length).toBeGreaterThan(1));
     const day = await screen.findByRole('group', { name: 'Sun 20 Dec' });
     expect(
-      await within(day).findByRole('button', { name: /^Camera 1, Sunday AM 11:30 AM, Pending\. Manage Migs Fernandez$/ }),
+      await within(day).findByRole('button', { name: /^Camera 1, Sunday AM 11:30AM, Pending\. Manage Migs Fernandez$/ }),
     ).toBeInTheDocument();
   });
 

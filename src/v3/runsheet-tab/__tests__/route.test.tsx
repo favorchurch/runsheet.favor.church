@@ -61,7 +61,7 @@ async function open(searchParams: RunsheetTabSearchParams = {}, withShell = fals
   ) : workspace);
 }
 
-// The 9:00 AM service runs 8:00 to 10:46, the 11:00 AM one 10:00 to 12:46.
+// The 9AM service runs 8:00 to 10:46, the 11AM one 10:00 to 12:46.
 const planFor = (id: number, canEdit = false, startMinutes = id === 2292 ? 600 : 480) => ({
   success: true as const,
   plan: {
@@ -110,10 +110,10 @@ describe('/runsheet', () => {
   it("opens today's running service in the workspace, without Back, the title a picker for the others", async () => {
     await open();
     expect(mockPlan.mock.calls.map(([id]) => id).sort()).toEqual([2291, 2292]);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
-    expect(pickerButton()).toHaveAccessibleName('MNL Sunday Service, 9:00 AM. Choose another service today');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
+    expect(pickerButton()).toHaveAccessibleName('MNL Sunday Service, 9AM. Choose another service today');
     expect(screen.queryByRole('link', { name: 'Back to Services' })).not.toBeInTheDocument();
-    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Live · 9:00 AM · Sun 13 Dec · Manila · Main Auditorium');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Live · 9AM · Sun 13 Dec · Manila · Main Auditorium');
     expect(screen.getByRole('button', { name: /^Earlier/ })).toHaveTextContent('10 activities, 8:00 AM to 9:44 AM');
     expect(screen.queryByRole('button', { name: /add activity/i })).not.toBeInTheDocument();
   });
@@ -121,17 +121,17 @@ describe('/runsheet', () => {
   it('names the service it opened in the address, so a reload after the planned end keeps it open', async () => {
     await open();
     expect(window.location.pathname + window.location.search).toBe('/runsheet?autoService=2291');
-    // A reload once the 9:00 AM service has ended still opens it, because the address names it.
+    // A reload once the 9AM service has ended still opens it, because the address names it.
     jest.setSystemTime(new Date('2026-12-13T03:20:00Z'));
     await open({ autoService: new URLSearchParams(window.location.search).get('autoService')! });
-    expect(screen.getAllByRole('heading', { level: 1 }).at(-1)).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.getAllByRole('heading', { level: 1 }).at(-1)).toHaveTextContent('MNL Sunday Service · 9AM');
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it.each([{}, { autoService: '2291' }])('does not treat an automatic upcoming fallback as a manual selection (%j)', async (query) => {
     jest.setSystemTime(new Date('2026-12-12T23:15:00Z'));
     await open(query, true);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
     expect(screen.queryByRole('link', { name: 'Live Runsheet' })).not.toBeInTheDocument();
   });
 
@@ -150,20 +150,20 @@ describe('/runsheet', () => {
   });
 
   it('opens the next service today when none is running', async () => {
-    jest.setSystemTime(new Date('2026-12-12T23:15:00Z')); // 7:15 AM
+    jest.setSystemTime(new Date('2026-12-12T23:15:00Z')); // 7:15AM
     await open();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
     expect(screen.queryByText('Live')).not.toBeInTheDocument();
   });
 
-  it('opens the 11:00 AM service once the 9:00 AM one has ended, and marks the 9:00 AM one Ended', async () => {
-    jest.setSystemTime(new Date('2026-12-13T03:20:00Z')); // 11:20 AM
+  it('opens the 11AM service once the 9AM one has ended, and marks the 9AM one Ended', async () => {
+    jest.setSystemTime(new Date('2026-12-13T03:20:00Z')); // 11:20AM
     await open();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11AM');
     fireEvent.click(pickerButton());
     expect(screen.getAllByRole('menuitemradio').map((o) => o.textContent)).toEqual([
-      'MNL Sunday Service · 9:00 AM · Ended',
-      'MNL Sunday Service · 11:00 AM · Live',
+      'MNL Sunday Service · 9AM · Ended',
+      'MNL Sunday Service · 11AM · Live',
     ]);
   });
 
@@ -172,7 +172,7 @@ describe('/runsheet', () => {
     mockPlan.mockImplementation(async (id: number) => planFor(id, false, id === 2291 ? 9 * 60 + 30 : 8 * 60));
     await open();
     expect(mockPlan).toHaveBeenCalledTimes(2);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
     expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2291 }));
 
     // Flipped: the 11AM plan now starts last, so it opens although it is the second row.
@@ -181,18 +181,18 @@ describe('/runsheet', () => {
     mockPlan.mockImplementation(async (id: number) => planFor(id, false, id === 2291 ? 8 * 60 : 9 * 60 + 30));
     mockSongs.mockResolvedValue({});
     await open();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11AM');
     expect(mockSongs).toHaveBeenCalledWith(expect.objectContaining({ channelId: 2292 }));
   });
 
   it('leaves out a service whose plan read throws, even when it would be the one running', async () => {
-    jest.setSystemTime(new Date('2026-12-13T03:20:00Z')); // 11:20 AM: only 11:00 AM would be running
+    jest.setSystemTime(new Date('2026-12-13T03:20:00Z')); // 11:20AM: only 11AM would be running
     mockPlan.mockImplementation(async (id: number) => {
       if (id === 2292) throw new Error('Rock timed out');
       return planFor(id);
     });
     await open();
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
     expect(document.querySelector('.v3-ws-sub')).toHaveTextContent(/^Ended/);
     expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
   });
@@ -205,7 +205,7 @@ describe('/runsheet', () => {
     mockPlan.mockImplementation(async (id: number) => (id === 2292 ? (read() as never) : planFor(id)));
     await open({ service: '2292' });
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(screen.queryByText(/9:00 AM/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/9AM/)).not.toBeInTheDocument();
     expect(window.location.search).toBe('?service=2292');
   });
 
@@ -224,7 +224,7 @@ describe('/runsheet', () => {
 
   it('opens the service asked for with ?service when it is one of today', async () => {
     await open({ service: '2292' });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 11AM');
   });
 
   it.each([['2300'], ['9999'], ['abc'], ['007']])(
@@ -232,14 +232,14 @@ describe('/runsheet', () => {
     async (service) => {
       await open({ service });
       expect(mockPlan.mock.calls.map(([id]) => id).sort()).toEqual([2291, 2292]);
-      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
     },
   );
 
   it('navigates to the chosen service through the address', async () => {
     await open();
     fireEvent.click(pickerButton());
-    fireEvent.click(screen.getByRole('menuitemradio', { name: 'MNL Sunday Service · 11:00 AM' }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: 'MNL Sunday Service · 11AM' }));
     expect(mockReplace).toHaveBeenCalledWith('/runsheet?service=2292', { scroll: false });
   });
 
@@ -248,7 +248,7 @@ describe('/runsheet', () => {
     const automatic = await open({}, true);
     expect(screen.queryByRole('link', { name: 'Live Runsheet' })).not.toBeInTheDocument();
     fireEvent.click(pickerButton());
-    const offer = screen.getByRole('menuitemradio', { name: 'MNL Sunday Service · 9:00 AM' });
+    const offer = screen.getByRole('menuitemradio', { name: 'MNL Sunday Service · 9AM' });
     expect(offer).toHaveAttribute('aria-checked', 'true');
     fireEvent.click(offer);
     expect(mockReplace).toHaveBeenCalledWith('/runsheet?service=2291', { scroll: false });
@@ -269,9 +269,9 @@ describe('/runsheet', () => {
       id === 2292 ? { success: false as const, error: 'You do not have access to this runsheet.' } : planFor(id),
     );
     await open({ service: '2292' });
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9:00 AM');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('MNL Sunday Service · 9AM');
     expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
-    expect(screen.queryByText(/11:00 AM/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/11AM/)).not.toBeInTheDocument();
   });
 
   it('shows the empty state naming the next service when nothing is scheduled today', async () => {
@@ -280,7 +280,7 @@ describe('/runsheet', () => {
     expect(mockPlan).not.toHaveBeenCalled();
     expect(screen.getByText('No service today')).toBeInTheDocument();
     expect(screen.getByText('Nothing is scheduled for today.')).toBeInTheDocument();
-    expect(screen.getByText(/Your next one is MNL Sunday Service, Sun 20 Dec, 9:00 AM\./)).toBeInTheDocument();
+    expect(screen.getByText(/Your next one is MNL Sunday Service, Sun 20 Dec, 9AM\./)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Browse services' })).toHaveAttribute('href', '/services');
   });
 
