@@ -1289,15 +1289,15 @@
   font-feature-settings: 'tnum' 1;
 }
 .v3 .v3-ws-list .v3-act-ap {
-  font-size: max(var(--tc-xs), var(--t-xs));
+  font-size: var(--t-xs);
   font-weight: 400;
   color: var(--muted);
 }
-/* small muted text never goes under 12px, whatever the text size */
+/* small muted text follows the text size like the rest (issue 346 r3: no 12px floor) */
 .v3 .v3-ws-list .v3-act-dur,
 .v3 .v3-ws-list .v3-act-chg,
 .v3 .v3-ws-list .v3-act-sub:not(:has(> .v3-ws-lens)) {
-  font-size: max(var(--tc-xs), var(--t-s));
+  font-size: var(--t-s);
 }
 /* a song key typed at the end of a title reads as a small outlined badge */
 .v3 .v3-act-key {
@@ -1329,7 +1329,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 /* the expanded row's labels and team note labels: small capitals */
 .v3 .v3-ws-list .v3-ws-lab,
 .v3 .v3-ws-list .v3-ws-team dt {
-  font-size: var(--tc-xs);
+  font-size: var(--t-xs);
   font-weight: 700;
   letter-spacing: var(--track-caps);
   text-transform: uppercase;
@@ -1633,7 +1633,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   padding: var(--s1) var(--s5);
   border-bottom: 1px solid var(--rule);
   background: var(--bg);
-  font-size: var(--tc-xs);
+  font-size: var(--t-xs);
   font-weight: 700;
   line-height: 1.5;
   letter-spacing: var(--track-caps);
@@ -1651,7 +1651,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 }
 .v3 .v3-act-mc {
   -webkit-line-clamp: 2;
-  font-size: max(var(--tc-xs), var(--t-s));
+  font-size: var(--t-s);
 }
 .v3 .v3-act-note {
   -webkit-line-clamp: 3;
@@ -1660,7 +1660,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-act-teams {
   display: block;
   overflow: hidden;
-  font-size: max(var(--tc-xs), var(--t-s));
+  font-size: var(--t-s);
   line-height: 1.35;
   color: var(--muted);
   text-overflow: ellipsis;
@@ -1694,7 +1694,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     .v3 .v3-ws-list .v3-act-wsub {
       display: block;
       overflow: hidden;
-      font-size: max(var(--tc-xs), var(--t-s));
+      font-size: var(--t-s);
       line-height: 1.35;
       color: var(--muted);
       text-overflow: ellipsis;

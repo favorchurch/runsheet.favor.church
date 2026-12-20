@@ -13,6 +13,11 @@ html[data-tc-size='1'] .v3 { --tc: 1.125; }
 html[data-tc-size='2'] .v3 { --tc: 1.25; }
 html[data-tc-size='3'] .v3 { --tc: 1.5; }
 
+/* Issue 346 (r3): the scaled tokens reach everything in the Timeline column (its column names, change bar,
+   rows, Add activity, planned end) and all of Bulk edit (formatting bar, grid header and body, footer), not
+   only the rows and the table body, so no text there keeps a fixed size. */
+.v3 .v3-ws-tl,
+.v3 .v3-bk,
 .v3 .v3-ws-list,
 .v3 .v3-bk-grid tbody,
 .v3 .v3-cmp-tb tbody {
@@ -24,6 +29,10 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
   --t-b: calc(var(--tc-b) * var(--tc, 1));
   --t-l: calc(var(--tc-l) * var(--tc, 1));
   --t-xl: calc(var(--tc-xl) * var(--tc, 1));
+}
+.v3 .v3-ws-list,
+.v3 .v3-bk-grid tbody,
+.v3 .v3-cmp-tb tbody {
   /* the time column grows with the text so times never wrap */
   --time-col: calc(var(--tc-time-col) * var(--tc, 1));
   font-size: var(--t-b);
