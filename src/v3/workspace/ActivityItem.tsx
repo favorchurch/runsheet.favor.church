@@ -220,6 +220,9 @@ export function ActivityItem(props: ActivityItemProps) {
     const slide = slideRef.current;
     if (!slide) return;
     slide.style.translate = signed === 0 ? '' : `${signed}px 0`;
+    // Issue 377: the buttons are hidden at rest (see workspace.css), so a drag shows them from its first pixel.
+    if (signed === 0) liRef.current?.removeAttribute('data-moved');
+    else liRef.current?.setAttribute('data-moved', '');
     slide.style.setProperty('--swipe-reveal-end', signed < 0 ? `${-signed}px` : '0');
     // Past the action width the buttons stretch with the gap.
     if (startActions.current) startActions.current.style.width = signed > SWIPE_WIDTH.start ? `${signed}px` : '';

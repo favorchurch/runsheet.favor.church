@@ -895,6 +895,11 @@
   z-index: 0;
   color: var(--nav-ink);
 }
+/* Issue 377: at rest the buttons sit behind the row at exactly its height, so on a fractional pixel row
+   edge their bottom edge bleeds through as a faint coloured line. Hidden until the row is moved or open. */
+.v3 .v3-ws-item:not([data-swipe], [data-moved]) .v3-ws-act {
+  visibility: hidden;
+}
 .v3 .v3-ws-act-start {
   left: 0;
   width: var(--swipe-start);
