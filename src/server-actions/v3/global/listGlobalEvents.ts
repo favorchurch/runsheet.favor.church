@@ -20,6 +20,7 @@ import {
 import { campusToday } from '@/lib/v3/schedule/campusTime';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
+import { fetchAliasIds, fetchAttendanceRows, hydrateAssignments } from '@/server-actions/v3/roster/rockMyRoster';
 import {
   chunk,
   effectiveScheduleFromDate,
@@ -27,6 +28,9 @@ import {
   globalTitleOwnersOnDate,
   resolveGlobalScheduleTime24,
 } from './rockGlobalSchedules';
+
+/** A Global occurrence as listed: with the viewer's rostered role name when Rock names one. */
+export type ListedGlobalEvent = GlobalEventOccurrence & { youServeRole?: string };
 
 export interface ListGlobalEventsInput {
   /** Earliest Asia/Manila date (YYYY-MM-DD) to include; defaults to today in Asia/Manila. */
@@ -38,7 +42,7 @@ export interface ListGlobalEventsInput {
 export type ListGlobalEventsResult =
   | {
       ok: true;
-      events: GlobalEventOccurrence[];
+      events: ListedGlobalEvent[];
       canCreate: boolean;
       canEdit: boolean;
     }
@@ -47,6 +51,32 @@ export type ListGlobalEventsResult =
       code: 'unauthorized' | 'forbidden' | 'validation' | 'rock-error';
       error: string;
     };
+
+/**
+ * The role the signed-in person is rostered in, per "scheduleId:manilaDate", read from their Group
+ * Scheduler assignments (the same read My roster uses). It only decorates the row ("You serve:
+ * Prayer Team"): access is decided by the session, so a failed read leaves the role off and the row
+ * says "You serve".
+ */
+async function rosteredRoles(personId: number, keys: Set<string>): Promise<Map<string, string>> {
+  const roles = new Map<string, string>();
+  const dates = [...keys].map((key) => key.slice(key.indexOf(':') + 1)).sort();
+  if (dates.length === 0) return roles;
+  try {
+    const aliasIds = await fetchAliasIds(personId);
+    if (aliasIds.length === 0) return roles;
+    const from = dates[0];
+    const to = dates[dates.length - 1];
+    const assignments = await hydrateAssignments(await fetchAttendanceRows(aliasIds, from, to), { from, to });
+    for (const { scheduleId, assignment } of assignments) {
+      const key = `${scheduleId}:${assignment.date}`;
+      if (scheduleId !== null && keys.has(key) && assignment.role && !roles.has(key)) roles.set(key, assignment.role);
+    }
+  } catch (error) {
+    console.warn('[v3/global] rostered role lookup failed', error instanceof Error ? error.message : error);
+  }
+  return roles;
+}
 
 interface GlobalChannelRow {
   Id: number;
@@ -208,7 +238,11 @@ export async function listGlobalEvents(
       }
     }
 
-    const existingByGuid = await fetchChannelsByGuids(rawOccurrences.map((o) => o.guid));
+    const servedKeys = new Set(rawOccurrences.filter((o) => o.youServe).map((o) => `${o.scheduleId}:${o.manilaDate}`));
+    const [roles, existingByGuid] = await Promise.all([
+      rosteredRoles(session.personId, servedKeys),
+      fetchChannelsByGuids(rawOccurrences.map((o) => o.guid)),
+    ]);
 
     // The canonical title omits the schedule id: never link an occurrence by title when
     // another Global schedule produces the same title on the same Manila date.
@@ -232,7 +266,7 @@ export async function listGlobalEvents(
       .map((o) => o.canonicalTitle as string);
     const existingByTitle = await fetchChannelsByTitles(missingTitles);
 
-    const events: GlobalEventOccurrence[] = rawOccurrences
+    const events: ListedGlobalEvent[] = rawOccurrences
       .map(({ canonicalTitle, ...occ }) => {
         const existing =
           existingByGuid.get(occ.guid.toLowerCase()) ??
@@ -246,6 +280,9 @@ export async function listGlobalEvents(
           runsheetTitle: existing ? existing.Name : null,
           createdBy: existing ? parseGlobalChannelCreator(existing.Description) : null,
           canEdit,
+          ...(occ.youServe && roles.has(`${occ.scheduleId}:${occ.manilaDate}`)
+            ? { youServeRole: roles.get(`${occ.scheduleId}:${occ.manilaDate}`) }
+            : {}),
         };
       })
       .sort(

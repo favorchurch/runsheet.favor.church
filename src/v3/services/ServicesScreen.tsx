@@ -1,9 +1,8 @@
 'use client';
 
 import {
-  BuildingOffice2Icon,
-  ChevronDownIcon,
   ChevronRightIcon,
+  BuildingOffice2Icon,
   ExclamationCircleIcon,
   LockClosedIcon,
   PlusIcon,
@@ -17,7 +16,8 @@ import type { RunsheetKind } from '@/lib/runsheetKind';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { useShell, useShellLiveNavScope } from '@/v3/shell/ShellContext';
-import { Button, DateTile, Dot, Menu, MiniLoading, Note, Streamed, cx, useSettled, type Streamable } from '@/v3/ui';
+import { Button, DateTile, Dot, MiniLoading, Note, Streamed, cx, useSettled, type Streamable } from '@/v3/ui';
+import { CampusMenu } from '@/v3/ui/campus-menu';
 import { TemplatesSection } from '@/v3/templates/TemplatesSection';
 import { TemplateFormDialog } from '@/v3/templates/TemplateDialogs';
 import { templateHref } from '@/v3/templates/model';
@@ -39,6 +39,9 @@ import { knownRunsheets } from '@/v3/batch/model';
 import { groupEventCards, type EventCard } from '@/lib/v3/services/eventCards';
 import type { ServiceActions, ServicesListData, ServicesTemplates } from './types';
 import { useOnline } from './useOnline';
+import { GlobalList, type GlobalListProps } from './global/GlobalList';
+import { GLOBAL_SUB_LINE, type GlobalListData } from './global/model';
+import type { GlobalActions } from './global/types';
 
 export interface ServicesScreenProps {
   /** The list, or the read still in flight: the page bar shows at once and the list streams in. */
@@ -60,6 +63,21 @@ export interface ServicesScreenProps {
   events?: ScreenEvents | null;
   /** Fixtures: force the connection state; otherwise the browser's. */
   online?: boolean;
+  /**
+   * Services → Global (#286). Set only for a person with Global access: the campus menu then gets a
+   * Global entry and the list below it. Absent, the screen is the campus Services screen unchanged.
+   */
+  global?: GlobalServices | null;
+}
+
+export interface GlobalServices {
+  /** The Global events, or the read still in flight (the page streams it apart from the campus list). */
+  data: Streamable<GlobalListData>;
+  actions: GlobalActions;
+  /** Open on Global instead of the home campus. */
+  initialGlobal?: boolean;
+  /** Fixtures: clock, open sheet and sheet state for the Global list. */
+  listProps?: Pick<GlobalListProps, 'now' | 'initialSheet' | 'sheetProps' | 'focusCreate'>;
 }
 
 /**
@@ -100,6 +118,7 @@ function ServicesLoaded({
   now,
   events = null,
   online,
+  global = null,
 }: Omit<ServicesScreenProps, 'data' | 'online'> & { data: ServicesListData; online: boolean }) {
   const router = useRouter();
   const inline = useMemo(() => ({ templates: data.templates ?? [], templatesError: data.templatesError }), [data.templates, data.templatesError]);
@@ -111,6 +130,8 @@ function ServicesLoaded({
   const [type, setType] = useState<RunsheetKind | ''>('');
   const [showArchived, setShowArchived] = useState(false);
   const [sheet, setSheet] = useState(initialSheet);
+  // A person with Global access and no campus list has nothing else to open on.
+  const [inGlobal, setInGlobal] = useState(Boolean(global && (global.initialGlobal || !campus)));
 
   useShellLiveNavScope('/services', campus);
   const multiCampus = data.campuses.length > 1;
@@ -132,27 +153,19 @@ function ServicesLoaded({
     () => filterGroups(data.groups, { campus, type: null, query: '', showArchived: false }).reduce((n, g) => n + g.services.length, 0),
     [data.groups, campus],
   );
-  const sub = servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
+  const sub = inGlobal ? GLOBAL_SUB_LINE : servicesSubLine({ campus, multiCampus, openable, error: Boolean(data.error) });
 
   const campusAction =
-    multiCampus && campus ? (
-      <Menu
-        label={`Campus: ${CAMPUS_NAMES[campus]}`}
-        triggerClassName="v3-btn v3-campus-btn"
-        selectable
-        trigger={
-          <>
-            <BuildingOffice2Icon aria-hidden="true" className="v3-ic" />
-            <span>{CAMPUS_NAMES[campus]}</span>
-            <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
-          </>
-        }
-        items={data.campuses.map((c) => ({
-          id: c,
-          label: CAMPUS_NAMES[c],
-          selected: c === campus,
-          onSelect: () => setCampus(c),
-        }))}
+    (multiCampus || global) && (campus || global) ? (
+      <CampusMenu
+        campuses={data.campuses}
+        value={campus}
+        onChange={(c) => {
+          setCampus(c);
+          setInGlobal(false);
+        }}
+        names={CAMPUS_NAMES}
+        global={global ? { selected: inGlobal, onSelect: () => setInGlobal(true) } : undefined}
       />
     ) : campus && data.canPlan ? (
       <span className="v3-campus-label">
@@ -168,6 +181,19 @@ function ServicesLoaded({
       <PageHeader title="Services" sub={sub} actions={campusAction} />
     </>
   );
+
+  if (inGlobal && global) {
+    return (
+      <>
+        {header}
+        <div className="v3-page v3-svcs">
+          <Streamed value={global.data} fallback={<MiniLoading label="Loading Global events" rows={6} />}>
+            {(globalData) => <GlobalList data={globalData} actions={global.actions} now={now} {...global.listProps} />}
+          </Streamed>
+        </div>
+      </>
+    );
+  }
 
   if (data.error) {
     return (

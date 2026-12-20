@@ -5,6 +5,7 @@ import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
@@ -35,6 +36,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   D16: D16KeyboardFocusRing,
   ...shellFixtures,
   ...servicesFixtures,
+  ...globalServicesFixtures,
   ...batchFixtures,
   ...workspaceFixtures,
   ...actionFixtures,
