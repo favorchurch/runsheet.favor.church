@@ -148,6 +148,14 @@ describe('getViewerScope: staff', () => {
     expect(ids(s).sort()).toEqual([5002, 5010, 5011]);
   });
 
+  it('never lists a campus Ministry Teams root as a team, even when Rock gives the root a campus', async () => {
+    db.Groups.find((g) => g.Id === 57)!.CampusId = 1;
+    as(ZED);
+    const s = await scope();
+    expect(ids(s)).not.toContain(57);
+    expect(await getViewerTeamGrid({ groupId: 57, ...DECEMBER })).toMatchObject({ ok: false, kind: 'not-found' });
+  });
+
   it('never makes a volunteer staff, even on a team that shares the campus', async () => {
     as(VERA);
     const s = await scope();
@@ -248,6 +256,12 @@ describe('getViewerTeamGrid', () => {
     for (const groupId of [5002, 5010, 5011, 5006, 57, 5005, 5007]) {
       expect(await getViewerTeamGrid({ groupId, ...DECEMBER })).toEqual({ ok: false, kind: 'not-found', error: 'That team was not found.' });
     }
+  });
+
+  it('checks one staff team with a single group read, not by listing the whole campus', async () => {
+    as(ZED);
+    await getViewerTeamGrid({ groupId: 5009, ...DECEMBER });
+    expect(rock.callsTo('/Groups').some((c) => String(c.params.$filter).includes('IsActive eq true'))).toBe(false);
   });
 
   it('answers a team outside a member\'s teams exactly as it answers a team that does not exist', async () => {

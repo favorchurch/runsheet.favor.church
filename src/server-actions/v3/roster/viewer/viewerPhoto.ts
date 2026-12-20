@@ -7,6 +7,8 @@ import { readByIds } from '@/server-actions/v3/roster/leader/read/leaderRockRead
 const PHOTO_TIMEOUT_MS = 10_000;
 /** A profile photo is small. Anything larger is not served, so a bad file cannot fill the server. */
 export const MAX_PHOTO_BYTES = 2 * 1024 * 1024;
+/** Occurrences checked per Rock read (its OData filter limit is about ten ids). */
+const OCCURRENCE_BATCH = 10;
 /** Drawn at 24px, shown up to 2x. */
 const PHOTO_PIXELS = 96;
 /** Only these are relayed, so Rock's HTML error pages and any SVG are never served from this origin. */
@@ -31,10 +33,15 @@ export async function isOnTeamGrid(groupId: number, personId: number): Promise<b
     property: 'PersonAliasId',
     noCache: true,
   });
-  const occurrenceIds = attendances.filter((a) => cellStatus(a) !== null).map((a) => Number(a.OccurrenceId));
-  if (occurrenceIds.length === 0) return false;
-  const occurrences = await readByIds('/AttendanceOccurrences', occurrenceIds, 'Id,GroupId');
-  return occurrences.some((o) => Number(o.GroupId) === groupId);
+  // Newest first, and stop at the first hit: the person is usually on this grid, so the first batch decides.
+  const occurrenceIds = [...new Set(attendances.filter((a) => cellStatus(a) !== null).map((a) => Number(a.OccurrenceId)))].sort((a, b) => b - a);
+  for (let i = 0; i < occurrenceIds.length; i += OCCURRENCE_BATCH) {
+    const rows = await readByIds('/AttendanceOccurrences', occurrenceIds.slice(i, i + OCCURRENCE_BATCH), 'Id,GroupId', {
+      extraFilter: `GroupId eq ${groupId}`,
+    });
+    if (rows.some((o) => Number(o.GroupId) === groupId)) return true;
+  }
+  return false;
 }
 
 /** The person's Rock profile photo id, or null when they have none. */
