@@ -437,7 +437,7 @@ describe('bulk edit gate after the T14 restack', () => {
 
   it('J8: a viewer on an empty runsheet asked for Bulk edit gets the empty state, no grid', () => {
     render(<Harness canEdit={false} layout="bulk" extra={{ plan: emptyPlan(false) }} />);
-    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing has been added to this runsheet yet.')).toBeInTheDocument();
     expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
   });
 
@@ -472,7 +472,7 @@ describe('bulk edit gate after the T14 restack', () => {
 });
 
 describe('C5 and J9: menus under read-first', () => {
-  it('C5 and T5: More shows Edit first, then Share, Export PDF, Version history, Duplicate, Compare, then the caption', () => {
+  it('C5 and T5: More shows Edit first, then Share, Export PDF, Version history, Duplicate, then the caption (compare is the toggles, issue 330)', () => {
     render(<Harness withMenu entry="link" initialEditing={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(menuLabels()).toEqual([
@@ -481,7 +481,6 @@ describe('C5 and J9: menus under read-first', () => {
       'Export PDF',
       'Version history',
       'Duplicate',
-      'Compare with another service',
       'Turn on Edit for more actions.',
     ]);
   });
@@ -503,11 +502,11 @@ describe('C5 and J9: menus under read-first', () => {
     expect(screen.getByText(/Turn on Edit to restore a version./)).toBeInTheDocument();
   });
 
-  it('J9: a volunteer on the Runsheet tab under 900 gets Share, Export PDF, Compare (issue 300) and Account', () => {
+  it('J9: a volunteer on the Runsheet tab under 900 gets Share, Export PDF and Account (compare is the toggles, issue 330)', () => {
     mockNarrow();
     render(<Harness withMenu canEdit={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(menuLabels()).toEqual(['Share', 'Export PDF', 'Compare with another service', 'Account']);
+    expect(menuLabels()).toEqual(['Share', 'Export PDF', 'Account']);
   });
 
   it('R6: a planner reading on the Runsheet tab under 900 ends the menu with Account', () => {
@@ -752,11 +751,15 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
     expect(document.querySelector('.v3-ws-act')).toBeNull();
   });
 
-  it('the stylesheet gives the header one height per state under 900 and one bar height at 900 and up', () => {
+  it('the stylesheet gives the header one height per state under 900 and one bar height at 900 and up (issue 330: 60 and 48)', () => {
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
     expect(css).toMatch(/--ws-head-read: calc\(var\(--tab-h\) \+ (?:1px|var\(--ws-hair\))\)/);
     expect(css).toContain('--ws-head-edit: calc(var(--s7) * 2 + var(--s6))');
-    expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--touch\) \+ (?:2px|var\(--ws-hair\) \* 2)\)/);
+    expect(css).toMatch(/@media \(min-width: 900px\) \{\s*\.v3 \.v3-wsbar \{[^}]*height: calc\(var\(--ws-bar2-h\)\)/);
+    expect(css).toMatch(/\.v3 \.v3-ws-top \.v3-svc-bar \{[^}]*height: calc\(var\(--ws-bar1-h\) \+ var\(--ws-bar2-h\)\)/);
+    const tokens = fs.readFileSync(path.join(process.cwd(), 'src/v3/styles/tokens.css'), 'utf8');
+    expect(tokens).toContain('--ws-bar1-h: 60px');
+    expect(tokens).toContain('--ws-bar2-h: 48px');
     if (css.includes('var(--ws-hair)')) {
       expect(css).toContain('--ws-hair: var(--hair)');
       expect(fs.readFileSync(path.join(process.cwd(), 'src/v3/styles/tokens.css'), 'utf8')).toContain('--hair: 1px');

@@ -506,10 +506,15 @@
   }
 }
 
-/* ---------- 900 and up: rail beside, the view selector centred on the timeline ---------- */
+/* ---------- 900 and up: rail beside, the view selector centred on the timeline column ---------- */
+/* Issue 330: --ws-col is the right column's width while it shows (the context column or the editor),
+   so the View button and Aa follow the timeline column when it opens or closes. */
+.v3 .v3-ws {
+  --ws-col: calc(var(--s1) * 0);
+}
 @media (min-width: 900px) {
   .v3 .v3-ws-fab {
-    left: calc(var(--rail) + (100vw - var(--rail)) / 2);
+    left: calc(var(--rail) + (100vw - var(--rail) - var(--ws-col)) / 2);
     bottom: var(--s5);
   }
 }
@@ -536,10 +541,14 @@
   }
 }
 
-/* ---------- 1180 and up: timeline + 400 context column ---------- */
+/* ---------- 1180 and up: timeline + the context column (issue 330: 320 to 1439, 400 from 1440) ---------- */
 @media (min-width: 1180px) {
+  .v3 .v3-ws {
+    --ws-side: var(--ws-side-mid);
+    --ws-col: var(--ws-side);
+  }
   .v3 .v3-ws-body {
-    grid-template-columns: minmax(0, 1fr) var(--side);
+    grid-template-columns: minmax(0, 1fr) var(--ws-side);
   }
   .v3 .v3-ws-side {
     display: block;
@@ -551,9 +560,6 @@
   .v3 .v3-ws-wide,
   .v3 .v3-ws-desk {
     display: inline;
-  }
-  .v3 .v3-ws-fab {
-    left: calc(var(--rail) + (100vw - var(--rail) - var(--side)) / 2);
   }
 }
 
@@ -781,9 +787,8 @@
   }
 }
 
-/* ---------- 900 and up: the bar sits in the header row, between the sync chip and Share ---------- */
+/* ---------- 900 and up: the bar is the header's second bar (issue 330) ---------- */
 @media (min-width: 900px) {
-  .v3 .v3-wsbar-gap,
   .v3 .v3-wsbar-msg {
     display: none;
   }
@@ -967,17 +972,41 @@
     display: flex;
   }
 }
-/* 900 and up: the bar and the header row around it are one explicit height in every state (F17),
-   whatever the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in the row. */
+/* 900 and up (issue 330): two bars, 60 and 48, each one explicit height in every state (F17), whatever
+   the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in them. The first bar holds Back,
+   the title, the save status, Share and More; the workspace bar wraps under it as the second, edge to
+   edge, a rule above it. The header ends with its 1px ink rule. */
 @media (min-width: 900px) {
   .v3 .v3-wsbar {
     box-sizing: border-box;
-    height: calc(var(--touch) + var(--ws-hair) * 2);
+    order: 10;
+    flex: 0 0 calc(100% + var(--s5) + var(--s3));
+    height: calc(var(--ws-bar2-h));
+    margin: 0 calc(var(--s5) * -1) 0 calc(var(--s3) * -1);
+    padding: 0 var(--s5);
+    border-top: 1px solid var(--rule);
     align-items: center;
   }
   .v3 .v3-ws-top .v3-svc-bar {
     box-sizing: border-box;
-    height: calc(var(--touch) + var(--ws-hair) * 2 + var(--s3) * 2);
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0 var(--s2);
+    max-width: none;
+    height: calc(var(--ws-bar1-h) + var(--ws-bar2-h));
+    padding: 0 var(--s5) 0 var(--s3);
+  }
+  .v3 .v3-ws-top .v3-svc-bar:not(:has(.v3-wsbar)) {
+    height: var(--ws-bar1-h);
+  }
+  .v3 .v3-ws-top .v3-svc-tools {
+    display: contents;
+  }
+  .v3 .v3-ws-top .v3-svc-ttl {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--ws-bar1-h);
   }
 }
 
@@ -1359,5 +1388,382 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     z-index: var(--z-sheet);
     border-left: 1px solid var(--ink);
     box-shadow: var(--shadow);
+  }
+}
+
+/* ================= Issue 330 (Gold Stamped Rev 1): desktop workspace and a tighter timeline ================= */
+
+/* ---------- header: the second bar's parts at 900 and up (under 900 the dark header is unchanged) ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-ws {
+    /* the header's height, for what sticks under it: two bars and the ink rule, or one when there is no second */
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair));
+  }
+  .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+  }
+  .v3 .v3-ws-top {
+    --cmp-chip-bar-h: var(--ws-chip-h);
+  }
+  .v3 .v3-wsbar-gap {
+    display: block;
+  }
+  /* every button in the second bar is 40 high */
+  .v3 .v3-wsbar .v3-btn {
+    min-height: var(--cell);
+  }
+  .v3 .v3-wsbar .v3-btn-icon,
+  .v3 .v3-wsbar-li {
+    width: var(--cell);
+    min-width: var(--cell);
+    height: var(--cell);
+  }
+}
+/* the divider and the details toggle exist from 1180, where the right column is */
+.v3 .v3-wsbar-div,
+.v3 .v3-wsbar-det,
+.v3 .v3-wsbar[data-only-details] {
+  display: none;
+}
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3 .v3-ws-top .v3-svc-bar:not(:has(.v3-wsbar:not([data-only-details]))) {
+    height: var(--ws-bar1-h);
+  }
+  .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar:not([data-only-details]))) {
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+  }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-wsbar[data-only-details] {
+    display: flex;
+  }
+  .v3 .v3-wsbar-div {
+    display: block;
+    flex: none;
+    width: 1px;
+    height: var(--s5);
+    margin: 0 var(--s1);
+    background: var(--rule-2);
+  }
+  .v3 .v3-wsbar-det {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    height: var(--cell);
+    min-width: var(--cell);
+    padding: 0 var(--s2);
+    border: 1px solid transparent;
+    border-radius: var(--r1);
+    background: transparent;
+    font-size: var(--t-s);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .v3 .v3-wsbar-det .v3-ic {
+    color: var(--ink);
+  }
+  .v3 .v3-wsbar-det b {
+    font-weight: 700;
+    color: var(--ink);
+  }
+  /* The look follows the device's choice on <html>, so it is right from the first paint: pressed while
+     the column is open; collapsed, the label carries the fill count. */
+  .v3 .v3-wsbar-det-l {
+    display: none;
+  }
+  html:not([data-ws-side='closed']) .v3 .v3-wsbar-det {
+    border-color: var(--muted);
+    background: var(--sunk);
+  }
+  html[data-ws-side='closed'] .v3 .v3-wsbar-det-l {
+    display: inline;
+  }
+  .v3 .v3-wsbar-det:active {
+    background: var(--rule);
+  }
+}
+@media (hover: hover) and (min-width: 1180px) {
+  html[data-ws-side='closed'] .v3 .v3-wsbar-det:hover {
+    background: var(--sunk);
+  }
+}
+
+/* ---------- the right column: 320 from 1180 to 1439, 400 from 1440, collapsible ---------- */
+@media (min-width: 1180px) {
+  .v3 .v3-ws-body {
+    max-width: none;
+  }
+  /* the activity editor keeps its own width in that column */
+  .v3 .v3-ws-body:has(> .v3-ws-editor) {
+    grid-template-columns: minmax(0, 1fr) var(--side);
+  }
+  .v3 .v3-ws:has(> .v3-ws-body > .v3-ws-editor) {
+    --ws-col: var(--side);
+  }
+  /* compare and Bulk edit have no right column */
+  .v3 .v3-ws-cmp,
+  .v3 .v3-ws-bulk {
+    --ws-col: calc(var(--s1) * 0);
+  }
+  .v3 .v3-ws-side {
+    top: var(--ws-head);
+    height: calc(100dvh - var(--ws-head));
+  }
+  /* collapsed: the column takes no width and the timeline fills it; no width animation */
+  html[data-ws-side='closed'] .v3 .v3-ws-side {
+    display: none;
+  }
+  html[data-ws-side='closed'] .v3 .v3-ws-body:has(> .v3-ws-side) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-ws-side='closed'] .v3 .v3-ws:has(> .v3-ws-body > .v3-ws-side) {
+    --ws-col: calc(var(--s1) * 0);
+  }
+}
+@media (min-width: 1440px) {
+  .v3 .v3-ws {
+    --ws-side: var(--side);
+  }
+}
+
+/* ---------- the timeline: edge to edge of the content column on desktop ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-ws-body,
+  .v3 .v3-ws-tl {
+    max-width: none;
+  }
+}
+/* the campus time strip is 36 high */
+.v3 .v3-ws-now {
+  min-height: var(--ws-now-h);
+}
+
+/* ---------- rows, every width and text size: padding and gap step with the size, no minimum height ---------- */
+.v3 .v3-ws-list {
+  /* the time column as it was, for the reordering rows, which keep their shape */
+  --time-was: calc(var(--tc-time-col) * var(--tc, 1));
+  --time-col: max(var(--tc-time-min), var(--time-was));
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws-list {
+    --time-col: max(var(--tc-time-min-phone), calc(var(--tc-time-col-phone) * var(--tc, 1)));
+  }
+}
+.v3 .v3-ws-list .v3-act-h {
+  grid-template-columns: var(--time-col) minmax(0, 1fr) var(--ic);
+  column-gap: var(--row-gap);
+  padding-top: var(--row-pad);
+  padding-bottom: var(--row-pad);
+  min-height: 0;
+}
+.v3 .v3-ws-list .v3-act-ap {
+  line-height: 1;
+}
+.v3 .v3-ws-list .v3-act-title {
+  line-height: 1.25;
+}
+.v3 .v3-ws-list .v3-act-ppl {
+  line-height: 1.3;
+}
+.v3 .v3-ws-list .v3-act-sub,
+.v3 .v3-ws-list .v3-act-sub:has(> .v3-ws-lens) {
+  line-height: 1.35;
+}
+/* the key badge never makes the title line taller */
+.v3 .v3-ws-list .v3-act-key {
+  line-height: 1.35;
+  vertical-align: 1px;
+}
+/* the chevron is 20 in a 20 column, centred on the title line */
+.v3 .v3-ws-list .v3-act-h > .v3-chev {
+  width: var(--ic);
+  height: var(--ic);
+  margin-top: calc((var(--t-b) * 1.25 - var(--ic)) / 2);
+}
+/* the expanded body: 4 above, 16 below, 12 between fields, indented to the activity column */
+.v3 .v3-ws .v3-ws-list .v3-act-b {
+  gap: var(--s3);
+  padding: var(--s1) var(--s5) var(--s4) calc(var(--s5) + var(--time-col) + var(--row-gap));
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list .v3-act-b {
+    padding: var(--s1) var(--s4) var(--s4) calc(var(--s4) + var(--time-col) + var(--row-gap));
+  }
+  .v3 .v3-ws .v3-ws-item[data-swipe='end'] .v3-act-h {
+    grid-template-columns: var(--time-col) minmax(0, 1fr);
+  }
+}
+/* reordering rows keep their shape (out of scope) */
+.v3 .v3-ws .v3-ws-list .v3-act-condensed .v3-act-h {
+  grid-template-columns: var(--time-was) minmax(0, 1fr) calc(var(--s7) + var(--s3) + var(--s1));
+  column-gap: var(--s3);
+}
+.v3 .v3-ws-list .v3-act-condensed .v3-act-title {
+  line-height: 1.3;
+}
+.v3 .v3-ws-list .v3-act-condensed .v3-act-ppl {
+  line-height: 1.4;
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list .v3-act-condensed .v3-act-h {
+    grid-template-columns: calc(var(--time-was) - var(--s3)) minmax(0, 1fr) calc(var(--s7) + var(--s1) - var(--s4));
+  }
+}
+
+/* ---------- the wide row: whenever the timeline column is 600 or wider, at 900 and up ---------- */
+.v3 .v3-ws-tl {
+  container: ws-tl / inline-size;
+}
+.v3 .v3-act-notes,
+.v3 .v3-act-wsub,
+.v3 .v3-ws-cols,
+.v3 .v3-ws-sk-n {
+  display: none;
+}
+/* the column names: the rows' grid, sticky under the header */
+.v3 .v3-ws-cols {
+  --time-col: max(var(--tc-time-min), calc(var(--tc-time-col) * var(--tc, 1)));
+  grid-template-columns: var(--time-col) minmax(0, 5fr) minmax(0, 6fr) var(--ic);
+  column-gap: var(--row-gap);
+  position: sticky;
+  top: var(--ws-head);
+  z-index: 2;
+  padding: var(--s1) var(--s5);
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg);
+  font-size: var(--tc-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.v3 .v3-act-mc,
+.v3 .v3-act-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.v3 .v3-act-mc {
+  -webkit-line-clamp: 2;
+  font-size: max(var(--tc-xs), var(--t-s));
+}
+.v3 .v3-act-note {
+  -webkit-line-clamp: 3;
+  font-size: var(--t-m);
+}
+.v3 .v3-act-teams {
+  display: block;
+  overflow: hidden;
+  font-size: max(var(--tc-xs), var(--t-s));
+  line-height: 1.35;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v3 .v3-act-none {
+  font-size: var(--t-m);
+  line-height: 1.35;
+  color: var(--cmp-len-ink);
+}
+.v3 .v3-act-past .v3-act-mc,
+.v3 .v3-act-past .v3-act-note {
+  color: var(--muted);
+}
+@media (min-width: 900px) {
+  @container ws-tl (min-width: 600px) {
+    .v3 .v3-ws-cols {
+      display: grid;
+    }
+    .v3 .v3-ws-list .v3-act-h {
+      grid-template-columns: var(--time-col) minmax(0, 5fr) minmax(0, 6fr) var(--ic);
+    }
+    .v3 .v3-ws-list .v3-act-notes {
+      display: block;
+      min-width: 0;
+    }
+    /* the activity column: title with key, people and the songs on one line; notes move to their column */
+    .v3 .v3-ws-list .v3-act-sub {
+      display: none;
+    }
+    .v3 .v3-ws-list .v3-act-wsub {
+      display: block;
+      overflow: hidden;
+      font-size: max(var(--tc-xs), var(--t-s));
+      line-height: 1.35;
+      color: var(--muted);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .v3 .v3-ws .v3-ws-list .v3-ws-item[data-swipe='end'] .v3-act-notes {
+      display: none;
+    }
+    /* expanded: fields in two equal columns, 24 apart; the change note and the controls span both */
+    .v3 .v3-ws .v3-ws-list .v3-act-b {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--s5);
+    }
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-acts,
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-chg-note {
+      grid-column: 1 / -1;
+    }
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-acts .v3-btn {
+      min-height: calc(var(--cmp-edit) + var(--s1));
+      padding: 0 var(--s3);
+      font-size: var(--t-s);
+    }
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-acts .v3-btn-icon {
+      width: calc(var(--cmp-edit) + var(--s1));
+      min-width: calc(var(--cmp-edit) + var(--s1));
+      padding: 0;
+    }
+    /* loading: the skeleton's rows in the same shape, a third bar for the notes */
+    .v3 .v3-ws-sk-list li {
+      grid-template-columns: var(--tc-time-col) minmax(0, 5fr) minmax(0, 6fr);
+    }
+    .v3 .v3-ws-sk-n {
+      display: block;
+    }
+  }
+}
+
+/* ---------- loading ---------- */
+/* rows in their final shape, no minimum height; the second bar keeps its height with the layout icons */
+.v3 .v3-ws-sk-list li {
+  gap: var(--s3);
+  min-height: 0;
+  padding: var(--s2) var(--s5);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws-sk-list li {
+    padding: var(--s2) var(--s4);
+  }
+}
+.v3 .v3-ws-sk-bar,
+.v3 .v3-ws-sk-side {
+  display: none;
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-sk-bar {
+    display: flex;
+  }
+  .v3 .v3-ws-sk-bar .v3-wsbar-li {
+    color: var(--muted);
+  }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-ws-sk-side {
+    display: block;
+  }
+  .v3 .v3-ws-sk-side .v3-ws-sk + .v3-ws-sk {
+    margin-top: var(--s2);
+  }
+  html[data-ws-side='closed'] .v3 .v3-ws-sk-side {
+    display: none;
   }
 }

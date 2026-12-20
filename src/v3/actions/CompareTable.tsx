@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSquareIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
 import { Fragment, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Button, VisuallyHidden, cx } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
@@ -16,7 +16,6 @@ import {
   type OkCell,
 } from './compareModel';
 import { diffBlocks, sameTokens, type Fmt, type Tok, type TokDiff } from './richDiff';
-import { compareLabel } from './useCompareSet';
 
 function wrapFormat(fmt: Fmt, child: ReactNode, key: number): ReactNode {
   switch (fmt.tag) {
@@ -167,6 +166,15 @@ function Skeleton() {
   return <i className="v3-cmp-sk v3-cmp-sk-b" />;
 }
 
+/** Which control left compare (its data-cmp-return) and, for a time, the activity's band title. */
+export interface OpenedFrom {
+  control: string;
+  title?: string;
+}
+
+/** Opens a service from compare: from its heading, or at one activity from that activity's time. */
+export type OpenService = (channelId: number, activityId?: number, from?: OpenedFrom) => void;
+
 /**
  * Where a compared service opens: its workspace, at one activity when given (the route opens that
  * activity's editor for a planner who may edit now, and scrolls to it for everyone else).
@@ -185,9 +193,20 @@ function openInApp(event: MouseEvent<HTMLAnchorElement>, open: () => void) {
   open();
 }
 
+/** The `data-cmp-return` value of a compared service's Edit (or Open) icon: focus returns to it after Back. */
+export function editKey(channelId: number): string {
+  return `edit:${channelId}`;
+}
+
+/** The `data-cmp-return` value of an activity's start time in one service's column. */
+export function timeKey(channelId: number, activityId: number): string {
+  return `at:${channelId}:${activityId}`;
+}
+
 /**
- * A service's column heading: its time large, with Open, as one 44px link to its workspace; its
- * title and day under it, and how its read went (Rico, compare R5: tap a compared service to edit it).
+ * A service's column heading (issue 330): its time as a plain heading with a quiet Edit icon beside it,
+ * a link to that service (a viewer who cannot edit gets the open-in icon instead, never a pencil), and its
+ * title and day under it, and how its read went. This service's own column says so on wide screens.
  */
 export function Head({
   slot,
@@ -195,39 +214,38 @@ export function Head({
   editable = false,
   onOpen,
   onRetry,
-  onRemove,
-  canRemove = false,
 }: {
   slot: CompareSlot;
   /** This service: other services are named against it ("4PM", "BNE 9AM"). */
   reference: CompareService;
-  /** The person plans services here: the link says it opens to edit. */
+  /** The person may edit this service: the icon is the pencil and says Edit. */
   editable?: boolean;
-  onOpen: () => void;
+  onOpen: (control: string) => void;
   onRetry: () => void;
-  /** The full-screen compare removes a service here; the workspace uses its toggles instead. */
-  onRemove?: () => void;
-  canRemove?: boolean;
 }) {
   const { service } = slot;
   const name = compactName(service, reference) || service.title || 'Service';
   const Icon = editable ? PencilSquareIcon : ArrowTopRightOnSquareIcon;
+  const verb = editable ? 'Edit' : 'Open';
   return (
     <div className="v3-cmp-head">
       <div className="v3-cmp-head-t">
-        <a
-          className="v3-cmp-open"
-          href={serviceHref(service.channelId)}
-          aria-label={editable ? `Open ${name} to edit` : `Open ${name}`}
-          title={editable ? `Open ${compareLabel(service)} to edit` : `Open ${compareLabel(service)}`}
-          onClick={(event) => openInApp(event, onOpen)}
-        >
-          <span className="v3-cmp-open-n">{name}</span>
-          <span className="v3-cmp-open-a">
-            <Icon aria-hidden="true" className="v3-ic-s" />
-            Open
-          </span>
-        </a>
+        <div className="v3-cmp-hn">
+          <span className="v3-cmp-time">{name}</span>
+          <a
+            className="v3-cmp-edit"
+            href={serviceHref(service.channelId)}
+            aria-label={`${verb} ${name} service`}
+            data-cmp-return={editKey(service.channelId)}
+            onClick={(event) => openInApp(event, () => onOpen(editKey(service.channelId)))}
+          >
+            <Icon aria-hidden="true" />
+            <span className="v3-cmp-tip" aria-hidden="true">
+              {verb} {name}
+            </span>
+          </a>
+          {service.channelId === reference.channelId ? <span className="v3-cmp-cur">This service</span> : null}
+        </div>
         <span className="v3-cmp-head-s">{[service.title, service.day].filter(Boolean).join(' · ')}</span>
         {slot.status === 'loading' ? (
           <span className="v3-cmp-head-s" role="status">
@@ -246,17 +264,6 @@ export function Head({
           </>
         ) : null}
       </div>
-      {onRemove ? (
-        <button
-          type="button"
-          className="v3-btn v3-btn-icon"
-          aria-label={`Remove ${compareLabel(service)} from compare`}
-          disabled={!canRemove}
-          onClick={onRemove}
-        >
-          <XMarkIcon aria-hidden="true" className="v3-ic" />
-        </button>
-      ) : null}
     </div>
   );
 }
@@ -277,11 +284,14 @@ function ActivityRows({
   n,
   reference,
   onOpen,
+  here = false,
 }: {
   row: CompareRow;
   n: number;
   reference: CompareService;
-  onOpen: (channelId: number, activityId?: number) => void;
+  onOpen: OpenService;
+  /** Compare was left from this activity's time: its band is marked "You were here" (issue 330). */
+  here?: boolean;
 }) {
   const lines: Array<{ key: string; label: string }> = [];
   if (row.titleDiffers) lines.push({ key: 'title', label: 'Title' });
@@ -294,10 +304,11 @@ function ActivityRows({
   const ref = row.present[0];
   return (
     <>
-      <tr className="v3-cmp-band">
+      <tr className="v3-cmp-band" data-here={here || undefined}>
         <th colSpan={n + 1} scope="colgroup">
           <div>
             <span className="v3-cmp-tt">{row.title}</span>
+            {here ? <span className="v3-cmp-here">You were here</span> : null}
             <Tags tags={row.tags} />
           </div>
         </th>
@@ -326,7 +337,10 @@ function ActivityRows({
                   className="v3-cmp-at-a"
                   href={serviceHref(cell.service.channelId, cell.activityId)}
                   aria-label={`${cell.start}, open ${cell.title || 'this activity'} in ${compactName(cell.service, reference)}`}
-                  onClick={(event) => openInApp(event, () => onOpen(cell.service.channelId, cell.activityId))}
+                  data-cmp-return={timeKey(cell.service.channelId, cell.activityId)}
+                  onClick={(event) =>
+                    openInApp(event, () => onOpen(cell.service.channelId, cell.activityId, { control: timeKey(cell.service.channelId, cell.activityId), title: row.title }))
+                  }
                 >
                   {cell.start}
                 </a>
@@ -403,12 +417,12 @@ export interface CompareTableProps {
    * Opens a service: from its column heading, or at one activity from that activity's start time.
    * This service's own column leaves compare instead.
    */
-  onOpen: (channelId: number, activityId?: number) => void;
+  onOpen: OpenService;
   onRetry: (channelId: number) => void;
-  /** The person plans services here: the column headings say Open to edit. */
+  /** The person plans services here: the column headings carry the Edit icon. */
   editable?: boolean;
-  /** The full-screen compare removes a service from its column heading. */
-  onRemove?: (channelId: number) => void;
+  /** The activity, in one service, whose time compare was left from: its band says "You were here". */
+  here?: { channelId: number; activityId: number } | null;
 }
 
 /**
@@ -416,7 +430,7 @@ export interface CompareTableProps {
  * activity by activity in order, never filtered. Values are diffed word by word against the first
  * service that has the activity, and only what differs is highlighted. Read only.
  */
-export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, onRemove, editable = false }: CompareTableProps) {
+export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, editable = false, here = null }: CompareTableProps) {
   const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
   const n = slots.length;
   const total = comparison.rows.length;
@@ -476,10 +490,8 @@ export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, 
                     slot={slot}
                     reference={self}
                     editable={editable && (slot.status !== 'ready' || slot.plan.canEdit)}
-                    onOpen={() => onOpen(slot.service.channelId)}
+                    onOpen={(control) => onOpen(slot.service.channelId, undefined, { control })}
                     onRetry={() => onRetry(slot.service.channelId)}
-                    onRemove={onRemove ? () => onRemove(slot.service.channelId) : undefined}
-                    canRemove={n > 1}
                   />
                 </th>
               ))}
@@ -487,7 +499,14 @@ export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, 
           </thead>
           <tbody>
             {comparison.rows.map((row) => (
-              <ActivityRows key={row.key} row={row} n={n} reference={self} onOpen={onOpen} />
+              <ActivityRows
+                key={row.key}
+                row={row}
+                n={n}
+                reference={self}
+                onOpen={onOpen}
+                here={here !== null && row.cells.some((cell) => cell.status === 'ok' && cell.service.channelId === here.channelId && cell.activityId === here.activityId)}
+              />
             ))}
           </tbody>
         </table>

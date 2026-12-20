@@ -97,7 +97,14 @@ export interface ActivityItemProps {
   duration: string;
   title: ReactNode;
   people?: ReactNode;
+  /** The one line under a stacked row (a team's note, the songs or a detail preview). */
   sub?: ReactNode;
+  /**
+   * Issue 330, the wide row (timeline column 600 and wider, 900 and up): the songs line that replaces `sub`
+   * in the activity column, and the notes column. The stylesheet shows these or `sub`, never both.
+   */
+  wideSub?: ReactNode;
+  notes?: ReactNode;
   change?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
@@ -151,6 +158,8 @@ export function ActivityItem(props: ActivityItemProps) {
     title,
     people,
     sub,
+    wideSub,
+    notes,
     change,
     expanded,
     onToggle,
@@ -507,6 +516,7 @@ export function ActivityItem(props: ActivityItemProps) {
               <span className="v3-act-ppl">{people}</span>
             ) : null}
             {sub ? <span className="v3-act-sub">{sub}</span> : null}
+            {wideSub && !reorder ? <span className="v3-act-wsub">{wideSub}</span> : null}
             {change ? <span className="v3-act-chg">{change}</span> : null}
             {syncInfo ? (
               <span className="v3-act-state">
@@ -514,6 +524,7 @@ export function ActivityItem(props: ActivityItemProps) {
               </span>
             ) : null}
           </span>
+          {notes !== undefined && !reorder ? <span className="v3-act-notes">{notes}</span> : null}
           <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
         </button>
         {reorder ? (

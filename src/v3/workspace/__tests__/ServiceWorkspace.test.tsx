@@ -266,7 +266,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    expect(await screen.findByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No activities yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(titles()).toEqual(['Runsheet Huddle']));
@@ -764,7 +764,7 @@ describe('header and states', () => {
 
   it('shows the empty runsheet with Add activity for planners only', async () => {
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }) });
-    expect(screen.getByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(screen.getByText('No activities yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     await waitFor(() => expect(titles()).toEqual(['New activity']));
@@ -780,7 +780,7 @@ describe('header and states', () => {
 
   it('tells viewers an empty runsheet has no flow yet, with no Add activity', () => {
     setup({ plan: fixturePlan({ canEdit: false, empty: true }) });
-    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing has been added to this runsheet yet.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
   });
 });
@@ -934,7 +934,7 @@ describe('editing props', () => {
     );
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
     // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
-    expect(screen.queryByText('This runsheet has no activities yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activities yet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();

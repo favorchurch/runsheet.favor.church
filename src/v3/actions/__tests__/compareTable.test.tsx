@@ -2,7 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { CompareTable } from '../CompareTable';
 import type { CompareService, CompareSlot } from '../compareModel';
@@ -24,11 +25,11 @@ async function plans(): Promise<ServicePlan[]> {
 }
 
 /** 9AM with 11AM, 4PM and 6:30PM toggled on: three other services, four columns. */
-async function setup(editable = true) {
+async function setup(editable = true, here: { channelId: number; activityId: number } | null = null) {
   const loaded = await plans();
   const slots: CompareSlot[] = [{ service: NINE, status: 'ready', plan: diffSourcePlan() }, ...OTHERS.map((service, i): CompareSlot => ({ service, status: 'ready', plan: loaded[i] }))];
   const onOpen = jest.fn();
-  render(<CompareTable slots={slots} self={NINE} viewId="all" songTitle={() => ''} onOpen={onOpen} onRetry={() => undefined} editable={editable} />);
+  render(<CompareTable slots={slots} self={NINE} viewId="all" songTitle={() => ''} onOpen={onOpen} onRetry={() => undefined} editable={editable} here={here} />);
   return { onOpen, loaded };
 }
 
@@ -43,19 +44,29 @@ function activityRows(title: string): HTMLTableRowElement[] {
 const fieldRow = (title: string, label: string) => activityRows(title).find((tr) => tr.querySelector('th.v3-cmp-f')?.textContent === label)!;
 
 describe('CompareTable with three other services (Rico: more than two services a day)', () => {
-  it('has one column per service, each heading one link that opens it to edit', async () => {
+  it('has one column per service, each heading its time with a quiet Edit icon that links to it (issue 330)', async () => {
     await setup();
     const table = screen.getByRole('table');
     expect(within(table.querySelector('thead')!).getAllByRole('columnheader')).toHaveLength(5);
     expect(document.querySelector<HTMLElement>('.v3-cmp-t')!.style.getPropertyValue('--n')).toBe('4');
-    const heads = screen.getAllByRole('link', { name: /^Open .+ to edit$/ });
+    const heads = screen.getAllByRole('link', { name: /^Edit .+ service$/ });
     expect(heads.map((a) => [a.getAttribute('aria-label'), a.getAttribute('href')])).toEqual([
-      ['Open 9AM to edit', '/services/3301'],
-      ['Open 11AM to edit', '/services/3302'],
-      ['Open 4PM to edit', '/services/3303'],
-      ['Open 6:30PM to edit', '/services/3304'],
+      ['Edit 9AM service', '/services/3301'],
+      ['Edit 11AM service', '/services/3302'],
+      ['Edit 4PM service', '/services/3303'],
+      ['Edit 6:30PM service', '/services/3304'],
     ]);
-    expect(heads[2]).toHaveTextContent('4PMOpen');
+    // The time is a plain heading beside the icon; the bordered "Open" box and the word are gone.
+    const head = heads[2].closest('.v3-cmp-hn')!;
+    expect(head.querySelector('.v3-cmp-time')).toHaveTextContent(/^4PM$/);
+    expect(heads[2].closest('th')).not.toHaveTextContent(/\bOpen\b/);
+    expect(document.querySelector('.v3-cmp-open')).toBeNull();
+    // The pencil (Heroicons PencilSquare) and its tooltip, "Edit 4PM".
+    expect(heads[2].querySelector('svg')).not.toBeNull();
+    expect(heads[2].querySelector('.v3-cmp-tip')).toHaveTextContent('Edit 4PM');
+    expect(heads[2].querySelector('.v3-cmp-tip')).toHaveAttribute('aria-hidden', 'true');
+    // Only this service's own column says so.
+    expect([...table.querySelectorAll('thead .v3-cmp-cur')].map((el) => el.closest('th')?.querySelector('.v3-cmp-time')?.textContent)).toEqual(['9AM']);
   });
 
   it('counts the differing activities once and keys the highlight to this service', async () => {
@@ -99,19 +110,34 @@ describe('CompareTable with three other services (Rico: more than two services a
     expect(four).toHaveAccessibleName(/^\d{1,2}:\d{2} [AP]M, open Sermon in 4PM$/);
     expect(four).toHaveAttribute('href', `/services/3303?activity=${sermonIn4}`);
     fireEvent.click(four);
-    expect(onOpen).toHaveBeenCalledWith(3303, sermonIn4);
+    expect(onOpen).toHaveBeenCalledWith(3303, sermonIn4, { control: `at:3303:${sermonIn4}`, title: 'Sermon' });
     // A modified click is the browser's: a new tab, not an in-app move.
     onOpen.mockClear();
     fireEvent.click(four, { metaKey: true });
-    fireEvent.click(screen.getByRole('link', { name: 'Open 4PM to edit' }), { ctrlKey: true });
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }), { ctrlKey: true });
     expect(onOpen).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('link', { name: 'Open 4PM to edit' }));
-    expect(onOpen).toHaveBeenCalledWith(3303);
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+    expect(onOpen).toHaveBeenCalledWith(3303, undefined, { control: 'edit:3303' });
   });
 
-  it('says Open without "to edit" to view-only people', async () => {
+  it('gives view-only people the open-in icon, never a pencil (issue 330)', async () => {
     await setup(false);
-    expect(screen.getByRole('link', { name: 'Open 4PM' })).toHaveAttribute('href', '/services/3303');
-    expect(screen.queryByRole('link', { name: /to edit$/ })).not.toBeInTheDocument();
+    const open = screen.getByRole('link', { name: 'Open 4PM service' });
+    expect(open).toHaveAttribute('href', '/services/3303');
+    expect(open.querySelector('.v3-cmp-tip')).toHaveTextContent('Open 4PM');
+    expect(screen.queryByRole('link', { name: /^Edit / })).not.toBeInTheDocument();
+    // The two icons are different glyphs: the viewer's is Heroicons ArrowTopRightOnSquare.
+    const { container } = render(<ArrowTopRightOnSquareIcon />);
+    expect(open.querySelector('svg path')?.getAttribute('d')).toBe(container.querySelector('path')?.getAttribute('d'));
+  });
+
+  it('marks the band compare was left from: "You were here" (issue 330)', async () => {
+    const { loaded } = await setup();
+    const sermonIn4 = loaded[1].activities.find((a) => a.titleText === 'Sermon')!.id;
+    cleanup();
+    await setup(true, { channelId: 3303, activityId: sermonIn4 });
+    const marked = document.querySelectorAll('tr.v3-cmp-band[data-here]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toHaveTextContent(/^Sermon\s*You were here/);
   });
 });

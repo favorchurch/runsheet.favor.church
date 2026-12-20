@@ -144,8 +144,9 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 /* With the keyboard up in Bulk edit the controls step aside, as the View button does. */
 .v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .tc-float { display: none; }
 @media (min-width: 900px) {
-  /* right edge of the content column, bottom on the View button's line */
-  .v3 .tc-float { right: calc(var(--side) + var(--s5)); bottom: var(--s5); }
+  /* 24 from the timeline column's right edge, bottom on the View button's line. Issue 330: the workspace's
+     --ws-col is the right column's width while it shows, so Aa moves when it opens or closes. */
+  .v3 .tc-float { right: calc(var(--ws-col, var(--side)) + var(--s5)); bottom: var(--s5); }
   .v3 .v3-ws-bulk .tc-float,
   .v3 .v3-ws-cmp .tc-float { right: var(--s5); }
   .v3 .v3-ws-bulk .tc-float { bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair)); }

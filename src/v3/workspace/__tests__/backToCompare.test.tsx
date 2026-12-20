@@ -1,0 +1,248 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
+import { DIFF_SOURCE_ID, diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
+import { fixtureActions } from '../fixtures/data';
+import { COMPARE_RETURN_STORE, readCompareReturn } from '../compareReturn';
+import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+
+/*
+ * Issue 330 (Gold Stamped Rev 1, section 3.7): leaving compare by a heading's Edit icon or an activity's
+ * time is a real history step, and Back (the header arrow or the browser's) returns to the same compare.
+ */
+
+configure({ asyncUtilTimeout: 5000 });
+
+const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
+const OTHER = (time: string) => 'MNL Sunday Service · ' + time + ' · today';
+const FOUR_PM = 3303;
+const SCROLLED = 640;
+
+function Workspace({ plan, ...props }: Partial<ServiceWorkspaceProps> & { plan: ServicePlan }) {
+  const compare = useCompareSet({ plan, api: diffServiceApi(''), now: FIXTURE_NOW, offline: false });
+  return <ServiceWorkspace {...HEADING} offline={false} {...props} plan={plan} compare={compare} />;
+}
+
+function renderService(plan: ServicePlan, over: Partial<ServiceWorkspaceProps> = {}) {
+  const navigate = jest.fn();
+  const utils = render(
+    <Workspace
+      plan={plan}
+      actions={plan.canEdit ? fixtureActions(plan) : undefined}
+      renderEditor={plan.canEdit ? (activity) => <p>Editing {activity.titleText}</p> : undefined}
+      navigate={navigate}
+      {...over}
+    />,
+  );
+  return { ...utils, navigate };
+}
+
+async function fourPmPlan(canEdit = true): Promise<ServicePlan> {
+  const result = await diffServiceApi('').loadPlan(FOUR_PM);
+  if (!result.success) throw new Error('fixture');
+  return { ...result.plan, canEdit };
+}
+
+const toggles = () => screen.findByRole('group', { name: 'Services on the same day' });
+const back = () => screen.getByRole('link', { name: /^Back to / });
+
+/** 9AM with 4PM toggled on, scrolled down the run. */
+async function compareWithFour() {
+  const group = await toggles();
+  fireEvent.click(await within(group).findByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+  await waitFor(() => expect(document.querySelector('.v3-cmp-strip')).toHaveTextContent(/activities differ from 9AM/));
+  Object.defineProperty(window, 'scrollY', { value: SCROLLED, configurable: true });
+}
+
+/** What the browser does on Back to an entry of another service: that service's page mounts afresh at that address. */
+function arriveAt(href: string, ui: () => ReturnType<typeof renderService>) {
+  cleanup();
+  window.history.replaceState(null, '', href);
+  return ui();
+}
+
+beforeEach(() => {
+  window.sessionStorage.clear();
+  window.history.replaceState(null, '', '/services/' + DIFF_SOURCE_ID);
+  Object.defineProperty(window, 'scrollY', { value: 0, configurable: true });
+  Object.defineProperty(document.documentElement, 'scrollHeight', { value: 6000, configurable: true });
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+});
+afterEach(() => jest.restoreAllMocks());
+
+describe('Back to compare (issue 330)', () => {
+  it('compare > Edit 4PM > Back: the same compare, chips pressed, scroll and focus put back, and it is announced', async () => {
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+
+    // A real history step: this entry now names the compare it left, and 4PM opens with ?back=.
+    const to = first.navigate.mock.calls[0][0] as string;
+    expect(to).toMatch(/^\/services\/3303\?back=\w+$/);
+    const key = new URLSearchParams(to.split('?')[1]).get('back')!;
+    expect(window.location.search).toBe('?compare=' + key);
+    const entry = readCompareReturn(key)!;
+    expect(entry).toMatchObject({ from: DIFF_SOURCE_ID, to: FOUR_PM, scrollY: SCROLLED, control: 'edit:3303', href: '/services/3301?compare=' + key });
+    expect(entry.with.map((s) => s.channelId)).toEqual([FOUR_PM]);
+    expect(entry.at).toBeUndefined();
+
+    // In 4PM, the Back arrow reads "Back to compare" and goes back one step, as the browser's Back does.
+    cleanup();
+    window.history.pushState(null, '', to);
+    const four = await fourPmPlan();
+    const historyBack = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    renderService(four);
+    expect(back()).toHaveAccessibleName('Back to compare');
+    expect(back()).toHaveAttribute('title', 'Back to compare');
+    expect(back()).toHaveAttribute('href', '/services/3301?compare=' + key);
+    fireEvent.click(back());
+    expect(historyBack).toHaveBeenCalledTimes(1);
+    // A modified click is left to the browser (a new tab), not a step back.
+    fireEvent.click(back(), { metaKey: true });
+    expect(historyBack).toHaveBeenCalledTimes(1);
+
+    // Back lands on 9AM's compare entry: the same compare, the 4PM chip pressed, the scroll put back.
+    arriveAt(entry.href, () => renderService(nine));
+    const group = await toggles();
+    await waitFor(() => expect(within(group).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' })).toHaveAttribute('aria-pressed', 'true'));
+    expect(within(group).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, SCROLLED));
+    expect(screen.getByRole('link', { name: 'Edit 4PM service' })).toHaveFocus();
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'Back in compare, 9AM with 4PM.')).toBe(true);
+    expect(document.querySelector('tr.v3-cmp-band[data-here]')).toBeNull();
+  });
+
+  it('compare > an activity\'s time > Back: "You were here" on that band for 4 seconds, and the place is announced', async () => {
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    await compareWithFour();
+    const time = screen.getAllByRole('link', { name: /, open Sermon in 4PM$/ })[0];
+    fireEvent.click(time);
+    const to = first.navigate.mock.calls[0][0] as string;
+    expect(to).toMatch(/^\/services\/3303\?activity=\d+&back=\w+$/);
+    const entry = readCompareReturn(new URLSearchParams(to.split('?')[1]).get('back'))!;
+    expect(entry.at).toEqual({ channelId: FOUR_PM, activityId: Number(new URLSearchParams(to.split('?')[1]).get('activity')), title: 'Sermon' });
+
+    arriveAt(entry.href, () => renderService(nine));
+    await waitFor(() => expect(document.querySelector('tr.v3-cmp-band[data-here]')).toHaveTextContent(/^Sermon\s*You were here/));
+    expect(document.querySelectorAll('tr.v3-cmp-band[data-here]')).toHaveLength(1);
+    expect(screen.getAllByRole('status').some((el) => el.textContent === 'Back in compare, 9AM with 4PM, at Sermon.')).toBe(true);
+    expect(screen.getAllByRole('link', { name: /, open Sermon in 4PM$/ })[0]).toHaveFocus();
+    await waitFor(() => expect(document.querySelector('tr.v3-cmp-band[data-here]')).toBeNull(), { timeout: 6000 });
+    expect(screen.queryByText('You were here')).not.toBeInTheDocument();
+  }, 15000);
+
+  it("this service's own column: its time leaves compare for the timeline as a history step, and the browser's Back returns", async () => {
+    renderService(diffSourcePlan());
+    await compareWithFour();
+    const before = window.history.length;
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
+    expect(window.history.length).toBe(before + 1);
+    expect(window.location.search).toMatch(/^\?back=\w+$/);
+    expect(back()).toHaveAccessibleName('Back to compare');
+
+    // The browser's own Back (the arrow calls the same history.back()).
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.search).toMatch(/^\?compare=\w+$/));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+    await waitFor(() => expect(document.querySelector('tr.v3-cmp-band[data-here]')).toHaveTextContent(/^Sermon/));
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, SCROLLED));
+  });
+
+  it("this service's own Edit icon steps to the timeline too, and the arrow goes back to compare", async () => {
+    renderService(diffSourcePlan());
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    fireEvent.click(back());
+    await waitFor(() => expect(window.location.search).toMatch(/^\?compare=\w+$/));
+    expect(await screen.findByRole('table')).toBeInTheDocument();
+  });
+
+  it('a viewer leaves by the Open icon and comes back the same way', async () => {
+    const nine = { ...diffSourcePlan(), canEdit: false };
+    const first = renderService(nine);
+    await compareWithFour();
+    expect(screen.queryByRole('link', { name: /^Edit / })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Open 4PM service' }));
+    const to = first.navigate.mock.calls[0][0] as string;
+    expect(to).toMatch(/^\/services\/3303\?back=\w+$/);
+    window.history.pushState(null, '', to);
+    const historyBack = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    cleanup();
+    renderService(await fourPmPlan(false));
+    expect(back()).toHaveAccessibleName('Back to compare');
+    fireEvent.click(back());
+    expect(historyBack).toHaveBeenCalled();
+    const entry = readCompareReturn(new URLSearchParams(to.split('?')[1]).get('back'))!;
+    arriveAt(entry.href, () => renderService(nine));
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Open 4PM service' })).toHaveFocus());
+  });
+
+  it('closing a restored compare stops its entry restoring it', async () => {
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+    const entry = readCompareReturn(new URLSearchParams((first.navigate.mock.calls[0][0] as string).split('?')[1]).get('back'))!;
+    arriveAt(entry.href, () => renderService(nine));
+    const group = await toggles();
+    const four = await within(group).findByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' });
+    await screen.findByRole('table');
+    fireEvent.click(four);
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(window.location.search).toBe('');
+  });
+});
+
+describe("Back keeps today's target when the service was not opened from compare (issue 330)", () => {
+  it('opened from Services: Back to Services', async () => {
+    window.history.pushState(null, '', '/services/3303');
+    renderService(await fourPmPlan());
+    expect(back()).toHaveAccessibleName('Back to Services');
+    expect(back()).toHaveAttribute('href', '/services');
+  });
+
+  it('opened from Home: Back to Home', async () => {
+    window.history.pushState(null, '', '/services/3303?from=home');
+    renderService(await fourPmPlan(), { backHref: '/' });
+    expect(back()).toHaveAccessibleName('Back to Home');
+    expect(back()).toHaveAttribute('href', '/');
+  });
+
+  it('a remembered entry that is gone (new tab, copied link, ended session) falls back, never leaving the app', async () => {
+    window.history.pushState(null, '', '/services/3303?back=gone123');
+    renderService(await fourPmPlan());
+    expect(back()).toHaveAccessibleName('Back to Services');
+    // Session storage that cannot be read is the same.
+    cleanup();
+    window.sessionStorage.setItem(COMPARE_RETURN_STORE, 'not json');
+    renderService(await fourPmPlan());
+    expect(back()).toHaveAccessibleName('Back to Services');
+  });
+
+  it("an entry remembered for another service does not change this one's Back", async () => {
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+    const key = new URLSearchParams((first.navigate.mock.calls[0][0] as string).split('?')[1]).get('back')!;
+    cleanup();
+    // The same key on a service it was not opened for.
+    window.history.pushState(null, '', '/services/3302?back=' + key);
+    const result = await diffServiceApi('').loadPlan(3302);
+    if (!result.success) throw new Error('fixture');
+    renderService(result.plan);
+    expect(back()).toHaveAccessibleName('Back to Services');
+  });
+});
