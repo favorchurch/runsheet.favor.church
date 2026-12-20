@@ -626,9 +626,9 @@ const ROLLBACK_PRIORITY: RollbackOutcome[] = ['still-held', 'unknown', 'changed'
  * Puts one field a copy wrote back to the stored value it held before. A title has two stored
  * parts, the attribute and the item Title, and each is handled on its own: the lease is renewed and
  * Rock is read again right before each write, and a part whose live value no longer holds the
- * copied value is left alone. Rock has no conditional write and the classic editor saves without the
- * field lock (issue #253), so an edit that reaches Rock between that read and the write can still
- * be overwritten. Each write is therefore read back: a stored value that is neither the one from
+ * copied value is left alone. Rock has no conditional write. The classic editor now takes the same
+ * per-cell lock (issue #253), but a write from any other source that reaches Rock between that read
+ * and the write can still be overwritten. Each write is therefore read back: a stored value that is neither the one from
  * before nor the copied one is reported as changed by someone else, never as restored.
  */
 export async function rollbackCopiedField(ctx: PlanWriteContext, write: CopiedFieldWrite): Promise<RollbackOutcome> {
