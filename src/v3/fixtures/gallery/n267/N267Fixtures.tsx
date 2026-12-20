@@ -52,16 +52,17 @@ function OpenService() {
   return null;
 }
 
-function Fixture({ title, note, phase, collapsed = false }: { title: string; note: string; phase?: Phase; collapsed?: boolean }) {
+function Fixture({ title, note, phase, collapsed = false, page, homeCampus }: { title: string; note: string; phase?: Phase; collapsed?: boolean; page?: 'roster' | 'services'; homeCampus?: 'MNL' }) {
   return (
     <AppShell
       user={MARA}
       rosterCount={3}
-      current={phase ? 'runsheet' : 'services'}
+      current={page ?? (phase ? 'runsheet' : 'services')}
+      homeCampus={homeCampus}
       initialCollapsed={collapsed}
       readLiveNav={phase ? readers[phase] : undefined}
     >
-      {phase ? <OpenService /> : null}
+      {phase && !page ? <OpenService /> : null}
       <PageHeader title={title} sub="Sunday 13 December · Manila" />
       <div className="v3-page">
         <p className="v3-muted">Fixture N267. {note}</p>
@@ -98,4 +99,14 @@ export function N267LiveCollapsed() {
 /** The ordinary Runsheet tab in the rail collapsed to 72. */
 export function N267UpcomingCollapsed() {
   return <Fixture title="Sunday Service" phase="upcoming" collapsed note="An upcoming service is open, with the rail collapsed to icons." />;
+}
+
+/** Runsheet#356: Roster during a live service. No service is open, and the live tab is still there. */
+export function N356RosterLive() {
+  return <Fixture title="Roster" page="roster" phase="live" homeCampus="MNL" note="A service is live; Roster selects none, and the live Runsheet tab shows." />;
+}
+
+/** Runsheet#356: Services during a live service. */
+export function N356ServicesLive() {
+  return <Fixture title="Services" page="services" phase="live" homeCampus="MNL" note="A service is live; Services selects none, and the live Runsheet tab shows." />;
 }
