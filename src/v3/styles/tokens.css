@@ -48,7 +48,8 @@
   --tc-xl: 22px;
   --tc-time-col: 92px;
   --tc-dur-col: 88px;
-  --tc-track: -0.006em;
+  /* Inter tracking, from favor.church/mnl body copy: -0.3px at 16px = -0.0187em (issue: Inter kerning, Dec 2026) */
+  --tc-track: -0.0187em;
   /* the floating Font and A- | A+ buttons, the cell rhythm and the swatches (issue 322) */
   --tc-h: 36px;
   --tc-gap: 6px;
