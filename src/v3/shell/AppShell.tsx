@@ -142,7 +142,10 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
     void Promise.resolve().then(() => { if (current) setSettledPath(pathname); });
     return () => { current = false; };
   }, [pathname]);
-  const liveCampus = activeScope ? activeScope.campus ?? (activeScope.discover ? null : homeCampus) : settledPath === pathname ? homeCampus : null;
+  // Until then the last campus read stands, so going from page to page never hides the live tab for a round trip.
+  const lastCampus = useRef<RunsheetCampusCode | null>(null);
+  const liveCampus = activeScope ? activeScope.campus ?? (activeScope.discover ? null : homeCampus) : settledPath === pathname ? homeCampus : lastCampus.current;
+  useEffect(() => { lastCampus.current = liveCampus; }, [liveCampus]);
   const runsheet = useLiveNavigation(readLiveNav, liveCampus, activeScope?.serviceId, pathname, activeScope?.serviceId === undefined);
   const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
   // A selected service whose scope matches this page makes Runsheet current, including the legacy

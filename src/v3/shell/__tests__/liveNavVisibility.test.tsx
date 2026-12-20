@@ -194,6 +194,21 @@ describe('nothing selected', () => {
     expect(currentPerNav()[1]).toEqual([path === '/roster' ? 'Roster' : 'Services']);
   });
 
+  it('keeps the live tab through a route change instead of hiding it for a round trip (#356)', async () => {
+    const read = jest.fn().mockResolvedValue([manila]);
+    mockPath = '/services';
+    const view = render(show(read, <Scope path="/services" campus="MNL" />));
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    mockPath = '/roster';
+    view.rerender(show(read, <p>Current view</p>));
+    // Before anything settles: no gap in which the tab is gone.
+    expect(runsheet()).toEqual(['live', 'live']);
+    await settle();
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+  });
+
   it('marks the live tab current on the /runsheet page, in the bar too (#356)', async () => {
     mockPath = '/runsheet';
     render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
@@ -350,7 +365,8 @@ describe('a selected service', () => {
     mockPath = '/services/11';
     view.rerender(show(read, <Open id={11} />));
     await settle();
-    expect(read).toHaveBeenCalledTimes(2);
+    // The one-tick fallback read (last campus) comes between the two selections' own reads.
+    expect(read).toHaveBeenCalledTimes(3);
     expect(runsheet()).toEqual(['ordinary', 'ordinary']);
     // The first read lands late and says service 10 is running: it must not touch service 11.
     await act(async () => { resolveFirst([manila]); });
