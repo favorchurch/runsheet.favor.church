@@ -1007,7 +1007,9 @@ describe('read-only viewers and non-leader staff: every leader write action refu
   ];
 
   describe.each(people)('%s', (_label, personId, overrides) => {
-    beforeEach(() => mockSession.mockResolvedValue(leaderSession(personId, overrides)));
+    beforeEach(() => {
+      mockSession.mockResolvedValue(leaderSession(personId, overrides));
+    });
 
     it('can read the team\'s grid, so the refusals below are about writing and not about seeing', async () => {
       expect((await getViewerTeamGrid({ groupId: 5001, ...WINDOW })).ok).toBe(true);
