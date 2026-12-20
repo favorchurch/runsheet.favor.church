@@ -12,6 +12,7 @@ import {
   buildGlobalRunsheetTitle,
   formatFavorTimeString,
   globalRunsheetGuid,
+  hasActiveFillToken,
   isValidIsoDate,
   parseGlobalChannelCreator,
   type GlobalEventOccurrence,
@@ -81,8 +82,10 @@ interface GlobalChannelRow {
   Name: string;
   Guid?: string | null;
   Description?: string | null;
+  ForeignId?: number | string | null;
 }
 
+// A channel still carrying a fill token is partially seeded, so it counts as not created yet.
 async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, GlobalChannelRow>> {
   const unique = [...new Set(guids.map((g) => g.toLowerCase()))];
   if (unique.length === 0) return new Map();
@@ -93,7 +96,7 @@ async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, Global
         '/ContentChannels',
         {
           $filter: `ContentChannelTypeId eq 13 and (${batch.map((g) => `Guid eq guid'${g}'`).join(' or ')})`,
-          $select: 'Id,Name,Guid,Description',
+          $select: 'Id,Name,Guid,Description,ForeignId',
           $top: Math.max(batch.length * 5, 100),
         },
         true,
@@ -103,6 +106,7 @@ async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, Global
 
   const byGuid = new Map<string, GlobalChannelRow>();
   for (const row of pages.flatMap((p) => p || [])) {
+    if (hasActiveFillToken(row)) continue;
     if (typeof row.Guid === 'string' && row.Guid.trim()) {
       byGuid.set(row.Guid.trim().toLowerCase(), row);
     }
@@ -120,7 +124,7 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
         '/ContentChannels',
         {
           $filter: `ContentChannelTypeId eq 13 and (${batch.map((t) => `Name eq '${t.replace(/'/g, "''")}'`).join(' or ')})`,
-          $select: 'Id,Name,Guid,Description',
+          $select: 'Id,Name,Guid,Description,ForeignId',
           $top: Math.max(batch.length * 5, 100),
         },
         true,
@@ -130,6 +134,7 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
 
   const byTitle = new Map<string, GlobalChannelRow>();
   for (const row of pages.flatMap((p) => p || [])) {
+    if (hasActiveFillToken(row)) continue;
     if (typeof row.Name === 'string' && row.Name.trim()) {
       byTitle.set(row.Name.trim().toLowerCase(), row);
     }
