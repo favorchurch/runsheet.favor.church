@@ -7,6 +7,7 @@ import { shellFixtures } from '@/v3/shell/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
+import { a346Fixtures } from '@/v3/workspace/fixtures/a346Index';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
 import { historyFixtures } from '@/v3/history/fixtures';
 import { editorFixtures, editorMotionFixtures } from '@/v3/editor/fixtures';
@@ -57,4 +58,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...rosterLeaderFixtures,
   ...rosterLeaderEditFixtures,
   ...n267Fixtures,
+  ...a346Fixtures,
 };

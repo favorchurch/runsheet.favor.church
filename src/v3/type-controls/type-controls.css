@@ -42,8 +42,9 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
   letter-spacing: var(--tc-track);
 }
 
-/* ---------- 2. floating controls, bottom right: one round Aa button that opens the Text sheet
-   (Font, Size). Rico's mobile prototype, Dec 2026. ---------- */
+/* ---------- 2. floating controls, bottom right: one round Aa button that turns into a close X and
+   opens the Text sheet (Font, Size). Rico's mobile prototype, Dec 2026; issue 346 (Gold Stamp R6) made
+   the sheet grow out of the button. The button never moves. ---------- */
 .v3 .tc-float {
   position: fixed;
   z-index: var(--z-fab);
@@ -51,10 +52,14 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
 }
 .v3 .tc-aa {
+  position: relative;
+  z-index: calc(var(--z-sheet) + 1);
   display: grid;
   place-items: center;
   width: var(--touch);
   height: var(--touch);
+  padding: 0;
+  overflow: hidden;
   border: 1px solid var(--ink);
   border-radius: 50%;
   background: var(--surface);
@@ -64,41 +69,90 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
   font-size: var(--t-b);
   font-weight: 700;
   line-height: 1;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  transition: transform var(--m-effects-fast-d) var(--m-effects-fast);
 }
-.v3 .tc-aa[aria-expanded='true'] {
-  background: var(--sunk);
+/* press: the button dips and comes back without overshoot */
+.v3 .tc-aa:active {
+  transform: scale(var(--tc-press));
+  transition: transform var(--d-press) var(--ease);
 }
-@media (hover: hover) {
-  .v3 .tc-aa:hover { background: var(--sunk); }
-}
-.v3 .tc-aa:active { background: var(--sunk); }
 .v3 .tc-aa:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
-/* the sheet: full width above the tab bar on a phone, a card above the button from 600 */
+/* two faces, cross-faded: "Aa" on white, the X on ink. Only opacity and transform move. */
+.v3 .tc-aa-a,
+.v3 .tc-aa-x {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  transition: opacity var(--m-effects-fast-d) var(--m-effects-fast), transform var(--m-effects-fast-d) var(--m-effects-fast);
+}
+.v3 .tc-aa-x {
+  background: var(--ink);
+  color: var(--surface);
+  opacity: 0;
+  box-shadow: 0 0 0 1px var(--ink);
+}
+.v3 .tc-aa-x svg {
+  width: var(--ic);
+  height: var(--ic);
+  transform: rotate(calc(var(--tc-face-turn) * -1)) scale(var(--tc-face-scale));
+  transition: transform var(--m-effects-fast-d) var(--m-effects-fast);
+}
+.v3 .tc-aa[aria-expanded='true'] .tc-aa-a { opacity: 0; transform: rotate(var(--tc-face-turn)) scale(var(--tc-face-scale)); }
+.v3 .tc-aa[aria-expanded='true'] .tc-aa-x { opacity: 1; }
+.v3 .tc-aa[aria-expanded='true'] .tc-aa-x svg { transform: none; }
+@media (hover: hover) {
+  .v3 .tc-aa:hover .tc-aa-a { background: var(--sunk); }
+  .v3 .tc-aa[aria-expanded='true']:hover .tc-aa-x { background: var(--p-hover); }
+}
+.v3 .tc-aa:active .tc-aa-a { background: var(--sunk); }
+
+/* the sheet: a small panel docked in the lower right corner above the tab bar on a phone, a card
+   above the button from 600, a card wrapping the button from 900. No header, no labels. It is a circle
+   centred on the button that opens until it clears the sheet (--tc-ox, --tc-oy: the button's centre in
+   the sheet's box), so it grows out of the button and shrinks back into it. */
 .v3 .tc-sheet {
+  --tc-ox: calc(100% - var(--s3) - var(--touch) / 2);
+  --tc-oy: calc(100% - var(--s3) - var(--touch) / 2);
+  --tc-reach: var(--tc-reach-docked);
   position: fixed;
-  left: 0;
   right: 0;
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom));
   z-index: var(--z-sheet);
-  padding: var(--s4);
+  display: grid;
+  gap: var(--s2);
+  width: calc(var(--pop-min) * var(--tc-panel-k));
+  padding: var(--s3);
+  border-left: 1px solid var(--ink);
   border-top: 1px solid var(--ink);
-  border-radius: var(--r2) var(--r2) 0 0;
+  border-radius: var(--r2) 0 0 0;
   background: var(--surface);
   color: var(--ink);
   box-shadow: var(--shadow);
   font-family: var(--font-inter), Arial, sans-serif;
+  transform-origin: var(--tc-ox) var(--tc-oy);
+  clip-path: circle(calc(var(--touch) / 2) at var(--tc-ox) var(--tc-oy));
+  transform: scale(var(--tc-grow-from));
+  visibility: hidden;
+  transition: clip-path var(--m-exit-d) var(--m-exit), transform var(--m-exit-d) var(--m-exit), visibility 0s linear var(--m-exit-d);
 }
-.v3 .tc-sheet-h { display: flex; align-items: center; justify-content: space-between; font-size: var(--t-b); }
-.v3 .tc-sheet-h b { font-weight: 700; }
-.v3 .tc-done { min-height: var(--touch); padding: 0 var(--s2); font-size: var(--t-m); font-weight: 700; color: var(--link); }
-.v3 .tc-sheet-l { margin: var(--s3) 0 var(--s2); font-size: var(--t-s); font-weight: 700; color: var(--muted); }
+.v3 .tc-float[data-open] .tc-sheet {
+  clip-path: circle(var(--tc-reach) at var(--tc-ox) var(--tc-oy));
+  transform: none;
+  visibility: visible;
+  transition: clip-path var(--m-effects-d) var(--m-effects), transform var(--m-effects-d) var(--m-effects), visibility 0s;
+}
 .v3 .tc-fonts { display: flex; gap: var(--s2); }
 .v3 .tc-fo {
   flex: 1;
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 0 var(--s3);
+  padding: 0 var(--s2);
   text-align: center;
   min-height: var(--touch);
   border: 1px solid var(--ink);
@@ -111,11 +165,12 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 .v3 .tc-fo[data-font='inter'] { font-family: var(--font-inter), Arial, sans-serif; }
 .v3 .tc-fo[data-font='favor'] { font-family: var(--f-ui); }
 .v3 .tc-fo[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
-.v3 .tc-fo:focus-visible, .v3 .tc-done:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
-.v3 .tc-size { display: flex; align-items: center; gap: var(--s2); }
+.v3 .tc-fo:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+/* phone: the Size row ends before the button's lane, so nothing sits under the close spot */
+.v3 .tc-size { display: flex; align-items: center; gap: var(--s2); padding-right: calc(var(--touch) + var(--s3)); }
 .v3 .tc-size button {
   display: flex; align-items: center; justify-content: center; gap: 1px; padding: 0;
-  width: calc(var(--touch) + var(--s3)); min-height: var(--touch);
+  width: var(--touch); min-height: var(--touch);
   border: 1px solid var(--ink); border-radius: var(--r1);
   background: var(--surface); color: var(--ink);
   font-weight: 700; line-height: 1;
@@ -123,7 +178,8 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 .v3 .tc-size .tc-a-s { font-size: var(--t-s); }
 .v3 .tc-size .tc-a-l { font-size: var(--t-l); }
 .v3 .tc-size .tc-sign { font-size: var(--t-s); font-weight: 400; }
-.v3 .tc-size-n { flex: 1; text-align: center; font-size: var(--t-m); }
+/* the size as a percentage of Default, between A- and A+ */
+.v3 .tc-size-n { flex: 1; text-align: center; font-size: var(--t-s); color: var(--muted); font-variant-numeric: tabular-nums; }
 .v3 .tc-size button[aria-disabled='true'] > * { opacity: 0.35; }
 .v3 .tc-size button[aria-disabled='true'] { cursor: not-allowed; }
 .v3 .tc-size button:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
@@ -131,27 +187,70 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
   .v3 .tc-fo:hover:not([aria-pressed='true']), .v3 .tc-size button:hover:not([aria-disabled='true']) { background: var(--sunk); }
 }
 @media (min-width: 600px) {
+  /* a card above the button, which is below it, so the Size row runs the full width */
   .v3 .tc-sheet {
+    --tc-ox: calc(100% - var(--touch) / 2);
+    --tc-oy: calc(100% + var(--s2) + var(--touch) / 2);
+    --tc-reach: var(--tc-reach-card);
     position: absolute;
-    left: auto;
     right: 0;
     bottom: calc(100% + var(--s2));
-    width: calc(var(--pop-min) * 1.6);
     border: 1px solid var(--ink);
     border-radius: var(--r2);
   }
+  .v3 .tc-size { padding-right: 0; }
 }
 /* With the keyboard up in Bulk edit the controls step aside, as the View button does. */
 .v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .tc-float { display: none; }
 @media (min-width: 900px) {
   /* 24 from the timeline column's right edge, bottom on the View button's line. Issue 330: the workspace's
-     --ws-col is the right column's width while it shows, so Aa moves when it opens or closes. */
+     --ws-col is the right column's width while it shows (the context column or the editor), so Aa moves when
+     it opens or closes. Issue 346: the card wraps the button, which sits in its lower right corner. */
   .v3 .tc-float { right: calc(var(--ws-col, var(--side)) + var(--s5)); bottom: var(--s5); }
   .v3 .v3-ws-bulk .tc-float,
   .v3 .v3-ws-cmp .tc-float { right: var(--s5); }
   .v3 .v3-ws-bulk .tc-float { bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair)); }
+  .v3 .tc-sheet {
+    --tc-ox: calc(100% - var(--s3) - var(--touch) / 2);
+    --tc-oy: calc(100% - var(--s3) - var(--touch) / 2);
+    --tc-reach: var(--tc-reach-docked);
+    right: calc(var(--s3) * -1);
+    bottom: calc(var(--s3) * -1);
+  }
+  .v3 .tc-size { padding-right: calc(var(--touch) + var(--s3)); }
 }
 @media (min-width: 900px) and (max-width: 1179px) { .v3 .tc-float { right: var(--s5); } }
+/* Reduced motion: same end states. The sheet and the two faces fade over the reduced effects time;
+   nothing grows, turns or dips. */
+[data-motion='reduced'] .v3 .tc-aa,
+.v3 [data-motion='reduced'] .tc-aa {
+  transition: none;
+  transform: none;
+}
+[data-motion='reduced'] .v3 .tc-aa-a,
+[data-motion='reduced'] .v3 .tc-aa-x,
+.v3 [data-motion='reduced'] .tc-aa-a,
+.v3 [data-motion='reduced'] .tc-aa-x {
+  transform: none !important;
+  transition: opacity var(--m-effects-fast-d) var(--m-effects-fast);
+}
+[data-motion='reduced'] .v3 .tc-aa-x svg,
+.v3 [data-motion='reduced'] .tc-aa-x svg {
+  transform: none;
+  transition: none;
+}
+[data-motion='reduced'] .v3 .tc-sheet,
+.v3 [data-motion='reduced'] .tc-sheet {
+  clip-path: none;
+  transform: none;
+  opacity: 0;
+  transition: opacity var(--m-effects-fast-d) var(--m-effects-fast), visibility 0s linear var(--m-effects-fast-d);
+}
+[data-motion='reduced'] .v3 .tc-float[data-open] .tc-sheet,
+.v3 [data-motion='reduced'] .tc-float[data-open] .tc-sheet {
+  opacity: 1;
+  transition: opacity var(--m-effects-fast-d) var(--m-effects-fast), visibility 0s;
+}
 
 /* ---------- 3. Timeline rows on white, as in the grid; earlier rows keep the muted green ---------- */
 .v3 .v3-ws-list > .v3-ws-item:not(.v3-act-past):not([data-held]),

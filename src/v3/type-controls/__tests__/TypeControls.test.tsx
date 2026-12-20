@@ -26,15 +26,19 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
-it('is one round Aa button that opens and closes the Text sheet: Font, then Size, starting at Default', () => {
+it('is one round Aa button with a name and aria-expanded that opens the Text sheet: Font, then Size, starting at 100%', () => {
   render(<TypeControls />);
-  expect(aa()).toHaveTextContent('Aa');
   expect(aa()).toHaveAttribute('aria-expanded', 'false');
-  expect(screen.queryByRole('dialog', { name: 'Text' })).not.toBeInTheDocument();
+  expect(aa()).toHaveAccessibleName('Text font and size');
+  expect(aa()).toHaveTextContent('Aa');
   fireEvent.click(aa());
   const sheet = screen.getByRole('dialog', { name: 'Text' });
   expect(aa()).toHaveAttribute('aria-expanded', 'true');
-  expect(sheet).toHaveTextContent(/^TextDoneFontInterFavorvetica\s*SizeA−DefaultA\+$/);
+  expect(aa()).toHaveAccessibleName('Text font and size');
+  expect(aa()).toHaveAttribute('aria-controls', sheet.id);
+  // No header, no Done, no "Font" or "Size" labels, and the size is a percentage, not a name.
+  expect(sheet).toHaveTextContent(/^InterFavorvetica\s*A−100%A\+$/);
+  expect(within(sheet).queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
   expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'true');
   expect(fontButton('Favorvetica')).toHaveFocus();
   expect(smaller()).toHaveAttribute('aria-disabled', 'false');
@@ -42,22 +46,95 @@ it('is one round Aa button that opens and closes the Text sheet: Font, then Size
   expect(chip()).toHaveTextContent('');
   expect(html()).not.toHaveAttribute('data-tc-size');
   expect(html()).not.toHaveAttribute('data-tc-font');
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Done' }));
-  expect(screen.queryByRole('dialog', { name: 'Text' })).not.toBeInTheDocument();
-  expect(aa()).toHaveFocus();
+});
+
+it('shows the percentage of Default for each of the seven steps', () => {
+  openSheet();
+  const percent = () => document.querySelector('.tc-size-n')?.textContent;
+  for (let i = 0; i < 3; i++) fireEvent.click(smaller());
+  const seen = [percent()];
+  for (let i = 0; i < 6; i++) {
+    fireEvent.click(larger());
+    seen.push(percent());
+  }
+  expect(seen).toEqual(['63%', '75%', '88%', '100%', '113%', '125%', '150%']);
+});
+
+it('keeps the sheet mounted and inert while closed, so it cannot be focused or read, and live while open', () => {
+  render(<TypeControls />);
+  const sheet = screen.getByRole('dialog', { name: 'Text', hidden: true });
+  expect(sheet).toHaveAttribute('inert');
+  expect(aa()).toHaveAttribute('aria-controls', sheet.id);
   fireEvent.click(aa());
+  expect(sheet).not.toHaveAttribute('inert');
+  fireEvent.click(aa());
+  expect(sheet).toHaveAttribute('inert');
+});
+
+it('closes with the X (the button) and with Escape, and returns focus to the button', () => {
+  render(<TypeControls />);
+  fireEvent.click(aa());
+  expect(fontButton('Favorvetica')).toHaveFocus();
+  fireEvent.click(aa());
+  expect(aa()).toHaveAttribute('aria-expanded', 'false');
+  expect(aa()).toHaveFocus();
+
+  fireEvent.click(aa());
+  expect(aa()).toHaveAttribute('aria-expanded', 'true');
   fireEvent.keyDown(document, { key: 'Escape' });
-  expect(screen.queryByRole('dialog', { name: 'Text' })).not.toBeInTheDocument();
+  expect(aa()).toHaveAttribute('aria-expanded', 'false');
+  expect(aa()).toHaveFocus();
+});
+
+it('closes on a press outside without moving focus to the button, and ignores a press inside', () => {
+  render(
+    <>
+      <button type="button">elsewhere</button>
+      <TypeControls />
+    </>,
+  );
+  fireEvent.click(aa());
+  fireEvent.pointerDown(smaller());
+  expect(aa()).toHaveAttribute('aria-expanded', 'true');
+  fireEvent.pointerDown(screen.getByRole('button', { name: 'elsewhere' }));
+  expect(aa()).toHaveAttribute('aria-expanded', 'false');
+  expect(aa()).not.toHaveFocus();
+});
+
+it('goes Inter, Favorvetica, A-, A+, the X and round again with Tab, and back with Shift+Tab', () => {
+  openSheet();
+  const order = [fontButton('Inter'), fontButton('Favorvetica'), smaller(), larger(), aa()];
+  fontButton('Inter').focus();
+  const visited: Element[] = [document.activeElement as Element];
+  for (let i = 0; i < 5; i++) {
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });
+    visited.push(document.activeElement as Element);
+  }
+  expect(visited).toEqual([...order, order[0]]);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(aa());
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab', shiftKey: true });
+  expect(document.activeElement).toBe(larger());
+});
+
+it('a second tap on the button closes the sheet and changes nothing else', () => {
+  render(<TypeControls />);
+  fireEvent.click(aa());
+  fireEvent.click(aa());
+  expect(aa()).toHaveAttribute('aria-expanded', 'false');
+  expect(window.localStorage.getItem(TYPE_PREFS_KEY)).toBeNull();
+  expect(html()).not.toHaveAttribute('data-tc-size');
+  expect(chip()).toHaveTextContent('');
 });
 
 it('steps down to Smallest, then disables A- and goes no further', () => {
   openSheet();
   fireEvent.click(smaller());
-  expect(chip()).toHaveTextContent('Text size: Small');
+  expect(chip()).toHaveTextContent('Text size: Small, 88%');
   fireEvent.click(smaller());
-  expect(chip()).toHaveTextContent('Text size: Smaller');
+  expect(chip()).toHaveTextContent('Text size: Smaller, 75%');
   fireEvent.click(smaller());
-  expect(chip()).toHaveTextContent('Text size: Smallest');
+  expect(chip()).toHaveTextContent('Text size: Smallest, 63%');
   expect(smaller()).toHaveAttribute('aria-disabled', 'true');
   expect(larger()).toHaveAttribute('aria-disabled', 'false');
   expect(html()).toHaveAttribute('data-tc-size', '-3');
@@ -70,8 +147,12 @@ it('steps down to Smallest, then disables A- and goes no further', () => {
 
 it('steps up to Largest, then disables A+ and goes no further', () => {
   openSheet();
-  for (let i = 0; i < 3; i++) fireEvent.click(larger());
-  expect(chip()).toHaveTextContent('Text size: Largest');
+  fireEvent.click(larger());
+  expect(chip()).toHaveTextContent('Text size: Large, 113%');
+  fireEvent.click(larger());
+  expect(chip()).toHaveTextContent('Text size: Larger, 125%');
+  fireEvent.click(larger());
+  expect(chip()).toHaveTextContent('Text size: Largest, 150%');
   expect(larger()).toHaveAttribute('aria-disabled', 'true');
   expect(smaller()).toHaveAttribute('aria-disabled', 'false');
   expect(html()).toHaveAttribute('data-tc-size', '3');
@@ -80,7 +161,7 @@ it('steps up to Largest, then disables A+ and goes no further', () => {
 
   // Back to Default drops the attribute.
   for (let i = 0; i < 3; i++) fireEvent.click(smaller());
-  expect(chip()).toHaveTextContent('Text size: Default');
+  expect(chip()).toHaveTextContent('Text size: Default, 100%');
   expect(html()).not.toHaveAttribute('data-tc-size');
 });
 

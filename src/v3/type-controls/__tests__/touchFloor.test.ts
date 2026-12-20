@@ -26,3 +26,21 @@ describe('type-controls.css on touch screens', () => {
     expect(block.slice(block.indexOf('}\n}') + 3).trim()).toBe('');
   });
 });
+
+describe('the Aa text sheet when closed (issue 346)', () => {
+  const rule = (selector: string) => css.slice(css.indexOf(selector)).split('}')[0];
+
+  it('is hidden, so it cannot be focused or read, and only after its shrink has finished', () => {
+    const closed = rule('.v3 .tc-sheet {');
+    expect(closed).toContain('visibility: hidden');
+    expect(closed).toMatch(/visibility 0s linear var\(--m-exit-d\)/);
+    expect(rule('.v3 .tc-float[data-open] .tc-sheet {')).toContain('visibility: visible');
+  });
+
+  it('grows and shrinks with the stamped motion tokens and animates no colour', () => {
+    expect(rule('.v3 .tc-float[data-open] .tc-sheet {')).toContain('clip-path var(--m-effects-d) var(--m-effects)');
+    expect(rule('.v3 .tc-sheet {')).toContain('clip-path var(--m-exit-d) var(--m-exit)');
+    expect(rule('.v3 .tc-aa {')).toContain('transform var(--m-effects-fast-d) var(--m-effects-fast)');
+    expect(rule('.v3 .tc-aa:active {')).toContain('transform var(--d-press) var(--ease)');
+  });
+});
