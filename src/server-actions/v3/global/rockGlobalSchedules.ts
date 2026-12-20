@@ -5,7 +5,8 @@ import {
   SCHEDULE_CATEGORY_ENTITY_TYPE_ID,
 } from '@/lib/scheduleCategoryTree';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
-import { icalStartTime, scheduleStartTime } from '@/lib/scheduleOccurrences';
+import { expandIcalOccurrences, icalStartTime, scheduleStartTime } from '@/lib/scheduleOccurrences';
+import { buildGlobalRunsheetTitle, formatFavorTimeString } from '@/lib/v3/global';
 import { isValidIsoDate } from '@/lib/v3/global/time';
 import type { GlobalSchedule } from '@/lib/v3/global/types';
 import { rockGet } from '@/server-actions/internal/rockFetch';
@@ -160,4 +161,36 @@ export function resolveGlobalScheduleTime24(
     if (parsed) return parsed;
   }
   return scheduleStartTime(schedule.iCalendarContent, schedule.weeklyTimeOfDay) || '18:00:00';
+}
+
+/**
+ * Maps each canonical Global runsheet title (lowercase) that occurs on a Manila date
+ * to the ids of every schedule producing it. The canonical title omits the schedule
+ * id, so a title with more than one owner cannot identify an occurrence.
+ */
+export function globalTitleOwnersOnDate(
+  schedules: readonly GlobalSchedule[],
+  date: string,
+): Map<string, Set<number>> {
+  const owners = new Map<string, Set<number>>();
+  for (const schedule of schedules) {
+    const occ = expandIcalOccurrences(
+      schedule.iCalendarContent,
+      effectiveScheduleFromDate(schedule, date),
+      schedule.effectiveEndDate,
+      10,
+    ).find((o) => o.date === date);
+    if (!occ) continue;
+    let title: string;
+    try {
+      const label = formatFavorTimeString(resolveGlobalScheduleTime24(schedule, occ.time)) || '6PM';
+      title = buildGlobalRunsheetTitle(schedule.name, date, label).toLowerCase();
+    } catch {
+      continue;
+    }
+    const ids = owners.get(title) ?? new Set<number>();
+    ids.add(schedule.id);
+    owners.set(title, ids);
+  }
+  return owners;
 }

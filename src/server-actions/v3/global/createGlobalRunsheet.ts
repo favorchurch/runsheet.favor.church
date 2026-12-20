@@ -27,6 +27,7 @@ import {
   chunk,
   effectiveScheduleFromDate,
   fetchGlobalSchedules,
+  globalTitleOwnersOnDate,
   resolveGlobalScheduleTime24,
 } from './rockGlobalSchedules';
 
@@ -319,7 +320,20 @@ export async function createGlobalRunsheet(
     }
 
     // 4. Existence check on deterministic Guid (with canonical title fallback) before POSTing.
-    let existing = (await findGlobalChannelByGuid(guid)) ?? (await findGlobalChannelByTitle(title));
+    // The title omits the schedule id, so it only stands in for identity when no other
+    // Global schedule produces the same title on this date.
+    let existing = await findGlobalChannelByGuid(guid);
+    if (!existing) {
+      if ((globalTitleOwnersOnDate(schedules, input.date).get(title.toLowerCase())?.size ?? 0) > 1) {
+        return {
+          ok: false,
+          code: 'validation',
+          error:
+            'Another Global event has the same name and time on this date, so its runsheet cannot be told apart. Rename one of the Global schedules in Rock and try again.',
+        };
+      }
+      existing = await findGlobalChannelByTitle(title);
+    }
     if (existing && hasActiveFillToken(existing)) {
       if (!isStaleFillToken(existing)) {
         return { ok: false, code: 'rock-error', error: BEING_CREATED_ERROR };

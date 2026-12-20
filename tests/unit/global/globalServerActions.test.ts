@@ -1361,3 +1361,72 @@ describe('listGlobalEvents youServeRole', () => {
     expect(mockRockGet.mock.calls.map(([path]) => path)).not.toContain('/PersonAlias');
   });
 });
+
+describe('Global title fallback with duplicate name, Manila date and start time', () => {
+  const SCHEDULES = [
+    { Id: 801, Name: 'Global Prayer Night', CategoryId: 644, IsActive: true, iCalendarContent: PRAYER_ICAL, WeeklyTimeOfDay: '18:00:00' },
+    { Id: 802, Name: 'Global Prayer Night', CategoryId: 644, IsActive: true, iCalendarContent: PRAYER_ICAL, WeeklyTimeOfDay: '18:00:00' },
+  ];
+  const TITLE = 'Global Prayer Night // December 20, 2026 // 6PM';
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSession.mockResolvedValue(makeSession());
+  });
+
+  function mockRock(channels: Array<Record<string, unknown>>) {
+    mockRockGet.mockImplementation((async (path: string, params?: Record<string, unknown>) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return SCHEDULES;
+      if (path === '/ContentChannels') {
+        const filter = String(params?.$filter || '');
+        const guids = [...filter.matchAll(/guid'([^']+)'/gi)].map((m) => m[1].toLowerCase());
+        if (guids.length) return channels.filter((c) => guids.includes(String(c.Guid).toLowerCase()));
+        if (filter.includes("Name eq '")) return channels.filter((c) => filter.includes(`Name eq '${c.Name}'`));
+      }
+      return [];
+    }) as never);
+  }
+
+  it('create never returns the other schedule\'s channel found only by title, and refuses without a write', async () => {
+    mockRock([{ Id: 900, Name: TITLE, Guid: globalRunsheetGuid(801, '2026-12-20'), Description: 'Created by First Editor', ForeignId: null }]);
+
+    const res = await createGlobalRunsheet({ scheduleId: 802, date: '2026-12-20', startFrom: { kind: 'empty' } });
+
+    expect(res).toMatchObject({ ok: false, code: 'validation', error: expect.stringContaining('same name and time') });
+    expect(mockRockPost).not.toHaveBeenCalled();
+  });
+
+  it('create still returns already-created for the schedule whose own Guid channel exists', async () => {
+    mockRock([{ Id: 900, Name: TITLE, Guid: globalRunsheetGuid(801, '2026-12-20'), Description: 'Created by First Editor', ForeignId: null }]);
+
+    const res = await createGlobalRunsheet({ scheduleId: 801, date: '2026-12-20', startFrom: { kind: 'empty' } });
+
+    expect(res).toMatchObject({ ok: true, status: 'already-created', channelId: 900, createdBy: 'First Editor' });
+    expect(mockRockPost).not.toHaveBeenCalled();
+  });
+
+  it('list links each occurrence only to its own Guid channel and never aliases by title', async () => {
+    mockRock([{ Id: 900, Name: TITLE, Guid: globalRunsheetGuid(801, '2026-12-20'), Description: 'Created by First Editor', ForeignId: null }]);
+
+    const listed = await listGlobalEvents({ fromDate: '2026-12-20', limitPerSchedule: 1 });
+
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+    const byId = (id: number) => listed.events.find((e) => e.scheduleId === id && e.manilaDate === '2026-12-20');
+    expect(byId(801)).toMatchObject({ runsheetId: 900, createdBy: 'First Editor' });
+    expect(byId(802)).toMatchObject({ runsheetId: null, runsheetTitle: null, createdBy: null });
+  });
+
+  it('list does not link a Guid-less title match when two schedules share the title', async () => {
+    mockRock([{ Id: 901, Name: TITLE, Guid: '33333333-3333-4333-8333-333333333333', Description: 'Created by Manual Creator', ForeignId: null }]);
+
+    const listed = await listGlobalEvents({ fromDate: '2026-12-20', limitPerSchedule: 1 });
+
+    expect(listed.ok).toBe(true);
+    if (!listed.ok) return;
+    for (const e of listed.events.filter((ev) => ev.manilaDate === '2026-12-20')) {
+      expect(e.runsheetId).toBeNull();
+    }
+  });
+});

@@ -25,6 +25,7 @@ import {
   chunk,
   effectiveScheduleFromDate,
   fetchGlobalSchedules,
+  globalTitleOwnersOnDate,
   resolveGlobalScheduleTime24,
 } from './rockGlobalSchedules';
 
@@ -242,8 +243,26 @@ export async function listGlobalEvents(
       rosteredRoles(session.personId, servedKeys),
       fetchChannelsByGuids(rawOccurrences.map((o) => o.guid)),
     ]);
+
+    // The canonical title omits the schedule id: never link an occurrence by title when
+    // another Global schedule produces the same title on the same Manila date.
+    const ownersByDate = new Map<string, Map<string, Set<number>>>();
+    const isTitleAmbiguous = (o: { manilaDate: string; canonicalTitle: string | null }) => {
+      if (!o.canonicalTitle) return true;
+      let owners = ownersByDate.get(o.manilaDate);
+      if (!owners) {
+        owners = globalTitleOwnersOnDate(schedules, o.manilaDate);
+        ownersByDate.set(o.manilaDate, owners);
+      }
+      return (owners.get(o.canonicalTitle.toLowerCase())?.size ?? 0) > 1;
+    };
+    const titleLinkable = new Set(
+      rawOccurrences
+        .filter((o) => !existingByGuid.has(o.guid.toLowerCase()) && !isTitleAmbiguous(o))
+        .map((o) => o.guid),
+    );
     const missingTitles = rawOccurrences
-      .filter((o) => !existingByGuid.has(o.guid.toLowerCase()) && o.canonicalTitle)
+      .filter((o) => titleLinkable.has(o.guid))
       .map((o) => o.canonicalTitle as string);
     const existingByTitle = await fetchChannelsByTitles(missingTitles);
 
@@ -251,7 +270,9 @@ export async function listGlobalEvents(
       .map(({ canonicalTitle, ...occ }) => {
         const existing =
           existingByGuid.get(occ.guid.toLowerCase()) ??
-          (canonicalTitle ? existingByTitle.get(canonicalTitle.toLowerCase()) : undefined) ??
+          (canonicalTitle && titleLinkable.has(occ.guid)
+            ? existingByTitle.get(canonicalTitle.toLowerCase())
+            : undefined) ??
           null;
         return {
           ...occ,
