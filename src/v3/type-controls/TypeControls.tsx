@@ -116,8 +116,8 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
 
   return (
     <div className="tc-float" ref={rootRef} data-open={open ? '' : undefined}>
-      {/* Always mounted so it can grow and shrink; closed it is hidden and inert (not focusable or read). */}
-      <div ref={sheetRef} id={sheetId} className="tc-sheet" role="dialog" aria-label="Text" inert={!open}>
+      {/* Always mounted so it can grow and shrink; closed it is hidden, inert and aria-hidden (not focusable or read, and not found as a second dialog). */}
+      <div ref={sheetRef} id={sheetId} className="tc-sheet" role="dialog" aria-label="Text" aria-hidden={!open} inert={!open}>
         <div className="tc-fonts" role="group" aria-label="Font">
           {FONTS.map((font) => (
             <button key={font} type="button" className="tc-fo" data-font={font} aria-pressed={shown === font} onClick={() => pickFont(font)}>

@@ -61,14 +61,17 @@ it('shows the percentage of Default for each of the seven steps', () => {
 });
 
 it('keeps the sheet mounted and inert while closed, so it cannot be focused or read, and live while open', () => {
-  render(<TypeControls />);
-  const sheet = screen.getByRole('dialog', { name: 'Text', hidden: true });
+  const { container } = render(<TypeControls />);
+  const sheet = container.querySelector<HTMLElement>('.tc-sheet')!;
+  expect(sheet).toHaveAttribute('aria-hidden', 'true');
   expect(sheet).toHaveAttribute('inert');
   expect(aa()).toHaveAttribute('aria-controls', sheet.id);
   fireEvent.click(aa());
   expect(sheet).not.toHaveAttribute('inert');
+  expect(sheet).not.toHaveAttribute('aria-hidden', 'true');
   fireEvent.click(aa());
   expect(sheet).toHaveAttribute('inert');
+  expect(sheet).toHaveAttribute('aria-hidden', 'true');
 });
 
 it('closes with the X (the button) and with Escape, and returns focus to the button', () => {

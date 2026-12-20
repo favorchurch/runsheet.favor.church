@@ -1,5 +1,6 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
+import { a346Fixtures } from './a346Index';
 
 // Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
 // is imported by tests that never render them.
@@ -23,4 +24,6 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   D13: dynamic(() => screens().then((m) => m.D13ViewOnlyBroadcast)),
   T03: dynamic(() => screens().then((m) => m.M14Timeline)),
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
+  // Issue 346: the Aa text sheet renders, A346-<stamped render id>.
+  ...a346Fixtures,
 };
