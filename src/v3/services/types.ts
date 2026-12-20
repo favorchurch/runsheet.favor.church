@@ -1,7 +1,8 @@
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { CreateBatchInput, CreateBatchResult } from '@/server-actions/v3/batch/createBatch';
 import type { GetBatchOptionsResult } from '@/server-actions/v3/batch/getBatchOptions';
-import type { CreateServiceInput, CreateServiceResult } from '@/server-actions/v3/services/createService';
+import type { CreateServiceInput } from '@/lib/v3/services/createServiceInput';
+import type { CreateServiceResult } from '@/server-actions/v3/services/createService';
 import type { GetScheduleChoicesResult } from '@/server-actions/v3/services/getScheduleChoices';
 import type { CampusPlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import type { TemplateView } from '@/v3/templates/model';
