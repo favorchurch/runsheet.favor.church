@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
@@ -139,14 +140,16 @@ describe('Back to compare (issue 330)', () => {
     expect(screen.queryByText('You were here')).not.toBeInTheDocument();
   }, 15000);
 
-  it("this service's own column, planner: its time opens the editor over compare (issue 342), with no history step", async () => {
+  it("this service's own column, planner: its time opens the editor over compare (issue 342), with no step that leaves compare", async () => {
     renderService(diffSourcePlan());
     await compareWithFour();
-    const before = window.history.length;
+    const address = window.location.pathname + window.location.search;
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(window.history.length).toBe(before);
+    // The open editor is one entry at the same address (issue 342 F3): Back closes it over compare.
+    expect(window.location.pathname + window.location.search).toBe(address);
+    expect((window.history.state as Record<string, unknown>)[OVERLAY_KEY]).toEqual(expect.any(String));
   });
 
   it("this service's own column, no editor: its time leaves compare for the timeline as a history step, and the browser's Back returns", async () => {

@@ -1,5 +1,6 @@
 'use client';
 
+import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
@@ -183,6 +184,13 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   );
 
   const label = serviceLabel({ name: plan.name, time: '' }, now);
+  // A sheet that moves to another page keeps its history entry behind (issue 342): stepping back over
+  // it as the sheet closes would cancel the navigation that is still loading.
+  const leave = (href: string) => {
+    leavingWithOverlay();
+    close();
+    navigate(href);
+  };
 
   return (
     <>
@@ -199,14 +207,8 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           activityCount={plan.activities.length}
           api={api}
           onClose={close}
-          onDuplicated={(id) => {
-            close();
-            navigate(`/services/${id}`);
-          }}
-          onOpenCreated={(id) => {
-            close();
-            navigate(`/services/${id}`);
-          }}
+          onDuplicated={(id) => leave(`/services/${id}`)}
+          onOpenCreated={(id) => leave(`/services/${id}`)}
         />
       ) : null}
       {canEdit && !readFirst && sheet === 'copy' ? <CopyRowsSheet plan={plan} api={api} now={now} thisTime={props.time} onClose={close} onDone={done('copy')} /> : null}
@@ -217,10 +219,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           activityCount={plan.activities.length}
           api={api}
           onClose={close}
-          onDeleted={() => {
-            close();
-            navigate('/services');
-          }}
+          onDeleted={() => leave('/services')}
         />
       ) : null}
       {song ? <SongSheet songId={song.id} title={song.title} songKey={song.key} bpm={song.bpm} api={api} onClose={() => setSong(null)} /> : null}

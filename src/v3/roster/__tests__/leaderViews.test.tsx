@@ -43,6 +43,9 @@ function renderLeader({
 }
 
 const settle = () => act(async () => undefined);
+
+// Issue 358: the tab lives in the address, so every test starts on a plain /roster.
+beforeEach(() => window.history.replaceState(null, '', '/roster'));
 const tab = (name: string) => within(screen.getByRole('group', { name: 'Roster views' })).getByRole('button', { name });
 
 describe('Roster for volunteers', () => {
@@ -466,5 +469,57 @@ describe('long position names (#361)', () => {
     expect(container.querySelector('p')).toHaveTextContent('Documentation/Maintenance');
     expect(container.querySelectorAll('wbr')).toHaveLength(1);
     expect(container.querySelector('p')!.innerHTML).toBe('Documentation<wbr>/Maintenance');
+  });
+});
+
+describe('Roster tabs in the address (issue 358)', () => {
+  const pause = () => act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  beforeEach(() => window.history.replaceState(null, '', '/roster'));
+
+  it('puts each tab switch in the address as one entry, and Back returns to the previous tab', async () => {
+    renderLeader();
+    await settle();
+    const push = jest.spyOn(window.history, 'pushState');
+    fireEvent.click(tab('Team grid'));
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('team');
+    expect(push).toHaveBeenCalledTimes(1);
+    fireEvent.click(tab('Member schedule'));
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('member');
+    push.mockRestore();
+    await act(async () => {
+      window.history.back();
+    });
+    await pause();
+    expect(tab('Team grid')).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => {
+      window.history.back();
+    });
+    await pause();
+    expect(tab('My roster')).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toBe('');
+  });
+
+  it('opens the tab and team an address names', async () => {
+    const team = fixtureScope().teams[0].groupId;
+    window.history.replaceState(null, '', '/roster?view=team&team=' + team);
+    renderLeader();
+    await settle();
+    await settle();
+    expect(tab('Team grid')).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('team')).toBe(String(team));
+  });
+
+  it('opens on the Team grid from the Open Runsheet link (?view=team, #372) without an extra entry', async () => {
+    window.history.replaceState(null, '', '/roster?view=team');
+    const push = jest.spyOn(window.history, 'pushState');
+    renderLeader({ initial: { view: 'team' } });
+    await settle();
+    await settle();
+    expect(tab('Team grid')).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('team');
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
   });
 });

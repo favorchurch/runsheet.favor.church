@@ -37,6 +37,7 @@ import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
@@ -665,6 +666,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   }, []);
   useEffect(() => {
     const onPop = () => {
+      // Back that only closed an editor or a sheet leaves compare as it is.
+      if (isOverlayStep()) return;
       const entry = compareToRestore(channelId);
       if (entry) {
         if (!compareRef.current?.active) restoreCompare(entry);
@@ -959,6 +962,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  // Issue 342 F3: the open editor is one history entry, so the phone's Back closes it over the view
+  // that opened it instead of leaving the page. Values in their typing pause are sent first.
+  const editingRowId = editing?.id;
+  useOverlayHistory(editing !== undefined, () => {
+    props.flushSaves?.();
+    setEditingId(null);
+    const opener = editorOpener.current;
+    editorOpener.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    else if (editingRowId !== undefined) rowRefs.current.get(editingRowId)?.focus({ preventScroll: true });
+  });
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = notes;
   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };

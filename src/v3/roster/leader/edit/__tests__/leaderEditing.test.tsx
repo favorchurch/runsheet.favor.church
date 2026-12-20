@@ -41,6 +41,9 @@ function open(initial?: LeaderInitial, options?: FixtureStoreOptions) {
 }
 
 const settle = () => act(async () => undefined);
+
+// Issue 358: the Roster tab lives in the address, so every test starts on a plain /roster.
+beforeEach(() => window.history.replaceState(null, '', '/roster'));
 const cell = (name: RegExp | string) => screen.getByRole('button', { name });
 const CAMERA_2 = 'Edit Camera 2, Sun 20 Dec, Sunday AM 9AM, Open';
 const CAMERA_2_MIGS = /^Edit Camera 2, Sun 20 Dec, Sunday AM 9AM, Migs Fernandez, Pending$/;

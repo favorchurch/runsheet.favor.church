@@ -13,6 +13,7 @@
  * so Back falls back to its usual target and never leaves the app.
  */
 import type { CompareService } from '@/v3/actions/compareModel';
+import { releaseOverlayEntry, withoutOverlay } from '@/v3/ui/overlayHistory';
 
 export const COMPARE_RETURN_STORE = 'runsheet.compareReturn.v1';
 /** On the compare entry: arriving there restores the remembered compare. */
@@ -129,7 +130,7 @@ export function replaceAddress(href: string): void {
 
 /** Adds a history step at a new address in this same page (the service's own column). */
 export function pushAddress(href: string): void {
-  window.history.pushState(ownState(), '', href);
+  window.history.pushState(withoutOverlay(ownState()), '', href);
   changed();
 }
 
@@ -142,6 +143,9 @@ export function rememberCompare(entry: Omit<CompareReturn, 'key' | 'href' | 'sav
   const key = newReturnKey();
   const href = withParam(currentHref(), RETURN_PARAM, key);
   if (!saveCompareReturn({ ...entry, key, href, savedAt: Date.now() })) return null;
+  // With the activity editor open beside compare, this entry is the editor's: it becomes the compare's
+  // own entry, so Back from the next page lands on it instead of stepping over it (review R1 on #376).
+  releaseOverlayEntry();
   replaceAddress(href);
   return key;
 }

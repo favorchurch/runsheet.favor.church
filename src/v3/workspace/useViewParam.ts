@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
+import { withoutOverlay } from '@/v3/ui/overlayHistory';
 import { parseView, sameView, TIMELINE, withView, type ViewState } from './viewParam';
 
 export interface UseViewParamOptions {
@@ -21,7 +22,9 @@ function here(): ViewState {
 }
 
 function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
-  window.history[method](window.history.state, '', window.location.pathname + withView(window.location.search, state) + window.location.hash);
+  // A new step is a view change, not the open editor's entry (its close must not step back over it).
+  const entry = method === 'pushState' ? withoutOverlay(window.history.state) : window.history.state;
+  window.history[method](entry, '', window.location.pathname + withView(window.location.search, state) + window.location.hash);
 }
 
 /**

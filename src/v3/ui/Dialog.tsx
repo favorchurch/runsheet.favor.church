@@ -3,6 +3,7 @@
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
 import { IconButton } from './Button';
+import { useOverlayHistory } from './overlayHistory';
 import { cx } from './cx';
 import { getTabbable } from './focus';
 import { useSheetDrag } from './sheetDrag';
@@ -78,6 +79,8 @@ export function Dialog({
   const returnFocusTarget = useRef(returnFocusRef);
   returnFocusTarget.current = returnFocusRef;
   const dismissedByDrag = useRef(false);
+  // Issue 342: an open dialog is one history entry, so the phone's Back closes it.
+  useOverlayHistory(open, () => onCloseRef.current());
   const sheetDrag = useSheetDrag({
     open,
     enabled: () => size !== 'full' && !isWideViewport(),

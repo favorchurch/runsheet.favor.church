@@ -1,5 +1,6 @@
 'use client';
 
+import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import {
   ChevronRightIcon,
   BuildingOffice2Icon,
@@ -359,7 +360,10 @@ function ServicesLoaded({
                 templates={t.templates}
                 serviceSources={data.serviceSources}
                 actions={templateActions}
-                onSaved={(template) => router.push(templateHref(template.id))}
+                onSaved={(template) => {
+                  leavingWithOverlay();
+                  router.push(templateHref(template.id));
+                }}
               />
             </>
           )}

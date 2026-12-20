@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
 import { compareToReturnTo, readCompareReturn, subscribeAddress, type CompareReturn } from './compareReturn';
+import { previousPath } from '@/v3/shell/navTrail';
+import { openOverlayCount } from '@/v3/ui/overlayHistory';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
@@ -54,6 +56,13 @@ function markOnPlainClick(event: MouseEvent<HTMLAnchorElement>) {
  * exactly as the browser's Back does, and says "Back to compare". Its link is the compare's own address,
  * so a new-tab click still opens that service.
  */
+/** One page back, past the entries of any editor or sheet open on this page (issue 342 review S1). */
+function stepBack() {
+  const open = openOverlayCount();
+  if (open === 0) window.history.back();
+  else window.history.go(-(1 + open));
+}
+
 export function BackLink({ href, channelId }: { href?: string; channelId?: number }) {
   const fromAddress = useOpenedFromHome();
   const toCompare = useCompareBack(channelId);
@@ -69,7 +78,7 @@ export function BackLink({ href, channelId }: { href?: string; channelId?: numbe
         onClick={(event) => {
           if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
           event.preventDefault();
-          window.history.back();
+          stepBack();
         }}
       >
         <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
@@ -82,7 +91,17 @@ export function BackLink({ href, channelId }: { href?: string; channelId?: numbe
       className="v3-btn v3-btn-icon"
       aria-label={target.label}
       title={target.label}
-      onClick={toHome ? markOnPlainClick : undefined}
+      onClick={(event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (toHome) markHistoryStep();
+        // Issue 342 F5: arrived from that very page in this tab: go back one step, as the browser's
+        // Back does, so the page returns where it was and no copy of it is pushed on top.
+        const path = new URL(href ?? target.href, window.location.href).pathname;
+        if (previousPath() === path) {
+          event.preventDefault();
+          stepBack();
+        }
+      }}
     >
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
     </Link>

@@ -29,6 +29,7 @@ import { MonthGrid } from './MonthGrid';
 import { OfflineStrip } from './OfflineStrip';
 import { campusAssignments } from './leader/leaderModel';
 import { LeaderTabs, LeaderWorkspace } from './leader/LeaderViews';
+import { useRosterParam } from './leader/rosterParam';
 import type { LeaderInitial, LeaderLoaders, LeaderScope, OnLeaderEdit } from './leader/types';
 import { useLeaderRoster } from './leader/useLeaderRoster';
 import { AssignmentItem, OfflineReason } from './parts';
@@ -153,6 +154,8 @@ export function RosterScreen(props: RosterScreenProps) {
   });
   // The hook gets no scope while a leader is active, so it is only ever active for someone else.
   const viewing = viewer.active;
+  // Issue 358: the tab, team, date and person are in the address, so Back returns to the previous tab.
+  useRosterParam(leader);
   const teamView = lead ? leader.view !== 'mine' : viewing && viewer.view === 'team';
   // /roster?view=team waits for who the person is, so My roster never flashes before the Team grid.
   const opensTeam = (props.leader?.initial?.view ?? props.viewer?.initial?.view) === 'team';
