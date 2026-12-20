@@ -114,6 +114,13 @@ describe('the view is in the address (issue 336)', () => {
     expect(here()).toBe(compareUrl.slice('/services/1'.length));
   });
 
+  it('opens a compare an address names, even before the service list has been read', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    render(<Workspace />);
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    expect(here()).toBe('?view=compare&with=2292');
+  });
+
   it('a view-only person can open the table from an address', async () => {
     window.history.replaceState(null, '', '/services/1?view=bulk');
     render(<Workspace canEdit={false} />);

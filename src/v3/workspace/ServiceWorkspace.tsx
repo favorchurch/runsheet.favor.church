@@ -415,7 +415,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   useViewParam({
     current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
     bulkAvailable,
-    compareAvailable: compare !== undefined && compare.toggles.length > 0 && !readFirst,
+    // The service list is read once the page is idle, so toggles may not exist yet: compare waits for it.
+    compareAvailable: compare !== undefined && !readFirst && (compare.toggles.length > 0 || compare.listing === 'loading'),
     apply: (target) => {
       if (target.view === 'compare') {
         compare?.apply(target.with);
