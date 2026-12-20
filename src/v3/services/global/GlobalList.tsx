@@ -1,0 +1,231 @@
+'use client';
+
+import { ChevronRightIcon, ClockIcon, PlusIcon, UserIcon } from '@heroicons/react/24/outline';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { useId, useMemo, useState } from 'react';
+import { Button, DateTile, Note, cx } from '@/v3/ui';
+import { dateTileParts } from '../model';
+import {
+  GLOBAL_EMPTY_EDITOR,
+  GLOBAL_EMPTY_TITLE,
+  GLOBAL_EMPTY_VIEWER,
+  GLOBAL_SEARCH_LABEL,
+  awaitingRunsheet,
+  groupGlobalRows,
+  globalRowMeta,
+  globalRowTitle,
+  manilaClockLine,
+  toGlobalRow,
+  type GlobalListData,
+  type GlobalRowView,
+} from './model';
+import { NewGlobalRunsheetSheet, type NewGlobalRunsheetSheetProps } from './NewGlobalRunsheetSheet';
+import type { GlobalActions } from './types';
+
+export interface GlobalListProps {
+  data: GlobalListData;
+  actions: GlobalActions;
+  /** Clock for the groups; fixtures pin it. */
+  now?: Date;
+  /** Fixtures: open with the sheet showing, for one event (its key) or from New service. */
+  initialSheet?: { eventKey: string | null } | null;
+  /** Fixtures: extra sheet state (busy, alert, already created, entries). */
+  sheetProps?: Partial<NewGlobalRunsheetSheetProps>;
+  /** Fixtures: focus the first Create runsheet button, as a keyboard user would. */
+  focusCreate?: boolean;
+}
+
+/**
+ * The Global half of Services (R2 to R4, R12): events shared by every campus, in the viewer's own
+ * time. Search is the only filter; editors get Create runsheet on an event without a runsheet and
+ * New service while at least one lacks one.
+ */
+export function GlobalList({ data, actions, now, initialSheet = null, sheetProps, focusCreate }: GlobalListProps) {
+  const router = useRouter();
+  const searchId = useId();
+  const [query, setQuery] = useState('');
+  const [sheet, setSheet] = useState(initialSheet);
+  const [loadedAt] = useState(() => new Date());
+  const clock = now ?? loadedAt;
+
+  const groups = useMemo(() => groupGlobalRows(data.events, data.viewerZone, clock, query), [data.events, data.viewerZone, clock, query]);
+  const open = useMemo(() => groupGlobalRows(data.events, data.viewerZone, clock), [data.events, data.viewerZone, clock]);
+  const choices = useMemo(
+    () =>
+      awaitingRunsheet(data.events)
+        .map((e) => toGlobalRow(e, data.viewerZone, clock))
+        .filter((row): row is GlobalRowView => row !== null && row.group !== 'archived'),
+    [data.events, data.viewerZone, clock],
+  );
+  const everyRow = useMemo(() => open.flatMap((g) => g.rows), [open]);
+  const sheetEvent = sheet?.eventKey ? everyRow.find((row) => row.key === sheet.eventKey) ?? null : null;
+  const canNew = data.canCreate && choices.length > 0;
+  const firstCreate = focusCreate ? everyRow.find((row) => row.runsheetId === null)?.key : undefined;
+
+  if (data.error) {
+    return (
+      <div className="v3-svcs-err" role="alert">
+        <Note tone="bad">
+          <span>{data.error}</span>
+        </Note>
+        <Button onClick={() => router.refresh()}>Try again</Button>
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className={cx('v3-svcs-tools', 'v3-gl-tools', canNew && 'v3-gl-tools-new')}>
+        <label className="v3-vh" htmlFor={searchId}>
+          {GLOBAL_SEARCH_LABEL}
+        </label>
+        <input
+          id={searchId}
+          className="v3-inp v3-svcs-search"
+          type="search"
+          placeholder={GLOBAL_SEARCH_LABEL}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+        />
+        {canNew ? (
+          <div className="v3-svcs-acts">
+            <Button
+              variant="primary"
+              className="v3-svcs-new"
+              icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+              onClick={() => setSheet({ eventKey: null })}
+            >
+              New service
+            </Button>
+          </div>
+        ) : null}
+      </div>
+
+      {everyRow.length === 0 ? (
+        <div className="v3-svcs-empty">
+          <p className="v3-b">{GLOBAL_EMPTY_TITLE}</p>
+          <p className="v3-small v3-muted">{data.canCreate ? GLOBAL_EMPTY_EDITOR : GLOBAL_EMPTY_VIEWER}</p>
+        </div>
+      ) : groups.length === 0 ? (
+        <div className="v3-svcs-empty">
+          <p className="v3-b">No Global events match.</p>
+          <Button variant="quiet" onClick={() => setQuery('')}>
+            Clear search
+          </Button>
+        </div>
+      ) : (
+        groups.map((group) => (
+          <section key={group.key} className="v3-svcs-grp" aria-labelledby={`${searchId}-${group.key}`}>
+            <h2 id={`${searchId}-${group.key}`} className="v3-svcs-grp-h">
+              {group.label}
+            </h2>
+            <ul className="v3-list">
+              {group.rows.map((row) => (
+                <GlobalListRow
+                  key={row.key}
+                  row={row}
+                  today={group.key === 'today'}
+                  canCreate={data.canCreate}
+                  autoFocus={row.key === firstCreate}
+                  onCreate={() => setSheet({ eventKey: row.key })}
+                />
+              ))}
+            </ul>
+          </section>
+        ))
+      )}
+
+      {sheet ? (
+        <NewGlobalRunsheetSheet
+          open
+          onClose={() => setSheet(null)}
+          event={sheetEvent}
+          choices={choices}
+          templates={data.templates}
+          viewerZone={data.viewerZone}
+          actions={actions}
+          onTaken={() => router.refresh()}
+          {...sheetProps}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/** One Global event. With a runsheet it is a link; without, a row whose editors get Create runsheet (R3, R4). */
+export function GlobalListRow({
+  row,
+  today,
+  canCreate,
+  onCreate,
+  autoFocus,
+}: {
+  row: GlobalRowView;
+  today: boolean;
+  canCreate: boolean;
+  onCreate: () => void;
+  autoFocus?: boolean;
+}) {
+  const tile = dateTileParts(row.date, today);
+  const dateTile = (
+    <span className={cx('v3-svc-dt', today && 'v3-svc-dt-today')}>
+      {tile ? <DateTile weekday={tile.weekday} day={tile.day} month={tile.month} label={tile.label} /> : null}
+    </span>
+  );
+  const flags =
+    row.away || row.youServe ? (
+      <span className="v3-flags">
+        {row.away ? (
+          <span className="v3-flag v3-gl-mnl">
+            <ClockIcon aria-hidden="true" className="v3-ic-s" />
+            {manilaClockLine(row)}
+          </span>
+        ) : null}
+        {row.youServe ? (
+          <span className="v3-flag">
+            <UserIcon aria-hidden="true" className="v3-ic-s" />
+            {row.youServeRole ? `You serve: ${row.youServeRole}` : 'You serve'}
+          </span>
+        ) : null}
+      </span>
+    ) : null;
+  const main = (
+    <span className="v3-lrow-main">
+      <span className="v3-row-t">{globalRowTitle(row)}</span>
+      <span className="v3-row-m">{globalRowMeta(row)}</span>
+      {flags}
+    </span>
+  );
+
+  if (row.runsheetId !== null) {
+    return (
+      <li>
+        <Link href={`/services/${row.runsheetId}`} className="v3-lrow">
+          {dateTile}
+          {main}
+          <ChevronRightIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
+        </Link>
+      </li>
+    );
+  }
+  return (
+    <li>
+      <div className="v3-lrow v3-gl-row">
+        {dateTile}
+        {main}
+        {canCreate ? (
+          <Button
+            variant="primary"
+            className="v3-gl-row-act"
+            icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+            autoFocus={autoFocus}
+            onClick={onCreate}
+          >
+            Create runsheet
+          </Button>
+        ) : null}
+      </div>
+    </li>
+  );
+}

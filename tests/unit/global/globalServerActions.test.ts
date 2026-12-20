@@ -744,3 +744,81 @@ describe('listGlobalEvents and direct channel load access', () => {
     expect(await assertRunsheetEditAccess(editorSession, 500)).toMatchObject({ allowed: true });
   });
 });
+
+describe('listGlobalEvents youServeRole', () => {
+  const volunteer = () =>
+    makeSession({
+      rolesMap: { rosteredViewer: ['global:801:2026-12-20'] },
+      access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] },
+    });
+
+  const attendance = (id: number, occurrenceId: number) => ({
+    Id: id,
+    OccurrenceId: occurrenceId,
+    PersonAliasId: 5001,
+    RSVP: null,
+    ScheduledToAttend: true,
+    StartDateTime: '2026-12-20T18:00:00',
+  });
+
+  function mockRock(opts: { failAttendances?: boolean } = {}) {
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/PersonAlias') return [{ Id: 5001, PersonId: 101 }];
+      if (path === '/Attendances') {
+        if (opts.failAttendances) throw new Error('Rock 500');
+        return [attendance(1, 60), attendance(2, 61)];
+      }
+      if (path === '/AttendanceOccurrences') {
+        return [
+          { Id: 60, GroupId: 70, LocationId: 80, ScheduleId: 801, OccurrenceDate: '2026-12-20' },
+          // Another day of the same schedule, in a different role: not what the viewer is rostered on here.
+          { Id: 61, GroupId: 70, LocationId: 81, ScheduleId: 801, OccurrenceDate: '2026-12-27' },
+        ];
+      }
+      if (path === '/Groups') return [{ Id: 70, Name: 'Prayer', GroupTypeId: 9, CampusId: 1 }];
+      if (path === '/Locations') {
+        return [
+          { Id: 80, Name: 'Prayer Team', ParentLocationId: null },
+          { Id: 81, Name: 'Usher', ParentLocationId: null },
+        ];
+      }
+      return [];
+    }) as never);
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('names the rostered role beside youServe for that schedule and Manila date only', async () => {
+    mockRock();
+    mockSession.mockResolvedValue(volunteer());
+    const res = await listGlobalEvents({ fromDate: '2026-12-20' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.events).toHaveLength(1);
+    expect(res.events[0]).toMatchObject({ manilaDate: '2026-12-20', youServe: true, youServeRole: 'Prayer Team' });
+  });
+
+  it('keeps youServe and leaves the role off when the role lookup fails', async () => {
+    mockRock({ failAttendances: true });
+    mockSession.mockResolvedValue(volunteer());
+    const res = await listGlobalEvents({ fromDate: '2026-12-20' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.events[0].youServe).toBe(true);
+    expect(res.events[0]).not.toHaveProperty('youServeRole');
+  });
+
+  it('reads no roster for a person who is not rostered on any Global occurrence', async () => {
+    mockRock();
+    mockSession.mockResolvedValue(makeSession());
+    const res = await listGlobalEvents({ fromDate: '2026-12-20' });
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.events.every((e) => e.youServe === false && !('youServeRole' in e))).toBe(true);
+    expect(mockRockGet.mock.calls.map(([path]) => path)).not.toContain('/PersonAlias');
+  });
+});
