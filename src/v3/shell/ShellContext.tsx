@@ -36,11 +36,20 @@ export function useShellDestination(id: DestinationId | undefined): void {
 }
 
 /** Scope the shortcut without changing routes or affecting service access. */
-export function useShellLiveNavScope(path: string, campus: RunsheetCampusCode | null, serviceId?: number): void {
+export function useShellLiveNavScope(path: string, campus: RunsheetCampusCode | null, serviceId?: number, discover?: boolean): void {
   const setScope = useShell()?.setLiveNavScope;
   useEffect(() => {
     if (!setScope) return;
-    setScope({ path, campus, serviceId });
+    setScope({ path, campus, serviceId, ...(discover ? { discover: true } : {}) });
     return () => setScope(null);
-  }, [setScope, path, campus, serviceId]);
+  }, [setScope, path, campus, serviceId, discover]);
+}
+
+const NO_LIVE: readonly number[] = [];
+
+/** The services running now on the shell's last verified read (empty outside the shell). */
+export const LiveServicesContext = createContext<readonly number[]>(NO_LIVE);
+
+export function useLiveServiceIds(): readonly number[] {
+  return useContext(LiveServicesContext);
 }

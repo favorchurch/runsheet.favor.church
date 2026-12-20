@@ -37,7 +37,7 @@ describe('/ (Home) page', () => {
     expect(loadHomeDay).toHaveBeenCalledWith(
       expect.objectContaining({ campus: 'MNL', campusName: 'Manila', today: '2026-12-13' }),
     );
-    expect(element.props).toEqual({ day: DAY, loadedAt: '9:46 AM' });
+    expect(element.props).toEqual({ day: DAY, loadedAt: '9:46 AM', campus: 'MNL' });
   });
 
   it('passes the person’s own assignments, or null when the roster failed', async () => {

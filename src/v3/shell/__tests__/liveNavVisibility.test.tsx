@@ -105,16 +105,16 @@ describe('runsheetNav', () => {
   });
 
   it('always links the selected service, and is live only while that exact service is inside its own window', () => {
-    expect(runsheetNav(10, [manila], now)).toEqual({ href: '/services/10', live: true });
-    expect(runsheetNav(10, [manila], new Date('2026-12-20T01:59:00Z'))).toEqual({ href: '/services/10', live: false });
-    expect(runsheetNav(10, [manila], new Date('2026-12-20T02:59:00Z'))).toEqual({ href: '/services/10', live: true });
-    expect(runsheetNav(10, [manila], new Date('2026-12-20T03:00:00Z'))).toEqual({ href: '/services/10', live: false });
+    expect(runsheetNav(10, [manila], now)).toEqual({ href: '/services/10', live: true, liveIds: [10] });
+    expect(runsheetNav(10, [manila], new Date('2026-12-20T01:59:00Z'))).toEqual({ href: '/services/10', live: false, liveIds: [] });
+    expect(runsheetNav(10, [manila], new Date('2026-12-20T02:59:00Z'))).toEqual({ href: '/services/10', live: true, liveIds: [10] });
+    expect(runsheetNav(10, [manila], new Date('2026-12-20T03:00:00Z'))).toEqual({ href: '/services/10', live: false, liveIds: [] });
   });
 
   it('is not live when another service is the one running, or when the selected one is not in the read', () => {
-    expect(runsheetNav(11, [manila, evening], now)).toEqual({ href: '/services/11', live: false });
-    expect(runsheetNav(12, [manila], now)).toEqual({ href: '/services/12', live: false });
-    expect(runsheetNav(12, [], now)).toEqual({ href: '/services/12', live: false });
+    expect(runsheetNav(11, [manila, evening], now)).toEqual({ href: '/services/11', live: false, liveIds: [] });
+    expect(runsheetNav(12, [manila], now)).toEqual({ href: '/services/12', live: false, liveIds: [] });
+    expect(runsheetNav(12, [], now)).toEqual({ href: '/services/12', live: false, liveIds: [] });
   });
 
   it('reads the window on the selected service\'s own campus clock', () => {
@@ -376,14 +376,14 @@ describe('useLiveNavigation renders', () => {
       { initialProps: { id: 10 } },
     );
     await settle();
-    expect(seen.at(-1)).toEqual({ href: '/services/10', live: false });
+    expect(seen.at(-1)).toEqual({ href: '/services/10', live: false, liveIds: [] });
     seen.length = 0;
     rerender({ id: 11 });
     // Every render for service 11 until its own read arrives says not live, then its own read says live.
     expect(seen.length).toBeGreaterThan(0);
-    for (const nav of seen) expect(nav).toEqual({ href: '/services/11', live: false });
+    for (const nav of seen) expect(nav).toEqual({ href: '/services/11', live: false, liveIds: [] });
     await settle();
-    expect(seen.at(-1)).toEqual({ href: '/services/11', live: true });
+    expect(seen.at(-1)).toEqual({ href: '/services/11', live: true, liveIds: [11] });
   });
 });
 

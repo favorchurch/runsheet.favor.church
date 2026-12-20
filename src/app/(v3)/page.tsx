@@ -26,5 +26,5 @@ export default async function HomePage() {
     () => null,
   );
   const day = await loadHomeDay({ campus: frame.campus, campusName: frame.campusName, today: frame.today, assignments });
-  return <HomeDayScreen day={day} loadedAt={frame.loadedAt} />;
+  return <HomeDayScreen day={day} loadedAt={frame.loadedAt} campus={frame.campus} />;
 }
