@@ -45,6 +45,7 @@ function Viewer({
         respond={fixtureRespond}
         loadedAt={FIXTURE_LOADED_AT}
         online={online}
+        initial={{ tip: false }}
         viewer={{
           scope: { ok: true, data: scope },
           loaders: fixtureLoaders(grid),
