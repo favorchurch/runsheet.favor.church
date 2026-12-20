@@ -5,6 +5,8 @@ import { useId, useState } from 'react';
 import { Button, Dialog, Note, Select } from '@/v3/ui';
 import {
   EMPTY_GLOBAL_START,
+  GLOBAL_BEING_CREATED_ERROR,
+  GLOBAL_BEING_CREATED_TITLE,
   GLOBAL_FOOTNOTE,
   GLOBAL_ROCK_REFUSED,
   GLOBAL_SOURCE,
@@ -53,6 +55,8 @@ export interface NewGlobalRunsheetSheetProps {
   initialBusy?: boolean;
   initialAlert?: SheetAlert | null;
   initialTaken?: TakenRunsheet | null;
+  /** Fixtures and tests: start on the "being created by someone else" notice. */
+  initialInProgress?: boolean;
   initialStart?: string;
   initialEventKey?: string;
 }
@@ -70,6 +74,9 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
   const [busy, setBusy] = useState(Boolean(props.initialBusy));
   const [alert, setAlert] = useState<SheetAlert | null>(props.initialAlert ?? null);
   const [taken, setTaken] = useState<TakenRunsheet | null>(props.initialTaken ?? null);
+  // Another request is still seeding this occurrence: not a Rock refusal, nothing to retry here.
+  const [inProgress, setInProgress] = useState(Boolean(props.initialInProgress));
+  const settled = Boolean(taken) || inProgress;
 
   if (!open) return null;
 
@@ -79,7 +86,7 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
   const close = () => {
     if (busy) return;
     onClose();
-    if (taken) onTaken?.();
+    if (settled) onTaken?.();
   };
 
   const openTaken = () => {
@@ -109,6 +116,10 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
       setTaken({ channelId: result.channelId, createdBy: result.createdBy });
       return;
     }
+    if (result && !result.ok && result.error === GLOBAL_BEING_CREATED_ERROR) {
+      setInProgress(true);
+      return;
+    }
     setAlert(!result || result.code === 'rock-error' ? GLOBAL_ROCK_REFUSED : { title: 'Nothing was created.', body: result.error });
   };
 
@@ -121,7 +132,9 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
       title="New Global runsheet"
       closeOnScrim={!busy}
       footer={
-        taken ? (
+        inProgress ? (
+          <Button onClick={close}>Close</Button>
+        ) : taken ? (
           <>
             <Button onClick={close}>Close</Button>
             <Button variant="primary" onClick={openTaken}>
@@ -149,6 +162,14 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
             </Note>
           </div>
         ) : null}
+        {inProgress ? (
+          <div role="status" className="v3-ns-alert">
+            <Note>
+              <b className="v3-ns-alert-t">{GLOBAL_BEING_CREATED_TITLE}</b>
+              <span>{GLOBAL_BEING_CREATED_ERROR}</span>
+            </Note>
+          </div>
+        ) : null}
         {alert ? (
           <div role="alert" className="v3-ns-alert">
             <Note tone="bad">
@@ -158,7 +179,7 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
           </div>
         ) : null}
 
-        {!event && !taken ? (
+        {!event && !settled ? (
           <Select id={`${uid}-event`} label="Event" value={target?.key ?? ''} disabled={busy} onChange={(e) => setPickedKey(e.target.value)}>
             {choices.map((c) => (
               <option key={c.key} value={c.key}>
@@ -177,7 +198,7 @@ export function NewGlobalRunsheetSheet(props: NewGlobalRunsheetSheetProps) {
           </div>
         ) : null}
 
-        {taken ? null : (
+        {settled ? null : (
           <>
             <Select id={`${uid}-start`} label="Start from" value={startFrom} disabled={busy} onChange={(e) => setStartFrom(e.target.value)}>
               <option value={EMPTY_GLOBAL_START}>Empty runsheet</option>

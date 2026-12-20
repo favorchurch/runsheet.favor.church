@@ -29,6 +29,13 @@ export const NO_RUNSHEET_YET = 'No runsheet yet';
 export const GLOBAL_SOURCE = 'From Rock · Global';
 export const GLOBAL_FOOTNOTE =
   'One runsheet for every campus. Campus runsheet editors can edit it. Global Staff and people rostered on this event can view it.';
+/**
+ * What createGlobalRunsheet returns as a rock-error when another request is still seeding the same
+ * occurrence after the wait budget. A 'use server' module cannot export it, so the sheet matches
+ * the text; GlobalServices.test.tsx checks it still equals the server's constant.
+ */
+export const GLOBAL_BEING_CREATED_ERROR = 'This Global runsheet is being created. Try again shortly.';
+export const GLOBAL_BEING_CREATED_TITLE = 'Someone else is creating this runsheet.';
 export const GLOBAL_ROCK_REFUSED = {
   title: 'Rock did not create the runsheet.',
   body: 'Nothing was created. Your choice is still here. Try again.',

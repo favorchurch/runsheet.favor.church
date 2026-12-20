@@ -6,7 +6,8 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { FIXTURE_NOW, fixtureData, fixtureServiceActions, fixtureTemplateActions } from '../fixtures/data';
 import { GLOBAL_EVENT_KEY, createdEvent, globalEvent } from '../fixtures/globalData';
 import { GlobalList } from '../global/GlobalList';
-import { GLOBAL_ROCK_REFUSED, type GlobalListData } from '../global/model';
+import { readFileSync } from 'node:fs';
+import { GLOBAL_BEING_CREATED_ERROR, GLOBAL_ROCK_REFUSED, type GlobalListData } from '../global/model';
 import type { GlobalActions } from '../global/types';
 import { ServicesScreen } from '../ServicesScreen';
 
@@ -252,6 +253,31 @@ describe('New Global runsheet sheet', () => {
     expect(d.queryByLabelText('Start from')).not.toBeInTheDocument();
     fireEvent.click(d.getByRole('button', { name: 'Open runsheet' }));
     expect(push).toHaveBeenCalledWith('/services/7002');
+  });
+
+  it('shows a non-error notice with only Close while another create is still seeding', async () => {
+    const actions = actionsOf({ ok: false, code: 'rock-error', error: GLOBAL_BEING_CREATED_ERROR });
+    renderList(listData(), actions);
+    fireEvent.click(screen.getByRole('button', { name: ROW_BUTTON }));
+    await act(async () => {
+      fireEvent.click(within(dialog()).getByRole('button', { name: 'Create runsheet' }));
+    });
+    const d = within(dialog());
+    expect(d.queryByRole('alert')).not.toBeInTheDocument();
+    expect(d.queryByText(GLOBAL_ROCK_REFUSED.title)).not.toBeInTheDocument();
+    expect(d.getByRole('status')).toHaveTextContent(GLOBAL_BEING_CREATED_ERROR);
+    expect(d.queryByRole('button', { name: 'Open runsheet' })).not.toBeInTheDocument();
+    expect(d.queryByLabelText('Start from')).not.toBeInTheDocument();
+    expect(actions.createGlobalRunsheet).toHaveBeenCalledTimes(1);
+    fireEvent.click(d.getByText('Close', { selector: '.v3-btn:not(.v3-btn-icon)' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(refresh).toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('matches the text the server action returns while a duplicate create is in progress', () => {
+    const source = readFileSync('src/server-actions/v3/global/createGlobalRunsheet.ts', 'utf8');
+    expect(source).toContain(`BEING_CREATED_ERROR = '${GLOBAL_BEING_CREATED_ERROR}'`);
   });
 
   it('closes on Escape and on the scrim when idle', () => {
