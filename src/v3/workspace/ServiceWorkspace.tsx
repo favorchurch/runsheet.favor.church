@@ -904,7 +904,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     let id = firstId;
     let held: UndoState | null = null;
     history.record({
-      label: 'Add activity',
       undo: async () => {
         if (!rowsRef.current.some((row) => row.id === id)) return false;
         const taken = busyRef.current ? null : await rowOps.current.dropRow(id);

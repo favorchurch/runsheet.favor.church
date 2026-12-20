@@ -7,6 +7,7 @@ import type { Editor } from '@tiptap/react';
 import fs from 'fs';
 import path from 'path';
 import { useMemo } from 'react';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { Harness, MANILA, DURING, clearMedia, mockMedia, ok } from '@/v3/bulk/__fixtures__/harness';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { serviceWindow } from '@/v3/live-edit/lifecycle';
@@ -220,6 +221,31 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     await waitFor(() => expect(title(1)).toHaveValue('Huddle'));
   });
 
+  it('keeps showing the redone value while the save of the undone one is still on its way', async () => {
+    let release: (() => void) | undefined;
+    const save = jest.fn(async (request: FieldSaveRequest) => {
+      // The second save is the Undo's: it stays out until the Redo has been pressed.
+      if (save.mock.calls.length === 2) await new Promise<void>((resolve) => (release = resolve));
+      return ok(request);
+    });
+    render(<Harness save={save} />);
+    const original = (title(1) as HTMLTextAreaElement).value;
+    open(title(1));
+    fireEvent.change(title(1), { target: { value: 'Huddle' } });
+    fireEvent.keyDown(title(1), { key: 'Escape' });
+    await settle();
+
+    shortcut({ key: 'z', ctrlKey: true });
+    await waitFor(() => expect(title(1)).toHaveValue(original));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    shortcut({ key: 'y', ctrlKey: true });
+    await waitFor(() => expect(title(1)).toHaveValue('Huddle'));
+    await act(async () => release?.());
+    await settle();
+    await settle();
+    expect(title(1)).toHaveValue('Huddle');
+  });
+
   it('takes a typing session in a title back as one step, not one per key', async () => {
     render(<Harness />);
     const original = (title(1) as HTMLTextAreaElement).value;
@@ -287,6 +313,19 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
   });
 
+  it('keeps its steps across a visit to the Timeline and back', async () => {
+    render(<Harness />);
+    fireEvent.change(minutes('MC1'), { target: { value: '9' } });
+    await settle();
+    const layout = within(screen.getByRole('group', { name: 'Workspace layout' }));
+    fireEvent.click(layout.getByRole('button', { name: 'Timeline' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).toBeNull());
+    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: 'Bulk edit' }));
+    await waitFor(() => expect(undoButton()).toBeEnabled());
+    fireEvent.click(undoButton());
+    await waitFor(() => expect(minutes('MC1')).not.toHaveValue('9'));
+  });
+
   it('leaves the shortcut to a field outside the table', async () => {
     render(
       <>
@@ -312,7 +351,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     expect(redoButton()).toBeEnabled();
   });
 
-  it('keeps 50 steps', async () => {
+  it('keeps 50 steps: of 52 changes the oldest two cannot be taken back', async () => {
     render(<Harness />);
     for (let i = 1; i <= 52; i++) {
       open(minutes('MC1'));
@@ -320,14 +359,12 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
       fireEvent.keyDown(minutes('MC1'), { key: 'Escape' });
     }
     await settle();
-    let undone = 0;
-    while (!undoButton().hasAttribute('disabled') && undone < 60) {
-      fireEvent.click(undoButton());
-      undone += 1;
-      await settle();
-    }
-    expect(undone).toBe(50);
-  });
+    expect(minutes('MC1')).toHaveValue('62');
+    // Asked for faster than they are applied: each waits its turn.
+    for (let i = 0; i < 60; i++) shortcut({ key: 'z', ctrlKey: true });
+    await waitFor(() => expect(undoButton()).toBeDisabled());
+    await waitFor(() => expect(minutes('MC1')).toHaveValue('12'));
+  }, 30000);
 });
 
 function LiveHarness() {
@@ -350,7 +387,7 @@ describe('B5 the Live mark and the co-editors stay beside the tools', () => {
   it('shows the Live mark and the co-editors\' initials in the same bar as the tools, with a cell open', async () => {
     mockMedia();
     render(<LiveHarness />);
-    expect(screen.getByText('Live')).toBeInTheDocument();
+    expect(await screen.findByText('Live')).toBeInTheDocument();
     expect(within(bar()).getByTestId('presence')).toHaveTextContent('PR HL');
     open(detail('MC2'));
     await editorOf('Detail, MC2');

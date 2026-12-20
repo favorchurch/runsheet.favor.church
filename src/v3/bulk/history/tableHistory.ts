@@ -9,8 +9,6 @@ export const HISTORY_LIMIT = 50;
 export type StepResult = boolean | 'later';
 
 export interface HistoryStep {
-  /** Reads as "Undo <label>" for assistive technology. */
-  label: string;
   undo: () => StepResult | Promise<StepResult>;
   redo: () => StepResult | Promise<StepResult>;
 }
@@ -34,6 +32,9 @@ export class TableHistory {
   private version = 0;
   private listeners = new Set<() => void>();
   private aliases = new Map<number, number>();
+  private writer: ((id: number, key: string, value: string) => boolean) | null = null;
+  /** Steps are applied one after the other, in the order they were asked for. */
+  private tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly limit: number = HISTORY_LIMIT) {}
 
@@ -53,7 +54,6 @@ export class TableHistory {
     before: T,
     after: T,
     apply: (value: T) => StepResult | Promise<StepResult>,
-    label: string,
     same: (a: T, b: T) => boolean = Object.is,
   ): void {
     if (this.applying) return;
@@ -67,7 +67,7 @@ export class TableHistory {
       return;
     }
     if (same(before, after)) return;
-    this.push({ label, group, value: { before, after }, undo: () => apply(before), redo: () => apply(after) });
+    this.push({ group, value: { before, after }, undo: () => apply(before), redo: () => apply(after) });
     this.open = group;
   }
 
@@ -88,18 +88,12 @@ export class TableHistory {
     return this.past.length;
   }
 
-  /** The label of the step Undo would take back, or Redo would put back again. */
-  nextLabel(direction: 'undo' | 'redo'): string | null {
-    const stack = direction === 'undo' ? this.past : this.future;
-    return stack[stack.length - 1]?.label ?? null;
-  }
-
   undo(): Promise<boolean> {
-    return this.walk(this.past, this.future, 'undo');
+    return this.queue(() => this.walk(this.past, this.future, 'undo'));
   }
 
   redo(): Promise<boolean> {
-    return this.walk(this.future, this.past, 'redo');
+    return this.queue(() => this.walk(this.future, this.past, 'redo'));
   }
 
   /** A row restored under a new id: steps made against the old one find it by the new one. */
@@ -111,6 +105,18 @@ export class TableHistory {
     let at = id;
     for (let hops = 0; this.aliases.has(at) && hops < this.limit * 2; hops++) at = this.aliases.get(at)!;
     return at;
+  }
+
+  /**
+   * The grid that is showing the table says how a cell takes a value. Steps write cells through it, so a step made in
+   * an earlier visit to Bulk edit still finds the grid there is now; with none showing the step waits.
+   */
+  setCellWriter(writer: ((id: number, key: string, value: string) => boolean) | null): void {
+    this.writer = writer;
+  }
+
+  writeCell(id: number, key: string, value: string): StepResult {
+    return this.writer ? this.writer(this.resolve(id), key, value) : 'later';
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -134,8 +140,13 @@ export class TableHistory {
     this.listeners.forEach((listener) => listener());
   }
 
+  private queue(run: () => Promise<boolean>): Promise<boolean> {
+    const next = this.tail.then(run);
+    this.tail = next.catch(() => undefined);
+    return next;
+  }
+
   private async walk(from: Entry[], to: Entry[], way: 'undo' | 'redo'): Promise<boolean> {
-    if (this.applying) return false;
     const entry = from.pop();
     if (!entry) return false;
     this.open = null;

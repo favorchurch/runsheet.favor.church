@@ -57,10 +57,15 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R6-D07': screen({ service: 'sun9b', bulk: true }),
   'R6-D10': screen({ service: 't1', bulk: true }),
   'R6-D12': screen(live({ saveFail: true, grid: { focus: { itemId: 3, field: 'DESCRIPTION' }, type: 'Final checks. Hosts to stations. Ushers at doors.' } })),
-  // Issue 351 (R7): selecting and editing a cell. /dev/v3/R7-<scene>.
+  // Issue 351 (R7): selecting and editing a cell, and the bar's tools. /dev/v3/R7-<scene>.
   'R7-grid': r7('grid'),
   'R7-selected-cell': r7('selected-cell'),
   'R7-text-editor': r7('text-editor'),
   'R7-duration': r7('duration'),
   'R7-baseline': r7('baseline'),
+  // Issue 351 (R7): the workspace bar's tools and the table's undo and redo.
+  'R7-table-undo-redo': r7('table-undo-redo'),
+  'R7-text-colour': r7('text-colour'),
+  'R7-highlight': r7('highlight'),
+  'R7-live-service': r7('live-service'),
 };

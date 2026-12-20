@@ -384,19 +384,28 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const detailKey = detailColumnKey(plan.columns);
   const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
   /** What a table step needs when it is applied, long after the render that recorded it: the rows and the sync as they are now. */
-  const latest = useRef({ rows, sync, detailKey });
-  latest.current = { rows, sync, detailKey };
-  const applyValue = (id: number, key: string, value: string): boolean => {
+  const latest = useRef({ rows, sync, snapshot, detailKey });
+  latest.current = { rows, sync, snapshot, detailKey };
+  const writeCell = (id: number, key: string, value: string): boolean => {
     const now = latest.current;
-    const activity = now.rows.find((row) => row.id === history.resolve(id));
+    const activity = now.rows.find((row) => row.id === id);
     if (!activity) return false;
-    now.sync.edit(activity.id, key, value, storedValue(activity, key, now.detailKey));
+    // Against the value the plan loaded with, as the field's own entry holds it: the rows show local values, and a
+    // step applied while the one before it is still being saved must not take the value it just changed as the plan's.
+    const loaded = now.snapshot.entries.get(fieldKey(activity.id, key))?.loaded ?? storedValue(activity, key, now.detailKey);
+    now.sync.edit(activity.id, key, value, loaded);
     return true;
   };
+  useEffect(() => {
+    history.setCellWriter(writeCell);
+    return () => history.setCellWriter(null);
+    // The writer reads the latest rows from a ref: it is attached once for as long as the grid is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
   /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
   const edit = (activity: PlanActivity, key: string, value: string) => {
     // The editor tidying a cell as it opens is saved like an edit, but it is not one of the person's: the same content is no change.
-    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next) => applyValue(activity.id, key, next), 'edit', table.find((column) => column.key === key)?.kind === 'rich' ? sameContent : undefined);
+    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next) => history.writeCell(activity.id, key, next), table.find((column) => column.key === key)?.kind === 'rich' ? sameContent : undefined);
     sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
   };
 

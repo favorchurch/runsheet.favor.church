@@ -1,6 +1,6 @@
 import { createTableHistory, HISTORY_LIMIT, type HistoryStep } from '../tableHistory';
 
-const step = (log: string[], name: string): HistoryStep => ({ label: name, undo: () => (log.push('undo ' + name), true), redo: () => (log.push('redo ' + name), true) });
+const step = (log: string[], name: string): HistoryStep => ({ undo: () => (log.push('undo ' + name), true), redo: () => (log.push('redo ' + name), true) });
 
 describe('TableHistory', () => {
   it('undoes the latest step first and redoes it again (B4)', async () => {
@@ -16,8 +16,6 @@ describe('TableHistory', () => {
     expect(history.canRedo).toBe(true);
     await history.redo();
     expect(log).toEqual(['undo b', 'undo a', 'redo a']);
-    expect(history.nextLabel('undo')).toBe('a');
-    expect(history.nextLabel('redo')).toBe('b');
   });
 
   it('keeps only the last 50 steps (B4, G2)', async () => {
@@ -47,11 +45,10 @@ describe('TableHistory', () => {
     const history = createTableHistory();
     let recordedWhileApplying = false;
     history.record({
-      label: 'a',
       undo: () => {
-        history.change('cell', 'x', 'y', () => true, 'edit');
-        history.record({ label: 'nested', undo: () => true, redo: () => true });
-        recordedWhileApplying = history.size > 0 && history.nextLabel('undo') !== null;
+        history.change('cell', 'x', 'y', () => true);
+        history.record({ undo: () => true, redo: () => true });
+        recordedWhileApplying = history.size > 0;
         return true;
       },
       redo: () => true,
@@ -65,22 +62,24 @@ describe('TableHistory', () => {
   it('drops a step that can no longer be applied and keeps one that must wait', async () => {
     const history = createTableHistory();
     let ready = false;
-    history.record({ label: 'gone', undo: () => false, redo: () => true });
-    history.record({ label: 'wait', undo: () => (ready ? true : 'later'), redo: () => true });
+    history.record({ undo: () => false, redo: () => true });
+    history.record({ undo: () => (ready ? true : 'later'), redo: () => true });
+    // The step that must wait is still the next to be undone.
     expect(await history.undo()).toBe(false);
-    expect(history.nextLabel('undo')).toBe('wait');
+    expect(history.size).toBe(2);
     ready = true;
     expect(await history.undo()).toBe(true);
+    // The one that can no longer be applied is dropped.
     expect(await history.undo()).toBe(false);
     expect(history.canUndo).toBe(false);
-    expect(history.nextLabel('redo')).toBe('wait');
+    expect(history.canRedo).toBe(true);
   });
 
-  it('applies one step at a time', async () => {
+  it('applies the steps asked for one after the other, in order, even when a key is pressed again at once', async () => {
     const history = createTableHistory();
     const order: string[] = [];
+    history.record({ undo: () => (order.push('first'), true), redo: () => true });
     history.record({
-      label: 'slow',
       undo: async () => {
         order.push('start');
         await new Promise((resolve) => setTimeout(resolve, 5));
@@ -89,12 +88,11 @@ describe('TableHistory', () => {
       },
       redo: () => true,
     });
-    history.record({ label: 'quick', undo: () => (order.push('quick'), true), redo: () => true });
-    const first = history.undo();
-    const second = history.undo();
-    expect(await second).toBe(false);
-    expect(await first).toBe(true);
-    expect(order).toEqual(['quick']);
+    const [one, two, three] = [history.undo(), history.undo(), history.undo()];
+    expect(await one).toBe(true);
+    expect(await two).toBe(true);
+    expect(await three).toBe(false);
+    expect(order).toEqual(['start', 'end', 'first']);
   });
 
   describe('change', () => {
@@ -102,9 +100,9 @@ describe('TableHistory', () => {
       const applied: string[] = [];
       const history = createTableHistory();
       const apply = (value: string) => (applied.push(value), true);
-      history.change('1:DETAIL', 'a', 'ab', apply, 'edit');
-      history.change('1:DETAIL', 'ab', 'abc', apply, 'edit');
-      history.change('1:DETAIL', 'abc', 'abcd', apply, 'edit');
+      history.change('1:DETAIL', 'a', 'ab', apply);
+      history.change('1:DETAIL', 'ab', 'abc', apply);
+      history.change('1:DETAIL', 'abc', 'abcd', apply);
       expect(history.size).toBe(1);
       await history.undo();
       await history.redo();
@@ -114,20 +112,20 @@ describe('TableHistory', () => {
     it('starts a new step once sealed, or for another value', () => {
       const history = createTableHistory();
       const apply = () => true;
-      history.change('1:DETAIL', 'a', 'ab', apply, 'edit');
+      history.change('1:DETAIL', 'a', 'ab', apply);
       history.seal();
-      history.change('1:DETAIL', 'ab', 'abc', apply, 'edit');
-      history.change('2:DETAIL', '', 'x', apply, 'edit');
+      history.change('1:DETAIL', 'ab', 'abc', apply);
+      history.change('2:DETAIL', '', 'x', apply);
       expect(history.size).toBe(3);
     });
 
     it('leaves no step when the value is changed back to where it began, or not changed', () => {
       const history = createTableHistory();
       const apply = () => true;
-      history.change('1:DURATION', '5', '5', apply, 'edit');
+      history.change('1:DURATION', '5', '5', apply);
       expect(history.size).toBe(0);
-      history.change('1:DURATION', '5', '6', apply, 'edit');
-      history.change('1:DURATION', '6', '5', apply, 'edit');
+      history.change('1:DURATION', '5', '6', apply);
+      history.change('1:DURATION', '6', '5', apply);
       expect(history.size).toBe(0);
       expect(history.canRedo).toBe(false);
     });
@@ -136,19 +134,19 @@ describe('TableHistory', () => {
       const history = createTableHistory();
       const apply = () => true;
       const alike = (a: string, b: string) => a.trim() === b.trim();
-      history.change('1:DETAIL', 'text', 'text ', apply, 'edit', alike);
+      history.change('1:DETAIL', 'text', 'text ', apply, alike);
       expect(history.size).toBe(0);
-      history.change('1:DETAIL', 'text', 'more', apply, 'edit', alike);
-      history.change('1:DETAIL', 'text', ' text', apply, 'edit', alike);
+      history.change('1:DETAIL', 'text', 'more', apply, alike);
+      history.change('1:DETAIL', 'text', ' text', apply, alike);
       expect(history.size).toBe(0);
     });
 
     it('clears the redo steps when a value changes', async () => {
       const history = createTableHistory();
       const apply = () => true;
-      history.record({ label: 'a', undo: () => true, redo: () => true });
+      history.record({ undo: () => true, redo: () => true });
       await history.undo();
-      history.change('1:DETAIL', 'a', 'b', apply, 'edit');
+      history.change('1:DETAIL', 'a', 'b', apply);
       expect(history.canRedo).toBe(false);
     });
   });
@@ -162,14 +160,30 @@ describe('TableHistory', () => {
     expect(history.resolve(3)).toBe(3);
   });
 
+  it('writes a cell through the grid that is showing, and waits when none is', async () => {
+    const history = createTableHistory();
+    const written: Array<[number, string, string]> = [];
+    history.alias(4, 9);
+    history.change('4:DETAIL', 'a', 'b', (value) => history.writeCell(4, 'DETAIL', value));
+    expect(await history.undo()).toBe(false);
+    expect(history.canUndo).toBe(true);
+    history.setCellWriter((id, key, value) => (written.push([id, key, value]), true));
+    expect(await history.undo()).toBe(true);
+    expect(await history.redo()).toBe(true);
+    expect(written).toEqual([
+      [9, 'DETAIL', 'a'],
+      [9, 'DETAIL', 'b'],
+    ]);
+  });
+
   it('tells a subscriber on every change', async () => {
     const history = createTableHistory();
     const seen: number[] = [];
     const off = history.subscribe(() => seen.push(history.snapshot()));
-    history.record({ label: 'a', undo: () => true, redo: () => true });
+    history.record({ undo: () => true, redo: () => true });
     await history.undo();
     off();
-    history.record({ label: 'b', undo: () => true, redo: () => true });
+    history.record({ undo: () => true, redo: () => true });
     expect(seen).toEqual([1, 2]);
   });
 });

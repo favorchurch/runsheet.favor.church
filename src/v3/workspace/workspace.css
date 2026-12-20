@@ -1069,7 +1069,7 @@
   flex: 0 1 auto;
   align-items: center;
   align-self: stretch;
-  gap: var(--s1);
+  gap: calc(var(--tc-slash) * 2);
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
@@ -1082,10 +1082,16 @@
 .v3 .v3-wsbar-tools > * {
   flex: none;
 }
+/* the same 40 square at every width, so the tools do not change place between the sizes */
+.v3 .v3-wsbar-tools .v3-wsbar-ic {
+  width: var(--cell);
+  min-width: var(--cell);
+  height: var(--cell);
+}
 .v3 .v3-wsbar-tdiv {
   width: 1px;
   height: var(--s5);
-  margin: 0 var(--s2);
+  margin: 0 var(--tc-gap);
   background: currentColor;
   opacity: 0.25;
 }
