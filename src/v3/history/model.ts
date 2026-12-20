@@ -1,5 +1,6 @@
+import { htmlToPlainText } from '@/lib/richText';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind } from '@/lib/v3/plan/fields';
-import type { SaveFieldInput, ServicePlan } from '@/lib/v3/plan/types';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 
@@ -23,8 +24,57 @@ function sentence(text: string): string {
   return /[.!?…"”]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-/** Groups the change log into versions, newest first, one summary line per version. */
-export function groupVersions(entries: readonly V3ChangeLogEntry[]): HistoryVersion[] {
+type PlanLike = Pick<ServicePlan, 'columns' | 'activities'>;
+
+const GENERATED_SUMMARY = /^(Set|Updated|Cleared) /;
+const PREVIEW_LENGTH = 80;
+const MERGE_WINDOW_MS = 2 * 60_000;
+
+function plain(html: string | null | undefined): string {
+  return htmlToPlainText(html ?? '').replace(/\s+/g, ' ').trim();
+}
+
+function preview(text: string): string {
+  return text.length <= PREVIEW_LENGTH ? text : `${text.slice(0, PREVIEW_LENGTH - 1)}…`;
+}
+
+/** "ACTIVITYTITLE" is the database key; people see "Title". Team columns use their own names. */
+function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
+  const key = canonicalFieldKey(fieldKey);
+  if (key === TITLE_FIELD_KEY) return 'Title';
+  if (key === DURATION_FIELD_KEY) return 'Duration';
+  if (key === SONG_FIELD_KEY) return 'Song';
+  const column = plan?.columns.find((col) => col.key === key);
+  if (column?.name) return column.name;
+  const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();
+  return words ? words[0].toUpperCase() + words.slice(1) : 'Field';
+}
+
+/**
+ * The line a version shows for one entry. Entries the app generated ("Updated ACTIVITYTITLE on ...",
+ * "Set X to \"<p>...</p>\"") are rebuilt with the field's display name and plain text; a summary
+ * someone wrote is shown as written.
+ */
+export function readableSummary(entry: V3ChangeLogEntry, plan?: PlanLike): string {
+  if (!GENERATED_SUMMARY.test(entry.summary) || !entry.fieldKey) return entry.summary;
+  const label = fieldLabel(entry.fieldKey, plan);
+  const activity = entry.itemId === null ? undefined : plan?.activities.find((a) => a.id === entry.itemId);
+  const stored = /\son "(.*?)"(?:\sto\s|$)/.exec(entry.summary)?.[1];
+  const itemText = activity?.titleText || plain(stored);
+  const itemSuffix = itemText ? ` on "${preview(itemText)}"` : '';
+  const before = plain(entry.beforeValue);
+  const after = plain(entry.afterValue);
+  if (!before && after) return `Set ${label}${itemSuffix} to "${preview(after)}"`;
+  if (before && !after) return `Cleared ${label}${itemSuffix}`;
+  return `Updated ${label}${itemSuffix}`;
+}
+
+/**
+ * Groups the change log into versions, newest first, one summary line per version. Neighbouring
+ * versions by the same person within two minutes with the same line (one editing burst, saved as
+ * several revisions) show once, under the newest revision.
+ */
+export function groupVersions(entries: readonly V3ChangeLogEntry[], plan?: PlanLike): HistoryVersion[] {
   const byRevision = new Map<number, V3ChangeLogEntry[]>();
   for (const entry of entries) {
     const list = byRevision.get(entry.revision);
@@ -37,9 +87,17 @@ export function groupVersions(entries: readonly V3ChangeLogEntry[]): HistoryVers
       revision,
       at: ordered[0].changedAt,
       by: ordered[0].actorDisplayName,
-      summary: Array.from(new Set(ordered.map((e) => sentence(e.summary)).filter(Boolean))).join(' '),
+      summary: Array.from(new Set(ordered.map((e) => sentence(readableSummary(e, plan))).filter(Boolean))).join(' '),
     };
-  }).sort((a, b) => b.revision - a.revision);
+  })
+    .sort((a, b) => b.revision - a.revision)
+    .reduce<HistoryVersion[]>((out, version) => {
+      const newer = out[out.length - 1];
+      const gap = newer ? Date.parse(newer.at) - Date.parse(version.at) : NaN;
+      if (newer && newer.by === version.by && newer.summary === version.summary && gap >= 0 && gap <= MERGE_WINDOW_MS) return out;
+      out.push(version);
+      return out;
+    }, []);
 }
 
 function dayKey(date: Date, timeZone?: string): string {
