@@ -92,6 +92,8 @@ export interface ConnectedWorkspaceProps {
    * same edit visit, awareness and service actions.
    */
   identity?: OfflineIdentity;
+  /** `?activity=`: opens at this activity, its editor open for a planner who may edit now (compare's links). */
+  openActivityId?: number;
 }
 
 /** The live editing engine (one per visit) under the workspace. */
@@ -112,10 +114,10 @@ function LiveEditingWorkspace({
 /**
  * The service workspace on a real runsheet: binds the V3 plan actions (each one authorizes the
  * caller on the server) to this channel and reloads the plan from Rock after a structural change.
- * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
- * a running service reads first and turns editing on for this visit only (13.4).
+ * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
+ * a running service directly and may switch to reading with Finish editing (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, openActivityId }: ConnectedWorkspaceProps) {
   const router = useRouter();
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
@@ -183,6 +185,16 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     query.set(key, String(channelId));
     window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}`);
   }, [entry, channelId, explicitSelection]);
+
+  // A link from compare names an activity once; the address drops it so a reload opens the service
+  // as usual, without a navigation.
+  useEffect(() => {
+    if (openActivityId === undefined) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('activity')) return;
+    url.searchParams.delete('activity');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  }, [openActivityId]);
 
   // T11: field saves go through saveField with rich text sanitised in the browser first.
   const { columns } = plan;
@@ -261,7 +273,11 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
             editing: awareness.editing,
             onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,
+            compare: parts.compare,
             // end T12
+            // Rico (compare R5): compare's links open a service in the app, at an activity.
+            navigate,
+            focusActivityId: openActivityId,
           };
           // T22 (A16): with the person's identity the workspace also works offline.
           return identity && server ? (

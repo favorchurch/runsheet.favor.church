@@ -2,12 +2,11 @@ import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { gridTimeLine, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis } from '../layout';
 
 describe('tableColumns', () => {
-  it('orders the 10 columns, marks Start and People view only, and ties team columns to their views', () => {
+  it('orders the 9 columns, puts no Start column, marks People view only, and ties team columns to their views', () => {
     const columns = tableColumns(fixturePlan({ canEdit: true }));
     expect(columns.map((c) => [c.label, c.width, c.team ?? '', c.edit ?? -1])).toEqual([
       ['Activity', 'act', '', 0],
-      ['Start', 'start', '', -1],
-      ['Min', 'min', '', 1],
+      ['Duration', 'min', '', 1],
       ['People', 'ppl', 'platform', -1],
       ['Detail', 'detail', '', 2],
       ['Main instrument', 'band', 'band', 3],

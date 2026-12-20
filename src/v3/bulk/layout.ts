@@ -25,8 +25,8 @@ const TEAM_WIDTH: Partial<Record<TeamViewId, TableColumn['width']>> = {
 };
 
 /**
- * Activity, Start, Min, People, Detail, then each team note, on every width. Start and People are
- * view only; the rest are editable and take Tab in this order.
+ * Activity (with its start time), Duration, People, Detail, then each team note, on every width.
+ * People is view only; the rest are editable and take Tab in this order.
  */
 export function tableColumns(plan: Pick<ServicePlan, 'columns'>): TableColumn[] {
   const detailKey = detailColumnKey(plan.columns);
@@ -34,8 +34,8 @@ export function tableColumns(plan: Pick<ServicePlan, 'columns'>): TableColumn[] 
   rich.sort((a, b) => Number(b.key === detailKey) - Number(a.key === detailKey));
   const columns: TableColumn[] = [
     { key: TITLE_FIELD_KEY, label: 'Activity', kind: 'title', width: 'act' },
-    { key: 'START', label: 'Start', kind: 'start', width: 'start' },
-    { key: DURATION_FIELD_KEY, label: 'Min', kind: 'minutes', width: 'min' },
+    // Issue 322: no Start column; the start time shows inside the Activity cell.
+    { key: DURATION_FIELD_KEY, label: 'Duration', kind: 'minutes', width: 'min' },
     { key: 'PEOPLE', label: 'People', kind: 'people', width: 'ppl', team: 'platform' },
     ...rich.map((column): TableColumn => {
       if (column.key === detailKey) return { key: column.key, label: 'Detail', kind: 'rich', width: 'detail' };

@@ -3,6 +3,7 @@
  * https://jestjs.io/docs/configuration
  */
 
+import fs from 'fs';
 import path from 'path';
 import type { Config } from 'jest';
 import { resolveMaxWorkers, resolveVerbose } from './jest.workers';
@@ -18,6 +19,12 @@ const hyphenateDir = path.join(
   '..',
   'hyphenate',
 );
+
+// Set by scripts/jest-gate.mjs, which runs these suites afterwards on their own with one worker.
+const slowSuites: string[] =
+  process.env.JEST_SKIP_SLOW_SUITES === '1'
+    ? JSON.parse(fs.readFileSync(path.join(__dirname, 'jest.slow-suites.json'), 'utf8'))
+    : [];
 
 const config: Config = {
   maxWorkers: resolveMaxWorkers(),
@@ -46,6 +53,7 @@ const config: Config = {
   testPathIgnorePatterns: [
     '<rootDir>/.claude/',
     '<rootDir>/.worktrees/',
+    ...slowSuites.map((suite) => `<rootDir>/${suite}`),
   ],
   transform: {
     '^.+\\.tsx?$': ['ts-jest', {
@@ -54,7 +62,7 @@ const config: Config = {
     '^.+\\.jsx?$': '<rootDir>/src/lib/runsheetExport/jestJsTransform.cjs',
   },
   transformIgnorePatterns: [
-    'node_modules/(?!(?:.*[\\/])?(@react-pdf|color-string|color-name|yoga-layout|jose|@auth0/nextjs-auth0|@uidotdev/usehooks|lodash-es)[\\/])',
+    'node_modules/(?!(?:.*[\\/])?(@react-pdf|color-string|color-name|yoga-layout|jose|@auth0/nextjs-auth0|lodash-es)[\\/])',
     '\\.pnp\\.[^\\/]+$'
   ],
   verbose: resolveVerbose(),

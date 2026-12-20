@@ -17,8 +17,11 @@ export interface RichTextEditorProps {
   id?: string;
   describedBy?: string;
   invalid?: boolean;
-  /** `always`: the bar sits above the text (Detail, an open grid cell). `focus`: only while editing (team notes). */
-  toolbar?: 'always' | 'focus';
+  /**
+   * `always`: the bar sits above the text (Detail). `focus`: only while editing (team notes). `none`:
+   * the host draws a shared bar (Bulk edit) and drives it through onEditor.
+   */
+  toolbar?: 'always' | 'focus' | 'none';
   autoFocus?: boolean;
   /** Keys the host handles first (grid movement). Return true when handled. */
   onKeyDown?: (event: KeyboardEvent, editor: Editor) => boolean;
@@ -106,7 +109,7 @@ export function RichTextEditor({
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
   };
 
-  const showBar = toolbar === 'always' || focused;
+  const showBar = toolbar === 'always' || (toolbar === 'focus' && focused);
   return (
     <div className={cx('v3-rte', invalid && 'v3-rte-bad', className)} onFocus={() => setFocused(true)} onBlur={onBlur}>
       {showBar ? <FormatBar editor={editor} /> : null}

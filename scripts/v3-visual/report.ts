@@ -61,7 +61,6 @@ const EXPLICIT_NOTES: Record<string, string> = {
   // Expected Rev6 / Studio / scroll / simulated-keyboard differences
   D07: 'Intended rev6 bulk edit changes (Auto / View only column sublabels, View button, > scroll button) + Runsheet Studio wordmark.',
   D08: 'Intended rev6 bulk edit changes + Runsheet Studio wordmark.',
-  D11: 'Runsheet Studio wordmark + dialog sizing/spacing.',
   D18: 'Runsheet Studio wordmark + Services tab highlight + sheet scroll position.',
   M02: 'Slightly taller assignment row padding + Runsheet icon spacing shifts lower cards down ~12px.',
   M12: 'Slight vertical spacing shift in Services list rows.',
@@ -295,7 +294,6 @@ export const PROTOTYPE_CAUSES: Readonly<Record<string, string>> = {
   D06: `${WS_LIVE_D}; Edit activity drawer open over the re-scrolled timeline`,
   D09: `${RUNSHEET_TAB_D}; the timeline opens at the campus-time line with Earlier folded away`,
   D10: `${WS_LIVE_D}; Version history dialog with its heading focused`,
-  D11: `${WS_LIVE_D}; Compare dialog`,
   D12: `${WS_LIVE_D}; Edit activity drawer with the field conflict notice`,
   D13: `${WS_LIVE_D}, view-only role; Sermon expanded with the Broadcast row highlighted`,
   D14: `${WS_LIVE_D}; remote change toast`,
@@ -354,7 +352,7 @@ const MATERIAL_ROOT_CAUSES: readonly RootCauseGroup[] = [
   },
   {
     ids: /^(?:M2[4-9]|M3[0189]|M4[01]|M5[3-7]|D0[78]|D1[18])$/,
-    text: '**Intended Revision 6 & "Runsheet Studio" changes (`M24`–`M31`, `M38`–`M41`, `M53`–`M57`, `D07`, `D08`, `D11`, `D18`)**: Unified `ServiceWorkspace` on the Runsheet tab, 52px workspace bar under 900px, `Auto`/`View only` bulk headers, and stacked `Runsheet Studio` wordmark.',
+    text: '**Intended Revision 6 & "Runsheet Studio" changes (`M24`–`M31`, `M38`–`M41`, `M53`–`M57`, `D07`, `D08`, `D18`)**: Unified `ServiceWorkspace` on the Runsheet tab, 52px workspace bar under 900px, `Auto`/`View only` bulk headers, and stacked `Runsheet Studio` wordmark.',
   },
   {
     ids: /^(?:M15|M17|M4[7-9]|B01|B1[135]|R6-P2[1-3]|R6-D02|R6-P0[3-9]|R6-P1[0-3]|R6-G1[245])$/,

@@ -78,7 +78,7 @@ export interface FieldSyncSnapshot {
 
 export interface FieldSync {
   /** Records what the person typed. `loaded` is the plan's current value for the field. */
-  edit(itemId: number, field: string, value: string, loaded: string): void;
+  edit(itemId: number, field: string, value: string, loaded: string, base?: string | null): void;
   /** Sends failed fields again (one field, or all). */
   retry(key?: string): void;
   keepMine(key: string): void;
@@ -96,6 +96,11 @@ export interface FieldSync {
   getSnapshot(): FieldSyncSnapshot;
   subscribe(listener: () => void): () => void;
   dispose(): void;
+  /**
+   * Undoes dispose when the same engine is mounted again (React strict mode in next dev mounts,
+   * cleans up and mounts again with the same refs). Fields that were waiting to be sent are scheduled again.
+   */
+  resume(): void;
 }
 
 export function fieldKey(itemId: number, field: string): string {
@@ -213,7 +218,7 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
   }
 
   return {
-    edit(itemId, field, value, loaded) {
+    edit(itemId, field, value, loaded, typedFrom) {
       const key = fieldKey(itemId, field);
       const found = entries.get(key);
       // A confirmed value the plan has since moved past (reloaded with it, or with a later edit by
@@ -227,7 +232,8 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
         return;
       }
 
-      const base = prev ? prev.base : loaded;
+      // A restored edit is sent against the value it was typed from, so a change made since still asks.
+      const base = prev ? prev.base : typedFrom !== undefined ? typedFrom : loaded;
       const invalid = options.validate?.(field, value) ?? null;
       const lastValid = invalid ? (prev ? (prev.lastValid ?? prev.value) : loaded) : undefined;
       let state: FieldSaveState;
@@ -348,9 +354,23 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
     },
 
     dispose() {
+      // Leaving the service inside the typing pause (Home, Roster, Back) must not lose the edit:
+      // what still waits is sent now, before the engine shuts down.
+      for (const [key, entry] of [...entries]) if (entry.state === 'pending') void send(key);
       disposed = true;
       for (const key of [...timers.keys()]) cancel(key);
       listeners.clear();
+    },
+
+    resume() {
+      if (!disposed) return;
+      disposed = false;
+      for (const [key, entry] of entries) {
+        // A save that was in flight at dispose and answered while disposed was never recorded: send it
+        // again (Rock answers "already saved" if it landed).
+        if (entry.state === 'saving' && !inFlight.has(key)) entries.set(key, { ...entry, state: 'pending' });
+        if (entries.get(key)?.state === 'pending' && !inFlight.has(key)) schedule(key);
+      }
     },
   };
 }

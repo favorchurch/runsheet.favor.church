@@ -32,6 +32,16 @@ function setup(online = true) {
 const KEY = fieldKey(11, 'DURATION');
 
 describe('createFieldSync', () => {
+  it('sends a restored edit against the base it was typed from, while loaded stays the current plan value', async () => {
+    const { sync, save } = setup();
+    sync.edit(11, 'ACTIVITYTITLE', 'Mine', 'Theirs now', 'Before');
+    const entry = sync.getSnapshot().entries.get(fieldKey(11, 'ACTIVITYTITLE'))!;
+    expect(entry.base).toBe('Before');
+    expect(entry.loaded).toBe('Theirs now');
+    jest.advanceTimersByTime(500);
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ baseValue: 'Before', value: 'Mine' }));
+  });
+
   it('sends after the pause with the loaded value as base, and reads Saved only once the server confirms', async () => {
     const { sync, save, calls } = setup();
     sync.edit(11, 'DURATION', '46', '45');
@@ -352,5 +362,29 @@ describe('createFieldSync', () => {
     calls[0].resolve({ status: 'failed', reason: 'rock-error', error: 'refused' });
     await flushPromises();
     expect(summarize(sync.getSnapshot())).toEqual({ kind: 'failed', count: 2, retryable: 1 });
+  });
+
+  it('sends a field still in its typing pause when disposed (leaving the page), once, and nothing after', async () => {
+    const { sync, save } = setup();
+    sync.edit(11, 'DURATION', '46', '45');
+    sync.dispose();
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save.mock.calls[0][0]).toMatchObject({ itemId: 11, field: 'DURATION', baseValue: '45', value: '46' });
+    jest.advanceTimersByTime(600);
+    sync.resume();
+    jest.advanceTimersByTime(600);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends a field again after resume when its answer arrived while disposed', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '46', '45');
+    sync.dispose();
+    calls[0].resolve(saved(calls[0].request));
+    await flushPromises();
+    sync.resume();
+    jest.advanceTimersByTime(600);
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(save.mock.calls[1][0]).toMatchObject({ itemId: 11, field: 'DURATION', value: '46' });
   });
 });

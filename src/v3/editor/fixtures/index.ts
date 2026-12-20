@@ -13,6 +13,8 @@ export const editorFixtures: Record<string, ComponentType> = {
   M22: dynamic(() => screens().then((m) => m.M22EditorOffline)),
   D12: dynamic(() => screens().then((m) => m.D12FieldConflict)),
   D07: dynamic(() => screens().then((m) => m.D07BulkEdit)),
+  'viewer-timeline': dynamic(() => screens().then((m) => m.V305ViewerTimeline)),
+  'viewer-table': dynamic(() => screens().then((m) => m.V305ViewerTable)),
   D08: dynamic(() => screens().then((m) => m.D08BulkSaveFailed)),
 };
 

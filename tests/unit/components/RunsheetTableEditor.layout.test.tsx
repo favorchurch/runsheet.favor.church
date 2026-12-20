@@ -401,7 +401,8 @@ describe('RunsheetTableEditor layout & column ordering', () => {
         widths: expect.objectContaining({
           PLATFORM: 250,
         }),
-      })
+      }),
+      expect.any(Function)
     );
   });
 

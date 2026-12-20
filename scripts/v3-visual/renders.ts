@@ -97,7 +97,6 @@ const REV5_FILES = [
   'D08-bulk-save-failed.png',
   'D09-runsheet.png',
   'D10-version-history.png',
-  'D11-compare.png',
   'D12-field-conflict.png',
   'D13-view-only-broadcast.png',
   'D14-remote-change-arrives.png',

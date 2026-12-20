@@ -84,6 +84,22 @@ describe('export model', () => {
     expect(model.rows[0].values.PLATFORM).toBe('Mara Santos');
   });
 
+  it('fills the platform roles block the old PDF printed, even when the view hides the people columns', () => {
+    const expected = [
+      { label: 'Runsheet Huddle', value: 'Mara Santos' },
+      { label: 'Huddle Hype', value: 'Paolo Reyes' },
+      { label: 'MC 1', value: 'Liza Ramos' },
+    ];
+    for (const view of ['all', 'lighting'] as const) {
+      const roles = payloadToExportModel(buildExportPayload(plan, { view, includeKeyRoles: true })).roster?.platformRoles ?? [];
+      expect(roles.map((role) => role.label)).toEqual(['Runsheet Huddle', 'Huddle Hype', 'MC 1', 'MC 2', 'Preacher', 'Wrap/Up Announcements']);
+      expect(roles.slice(0, 3)).toEqual(expected);
+      expect(roles.find((role) => role.label === 'Preacher')?.value).toBe('Ptr. Noel Aquino');
+      expect(roles.find((role) => role.label === 'Wrap/Up Announcements')?.value).toBe('Christmas Eve service times. Dismiss.');
+      expect(roles.find((role) => role.label === 'MC 2')?.value).not.toBe('');
+    }
+  });
+
   it('names the view in the scope line', () => {
     const model = payloadToExportModel(buildExportPayload(plan, { view: 'audio', includeKeyRoles: false }));
     expect(model.scope).toBe('Service: MNL Sunday Service 9AM (Audio view)');

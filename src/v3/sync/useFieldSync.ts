@@ -29,9 +29,27 @@ export function useFieldSync({ save, online, debounceMs }: UseFieldSyncOptions):
   const sync = syncRef.current;
 
   useEffect(() => sync.setOnline(online), [sync, online]);
-  useEffect(() => () => sync.dispose(), [sync]);
+  // Resume on setup: strict mode (next dev) runs this cleanup and setup again on the same engine.
+  useEffect(() => {
+    sync.resume();
+    return () => sync.dispose();
+  }, [sync]);
 
   const snapshot = useSyncExternalStore(sync.subscribe, sync.getSnapshot, sync.getSnapshot);
+
+  // A phone that locks, switches app or closes the tab never reaches beforeunload: send what waits as the page goes away.
+  useEffect(() => {
+    const leave = () => sync.flush();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') sync.flush();
+    };
+    window.addEventListener('pagehide', leave);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [sync]);
 
   const unsaved = summarize(snapshot).kind !== 'saved';
   useEffect(() => {

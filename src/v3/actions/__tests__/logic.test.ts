@@ -2,7 +2,7 @@ import { ACT } from '@/v3/workspace/fixtures/data';
 import { comparePlans } from '../compare';
 import { duplicateName, isoDateOf, longDate, timeInputOf, timeLabel } from '../duplicate';
 import { base64ToBytes, safeFilename } from '../download';
-import { copyTargets, compareTargets, formatServiceTime, serviceLabel } from '../services';
+import { copyTargets, formatServiceTime, serviceLabel, serviceParts } from '../services';
 import { displayShareUrl, serviceShareUrl } from '../shareLink';
 import { wordDiff } from '../wordDiff';
 import { FIXTURE_NOW, SERVICES, laterPlan, sourcePlan } from '../fixtures/data';
@@ -143,19 +143,23 @@ describe('service labels and targets', () => {
     expect(serviceLabel(SERVICES[3], FIXTURE_NOW)).toBe('Sunday Service · 9:00 AM · Sun 6 Dec');
   });
 
+  it('keeps the campus in the title when asked (compare rows)', () => {
+    const service = { name: 'MNL Sunday Service // December 20, 2026 // 10AM', time: '10AM' };
+    expect(serviceParts(service, FIXTURE_NOW).title).toBe('Sunday Service');
+    expect(serviceParts(service, FIXTURE_NOW, { keepCampus: true }).title).toBe('MNL Sunday Service');
+  });
+
   it('formats start times', () => {
     expect(formatServiceTime('11AM')).toBe('11:00 AM');
     expect(formatServiceTime('9:30 pm')).toBe('9:30 PM');
     expect(formatServiceTime('Noon')).toBe('Noon');
   });
 
-  it('copies to same-campus, same-date siblings only, and compares with siblings first', () => {
+  it('copies to same-campus, same-date siblings only (the same-day compare toggles read the same list)', () => {
     const source = SERVICES[0];
     expect(copyTargets(source, SERVICES).map((s) => s.channelId)).toEqual([2292, 2293]);
-    expect(compareTargets(source, SERVICES).map((s) => s.channelId)).toEqual([2292, 2293, 2290]);
     const otherCampus = { channelId: 5, name: 'BNE Sunday Service // December 13, 2026 // 9AM', time: '9AM' };
     expect(copyTargets(source, [...SERVICES, otherCampus])).not.toContainEqual(otherCampus);
-    expect(compareTargets(source, [...SERVICES, otherCampus])).not.toContainEqual(otherCampus);
   });
 });
 

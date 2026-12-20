@@ -257,3 +257,51 @@
 .v3 .v3-hd-err {
   margin-top: var(--s4);
 }
+
+/* Live card marker: soft orange dot that pulses, with the word. Reduced motion keeps it steady. */
+.v3 .v3-hd-live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  margin: 0;
+  padding: var(--s1) var(--s2);
+  border-radius: var(--r-round);
+  background: var(--accent-soft);
+  color: var(--accent-text);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: var(--home-eyebrow-track);
+  text-transform: uppercase;
+}
+.v3 .v3-hd-live-dot {
+  position: relative;
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: var(--r-round);
+  background: var(--accent);
+}
+.v3 .v3-hd-live-dot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--accent);
+  animation: v3-hd-live-pulse 1.6s ease-out infinite;
+}
+@keyframes v3-hd-live-pulse {
+  from { transform: scale(1); opacity: 0.6; }
+  to { transform: scale(3); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-hd-live-dot::after { animation: none; }
+}
+.v3 [data-motion='reduced'] .v3-hd-live-dot::after,
+[data-motion='reduced'] .v3 .v3-hd-live-dot::after {
+  animation: none;
+}
+.v3 .v3-hd-whenrow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s2) var(--s3);
+}

@@ -304,17 +304,19 @@ describe('Responding (M06-M10)', () => {
     const { respond } = renderRoster();
     fireEvent.click(within(row(XMAS)).getByRole('button', { name: 'Decline' }));
     const dialog = screen.getByRole('dialog', { name: 'Decline this assignment?' });
-    const reasons = within(within(dialog).getByRole('group', { name: /^Reason/ })).getAllByRole('radio');
+    const group = within(dialog).getByRole('radiogroup', { name: /^Reason/ });
+    const reasons = within(group).getAllByRole('radio');
     expect(reasons).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('alert')).not.toBeEmptyDOMElement();
-    expect(reasons[0]).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(reasons[0]).not.toHaveAttribute('aria-invalid');
     expect(reasons[0]).toHaveFocus();
 
     fireEvent.click(reasons[1]);
     expect(reasons[1]).toBeChecked();
-    expect(reasons[1]).not.toHaveAttribute('aria-invalid');
+    expect(group).not.toHaveAttribute('aria-invalid');
     expect(within(dialog).queryByRole('alert')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).toHaveBeenCalledWith({ attendanceId: 104, response: 'decline', reasonValueId: 2 });

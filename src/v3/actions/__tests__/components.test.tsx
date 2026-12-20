@@ -2,16 +2,15 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ServiceActionsHost, type ServiceActionParts, type ServiceActionsHostProps } from '../ServiceActions';
-import { CompareSheet } from '../CompareSheet';
 import { CopyRowsSheet } from '../CopyRowsSheet';
 import { DeleteServiceSheet } from '../DeleteServiceSheet';
 import { DuplicateSheet } from '../DuplicateSheet';
 import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
 import { SongSheet, safeHref } from '../SongSheet';
-import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, laterPlan, SERVICES, sourcePlan } from '../fixtures/data';
+import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
 import { TextEncoder } from 'util';
@@ -95,112 +94,6 @@ describe('ExportSheet', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not make the PDF right now.');
     expect(onDone).not.toHaveBeenCalled();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
-  });
-});
-
-describe('CompareSheet (D11)', () => {
-  it('lists services, shows the inline differences and the legend, and offers Copy changes', async () => {
-    const onCopy = jest.fn();
-    render(<CompareSheet plan={sourcePlan()} api={api()} now={FIXTURE_NOW} thisTime="9:00 AM" onClose={() => undefined} onCopyRows={onCopy} />);
-    expect(await screen.findByText('3 differences.')).toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Compare with 11:00 AM' })).toBeInTheDocument();
-    expect(screen.getByText('10 activities are the same.')).toBeInTheDocument();
-    const list = screen.getByRole('list', { name: 'Differences' });
-    expect(within(list).getAllByRole('listitem')).toHaveLength(3);
-    const sermon = within(list).getAllByRole('listitem').find((li) => li.textContent?.startsWith('Sermon'))!;
-    expect(sermon.querySelector('del')).toHaveTextContent('Removed: 42 min');
-    expect(sermon.querySelector('ins')).toHaveTextContent('Added: 45 min');
-    expect(screen.getByText('Red is 11:00 AM. Green is this 9:00 AM plan.')).toBeInTheDocument();
-    const select = screen.getByLabelText('Compare this 9:00 AM plan with');
-    expect(Array.from((select as HTMLSelectElement).options).map((o) => o.textContent)).toEqual([
-      'Sunday Service · 11:00 AM · today',
-      'Sunday Service · 4:00 PM · today',
-      'Sunday Service · 9:00 AM · Sun 6 Dec',
-    ]);
-    fireEvent.click(screen.getByRole('button', { name: 'Copy rows to another service' }));
-    expect(onCopy).toHaveBeenCalled();
-  });
-
-  it('reloads the comparison when another service is picked and says when nothing differs', async () => {
-    const loadPlan = jest.fn(async (id: number) => ({ success: true as const, plan: id === 2293 ? { ...sourcePlan(), channelId: 2293 } : laterPlan(id, SERVICES[1].name) }));
-    render(<CompareSheet plan={sourcePlan()} api={api({ loadPlan })} now={FIXTURE_NOW} onClose={() => undefined} />);
-    await screen.findByText('3 differences.');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2293' } });
-    expect(await screen.findByText('0 differences.')).toBeInTheDocument();
-    expect(screen.getByText('No differences. 13 activities are the same.')).toBeInTheDocument();
-    expect(screen.queryByRole('list', { name: 'Differences' })).not.toBeInTheDocument();
-    expect(loadPlan).toHaveBeenCalledWith(2293);
-  });
-
-  it('omits Copy when the only eligible destination is identical', async () => {
-    const onCopyRows = jest.fn();
-    render(<CompareSheet
-      plan={sourcePlan()}
-      api={api({
-        listServices: async () => ({ success: true, services: SERVICES.slice(0, 2) }),
-        loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }),
-      })}
-      now={FIXTURE_NOW}
-      onClose={() => undefined}
-      onCopyRows={onCopyRows}
-    />);
-    await screen.findByText('0 differences.');
-    expect(screen.queryByRole('button', { name: 'Copy rows to another service' })).not.toBeInTheDocument();
-    expect(onCopyRows).not.toHaveBeenCalled();
-  });
-
-  it('keeps the compact Copy shortcut when a different sibling could still receive changes', async () => {
-    const onCopyRows = jest.fn();
-    render(<CompareSheet
-      plan={sourcePlan()}
-      api={api({ loadPlan: async (channelId) => ({ success: true, plan: { ...sourcePlan(), channelId } }) })}
-      now={FIXTURE_NOW}
-      onClose={() => undefined}
-      onCopyRows={onCopyRows}
-    />);
-    await screen.findByText('0 differences.');
-    const copy = screen.getByRole('button', { name: 'Copy rows to another service' });
-    expect(copy).toHaveTextContent(/^Copy rows$/);
-    expect(onCopyRows).not.toHaveBeenCalled();
-    fireEvent.click(copy);
-    expect(onCopyRows).toHaveBeenCalledTimes(1);
-  });
-
-  it('drops a slow answer for a service that is no longer picked', async () => {
-    let releaseFirst: (value: { success: true; plan: ReturnType<typeof laterPlan> }) => void = () => undefined;
-    const first = new Promise<{ success: true; plan: ReturnType<typeof laterPlan> }>((resolve) => (releaseFirst = resolve));
-    const loadPlan = jest.fn((id: number) => (id === 2292 ? first : Promise.resolve({ success: true as const, plan: { ...sourcePlan(), channelId: id } })));
-    render(<CompareSheet plan={sourcePlan()} api={api({ loadPlan })} now={FIXTURE_NOW} onClose={() => undefined} />);
-    await screen.findByText('Comparing');
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '2293' } });
-    expect(await screen.findByText('0 differences.')).toBeInTheDocument();
-    await act(async () => releaseFirst({ success: true, plan: laterPlan(2292, SERVICES[1].name) }));
-    expect(screen.getByText('0 differences.')).toBeInTheDocument();
-    expect(screen.queryByText('3 differences.')).not.toBeInTheDocument();
-  });
-
-  it('shows an error with Try again when the other service cannot be read', async () => {
-    const loadPlan = jest.fn().mockResolvedValueOnce({ success: false, error: 'No access' }).mockResolvedValue({ success: true, plan: laterPlan(2292, SERVICES[1].name) });
-    render(<CompareSheet plan={sourcePlan()} api={api({ loadPlan })} now={FIXTURE_NOW} onClose={() => undefined} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not read that service.');
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('3 differences.')).toBeInTheDocument();
-  });
-
-  it('says so when there is no other service, and when listing fails', async () => {
-    const { unmount } = render(
-      <CompareSheet plan={sourcePlan()} api={api({ listServices: async () => ({ success: true, services: [SERVICES[0]] }) })} now={FIXTURE_NOW} onClose={() => undefined} />,
-    );
-    expect(await screen.findByText('There is no other service to compare with.')).toBeInTheDocument();
-    unmount();
-    render(<CompareSheet plan={sourcePlan()} api={api({ listServices: async () => ({ success: false, error: 'x' }) })} now={FIXTURE_NOW} onClose={() => undefined} />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not list services.');
-  });
-
-  it('has no Copy changes button without a handler (viewers)', async () => {
-    render(<CompareSheet plan={sourcePlan(false)} api={api()} now={FIXTURE_NOW} onClose={() => undefined} />);
-    await screen.findByText('3 differences.');
-    expect(screen.queryByRole('button', { name: 'Copy rows to another service' })).not.toBeInTheDocument();
   });
 });
 
@@ -372,6 +265,20 @@ describe('SongSheet (M37)', () => {
     expect(screen.getByText('When the night is long and I cannot see')).toBeInTheDocument();
   });
 
+  it('links the YouTube reference video, web links only (#309)', async () => {
+    const song = { ...STEADFAST, youtubeUrl: 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ' };
+    const { unmount } = render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song }) })} onClose={() => undefined} />);
+    const video = await screen.findByRole('link', { name: 'Watch on YouTube' });
+    expect(video).toHaveAttribute('href', 'https://www.youtube.com/watch?v=Ij-OyBWfwpQ');
+    expect(video).toHaveAttribute('target', '_blank');
+    expect(video).toHaveAttribute('rel', 'noopener noreferrer');
+    unmount();
+    const bad = { ...STEADFAST, youtubeUrl: 'javascript:alert(1)' };
+    render(<SongSheet songId={4} title="Steadfast" api={api({ loadSong: async () => ({ success: true, song: bad }) })} onClose={() => undefined} />);
+    await screen.findByText('Favor Worship');
+    expect(screen.queryByRole('link', { name: 'Watch on YouTube' })).not.toBeInTheDocument();
+  });
+
   it('only opens web links', async () => {
     expect(safeHref('javascript:alert(1)')).toBeNull();
     expect(safeHref('not a url')).toBeNull();
@@ -430,11 +337,17 @@ describe('ServiceActionsHost', () => {
       'Export PDF',
       'Version history',
       'Duplicate',
-      'Compare with another service',
       'Copy rows to another service',
       'Delete service',
     ]);
     expect(screen.queryByRole('menuitem', { name: /grow/i })).not.toBeInTheDocument();
+  });
+
+  it('no longer offers compare in More: the same-day toggles are its one way in (issue 330)', () => {
+    renderHost();
+    openMenu();
+    expect(screen.queryByRole('menuitem', { name: /compare/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Compare services' })).not.toBeInTheDocument();
   });
 
   it('does not render actions a viewer cannot use', () => {
@@ -458,10 +371,10 @@ describe('ServiceActionsHost', () => {
     expect(screen.getByText('runsheet.favor.church/2291')).toBeInTheDocument();
   });
 
-  it('leaves Share out of the menu at 1180 and up', () => {
+  it('leaves Share out of the menu at 900 and up, where it is in the first header bar (issue 330)', () => {
     const listeners: Array<() => void> = [];
-    window.matchMedia = jest.fn().mockImplementation(() => ({
-      matches: true,
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query === '(min-width: 900px)',
       addEventListener: (_: string, fn: () => void) => listeners.push(fn),
       removeEventListener: jest.fn(),
     })) as unknown as typeof window.matchMedia;
@@ -478,7 +391,6 @@ describe('ServiceActionsHost', () => {
     expect(disabled).toEqual([
       'Export PDF Needs a connection',
       'Duplicate Needs a connection',
-      'Compare with another service Needs a connection',
       'Copy rows to another service Needs a connection',
       'Delete service Needs a connection',
     ]);
@@ -532,19 +444,5 @@ describe('ServiceActionsHost', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/services/2300'));
-  });
-
-  it('moves from Compare to Copy rows and shows the result toast', async () => {
-    renderHost({ initialSheet: 'compare' });
-    await screen.findByText('3 differences.');
-    fireEvent.click(screen.getByRole('button', { name: 'Copy rows to another service' }));
-    expect(await screen.findByRole('dialog', { name: 'Copy rows to another service' })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('checkbox', { name: '#2 All-In Huddle' }));
-    fireEvent.click(await screen.findByRole('checkbox', { name: 'Sunday Service · 11:00 AM · today' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview copy' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy rows' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Done' }));
-    expect(await screen.findByText('1 row copied.')).toBeInTheDocument();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 });

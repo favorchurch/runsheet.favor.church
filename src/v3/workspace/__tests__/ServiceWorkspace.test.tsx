@@ -48,6 +48,19 @@ async function openActivityMenu(title: string) {
   return screen.getByRole('menu', { name: `More actions for ${title}` });
 }
 
+describe('read-only table for view-only people (#305)', () => {
+  it('asks any grid it is given to render read-only for a viewer, and editable for an editor', () => {
+    const renderBulk = jest.fn(() => <p>grid</p>);
+    const { unmount } = setup({ plan: fixturePlan({ canEdit: false }), layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
+    expect(screen.getByText('grid')).toBeInTheDocument();
+    expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: true }));
+    unmount();
+    renderBulk.mockClear();
+    setup({ layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
+    expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: false }));
+  });
+});
+
 describe('timeline content', () => {
   it('shows start, duration, title, people and one line under each collapsed activity', () => {
     setup();
@@ -113,7 +126,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     const menu = await openActivityMenu('Runsheet Huddle');
     const items = within(menu).getAllByRole('menuitem');
-    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Reorder activities', 'Duplicate', 'Delete']);
+    expect(items.map((i) => i.textContent)).toEqual(['Move up', 'Move down', 'Reorder activities', 'Add above', 'Duplicate', 'Delete']);
     expect(items[0]).toHaveAttribute('aria-disabled', 'true');
     expect(items[1]).not.toHaveAttribute('aria-disabled');
     fireEvent.keyDown(menu, { key: 'Escape' });
@@ -198,6 +211,27 @@ describe('planner controls', () => {
     await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') + 1]).toBe('New activity'));
   });
 
+  it('adds a new activity above, after the one before it (#309)', async () => {
+    const { actions } = setup();
+    const before = titles();
+    const above = before[before.indexOf('Fast Songs') - 1]!;
+    fireEvent.click(rowButton('Fast Songs'));
+    fireEvent.click(within(await openActivityMenu('Fast Songs')).getByRole('menuitem', { name: 'Add above' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledTimes(1));
+    const call = (actions!.addActivity as jest.Mock).mock.calls[0][0];
+    expect(call).toMatchObject({ title: 'New activity', durationMinutes: 5 });
+    await waitFor(() => expect(titles()[titles().indexOf('Fast Songs') - 1]).toBe('New activity'));
+    expect(titles()[titles().indexOf('New activity') - 1]).toBe(above);
+  });
+
+  it('adds above the first activity at the top (#309)', async () => {
+    const { actions } = setup();
+    fireEvent.click(rowButton('Runsheet Huddle'));
+    fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Add above' }));
+    await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
+    await waitFor(() => expect(titles()[0]).toBe('New activity'));
+  });
+
   it('confirms a delete, then offers Undo that brings the activity back in place', async () => {
     const { actions } = setup();
     fireEvent.click(rowButton('Just A Minute'));
@@ -232,7 +266,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    expect(await screen.findByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No activities yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(titles()).toEqual(['Runsheet Huddle']));
@@ -730,7 +764,7 @@ describe('header and states', () => {
 
   it('shows the empty runsheet with Add activity for planners only', async () => {
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }) });
-    expect(screen.getByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(screen.getByText('No activities yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     await waitFor(() => expect(titles()).toEqual(['New activity']));
@@ -746,7 +780,7 @@ describe('header and states', () => {
 
   it('tells viewers an empty runsheet has no flow yet, with no Add activity', () => {
     setup({ plan: fixturePlan({ canEdit: false, empty: true }) });
-    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing has been added to this runsheet yet.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
   });
 });
@@ -900,7 +934,7 @@ describe('editing props', () => {
     );
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
     // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
-    expect(screen.queryByText('This runsheet has no activities yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activities yet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();

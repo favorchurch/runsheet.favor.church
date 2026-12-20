@@ -37,6 +37,33 @@
   --shadow: 0 6px 24px rgba(24, 41, 31, 0.16), 0 1px 2px rgba(24, 41, 31, 0.12);
   /* on the deep green chrome (SPEC section 4, revision 5) */
   --focus-on-dark: #9cc8ff;
+  /* Runsheet text size (issue 322): the content type steps at Default, scaled by --tc */
+  --tc-2xs: 10px;
+  --tc-badge: 11px;
+  --tc-xs: 12px;
+  --tc-s: 13px;
+  --tc-m: 15px;
+  --tc-b: 16px;
+  --tc-l: 18px;
+  --tc-xl: 22px;
+  --tc-time-col: 92px;
+  --tc-dur-col: 88px;
+  /* Inter tracking, from favor.church/mnl body copy: -0.3px at 16px = -0.0187em (issue: Inter kerning, Dec 2026) */
+  --tc-track: -0.0187em;
+  /* the floating Font and A- | A+ buttons, the cell rhythm and the swatches (issue 322) */
+  --tc-h: 36px;
+  --tc-gap: 6px;
+  --tc-cell-pb: 6px;
+  --tc-ink-w: 18px;
+  --tc-hl-r: 3px;
+  --tc-sw: 28px;
+  --tc-slash: 1px;
+  /* Runsheet formatting bar swatches (issue 322): the default highlight, swatch ink and edge */
+  --tc-hl-default: #fef08a;
+  --tc-sw-ink: #ffffff;
+  --tc-sw-ink-light: #1e293b;
+  --tc-sw-edge: rgba(0, 0, 0, 0.12);
+  --tc-sw-edge-strong: rgba(0, 0, 0, 0.18);
   --warn-on-dark: #ffc46b;
   --bad-on-dark: #ffb4a8;
   --link-on-dark: #9fd8ea;
@@ -146,6 +173,55 @@
   --z-pop: 60;
   --z-toast: 70;
 
+  /* Compare services (issue 300, Gold Stamp R1) */
+  --cmp-lab: 100px;
+  --cmp-chip-h: 32px;
+  --cmp-hl-line: inset 0 -1px 0 #8f6a00;
+  --cmp-arr-gap: 3px;
+  --cmp-hit-y: -6px;
+  --cmp-hit-x: -2px;
+  --cmp-qt-ic: 14px;
+  --cmp-qt-ic-nudge: -2px;
+  --cmp-strip-pad: 6px;
+  --cmp-list-indent: 1.2em;
+  --cmp-row-pad: 5px;
+  --cmp-act-end: 3px;
+  --cmp-lab-gap: 6px;
+  --cmp-lab-min: 34px;
+  --cmp-day-nudge: -4px;
+  --cmp-field-phone: 76px;
+  --cmp-col-phone: 150px;
+  --cmp-hl: #ffe680;
+  --cmp-hl-rule: #8f6a00;
+  --cmp-underline: 3px;
+  --cmp-field: 132px;
+  --cmp-field-narrow: 96px;
+  --cmp-col: 200px;
+  --cmp-pick-w: 360px;
+  --cmp-pick-h: 480px;
+  --cmp-pop-min: 200px;
+  --cmp-empty-w: 560px;
+  --cmp-fab-room: 96px;
+  --cmp-hatch: 7px;
+  --cmp-hatch-step: 8px;
+  /* Compare as one table in the workspace (issue 303, Rico compare R4, Dec 2026 prototype) */
+  --cmp-lab-phone: 84px;
+  --cmp-col-min: 120px;
+  --cmp-len-ink: #5f6a5e;
+  --cmp-lab-bg: #f1f5ef;
+  --cmp-chip-bar-h: 40px;
+  --cmp-when-pt: 3px;
+  /* a compared service's start time is a link (Rico compare R5): its underline offset and line box */
+  --cmp-at-ul: 3px;
+  --cmp-at-line: 1.4em;
+  /* the View button's dot when a team view other than All is on */
+  --fab-dot: 10px;
+  /* the timeline's song key badge, and Favor Sans word spacing in the content */
+  --key-pad: 6px;
+  --tc-ws-favor: -0.05em;
+  /* Bulk edit: "15 min", the unit a small space after the number */
+  --tc-unit-gap: 0.25em;
+
   /* Home R1 (Runsheet Home R1 reference, Dec 2026): the next service day's cards */
   --home-card-r: 16px;
   --home-card-shadow: 0 1px 1px rgba(23, 43, 23, 0.06);
@@ -170,7 +246,53 @@
   --home-card-pad: 20px;
   --home-panel-max: 760px;
   --home-track-display: -0.035em;
+
+  /* Desktop workspace and tighter timeline (issue 330, Gold Stamped Rev 1) */
+  /* two header bars at 900 and up: 60 and 48, the second bar's chips 36 */
+  --ws-bar1-h: 60px;
+  --ws-bar2-h: 48px;
+  --ws-chip-h: 36px;
+  /* the right column: 320 from 1180 to 1439, 400 from 1440 (--side stays 400 for every other surface) */
+  --ws-side-mid: 320px;
+  /* the campus time strip above the timeline */
+  --ws-now-h: 36px;
+  /* timeline rows: top and bottom padding and the column gap at each text size, Smallest to Largest */
+  --row-pad-n3: 5px;
+  --row-pad-n2: 6px;
+  --row-pad-n1: 7px;
+  --row-pad-0: 8px;
+  --row-pad-p1: 8px;
+  --row-pad-p2: 9px;
+  --row-pad-p3: 10px;
+  --row-gap-n3: 8px;
+  --row-gap-n2: 9px;
+  --row-gap-n1: 10px;
+  --row-gap-0: 12px;
+  /* the time column's floor: 58 on wide layouts, 56 under 600 */
+  --tc-time-min: 58px;
+  --tc-time-min-phone: 56px;
+  --tc-time-col-phone: 80px;
+  /* the Edit icon beside a compared service's time, and its tooltip */
+  --cmp-edit: 32px;
+  --cmp-edit-ic: 18px;
+  --tip-r: 4px;
+  --tip-gap: 6px;
+  --tip-delay: 400ms;
+  /* "You were here": the bar on the band compare was left from */
+  --cmp-here-bar: 4px;
 }
+
+/* Issue 330: row padding and gap step with the Runsheet text size (the size itself is in type-controls.css). */
+.v3 {
+  --row-pad: var(--row-pad-0);
+  --row-gap: var(--row-gap-0);
+}
+html[data-tc-size='-3'] .v3 { --row-pad: var(--row-pad-n3); --row-gap: var(--row-gap-n3); }
+html[data-tc-size='-2'] .v3 { --row-pad: var(--row-pad-n2); --row-gap: var(--row-gap-n2); }
+html[data-tc-size='-1'] .v3 { --row-pad: var(--row-pad-n1); --row-gap: var(--row-gap-n1); }
+html[data-tc-size='1'] .v3 { --row-pad: var(--row-pad-p1); }
+html[data-tc-size='2'] .v3 { --row-pad: var(--row-pad-p2); }
+html[data-tc-size='3'] .v3 { --row-pad: var(--row-pad-p3); }
 
 /* var() resolves where the custom property is declared, so the stacks live on the element that
    carries the next/font variable classes (the V3 root, see src/app/dev/v3/layout.tsx). */

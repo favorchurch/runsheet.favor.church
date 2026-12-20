@@ -1,6 +1,7 @@
 'use client';
 
 import type { HomeCue, HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
+import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/roster/roster.css';
@@ -103,15 +104,29 @@ const MIXED = day(
   '',
 );
 
-function Frame({ day: value }: { day: HomeDay }) {
+/** The 10 AM service is running now, whenever the fixture opens (a full-day window on Manila's today). */
+const liveReader = async (): Promise<TodayService[]> => [
+  {
+    id: 5101,
+    name: 'MNL 10 AM',
+    title: 'Sunday Service',
+    dateKey: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date()),
+    timeZone: 'Asia/Manila',
+    campusName: 'Manila',
+    window: { start: 0, end: 24 * 60 },
+  } as TodayService,
+];
+
+function Frame({ day: value, live = false }: { day: HomeDay; live?: boolean }) {
   return (
-    <AppShell user={USER} rosterCount={1} current="home">
-      <HomeDayScreen day={value} onReload={() => undefined} />
+    <AppShell user={USER} rosterCount={1} current="home" readLiveNav={live ? liveReader : undefined}>
+      <HomeDayScreen day={value} onReload={() => undefined} campus={live ? 'MNL' : null} />
     </AppShell>
   );
 }
 
 export const HomeDayTypical = () => <Frame day={TYPICAL} />;
+export const HomeDayLive = () => <Frame day={TYPICAL} live />;
 export const HomeDayLong = () => <Frame day={LONG_DAY} />;
 export const HomeDayBlank = () => <Frame day={BLANK} />;
 export const HomeDayMixed = () => <Frame day={MIXED} />;

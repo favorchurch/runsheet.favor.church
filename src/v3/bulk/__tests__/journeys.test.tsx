@@ -34,16 +34,11 @@ beforeEach(() => {
 });
 afterEach(() => clearMedia());
 
-it('J7: a planner reading a running service cannot reach the grid until Edit', () => {
+it('J7: a planner on a running service reaches the grid at once (no read-first, Rico 2026-12-20)', () => {
   mockMedia({ touch: true });
-  render(<Harness schedule={MANILA} initial={{ layout: 'bulk' }} />);
-  expect(grid()).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Bulk edit' })).toBeNull();
-  expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  render(<Harness schedule={MANILA} editing={false} initial={{ layout: 'bulk' }} />);
   expect(grid()).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Finish editing and return to reading' }));
-  expect(grid()).toBeNull();
+  expect(screen.queryByText('Editing is off during the service')).toBeNull();
 });
 
 it('J10: typing in a cell on a phone marks it pending, says Saving, and brings up the cell bar', async () => {
@@ -78,7 +73,7 @@ it('J11 and J12: switching to Timeline while saving keeps the change, which then
   expect(cell('Audio, MC1').closest('td')).not.toHaveClass('v3-bk-pend');
 });
 
-it('J13: the cell bar moves to the next cell, down the column and back, opens the number pad for Min, and Done hides it', async () => {
+it('J13: the cell bar moves to the next cell, down the column and back, opens the number pad for Duration, and Done hides it', async () => {
   mockMedia({ touch: true });
   render(<Harness schedule={MANILA} editing />);
   await openText('Main instrument, Fast Songs');
@@ -91,20 +86,20 @@ it('J13: the cell bar moves to the next cell, down the column and back, opens th
   await waitFor(() => expect(within(grid()!).getByRole('textbox', { name: 'Main instrument, MC1' })).toHaveAttribute('contenteditable', 'true'));
   expect(bar()).toHaveTextContent('MC1');
 
-  const min = cell('Minutes, MC2');
+  const min = cell('Duration in minutes, MC2');
   act(() => min.focus());
   expect(min).toHaveAttribute('inputmode', 'numeric');
-  expect(bar()).toHaveTextContent('Minutes');
+  expect(bar()).toHaveTextContent('Duration');
   fireEvent.click(screen.getByRole('button', { name: 'Hide keyboard' }));
   await waitFor(() => expect(bar()).toBeNull());
   expect(document.querySelector('.v3-bk')).not.toHaveAttribute('data-kb');
 });
 
-it('J14: a Min edit in the grid moves the later starts and the planned end at once', () => {
+it('J14: a Duration edit in the grid moves the later starts and the planned end at once', () => {
   render(<Harness schedule={MANILA} editing />);
-  fireEvent.change(cell('Minutes, MC2'), { target: { value: '7' } });
+  fireEvent.change(cell('Duration in minutes, MC2'), { target: { value: '7' } });
   const justAMinute = cell('Activity title, row 10').closest('tr')!;
-  expect(justAMinute.querySelectorAll('td')[0]).toHaveTextContent('9:45 AM');
+  expect(justAMinute.querySelector('th .tc-act-time')).toHaveTextContent('9:45 AM');
   expect(screen.getByText('13 activities · Planned end 10:48 AM')).toBeInTheDocument();
 });
 

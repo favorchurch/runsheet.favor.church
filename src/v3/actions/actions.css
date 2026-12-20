@@ -4,11 +4,11 @@
  * are 1px and 2px hairlines. Selectors start at .v3 so they outrank v3.css whatever the load order.
  */
 
-/* Share joins the service header at 1180 and up; below that it lives in the More menu. */
+/* Share joins the service header's first bar at 900 and up (issue 330); below that it lives in the More menu. */
 .v3 .v3-act-share {
   display: none;
 }
-@media (min-width: 1180px) {
+@media (min-width: 900px) {
   .v3 .v3-act-share {
     display: inline-flex;
   }
@@ -221,11 +221,746 @@
   }
 }
 
-
 .v3 .v3-act-copy-review h3 {
   font-size: var(--t-m);
   font-weight: 700;
 }
 .v3 .v3-act-copy-review {
   overflow-wrap: anywhere;
+}
+
+/* ---------- Compare (issue 300; issue 330 removed the full-screen page: the workspace's own compare remains) ---------- */
+.v3 .v3-cmp-strip {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  padding: var(--s2) var(--s5);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+  line-height: 1.4;
+}
+.v3 .v3-cmp-strip b {
+  font-weight: 700;
+}
+
+.v3 .v3-cmp-end {
+  padding: var(--s3) var(--s5) var(--cmp-fab-room);
+  font-size: var(--t-s);
+  color: var(--muted);
+}
+
+.v3 .v3-cmp-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  color: var(--warn);
+}
+.v3 .v3-cmp-spin {
+  animation: v3-cmp-spin 1s linear infinite;
+}
+@keyframes v3-cmp-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.v3 .v3-cmp-sk {
+  display: block;
+  height: var(--s3);
+  border-radius: var(--s1);
+  background: var(--sunk);
+  animation: v3-cmp-pulse 1.6s ease-in-out infinite alternate;
+}
+.v3 .v3-cmp-sk + .v3-cmp-sk {
+  margin-top: var(--s2);
+}
+
+.v3 .v3-cmp-sk-b {
+  width: 80%;
+}
+@keyframes v3-cmp-pulse {
+  to {
+    opacity: 0.55;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-cmp-spin,
+  .v3 .v3-cmp-sk {
+    animation: none;
+  }
+}
+
+/* service heading (timeline columns and table) */
+.v3 .v3-cmp-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s1);
+  min-width: 0;
+}
+.v3 .v3-cmp-head-t {
+  min-width: 0;
+  flex: 1;
+  padding: var(--s2) 0;
+}
+.v3 .v3-cmp-head-s {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-s);
+  font-weight: 400;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.v3 .v3-cmp-head-s.v3-cmp-bad {
+  font-weight: 700;
+  color: var(--bad);
+}
+.v3 .v3-cmp-head .v3-cmp-retry {
+  justify-content: flex-start;
+  padding: 0;
+  font-size: var(--t-s);
+}
+
+/* ---------- timeline layout ---------- */
+
+.v3 .v3-cmp-when {
+  font-size: var(--t-m);
+  line-height: 1.4;
+}
+.v3 .v3-cmp-when b {
+  font-weight: 700;
+}
+
+/* ---------- table layout: field rows by service columns, scrolls both ways in its own frame ---------- */
+.v3 .v3-cmp-tb {
+  table-layout: fixed;
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max(100%, calc(var(--cmp-field) + var(--n) * var(--cmp-col)));
+  font-size: var(--t-m);
+}
+.v3 .v3-cmp-tb col.v3-cmp-f {
+  width: var(--cmp-field);
+}
+.v3 .v3-cmp-tb thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  padding: 0 var(--s3);
+  border-bottom: 1px solid var(--ink);
+  border-right: 1px solid var(--rule);
+  background: var(--sunk);
+  text-align: left;
+  vertical-align: top;
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+.v3 .v3-cmp-tb thead th.v3-cmp-f {
+  z-index: 3;
+  vertical-align: middle;
+}
+.v3 .v3-cmp-tb .v3-cmp-f {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  border-right-color: var(--rule-2);
+}
+.v3 .v3-cmp-tb tbody th,
+.v3 .v3-cmp-tb td {
+  padding: var(--s2) var(--s3);
+  border-bottom: 1px solid var(--rule);
+  border-right: 1px solid var(--rule);
+  background: var(--surface);
+  text-align: left;
+  vertical-align: top;
+  font-weight: 400;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-cmp-tb tbody th.v3-cmp-f {
+  background: var(--bg);
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--muted);
+}
+.v3 .v3-cmp-tb tr.v3-cmp-band th {
+  padding: 0;
+  border-top: 1px solid var(--rule-2);
+  border-right: 0;
+  background: var(--bg);
+}
+.v3 .v3-cmp-tb tr.v3-cmp-band:first-child th {
+  border-top: 0;
+}
+.v3 .v3-cmp-tb tr.v3-cmp-band div {
+  position: sticky;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: fit-content;
+  max-width: 100vw;
+  padding: var(--s3) var(--s3) var(--s2);
+  font-size: var(--t-b);
+  font-weight: 700;
+}
+.v3 .v3-cmp-tb td.v3-cmp-d {
+  background: var(--surface);
+}
+.v3 .v3-cmp-tb td.v3-cmp-none {
+  color: var(--muted);
+}
+
+.v3 .v3-cmp-tb td.v3-cmp-tfail {
+  background: var(--sunk);
+}
+
+/* ---------- under 900: deep green header in two rows ---------- */
+@media (max-width: 899px) {
+  .v3 .v3-cmp-long {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
+  .v3 .v3-cmp-strip {
+    padding: var(--s2) var(--s4);
+  }
+}
+/* ---------- issue 323: word diff, quick toggles, denser rows (design rev 2, proto.css) ---------- */
+
+/* ---------- NEW: quick toggles ---------- */
+.v3 .v3-cmp-quick {
+  align-items: center;
+  gap: var(--s2);
+  display: flex;
+  min-width: 0;
+}
+.v3 .v3-cmp-quick-l {
+  font-size: var(--t-s);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.v3 .v3-cmp-quick-l b {
+  color: var(--ink);
+  font-weight: 700;
+}
+.v3 .v3-cmp-qt {
+  position: relative;
+  align-items: center;
+  gap: var(--s1);
+  height: var(--cmp-chip-h);
+  padding: 0 var(--s3);
+  border: 1px solid var(--ink);
+  border-radius: var(--r1);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.v3 .v3-cmp-qt::after {
+  content: '';
+  position: absolute;
+  inset: var(--cmp-hit-y) var(--cmp-hit-x);
+}
+.v3 .v3-cmp-qt svg {
+  width: var(--cmp-qt-ic);
+  height: var(--cmp-qt-ic);
+  margin-left: var(--cmp-qt-ic-nudge);
+  display: none;
+}
+.v3 .v3-cmp-qt[aria-pressed='true'] {
+  background: var(--ink);
+  color: var(--bg);
+  padding-left: var(--s2);
+}
+.v3 .v3-cmp-qt[aria-pressed='true'] svg {
+  display: block;
+}
+.v3 .v3-cmp-qt[aria-disabled='true'] {
+  opacity: .55;
+  cursor: not-allowed;
+}
+.v3 .v3-cmp-qt[data-state='loading'] svg {
+  display: block;
+  animation: 1s linear infinite v3-cmp-spin;
+}
+.v3 .v3-cmp-qt[data-state='failed'] {
+  border-color: var(--bad);
+  background: var(--bad-soft);
+  color: var(--bad);
+}
+.v3 .v3-cmp-qt:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: var(--ring-offset);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+    background: var(--sunk);
+  }
+}
+
+/* ---------- CHANGED: strip gets the key and one line ---------- */
+.v3 .v3-cmp-strip {
+  min-height: 0;
+  padding-top: var(--s1);
+  padding-bottom: var(--s1);
+  gap: var(--s3);
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.v3 .v3-cmp-key {
+  margin-left: auto;
+  align-items: center;
+  gap: var(--s2);
+  color: var(--muted);
+  font-size: var(--t-xs);
+  white-space: nowrap;
+  display: inline-flex;
+}
+
+/* ---------- CHANGED: type scale. Titles keep their size, the rest is smaller ---------- */
+.v3 .v3-cmp-when {
+  font-size: var(--cmp-t-1);
+  line-height: 1.35;
+}
+
+.v3 .v3-cmp-moved {
+  font-size: var(--cmp-t-2);
+  color: var(--warn);
+  font-weight: 700;
+  line-height: 1.4;
+}
+.v3 .v3-cmp-pairnote {
+  padding: 0 var(--s5);
+  font-size: var(--cmp-t-2);
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+/* NEW: duration beside the title when every service has the same one; shared content shown once */
+.v3 .v3-cmp-tt {
+  align-items: baseline;
+  gap: var(--s2);
+  min-width: 0;
+  flex: 0 1 auto;
+  display: flex;
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+
+.v3 .v3-cmp-tb td.v3-cmp-one {
+  background: var(--surface);
+}
+
+.v3 .v3-cmp-rt p {
+  margin: 0;
+}
+.v3 .v3-cmp-rt ul,
+.v3 .v3-cmp-rt ol {
+  margin: 0;
+  padding-left: var(--cmp-list-indent);
+  list-style: disc;
+}
+.v3 .v3-cmp-rt li {
+  display: list-item;
+}
+.v3 .v3-cmp-rt b,
+.v3 .v3-cmp-rt strong {
+  font-weight: 700;
+}
+
+.v3 .v3-cmp-tags {
+  align-items: center;
+  gap: var(--s3);
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.v3 .v3-cmp-tag {
+  font-size: var(--t-xs);
+}
+
+/* columns (tablet, desktop) */
+
+.v3 .v3-cmp-head-t {
+  padding: var(--s1) 0;
+}
+
+/* table */
+.v3 .v3-cmp-tb {
+  font-size: var(--cmp-t-1);
+}
+.v3 .v3-cmp-tb tbody th,
+.v3 .v3-cmp-tb td {
+  padding: var(--cmp-row-pad) var(--s2);
+  line-height: 1.35;
+}
+
+.v3 .v3-cmp-tb tbody th.v3-cmp-f {
+  font-size: var(--t-xs);
+  overflow-wrap: break-word;
+}
+.v3 .v3-cmp-tb thead th {
+  padding: 0 var(--s2);
+}
+.v3 .v3-cmp-tb tr.v3-cmp-band div {
+  padding: var(--s2) var(--s2) var(--s1);
+}
+
+@media (max-width: 719px) {
+  .v3 .v3-cmp-tb thead th .v3-cmp-head a {
+    font-size: var(--t-s);
+  }
+  .v3 .v3-cmp-tb thead .v3-btn-icon {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-cmp-qt[data-state='loading'] svg {
+    animation: none;
+  }
+}
+
+/* ================= issue 303 (Rico compare R4, Dec 2026 prototype): one table, the whole run =================
+   Shared by the workspace's own compare and the full-screen one. Each activity is a green band with its
+   title and tag, then its length under the labels and each service's start time in the table's own
+   columns, then a white bordered row per field. Only what differs is highlighted; nothing is struck. */
+.v3 .v3-cmp-t {
+  --cmp-lab-w: var(--cmp-lab-phone);
+  background: var(--surface);
+}
+@media (min-width: 900px) {
+  .v3 .v3-cmp-t {
+    --cmp-lab-w: var(--cmp-field);
+  }
+}
+.v3 .v3-cmp-t .v3-cmp-strip {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: var(--s1) var(--s3);
+  min-height: 0;
+  padding: var(--s2) var(--s4);
+  border-bottom: 0;
+  background: var(--sunk);
+  font-size: var(--t-s);
+  line-height: 1.4;
+  color: var(--muted);
+}
+.v3 .v3-cmp-t .v3-cmp-strip b {
+  color: var(--ink);
+}
+.v3 .v3-cmp-t .v3-cmp-key {
+  margin-left: 0;
+  font-size: var(--t-s);
+}
+.v3 .v3-cmp-hlkey,
+.v3 .v3-cmp-t ins.v3-cmp-n {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: var(--cmp-hl);
+  box-shadow: var(--cmp-hl-line);
+  color: var(--ink);
+  text-decoration: none;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+.v3 .v3-cmp-xs {
+  overflow-x: auto;
+}
+.v3 .v3-cmp-t .v3-cmp-tb {
+  width: max(100%, calc(var(--cmp-lab-w) + var(--n) * var(--cmp-col-min)));
+}
+.v3 .v3-cmp-t .v3-cmp-tb col.v3-cmp-f {
+  width: var(--cmp-lab-w);
+}
+/* the service headings scroll with the table (only the workspace header stays fixed) */
+.v3 .v3-cmp-t .v3-cmp-tb thead th {
+  position: static;
+  padding: var(--s2);
+  border-right: 0;
+  border-left: 1px solid var(--rule);
+  border-bottom: 1px solid var(--ink);
+  background: var(--bg);
+  font-weight: 400;
+  line-height: 1.3;
+}
+.v3 .v3-cmp-t .v3-cmp-tb thead th.v3-cmp-f {
+  position: sticky;
+  left: 0;
+  border-left: 0;
+}
+.v3 .v3-cmp-t .v3-cmp-tb thead th:last-child,
+.v3 .v3-cmp-t .v3-cmp-tb td:last-child {
+  padding-right: var(--s4);
+}
+.v3 .v3-cmp-t .v3-cmp-head-t {
+  padding: 0;
+}
+.v3 .v3-cmp-t .v3-cmp-head-s {
+  color: var(--muted);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band th {
+  padding: 0;
+  border-top: 1px solid var(--rule-2);
+  border-bottom: 0;
+  border-right: 0;
+  background: var(--bg);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band:first-child th {
+  border-top: 0;
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band div {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s2);
+  width: min(100%, 100vw);
+  max-width: none;
+  padding: var(--s3) var(--s4) 0;
+}
+.v3 .v3-cmp-t .v3-cmp-tt {
+  min-width: 0;
+  font-size: var(--t-b);
+  font-weight: 700;
+  line-height: 1.25;
+  text-wrap: pretty;
+}
+.v3 .v3-cmp-t .v3-cmp-tags {
+  flex: none;
+  margin-left: auto;
+}
+.v3 .v3-cmp-t .v3-cmp-tag {
+  font-size: var(--t-s);
+  font-weight: 700;
+  color: var(--warn);
+  white-space: nowrap;
+}
+/* in the band, with no borders: the length under the labels, each service's start in its column */
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-when td {
+  padding: var(--cmp-when-pt) var(--s2) var(--s2);
+  border: 0;
+  background: var(--bg);
+  vertical-align: baseline;
+}
+.v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-len {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  padding-left: var(--s4);
+  font-size: max(var(--tc-xs), var(--t-s));
+  color: var(--cmp-len-ink);
+  white-space: nowrap;
+}
+.v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-at {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1;
+  font-size: var(--t-m);
+  font-weight: 400;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.v3 .v3-cmp-t td.v3-cmp-at .v3-cmp-none {
+  color: var(--cmp-len-ink);
+}
+.v3 .v3-cmp-t td.v3-cmp-at .v3-cmp-moved {
+  display: block;
+  font-family: var(--f-ui);
+  font-size: max(var(--tc-xs), var(--t-xs));
+  color: var(--muted);
+  white-space: normal;
+}
+.v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-pairnote {
+  padding: var(--s1) var(--s4) 0;
+  font-size: max(var(--tc-xs), var(--t-xs));
+  color: var(--muted);
+}
+/* field rows: white and bordered, the label in the first column */
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th,
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td {
+  padding: var(--s2);
+  border-top: 1px solid var(--rule);
+  border-bottom: 0;
+  border-right: 0;
+  background: var(--surface);
+  line-height: 1.4;
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td {
+  border-left: 1px solid var(--rule);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th.v3-cmp-f {
+  padding-left: var(--s4);
+  background: var(--cmp-lab-bg);
+  font-size: var(--tc-s);
+  line-height: 1.3;
+  color: var(--muted);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td.v3-cmp-none {
+  color: var(--cmp-len-ink);
+}
+.v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-tfail {
+  background: var(--sunk);
+}
+.v3 .v3-cmp-t .v3-cmp-end {
+  background: var(--bg);
+}
+
+/* the workspace's own compare, under its header (issue 303) */
+.v3 .v3-ws-cmp-body {
+  background: var(--surface);
+}
+/* Back to compare puts focus here when the control that left it is gone (issue 330) */
+.v3 .v3-ws-cmp-body:focus {
+  outline: none;
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td {
+  font-size: var(--t-m);
+}
+
+/* Issue 330 (Gold Stamped Rev 1): a compared service's heading is its time, 18 bold, with a quiet 32px
+   Edit icon 4px after it (a 44px hit area), the open-in icon for someone who cannot edit. Its tooltip
+   shows after 400ms of hover, at once on keyboard focus. Rico (compare R5): each activity's start time
+   links to that activity in that service. */
+.v3 .v3-cmp-t .v3-cmp-hn {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: calc(var(--cmp-edit) + var(--s1));
+}
+.v3 .v3-cmp-t .v3-cmp-time {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1;
+  font-size: var(--t-l);
+  font-weight: 700;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.v3 .v3-cmp-t a.v3-cmp-edit {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--cmp-edit);
+  height: var(--cmp-edit);
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--muted);
+  text-decoration: none;
+}
+.v3 .v3-cmp-t a.v3-cmp-edit::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--touch) - var(--cmp-edit)) / -2);
+}
+.v3 .v3-cmp-t a.v3-cmp-edit svg {
+  width: var(--cmp-edit-ic);
+  height: var(--cmp-edit-ic);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-t a.v3-cmp-edit:hover {
+    background: var(--sunk);
+    color: var(--ink);
+  }
+}
+.v3 .v3-cmp-t a.v3-cmp-edit:active {
+  background: var(--rule);
+  color: var(--ink);
+}
+.v3 .v3-cmp-t .v3-cmp-tip {
+  position: absolute;
+  top: calc(100% + var(--tip-gap));
+  left: 50%;
+  z-index: var(--z-fab);
+  padding: var(--s1) var(--s2);
+  border-radius: var(--tip-r);
+  background: var(--ink);
+  color: var(--bg);
+  font: 400 var(--tc-xs) / 1.3 var(--f-ui);
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-50%);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-t a.v3-cmp-edit:hover .v3-cmp-tip {
+    opacity: 1;
+    transition: opacity 0s var(--tip-delay);
+  }
+}
+.v3 .v3-cmp-t a.v3-cmp-edit:focus-visible .v3-cmp-tip {
+  opacity: 1;
+  transition: none;
+}
+.v3 .v3-cmp-t .v3-cmp-cur {
+  margin-left: var(--s2);
+  font-size: var(--tc-xs);
+  color: var(--muted);
+  white-space: nowrap;
+}
+@media (max-width: 899px) {
+  .v3 .v3-cmp-t .v3-cmp-cur {
+    display: none;
+  }
+}
+.v3 .v3-cmp-t .v3-cmp-head-t > .v3-cmp-head-s {
+  margin-top: 0;
+  color: var(--muted);
+}
+/* "You were here": after Back, the band compare was left from carries a 4px accent bar and the words
+   for 4 seconds. Nothing animates; --accent-text, not --accent (which is under 3:1 on this ground). */
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band[data-here] div {
+  position: relative;
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band[data-here] div::before {
+  content: '';
+  position: absolute;
+  top: var(--s2);
+  bottom: calc(var(--s2) * -3);
+  left: 0;
+  width: var(--cmp-here-bar);
+  border-radius: 0 2px 2px 0;
+  background: var(--accent-text);
+}
+.v3 .v3-cmp-t .v3-cmp-here {
+  flex: none;
+  font-size: var(--tc-xs);
+  font-weight: 700;
+  color: var(--accent-text);
+  white-space: nowrap;
+}
+.v3 .v3-cmp-t a.v3-cmp-at-a {
+  position: relative;
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--rule-2);
+  text-decoration-thickness: 1px;
+  text-underline-offset: var(--cmp-at-ul);
+}
+/* a 44px tall target around the time, without making the band taller */
+.v3 .v3-cmp-t a.v3-cmp-at-a::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--touch) - var(--cmp-at-line)) / -2) calc(var(--s2) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-cmp-t a.v3-cmp-at-a:hover {
+    text-decoration-color: currentColor;
+  }
+}
+
+/* Issue 330: the hover delay is not motion, so it stays under reduced motion (focus shows at once). */
+@media (prefers-reduced-motion: reduce) and (hover: hover) {
+  .v3 .v3-cmp-t a.v3-cmp-edit:hover .v3-cmp-tip {
+    transition: opacity 0s var(--tip-delay) !important;
+  }
 }

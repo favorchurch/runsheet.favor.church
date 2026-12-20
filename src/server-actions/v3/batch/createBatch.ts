@@ -1,6 +1,7 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { SIGNED_OUT_SAVE_MESSAGE, sessionOrSignedOut } from '@/lib/signedOut';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { canUserEditRunsheet } from '@/lib/permissions';
 import { checkUpcomingCount, type BatchMode, type BatchRow } from '@/lib/v3/batch/batchPlan';
@@ -120,7 +121,8 @@ async function createRow(input: CreateBatchInput, row: BatchRow): Promise<BatchR
  * one is skipped, never changed, and a failed one does not stop the rest.
  */
 export async function createBatch(input: CreateBatchInput): Promise<CreateBatchResult> {
-  const session = await getRockSession();
+  const session = await sessionOrSignedOut(getRockSession);
+  if (!session) return forbidden(SIGNED_OUT_SAVE_MESSAGE);
   if (!canUserEditRunsheet(session)) return forbidden(CREATE_SERVICE_ERRORS.notEditor);
 
   const raw = (input ?? {}) as CreateBatchInput;

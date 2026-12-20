@@ -10,9 +10,10 @@ import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import type { EditorServices } from '@/v3/editor/types';
 import { pendingWork } from '@/v3/editor/useActivityEditing';
 import { rowMarks, summarize, type FieldEntry, type FieldSaveTransport, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { applyLocalEdits, detailColumnKey, isLocalValueCurrent } from '@/v3/sync/overlay';
+import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
 import { useFieldSync } from '@/v3/sync/useFieldSync';
+import { clearUnsaved, loadUnsaved, saveUnsaved, siteStorage, unsavedFrom, unsavedKey, type UnsavedEdit } from '@/v3/sync/unsavedStore';
 import { Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { ServiceWorkspace, type ServiceWorkspaceProps, type WorkspaceLayout } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
@@ -71,6 +72,9 @@ export interface OfflineWorkspaceProps
     | 'flash'
     | 'editing'
     | 'onEditingChange'
+    | 'compare'
+    | 'focusActivityId'
+    | 'navigate'
   > {
   plan: ServicePlan | CachedServicePlan;
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
@@ -566,6 +570,52 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     import('./styles').catch(() => undefined);
   }, []);
 
+  // Edits left unconfirmed when this service was last closed (or a save that kept failing) come back
+  // as an offer, never silently. Offline edits live in the device draft, not here.
+  const restoreKey = unsavedKey(personId, channelId);
+  // Tied to the key it was read for, so a different service or person never inherits another's offer.
+  const [restore, setRestore] = useState<{ key: string; edits: UnsavedEdit[] } | null>(null);
+  const restorable = restore && restore.key === restoreKey ? restore.edits : null;
+  useEffect(() => {
+    const found = loadUnsaved(siteStorage(), restoreKey);
+    const detailKey = detailColumnKey(plan.columns);
+    // What the service already holds as typed was saved after all: nothing to offer.
+    const open = found.filter((edit) => {
+      const activity = plan.activities.find((a) => a.id === edit.itemId);
+      return activity !== undefined && storedValue(activity as PlanActivity, edit.field, detailKey) !== edit.value;
+    });
+    if (open.length === 0) clearUnsaved(siteStorage(), restoreKey);
+    setRestore({ key: restoreKey, edits: open });
+    // Read once per service and person: the plan moves on as saves land.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [restoreKey]);
+  // Keep what is unconfirmed in this browser. An offer not yet answered stays stored beside it
+  // (a field being edited again now wins over its older offer).
+  useEffect(() => {
+    if (restorable === null) return;
+    const live = unsavedFrom(liveSnapshot);
+    const taken = new Set(live.map((edit) => `${edit.itemId}|${edit.field}`));
+    saveUnsaved(siteStorage(), restoreKey, [...live, ...restorable.filter((edit) => !taken.has(`${edit.itemId}|${edit.field}`))]);
+  }, [liveSnapshot, restorable, restoreKey]);
+  const restoreEdits = () => {
+    const detailKey = detailColumnKey(plan.columns);
+    const entries = liveSync.getSnapshot().entries;
+    for (const edit of restorable ?? []) {
+      const activity = plan.activities.find((a) => a.id === edit.itemId);
+      // Typed again this visit: what is on screen now is newer than the offer.
+      if (!activity || entries.has(`${edit.itemId}|${edit.field}`)) continue;
+      // Sent against the value it was typed from, so a change made since asks Keep mine or Use theirs.
+      // Loaded is what the service holds now, so the screen keeps showing the restored value.
+      const current = storedValue(activity as PlanActivity, edit.field, detailKey);
+      liveSync.edit(edit.itemId, edit.field, edit.value, current, edit.base ?? current);
+    }
+    setRestore({ key: restoreKey, edits: [] });
+  };
+  const discardEdits = () => {
+    clearUnsaved(siteStorage(), restoreKey);
+    setRestore({ key: restoreKey, edits: [] });
+  };
+
   const pending = pendingCount(draft);
   const openSheet = () => setSheet(true);
   // Read after mount so the server render and first paint agree (the viewer's clock).
@@ -614,6 +664,32 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         {reviewCount} {reviewCount === 1 ? 'needs' : 'need'} your decision and {reviewCount === 1 ? 'is' : 'are'} saved on this device only.
       </AlertStrip>
     );
+  } else if (plan.canEdit && !readOnly) {
+    // A save failing now outranks an offer from an earlier visit: the offer comes back once it clears.
+    const live = summarize(liveSnapshot);
+    if (live.kind === 'failed') {
+      strip = (
+        <AlertStrip action={live.retryable > 0 ? 'Retry' : undefined} onAction={() => liveSync.retry()}>
+          {live.count === 1 ? '1 change is' : `${live.count} changes are`} not saved yet.{' '}
+          {live.retryable > 0 ? 'Stay on this page until it says Saved.' : 'The server refused it: check the field and edit it again.'}
+        </AlertStrip>
+      );
+    } else if (live.kind === 'conflict') {
+      strip = (
+        <AlertStrip>
+          {live.count === 1 ? '1 change needs' : `${live.count} changes need`} your decision: someone else edited the same field. Open the activity to keep yours or use theirs.
+        </AlertStrip>
+      );
+    } else if (restorable && restorable.length > 0) {
+      strip = (
+        <AlertStrip action="Restore unsaved changes" onAction={restoreEdits}>
+          {restorable.length === 1 ? '1 change' : `${restorable.length} changes`} you made here earlier did not finish saving.{' '}
+          <button type="button" className="v3-sync-btn" onClick={discardEdits}>
+            Discard
+          </button>
+        </AlertStrip>
+      );
+    }
   }
 
   // The strip sits inside the sticky service header, under its bar, as the design shows.
@@ -667,15 +743,21 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             plan={shownPlan}
             snapshot={snapshot}
             sync={engine}
-            onAddActivity={controls.addActivity}
+            onAddActivity={controls.readOnly ? undefined : controls.addActivity}
             busy={controls.busy}
+            readOnly={controls.readOnly}
           />
         ),
         actions: mode === 'draft' ? offlineActions : server.actions,
       }
     : plan.canEdit
       ? { sync: chip }
-      : {};
+      : {
+          // View-only people get the same Timeline / Table switch, the table read-only (#305).
+          layout,
+          onLayoutChange: setLayout,
+          renderBulk: (rows) => <BulkGrid rows={rows} plan={shownPlan} snapshot={snapshot} sync={engine} readOnly />,
+        };
 
   return (
     <div className="v3-off-ws" ref={rootRef}>
@@ -702,6 +784,9 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         picked={props.picked}
         presence={props.presence}
         headerTools={props.headerTools}
+        compare={online ? props.compare : undefined}
+        focusActivityId={props.focusActivityId}
+        navigate={props.navigate}
         flash={props.flash}
         editing={props.editing}
         onEditingChange={props.onEditingChange}

@@ -84,6 +84,21 @@ describe('activity editor', () => {
     expect(screen.queryByRole('button', { name: /^(save|publish)/i })).not.toBeInTheDocument();
   });
 
+  it('marks what people type (title, duration, details and every team note) for Inter, and nothing else', () => {
+    render(<Harness save={deferredSave().save} />);
+    fireEvent.click(row('Sermon'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const panel = editor();
+    expect(within(panel).getByLabelText('Title')).toHaveClass('v3-ed-type');
+    expect(within(panel).getByLabelText('Duration in minutes')).toHaveClass('v3-ed-type');
+    const fields = panel.querySelectorAll('.v3-rte');
+    // The details field and the five team notes.
+    expect(fields).toHaveLength(6);
+    fields.forEach((field) => expect(field).toHaveClass('v3-ed-type'));
+    // Only the typed content: labels and the editor's buttons keep the UI font.
+    expect(panel.querySelectorAll('.v3-ed-type')).toHaveLength(8);
+  });
+
   it('saves the title as typed, updates the timeline at once and reads Saved only after the server confirms', async () => {
     const { save, release } = deferredSave();
     render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
