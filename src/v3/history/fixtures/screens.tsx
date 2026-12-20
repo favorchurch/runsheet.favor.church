@@ -9,15 +9,15 @@ import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import '@/v3/workspace/workspace.css';
 import { VersionHistory } from '../VersionHistory';
-import { HISTORY_NOW, HISTORY_TIME_ZONE, fixtureHistoryClient } from './data';
+import { HISTORY_NOW, HISTORY_TIME_ZONE, RAW_HISTORY_ENTRIES, fixtureHistoryClient } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
 /** D10 and M40 "Version history": the planner's workspace with the history dialog open. */
-export function D10VersionHistory() {
+export function D10VersionHistory({ raw = false }: { raw?: boolean } = {}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const client = useMemo(() => fixtureHistoryClient(), []);
+  const client = useMemo(() => fixtureHistoryClient(raw ? RAW_HISTORY_ENTRIES : undefined), [raw]);
   const [open, setOpen] = useState(true);
   const [seen, setSeen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
@@ -49,4 +49,9 @@ export function D10VersionHistory() {
       />
     </AppShell>
   );
+}
+
+/** Runsheet#357: entries stored with database keys and HTML, shown readably. */
+export function D10RawHistory() {
+  return <D10VersionHistory raw />;
 }
