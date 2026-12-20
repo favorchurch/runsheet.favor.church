@@ -53,7 +53,7 @@ describe('restore unsaved changes', () => {
     saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Older offer', base: 'Sermon' }]);
     mount(save, ACT.sermon);
     await screen.findByText(/did not finish saving/);
-    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Duration in minutes'), { target: { value: '30' } });
+    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Duration'), { target: { value: '30' } });
     expect(await screen.findByText(/not saved yet\. Stay on this page until it says Saved/)).toBeInTheDocument();
     fail = false;
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -125,7 +125,7 @@ describe('restore unsaved changes', () => {
     mount(stuck, ACT.sermon);
     await screen.findByText(/did not finish saving/);
     expect(JSON.parse(window.localStorage.getItem(KEY)!)).toHaveLength(1);
-    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Duration in minutes'), { target: { value: '30' } });
+    fireEvent.change(within(screen.getByRole('region', { name: 'Edit activity' })).getByLabelText('Duration'), { target: { value: '30' } });
     await waitFor(() => {
       const stored = JSON.parse(window.localStorage.getItem(KEY)!);
       expect(stored.map((e: { field: string }) => e.field).sort()).toEqual(['ACTIVITYTITLE', 'DURATION']);

@@ -2,6 +2,7 @@
 
 import { ArrowDownTrayIcon, CheckCircleIcon, ExclamationTriangleIcon, LockClosedIcon } from '@heroicons/react/24/outline';
 import { useRef, useState, type ReactNode } from 'react';
+import { formatDuration } from '@/lib/v3/plan/duration';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { Button, ConflictChoice, Dialog, Note } from '@/v3/ui';
 import { displayValue, pendingCount } from './draft';
@@ -83,7 +84,7 @@ function cardContent(card: ConflictCard): {
       const when = card.by?.at ? ` at ${formatClockTime(card.by.at)}` : '';
       const nouns = joinWords(card.changes.map((c) => fieldNoun(c.field, c.label)));
       const labels = joinWords(card.changes.map((c) => c.label));
-      const shift = card.durationMinutes > 0 ? ` Later activities move ${card.durationMinutes} min earlier.` : '';
+      const shift = card.durationMinutes > 0 ? ` Later activities move ${formatDuration(card.durationMinutes)} earlier.` : '';
       return {
         title: card.title,
         why: `${who} deleted this activity${when}. You changed its ${nouns} offline.`,

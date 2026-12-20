@@ -73,7 +73,7 @@ it('J11 and J12: switching to Timeline while saving keeps the change, which then
   expect(cell('Audio, MC1').closest('td')).not.toHaveClass('v3-bk-pend');
 });
 
-it('J13: the cell bar moves to the next cell, down the column and back, opens the number pad for Duration, and Done hides it', async () => {
+it('J13: the cell bar moves to the next cell, down the column and back, opens a text keyboard for Duration (it takes "3:17"), and Done hides it', async () => {
   mockMedia({ touch: true });
   render(<Harness schedule={MANILA} editing />);
   await openText('Main instrument, Fast Songs');
@@ -86,9 +86,9 @@ it('J13: the cell bar moves to the next cell, down the column and back, opens th
   await waitFor(() => expect(within(grid()!).getByRole('textbox', { name: 'Main instrument, MC1' })).toHaveAttribute('contenteditable', 'true'));
   expect(bar()).toHaveTextContent('MC1');
 
-  const min = cell('Duration in minutes, MC2');
+  const min = cell('Duration, MC2');
   act(() => min.focus());
-  expect(min).toHaveAttribute('inputmode', 'numeric');
+  expect(min).toHaveAttribute('inputmode', 'text');
   expect(bar()).toHaveTextContent('Duration');
   fireEvent.click(screen.getByRole('button', { name: 'Hide keyboard' }));
   await waitFor(() => expect(bar()).toBeNull());
@@ -97,7 +97,7 @@ it('J13: the cell bar moves to the next cell, down the column and back, opens th
 
 it('J14: a Duration edit in the grid moves the later starts and the planned end at once', () => {
   render(<Harness schedule={MANILA} editing />);
-  fireEvent.change(cell('Duration in minutes, MC2'), { target: { value: '7' } });
+  fireEvent.change(cell('Duration, MC2'), { target: { value: '7' } });
   const justAMinute = cell('Activity title, row 10').closest('tr')!;
   expect(justAMinute.querySelector('th .tc-act-time')).toHaveTextContent('9:45 AM');
   expect(screen.getByText('13 activities · Planned end 10:48 AM')).toBeInTheDocument();

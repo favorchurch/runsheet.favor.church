@@ -6,6 +6,7 @@
 import { RUNSHEET_CAMPUS_CODES } from '@/lib/runsheetCampus';
 import { RUNSHEET_KIND_LABELS } from '@/lib/runsheetKind';
 import { parseTimeToSortSignature } from '@/lib/runsheetDate';
+import { roundToMinute } from '@/lib/v3/plan/duration';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
@@ -136,7 +137,7 @@ export function hasOwnStart(details: { startTime?: string | null; name: string }
 
 /** Minutes past midnight to "9:05" (12-hour, no meridiem, as the reference shows). */
 export function cueTimeLabel(minutes: number): string {
-  const day = ((Math.round(minutes) % 1440) + 1440) % 1440;
+  const day = ((roundToMinute(minutes) % 1440) + 1440) % 1440;
   const h = Math.floor(day / 60);
   return `${h % 12 || 12}:${String(day % 60).padStart(2, '0')}`;
 }

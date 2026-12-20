@@ -2,7 +2,8 @@ import { extractChannelTime, extractChannelTitleDisplay, formatChannelDateDispla
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { sanitizeTextForFont } from '@/lib/runsheetExport/fontCoverage';
 import type { RunsheetExportColumn, RunsheetExportModel, RunsheetExportRow } from '@/lib/runsheetExport/model';
-import { formatDurationToHMS, formatMinutesToTimeWithSeconds } from '@/lib/runsheetTime';
+import { formatDuration } from '@/lib/v3/plan/duration';
+import { formatClock } from '@/v3/workspace/model';
 import { DETAIL_KEYS, plainText } from './fieldModel';
 import type { ExportPayload } from './exportPayload';
 
@@ -30,8 +31,9 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
       }
       values[col.key] = sanitizeTextForFont(text);
     }
-    const start = formatMinutesToTimeWithSeconds(activity.plannedStartMinutes);
-    const duration = activity.durationMinutes > 0 ? formatDurationToHMS(activity.durationMinutes) : '';
+    // Issue 355: start rounded to the nearest minute, duration "3 min" or "3:17", as on the Timeline.
+    const start = formatClock(activity.plannedStartMinutes);
+    const duration = activity.durationMinutes > 0 ? formatDuration(activity.durationMinutes) : '';
     return {
       id: activity.id,
       order: index + 1,
@@ -57,7 +59,7 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
     subtitle: sanitizeTextForFont(plan.subtitle || ''),
     scope: sanitizeTextForFont(`Service: ${name ? extractChannelTitleDisplay(name) : ''} ${time}`.trim() + viewNote),
     startTime: plan.serviceStart,
-    totalDuration: formatDurationToHMS(total),
+    totalDuration: formatDuration(total),
     columns,
     rows,
     roster: payload.includeKeyRoles
