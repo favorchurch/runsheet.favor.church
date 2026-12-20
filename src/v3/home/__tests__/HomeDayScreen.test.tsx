@@ -7,7 +7,7 @@ import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
 import { HOME_RETURN_KEY, HomeDayScreen, markHistoryStep } from '../HomeDayScreen';
 
 const refresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), usePathname: () => '/' }));
 
 const cues = (n: number, base = 1) =>
   Array.from({ length: n }, (_, i) => ({
@@ -216,5 +216,23 @@ describe('Home R1 screen', () => {
     );
     expect(container.querySelector('.v3-main')?.firstElementChild).toHaveClass('v3-offline-strip');
     expect(screen.getByText('Offline. Showing what was last confirmed at 9:46 AM.')).toBeInTheDocument();
+  });
+
+  it('marks a running service Live on its own card and calls the day Today', () => {
+    render(
+      <main className="v3-main">
+        <HomeDayScreen day={ready([card(1), card(2)])} online liveIds={[1]} />
+      </main>,
+    );
+    expect(screen.getByText('Today')).toBeInTheDocument();
+    expect(screen.queryByText('Next service day')).toBeNull();
+    const cards = screen.getAllByRole('article');
+    expect(within(cards[0]).getByText('Live')).toBeInTheDocument();
+    expect(within(cards[1]).queryByText('Live')).toBeNull();
+  });
+
+  it('shows no Live marker when nothing runs', () => {
+    renderDay(ready([card(1)]));
+    expect(screen.queryByText('Live')).toBeNull();
   });
 });

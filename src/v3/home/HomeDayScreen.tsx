@@ -2,13 +2,15 @@
 
 import { ArrowRightIcon, UserGroupIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
 import { LoadError } from '@/v3/roster/LoadError';
 import { OfflineStrip } from '@/v3/roster/OfflineStrip';
 import { useOnline } from '@/v3/roster/useOnline';
+import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { PageHeader } from '@/v3/shell/PageHeader';
+import { useLiveServiceIds, useShellLiveNavScope } from '@/v3/shell/ShellContext';
 import { takeHistoryStep } from './homeReturn';
 
 export { markHistoryStep } from './homeReturn';
@@ -71,17 +73,26 @@ function Rundown({ card }: { card: HomeServiceCard }) {
   );
 }
 
-function ServiceCard({ card }: { card: HomeServiceCard }) {
+function ServiceCard({ card, live }: { card: HomeServiceCard; live: boolean }) {
+  const liveId = `v3-hd-live-${card.id}`;
   const titleId = `v3-hd-title-${card.id}`;
   const metaId = `v3-hd-meta-${card.id}`;
   const openId = `v3-hd-open-${card.id}`;
   const count = card.rundown.state === 'ready' ? card.rundown.cues.length : 0;
   return (
-    <article className="v3-hd-card" aria-labelledby={`${titleId} ${metaId}`}>
+    <article className="v3-hd-card" aria-labelledby={live ? `${titleId} ${metaId} ${liveId}` : `${titleId} ${metaId}`}>
       <div className="v3-hd-top">
-        <h3 id={titleId} className="v3-hd-when v3-date-num">
-          {card.heading}
-        </h3>
+        <div className="v3-hd-whenrow">
+          <h3 id={titleId} className="v3-hd-when v3-date-num">
+            {card.heading}
+          </h3>
+          {live ? (
+            <p id={liveId} className="v3-hd-live">
+              <i className="v3-hd-live-dot" aria-hidden="true" />
+              Live
+            </p>
+          ) : null}
+        </div>
         <p id={metaId} className="v3-hd-meta">
           {card.meta}
         </p>
@@ -126,6 +137,8 @@ export function HomeDayScreen({
   loadedAt,
   onReload,
   online: forcedOnline,
+  campus = null,
+  liveIds: forcedLive,
 }: {
   day: HomeDay;
   /** Campus-local clock of this read, for the offline strip. */
@@ -133,7 +146,15 @@ export function HomeDayScreen({
   onReload?: () => void;
   /** Fixtures and tests pin the connection; the app follows the browser. */
   online?: boolean;
+  /** The person's campus: lets the shell watch for a running service and show its Runsheet tab. */
+  campus?: RunsheetCampusCode | null;
+  /** Fixtures and tests pin the running services; the app reads the shell's. */
+  liveIds?: readonly number[];
 }) {
+  useShellLiveNavScope(usePathname() ?? '/', day.state === 'ready' ? campus : null, undefined, true);
+  const shellLive = useLiveServiceIds();
+  const liveIds = forcedLive ?? shellLive;
+  const anyLive = day.state === 'ready' && day.cards.some((card) => liveIds.includes(card.id));
   const router = useRouter();
   const online = useOnline(forcedOnline);
   const grid = useRef<HTMLDivElement>(null);
@@ -155,7 +176,7 @@ export function HomeDayScreen({
       <div className="v3-page v3-hd-page">
         <section aria-labelledby="v3-hd-day">
           <p className="v3-hd-eyebrow" aria-hidden={day.state === 'error' ? true : undefined}>
-            Next service day
+            {anyLive ? 'Today' : 'Next service day'}
           </p>
           {day.state === 'ready' ? (
             <>
@@ -169,7 +190,7 @@ export function HomeDayScreen({
               </p>
               <div className="v3-hd-grid" ref={grid}>
                 {day.cards.map((card) => (
-                  <ServiceCard key={card.id} card={card} />
+                  <ServiceCard key={card.id} card={card} live={liveIds.includes(card.id)} />
                 ))}
               </div>
             </>

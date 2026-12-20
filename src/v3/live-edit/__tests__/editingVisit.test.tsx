@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { DURATION_FIELD_KEY, type SaveFieldResult } from '@/lib/v3/plan/types';
@@ -88,19 +88,6 @@ const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const rowButton = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M \\d+ min ${title}`) });
 
 describe('Finish editing discards nothing', () => {
-  it('leaves a save in flight running, says so, and the value still reaches Rock', async () => {
-    const { save, calls } = deferredSave();
-    render(<EditingHarness save={save} edits={[{ itemId: ACT.sermon, field: 'AUDIO', value: '<p>Headset 2</p>' }]} />);
-    expect(calls).toHaveLength(1);
-    // Editing is on from the start, during the service too.
-    fireEvent.click(screen.getByRole('button', { name: 'Finish editing and return to reading' }));
-    expect(screen.getByText('Editing is off. 1 change is still saving.')).toBeInTheDocument();
-    await act(async () => {
-      calls[0].resolve({ status: 'saved', itemId: ACT.sermon, field: 'AUDIO', value: '<p>Headset 2</p>', history: { recorded: false } });
-    });
-    expect(calls[0].request).toMatchObject({ itemId: ACT.sermon, field: 'AUDIO', value: '<p>Headset 2</p>' });
-    expect(screen.getByText('Saved')).toBeInTheDocument();
-  });
 });
 
 describe('choosing another service', () => {
@@ -129,7 +116,7 @@ describe('a running service', () => {
     render(<EditingHarness save={save} />);
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Finish editing and return to reading' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
   });
 

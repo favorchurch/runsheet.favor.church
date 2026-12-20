@@ -10,7 +10,7 @@ import { DESTINATIONS, destinationFor, type DestinationId } from './destinations
 import { usePageTransition } from './pageTransition';
 import { railCookie } from './railPreference';
 import { useServicesScrollReturn } from './scrollMemory';
-import { ShellContext, type ShellContextValue } from './ShellContext';
+import { LiveServicesContext, ShellContext, type ShellContextValue } from './ShellContext';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LiveNavScope, ReadLiveNav, RunsheetNav } from './liveNavigation';
 import { useLiveNavigation } from './useLiveNavigation';
@@ -50,13 +50,14 @@ function NavMark({ current, live }: { current: ActiveNavigation | null; live: bo
 }
 
 const LIVE_NAME = 'Runsheet, service is live';
+const NO_LIVE_IDS: readonly number[] = [];
 
 /**
  * The rail (900 and up) always carries the Runsheet link (runsheet#280). With no selected service it
  * opens the Runsheet tab, today's service for the person's campus; the bottom bar keeps showing the
  * link only for a selected service (#243).
  */
-const RUNSHEET_TAB: RunsheetNav = { href: '/runsheet', live: false };
+const RUNSHEET_TAB: RunsheetNav = { href: '/runsheet', live: false, liveIds: [] };
 
 function isRunsheetTab(pathname: string | null): boolean {
   return (pathname || '').split(/[?#]/)[0].replace(/\/+$/, '') === '/runsheet';
@@ -132,11 +133,11 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const [override, setOverride] = useState<DestinationId | null>(null);
   const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
   const activeScope = scope && scope.path === pathname ? scope : null;
-  const runsheet = useLiveNavigation(readLiveNav, activeScope?.campus ?? null, activeScope?.serviceId, pathname);
+  const runsheet = useLiveNavigation(readLiveNav, activeScope?.campus ?? null, activeScope?.serviceId, pathname, activeScope?.discover === true);
   const destination = current === undefined ? (override ?? destinationFor(pathname)) : current;
   // A selected service whose scope matches this page makes Runsheet current, including the legacy
   // /runsheet path, where the destination alone would say Services.
-  const active = current === undefined && runsheet ? 'runsheet' : destination;
+  const active = current === undefined && runsheet && activeScope?.serviceId !== undefined ? 'runsheet' : destination;
   const railRunsheet = runsheet ?? RUNSHEET_TAB;
   // In the rail the Runsheet tab's own page makes its link current, even before a service is chosen.
   const railActive = current === undefined && override === null && !runsheet && isRunsheetTab(pathname) ? 'runsheet' : active;
@@ -198,7 +199,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
         </aside>
 
         <main id="main" ref={mainRef} tabIndex={-1} className="v3-main" data-leaving={leaving ? '' : undefined}>
-          {children}
+          <LiveServicesContext.Provider value={runsheet?.liveIds ?? NO_LIVE_IDS}>{children}</LiveServicesContext.Provider>
         </main>
 
         <nav className="v3-tabbar v3-chrome" data-runsheet-tab={runsheet ? '' : undefined} aria-label="Main">

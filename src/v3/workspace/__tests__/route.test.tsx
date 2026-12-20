@@ -127,7 +127,7 @@ describe('/services/[channelId]', () => {
       await open('42');
       expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
       expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Finish editing and return to reading' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^Earlier/ })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();

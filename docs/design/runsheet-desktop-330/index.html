@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runsheet Studio: desktop workspace and tighter timeline (design prototype)</title>
+<meta name="claude:search" content="A click-through design prototype of a church service runsheet app on desktop and phone. A review toolbar switches viewport, compare, text size, view and planner or viewer, and steps through an edit-and-back journey. Dark green app header over timeline rows of activities, with a spec page of layout rules.">
+<style>
+/* =====================================================================================
+   Runsheet Studio design prototype, issue favorchurch/runsheet.favor.church#330.
+   Simulated UX/UI only. Fixture data. No app code, services or business logic.
+   Tokens below are copied from src/v3/styles/tokens.css at 30ab914.
+   ===================================================================================== */
+@font-face{font-family:'Favor Sans';src:url('fonts/FavorSans.otf') format('opentype');font-weight:400;font-display:swap}
+@font-face{font-family:'Favor Sans';src:url('fonts/FavorSans-Bold.otf') format('opentype');font-weight:700;font-display:swap}
+@font-face{font-family:'Favorvetica';src:url('fonts/Favorvetica-Bold.otf') format('opentype');font-weight:700;font-display:swap}
+@font-face{font-family:'InterRS';src:url('fonts/Inter-Medium.woff2') format('woff2');font-weight:400;font-display:swap}
+@font-face{font-family:'InterRS';src:url('fonts/Inter-Bold.woff2') format('woff2');font-weight:700;font-display:swap}
+
+*,*::before,*::after{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#2a2d36;color:#e9ebf1;font:13px/1.4 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Arial,sans-serif;display:flex;flex-direction:column;min-height:100vh}
+
+/* ---------- design-review toolbar: not product UI ---------- */
+.rv-bar{flex:none;background:#14161c;border-bottom:1px solid #3a3e4b;padding:8px 12px;display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.rv-tag{font:700 11px/1 ui-monospace,Menlo,Consolas,monospace;letter-spacing:.08em;text-transform:uppercase;color:#14161c;background:#c9b8ff;padding:5px 7px;border-radius:3px}
+.rv-g{display:flex;align-items:center;gap:6px}
+.rv-g>span{font:11px/1 ui-monospace,Menlo,Consolas,monospace;color:#a4a9b8;text-transform:uppercase;letter-spacing:.05em}
+.rv-bar button,.rv-bar select{font:12px/1 ui-sans-serif,system-ui,Arial,sans-serif;color:#e9ebf1;background:#262a35;border:1px solid #4a4f5f;border-radius:4px;height:28px;padding:0 9px;cursor:pointer}
+.rv-bar button[aria-pressed='true']{background:#c9b8ff;border-color:#c9b8ff;color:#14161c;font-weight:700}
+.rv-bar button:hover:not([aria-pressed='true']),.rv-bar select:hover{background:#333847}
+.rv-bar :focus-visible{outline:2px solid #fff;outline-offset:2px}
+.rv-seg{display:inline-flex}
+.rv-seg button{border-radius:0;margin-left:-1px}
+.rv-seg button:first-child{border-radius:4px 0 0 4px;margin-left:0}
+.rv-seg button:last-child{border-radius:0 4px 4px 0}
+.rv-hist{flex:none;background:#1b1e26;border-bottom:1px solid #3a3e4b;padding:6px 12px;font:12px/1.4 ui-monospace,Menlo,Consolas,monospace;color:#a4a9b8;display:flex;flex-wrap:wrap;gap:4px 18px}
+.rv-hist b{color:#e9ebf1;font-weight:600}
+.rv-stage{flex:1;min-height:0;overflow:auto;padding:16px;display:flex;justify-content:center;align-items:flex-start}
+.rv-fit{flex:none;position:relative}
+.rv-frame{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff;box-shadow:0 0 0 1px #000,0 12px 40px rgba(0,0,0,.5);overflow:hidden}
+.rv-frame[data-bp='phone']{border-radius:18px}
+.rv-cap{font:11px/1.3 ui-monospace,Menlo,Consolas,monospace;color:#a4a9b8;margin:0 0 8px}
+
+/* ---------- Spec page (review document, not product UI) ---------- */
+.spec{width:100%;max-width:1080px;margin:0 auto;background:#fff;color:#14161c;padding:28px 32px 48px;border-radius:6px;font:14px/1.5 ui-sans-serif,system-ui,Arial,sans-serif}
+.spec h1{font-size:22px;margin:0 0 4px}
+.spec h2{font-size:16px;margin:28px 0 8px;padding-top:14px;border-top:1px solid #d5d8e0}
+.spec p,.spec li{margin:4px 0}
+.spec ul{padding-left:20px;margin:6px 0}
+.spec table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}
+.spec th,.spec td{border:1px solid #d5d8e0;padding:5px 8px;text-align:left;vertical-align:top}
+.spec th{background:#f1f2f6;font-weight:600}
+.spec code{font:12px ui-monospace,Menlo,Consolas,monospace;background:#f1f2f6;padding:1px 4px;border-radius:3px}
+.spec .muted{color:#5b6070}
+.spec .oos{background:#fff7e0}
+.st-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;margin:10px 0}
+.st-cell{border:1px solid #d5d8e0;border-radius:6px;overflow:hidden}
+.st-cell>div:first-child{display:grid;place-items:center;min-height:76px;padding:12px}
+.st-cell>div:last-child{font:11px/1.3 ui-monospace,Menlo,Consolas,monospace;color:#5b6070;padding:5px 8px;border-top:1px solid #d5d8e0;background:#f7f8fa}
+
+/* =====================================================================================
+   PRODUCT UI (.rs stands in for the app's .v3 root)
+   ===================================================================================== */
+.rs{
+  --bg:#e8eee5;--sunk:#d8e2d4;--surface:#fff;--ink:#121411;--muted:#485347;--rule:#c6d1c1;--rule-2:#8e9c88;
+  --accent:#f45500;--accent-text:#a53400;--link:#005f79;--focus:#005eb8;--ok:#24583f;--warn:#8a4b00;--bad:#a8261c;
+  --nav-bg:#18291f;--nav-ink:#eef3ea;--nav-muted:#a7b9a8;--nav-cur:#284033;--focus-on-dark:#9cc8ff;--warn-on-dark:#ffc46b;
+  --cmp-hl:#ffe680;--cmp-hl-line:inset 0 -1px 0 #8f6a00;--cmp-len-ink:#5f6a5e;--cmp-lab-bg:#f1f5ef;
+  --shadow:0 6px 24px rgba(24,41,31,.16),0 1px 2px rgba(24,41,31,.12);
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;--s6:32px;--s7:48px;--r1:6px;--r2:12px;
+  --touch:44px;--ic:20px;--ic-s:16px;--ring:3px;--ring-offset:2px;--mark:3px;--tab-h:60px;
+  --ts:13px;--tm:15px;--tb:16px;--tl:18px;--txl:22px;
+  --f-ui:'Favor Sans',Arial,sans-serif;--f-display:'Favorvetica',Arial,sans-serif;--f-num:'InterRS',Inter,Arial,sans-serif;
+  --tc:1;--row-pad:8px;--row-gap:12px;--gut:24px;
+  --rail-w:240px;--side-w:320px;
+  position:absolute;inset:0;background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--f-ui);font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased;
+  display:grid;grid-template-columns:var(--rail-w) minmax(0,1fr);grid-template-rows:minmax(0,1fr);
+}
+.rs[data-rail='min']{--rail-w:72px}
+.rs[data-bp='phone']{display:flex;flex-direction:column;--gut:16px}
+/* text size: row padding and gap per step (the tightening) */
+.rs[data-size='-3']{--tc:.625;--row-pad:5px;--row-gap:8px}
+.rs[data-size='-2']{--tc:.75;--row-pad:6px;--row-gap:9px}
+.rs[data-size='-1']{--tc:.875;--row-pad:7px;--row-gap:10px}
+.rs[data-size='0']{--tc:1;--row-pad:8px;--row-gap:12px}
+.rs[data-size='1']{--tc:1.125;--row-pad:8px;--row-gap:12px}
+.rs[data-size='2']{--tc:1.25;--row-pad:9px;--row-gap:12px}
+.rs[data-size='3']{--tc:1.5;--row-pad:10px;--row-gap:12px}
+:where(.rs) button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:where(.rs) a{color:var(--link);text-underline-offset:3px}
+:where(.rs) :is(h1,h2,p,ul,ol,dl,dd){margin:0;padding:0}
+:where(.rs) ul{list-style:none}
+:where(.rs) :focus-visible{outline:var(--ring) solid var(--focus);outline-offset:var(--ring-offset);border-radius:var(--r1)}
+:where(.rs) svg{flex:none;display:block}
+.ic{width:20px;height:20px}.ic-s{width:16px;height:16px}.ic-l{width:24px;height:24px}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.muted{color:var(--muted)}
+
+/* ---------- rail (unchanged product chrome; collapse icon beside the logo) ---------- */
+.rail{display:flex;flex-direction:column;background:var(--nav-bg);color:var(--nav-ink);padding:var(--s5) var(--s3) var(--s4);overflow:hidden;--focus:var(--focus-on-dark)}
+.rs[data-bp='phone'] .rail{display:none}
+.brand-row{display:flex;align-items:center;gap:var(--s1);padding:0 0 var(--s5) var(--s1);justify-content:space-between}
+.brand{display:flex;align-items:center;gap:var(--s2);min-width:0}
+.brand img,.brand svg{width:40px;height:40px}
+.brand-word{font:700 22px/1 var(--f-display);letter-spacing:-.01em;white-space:nowrap}
+.brand-sub{display:block;margin-top:2px;font:400 15px/1 var(--f-ui);color:var(--nav-muted)}
+.rail-tog{display:grid;place-items:center;width:44px;height:44px;border-radius:var(--r1);color:var(--nav-muted)}
+.rail-tog:hover,.tab:hover{background:var(--nav-cur);color:var(--nav-ink)}
+.rs[data-rail='min'] .brand-word,.rs[data-rail='min'] .tab span,.rs[data-rail='min'] .me-t{display:none}
+.rs[data-rail='min'] .brand-row{flex-direction:column;padding-left:0}
+.nav{display:grid;gap:2px}
+.tab{position:relative;display:flex;align-items:center;gap:var(--s3);min-height:44px;padding:0 var(--s3);font-size:16px;border-radius:var(--r1);color:var(--nav-muted);width:100%}
+.tab[aria-current='page']{color:var(--nav-ink);font-weight:700;background:var(--nav-cur)}
+.tab[aria-current='page']::before{content:'';position:absolute;top:10px;bottom:10px;left:0;width:3px;border-radius:2px;background:var(--accent)}
+.me{margin-top:auto;display:flex;gap:var(--s3);align-items:center;padding:var(--s2);min-height:56px}
+.me-n{display:block;font-weight:700;font-size:15px;line-height:1.3}.me-c{display:block;font-size:13px;color:var(--nav-muted);line-height:1.3}
+.avatar{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--ink);font-size:13px;font-weight:700;background:var(--surface);flex:none}
+.rail .avatar{background:transparent;border-color:var(--nav-ink)}
+.avatar-s{width:24px;height:24px;border-color:var(--rule-2);font-size:10px}
+.presence{display:flex}.presence .avatar+.avatar{margin-left:-6px}
+
+/* ---------- main column ---------- */
+.main{position:relative;display:flex;flex-direction:column;min-width:0;min-height:0;height:100%;overflow:hidden}
+.rs[data-bp='phone'] .main{flex:1}
+
+/* ---------- header: two bars at every width (NEW on desktop) ---------- */
+.top{flex:none;background:var(--bg);border-bottom:1px solid var(--ink);position:relative;z-index:5}
+.bar1{display:flex;align-items:center;gap:var(--s2);height:60px;padding:0 var(--s5) 0 var(--s3)}
+.bar2{display:flex;align-items:center;gap:var(--s2);height:48px;padding:0 var(--s5);border-top:1px solid var(--rule)}
+.ttl{min-width:0;flex:1}
+.ttl h1{font:700 22px/1.2 var(--f-ui);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ttl p{font-size:13px;color:var(--muted);line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sync{display:inline-flex;align-items:center;gap:var(--s1);min-height:44px;padding:0 var(--s2);font-size:13px;color:var(--muted);white-space:nowrap}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:var(--s2);min-height:44px;min-width:44px;padding:0 var(--s4);border:1px solid var(--ink);border-radius:var(--r1);font-size:15px;font-weight:700;line-height:1.2;white-space:nowrap}
+.btn:hover{background:var(--sunk)}
+.btn:active{background:var(--rule)}
+.btn-icon{width:44px;padding:0;border-color:transparent}
+.btn-primary:hover{background:#2c3a30}
+.btn-primary{background:var(--ink);color:var(--bg)}
+.btn-danger{border-color:var(--bad);color:var(--bad)}
+.btn-s{min-height:36px;font-size:13px;padding:0 var(--s3)}
+.gap{flex:1;min-width:0}
+/* compare chips: "10AM with [4PM]" (shipped) */
+.quick{display:flex;align-items:center;gap:var(--s2);white-space:nowrap}
+.quick-l{font-size:15px;color:var(--muted)}.quick-l b{color:var(--ink)}
+.qt{position:relative;display:inline-flex;align-items:center;gap:var(--s1);height:36px;padding:0 var(--s3);border:1px solid var(--muted);border-radius:var(--r1);font-size:15px;font-weight:700;line-height:1}
+.qt::after{content:'';position:absolute;inset:-4px 0}
+.qt svg{width:14px;height:14px;display:none}
+.qt[aria-pressed='true']{border-color:var(--ink);background:var(--ink);color:var(--surface);padding-left:var(--s2)}
+.qt[aria-pressed='true'] svg{display:block}
+.qt:hover:not([aria-pressed='true']){background:var(--sunk)}
+/* Timeline / Bulk edit icons (shipped) and the details toggle (NEW) */
+.lay{display:flex;gap:var(--s1)}
+.li{display:grid;place-items:center;width:40px;height:40px;border:1px solid transparent;border-radius:var(--r1)}
+.li[aria-pressed='true']{border-color:var(--muted);background:var(--sunk)}
+.li:hover:not([aria-pressed='true']),.li.is-hover{background:var(--sunk)}
+.li:active,.li.is-active{background:var(--rule)}
+.bar-div{width:1px;height:24px;background:var(--rule-2);margin:0 var(--s1)}
+.det{display:inline-flex;align-items:center;gap:var(--s2);height:40px;min-width:40px;justify-content:center;padding:0 var(--s2);border:1px solid transparent;border-radius:var(--r1);font-size:13px;color:var(--muted);white-space:nowrap}
+.det svg{color:var(--ink)}
+.det b{color:var(--ink);font-weight:700}
+.det[aria-pressed='true']{border-color:var(--muted);background:var(--sunk)}
+.det:hover:not([aria-pressed='true']),.det.is-hover{background:var(--sunk)}
+.det:active,.det.is-active{background:var(--rule)}
+.det .warn{color:var(--warn);font-weight:700}
+/* phone: deep green header, as shipped in #328 */
+.rs[data-bp='phone'] .top{--ink:var(--nav-ink);--muted:var(--nav-muted);--sunk:var(--nav-cur);--rule:var(--nav-cur);--focus:var(--focus-on-dark);--warn:var(--warn-on-dark);background:var(--nav-bg);color:var(--nav-ink);border-bottom-color:var(--nav-bg)}
+.rs[data-bp='phone'] .bar1{height:61px;padding:0 var(--s2) 0 var(--s1)}
+.rs[data-bp='phone'] .bar1 .btn-icon:hover{background:var(--nav-cur)}
+.rs[data-bp='phone'] .ttl h1{font-size:18px}
+.rs[data-bp='phone'] .bar2{height:67px;padding:0 var(--s2) 0 var(--s3);overflow-x:auto;scrollbar-width:none}
+.rs[data-bp='phone'] .qt{height:40px}
+.rs[data-bp='phone'] .qt[aria-pressed='true']{color:var(--nav-bg)}
+.rs[data-bp='phone'] .li{width:44px;height:44px}
+.rs[data-bp='phone'] .top .avatar-s{background:var(--nav-ink);color:var(--nav-bg);border-color:var(--nav-bg)}
+.rs[data-bp='phone'] .share-l,.rs[data-bp='phone'] .share{display:none}
+
+/* ---------- body ---------- */
+.body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr)}
+.rs[data-side='open'] .body{grid-template-columns:minmax(0,1fr) var(--side-w)}
+.scr{min-width:0;min-height:0;overflow-y:auto;overflow-x:hidden;position:relative;background:var(--bg)}
+.side{border-left:1px solid var(--rule);overflow:auto;background:var(--bg)}
+.ctx{padding:var(--s4) var(--s5);border-bottom:1px solid var(--rule)}
+.ctx h2{font-size:16px;font-weight:700;display:flex;gap:var(--s2);align-items:center;margin-bottom:var(--s2)}
+.ctx h2 .n{font-weight:400;color:var(--muted);font-size:15px}
+.ctx-link{display:flex;align-items:center;gap:var(--s1);font-size:13px;color:var(--muted);margin-bottom:var(--s2)}
+.roles li{display:grid;grid-template-columns:minmax(0,11fr) minmax(0,9fr);gap:var(--s3);padding:var(--s2) 0;border-top:1px solid var(--rule);font-size:15px;align-items:center;min-height:44px}
+.roles .r{color:var(--muted)}
+.roles .n{font-weight:700;overflow-wrap:anywhere}
+.roles .unfilled{color:var(--warn);font-weight:700}
+.files li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:var(--s2);align-items:center;min-height:44px;border-top:1px solid var(--rule);font-size:15px}
+.files a{display:flex;align-items:center;gap:var(--s2);min-height:44px;min-width:0}
+.files a span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* disclosures above the timeline under 1180 (shipped) */
+.disc{border-bottom:1px solid var(--rule)}
+.disc-h{display:flex;width:100%;align-items:center;gap:var(--s3);min-height:52px;padding:var(--s2) var(--gut);font-size:15px}
+.disc-h:hover{background:var(--sunk)}
+.disc-h:focus-visible,.earlier button:focus-visible{outline-offset:-3px}
+.disc-h b{font-weight:700}
+.disc-h .chev{margin-left:auto}
+.disc[data-open='true'] .chev{transform:rotate(180deg)}
+.disc-b{padding:0 var(--gut) var(--s4)}
+.disc .roles li{grid-template-columns:minmax(0,1fr);gap:2px;min-height:0}
+.disc .roles .r{font-size:13px}.disc .roles .n{font-weight:400}
+
+/* ---------- strips ---------- */
+.now{display:flex;align-items:center;gap:var(--s2);padding:0 var(--gut);min-height:36px;font-size:13px;line-height:1.4;color:var(--muted);background:var(--sunk);border-bottom:1px solid var(--rule)}
+.earlier{background:var(--sunk);border-bottom:1px solid var(--rule)}
+.earlier button{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:44px;padding:0 var(--gut);font-size:13px;color:var(--muted)}
+.earlier b{color:var(--ink)}
+.earlier .tog{margin-left:auto;color:var(--link);font-weight:700;text-decoration:underline;text-underline-offset:3px}
+/* NEW desktop column labels above the wide rows */
+.cols{display:grid;grid-template-columns:var(--time-col) minmax(0,5fr) minmax(0,6fr) var(--ic);column-gap:var(--row-gap);padding:var(--s1) var(--gut);border-bottom:1px solid var(--rule);background:var(--bg);position:sticky;top:0;z-index:2;font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);line-height:1.5}
+
+/* ---------- timeline list: content type scales with --tc ---------- */
+.list{--t-xs:calc(12px*var(--tc));--t-s:calc(13px*var(--tc));--t-m:calc(15px*var(--tc));--t-b:calc(16px*var(--tc));
+  --time-col:max(58px,calc(92px*var(--tc)));font-size:var(--t-b);word-spacing:-.05em}
+.rs[data-bp='phone'] .list{--time-col:max(56px,calc(80px*var(--tc)))}
+.rs[data-font='inter'] .list,.rs[data-font='inter'] .cmp-tb tbody{--f-ui:var(--f-num);font-family:var(--f-ui);word-spacing:0;letter-spacing:-.006em}
+.cols{--time-col:max(58px,calc(92px*var(--tc)))}
+.act{border-bottom:1px solid var(--rule);background:var(--surface)}
+.act.past{background:var(--sunk)}
+.act.past .a-start,.act.past .a-title,.act.past .a-ppl,.act.past .a-note{color:var(--muted)}
+/* THE ROW. Was: padding 12px, min-height 64px at every size. Now: padding from --row-pad, no min-height. */
+.act-h{display:grid;grid-template-columns:var(--time-col) minmax(0,1fr) var(--ic);column-gap:var(--row-gap);width:100%;padding:var(--row-pad) var(--gut);align-items:start}
+.act-h:hover{background:var(--sunk)}
+.act-h:focus-visible{outline-offset:-2px}
+.wide .act-h{grid-template-columns:var(--time-col) minmax(0,5fr) minmax(0,6fr) var(--ic)}
+.a-main,.a-notes{display:block;min-width:0}
+.a-time{line-height:1.25}
+.a-start{display:block;font-family:var(--f-num);font-weight:700;font-size:var(--t-b);white-space:nowrap}
+.a-ap{font-size:max(12px,var(--t-xs));font-weight:400;color:var(--muted);line-height:1}
+.a-dur{display:block;font-size:max(12px,var(--t-s));color:var(--muted);white-space:nowrap}
+.a-title{display:block;font-weight:700;font-size:var(--t-b);line-height:1.25;overflow-wrap:anywhere}
+.a-key{display:inline-block;margin-left:var(--s1);padding:0 6px;border:1px solid var(--rule-2);border-radius:var(--r1);font-size:var(--t-xs);font-weight:700;line-height:1.35;white-space:nowrap;vertical-align:1px}
+.a-ppl{display:block;font-size:var(--t-m);line-height:1.3}
+.a-sub{display:block;font-size:max(12px,var(--t-s));color:var(--muted);line-height:1.35;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.a-note{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;font-size:var(--t-m);line-height:1.35;color:var(--ink)}
+.a-note.gen{-webkit-line-clamp:2;font-size:max(12px,var(--t-s))}
+.a-note b{font-weight:700;color:var(--ink)}
+.a-teams{display:block;font-size:max(12px,var(--t-s));line-height:1.35;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.a-none{font-size:var(--t-m);line-height:1.35;color:var(--cmp-len-ink)}
+.chev{color:var(--muted);width:20px;height:20px;margin-top:calc((var(--t-b,16px)*1.25 - 20px)/2)}
+.act[data-open='true'] .act-h .chev{transform:rotate(180deg)}
+.act-b{padding:var(--s1) var(--gut) var(--s4) calc(var(--gut) + var(--time-col) + var(--row-gap));display:grid;gap:var(--s3)}
+.wide .act-b{grid-template-columns:repeat(2,minmax(0,1fr));column-gap:var(--s5)}
+.wide .act-b .acts{grid-column:1/-1}
+.lab{font-size:12px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.prose{font-size:var(--t-m);line-height:1.4;overflow-wrap:anywhere}
+.prose ul{list-style:disc;padding-left:1.3em}
+.acts{display:flex;flex-wrap:wrap;gap:var(--s2)}
+.add{padding:var(--s3) var(--gut)}
+.end{padding:var(--s3) var(--gut) 120px;font-size:13px;color:var(--muted)}
+.empty{padding:var(--s5) var(--gut);color:var(--muted);max-width:560px}
+.empty b{display:block;color:var(--ink);margin-bottom:var(--s1)}
+.empty .btn{margin-top:var(--s3);color:var(--ink)}
+.sk li{display:grid;grid-template-columns:92px minmax(0,1fr);gap:12px;padding:8px var(--gut);border-bottom:1px solid var(--rule);background:var(--surface)}
+.wide.sk li{grid-template-columns:92px minmax(0,5fr) minmax(0,6fr)}
+.sk i{display:block;background:var(--sunk);border-radius:4px;height:16px;animation:pulse 1.6s ease-in-out infinite alternate}
+.sk i+i{height:12px;margin-top:8px}
+@keyframes pulse{to{opacity:.55}}
+
+/* ---------- compare (shipped behaviour; NEW heading with the Edit icon; fills desktop width) ---------- */
+.cmp{background:var(--surface);min-height:100%}
+.strip{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--s1) var(--s3);padding:var(--s2) var(--gut);background:var(--sunk);font-size:13px;line-height:1.4;color:var(--muted)}
+.strip b{color:var(--ink)}
+.hl,.cmp-tb ins{padding:0 2px;border-radius:2px;background:var(--cmp-hl);box-shadow:var(--cmp-hl-line);color:var(--ink);text-decoration:none;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+.cmp-tb{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}
+.cmp-tb col.f{width:132px}
+.rs[data-bp='phone'] .cmp-tb col.f{width:84px}
+.cmp-tb thead th{padding:var(--s2) var(--s3);border-left:1px solid var(--rule);border-bottom:1px solid var(--ink);background:var(--bg);font-weight:400;line-height:1.3;text-align:left;vertical-align:top}
+.cmp-tb thead th.f{border-left:0}
+.cmp-tb tbody{--t-xs:calc(12px*var(--tc));--t-s:calc(13px*var(--tc));--t-m:calc(15px*var(--tc));--t-b:calc(16px*var(--tc));font-size:var(--t-b);word-spacing:-.05em}
+.cmp-head{display:flex;align-items:center;gap:var(--s1);min-height:36px}
+.cmp-n{font-family:var(--f-num);font-size:18px;font-weight:700;line-height:1.2}
+.cmp-s{display:block;font-size:13px;color:var(--muted)}
+.cmp-cur{font-size:12px;color:var(--muted);margin-left:var(--s2);white-space:nowrap}
+.rs[data-bp='phone'] .cmp-cur{display:none}
+/* THE EDIT ICON: 32px quiet icon button beside the time, 44px hit area */
+.cmp-edit{position:relative;display:grid;place-items:center;width:32px;height:32px;border-radius:var(--r1);color:var(--muted)}
+.cmp-edit::after{content:'';position:absolute;inset:-6px}
+.cmp-edit svg{width:18px;height:18px}
+.cmp-edit:hover,.cmp-edit.is-hover{background:var(--sunk);color:var(--ink)}
+.cmp-edit:active,.cmp-edit.is-active{background:var(--rule);color:var(--ink)}
+.cmp-edit.is-focus{outline:var(--ring) solid var(--focus);outline-offset:var(--ring-offset)}
+[data-tip]::before{content:attr(data-tip);position:absolute;left:50%;top:calc(100% + 6px);transform:translateX(-50%);z-index:9;padding:4px 8px;border-radius:4px;background:var(--ink);color:var(--bg);font:400 12px/1.3 var(--f-ui);white-space:nowrap;opacity:0;pointer-events:none}
+[data-tip]:hover::before,[data-tip]:focus-visible::before,[data-tip].is-tip::before{opacity:1;transition:opacity 0s .4s}
+[data-tip]:focus-visible::before,[data-tip].is-tip::before{transition:none}
+[data-tip-side='left']::before{left:auto;right:0;transform:none}
+[data-tip-side='right']::before{left:0;transform:none}
+.rs.rs-inline{position:static;display:grid;grid-template-columns:none;place-items:center;min-height:76px;padding:12px}
+.band th{padding:0;border-top:1px solid var(--rule-2);background:var(--bg);text-align:left}
+.cmp-tb tbody tr.band:first-child th{border-top:0}
+.band div{display:flex;align-items:baseline;gap:var(--s2);padding:var(--s3) var(--gut) 0;position:relative}
+.band .tt{font-size:var(--t-b);font-weight:700;line-height:1.25}
+.band .tag{margin-left:auto;font-size:13px;font-weight:700;color:var(--warn);white-space:nowrap;display:inline-flex;gap:4px;align-items:center}
+/* where you were: the band you left from carries an accent mark for 4 s after Back */
+.band.mark div::before{content:'';position:absolute;left:0;top:var(--s2);bottom:calc(var(--s2) * -3);width:4px;border-radius:0 2px 2px 0;background:var(--accent-text)}
+.band.mark .tt::after{content:'You were here';margin-left:var(--s2);font-size:12px;font-weight:700;color:var(--accent-text);white-space:nowrap}
+.when td{padding:3px var(--s3) var(--s2);background:var(--bg);vertical-align:baseline}
+.when td.len{padding-left:var(--gut);font-size:max(12px,var(--t-s));color:var(--cmp-len-ink);white-space:nowrap}
+.when td.at{font-family:var(--f-num);font-size:var(--t-m);white-space:nowrap}
+.at-a{position:relative;color:inherit;text-decoration:underline;text-decoration-color:var(--rule-2);text-decoration-thickness:1px;text-underline-offset:3px;cursor:pointer}
+.at-a::after{content:'';position:absolute;inset:-11px -8px}
+.at-a:hover{text-decoration-color:currentColor}
+.fr th,.fr td{padding:var(--s2) var(--s3);border-top:1px solid var(--rule);background:var(--surface);line-height:1.4;text-align:left;vertical-align:top;font-size:var(--t-m);overflow-wrap:anywhere}
+.fr td{border-left:1px solid var(--rule)}
+.fr th.f{padding-left:var(--gut);background:var(--cmp-lab-bg);font-size:13px;line-height:1.3;color:var(--muted);font-weight:700}
+.fr td ul{list-style:disc;padding-left:1.2em}
+.fr td.none{color:var(--cmp-len-ink)}
+.fr td.miss{color:var(--cmp-len-ink);background:repeating-linear-gradient(135deg,var(--surface) 0 7px,var(--cmp-lab-bg) 7px 8px)}
+.cmp-end{height:120px;background:var(--bg)}
+
+/* ---------- floating controls (shipped): View eye bottom centre, Aa bottom right ---------- */
+.fab{position:absolute;bottom:var(--s5);z-index:6}
+.rs[data-bp='phone'] .fab{bottom:var(--s3)}
+.fab-eye{left:calc((100% - var(--fab-side,0px))/2);transform:translateX(-50%)}
+.fab-aa{right:calc(var(--fab-side,0px) + var(--s5))}
+.rs[data-bp='phone'] .fab-aa{right:var(--s3)}
+.eye{position:relative;display:grid;place-items:center;width:44px;height:44px;border-radius:999px;background:var(--ink);color:var(--bg);box-shadow:var(--shadow)}
+.eye .dot{position:absolute;top:4px;right:4px;width:10px;height:10px;border:2px solid var(--ink);border-radius:50%;background:var(--accent)}
+.aa{display:grid;place-items:center;width:44px;height:44px;border:1px solid var(--ink);border-radius:50%;background:var(--surface);box-shadow:var(--shadow);font-family:var(--f-num);font-weight:700;line-height:1}
+.pop{--ink:#121411;--muted:#485347;--sunk:#d8e2d4;--rule:#c6d1c1;--focus:#005eb8;--warn:#8a4b00;position:absolute;z-index:8;min-width:200px;padding:var(--s1);border:1px solid var(--ink);border-radius:var(--r2);background:var(--surface);color:var(--ink);box-shadow:var(--shadow)}
+.pop-up{bottom:calc(100% + 8px);left:50%;transform:translateX(-50%)}
+.pop-aa{bottom:calc(100% + 8px);right:0;width:300px;padding:var(--s4)}
+.pop-more{top:100%;right:0}
+.opt{display:flex;align-items:center;gap:var(--s2);width:100%;min-height:44px;padding:0 var(--s3);border-radius:var(--r1);font-size:15px;white-space:nowrap}
+.opt:hover{background:#d8e2d4}
+.opt[aria-checked='true']{font-weight:700}
+.opt .ck{margin-left:auto;visibility:hidden}.opt[aria-checked='true'] .ck{visibility:visible}
+.opt.danger{color:#a8261c}
+.pop-cap{padding:var(--s2) var(--s3) var(--s1);font-size:13px;color:#485347}
+.tc-l{margin:var(--s3) 0 var(--s2);font-size:13px;font-weight:700;color:#485347}
+.tc-row{display:flex;gap:var(--s2);align-items:center}
+.tc-row button{flex:1;display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid #121411;border-radius:var(--r1);font-size:15px;font-weight:700}
+.tc-row button[aria-pressed='true']{background:#121411;color:#fff}
+.tc-row button[aria-disabled='true']{opacity:.35;cursor:not-allowed}
+.tc-row .sz{flex:none;width:56px}.tc-n{flex:1;text-align:center;font-size:15px}
+.menu-wrap{position:relative}
+
+/* ---------- phone tab bar (shipped) ---------- */
+.tabbar{display:none}
+.rs[data-bp='phone'] .tabbar{--focus:var(--focus-on-dark);flex:none;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));height:var(--tab-h);background:var(--nav-bg);position:relative;z-index:7}
+.tabbar .tab{flex-direction:column;justify-content:center;gap:2px;padding:0;font-size:12px;line-height:1.2;border-radius:0;background:transparent}
+.tabbar .tab[aria-current='page']::before{top:0;bottom:auto;left:50%;width:32px;height:3px;margin-left:-16px}
+
+/* ---------- stubs and notes ---------- */
+.stub{padding:var(--s5) var(--gut);max-width:720px}
+.stub h2{font:700 28px/1.05 var(--f-display);margin-bottom:var(--s4)}
+.stub .card{display:flex;align-items:center;gap:var(--s3);width:100%;min-height:64px;padding:var(--s3) var(--s4);border:1px solid var(--rule);border-radius:var(--r2);background:var(--surface);margin-bottom:var(--s2)}
+.stub .card:hover{border-color:var(--ink)}
+.stub .card b{font-family:var(--f-num)}
+.oos-note{margin:var(--s5) var(--gut);padding:var(--s3);border:1px dashed var(--rule-2);border-radius:var(--r1);font-size:13px;color:var(--muted);max-width:640px}
+.toast{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);z-index:9;background:var(--ink);color:var(--bg);padding:var(--s2) var(--s4);border-radius:var(--r1);font-size:13px;white-space:nowrap;box-shadow:var(--shadow)}
+@media (prefers-reduced-motion:reduce){.sk i{animation:none}.chev{transition:none}}
+</style>
+</head>
+<body>
+<div class="rv-bar" id="rvbar" role="toolbar" aria-label="Design review controls (not product UI)">
+  <span class="rv-tag">Design review</span>
+  <div class="rv-g"><span>Page</span><div class="rv-seg"><button data-rv="page:app">Prototype</button><button data-rv="page:spec">Spec and states</button></div></div>
+  <div class="rv-g"><span>Viewport</span><div class="rv-seg"><button data-rv="vp:1440">Desktop 1440</button><button data-rv="vp:1280">Desktop 1280</button><button data-rv="vp:1024">Desktop 1024</button><button data-rv="vp:390">Phone 390</button></div></div>
+  <div class="rv-g"><span>Right column</span><div class="rv-seg"><button data-rv="side:1">Open</button><button data-rv="side:0">Collapsed</button></div></div>
+  <div class="rv-g"><span>Compare</span><div class="rv-seg"><button data-rv="cmp:0">Off</button><button data-rv="cmp:1">On</button></div></div>
+  <div class="rv-g"><span>Text size</span><select id="rv-size" aria-label="Text size"></select></div>
+  <div class="rv-g"><span>View</span><select id="rv-view" aria-label="View"></select></div>
+  <div class="rv-g"><span>Role</span><div class="rv-seg"><button data-rv="role:planner">Planner</button><button data-rv="role:viewer">Viewer</button></div></div>
+  <div class="rv-g"><span>Data</span><div class="rv-seg"><button data-rv="data:loaded">Loaded</button><button data-rv="data:loading">Loading</button><button data-rv="data:empty">Empty</button></div></div>
+  <div class="rv-g"><button data-rv="journey">Play journey step</button><button data-rv="reset">Reset</button></div>
+</div>
+<div class="rv-hist" id="rvhist" aria-live="polite"></div>
+<div class="rv-stage" id="stage"></div>
+<script>
+'use strict';
+/* Fixture data and simulated interactions only. Names are fictional. */
+var SIZES=[
+ {id:-3,scale:.625,name:'Smallest',pad:5,gap:8},{id:-2,scale:.75,name:'Smaller',pad:6,gap:9},
+ {id:-1,scale:.875,name:'Small',pad:7,gap:10},{id:0,scale:1,name:'Default',pad:8,gap:12},
+ {id:1,scale:1.125,name:'Large',pad:8,gap:12},{id:2,scale:1.25,name:'Larger',pad:9,gap:12},
+ {id:3,scale:1.5,name:'Largest',pad:10,gap:12}];
+var VIEWS=[{id:'all',label:'All'},{id:'platform',label:'Platform',f:'mc',fl:'MC talking points'},{id:'band',label:'Band',f:'band'},
+ {id:'screens',label:'Screens',f:'screens'},{id:'broadcast',label:'Broadcast',f:'broadcast'},{id:'lighting',label:'Lighting',f:'lighting'},{id:'audio',label:'Audio',f:'audio'}];
+var FIELDS=[['people','People'],['song','Songs'],['key','Key'],['mc','MC talking points'],['band','Band'],['screens','Screens'],['broadcast','Broadcast'],['lighting','Lighting'],['audio','Audio']];
+var TEAMS=['band','screens','broadcast','lighting','audio'];
+var BASE=[
+ {id:'huddle',t:'Runsheet Huddle',d:15,mc:'- 2 services, Christmas Colours Sunday\n- Communion, Fam Cam and conference announcement\n- 940 chairs out, 300 on standby'},
+ {id:'allin',t:'All-In Huddle',d:15,people:'Juno Almazan',audio:'Handheld 3 for the huddle lead'},
+ {id:'doors',t:'Doors Open',d:21,screens:'Welcome loop on LED wall and side screens',audio:'Walk-in playlist at conversation level',lighting:'House at 80%, warm stage wash'},
+ {id:'preroll',t:'Pre-roll Starts',d:9,screens:'9-minute countdown, then service bumper',broadcast:'Stream goes live on the bumper',lighting:'House down to 40% at 2:00'},
+ {id:'fast',t:'Fast Songs',d:15,people:'Lia Montero',band:'Full band, click and tracks from the top'},
+ {id:'hope',t:'Hope Has Come',d:0,key:'Eb',song:'Hope Has Come (medley)',people:'Lia Montero, Kiko Dela Paz',band:'Keys and tracks lead the intro, EG1 lifts the turnaround',audio:'- Keys, tracks, EGs and drums driven song\n- Strong vocals all the way through\n- Up EG1 on intro lines\n- Punchy drums balanced with bass',lighting:'Fast chases, white and amber',screens:'Lyrics lower third, IMAG on choruses'},
+ {id:'joy',t:'Joy To The World',d:0,key:'B',song:'Joy To The World',people:'Rafa Belmonte',band:'Four on the floor, brass stabs from tracks',audio:'Brass track up 2 dB in the choruses',lighting:'Red and green sweep on the downbeat',screens:'Lyrics full screen with snow loop'},
+ {id:'mc1',t:'MC1 Welcome',d:3,people:'Amihan Cruz',mc:'- Welcome first-timers, point to the Connect booth\n- Christmas Colours photo wall is open after service',audio:'Handheld 1, pad under from keys',broadcast:'Lower third: Amihan Cruz, MC'},
+ {id:'slow',t:'Slow Songs',d:12,people:'Lia Montero',band:'Drop to keys and acoustic for the first verse'},
+ {id:'still',t:'Still The Same',d:0,key:'D',song:'Still The Same',people:'Lia Montero',audio:'Acoustic forward, BVs wide',lighting:'Deep blue wash, slow fades',screens:'Lyrics lower third'},
+ {id:'mercy',t:'Morning Mercy',d:0,key:'G',song:'Morning Mercy',people:'Kiko Dela Paz',band:'Build from verse 2, full band at the bridge',audio:'Ride the lead vocal on the bridge',lighting:'Warm white build with the bridge'},
+ {id:'communion',t:'Communion',d:6,people:'Ps Dario Valdez',mc:'- Elements are at the doors and the front\n- Invite everyone to hold until we take it together',lighting:'Warm wash, house at 30%',audio:'Headset 1, keys pad in G',screens:'Communion slide, no lyrics'},
+ {id:'offering',t:'Offering',d:5,people:'Amihan Cruz',mc:'- Giving moment, online and in the room',broadcast:'Giving QR overlay for 90 seconds',screens:'Giving slide with QR'},
+ {id:'news',t:'Announcements Video',d:4,screens:'Play "Favor News, Dec 20"',audio:'Video audio at -6 dB, mute handhelds',broadcast:'Take the video feed full frame'},
+ {id:'famcam',t:'Fam Cam',d:3,people:'Amihan Cruz',broadcast:'Roaming camera 3 to LED wall',screens:'Fam Cam frame overlay',mc:'- Three families, keep it under three minutes'},
+ {id:'preach',t:'Preaching: Room For More',d:40,people:'Ps Dario Valdez',screens:'Sermon slides, clicker with the preacher',audio:'Headset 1, backup handheld on the lectern',lighting:'Preach look, house at 50%',broadcast:'Sermon lower thirds, scripture overlays'},
+ {id:'altar',t:'Response',d:7,people:'Ps Dario Valdez, Lia Montero',band:'Keys pad in A, band joins softly on cue',lighting:'Soft blue, no movement',audio:'Bring BVs in under the preacher'},
+ {id:'reprise',t:'Joy To The World (reprise)',d:4,key:'B',song:'Joy To The World',people:'Rafa Belmonte',band:'Straight in from the last chorus',lighting:'Full colour, house up to 60%'},
+ {id:'mc2',t:'MC2 Send-off',d:3,people:'Amihan Cruz',mc:'- Thank the teams\n- See you at Christmas Eve, 6 PM',audio:'Handheld 1'},
+ {id:'post',t:'Post-service Playlist',d:8,audio:'Walk-out playlist',screens:'Christmas Eve invite loop',lighting:'House at 100%'},
+ {id:'debrief',t:'Team Debrief',d:10,people:'Juno Almazan',mc:'- Wins, fixes, handover notes'}
+];
+/* What the 4PM service changes. null means the activity is not in that service. */
+var PM={
+ huddle:{mc:'- 2 services, Christmas Colours Sunday\n- Communion and Fam Cam'},
+ allin:{people:'Pio Sandoval'},
+ hope:{people:'Nika Soriano',audio:'- Electric guitar and tracks driven song, full punchy drums\n- Balance tracks with band and full BVs throughout\n- Strong vocals all the way through\n- Up EGs in the second verse'},
+ joy:{key:'Bb',people:'Tomas Ilagan'},
+ famcam:null,
+ preach:{d:35},
+ debrief:{people:'Pio Sandoval'}
+};
+var SVC={'10':{name:'10AM',time:'10:00 AM',start:540,filled:8},'4':{name:'4PM',time:'4:00 PM',start:900,filled:7}};
+var ROLES=[['Service Producer','Juno Almazan','Pio Sandoval'],['Stage Manager','Bea Lacson','Bea Lacson'],['MC','Amihan Cruz','Amihan Cruz'],['Worship Leader','Lia Montero','Nika Soriano'],
+ ['Music Director','Kiko Dela Paz','Kiko Dela Paz'],['Preacher','Ps Dario Valdez','Ps Dario Valdez'],['Audio FOH','Enzo Marquez','Enzo Marquez'],['Lighting','Sol Navarro',''],['Screens','',''],['Broadcast Director','','Iggy Robles']];
+var NOW=560; /* 9:20 AM Manila, so the two huddles of the 10AM service are "Earlier" */
+
+var S=initial();
+function initial(){return{page:'app',vp:1280,side:true,rail:true,service:'10',compare:false,size:0,font:'favor',view:'all',role:'planner',data:'loaded',
+ layout:'timeline',screen:'service',open:{},earlier:false,disc:{},menu:null,hist:[],mark:null,toast:null,say:'',_scroll:null,_reveal:null};}
+
+/* ---------- model ---------- */
+function other(svc){return svc==='10'?'4':'10';}
+function plan(svc){
+  if(S.data==='empty'&&svc===S.service)return [];
+  var t=SVC[svc].start,out=[];
+  BASE.forEach(function(b){
+    var a={};for(var k in b)a[k]=b[k];
+    if(svc==='4'&&Object.prototype.hasOwnProperty.call(PM,b.id)){var o=PM[b.id];if(o===null)return;for(var j in o)a[j]=o[j];}
+    a.start=t;t+=a.d;a.end=t;out.push(a);
+  });
+  return out;
+}
+function clock(m){var h=Math.floor(m/60),mm=m%60,ap=h>=12?'PM':'AM';h=h%12||12;return{t:h+':'+(mm<10?'0':'')+mm,ap:ap};}
+function clockText(m){var c=clock(m);return c.t+' '+c.ap;}
+function dur(d){return d>0?d+' min':'\u2014';}
+function bp(){return S.vp>=1180?'wide':S.vp>=900?'mid':'phone';}
+function sideW(){return S.vp>=1440?400:320;}
+function sideShown(){return bp()==='wide'&&S.side&&!S.compare&&S.screen==='service'&&S.layout==='timeline';}
+function tlWidth(){return bp()==='phone'?S.vp:S.vp-(S.rail?240:72)-(sideShown()?sideW():0);}
+function wideRows(){return bp()!=='phone'&&tlWidth()>=600;}
+function canEdit(){return S.role==='planner';}
+function sizeOf(id){for(var i=0;i<SIZES.length;i++)if(SIZES[i].id===id)return SIZES[i];return SIZES[3];}
+function viewOf(id){for(var i=0;i<VIEWS.length;i++)if(VIEWS[i].id===id)return VIEWS[i];return VIEWS[0];}
+/* row height of a two-line row (time over length, title over people), in px */
+function rowHeight(scale,pad){var time=16*scale*1.25+Math.max(12,13*scale)*1.25,title=16*scale*1.25+15*scale*1.3;return Math.max(time,title)+2*pad;}
+function rowHeightToday(scale){var time=16*scale*1.25+Math.max(12,13*scale)*1.25,title=16*scale*1.3+15*scale*1.4;return Math.max(64,Math.max(time,title)+24);}
+function backTarget(){var top=S.hist[S.hist.length-1];return top&&top.kind==='compare'?top:null;}
+
+/* ---------- small html helpers ---------- */
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+function A(act,arg){arg=arg==null?'':arg;return ' data-act="'+act+'" data-arg="'+esc(arg)+'" data-k="'+act+':'+esc(arg)+'"';}
+var P={
+ back:'<path d="M19 12H5M11 6l-6 6 6 6"/>',check:'<path d="M4.5 12.75l6 6 9-13.5"/>',chev:'<path d="M19.5 8.25l-7.5 7.5-7.5-7.5"/>',
+ list:'<path d="M8.5 6.75h11.75M8.5 12h11.75M8.5 17.25h11.75M3.9 6.75h.2M3.9 12h.2M3.9 17.25h.2"/>',
+ table:'<path d="M3.75 5.25h16.5v13.5H3.75zM3.75 9.75h16.5M3.75 14.25h16.5M9 5.25v13.5"/>',
+ share:'<path d="M9 8.25H7.5a2.25 2.25 0 00-2.25 2.25v9a2.25 2.25 0 002.25 2.25h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25H15M12 15V2.25m0 0l-3 3m3-3l3 3"/>',
+ more:'<path d="M5.5 12h.01M12 12h.01M18.5 12h.01" stroke-width="2.6"/>',
+ pencil:'<path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07a4.5 4.5 0 01-1.897 1.13L6 18l.8-2.685a4.5 4.5 0 011.13-1.897l8.932-8.931zm0 0L19.5 7.125M18 14v4.75A2.25 2.25 0 0115.75 21H5.25A2.25 2.25 0 013 18.75V8.25A2.25 2.25 0 015.25 6H10"/>',
+ open:'<path d="M13.5 6H5.25A2.25 2.25 0 003 8.25v10.5A2.25 2.25 0 005.25 21h10.5A2.25 2.25 0 0018 18.75V10.5m-10.5 6L21 3m0 0h-5.25M21 3v5.25"/>',
+ eye:'<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+ people:'<circle cx="9" cy="8" r="3.25"/><circle cx="17" cy="9.5" r="2.5"/><path d="M3 19c.8-3.4 3.2-5 6-5s5.2 1.6 6 5M15.5 14.6c2.5 0 4.4 1.4 5.1 3.9"/>',
+ lock:'<rect x="5.5" y="11" width="13" height="9.5" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ panel:'<rect x="3.75" y="5.25" width="16.5" height="13.5" rx="2"/><path d="M14.75 5.25v13.5"/>',
+ rail:'<rect x="3.75" y="5.25" width="16.5" height="13.5" rx="2"/><path d="M9.25 5.25v13.5"/>',
+ home:'<path d="M3 11l9-7 9 7v9H5z"/>',cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+ queue:'<path d="M4 6h16M4 12h16M4 18h16"/>',doc:'<path d="M6 3h9l4 4v14H6zM9 12h7M9 16h7"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',copy:'<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/>',
+ trash:'<path d="M5 7h14M10 11v6M14 11v6M9 7V4h6v3M6.5 7l1 13h9l1-13"/>',swap:'<path d="M4 8h14l-3-3M20 16H6l3 3"/>',file:'<path d="M6 3h9l4 4v14H6zM15 3v4h4"/>'
+};
+function ic(n,c){return '<svg class="'+(c||'ic')+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+P[n]+'</svg>';}
+var LOGO='<svg viewBox="82 -20 245 245" aria-hidden="true"><path fill="#FC6C04" d="M187 39 C188 31 194 27 202 25 L293 7 C307 4 317 13 317 26 L317 110 C317 122 310 131 298 131 H292 V48 C292 33 280 24 266 27 Z"/><path fill="#829B78" d="M132 66 C134 58 140 53 150 51 L266 34 C277 32 285 39 285 50 V149 C285 159 277 165 264 165 H263 V96 L267 91 Q272 85 266 79 L249 61 Q242 54 233 55 Z"/><path fill="#e8eee5" fill-rule="evenodd" d="M108 77 L232 62 L215 80 Q210 85 216 91 L234 110 Q240 117 246 110 L257 99 V179 Q257 200 236 198 L110 189 Q91 188 91 170 V97 Q91 81 108 77 Z M115 112 A5.5 5.5 0 0 0 115 123 H209 A5.5 5.5 0 0 0 209 112 Z M115 137 A5.5 5.5 0 0 0 115 148 H191 A5.5 5.5 0 0 0 191 137 Z M115 162 A5.5 5.5 0 0 0 115 173 H169 A5.5 5.5 0 0 0 169 162 Z"/><path fill="#FC6C04" d="M238 69 Q241 66 244 69 L256 81 Q260 85 256 89 L244 101 Q241 104 238 101 L225 88 Q222 85 225 82 Z"/></svg>';
+function rich(v){
+  if(!v)return '';
+  var lines=String(v).split('\n');
+  if(lines[0].indexOf('- ')===0)return '<ul>'+lines.map(function(l){return '<li>'+esc(l.replace(/^- /,''))+'</li>';}).join('')+'</ul>';
+  return esc(v);
+}
+function flat(v){return String(v||'').split('\n').map(function(l){return l.replace(/^- /,'');}).join(' \u00b7 ');}
+/* only the words that changed are highlighted; nothing is struck */
+function diffRich(v,ref){
+  if(!v)return '';
+  var seen={};String(ref||'').split(/[\s,]+/).forEach(function(w){seen[w.replace(/^- /,'').toLowerCase()]=1;});
+  function words(l){
+    var out=[],run=[];
+    l.split(' ').forEach(function(w){
+      var changed=!seen[w.replace(/,$/,'').toLowerCase()];
+      if(changed)run.push(esc(w));else{if(run.length){out.push('<ins>'+run.join(' ')+'</ins>');run=[];}out.push(esc(w));}
+    });
+    if(run.length)out.push('<ins>'+run.join(' ')+'</ins>');
+    return out.join(' ');
+  }
+  var lines=String(v).split('\n');
+  if(lines[0].indexOf('- ')===0)return '<ul>'+lines.map(function(l){return '<li>'+words(l.replace(/^- /,''))+'</li>';}).join('')+'</ul>';
+  return words(String(v));
+}
+
+/* ---------- product UI ---------- */
+function app(){
+  var b=bp(),attrs=' data-bp="'+b+'" data-size="'+S.size+'" data-font="'+S.font+'" data-rail="'+(S.rail?'open':'min')+'" data-side="'+(sideShown()?'open':'closed')+'"';
+  return '<div class="rs"'+attrs+' style="--side-w:'+sideW()+'px">'+(b==='phone'?'':rail())+
+    '<div class="main" style="--fab-side:'+(sideShown()?sideW():0)+'px">'+(S.screen==='services'?servicesStub():workspace())+'</div>'+
+    (b==='phone'?tabbar():'')+'<div class="vh" role="status" aria-live="polite">'+esc(S.say)+'</div></div>';
+}
+function rail(){
+  var tabs=[['home','Home'],['cal','Roster'],['queue','Services'],['doc','Runsheet']];
+  return '<nav class="rail" aria-label="Main"><div class="brand-row"><span class="brand">'+LOGO+'<span class="brand-word">Runsheet<span class="brand-sub">Studio</span></span></span>'+
+    '<button class="rail-tog"'+A('rail')+' aria-label="'+(S.rail?'Collapse sidebar':'Expand sidebar')+'">'+ic('rail')+'</button></div><div class="nav">'+
+    tabs.map(function(t){var cur=(t[1]==='Services');return '<button class="tab"'+A('nav',t[1])+(cur?' aria-current="page"':'')+(S.rail?'':' aria-label="'+t[1]+'"')+'>'+ic(t[0])+'<span>'+t[1]+'</span></button>';}).join('')+
+    '</div><div class="me"><span class="avatar">JA</span><span class="me-t"><span class="me-n">Juno Almazan</span><span class="me-c">Manila</span></span></div></nav>';
+}
+function tabbar(){
+  var tabs=[['home','Home'],['cal','Roster'],['queue','Services'],['doc','Runsheet']];
+  return '<nav class="tabbar" aria-label="Main">'+tabs.map(function(t){return '<button class="tab"'+A('nav',t[1])+(t[1]==='Services'?' aria-current="page"':'')+'>'+ic(t[0],'ic-l')+'<span>'+t[1]+'</span></button>';}).join('')+'</nav>';
+}
+function header(){
+  var b=bp(),sv=SVC[S.service],ot=other(S.service),bt=backTarget(),phone=b==='phone';
+  var backLabel=bt?'Back to compare':'Back to Services';
+  var more=S.menu==='more'?'<div class="pop pop-more" role="menu" aria-label="More actions">'+
+    (phone?'<button class="opt" role="menuitem"'+A('toast','Share sheet: unchanged, out of scope')+'>'+ic('share')+'Share</button>':'')+
+    '<button class="opt" role="menuitem"'+A('toast','Export: unchanged, out of scope')+'>'+ic('file')+'Export PDF</button>'+
+    (canEdit()?'<button class="opt" role="menuitem"'+A('toast','Reorder: unchanged, out of scope')+'>'+ic('swap')+'Reorder activities</button>'+
+      '<button class="opt" role="menuitem"'+A('toast','Duplicate: unchanged, out of scope')+'>'+ic('copy')+'Duplicate service</button>'+
+      '<button class="opt" role="menuitem"'+A('toast','Version history: unchanged, out of scope')+'>'+ic('clock')+'Version history</button>'+
+      '<button class="opt danger" role="menuitem"'+A('toast','Delete: unchanged, out of scope')+'>'+ic('trash')+'Delete service</button>':'')+
+    '</div>':'';
+  var bar1='<div class="bar1"><button class="btn btn-icon"'+A('back')+' aria-label="'+backLabel+'" data-tip="'+backLabel+'" data-tip-side="right" style="position:relative">'+ic('back')+'</button>'+
+    '<div class="ttl"><h1>MNL Crowne</h1><p>'+sv.time+' \u00b7 Sun 20 Dec \u00b7 Manila</p></div>'+
+    (canEdit()?'<span class="sync" role="status">'+ic('check','ic-s')+'Saved</span>':'')+
+    '<button class="btn share"'+A('toast','Share sheet: unchanged, out of scope')+'>'+ic('share')+'<span class="share-l">Share</span></button>'+
+    '<span class="menu-wrap"><button class="btn btn-icon"'+A('menu','more')+' aria-label="More actions" aria-haspopup="menu" aria-expanded="'+(S.menu==='more')+'">'+ic('more')+'</button>'+more+'</span></div>';
+  var loading=S.data==='loading';
+  var chips=loading?'':'<div class="quick" role="group" aria-label="Services on the same day"><span class="quick-l"><b>'+sv.name+'</b> with</span>'+
+    '<button class="qt"'+A('cmp')+' aria-pressed="'+S.compare+'" aria-label="Compare with '+SVC[ot].name+'">'+ic('check')+SVC[ot].name+'</button></div>';
+  var timelineOn=!S.compare&&S.layout==='timeline',bulkOn=!S.compare&&S.layout==='bulk',bulkName=canEdit()?'Bulk edit':'Table';
+  var lay='<div class="lay" role="group" aria-label="Workspace layout"><button class="li"'+A('layout','timeline')+' aria-label="Timeline" data-tip="Timeline" style="position:relative" aria-pressed="'+timelineOn+'">'+ic('list')+'</button>'+
+    '<button class="li"'+A('layout','bulk')+' aria-label="'+bulkName+'" data-tip="'+bulkName+'" style="position:relative" aria-pressed="'+bulkOn+'">'+ic('table')+'</button></div>';
+  var det='';
+  if(b==='wide'&&!S.compare&&S.layout==='timeline'&&!loading){
+    var f=SVC[S.service].filled;
+    det='<span class="bar-div" aria-hidden="true"></span><button class="det"'+A('side')+' aria-pressed="'+S.side+'" aria-label="'+(S.side?'Hide Key roles and Preacher notes':'Show Key roles and Preacher notes')+'" data-tip="'+(S.side?'Hide Key roles and Preacher notes':'Show Key roles and Preacher notes')+'" data-tip-side="left" style="position:relative">'+
+      (S.side?'':'<span>Key roles <b>'+f+' of 10</b></span>')+ic('panel')+'</button>';
+  }
+  var presence=canEdit()&&!loading?'<span class="presence" aria-label="Also editing: TJ, GC"><span class="avatar avatar-s">TJ</span><span class="avatar avatar-s">GC</span></span>':'';
+  return '<header class="top">'+bar1+'<div class="bar2">'+chips+'<span class="gap"></span>'+presence+lay+det+'</div></header>';
+}
+function workspace(){
+  var inner;
+  if(S.data==='loading')inner=skeleton();
+  else if(S.compare)inner='<div class="scr" id="scr">'+compare()+'</div>';
+  else if(S.layout==='bulk')inner='<div class="scr" id="scr"><p class="oos-note"><b>'+(canEdit()?'Bulk edit':'Table')+' is out of scope.</b> It is unchanged by this mission. The icon is pressable here only so the second bar\u2019s pressed state can be inspected. Press Timeline to return.</p></div>';
+  else inner='<div class="scr" id="scr">'+timeline()+'</div>'+(sideShown()?side():'');
+  return header()+'<div class="body">'+inner+'</div>'+fabs()+(S.toast?'<div class="toast" role="status">'+esc(S.toast)+'</div>':'');
+}
+function skeleton(){
+  var rows='';for(var i=0;i<9;i++)rows+='<li><span><i style="width:64px"></i><i style="width:40px"></i></span><span><i style="width:'+(60-(i%4)*6)+'%"></i><i style="width:'+(50-(i%3)*7)+'%"></i></span>'+(wideRows()?'<span><i style="width:'+(70-(i%3)*12)+'%"></i></span>':'')+'</li>';
+  return '<div class="scr" id="scr" aria-busy="true"><span class="vh">Loading the runsheet</span><ul class="sk'+(wideRows()?' wide':'')+'" aria-hidden="true">'+rows+'</ul></div>'+
+    (sideShown()?'<aside class="side" aria-hidden="true"><div class="ctx sk"><i style="width:120px"></i><i style="width:80%"></i><i style="width:70%"></i><i style="width:76%"></i></div></aside>':'');
+}
+function rolesList(){
+  var col=S.service==='10'?1:2;
+  return '<ul class="roles">'+ROLES.map(function(r){return '<li><span class="r">'+r[0]+'</span>'+(r[col]?'<span class="n">'+r[col]+'</span>':'<span class="unfilled">Unfilled</span>')+'</li>';}).join('')+'</ul>';
+}
+function rosterLink(){return '<p class="ctx-link">From the Rock roster. <a href="#"'+A('toast','Opens the Rock roster: unchanged, out of scope')+'>Open roster</a></p>';}
+function notesBody(){
+  if(!canEdit())return '<p class="ctx-link">'+ic('lock','ic-s')+'Restricted to the preaching team.</p>';
+  return '<ul class="files"><li><a href="#"'+A('toast','Opens the file: unchanged, out of scope')+'>'+ic('file')+'<span>Room For More, sermon notes.pdf</span></a></li><li><a href="#"'+A('toast','Opens the file: unchanged, out of scope')+'>'+ic('file')+'<span>Communion script.docx</span></a></li></ul>';
+}
+function side(){
+  var f=SVC[S.service].filled;
+  return '<aside class="side" aria-label="Service context"><section class="ctx"><h2>'+ic('people')+'Key roles <span class="n">'+f+' of 10 filled</span></h2>'+rosterLink()+rolesList()+'</section>'+
+    '<section class="ctx"><h2>'+ic('lock')+'Preacher notes <span class="n">'+(canEdit()?'2 files':'Restricted')+'</span></h2>'+notesBody()+'</section></aside>';
+}
+function discs(){
+  var f=SVC[S.service].filled;
+  function d(id,icon,title,meta,body){var o=!!S.disc[id];return '<div class="disc" data-open="'+o+'"><button class="disc-h"'+A('disc',id)+' aria-expanded="'+o+'">'+ic(icon,'ic-l')+'<b>'+title+'</b><span class="muted">'+meta+'</span>'+ic('chev','chev')+'</button>'+(o?'<div class="disc-b">'+body+'</div>':'')+'</div>';}
+  return d('roles','people','Key roles',f+' of 10 filled',rosterLink()+rolesList())+d('notes','lock','Preacher notes',canEdit()?'2 files':'Restricted',notesBody());
+}
+function timeline(){
+  var rows=plan(S.service),wide=wideRows(),v=viewOf(S.view),html='';
+  if(bp()!=='wide')html+=discs();
+  if(!rows.length){
+    return html+'<div class="empty"><b>No activities yet</b>'+(canEdit()?'Add the first activity to start this runsheet.<br><button class="btn"'+A('toast','Add activity: unchanged, out of scope')+'>'+ic('plus')+'Add activity</button>':'Nothing has been added to this runsheet yet.')+'</div>';
+  }
+  var past=S.service==='10'?rows.filter(function(a){return a.end<=NOW;}):[];
+  html+='<div class="now">'+ic('clock','ic-s')+clockText(NOW)+' Manila time.</div>';
+  if(wide)html+='<div class="cols" aria-hidden="true"><span>Time</span><span>Activity</span><span>'+(v.id==='all'?'Notes':(v.fl||v.label+' notes'))+'</span><span></span></div>';
+  if(past.length)html+='<div class="earlier"><button'+A('earlier')+' aria-expanded="'+S.earlier+'"><span><b>Earlier</b> \u00b7 '+past.length+' activities</span><span class="tog">'+(S.earlier?'Hide':'Show')+'</span></button></div>';
+  html+='<ul class="list'+(wide?' wide':'')+'" aria-label="Service flow">';
+  rows.forEach(function(a){
+    var isPast=past.indexOf(a)>=0;
+    if(isPast&&!S.earlier)return;
+    html+=row(a,wide,v,isPast);
+  });
+  html+='</ul>';
+  if(canEdit())html+='<div class="add"><button class="btn"'+A('toast','Add activity: unchanged, out of scope')+'>'+ic('plus')+'Add activity</button></div>';
+  html+='<p class="end">Planned end '+clockText(rows[rows.length-1].end)+'</p>';
+  return html;
+}
+function notesCell(a,v){
+  if(v.id==='all'){
+    var teams=TEAMS.filter(function(k){return a[k];}).map(function(k){return k.charAt(0).toUpperCase()+k.slice(1);});
+    var out='';
+    if(a.mc)out+='<span class="a-note gen">'+esc(flat(a.mc))+'</span>';
+    if(teams.length)out+='<span class="a-teams">Notes for '+teams.join(', ')+'</span>';
+    return out;
+  }
+  var val=a[v.f];
+  return val?'<span class="a-note"><span class="vh">'+esc(v.fl||v.label)+': </span>'+esc(flat(val))+'</span>':'<span class="a-none" aria-label="No '+esc(v.fl||v.label)+' note">\u2014</span>';
+}
+function row(a,wide,v,isPast){
+  var c=clock(a.start),open=!!S.open[a.id];
+  var main='<span class="a-main"><span class="a-title">'+esc(a.t)+(a.key?'<span class="a-key"><span class="vh">Key </span>'+esc(a.key)+'</span>':'')+'</span>'+
+    (a.people?'<span class="a-ppl">'+esc(a.people)+'</span>':'')+(a.song?'<span class="a-sub">'+esc(a.song)+'</span>':'')+
+    (!wide&&v.id!=='all'&&a[v.f]?'<span class="a-note" style="-webkit-line-clamp:4;margin-top:2px">'+esc(flat(a[v.f]))+'</span>':'')+'</span>';
+  var h='<li class="act'+(isPast?' past':'')+'" data-row="'+a.id+'" data-open="'+open+'"><button class="act-h"'+A('row',a.id)+' aria-expanded="'+open+'">'+
+    '<span class="a-time"><span class="a-start">'+c.t+' <span class="a-ap">'+c.ap+'</span></span><span class="a-dur">'+dur(a.d)+'</span></span>'+main+
+    (wide?'<span class="a-notes">'+notesCell(a,v)+'</span>':'')+ic('chev','chev')+'</button>';
+  if(open){
+    h+='<div class="act-b">';
+    FIELDS.forEach(function(f){if(a[f[0]]&&f[0]!=='key')h+='<div><p class="lab">'+f[1]+'</p><div class="prose">'+rich(a[f[0]])+'</div></div>';});
+    if(canEdit())h+='<div class="acts"><button class="btn btn-s"'+A('toast','Activity editor: unchanged, out of scope')+'>'+ic('pencil','ic-s')+'Edit</button><button class="btn btn-s"'+A('toast','Duplicate: unchanged, out of scope')+'>'+ic('copy','ic-s')+'Duplicate</button><button class="btn btn-s btn-danger"'+A('toast','Delete: unchanged, out of scope')+'>'+ic('trash','ic-s')+'Delete</button></div>';
+    h+='</div>';
+  }
+  return h+'</li>';
+}
+function compareModel(){
+  var ref=S.service,ot=other(ref),pr=plan(ref),po=plan(ot),mr={},mo={};
+  pr.forEach(function(a){mr[a.id]=a;});po.forEach(function(a){mo[a.id]=a;});
+  var items=[],n=0;
+  BASE.forEach(function(b){
+    var r=mr[b.id],o=mo[b.id];if(!r&&!o)return;
+    var differs=!r||!o||r.d!==o.d;
+    var fields=[];
+    FIELDS.forEach(function(f){var rv=r&&r[f[0]],ov=o&&o[f[0]];if(!rv&&!ov)return;var d=!!(r&&o)&&(rv||'')!==(ov||'');if(d)differs=true;fields.push({label:f[1],rv:rv,ov:ov,d:d});});
+    if(differs)n++;
+    items.push({id:b.id,title:(r||o).t,r:r,o:o,differs:differs,fields:fields});
+  });
+  return{ref:ref,ot:ot,items:items,differ:n};
+}
+function cmpHead(svc,isRef){
+  var name=SVC[svc].name,edit=canEdit(),label=(edit?'Edit ':'Open ')+name;
+  return '<div class="cmp-head"><span class="cmp-n">'+name+'</span><button class="cmp-edit"'+A('cmpEdit',svc)+' aria-label="'+label+' service" data-tip="'+label+'">'+ic(edit?'pencil':'open')+'</button>'+
+    (isRef?'<span class="cmp-cur">This service</span>':'')+'</div><span class="cmp-s">MNL Crowne \u00b7 today</span>';
+}
+function compare(){
+  var m=compareModel(),rn=SVC[m.ref].name,on=SVC[m.ot].name;
+  var h='<section class="cmp" aria-label="Compare"><div class="strip"><span><b>'+m.differ+' of '+m.items.length+'</b> activities differ from '+rn+'.</span><span><span class="hl">Highlighted</span> = different in '+on+'</span></div>'+
+    '<table class="cmp-tb"><colgroup><col class="f"><col><col></colgroup><thead><tr><th class="f"><span class="vh">Field</span></th><th scope="col">'+cmpHead(m.ref,true)+'</th><th scope="col">'+cmpHead(m.ot,false)+'</th></tr></thead><tbody>';
+  m.items.forEach(function(it){
+    function at(a,svc){
+      if(!a)return '<td class="at"><span class="muted">\u2014</span></td>';
+      var extra=(svc===m.ot&&it.r&&a.d!==it.r.d)?' <span class="hl">'+dur(a.d)+'</span>':'';
+      return '<td class="at"><a href="#" class="at-a"'+A('cmpAt',svc+'|'+it.id)+' aria-label="Open '+esc(it.title)+' in '+SVC[svc].name+', '+clockText(a.start)+'">'+clockText(a.start)+'</a>'+extra+'</td>';
+    }
+    h+='<tr class="band'+(S.mark===it.id?' mark':'')+'" data-band="'+it.id+'"><th colspan="3" scope="rowgroup"><div><span class="tt">'+esc(it.title)+'</span>'+(it.differs?'<span class="tag">'+ic('swap','ic-s')+'Differs</span>':'')+'</div></th></tr>'+
+      '<tr class="when"><td class="len">'+dur((it.r||it.o).d)+'</td>'+at(it.r,m.ref)+at(it.o,m.ot)+'</tr>';
+    it.fields.forEach(function(f){
+      var rc=it.r?(f.rv?'<td>'+rich(f.rv)+'</td>':'<td class="none">\u2014</td>'):'<td class="miss">Not in '+rn+'</td>';
+      var oc=it.o?(f.ov?'<td>'+(f.d?diffRich(f.ov,f.rv):rich(f.ov))+'</td>':'<td class="none">'+(f.d?'<span class="hl">Empty</span>':'\u2014')+'</td>'):'<td class="miss">Not in '+on+'</td>';
+      h+='<tr class="fr"><th class="f" scope="row">'+f.label+'</th>'+rc+oc+'</tr>';
+    });
+  });
+  return h+'</tbody></table><div class="cmp-end"></div></section>';
+}
+function fabs(){
+  if(S.data==='loading'||S.layout==='bulk')return '';
+  var v=viewOf(S.view),sz=sizeOf(S.size);
+  var viewPop=S.menu==='view'?'<div class="pop pop-up" role="menu" aria-label="View"><p class="pop-cap">View</p>'+VIEWS.map(function(x){return '<button class="opt" role="menuitemradio" aria-checked="'+(x.id===S.view)+'"'+A('view',x.id)+'>'+x.label+ic('check','ic ck')+'</button>';}).join('')+'</div>':'';
+  var aaPop=S.menu==='aa'?'<div class="pop pop-aa" role="dialog" aria-label="Text"><b>Text</b><p class="tc-l">Font</p><div class="tc-row"><button aria-pressed="'+(S.font==='favor')+'"'+A('font','favor')+'>Favorvetica</button><button aria-pressed="'+(S.font==='inter')+'"'+A('font','inter')+' style="font-family:InterRS,Arial,sans-serif">Inter</button></div>'+
+    '<p class="tc-l">Size</p><div class="tc-row"><button class="sz" aria-label="Smaller text" aria-disabled="'+(S.size<=-3)+'"'+A('sizeStep',-1)+'>A\u2212</button><span class="tc-n" aria-live="polite">'+sz.name+'</span><button class="sz" aria-label="Larger text" aria-disabled="'+(S.size>=3)+'"'+A('sizeStep',1)+'>A+</button></div></div>':'';
+  return ('<div class="fab fab-eye">'+viewPop+'<button class="eye"'+A('menu','view')+' aria-label="View: '+v.label+'" aria-haspopup="menu" aria-expanded="'+(S.menu==='view')+'">'+ic('eye','ic-l')+(S.view!=='all'?'<span class="dot"></span>':'')+'</button></div>')+
+    '<div class="fab fab-aa">'+aaPop+'<button class="aa"'+A('menu','aa')+' aria-label="Text size and font" aria-expanded="'+(S.menu==='aa')+'">Aa</button></div>';
+}
+function servicesStub(){
+  return '<div class="scr" id="scr"><div class="stub"><h2>Services</h2><p class="muted" style="margin-bottom:16px;font-size:15px">Sunday 20 December \u00b7 MNL Crowne</p>'+
+    ['10','4'].map(function(s){return '<button class="card"'+A('openSvc',s)+'><b>'+SVC[s].time+'</b><span>MNL Crowne \u00b7 Manila</span></button>';}).join('')+
+    '<p class="oos-note"><b>Stub.</b> The Services list is unchanged and out of scope. It is here because Back keeps today\u2019s target (Services, or Home when opened from Home) whenever the service was not opened from compare.</p></div></div>';
+}
+
+/* ---------- actions ---------- */
+function scrTop(){var n=typeof document!=='undefined'&&document.getElementById('scr');return n?n.scrollTop:0;}
+function openFromCompare(svc,actId){
+  /* the compare view becomes a history entry: service, services toggled on, place in the run */
+  S.hist.push({kind:'compare',service:S.service,on:[other(S.service)],scroll:scrTop(),anchor:actId||null});
+  S.service=svc;S.compare=false;S.layout='timeline';S.open={};S.earlier=false;S.mark=null;
+  if(actId){S.open[actId]=true;S._reveal=actId;var p=plan(svc);for(var i=0;i<p.length;i++)if(p[i].id===actId&&p[i].end<=NOW&&svc==='10')S.earlier=true;}
+  S._scroll=0;S.say='Opened '+SVC[svc].name+'. Back returns to compare.';
+}
+function goBack(){
+  var top=backTarget();
+  if(top){
+    S.hist.pop();S.service=top.service;S.compare=true;S.layout='timeline';S.open={};S.screen='service';S._scroll=top.scroll;S.mark=top.anchor;
+    var name='';if(top.anchor)BASE.forEach(function(b){if(b.id===top.anchor)name=b.t;});
+    S.say='Back in compare, '+SVC[top.service].name+' with '+SVC[other(top.service)].name+(name?', at '+name:'')+'.';
+    return true;
+  }
+  S.screen='services';S.compare=false;S.hist=[];S._scroll=0;S.say='Services';
+  return false;
+}
+function act(name,arg){
+  var keepMenu=false;
+  S.toast=null;
+  switch(name){
+    case 'rail':S.rail=!S.rail;break;
+    case 'nav':if(arg==='Services'){S.screen='services';S.hist=[];S.compare=false;S._scroll=0;}else S.toast=arg+': unchanged, out of scope';break;
+    case 'openSvc':S.screen='service';S.service=arg;S.compare=false;S.hist=[];S.open={};S._scroll=0;break;
+    case 'back':goBack();break;
+    case 'menu':S.menu=S.menu===arg?null:arg;keepMenu=true;break;
+    case 'toast':S.toast=arg;break;
+    case 'cmp':S.compare=!S.compare;S.mark=null;S._scroll=0;break;
+    case 'layout':S.layout=arg;S.compare=false;S._scroll=0;break;
+    case 'side':S.side=!S.side;break;
+    case 'disc':S.disc[arg]=!S.disc[arg];break;
+    case 'earlier':S.earlier=!S.earlier;break;
+    case 'row':S.open[arg]=!S.open[arg];break;
+    case 'view':S.view=arg;break;
+    case 'font':S.font=arg;keepMenu=true;break;
+    case 'sizeStep':var n=S.size+Number(arg);if(n>=-3&&n<=3)S.size=n;keepMenu=true;break;
+    case 'cmpEdit':openFromCompare(arg,null);break;
+    case 'cmpAt':var p=String(arg).split('|');openFromCompare(p[0],p[1]);break;
+  }
+  if(!keepMenu)S.menu=null;
+}
+function rv(cmd){
+  var i=cmd.indexOf(':'),k=i<0?cmd:cmd.slice(0,i),v=i<0?'':cmd.slice(i+1);
+  switch(k){
+    case 'page':S.page=v;break;
+    case 'vp':S.vp=Number(v);break;
+    case 'side':S.side=v==='1';break;
+    case 'cmp':S.compare=v==='1';S.screen='service';S.layout='timeline';S.mark=null;S._scroll=0;break;
+    case 'role':S.role=v;break;
+    case 'data':S.data=v;break;
+    case 'size':S.size=Number(v);break;
+    case 'view':S.view=v;break;
+    case 'reset':S=initial();break;
+    case 'journey':
+      S.page='app';S.data='loaded';
+      if(backTarget())goBack();
+      else if(S.compare&&S.screen==='service'){var m=compareModel();openFromCompare(m.ot,null);}
+      else{S.screen='service';S.layout='timeline';S.compare=true;S._scroll=520;}
+      break;
+  }
+  S.menu=null;
+}
+
+/* ---------- spec page ---------- */
+function spec(){
+  var rowsT=SIZES.map(function(z){var n=rowHeight(z.scale,z.pad),t=rowHeightToday(z.scale);
+    return '<tr><td>'+z.name+'</td><td>'+z.scale+'x</td><td>'+z.pad+'px</td><td>'+z.gap+'px</td><td>'+(16*z.scale).toFixed(1)+' / '+(15*z.scale).toFixed(1)+' / '+Math.max(12,13*z.scale).toFixed(1)+'</td><td>'+t.toFixed(1)+'</td><td><b>'+n.toFixed(1)+'</b></td><td>'+Math.round((1-n/t)*100)+'% shorter</td><td>'+(656/t).toFixed(1)+' \u2192 <b>'+(656/n).toFixed(1)+'</b></td></tr>';}).join('');
+  function cell(inner,cap,bg){return '<div class="st-cell"><div class="rs rs-inline" style="background:'+(bg||'#e8eee5')+'">'+inner+'</div><div>'+cap+'</div></div>';}
+  var e=ic('pencil'),o=ic('open');
+  var states=
+    cell('<button class="cmp-edit" tabindex="-1">'+e+'</button>','Edit icon: rest')+
+    cell('<button class="cmp-edit is-hover is-tip" data-tip="Edit 4PM" tabindex="-1" style="margin-bottom:22px">'+e+'</button>','hover + tooltip')+
+    cell('<button class="cmp-edit is-focus is-tip" data-tip="Edit 4PM" tabindex="-1" style="margin-bottom:22px">'+e+'</button>','keyboard focus')+
+    cell('<button class="cmp-edit is-active" tabindex="-1">'+e+'</button>','pressed')+
+    cell('<button class="cmp-edit" tabindex="-1">'+o+'</button>','viewer: Open icon, rest')+
+    cell('<button class="cmp-edit is-hover is-tip" data-tip="Open 4PM" tabindex="-1" style="margin-bottom:22px">'+o+'</button>','viewer: hover')+
+    cell('<button class="det" aria-pressed="true" tabindex="-1">'+ic('panel')+'</button>','details toggle: column open')+
+    cell('<button class="det" tabindex="-1"><span>Key roles <b>8 of 10</b></span>'+ic('panel')+'</button>','details toggle: collapsed')+
+    cell('<button class="det is-hover" tabindex="-1"><span>Key roles <b>8 of 10</b></span>'+ic('panel')+'</button>','collapsed: hover')+
+    cell('<button class="det is-active" tabindex="-1"><span>Key roles <b>8 of 10</b></span>'+ic('panel')+'</button>','collapsed: pressed')+
+    cell('<span class="lay"><button class="li" aria-pressed="true" tabindex="-1">'+ic('list')+'</button><button class="li is-hover" tabindex="-1">'+ic('table')+'</button></span>','Timeline pressed, Bulk edit hover');
+  return '<div class="spec">'+
+  '<h1>Spec and states</h1><p class="muted">Runsheet Studio service workspace, issue #330. Design target for engineering after the Gold Stamp. Fixture content is not part of the spec; structure, sizes, colours and behaviour are. All colours and lengths are existing tokens from <code>src/v3/styles/tokens.css</code> unless marked new.</p>'+
+  '<h2>1. Responsive rules</h2><table><tr><th>Width</th><th>Shell</th><th>Header</th><th>Timeline rows</th><th>Key roles and Preacher notes</th><th>Compare</th></tr>'+
+  '<tr><td>Under 900 (phone, tablet)</td><td>Bottom tab bar, no rail (unchanged)</td><td>Two bars on deep green, 61 + 67px (unchanged from #328)</td><td>Stacked row: time column, then title, people, song. Tighter padding (section 3)</td><td>Two disclosures above the timeline (unchanged)</td><td>Table, 84px label column, columns share the rest</td></tr>'+
+  '<tr><td>900 to 1179</td><td>Rail 240px (72px collapsed)</td><td><b>New:</b> two bars on the sage ground, 60 + 48px</td><td><b>New:</b> wide row with a notes column</td><td>Two disclosures above the timeline (unchanged)</td><td>Full content width, 132px label column, two equal service columns</td></tr>'+
+  '<tr><td>1180 to 1439</td><td>Rail 240px</td><td>As above, plus the details toggle at the end of bar 2</td><td>Wide row</td><td>Right column, <b>320px</b> (new width; today 400px), collapsible</td><td>Right column hidden, table fills the width (unchanged rule)</td></tr>'+
+  '<tr><td>1440 and up</td><td>Rail 240px</td><td>As above</td><td>Wide row</td><td>Right column, 400px, collapsible</td><td>As above</td></tr></table>'+
+  '<ul><li>The wide row is used whenever the timeline column is at least 600px wide (a container rule on the timeline, not a viewport rule), so it also holds with the rail collapsed or the right column closed. Under 600px the stacked phone row is used.</li>'+
+  '<li>The header bars and the timeline span the content column edge to edge with 24px gutters (16px under 600). The old 1176px centred maximum is dropped on the timeline so the notes column gets the width.</li></ul>'+
+  '<h2>2. Desktop header: two bars</h2><table><tr><th>Bar</th><th>Height</th><th>Left</th><th>Right</th></tr>'+
+  '<tr><td>1</td><td>60px</td><td>Back (44px icon button), title 22px bold, sub line 13px muted</td><td>Saved status (planners), Share (44px outlined button with icon and word), More (44px icon button)</td></tr>'+
+  '<tr><td>2</td><td>48px, 1px <code>--rule</code> above, 1px <code>--ink</code> below</td><td>"10AM with" label 15px, one 36px chip per other same-day service; pressed chip is ink-filled with a check</td><td>Presence initials (24px), Timeline and Bulk edit 40px icon buttons (Table for viewers), 1px divider, details toggle (1180 and up only)</td></tr></table>'+
+  '<ul><li>Compare has one way in: the chips. More no longer lists "Compare with another service"; the Compare services page and "Add service" are removed.</li><li>All buttons in a bar share one height per bar (44 in bar 1, 40 in bar 2; the chip is 36 with a 44px hit area).</li><li>Loading: bar 1 shows title and Back; bar 2 keeps its height and shows only the layout icons.</li></ul>'+
+  '<h2>3. Timeline row tightening, every text size</h2><p>Today each row has 12px top and bottom padding and a 64px minimum height at every size, so small text sits in a tall row. New: no minimum height; padding and column gap step with the text size; line heights are tighter.</p>'+
+  '<table><tr><th>Step</th><th>Scale</th><th>Row padding top and bottom</th><th>Time to title gap</th><th>Title / people / muted (px)</th><th>Row today (px)</th><th>Row new (px)</th><th>Change</th><th>Rows in 656px of list (390x844 phone)</th></tr>'+rowsT+'</table>'+
+  '<ul><li>Row height shown is for a two-line row (time over length, title over people). Computed from the rules, not measured in a browser; the AM or PM floor can add about 1px at the two smallest sizes.</li>'+
+  '<li>Line heights: start time and length 1.25 (unchanged); title 1.25 (was 1.3); people 1.3 (was 1.4); song subtitle and muted lines 1.35 (was 1.45); team note 1.35 (was 1.4). Key badge line height 1.35 (was 1.6) so it never makes the title line taller.</li>'+
+  '<li>Muted text keeps its 12px floor. Time column: 92px x scale on desktop (58px floor), 80px x scale on phones (56px floor).</li>'+
+  '<li>Chevron 20px (column was 24px), centred on the title line. Expanded body: 4px top, 16px bottom, 12px between fields.</li>'+
+  '<li>Phone rows below Default are under 44px tall (37.5 to 48.6px). This is deliberate: the reader chose a smaller size to see more of the run. Rows from Default up are 52px or taller.</li>'+
+  '<li>The "Manila time" strip is 36px (was 48px). The Earlier band, disclosures and Add activity keep their sizes.</li></ul>'+
+  '<h2>4. Wide row (timeline column 600px and wider)</h2><table><tr><th>Column</th><th>Width</th><th>Content</th></tr>'+
+  '<tr><td>Time</td><td>92px x scale</td><td>Start time (Inter bold, muted AM or PM), length under it</td></tr>'+
+  '<tr><td>Activity</td><td>5fr</td><td>Title with key badge, people line, song subtitle (one line, ellipsis)</td></tr>'+
+  '<tr><td>Notes</td><td>6fr</td><td>View All: MC talking points in ink at the small size, up to 2 lines, then one muted line "Notes for Audio, Lighting" naming the teams that have a note. A team view: that team\u2019s note in ink at 15px x scale, up to 3 lines; a dash when it has none. Platform: MC talking points.</td></tr>'+
+  '<tr><td>Chevron</td><td>20px</td><td>Opens the row. Expanded fields sit in two columns under the activity and notes columns; Edit, Duplicate and Delete follow for planners.</td></tr></table>'+
+  '<ul><li>A sticky label row above the list names the columns (12px bold capitals, muted): Time, Activity, and Notes or the team name.</li><li>Row hover: <code>--sunk</code> ground (unchanged). Focus: 3px <code>--focus</code> ring inset 2px. Past rows: muted text on <code>--sunk</code>, inside the collapsible Earlier band (unchanged).</li></ul>'+
+  '<h2>5. Right column collapse (1180 and up)</h2><ul><li>One control: the details toggle at the right end of bar 2, directly above the column. 40px icon button, panel icon. Pressed (bordered, <code>--sunk</code>) while the column is open.</li>'+
+  '<li>Collapsed: the column takes no width, the timeline fills it, and the toggle grows a label, "Key roles 8 of 10", so the fill count stays in view. Pressing it reopens the column.</li>'+
+  '<li>Accessible name: "Hide Key roles and Preacher notes" or "Show Key roles and Preacher notes"; <code>aria-pressed</code> follows the column. The choice is kept on the device, like text size. No animation on width (header and layout sizes never tween).</li>'+
+  '<li>Compare and Bulk edit already hide the column; the toggle is not shown there.</li></ul>'+
+  '<h2>6. Compare heading: the Edit icon</h2><div class="st-grid">'+states+'</div><table><tr><th>Property</th><th>Value</th></tr>'+
+  '<tr><td>Placement</td><td>Directly after the service time (18px Inter bold) in each column heading, 4px gap. The bordered "Open" link box is removed; the time is a plain heading. Campus and day sit under it in 13px muted. The current service\u2019s column also says "This service".</td></tr>'+
+  '<tr><td>Size</td><td>32 x 32px button, 6px radius, 18px PencilSquare outline icon, 1.5px stroke. Hit area 44 x 44px (6px outside the box).</td></tr>'+
+  '<tr><td>Colour</td><td>Rest: icon <code>--muted</code> #485347, no ground, no border. Hover: ground <code>--sunk</code>, icon <code>--ink</code>. Pressed: ground <code>--rule</code>, icon <code>--ink</code>. Focus: 3px <code>--focus</code> ring, 2px offset.</td></tr>'+
+  '<tr><td>Tooltip</td><td>"Edit 4PM" (the service\u2019s short name). Shows after 400ms of hover, at once on keyboard focus, below the icon.</td></tr>'+
+  '<tr><td>Accessible name</td><td>"Edit 4PM service". It is a link to that service (opens in a new tab with a modified click, as today).</td></tr>'+
+  '<tr><td>Viewer who cannot edit</td><td>Same button with the ArrowTopRightOnSquare icon, tooltip "Open 4PM", name "Open 4PM service". No pencil is ever shown to a viewer.</td></tr>'+
+  '<tr><td>Phone</td><td>Same control and sizes.</td></tr></table>'+
+  '<h2>7. Back and history from compare</h2><ul>'+
+  '<li>Leaving compare by a heading\u2019s Edit icon or by an activity\u2019s time is a real history step. Before navigating, the compare view is saved with the entry it leaves: service, services toggled on, scroll position, and the activity whose time was pressed (if any).</li>'+
+  '<li>In the service opened that way, the Back arrow goes back one history step (the same as the browser\u2019s Back), instead of its fixed link. Its tooltip and accessible name read "Back to compare".</li>'+
+  '<li>On return the compare view is restored exactly: same service, same chips pressed, same scroll position. If an activity\u2019s time was pressed, that activity\u2019s band carries a 4px <code>--accent-text</code> bar and the words "You were here" for 4 seconds, and a polite live region says "Back in compare, 10AM with 4PM, at Fast Songs." Nothing animates; the mark appears and is removed.</li>'+
+  '<li>The current service\u2019s own column behaves the same way: its Edit icon or a time leaves compare for the timeline and Back returns to compare. (Today it clears compare in place with no history entry.)</li>'+
+  '<li>Opened any other way (Services, Home, a link), Back keeps today\u2019s target: Services, or Home when opened from Home.</li>'+
+  '<li>If the saved entry is gone (new tab, reload after the session ended), Back falls back to today\u2019s target.</li></ul>'+
+  '<h2>8. States</h2><table><tr><th>State</th><th>Design</th></tr>'+
+  '<tr><td>Viewer (cannot edit)</td><td>No Saved status, no presence, Table in place of Bulk edit, no Add activity, no Edit, Duplicate or Delete in an open row, Preacher notes restricted, Open icon in compare headings. Chips, View and Aa stay.</td></tr>'+
+  '<tr><td>Loading</td><td>Skeleton rows in the final row shape (wide rows get a third bar for the notes column); right column shows a skeleton block.</td></tr>'+
+  '<tr><td>Empty</td><td>"No activities yet" with Add activity for planners; a plain line for viewers. Compare against an empty service shows the other service\u2019s run with "Not in 10AM" cells.</td></tr>'+
+  '<tr class="oos"><td>Out of scope, unchanged</td><td>Bulk edit and Table, how the View filters compare (the eye stays, as shipped), the activity editor, Share sheet, More menu actions, reordering, swipe actions, running-service read-first bar, offline and error states, Home, Roster and Services pages, compare table row spacing. They keep today\u2019s design; where this prototype shows them they are stubs.</td></tr></table>'+
+  '<h2>9. Contrast (computed)</h2><table><tr><th>Pair</th><th>Ratio</th><th>Needs</th></tr>'+CONTRAST.map(function(c){return '<tr><td>'+c[0]+'</td><td>'+c[1]+':1</td><td>'+c[2]+'</td></tr>';}).join('')+'</table>'+
+  '</div>';
+}
+var CONTRAST=[["Edit icon at rest, --muted #485347 on heading ground --bg #e8eee5","6.83","3:1 icon"],["Edit icon hover or pressed, --ink #121411 on --sunk #d8e2d4","13.89","3:1 icon"],["Edit icon pressed, --ink on --rule #c6d1c1","11.72","3:1 icon"],["Focus ring --focus #005eb8 on --bg","5.40","3:1"],["Focus ring --focus on white rows","6.38","3:1"],["Row title and notes, --ink on white","18.52","4.5:1 text"],["Muted row text (length, song, \"Notes for\"), --muted on white","8.07","4.5:1 text"],["Muted text on hovered row, --muted on --sunk","6.05","4.5:1 text"],["Past row text, --muted on --sunk","6.05","4.5:1 text"],["No-note dash, #5f6a5e on white","5.66","4.5:1 text"],["Column labels and bar 2 label, --muted on --bg","6.83","4.5:1 text"],["Details toggle label, --muted on --sunk (hover)","6.05","4.5:1 text"],["Details toggle pressed border, --muted on --bg","6.83","3:1"],["Chip pressed, white on --ink","18.52","4.5:1 text"],["\"You were here\", --accent-text #a53400 on --bg","5.76","4.5:1 text"],["Return mark bar, --accent-text #a53400 on --bg","5.76","3:1 graphic"],["\"Differs\" tag, --warn #8a4b00 on --bg","5.76","4.5:1 text"],["Highlighted change, --ink on #ffe680","14.89","4.5:1 text"],["Compare time link, --ink on --bg","15.69","4.5:1 text"],["Unfilled role, --warn on --bg","5.76","4.5:1 text"],["Links, --link #005f79 on --bg","6.11","4.5:1 text"],["Tooltip, --bg on --ink","15.69","4.5:1 text"],["Phone header sub line, --nav-muted #a7b9a8 on --nav-bg #18291f","7.38","4.5:1 text"],["Row hairline --rule #c6d1c1 on white (decorative)","1.58","none"]];
+
+/* ---------- render and wiring ---------- */
+var markTimer=null,toastTimer=null;
+function render(){
+  var stage=document.getElementById('stage');
+  var scr=document.getElementById('scr'),keep=S._scroll!=null?S._scroll:(scr?scr.scrollTop:0);
+  var ae=document.activeElement,fk=ae&&ae.getAttribute?ae.getAttribute('data-k'):null;
+  if(S.page==='spec'){stage.innerHTML=spec();}
+  else{
+    var H=S.vp<900?800:820,avail=Math.max(320,stage.clientWidth-32),scale=Math.min(1,avail/S.vp);
+    stage.innerHTML='<div><p class="rv-cap">'+S.vp+' x '+H+' frame'+(scale<1?', shown at '+Math.round(scale*100)+'% to fit this window':'')+'. Everything inside the frame is the design; everything outside it is review tooling.'+(S.vp<1180?' The right column exists from 1180px; under that, Key roles and Preacher notes are the two disclosures above the timeline.':'')+'</p>'+
+      '<div class="rv-fit" style="width:'+Math.round(S.vp*scale)+'px;height:'+Math.round(H*scale)+'px"><div class="rv-frame" data-bp="'+bp()+'" style="width:'+S.vp+'px;height:'+H+'px;transform:scale('+scale+')">'+app()+'</div></div></div>';
+    var n=document.getElementById('scr');
+    if(n){n.scrollTop=keep;if(S._reveal){var el=n.querySelector('[data-row="'+S._reveal+'"]');if(el)n.scrollTop=Math.max(0,el.offsetTop-96);}}
+  }
+  S._scroll=null;S._reveal=null;
+  if(fk){var f=document.querySelector('[data-k="'+fk.replace(/"/g,'\\"')+'"]');if(f&&f.focus)f.focus({preventScroll:true});}
+  syncBar();
+  clearTimeout(markTimer);if(S.mark)markTimer=setTimeout(function(){S.mark=null;render();},4000);
+  clearTimeout(toastTimer);if(S.toast)toastTimer=setTimeout(function(){S.toast=null;render();},2600);
+}
+function syncBar(){
+  var cur={page:S.page,vp:String(S.vp),side:S.side?'1':'0',cmp:S.compare?'1':'0',role:S.role,data:S.data};
+  Array.prototype.forEach.call(document.querySelectorAll('#rvbar [data-rv]'),function(b){
+    var p=b.getAttribute('data-rv').split(':');if(p.length===2)b.setAttribute('aria-pressed',String(cur[p[0]]===p[1]));
+  });
+  document.getElementById('rv-size').value=String(S.size);document.getElementById('rv-view').value=S.view;
+  var chain=['Services'];
+  S.hist.forEach(function(h){chain.push(SVC[h.service].name+' compare ['+h.on.map(function(s){return SVC[s].name;}).join(', ')+' on, scroll '+Math.round(h.scroll)+'px'+(h.anchor?', at '+h.anchor:'')+']');});
+  chain.push(S.screen==='services'?'(on Services)':SVC[S.service].name+(S.compare?' compare':' service'));
+  var bt=backTarget();
+  document.getElementById('rvhist').innerHTML='<span>Simulated history: <b>'+chain.join(' \u203a ')+'</b></span><span>Back arrow goes to: <b>'+(bt?'compare ('+SVC[bt.service].name+' with '+SVC[other(bt.service)].name+')':'Services (today\u2019s target)')+'</b></span><span>Journey: turn compare on, press the pencil beside 4PM (or any underlined time), then the Back arrow.</span>';
+}
+function boot(){
+  var sz=document.getElementById('rv-size'),vw=document.getElementById('rv-view');
+  sz.innerHTML=SIZES.map(function(z){return '<option value="'+z.id+'">'+z.name+' ('+z.scale+'x)</option>';}).join('');
+  vw.innerHTML=VIEWS.map(function(v){return '<option value="'+v.id+'">'+v.label+'</option>';}).join('');
+  sz.addEventListener('change',function(){rv('size:'+sz.value);render();});
+  vw.addEventListener('change',function(){rv('view:'+vw.value);render();});
+  document.addEventListener('click',function(ev){
+    var t=ev.target.closest?ev.target.closest('[data-rv],[data-act]'):null;
+    if(!t){if(S.menu&&!(ev.target.closest&&ev.target.closest('.pop'))){S.menu=null;render();}return;}
+    if(t.hasAttribute('data-rv')){rv(t.getAttribute('data-rv'));render();return;}
+    if(t.getAttribute('aria-disabled')==='true')return;
+    if(t.tagName==='A')ev.preventDefault();
+    act(t.getAttribute('data-act'),t.getAttribute('data-arg'));render();
+  });
+  document.addEventListener('keydown',function(ev){if(ev.key==='Escape'&&S.menu){S.menu=null;render();}});
+  window.addEventListener('resize',function(){render();});
+  render();
+}
+if(typeof document!=='undefined')boot();
+if(typeof module!=='undefined')module.exports={S:function(){return S;},set:function(o){for(var k in o)S[k]=o[k];},app:app,spec:spec,act:act,rv:rv,plan:plan,compareModel:compareModel,rowHeight:rowHeight,rowHeightToday:rowHeightToday,SIZES:SIZES,VIEWS:VIEWS,goBack:goBack,backTarget:backTarget};
+
+</script>
+</body>
+</html>

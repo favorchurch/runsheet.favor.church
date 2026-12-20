@@ -2,7 +2,7 @@ import { ACT } from '@/v3/workspace/fixtures/data';
 import { comparePlans } from '../compare';
 import { duplicateName, isoDateOf, longDate, timeInputOf, timeLabel } from '../duplicate';
 import { base64ToBytes, safeFilename } from '../download';
-import { copyTargets, compareTargets, formatServiceTime, serviceLabel, serviceParts } from '../services';
+import { copyTargets, formatServiceTime, serviceLabel, serviceParts } from '../services';
 import { displayShareUrl, serviceShareUrl } from '../shareLink';
 import { wordDiff } from '../wordDiff';
 import { FIXTURE_NOW, SERVICES, laterPlan, sourcePlan } from '../fixtures/data';
@@ -155,15 +155,11 @@ describe('service labels and targets', () => {
     expect(formatServiceTime('Noon')).toBe('Noon');
   });
 
-  it('copies to same-campus, same-date siblings only, and compares with nearby services first (issue 300)', () => {
+  it('copies to same-campus, same-date siblings only (the same-day compare toggles read the same list)', () => {
     const source = SERVICES[0];
     expect(copyTargets(source, SERVICES).map((s) => s.channelId)).toEqual([2292, 2293]);
-    expect(compareTargets(source, SERVICES).map((s) => s.channelId)).toEqual([2292, 2293, 2290]);
     const otherCampus = { channelId: 5, name: 'BNE Sunday Service // December 13, 2026 // 9AM', time: '9AM' };
-    const farOtherCampus = { channelId: 6, name: 'BNE Sunday Service // November 1, 2026 // 9AM', time: '9AM' };
     expect(copyTargets(source, [...SERVICES, otherCampus])).not.toContainEqual(otherCampus);
-    // Same weekend on another campus comes before last week on this campus.
-    expect(compareTargets(source, [...SERVICES, farOtherCampus, otherCampus]).map((s) => s.channelId)).toEqual([2292, 2293, 5, 2290, 6]);
   });
 });
 

@@ -34,17 +34,11 @@ beforeEach(() => {
 });
 afterEach(() => clearMedia());
 
-it('J7: a planner reading a running service cannot reach the grid until Edit', () => {
+it('J7: a planner on a running service reaches the grid at once (no read-first, Rico 2026-12-20)', () => {
   mockMedia({ touch: true });
-  // Reading: as after Finish editing (editing starts on during a service since 2026-12-20).
   render(<Harness schedule={MANILA} editing={false} initial={{ layout: 'bulk' }} />);
-  expect(grid()).toBeNull();
-  expect(screen.queryByRole('button', { name: 'Bulk edit' })).toBeNull();
-  expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
   expect(grid()).toBeInTheDocument();
-  fireEvent.click(screen.getByRole('button', { name: 'Finish editing and return to reading' }));
-  expect(grid()).toBeNull();
+  expect(screen.queryByText('Editing is off during the service')).toBeNull();
 });
 
 it('J10: typing in a cell on a phone marks it pending, says Saving, and brings up the cell bar', async () => {

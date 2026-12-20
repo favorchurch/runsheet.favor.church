@@ -15,7 +15,7 @@ import {
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -35,7 +35,8 @@ import { detailColumnKey } from '@/v3/sync/overlay';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
-import { Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
@@ -46,12 +47,19 @@ import {
   formatDuration,
   insertAfter,
   isRelevant,
+  isRoleFilled,
   lastActivityId,
+  matchesTeamView,
+  MC_TALKING_POINTS,
   moveLocal,
+  noteLine,
+  notesColumnLabel,
   peopleNames,
   previousActivityId,
   retime,
+  teamsWithNotes,
   teamView,
+  type TeamView,
   type TeamViewId,
 } from './model';
 import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
@@ -66,7 +74,21 @@ import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
 import { useHeld, useSwipeRows } from './useSwipeRows';
 import { TypeControls } from '@/v3/type-controls/TypeControls';
-import { CompareTable, serviceHref } from '@/v3/actions/CompareTable';
+import { CompareTable, serviceHref, type OpenService } from '@/v3/actions/CompareTable';
+import {
+  BACK_PARAM,
+  HERE_MS,
+  backInCompareText,
+  clearCompareMark,
+  compareToRestore,
+  compareToReturnTo,
+  rememberCompare,
+  stepToOwnTimeline,
+  withParam,
+  type CompareReturn,
+} from './compareReturn';
+import { applyStoredSideCollapsed, setSideCollapsed, useSideCollapsed } from './useSideCollapsed';
+import { compactName, compactTime } from '@/v3/actions/compareModel';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
 
@@ -249,6 +271,66 @@ function TitleWithKey({ title }: { title: string }) {
   );
 }
 
+/**
+ * The wide row's notes column (issue 330). All: the MC talking points (the activity's Detail) up to two
+ * lines, then one muted line naming the teams that have a note. Platform: the MC talking points. A team:
+ * its note up to three lines, or a dash named "No Band note".
+ */
+function NotesCell({ activity, view }: { activity: PlanActivity; view: TeamView }) {
+  if (view.id === 'all') {
+    const mc = noteLine(activity.detail);
+    const teams = teamsWithNotes(activity);
+    return (
+      <>
+        {mc ? (
+          <span className="v3-act-mc">
+            <VisuallyHidden>{MC_TALKING_POINTS}: </VisuallyHidden>
+            {mc}
+          </span>
+        ) : null}
+        {teams.length > 0 ? <span className="v3-act-teams">Notes for {teams.join(', ')}</span> : null}
+      </>
+    );
+  }
+  const name = view.id === 'platform' ? MC_TALKING_POINTS : view.label;
+  const text = view.id === 'platform' ? noteLine(activity.detail) : noteLine(activity.teamNotes.find((note) => matchesTeamView(note.key, view))?.value ?? '');
+  if (!text) {
+    return (
+      <span className="v3-act-none" role="img" aria-label={`No ${name} note`}>
+        —
+      </span>
+    );
+  }
+  return (
+    <span className="v3-act-note">
+      <VisuallyHidden>{name}: </VisuallyHidden>
+      {text}
+    </span>
+  );
+}
+
+/**
+ * The right column's one control (issue 330): the last item of the second bar at 1180 and up. Collapsed,
+ * it carries "Key roles 8 of 10" so the fill count stays in view. The stylesheet reads the device's
+ * choice from <html> for its look, so it is right from the first paint.
+ */
+function DetailsToggle({ collapsed, filled, total, onToggle }: { collapsed: boolean; filled: number; total: number; onToggle: () => void }) {
+  const name = collapsed ? 'Show Key roles and Preacher notes' : 'Hide Key roles and Preacher notes';
+  return (
+    <button type="button" className="v3-wsbar-det" aria-pressed={!collapsed} aria-label={name} title={name} onClick={onToggle}>
+      <span className="v3-wsbar-det-l" aria-hidden="true">
+        Key roles{' '}
+        {total > 0 ? (
+          <b>
+            {filled} of {total}
+          </b>
+        ) : null}
+      </span>
+      <PanelRightIcon className="v3-ic" />
+    </button>
+  );
+}
+
 function changeLine(change: WorkspaceChange): string {
   return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
 }
@@ -282,7 +364,8 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
 /**
  * The service workspace (SPEC "Service workspace", "Views", revision 6 section 13): sticky service
  * header, the timeline with collapsed and expanded activities, the floating team view selector, key
- * roles and restricted preacher notes (a 400 context column at 1180 and up, disclosures below), and
+ * roles and restricted preacher notes (a collapsible right column at 1180 and up, 320 wide to 1439 and
+ * 400 from 1440, disclosures below; issue 330), and
  * the planner controls. A service link and the Runsheet tab render this same workspace; only the
  * entry differs. A running service shows the Earlier band and the campus time line. A planner edits it
  * as any other service (2026-12-20); Finish editing switches to reading until Edit is tapped (13.4). Controls a person cannot use are
@@ -345,6 +428,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const viewport = useViewportFlags();
+  // Issue 330: the right column's collapse, kept on this device.
+  const sideCollapsed = useSideCollapsed();
+  useEffect(() => applyStoredSideCollapsed(), []);
 
   const headerRef = useRef<HTMLElement>(null);
   const rowRefs = useRef(new Map<number, HTMLButtonElement>());
@@ -407,7 +493,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
   // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
-  const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  const announcedId = editorAllowed && (comparing || !bulk) && editingId !== null && has(rows, editingId) ? editingId : null;
   useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
   // end T12
 
@@ -504,10 +590,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return true;
   };
 
-  // Compare replaces the timeline: let go of the open editor so others no longer see it claimed.
+  // Issue 342: the editor belongs to the view that opened it. Compare turning on or off closes it, so
+  // its Close never lands in another view, and others no longer see the activity claimed.
+  const wasComparing = useRef(comparing);
   useEffect(() => {
-    if (comparing) setEditingId(null);
+    if (wasComparing.current === comparing) return;
+    wasComparing.current = comparing;
+    setEditingId(null);
   }, [comparing]);
+  /** The compare time link that opened the editor over compare: focus goes back to it on Close. */
+  const editorOpener = useRef<HTMLElement | null>(null);
 
   // An activity's time in this service's own compare column leaves compare at that activity.
   const revealId = useRef<number | null>(null);
@@ -518,6 +610,74 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     scrollToRow(id);
     // Only when compare closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comparing]);
+
+  // Issue 330: Back to compare. A compare left by an Edit icon or a time is remembered with its history
+  // entry; arriving at that entry (a Back from the service it opened, or the browser's Back) puts it back:
+  // the same services toggled on, then, once they are read, the same scroll, focus on the control that left
+  // it, an announcement and, when a time was pressed, "You were here" on that band for 4 seconds.
+  const compareRef = useRef(compare);
+  compareRef.current = compare;
+  const pendingReturn = useRef<CompareReturn | null>(null);
+  const [here, setHere] = useState<{ channelId: number; activityId: number } | null>(null);
+  const [returnSay, setReturnSay] = useState('');
+  const restoreCompare = useCallback((entry: CompareReturn) => {
+    const set = compareRef.current;
+    if (!set || entry.with.length === 0) return;
+    pendingReturn.current = entry;
+    set.restore(entry.with);
+  }, []);
+  const channelId = plan.channelId;
+  useLayoutEffect(() => {
+    if (readFirst) return;
+    const entry = compareToRestore(channelId);
+    if (entry) restoreCompare(entry);
+    // On arrival only; a Back within this service is the popstate below.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useEffect(() => {
+    const onPop = () => {
+      const entry = compareToRestore(channelId);
+      if (entry) {
+        if (!compareRef.current?.active) restoreCompare(entry);
+        return;
+      }
+      // Forward again to the timeline step this service's own column made: compare closes, as it did then.
+      const step = compareToReturnTo(channelId);
+      if (step && step.from === channelId && compareRef.current?.active) compareRef.current.clear();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, [channelId, restoreCompare]);
+  const compareSlots = compare?.slots;
+  const stopScroll = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopScroll.current?.(), []);
+  useEffect(() => {
+    const entry = pendingReturn.current;
+    if (!entry || !compareSlots || compareSlots.length < 2 || compareSlots.some((slot) => slot.status === 'loading')) return;
+    pendingReturn.current = null;
+    setHere(entry.at ? { channelId: entry.at.channelId, activityId: entry.at.activityId } : null);
+    setReturnSay(backInCompareText(entry));
+    // Focus goes back into compare, to the control that left it, without moving the page.
+    const control = entry.control ? document.querySelector<HTMLElement>(`[data-cmp-return="${CSS.escape(entry.control)}"]`) : null;
+    (control ?? document.querySelector<HTMLElement>('.v3-ws-cmp-body'))?.focus({ preventScroll: true });
+    stopScroll.current?.();
+    stopScroll.current = restoreScroll(entry.scrollY);
+  }, [compareSlots]);
+  useEffect(() => {
+    if (!here) return;
+    const timer = window.setTimeout(() => setHere(null), HERE_MS);
+    return () => window.clearTimeout(timer);
+  }, [here]);
+  // Once that compare is closed, its entry stops restoring it, so a reload opens the timeline.
+  const wasComparingMark = useRef(comparing);
+  useEffect(() => {
+    if (wasComparingMark.current && !comparing) {
+      clearCompareMark();
+      setHere(null);
+      setReturnSay('');
+    }
+    wasComparingMark.current = comparing;
   }, [comparing]);
 
   // Leaving Bulk edit returns to where the timeline was read.
@@ -861,7 +1021,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // T21: the workspace bar (13.3). Planners get the full bar; view-only people only the Timeline / Table switch (#305).
   const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
   const compareToggles = Boolean(compare && compare.toggles.length > 0);
-  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  // Issue 330: the right column's details toggle ends the second bar from 1180, while the column is there to
+  // hide: not in compare, Bulk edit or while the activity editor holds that column (an empty runsheet keeps it).
+  const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
+  const details =
+    !comparing && !bulk && !editing ? (
+      <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
+    ) : undefined;
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: reorder.moves,
@@ -884,7 +1051,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
@@ -895,6 +1062,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         onEdit={startEditing}
         onFinish={finishEditing}
         toggleRef={toggleRef}
+        details={details}
       />
     ) : null;
 
@@ -922,7 +1090,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       data-landscape={viewport.landscape || undefined}
     >
       <div className={tab ? 'v3-svc-bar v3-ws-tab' : 'v3-svc-bar'}>
-        {tab ? null : <BackLink href={props.backHref} />}
+        {tab ? null : <BackLink href={props.backHref} channelId={plan.channelId} />}
         <div className="v3-svc-ttl">
           <h1>
             {choices && campusName ? (
@@ -961,31 +1129,67 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
   if (comparing && compare) {
     // Rico (compare R5): a compared service opens in the app, at the activity whose time was tapped,
-    // after values still in their typing pause are sent. This service's own column leaves compare,
-    // at that activity with its editor open where editing is on.
-    const openService = (id: number, activityId?: number) => {
+    // after values still in their typing pause are sent. Issue 342: a time in this service's own column
+    // opens that activity's editor over compare where editing is on, so Close and Done come back to the
+    // same table at the same scroll. Otherwise leaving compare is a history step (issue 330) that
+    // remembers this compare, so Back (the arrow or the browser's) returns to it.
+    const openService: OpenService = (id, activityId, from) => {
+      if (id === plan.channelId && activityId !== undefined && editorAllowed && renderEditor) {
+        editorOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setEditingId(activityId);
+        return;
+      }
+      const others = compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service);
+      const key = rememberCompare({
+        from: plan.channelId,
+        to: id,
+        with: others,
+        scrollY: window.scrollY,
+        at: activityId !== undefined ? { channelId: id, activityId, title: from?.title ?? '' } : undefined,
+        control: from?.control,
+        selfName: compactTime(compare.self.time) || compare.self.title,
+        otherNames: others.map((service) => compactName(service, compare.self)),
+      });
       if (id === plan.channelId) {
-        if (activityId !== undefined && !bulk) {
-          revealId.current = activityId;
-          if (editorAllowed && renderEditor) setEditingId(activityId);
-        }
+        if (key) stepToOwnTimeline(key);
+        if (activityId !== undefined && !bulk) revealId.current = activityId;
         compare.clear();
         return;
       }
       props.flushSaves?.();
-      const href = serviceHref(id, activityId);
+      const href = key ? withParam(serviceHref(id, activityId), BACK_PARAM, key) : serviceHref(id, activityId);
       if (props.navigate) props.navigate(href);
       else window.location.assign(href);
     };
     return (
       <div className="v3-ws v3-ws-cmp" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
-        <section className="v3-ws-cmp-body" aria-label="Compare">
-          <CompareTable slots={compare.slots} self={compare.self} viewId={viewId} songTitle={compare.songTitle} onOpen={openService} onRetry={compare.retry} editable={plan.canEdit} />
+        <section className="v3-ws-cmp-body" aria-label="Compare" tabIndex={-1}>
+          <CompareTable
+            slots={compare.slots}
+            self={compare.self}
+            viewId={viewId}
+            songTitle={compare.songTitle}
+            onOpen={openService}
+            onRetry={compare.retry}
+            editable={plan.canEdit}
+            here={here}
+          />
         </section>
+        <LiveRegion>{returnSay}</LiveRegion>
         <ViewSelector value={viewId} onChange={changeView} />
         <TypeControls surface="grid" />
         {toastEl}
+        {editing && renderEditor ? (
+          <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
+            {renderEditor(editing, () => {
+              setEditingId(null);
+              const opener = editorOpener.current;
+              editorOpener.current = null;
+              if (opener?.isConnected) opener.focus({ preventScroll: true });
+            })}
+          </aside>
+        ) : null}
       </div>
     );
   }
@@ -1015,15 +1219,23 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws">
         {header}
         {readingRow}
-        <div className="v3-ws-page">
+        {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
+        <div className="v3-svc-body v3-ws-body">
+          <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <div className="v3-ws-inline">
+            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            {entitledNotes ? (
+              <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
+            ) : null}
+          </div>
           <div className="v3-ws-empty">
-            <p className="v3-ws-empty-t">This runsheet has no activities yet.</p>
+            <p className="v3-ws-empty-t">No activities yet</p>
             <p>
               {canEdit
                 ? 'Add the first activity, or start again from a template.'
                 : readFirst
                   ? 'Turn on Edit to add the first activity.'
-                  : 'The planner has not added the service flow yet.'}
+                  : 'Nothing has been added to this runsheet yet.'}
             </p>
             {canEdit ? (
               <Button
@@ -1038,6 +1250,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </Button>
             ) : null}
           </div>
+          </section>
+          <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
+            <KeyRolesSection {...roleProps} />
+            {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
+          </aside>
         </div>
         {toastEl}
       </div>
@@ -1095,6 +1312,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           )
         }
         people={names.length > 0 ? names.join(', ') : undefined}
+        wideSub={activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
+        notes={<NotesCell activity={activity} view={view} />}
         sub={
           line?.kind === 'team' ? (
             <span className="v3-ws-lens">
@@ -1212,6 +1431,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </button>
             </div>
           ) : null}
+          {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
+          <div className="v3-ws-cols" aria-hidden="true">
+            <span>Time</span>
+            <span>Activity</span>
+            <span>{notesColumnLabel(view)}</span>
+          </div>
           <ul className="v3-ws-list" aria-label="Service flow" ref={listRef} data-reordering={reorder.active || undefined} data-dragging={reorder.dragging || undefined}>
             {earlierHeader}
             {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}

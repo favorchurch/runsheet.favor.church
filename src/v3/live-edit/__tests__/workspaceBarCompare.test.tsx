@@ -21,6 +21,7 @@ function set(active: boolean): CompareSet {
     add: jest.fn(),
     remove: jest.fn(),
     clear: jest.fn(),
+    restore: jest.fn(),
     retry: jest.fn(),
     songTitle: () => '',
     services: [],
