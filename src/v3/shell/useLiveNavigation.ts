@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
-import { runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
+import { discoverNav, runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
 
 const DISCOVERY_MS = 120_000;
 const SERVICE_DAY_REFRESH_MS = 15_000;
@@ -36,16 +36,17 @@ export function useLiveNavigation(
   campus: RunsheetCampusCode | null,
   selectedId?: number,
   pathname?: string | null,
+  discover = false,
 ): RunsheetNav | null {
-  const [read, setRead] = useState<{ campus: RunsheetCampusCode; selectedId: number; services: TodayService[] } | null>(null);
+  const [read, setRead] = useState<{ campus: RunsheetCampusCode; selectedId: number | null; services: TodayService[] } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  useEffect(() => setRead(null), [campus, selectedId]);
+  useEffect(() => setRead(null), [campus, selectedId, discover]);
 
   useEffect(() => {
-    if (!readServices || !campus || selectedId === undefined) return;
+    if (!readServices || !campus || (selectedId === undefined && !discover)) return;
     const scopeCampus = campus;
-    const scopeSelectedId = selectedId;
+    const scopeSelectedId = selectedId ?? null;
     const readForCampus = () => readServices(scopeCampus);
     let current = true;
     let pending = false;
@@ -105,12 +106,12 @@ export function useLiveNavigation(
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [readServices, campus, selectedId, pathname]);
+  }, [readServices, campus, selectedId, pathname, discover]);
 
   // The last verified window still expires on the local clock even while a refresh is pending.
   // Keep its timer independent of network requests and tick immediately when returning to the tab.
   useEffect(() => {
-    if (!readServices || !read || read.campus !== campus || read.selectedId !== selectedId || !read.services.length) return;
+    if (!readServices || !read || read.campus !== campus || read.selectedId !== (selectedId ?? null) || !read.services.length) return;
     const { services } = read;
     let timer: number | undefined;
     function tick() {
@@ -131,6 +132,7 @@ export function useLiveNavigation(
     };
   }, [read, readServices, campus, selectedId]);
 
-  const current = read?.campus === campus && read.selectedId === selectedId ? read.services : [];
+  const current = read?.campus === campus && read.selectedId === (selectedId ?? null) ? read.services : [];
+  if (selectedId === undefined && discover) return discoverNav(current, now);
   return runsheetNav(selectedId, current, now);
 }
