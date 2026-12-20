@@ -43,6 +43,9 @@ describe('Global identity and title helpers', () => {
     expect(buildGlobalRunsheetTitle('Prayer Night', '2026-12-20', '6:30 PM')).toBe(
       'Global Prayer Night // December 20, 2026 // 6:30PM',
     );
+    expect(buildGlobalRunsheetTitle('Prayer Night', '2026-12-20', 'MNL')).toBe(
+      'Global Prayer Night // December 20, 2026 // 6PM',
+    );
     expect(() => buildGlobalRunsheetTitle('MNL Prayer Night', '2026-12-20', '18:00')).toThrow();
   });
 
@@ -64,6 +67,10 @@ describe('Global identity and title helpers', () => {
       date: '2026-12-20',
     });
     expect(matchGlobalRunsheetTitle('Global Leaders Night // December 20, 2026 // 6PM', schedules)).toEqual({
+      scheduleId: 802,
+      date: '2026-12-20',
+    });
+    expect(matchGlobalRunsheetTitle('GLB Leaders Night // December 20, 2026 // 6PM', schedules)).toEqual({
       scheduleId: 802,
       date: '2026-12-20',
     });

@@ -420,17 +420,29 @@ describe('createGlobalRunsheet', () => {
     mockSession.mockResolvedValue(makeSession());
     mockRockGet.mockImplementation((async (path: string) => {
       if (path === '/Categories') return CATEGORIES;
-      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/Schedules') {
+        return [
+          ...GLOBAL_SCHEDULES,
+          { Id: 9999, Name: 'Campusless Event', CategoryId: 999, IsActive: true, iCalendarContent: PRAYER_ICAL },
+          { Id: 9998, Name: 'Uncategorized Event', CategoryId: null, IsActive: true, iCalendarContent: PRAYER_ICAL },
+        ];
+      }
       return [];
     }) as never);
 
-    const res = await createGlobalRunsheet({
+    const resOutside = await createGlobalRunsheet({
       scheduleId: 9999,
       date: '2026-12-20',
       startFrom: { kind: 'empty' },
     });
+    expect(resOutside).toMatchObject({ ok: false, code: 'not-found' });
 
-    expect(res).toMatchObject({ ok: false, code: 'not-found' });
+    const resUncategorized = await createGlobalRunsheet({
+      scheduleId: 9998,
+      date: '2026-12-20',
+      startFrom: { kind: 'empty' },
+    });
+    expect(resUncategorized).toMatchObject({ ok: false, code: 'not-found' });
     expect(mockRockPost).not.toHaveBeenCalled();
   });
 });
@@ -538,9 +550,9 @@ describe('listGlobalEvents and direct channel load access', () => {
       });
     }
 
-    // 1b. Group 46 view-only and ALL-tier view-only see both occurrences, view-only
+    // 1b. Group 46 view-only (without ALL) and ALL-tier view-only see both occurrences, view-only
     for (const viewOnlySession of [
-      makeSession({ rolesMap: { viewer: ['46'] }, access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: [] } }),
+      makeSession({ rolesMap: { viewer: ['46'] }, access: { runsheetCampuses: [], runsheetEditCampuses: [] } }),
       makeSession({ rolesMap: { viewer: ['103375'] }, access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: [] } }),
     ]) {
       mockSession.mockResolvedValue(viewOnlySession);
@@ -567,6 +579,20 @@ describe('listGlobalEvents and direct channel load access', () => {
       expect(volRes.canEdit).toBe(false);
       expect(volRes.events.map((e) => e.manilaDate)).toEqual(['2026-12-20']);
       expect(volRes.events[0].youServe).toBe(true);
+    }
+
+    // 2b. Rostered volunteer on a later occurrence (Dec 27) still sees it even when limitPerSchedule=1
+    mockSession.mockResolvedValue(
+      makeSession({
+        rolesMap: { rosteredViewer: ['global:801:2026-12-27'] },
+        access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] },
+      }),
+    );
+    const volLaterRes = await listGlobalEvents({ fromDate: '2026-12-20', limitPerSchedule: 1 });
+    expect(volLaterRes.ok).toBe(true);
+    if (volLaterRes.ok) {
+      expect(volLaterRes.events.map((e) => e.manilaDate)).toEqual(['2026-12-27']);
+      expect(volLaterRes.events[0].youServe).toBe(true);
     }
 
     // 3. Roster lookup failure denies volunteer
@@ -742,5 +768,26 @@ describe('listGlobalEvents and direct channel load access', () => {
     mockSession.mockResolvedValue(editorSession);
     expect(await requireV3ChannelViewAccess(500)).toMatchObject({ allowed: true, canEdit: true });
     expect(await assertRunsheetEditAccess(editorSession, 500)).toMatchObject({ allowed: true });
+
+    // Group 46 Global Staff (without ALL) and ALL-tier view-only can view Global channel 500, view-only
+    for (const viewOnlySession of [
+      makeSession({ rolesMap: { viewer: ['46'] }, access: { runsheetCampuses: [], runsheetEditCampuses: [] } }),
+      makeSession({ rolesMap: { viewer: ['103375'] }, access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: [] } }),
+    ]) {
+      mockSession.mockResolvedValue(viewOnlySession);
+      expect(await requireV3ChannelViewAccess(500)).toMatchObject({ allowed: true, canEdit: false });
+      expect(await assertRunsheetEditAccess(viewOnlySession, 500)).toMatchObject({ allowed: false });
+    }
+
+    // Campus-only viewer, Grow-only editor, and unprivileged user are denied direct load on Global channel 500
+    for (const deniedSession of [
+      makeSession({ rolesMap: { viewer: ['20001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } }),
+      makeSession({ rolesMap: { growEditor: ['19108'] }, access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] } }),
+      makeSession({ rolesMap: {}, access: { campusIds: [], runsheetCampuses: [], runsheetEditCampuses: [] } }),
+    ]) {
+      mockSession.mockResolvedValue(deniedSession);
+      expect(await requireV3ChannelViewAccess(500)).toMatchObject({ allowed: false });
+      expect(await assertRunsheetEditAccess(deniedSession, 500)).toMatchObject({ allowed: false });
+    }
   });
 });

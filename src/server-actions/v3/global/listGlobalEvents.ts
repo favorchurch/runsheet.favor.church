@@ -59,7 +59,7 @@ async function fetchChannelsByGuids(guids: string[]): Promise<Map<string, Global
         {
           $filter: `ContentChannelTypeId eq 13 and (${batch.map((g) => `Guid eq guid'${g}'`).join(' or ')})`,
           $select: 'Id,Name,Guid,Description',
-          $top: batch.length,
+          $top: Math.max(batch.length * 5, 100),
         },
         true,
       ) as Promise<GlobalChannelRow[] | null>,
@@ -86,7 +86,7 @@ async function fetchChannelsByTitles(titles: string[]): Promise<Map<string, Glob
         {
           $filter: `ContentChannelTypeId eq 13 and (${batch.map((t) => `Name eq '${t.replace(/'/g, "''")}'`).join(' or ')})`,
           $select: 'Id,Name,Guid,Description',
-          $top: batch.length,
+          $top: Math.max(batch.length * 5, 100),
         },
         true,
       ) as Promise<GlobalChannelRow[] | null>,
@@ -125,9 +125,10 @@ export async function listGlobalEvents(
   }
 
   const canEdit = canEditGlobalRunsheet(session);
+  const blanketView = hasBlanketGlobalView(session);
   const rostered = globalRosteredOccurrences(session);
 
-  if (!hasBlanketGlobalView(session) && rostered.length === 0) {
+  if (!blanketView && rostered.length === 0) {
     return { ok: false, code: 'forbidden', error: 'You do not have access to Global runsheets.' };
   }
 
@@ -148,6 +149,7 @@ export async function listGlobalEvents(
     const schedules = await fetchGlobalSchedules({ activeOnly: true });
 
     const rosteredKeys = new Set(rostered.map((r) => `${r.scheduleId}:${r.date}`));
+    const rosteredScheduleIds = new Set(rostered.map((r) => r.scheduleId));
     const rawOccurrences: Array<{
       scheduleId: number;
       scheduleName: string;
@@ -160,17 +162,21 @@ export async function listGlobalEvents(
     }> = [];
 
     for (const schedule of schedules) {
+      if (!blanketView && !rosteredScheduleIds.has(schedule.id)) continue;
       const effStart = schedule.effectiveStartDate ? schedule.effectiveStartDate.slice(0, 10) : null;
       const effectiveFrom = effStart && isValidIsoDate(effStart) && effStart > fromDate ? effStart : fromDate;
       const occurrences = expandIcalOccurrences(
         schedule.iCalendarContent,
         effectiveFrom,
         schedule.effectiveEndDate,
-        limitPerSchedule,
+        blanketView ? limitPerSchedule : Number.POSITIVE_INFINITY,
       );
 
+      let matchedForSchedule = 0;
       for (const occ of occurrences) {
         if (!canViewGlobalOccurrence(session, schedule.id, occ.date)) continue;
+        if (matchedForSchedule >= limitPerSchedule) break;
+        matchedForSchedule += 1;
         const manilaTime24 = resolveGlobalScheduleTime24(schedule, occ.time);
         const manilaTimeLabel = formatFavorTimeString(manilaTime24) || '6PM';
         let canonicalTitle: string | null = null;
