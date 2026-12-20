@@ -7,7 +7,7 @@ import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
 import { HOME_RETURN_KEY, HomeDayScreen, markHistoryStep } from '../HomeDayScreen';
 
 const refresh = jest.fn();
-jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh }), usePathname: () => '/' }));
 
 const cues = (n: number, base = 1) =>
   Array.from({ length: n }, (_, i) => ({

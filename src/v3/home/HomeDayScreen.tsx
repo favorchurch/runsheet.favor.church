@@ -2,7 +2,7 @@
 
 import { ArrowRightIcon, UserGroupIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import type { HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
 import { LoadError } from '@/v3/roster/LoadError';
@@ -149,7 +149,7 @@ export function HomeDayScreen({
   /** Fixtures and tests pin the running services; the app reads the shell's. */
   liveIds?: readonly number[];
 }) {
-  useShellLiveNavScope('/', day.state === 'ready' ? campus : null, undefined, true);
+  useShellLiveNavScope(usePathname() ?? '/', day.state === 'ready' ? campus : null, undefined, true);
   const shellLive = useLiveServiceIds();
   const liveIds = forcedLive ?? shellLive;
   const anyLive = day.state === 'ready' && day.cards.some((card) => liveIds.includes(card.id));
