@@ -127,9 +127,9 @@ describe('labels', () => {
   });
 
   it('formats service times like the reference and leaves unknown times empty', () => {
-    expect(serviceTimeLabel('10AM')).toBe('10 AM');
-    expect(serviceTimeLabel('4:00 PM')).toBe('4 PM');
-    expect(serviceTimeLabel('11:30AM')).toBe('11:30 AM');
+    expect(serviceTimeLabel('10AM')).toBe('10AM');
+    expect(serviceTimeLabel('4PM')).toBe('4PM');
+    expect(serviceTimeLabel('11:30AM')).toBe('11:30AM');
     expect(serviceTimeLabel('')).toBe('');
     expect(serviceTimeLabel('evening')).toBe('');
   });
@@ -204,7 +204,7 @@ describe('hasOwnStart', () => {
   it('is true for a stored start or a time in the title, false for the default fallback', () => {
     expect(
       hasOwnStart({
-        startTime: '9:00:00 AM',
+        startTime: '9:00AM',
         name: 'MNL Crowne // 2026-12-20',
       }),
     ).toBe(true);

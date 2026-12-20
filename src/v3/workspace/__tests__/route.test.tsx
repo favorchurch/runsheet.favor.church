@@ -108,8 +108,8 @@ describe('/services/[channelId]', () => {
     mockPlan.mockResolvedValueOnce({ success: true, plan });
     await open('42');
     expect(mockSongs).toHaveBeenCalledWith(plan);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
-    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('9:00 AM · Sun 20 Dec · Manila · Main Auditorium');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9AM');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('9AM · Sun 20 Dec · Manila · Main Auditorium');
     // #305: a viewer's bar holds only the Timeline / Table switch, no Edit.
     expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'view');
     expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();

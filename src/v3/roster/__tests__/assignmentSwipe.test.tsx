@@ -11,9 +11,9 @@ import { RosterScreen, type RosterScreenProps } from '../RosterScreen';
 import { HAPTIC } from '../haptics';
 import { boxOf, dragTo, LOCK_AT, measureRows, pointer, rowFor, slideOf, touch, trackOf, travelOf } from '../__fixtures__/swipeHarness';
 
-const YOUTH = 'Favor Youth Night · 7:00 PM';
-const XMAS = 'Christmas Eve Candlelight Service · 6:00 PM';
-const TODAYS = 'Sunday Service · 9:00 AM';
+const YOUTH = 'Favor Youth Night · 7PM';
+const XMAS = 'Christmas Eve Candlelight Service · 6PM';
+const TODAYS = 'Sunday Service · 9AM';
 
 type Call = { input: Parameters<RosterScreenProps['respond']>[0]; resolve: (r: RespondToAssignmentResult) => void };
 
@@ -63,7 +63,7 @@ describe('which rows swipe (SPEC 14.7)', () => {
     expect(trackOf(rowFor(XMAS), 'decline')).not.toBeNull();
     expect(slideOf(rowFor(YOUTH))).toHaveAttribute('data-swipe', 'true');
     // Confirmed, declined and sending rows do not move.
-    for (const li of [rowFor(TODAYS), rowFor(TODAYS, 1), rowFor('Sunday Service · 11:00 AM')]) {
+    for (const li of [rowFor(TODAYS), rowFor(TODAYS, 1), rowFor('Sunday Service · 11AM')]) {
       expect(trackOf(li, 'accept')).toBeNull();
       expect(slideOf(li)).not.toHaveAttribute('data-swipe');
     }

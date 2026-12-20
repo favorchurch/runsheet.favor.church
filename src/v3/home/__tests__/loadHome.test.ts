@@ -34,12 +34,12 @@ const TODAY = '2026-12-13';
 function row(id: number, date: string | null, over: Partial<ServiceRow> = {}): ServiceRow {
   return {
     id,
-    title: `MNL Crowne // Sunday Service // ${date} // 9:00AM`,
+    title: `MNL Crowne // Sunday Service // ${date} // 9AM`,
     name: 'MNL Crowne',
     campus: 'MNL',
     kind: 'sunday' as ServiceRow['kind'],
     date,
-    time: '9:00AM',
+    time: '9AM',
     group: 'later',
     canEdit: false,
     flags: { youServe: false, changed: false, keyRolesUnfilled: false, teamOnly: null },
@@ -150,8 +150,8 @@ describe('events on Home', () => {
     const card = items[0] as HomeEventCard;
     expect(card).toMatchObject({ kind: 'event', date: '2026-12-18', title: 'MNL Prayer Night' });
     expect(card.sessions).toEqual([
-      { id: 4200, time: '9:00 AM', youServe: '', changed: undefined, unfilled: undefined, teamOnly: 'Grow', href: '/services/4200' },
-      { id: 4201, time: '7:00 PM', youServe: undefined, changed: 'Changed 12 min ago', unfilled: true, teamOnly: undefined, href: '/services/4201' },
+      { id: 4200, time: '9AM', youServe: '', changed: undefined, unfilled: undefined, teamOnly: 'Grow', href: '/services/4200' },
+      { id: 4201, time: '7PM', youServe: undefined, changed: 'Changed 12 min ago', unfilled: true, teamOnly: undefined, href: '/services/4201' },
     ]);
     expect(result.changes.state === 'ready' && result.changes.items.map((c) => c.id)).toEqual([4201]);
   });
@@ -202,7 +202,7 @@ describe('loadHomeSections', () => {
         {
           id: 4101,
           date: TODAY,
-          title: 'MNL Crowne · 9:00AM',
+          title: 'MNL Crowne · 9AM',
           youServe: 'FOH Engineer',
           changed: 'Changed 12 min ago',
           unfilled: true,
@@ -212,7 +212,7 @@ describe('loadHomeSections', () => {
         {
           id: 4102,
           date: TODAY,
-          title: 'MNL Crowne · 9:00AM',
+          title: 'MNL Crowne · 9AM',
           youServe: '',
           changed: undefined,
           unfilled: undefined,
@@ -226,7 +226,7 @@ describe('loadHomeSections', () => {
       items: [
         {
           id: 4101,
-          title: 'MNL Crowne · 9:00AM',
+          title: 'MNL Crowne · 9AM',
           summary: 'Sermon is now 45 min. Paolo Reyes, 12 min ago.',
           href: '/services/4101',
         },
@@ -295,7 +295,7 @@ describe('loadHomeSections', () => {
     expect(result.changes).toEqual({
       state: 'ready',
       incomplete: true,
-      items: [{ id: 4101, title: 'MNL Crowne · 9:00AM', summary: 'Sermon is now 45 min. Paolo Reyes, 12 min ago.', href: '/services/4101' }],
+      items: [{ id: 4101, title: 'MNL Crowne · 9AM', summary: 'Sermon is now 45 min. Paolo Reyes, 12 min ago.', href: '/services/4101' }],
     });
     expect(result.services.state === 'ready' && result.services.items.map((s) => (s as HomeService).id)).toEqual([4101, 4102, 4103]);
   });

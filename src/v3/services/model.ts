@@ -89,11 +89,11 @@ export function servicesSubLine(opts: {
   return `${opts.openable} ${opts.openable === 1 ? 'service' : 'services'} you can open`;
 }
 
-/** "9AM" -> "9:00 AM", "6:30pm" -> "6:30 PM". Anything else is returned as it is. */
+/** Favor's house style for a service time (#359): "9AM", "6:30PM". Anything else is returned as it is. */
 export function formatClock(label: string): string {
-  const m = /^\s*(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\s*$/i.exec(label || '');
+  const m = /^\s*(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(AM|PM)\s*$/i.exec(label || '');
   if (!m) return (label || '').trim();
-  return `${Number(m[1])}:${m[2] ?? '00'} ${m[3].toUpperCase()}`;
+  return `${Number(m[1])}${m[2] && m[2] !== '00' ? ':' + m[2] : ''}${m[3].toUpperCase()}`;
 }
 
 /** "Sunday Service · 9:00 AM". */

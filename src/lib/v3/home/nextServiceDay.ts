@@ -77,12 +77,12 @@ export function serviceDayHeading(date: string): string {
   });
 }
 
-/** "10AM" or "10:00 AM" to "10 AM"; "11:30AM" to "11:30 AM". Empty when there is no clock. */
+/** "10:00 AM" to house style "10AM"; "11:30 AM" to "11:30AM". Empty when there is no clock. */
 export function serviceTimeLabel(time: string): string {
   const m = /^\s*(\d{1,2})(?::(\d{2}))?(?::\d{2})?\s*(AM|PM)\s*$/i.exec(time || '');
   if (!m) return '';
   const minutes = m[2] && m[2] !== '00' ? `:${m[2]}` : '';
-  return `${Number(m[1])}${minutes} ${m[3].toUpperCase()}`;
+  return `${Number(m[1])}${minutes}${m[3].toUpperCase()}`;
 }
 
 /** "MNL Crowne" to "Crowne". */

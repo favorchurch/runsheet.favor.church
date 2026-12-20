@@ -67,8 +67,8 @@ const pick = (name: RegExp | string) => fireEvent.click(screen.getByRole('radio'
 const primary = () => screen.getByRole('button', { name: /^Create/ });
 
 async function chooseNine() {
-  await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).toBeInTheDocument());
-  pick('Sunday Service · 9:00 AM');
+  await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9AM' })).toBeInTheDocument());
+  pick('Sunday Service · 9AM');
   await waitFor(() => expect(createFor()).toBeInTheDocument());
 }
 
@@ -89,9 +89,9 @@ describe('Create for', () => {
     expect(actions.getBatchOptions).toHaveBeenCalledWith({ campus: 'MNL', type: 'sunday', date: '2026-12-20', scheduleId: 501 });
     const group = within(createFor()!);
     expect(group.getAllByRole('radio').map((r) => r.closest('label')!.textContent)).toEqual([
-      'This service onlySunday Service · 9:00 AM, Sun 20 Dec',
-      'All sessions on this date3 Sunday Service sessions on Sun 20 Dec: 9:00 AM, 11:00 AM, 4:00 PM',
-      'Upcoming datesThis date and the ones after it for Sunday Service · 9:00 AM',
+      'This service onlySunday Service · 9AM, Sun 20 Dec',
+      'All sessions on this date3 Sunday Service sessions on Sun 20 Dec: 9AM, 11AM, 4PM',
+      'Upcoming datesThis date and the ones after it for Sunday Service · 9AM',
     ]);
     expect(group.getByRole('radio', { name: /This service only/ })).toBeChecked();
     expect(primary()).toHaveTextContent('Create runsheet');
@@ -117,14 +117,14 @@ describe('Create for', () => {
     const real = actions.getBatchOptions as jest.Mock;
     const ok = real.getMockImplementation()!;
     real.mockImplementationOnce(async () => ({ ok: false, error: 'Could not check Rock.' }));
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).toBeInTheDocument());
-    pick('Sunday Service · 9:00 AM');
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9AM' })).toBeInTheDocument());
+    pick('Sunday Service · 9AM');
     await waitFor(() => expect(real).toHaveBeenCalledTimes(1));
     await act(async () => undefined);
     expect(createFor()).toBeNull();
     real.mockImplementation(ok);
-    pick('Sunday Service · 11:00 AM');
-    pick('Sunday Service · 9:00 AM');
+    pick('Sunday Service · 11AM');
+    pick('Sunday Service · 9AM');
     await waitFor(() => expect(real).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(createFor()).toBeInTheDocument());
   });
@@ -134,7 +134,7 @@ describe('Create for', () => {
     await chooseNine();
     pick(/All sessions on this date/);
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-27' } });
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9AM' })).toBeInTheDocument());
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-20' } });
     await waitFor(() => expect(createFor()).toBeInTheDocument());
     expect(screen.getByRole('radio', { name: /This service only/ })).toBeChecked();
@@ -160,17 +160,17 @@ describe('Create for', () => {
     pick(/All sessions on this date/);
     const list = screen.getByRole('group', { name: 'What will be created' });
     expect(within(list).getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      '9:00 AM · Sun 20 DecHas a runsheet',
-      '11:00 AM · Sun 20 DecHas a runsheet',
-      '4:00 PM · Sun 20 DecNew',
+      '9AM · Sun 20 DecHas a runsheet',
+      '11AM · Sun 20 DecHas a runsheet',
+      '4PM · Sun 20 DecNew',
     ]);
     expect(screen.getByRole('status')).toHaveTextContent('1 runsheet will be created. 2 already have a runsheet and are left as they are.');
     expect(primary()).toHaveTextContent('Create 1 runsheet');
     expect(screen.getByText('Each runsheet is visible to people with access as soon as it is created.')).toBeInTheDocument();
 
     fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-27' } });
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).toBeInTheDocument());
-    pick('Sunday Service · 9:00 AM');
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9AM' })).toBeInTheDocument());
+    pick('Sunday Service · 9AM');
     await waitFor(() => expect(createFor()).toBeInTheDocument());
     expect(screen.getByRole('radio', { name: /This service only/ })).toBeChecked();
     expect(screen.queryByRole('group', { name: 'What will be created' })).toBeNull();
@@ -297,7 +297,7 @@ describe('Creating and result', () => {
     expect(create.mock.calls.map((c) => c[0].only)).toEqual([['501:2026-12-27'], ['501:2027-01-03'], ['501:2027-01-10']]);
     expect(create.mock.calls[0][0]).toMatchObject({ mode: 'upcoming', count: 4 });
     expect(screen.getByRole('alert')).toHaveTextContent('Rock did not accept 1 runsheet.The ones marked Created are saved. Try again for the rest.');
-    expect(screen.getByRole('button', { name: 'Open Sun 20 Dec · 9:00 AM Skipped' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Open Sun 20 Dec · 9AM Skipped' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Open Sun 10 Jan/ })).toBeNull();
     expect(screen.getByText('Open one to start planning.')).toBeInTheDocument();
 
@@ -307,7 +307,7 @@ describe('Creating and result', () => {
     expect(create.mock.calls[3][0].only).toEqual(['501:2027-01-10']);
     expect(screen.getByText('1 skipped because it already has a runsheet.', { exact: false })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Open Sun 27 Dec · 9:00 AM Created' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open Sun 27 Dec · 9AM Created' }));
     expect(onClose).toHaveBeenCalled();
     expect(onCreated).toHaveBeenCalledWith('/services/901');
   });
@@ -323,8 +323,8 @@ describe('Creating and result', () => {
     expect(screen.getByText("2 start from the template and 1 with Rock's default content. All are visible to people with access.")).toBeInTheDocument();
     expect(screen.queryByText('Each one starts from the template and is visible to people with access.')).not.toBeInTheDocument();
     const items = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(items).toEqual(['Open 9:00 AM · Sun 27 DecCreated', 'Open 11:00 AM · Sun 27 DecCreated with default content', 'Open 4:00 PM · Sun 27 DecCreated']);
-    fireEvent.click(screen.getByRole('button', { name: 'Open 11:00 AM · Sun 27 Dec Created with default content' }));
+    expect(items).toEqual(['Open 9AM · Sun 27 DecCreated', 'Open 11AM · Sun 27 DecCreated with default content', 'Open 4PM · Sun 27 DecCreated']);
+    fireEvent.click(screen.getByRole('button', { name: 'Open 11AM · Sun 27 Dec Created with default content' }));
     expect(onCreated).toHaveBeenCalledWith('/services/902');
   });
 
@@ -343,9 +343,9 @@ describe('Creating and result', () => {
     expect(create).toHaveBeenCalledTimes(4);
     expect(create.mock.calls[3][0].only).toEqual(failedKey);
     expect(screen.getAllByRole('listitem').map((li) => li.textContent)).toEqual([
-      'Open 9:00 AM · Sun 27 DecCreated with default content',
-      'Open 11:00 AM · Sun 27 DecCreated',
-      'Open 4:00 PM · Sun 27 DecCreated',
+      'Open 9AM · Sun 27 DecCreated with default content',
+      'Open 11AM · Sun 27 DecCreated',
+      'Open 4PM · Sun 27 DecCreated',
     ]);
     expect(screen.getByText('The template was not applied to 1 runsheet.')).toBeInTheDocument();
   });
@@ -358,7 +358,7 @@ describe('Creating and result', () => {
     fireEvent.click(primary());
     expect(await screen.findByRole('heading', { name: 'Nothing was created' })).toBeInTheDocument();
     const items = screen.getAllByRole('listitem').map((li) => li.textContent);
-    expect(items).toEqual(['Open 9:00 AM · Sun 27 DecSkipped', '11:00 AM · Sun 27 DecNot created', '4:00 PM · Sun 27 DecNot created']);
+    expect(items).toEqual(['Open 9AM · Sun 27 DecSkipped', '11AM · Sun 27 DecNot created', '4PM · Sun 27 DecNot created']);
     // Rock had a runsheet the list did not show: the list is reloaded.
     expect(refresh).toHaveBeenCalledTimes(1);
   });
@@ -386,7 +386,7 @@ describe('Creating and result', () => {
     rerender(<NewServiceSheet {...props} open={false} />);
     rerender(<NewServiceSheet {...props} open />);
     // Back to the sheet's own starting entries: no schedule chosen, so no Create for.
-    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9:00 AM' })).not.toBeChecked());
+    await waitFor(() => expect(screen.getByRole('radio', { name: 'Sunday Service · 9AM' })).not.toBeChecked());
     expect(createFor()).toBeNull();
   });
 

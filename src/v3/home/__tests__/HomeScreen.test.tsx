@@ -10,15 +10,15 @@ import { HomeScreen, type HomeScreenProps } from '../HomeScreen';
 import type { HomeChange, HomeService } from '../types';
 
 const SERVICES: HomeService[] = [
-  { id: 1, date: '2026-12-13', title: 'Sunday Service · 9:00 AM', meta: 'Main Auditorium', changed: 'Changed 12 min ago', href: '/services/1' },
-  { id: 2, date: '2026-12-20', title: 'Sunday Service · 11:00 AM', youServe: 'FOH Engineer', unfilled: 2, href: '/services/2' },
+  { id: 1, date: '2026-12-13', title: 'Sunday Service · 9AM', meta: 'Main Auditorium', changed: 'Changed 12 min ago', href: '/services/1' },
+  { id: 2, date: '2026-12-20', title: 'Sunday Service · 11AM', youServe: 'FOH Engineer', unfilled: 2, href: '/services/2' },
   { id: 3, date: '2026-12-12', title: 'Yesterday', href: '/services/3' },
   { id: 4, date: '2026-12-21', title: 'Later 2', teamOnly: 'Grow', href: '/services/4' },
   { id: 5, date: '2026-12-22', title: 'Later 3', href: '/services/5' },
   { id: 6, date: '2026-12-23', title: 'Later 4', href: '/services/6' },
   { id: 7, date: '2026-12-24', title: 'Later 5', href: '/services/7' },
 ];
-const CHANGES: HomeChange[] = [{ id: 1, title: 'Sunday Service · 9:00 AM', summary: 'Sermon is now 45 min.', href: '/services/1' }];
+const CHANGES: HomeChange[] = [{ id: 1, title: 'Sunday Service · 9AM', summary: 'Sermon is now 45 min.', href: '/services/1' }];
 
 function renderHome(props: Partial<HomeScreenProps> = {}) {
   const respond = jest.fn<Promise<RespondToAssignmentResult>, [unknown]>(() => new Promise(() => undefined));
@@ -60,7 +60,7 @@ describe('Home order per persona (SPEC section 5)', () => {
     expect(screen.getByRole('link', { name: /New service/ })).toHaveAttribute('href', '/services?new=1');
     const strip = container.querySelector('.v3-serve-strip');
     expect(strip).toHaveAttribute('href', '/roster');
-    expect(strip).toHaveTextContent('Your serving · Today 9:00 AM');
+    expect(strip).toHaveTextContent('Your serving · Today 9AM');
     expect(strip).toHaveTextContent('1 more needs your response');
     // On phones the strip replaces the side serving section.
     expect(container.querySelector('.v3-side section')).toHaveClass('v3-only-desk');
@@ -88,9 +88,9 @@ describe('Next assignment card', () => {
   it('has Open runsheet as its one primary action when no response is needed', () => {
     renderHome();
     const card = screen.getByRole('article', { name: 'Your next assignment' });
-    expect(within(card).getByText('Today · 9:00 AM')).toBeInTheDocument();
+    expect(within(card).getByText('Today · 9AM')).toBeInTheDocument();
     expect(within(card).getByText('Confirmed')).toBeInTheDocument();
-    expect(within(card).getByText('Call time 7:30 AM')).toBeInTheDocument();
+    expect(within(card).getByText('Call time 7:30AM')).toBeInTheDocument();
     expect(within(card).getByText('Main Auditorium, Manila')).toBeInTheDocument();
     const open = within(card).getByRole('link', { name: 'Open runsheet' });
     expect(open).toHaveAttribute('href', '/services/4101');
@@ -103,7 +103,7 @@ describe('Next assignment card', () => {
     const [, youth] = volunteerAssignments();
     renderHome({ roster: { state: 'ready', assignments: [youth] } });
     const card = screen.getByRole('article', { name: 'Your next assignment' });
-    expect(within(card).getByText('Fri 18 Dec · 7:00 PM')).toBeInTheDocument();
+    expect(within(card).getByText('Fri 18 Dec · 7PM')).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Accept' })).toHaveClass('v3-btn-primary');
     expect(within(card).getByRole('button', { name: 'Decline' })).not.toHaveClass('v3-btn-primary');
     expect(within(card).queryByRole('link', { name: 'Open runsheet' })).toBeNull();

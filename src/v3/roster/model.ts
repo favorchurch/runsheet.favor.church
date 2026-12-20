@@ -82,13 +82,13 @@ export function shortDate(iso: string): string {
   return `${p.weekdayShort} ${p.day} ${p.monthShort}`;
 }
 
-/** `HH:MM` (24h) to "9:00 AM". Anything else gives an empty string. */
+/** `HH:MM` (24h) to Favor's house style, "9AM" or "6:30PM". Anything else gives an empty string. */
 export function clockLabel(hhmm: string | null | undefined): string {
   const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || '');
   if (!m) return '';
   const hours = Number(m[1]);
   if (hours > 23 || Number(m[2]) > 59) return '';
-  return `${hours % 12 || 12}:${m[2]} ${hours >= 12 ? 'PM' : 'AM'}`;
+  return `${hours % 12 || 12}${m[2] === '00' ? '' : ':' + m[2]}${hours >= 12 ? 'PM' : 'AM'}`;
 }
 
 /** Rock schedule names often end in the start time ("MNL Crowne 11:30AM"); the time is shown on its own. */

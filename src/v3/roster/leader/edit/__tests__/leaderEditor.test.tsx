@@ -196,9 +196,9 @@ describe('the override gate', () => {
   it('asks for an explicit override before assigning someone with a conflict', async () => {
     const { spies } = renderEditor(cellTarget('Screens'));
     await settle();
-    expect(within(results()).getByText('Conflict · Kids check-in at 9:00 AM')).toBeInTheDocument();
-    await click('Paolo Reyes Conflict · Kids check-in at 9:00 AM');
-    expect(screen.getByRole('alert')).toHaveTextContent('Conflict · Kids check-in at 9:00 AM. Check with them before continuing.');
+    expect(within(results()).getByText('Conflict · Kids check-in at 9AM')).toBeInTheDocument();
+    await click('Paolo Reyes Conflict · Kids check-in at 9AM');
+    expect(screen.getByRole('alert')).toHaveTextContent('Conflict · Kids check-in at 9AM. Check with them before continuing.');
     expect(screen.queryByRole('button', { name: 'Assign' })).not.toBeInTheDocument();
     expect(spies.assign).not.toHaveBeenCalled();
     await click('Assign anyway');
@@ -248,7 +248,7 @@ describe('the override gate', () => {
     await click('Migs Fernandez');
     await click('Assign');
     expect(screen.getByRole('dialog', { name: 'Assign?' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Conflict · Welcome · Main doors at 9:00 AM');
+    expect(screen.getByRole('alert')).toHaveTextContent('Conflict · Welcome · Main doors at 9AM');
     await click('Assign anyway');
     expect(assign).toHaveBeenCalledTimes(2);
     expect(assign.mock.calls[1][0]).toMatchObject({ overrideConflicts: true });
@@ -344,7 +344,7 @@ describe('saving', () => {
     const dialog = screen.getByRole('dialog', {
       name: 'Rock refused this change',
     });
-    expect(within(dialog).getByText('Camera 2 · Sun 20 Dec · Sunday AM 9:00 AM')).toBeInTheDocument();
+    expect(within(dialog).getByText('Camera 2 · Sun 20 Dec · Sunday AM 9AM')).toBeInTheDocument();
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Rock couldn’t save this change.');
     expect(within(dialog).getByRole('alert')).toHaveTextContent('Nothing changed.');
     expect(within(dialog).getByRole('alert')).not.toHaveTextContent(/POST|GET|\/Attendances/);
@@ -604,16 +604,16 @@ describe('an assignee’s actions', () => {
     const firstOccupied = options.findIndex((o) => !/· Open$/.test(o));
     expect(options.slice(firstOccupied).every((o) => !/· Open$/.test(o))).toBe(true);
     // Not where Jun already is.
-    expect(options).not.toContain('Camera 1 · 9:00 AM · 2 assigned');
+    expect(options).not.toContain('Camera 1 · 9AM · 2 assigned');
     // Another time in the same position is on offer.
-    expect(options.some((o) => o.startsWith('Camera 1 · 11:30 AM'))).toBe(true);
+    expect(options.some((o) => o.startsWith('Camera 1 · 11:30AM'))).toBe(true);
     fireEvent.change(select, {
       target: { value: select.querySelector('option')?.value },
     });
     await click('Continue');
     expect(screen.getByRole('dialog', { name: 'Move?' })).toBeInTheDocument();
     expect(screen.getByText(/Only Jun Dela Cruz will move\./)).toBeInTheDocument();
-    expect(screen.getByText('Camera 1 · Sun 20 Dec · Sunday AM 9:00 AM')).toBeInTheDocument();
+    expect(screen.getByText('Camera 1 · Sun 20 Dec · Sunday AM 9AM')).toBeInTheDocument();
     await click('Move');
     expect(spies.move).toHaveBeenCalledWith({
       clientRequestId: expect.stringMatching(CLIENT_REQUEST_ID),
@@ -677,22 +677,22 @@ describe('Member schedule: assign on a date', () => {
       .getAllByRole('button')
       .map((b) => b.textContent)
       .filter(Boolean);
-    expect(times).toEqual(['Sunday AM · 9:00 AM', 'Sunday AM · 11:30 AM', 'Sunday PM · 4:00 PM']);
-    await click('Sunday AM · 11:30 AM');
-    expect(screen.getByText('Sun 20 Dec · Sunday AM 11:30 AM')).toBeInTheDocument();
+    expect(times).toEqual(['Sunday AM · 9AM', 'Sunday AM · 11:30AM', 'Sunday PM · 4PM']);
+    await click('Sunday AM · 11:30AM');
+    expect(screen.getByText('Sun 20 Dec · Sunday AM 11:30AM')).toBeInTheDocument();
     const select = screen.getByRole('combobox', {
       name: 'Position',
     }) as HTMLSelectElement;
     const options = Array.from(select.options).map((o) => o.textContent ?? '');
     expect(options[0]).toMatch(/· Open$/);
-    expect(options.every((o) => o.includes('11:30 AM'))).toBe(true);
+    expect(options.every((o) => o.includes('11:30AM'))).toBe(true);
     // Open first: every Open option comes before the first occupied one.
     const firstOccupied = options.findIndex((o) => !/· Open$/.test(o));
     if (firstOccupied >= 0) expect(options.slice(firstOccupied).some((o) => /· Open$/.test(o))).toBe(false);
     await click('Continue');
     expect(screen.getByRole('dialog', { name: 'Assign?' })).toBeInTheDocument();
     // Bea is already in another position at 11:30: the same override gate applies here.
-    expect(screen.getByRole('alert')).toHaveTextContent(/^Conflict · .* at 11:30 AM\./);
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Conflict · .* at 11:30AM\./);
     await click('Assign anyway');
     expect(spies.assign).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -712,7 +712,7 @@ describe('Member schedule: assign on a date', () => {
     expect(director?.occupants[0].personId).toBe(personIdOf(0));
     renderEditor(dayTarget(0, 'Bea Villanueva'));
     await settle();
-    await click('Sunday AM · 9:00 AM');
+    await click('Sunday AM · 9AM');
     const options = Array.from((screen.getByRole('combobox', { name: 'Position' }) as HTMLSelectElement).options).map(
       (o) => o.textContent ?? '',
     );
@@ -722,9 +722,9 @@ describe('Member schedule: assign on a date', () => {
   it('adds to an occupied position when the person is chosen for it', async () => {
     const { spies } = renderEditor(dayTarget(6, 'Migs Fernandez'));
     await settle();
-    await click('Sunday AM · 9:00 AM');
+    await click('Sunday AM · 9AM');
     const select = screen.getByRole('combobox', { name: 'Position' });
-    const occupied = Array.from((select as HTMLSelectElement).options).find((o) => o.textContent === 'Camera 1 · 9:00 AM · 2 assigned');
+    const occupied = Array.from((select as HTMLSelectElement).options).find((o) => o.textContent === 'Camera 1 · 9AM · 2 assigned');
     expect(occupied).toBeDefined();
     fireEvent.change(select, { target: { value: occupied?.value } });
     await click('Continue');

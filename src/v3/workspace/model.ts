@@ -41,6 +41,11 @@ export function formatClock(minutes: number): string {
   return `${h12}:${mm} ${h24 < 12 ? 'AM' : 'PM'}`;
 }
 
+/** Favor's house style for a service's own start: "10AM", "4:15PM" (#359). Rundown rows keep formatClock. */
+export function formatServiceClock(minutes: number): string {
+  return formatClock(minutes).replace(':00 ', '').replace(' ', '');
+}
+
 /** "3 min" when the seconds are 0, else "3:17" (issue 355). */
 export { formatDuration } from '@/lib/v3/plan/duration';
 
