@@ -1,12 +1,15 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
 import type { R6Options } from '@/v3/live-edit/fixtures/screens';
+import type { R7Scene } from './r7Screens';
 
 // Loaded on demand: the screens import stylesheets, which Jest cannot parse.
 const screens = () => import('@/v3/live-edit/fixtures/screens');
 
 const screen = (options: R6Options): ComponentType =>
   dynamic(() => screens().then((m) => ({ default: () => <m.R6Screen {...options} /> })));
+
+const r7 = (scene: R7Scene): ComponentType => dynamic(() => import('./r7Screens').then((m) => ({ default: () => <m.R7Screen scene={scene} /> })));
 
 /** The running Sunday 9:00 AM service on the Runsheet tab, editing on, in Bulk edit. */
 const live = (options: R6Options = {}): R6Options => ({ entry: 'tab', editing: true, bulk: true, ...options });
@@ -54,4 +57,10 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R6-D07': screen({ service: 'sun9b', bulk: true }),
   'R6-D10': screen({ service: 't1', bulk: true }),
   'R6-D12': screen(live({ saveFail: true, grid: { focus: { itemId: 3, field: 'DESCRIPTION' }, type: 'Final checks. Hosts to stations. Ushers at doors.' } })),
+  // Issue 351 (R7): selecting and editing a cell. /dev/v3/R7-<scene>.
+  'R7-grid': r7('grid'),
+  'R7-selected-cell': r7('selected-cell'),
+  'R7-text-editor': r7('text-editor'),
+  'R7-duration': r7('duration'),
+  'R7-baseline': r7('baseline'),
 };

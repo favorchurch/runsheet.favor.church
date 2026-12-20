@@ -21,9 +21,11 @@ const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 const chip = () => document.querySelector('.v3-svc-tools .v3-sync');
 const AUDIO_EDIT = [{ itemId: 7, field: 'AUDIO', value: '<p>Handheld 2, lectern mic muted</p>' }];
 
-/** A rich cell is open for typing once its editor has mounted with focus. */
+/** A rich cell is open for typing once its editor has mounted with focus: selected, then F2. */
 async function openText(name: string) {
-  act(() => cell(name).focus());
+  const td = cell(name).closest('td')!;
+  act(() => td.focus());
+  fireEvent.keyDown(td, { key: 'F2' });
   await waitFor(() => expect(within(grid()!).getByRole('textbox', { name })).toHaveAttribute('contenteditable', 'true'));
   return within(grid()!).getByRole('textbox', { name });
 }
@@ -87,7 +89,9 @@ it('J13: the cell bar moves to the next cell, down the column and back, opens a 
   expect(bar()).toHaveTextContent('MC1');
 
   const min = cell('Duration, MC2');
-  act(() => min.focus());
+  act(() => min.closest('td')!.focus());
+  fireEvent.keyDown(min.closest('td')!, { key: 'F2' });
+  expect(min).toHaveFocus();
   expect(min).toHaveAttribute('inputmode', 'text');
   expect(bar()).toHaveTextContent('Duration');
   fireEvent.click(screen.getByRole('button', { name: 'Hide keyboard' }));
