@@ -121,6 +121,17 @@ describe('the view is in the address (issue 336)', () => {
     expect(here()).toBe('?view=compare&with=2292');
   });
 
+  it('Back to Timeline while a compare is still waiting for the service list leaves it on Timeline', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    render(<Workspace />);
+    goTo('/services/1');
+    await screen.findByRole('group', { name: 'Services on the same day' });
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(here()).toBe('');
+  });
+
   it('a view-only person can open the table from an address', async () => {
     window.history.replaceState(null, '', '/services/1?view=bulk');
     render(<Workspace canEdit={false} />);

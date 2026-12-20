@@ -202,7 +202,11 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
       setSlots((prev) => (prev.length > 1 && channelId !== plan.channelId ? prev.filter((slot) => slot.service.channelId !== channelId) : prev)),
     [plan.channelId],
   );
-  const clear = useCallback(() => setSlots((prev) => (prev.length > 1 ? prev.filter((slot) => slot.service.channelId === plan.channelId) : prev)), [plan.channelId]);
+  const clear = useCallback(() => {
+    // A compare still waiting for the service list is no longer wanted.
+    setWanted(null);
+    setSlots((prev) => (prev.length > 1 ? prev.filter((slot) => slot.service.channelId === plan.channelId) : prev));
+  }, [plan.channelId]);
   const restore = useCallback(
     (others: readonly CompareService[]) => {
       const made = others.filter((service, index) => service.channelId !== plan.channelId && others.findIndex((s) => s.channelId === service.channelId) === index).slice(0, COMPARE_MAX - 1);

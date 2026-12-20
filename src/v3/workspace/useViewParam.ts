@@ -45,7 +45,12 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     const target = (wanted.view === 'bulk' && !can.bulkAvailable) || (wanted.view === 'compare' && !can.compareAvailable) ? TIMELINE : wanted;
     // The address names a view this person cannot have: it says Timeline instead, without a new entry.
     if (target !== wanted) rewrite('replaceState', target);
-    if (sameView(target, can.current)) return;
+    if (sameView(target, can.current)) {
+      // Already on screen. A compare still waiting for the service list is no longer wanted (Back to a view while it loaded).
+      restoring.current = null;
+      if (target.view !== 'compare') applyRef.current(target);
+      return;
+    }
     restoring.current = target;
     applyRef.current(target);
   }, []);
