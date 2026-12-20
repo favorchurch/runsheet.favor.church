@@ -4,6 +4,7 @@ import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSq
 import { Fragment, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Button, VisuallyHidden, cx } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
+import { formatServiceTime } from './services';
 import {
   buildComparison,
   compactName,
@@ -203,6 +204,13 @@ export function timeKey(channelId: number, activityId: number): string {
   return `at:${channelId}:${activityId}`;
 }
 
+/** A slot whose service has no time in its name takes the start clock of its plan once that has read. */
+function withStartTime(slot: CompareSlot): CompareSlot {
+  if (slot.service.time || slot.status !== 'ready' || !slot.plan.serviceStart) return slot;
+  const time = formatServiceTime(slot.plan.serviceStart);
+  return time ? { ...slot, service: { ...slot.service, time } } : slot;
+}
+
 /**
  * A service's column heading (issue 330): its time as a plain heading with a quiet Edit icon beside it,
  * a link to that service (a viewer who cannot edit gets the open-in icon instead, never a pencil), and its
@@ -304,8 +312,8 @@ function ActivityRows({
   const ref = row.present[0];
   return (
     <>
-      <tr className="v3-cmp-band" data-here={here || undefined}>
-        <th colSpan={n + 1} scope="colgroup">
+      <tr role="row" className="v3-cmp-band" data-here={here || undefined}>
+        <th role="rowheader" colSpan={n + 1} scope="colgroup">
           <div>
             <span className="v3-cmp-tt">{row.title}</span>
             {here ? <span className="v3-cmp-here">You were here</span> : null}
@@ -314,14 +322,14 @@ function ActivityRows({
         </th>
       </tr>
       {row.uncertain ? (
-        <tr className="v3-cmp-when">
-          <td colSpan={n + 1} className="v3-cmp-pairnote">
+        <tr role="row" className="v3-cmp-when">
+          <td role="cell" colSpan={n + 1} className="v3-cmp-pairnote">
             Paired by its place in the order. The titles are only partly the same.
           </td>
         </tr>
       ) : null}
-      <tr className="v3-cmp-when">
-        <td className="v3-cmp-f v3-cmp-len">
+      <tr role="row" className="v3-cmp-when">
+        <td role="cell" className="v3-cmp-f v3-cmp-len">
           {ref && row.same.duration ? (
             <>
               <VisuallyHidden>Length </VisuallyHidden>
@@ -330,7 +338,7 @@ function ActivityRows({
           ) : null}
         </td>
         {row.cells.map((cell) => (
-          <td key={cell.service.channelId} className="v3-cmp-at">
+          <td role="cell" key={cell.service.channelId} className="v3-cmp-at" data-svc={compactName(cell.service, reference) || cell.service.title}>
             {cell.status === 'ok' ? (
               <>
                 <a
@@ -357,12 +365,12 @@ function ActivityRows({
       {lines.map((line) => {
         const shared = allOk && row.cells.length > 1 && line.key !== 'title' && row.same[line.key];
         return (
-          <tr key={line.key} className="v3-cmp-fr">
-            <th className="v3-cmp-f" scope="row">
+          <tr role="row" key={line.key} className="v3-cmp-fr">
+            <th role="rowheader" className="v3-cmp-f" scope="row">
               {line.label}
             </th>
             {shared ? (
-              <td className="v3-cmp-rt v3-cmp-one" colSpan={row.cells.length}>
+              <td role="cell" className="v3-cmp-rt v3-cmp-one" colSpan={row.cells.length}>
                 <Val cell={row.present[0]} field={line.key} />
               </td>
             ) : (
@@ -370,15 +378,15 @@ function ActivityRows({
                 const key = cell.service.channelId;
                 if (cell.status === 'loading') {
                   return (
-                    <td key={key}>
+                    <td role="cell" key={key}>
                       <Skeleton />
                     </td>
                   );
                 }
-                if (cell.status === 'failed') return <td key={key} className="v3-cmp-tfail" />;
+                if (cell.status === 'failed') return <td role="cell" key={key} className="v3-cmp-tfail" />;
                 if (cell.status === 'missing') {
                   return (
-                    <td key={key} className="v3-cmp-none">
+                    <td role="cell" key={key} className="v3-cmp-none" data-svc={compactName(cell.service, reference) || cell.service.title}>
                       <span aria-hidden="true">—</span>
                       <VisuallyHidden>{notIn(cell, reference)}</VisuallyHidden>
                     </td>
@@ -387,14 +395,14 @@ function ActivityRows({
                 if (line.key === 'title') {
                   const changed = Boolean(cell.titleDiff?.changed);
                   return (
-                    <td key={key} className={changed ? 'v3-cmp-d' : undefined}>
+                    <td role="cell" key={key} className={changed ? 'v3-cmp-d' : undefined} data-svc={compactName(cell.service, reference) || cell.service.title}>
                       <b>{changed && cell.titleDiff ? <Diff d={cell.titleDiff} /> : cell.title}</b>
                     </td>
                   );
                 }
                 const changed = cell.differs[line.key];
                 return (
-                  <td key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')}>
+                  <td role="cell" key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')} data-svc={compactName(cell.service, reference) || cell.service.title}>
                     {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <span className="v3-muted">Empty</span>}
                   </td>
                 );
@@ -430,7 +438,11 @@ export interface CompareTableProps {
  * activity by activity in order, never filtered. Values are diffed word by word against the first
  * service that has the activity, and only what differs is highlighted. Read only.
  */
-export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, editable = false, here = null }: CompareTableProps) {
+export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle, onOpen, onRetry, editable = false, here = null }: CompareTableProps) {
+  // A name that carries no time leaves the heading with nothing to tell 4PM from 10AM (#303): a service
+  // that has read reports its own start clock, so use it.
+  const slots = useMemo(() => given.map(withStartTime), [given]);
+  const self = useMemo(() => slots.find((slot) => slot.service.channelId === givenSelf.channelId)?.service ?? givenSelf, [slots, givenSelf]);
   const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
   const n = slots.length;
   const total = comparison.rows.length;
@@ -472,20 +484,20 @@ export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, 
         {strip}
       </div>
       <div className="v3-cmp-xs">
-        <table className="v3-cmp-tb">
+        <table role="table" className="v3-cmp-tb">
           <colgroup>
             <col className="v3-cmp-f" />
             {slots.map((slot) => (
               <col key={slot.service.channelId} />
             ))}
           </colgroup>
-          <thead>
-            <tr>
-              <th className="v3-cmp-f" scope="col">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th role="columnheader" className="v3-cmp-f" scope="col">
                 <VisuallyHidden>Field</VisuallyHidden>
               </th>
               {slots.map((slot) => (
-                <th key={slot.service.channelId} scope="col">
+                <th role="columnheader" key={slot.service.channelId} scope="col">
                   <Head
                     slot={slot}
                     reference={self}
@@ -497,7 +509,7 @@ export function CompareTable({ slots, self, viewId, songTitle, onOpen, onRetry, 
               ))}
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {comparison.rows.map((row) => (
               <ActivityRows
                 key={row.key}

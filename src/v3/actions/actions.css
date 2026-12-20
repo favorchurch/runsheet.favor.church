@@ -964,3 +964,64 @@
     transition: opacity 0s var(--tip-delay) !important;
   }
 }
+
+/* Issue 303 (U3b, Rico: "on timeline, stacked"): on a phone each activity reads top to bottom, one line per
+   service, each line named by its own service so no column heading has to stay in view. */
+@media (max-width: 599px) {
+  .v3 .v3-cmp-t .v3-cmp-xs {
+    overflow-x: visible;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb,
+  .v3 .v3-cmp-t .v3-cmp-tb thead,
+  .v3 .v3-cmp-t .v3-cmp-tb tbody,
+  .v3 .v3-cmp-t .v3-cmp-tb tr,
+  .v3 .v3-cmp-t .v3-cmp-tb th,
+  .v3 .v3-cmp-t .v3-cmp-tb td {
+    display: block;
+    width: 100%;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb colgroup,
+  .v3 .v3-cmp-t .v3-cmp-tb thead th.v3-cmp-f {
+    display: none;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb thead th {
+    border-left: 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb td[data-svc]:not(.v3-cmp-tfail)::before {
+    content: attr(data-svc);
+    display: inline-block;
+    min-width: 4.5em;
+    margin-right: var(--s2);
+    font-size: var(--tc-s);
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-when td.v3-cmp-len:empty,
+  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-tfail {
+    display: none;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-when td {
+    padding-top: var(--s1);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-at {
+    white-space: normal;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th,
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td {
+    border-left: 0;
+    padding-left: var(--s4);
+    padding-right: var(--s4);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td + td {
+    border-top: 0;
+    padding-top: 0;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th.v3-cmp-f {
+    padding-bottom: 0;
+    border-top: 1px solid var(--rule);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th.v3-cmp-f + td {
+    border-top: 0;
+  }
+}
