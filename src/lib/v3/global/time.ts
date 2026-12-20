@@ -6,7 +6,6 @@
  * in Favor style (never ":00", never a space before AM/PM, e.g. "6PM", "6:30PM").
  */
 import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
-import { parseTimeToSortSignature } from '@/lib/runsheetDate';
 import { CAMPUS_TIME_ZONES } from '@/lib/v3/schedule/campusTime';
 
 export const GLOBAL_TIME_ZONE = 'Asia/Manila';
@@ -61,13 +60,30 @@ export function formatFavorTime(hours24: number, minutes: number): string {
  * into Favor format (`"6PM"`, `"6:30PM"`), or null when unrecognized.
  */
 export function formatFavorTimeString(rawTime: string): string | null {
-  const sig = parseTimeToSortSignature(rawTime);
-  if (!sig) return null;
-  const [hh, mm] = sig.split(':').map(Number);
-  if (!Number.isInteger(hh) || hh < 0 || hh > 23 || !Number.isInteger(mm) || mm < 0 || mm > 59) {
-    return null;
+  const trimmed = rawTime.trim();
+  if (!trimmed) return null;
+
+  const ampm = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*(AM|PM)$/i.exec(trimmed);
+  if (ampm) {
+    const h12 = Number(ampm[1]);
+    const mm = ampm[2] ? Number(ampm[2]) : 0;
+    const ss = ampm[3] ? Number(ampm[3]) : 0;
+    if (h12 < 1 || h12 > 12 || mm < 0 || mm > 59 || ss < 0 || ss > 59) return null;
+    const isPm = ampm[4].toUpperCase() === 'PM';
+    const hh = isPm ? (h12 === 12 ? 12 : h12 + 12) : h12 === 12 ? 0 : h12;
+    return formatFavorTime(hh, mm);
   }
-  return formatFavorTime(hh, mm);
+
+  const h24 = /^(\d{1,2}):(\d{2})(?::(\d{2}))?$/.exec(trimmed);
+  if (h24) {
+    const hh = Number(h24[1]);
+    const mm = Number(h24[2]);
+    const ss = h24[3] ? Number(h24[3]) : 0;
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59 || ss < 0 || ss > 59) return null;
+    return formatFavorTime(hh, mm);
+  }
+
+  return null;
 }
 
 /**

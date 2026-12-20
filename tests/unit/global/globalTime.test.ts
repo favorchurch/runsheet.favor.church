@@ -62,5 +62,9 @@ describe('Global time helpers — Favor format and IANA timezone conversion', ()
     expect(convertManilaTimeToZone('2026-12-20', '18:00', 'Invalid/Zone')).toBeNull();
     expect(formatFavorTimeString('25:99 PM')).toBeNull();
     expect(formatFavorTimeString('9:60AM')).toBeNull();
+    expect(formatFavorTimeString('13AM')).toBeNull();
+    expect(formatFavorTimeString('0PM')).toBeNull();
+    expect(formatFavorTimeString('AM')).toBeNull();
+    expect(formatFavorTimeString('9:00:99 AM')).toBeNull();
   });
 });
