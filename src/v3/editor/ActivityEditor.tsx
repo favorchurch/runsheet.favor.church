@@ -147,7 +147,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
                 <span id={`${ids}-detail`}>{detailLabel}</span>
                 {status(detailKey)}
               </div>
-              <RichTextEditor label={detailLabel} value={valueOf(detailKey)} onChange={(value) => edit(detailKey, value)} className="v3-ed-detail" />
+              <RichTextEditor label={detailLabel} value={valueOf(detailKey)} onChange={(value) => edit(detailKey, value)} className="v3-ed-detail v3-ed-type" />
               {conflict(detailKey, detailLabel)}
             </div>
           ) : null}
@@ -177,7 +177,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
                     <span>{note.label}</span>
                     {status(note.key)}
                   </div>
-                  <RichTextEditor label={note.label} toolbar="focus" value={valueOf(note.key)} onChange={(value) => edit(note.key, value)} />
+                  <RichTextEditor label={note.label} className="v3-ed-type" toolbar="focus" value={valueOf(note.key)} onChange={(value) => edit(note.key, value)} />
                   {conflict(note.key, note.label)}
                 </div>
               ))}
@@ -217,7 +217,7 @@ function TitleField({
       </div>
       <input
         id={id}
-        className="v3-inp"
+        className="v3-inp v3-ed-type"
         value={draft}
         required
         aria-invalid={invalid || undefined}
@@ -269,6 +269,7 @@ function DurationField({
         </button>
         <input
           id={id}
+          className="v3-ed-type"
           inputMode="numeric"
           value={box.draft}
           aria-invalid={box.invalid || undefined}

@@ -12,8 +12,8 @@ const smaller = () => screen.getByRole('button', { name: 'Smaller text' });
 const larger = () => screen.getByRole('button', { name: 'Larger text' });
 const fontButton = (name: 'Inter' | 'Favorvetica') => within(screen.getByRole('group', { name: 'Font' })).getByRole('button', { name });
 /** Renders the controls with the Text sheet open (the Aa button opens it). */
-const openSheet = () => {
-  render(<TypeControls />);
+const openSheet = (surface?: 'timeline' | 'grid') => {
+  render(<TypeControls surface={surface} />);
   fireEvent.click(aa());
 };
 const chip = () => screen.getByRole('status');
@@ -21,7 +21,7 @@ const html = () => document.documentElement;
 const saved = () => JSON.parse(window.localStorage.getItem(TYPE_PREFS_KEY) ?? 'null');
 
 beforeEach(() => {
-  // The store is module level: start every test from Default size and Favorvetica.
+  // The store is module level: start every test from Default size and no font picked.
   act(() => setTypePrefs(DEFAULT_TYPE_PREFS));
   window.localStorage.clear();
 });
@@ -61,11 +61,11 @@ it('steps down to Smallest, then disables A- and goes no further', () => {
   expect(smaller()).toHaveAttribute('aria-disabled', 'true');
   expect(larger()).toHaveAttribute('aria-disabled', 'false');
   expect(html()).toHaveAttribute('data-tc-size', '-3');
-  expect(saved()).toEqual({ size: -3, font: 'favor' });
+  expect(saved()).toEqual({ v: 2, size: -3 });
 
   fireEvent.click(smaller());
   expect(html()).toHaveAttribute('data-tc-size', '-3');
-  expect(saved()).toEqual({ size: -3, font: 'favor' });
+  expect(saved()).toEqual({ v: 2, size: -3 });
 });
 
 it('steps up to Largest, then disables A+ and goes no further', () => {
@@ -76,7 +76,7 @@ it('steps up to Largest, then disables A+ and goes no further', () => {
   expect(smaller()).toHaveAttribute('aria-disabled', 'false');
   expect(html()).toHaveAttribute('data-tc-size', '3');
   fireEvent.click(larger());
-  expect(saved()).toEqual({ size: 3, font: 'favor' });
+  expect(saved()).toEqual({ v: 2, size: 3 });
 
   // Back to Default drops the attribute.
   for (let i = 0; i < 3; i++) fireEvent.click(smaller());
@@ -89,14 +89,65 @@ it('picks the font, saves it on this device and sets it on <html>', () => {
   fireEvent.click(fontButton('Inter'));
   expect(chip()).toHaveTextContent('Font: Inter');
   expect(html()).toHaveAttribute('data-tc-font', 'inter');
-  expect(saved()).toEqual({ size: 0, font: 'inter' });
+  expect(saved()).toEqual({ v: 2, size: 0, font: 'inter' });
   expect(fontButton('Inter')).toHaveAttribute('aria-pressed', 'true');
   expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'false');
 
+  // Favorvetica picked is set too, so the grid and compare table show it instead of their Inter default.
   fireEvent.click(fontButton('Favorvetica'));
   expect(chip()).toHaveTextContent('Font: Favorvetica');
+  expect(html()).toHaveAttribute('data-tc-font', 'favor');
+  expect(saved()).toEqual({ v: 2, size: 0, font: 'favor' });
+});
+
+it('in the grid with no font picked, shows Inter pressed and saves nothing until a font is tapped', () => {
+  openSheet('grid');
+  expect(fontButton('Inter')).toHaveAttribute('aria-pressed', 'true');
+  expect(fontButton('Inter')).toHaveFocus();
+  expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'false');
   expect(html()).not.toHaveAttribute('data-tc-font');
-  expect(saved()).toEqual({ size: 0, font: 'favor' });
+  fireEvent.click(larger());
+  expect(saved()).toEqual({ v: 2, size: 1 });
+  expect(fontButton('Inter')).toHaveAttribute('aria-pressed', 'true');
+
+  // Tapping the font shown makes it a pick, so it then holds on the Timeline too.
+  fireEvent.click(fontButton('Inter'));
+  expect(chip()).toHaveTextContent('Font: Inter');
+  expect(html()).toHaveAttribute('data-tc-font', 'inter');
+  expect(saved()).toEqual({ v: 2, size: 1, font: 'inter' });
+});
+
+it('on the Timeline with no font picked, tapping Favorvetica saves it as a pick for every surface', () => {
+  openSheet('timeline');
+  expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'true');
+  fireEvent.click(fontButton('Favorvetica'));
+  expect(chip()).toHaveTextContent('Font: Favorvetica');
+  expect(html()).toHaveAttribute('data-tc-font', 'favor');
+  expect(saved()).toEqual({ v: 2, size: 0, font: 'favor' });
+});
+
+it('shows each surface its own pressed font for the same saved prefs', () => {
+  const pressed = (saved: unknown) => {
+    window.localStorage.setItem(TYPE_PREFS_KEY, JSON.stringify(saved));
+    const { unmount } = render(
+      <>
+        <TypeControls surface="timeline" />
+        <TypeControls surface="grid" />
+      </>,
+    );
+    for (const button of screen.getAllByRole('button', { name: 'Text font and size' })) fireEvent.click(button);
+    const result = screen
+      .getAllByRole('group', { name: 'Font' })
+      .map((group) => within(group).getByRole('button', { pressed: true }).textContent);
+    unmount();
+    return result;
+  };
+  // [Timeline, grid]
+  expect(pressed({ v: 2, size: 0 })).toEqual(['Favorvetica', 'Inter']);
+  // A first-release 'favor' was also written by size changes: read as never picked.
+  expect(pressed({ size: 0, font: 'favor' })).toEqual(['Favorvetica', 'Inter']);
+  expect(pressed({ v: 2, size: 0, font: 'favor' })).toEqual(['Favorvetica', 'Favorvetica']);
+  expect(pressed({ size: 0, font: 'inter' })).toEqual(['Inter', 'Inter']);
 });
 
 it('reads a saved choice back and shares it between mounted controls', () => {

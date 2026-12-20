@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useId, useRef, useState } from 'react';
-import { FONT_NAMES, sizeStep, stepSize, MAX_SIZE, MIN_SIZE, type TypeFont } from './prefs';
+import { FONT_NAMES, fontInEffect, sizeStep, stepSize, MAX_SIZE, MIN_SIZE, type TypeFont, type TypeSurface } from './prefs';
 import { applyStoredTypePrefs, setTypePrefs, useTypePrefs } from './useTypePrefs';
 
 const SAY_MS = 1500;
@@ -12,9 +12,12 @@ const FONTS: readonly TypeFont[] = ['inter', 'favor'];
  * Text sheet with Font (Inter or Favorvetica) and Size (A-, the size's name, A+). They change only the
  * Runsheet content (Timeline rows, the grid body and the compare table), on this device, for every
  * role. Each change is also announced for screen readers. Render it right after the View button.
+ * `surface` says what is on screen, so with no font picked the pressed Font button is the font that
+ * surface shows by default (Favorvetica on the Timeline, Inter in the grid and compare table).
  */
-export function TypeControls() {
+export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }) {
   const prefs = useTypePrefs();
+  const shown = fontInEffect(prefs, surface);
   const [open, setOpen] = useState(false);
   // The announcement keeps its last words while it fades out.
   const [say, setSay] = useState<{ text: string; on: boolean }>({ text: '', on: false });
@@ -69,6 +72,8 @@ export function TypeControls() {
     announce(`Text size: ${sizeStep(next).name}`);
   };
 
+  // Tapping the font already shown still saves it as a pick when none was made, so it then holds on
+  // every surface (picking Inter on the grid also brings Inter to the Timeline).
   const pickFont = (font: TypeFont) => {
     if (font === prefs.font) return;
     setTypePrefs({ ...prefs, font });
@@ -91,7 +96,7 @@ export function TypeControls() {
           <p className="tc-sheet-l">Font</p>
           <div className="tc-fonts" role="group" aria-label="Font">
             {FONTS.map((font) => (
-              <button key={font} type="button" className="tc-fo" data-font={font} aria-pressed={prefs.font === font} onClick={() => pickFont(font)}>
+              <button key={font} type="button" className="tc-fo" data-font={font} aria-pressed={shown === font} onClick={() => pickFont(font)}>
                 {FONT_NAMES[font]}
               </button>
             ))}
