@@ -3,9 +3,11 @@ import 'server-only';
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LeaderReadResult, LeaderScope } from '@/lib/v3/roster/leader/leaderTypes';
+import type { ViewerScope } from '@/lib/v3/roster/viewer/viewerTypes';
 import { addIsoDays, campusTimeZone, campusToday } from '@/lib/v3/roster/rosterModel';
 import { getLeaderScope } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
+import { getViewerScope } from '@/server-actions/v3/roster/viewer/viewerReadActions';
 import type { AuthUser } from '@/types/AuthUser';
 import { addMonths, CAMPUS_NAMES, monthOf } from './model';
 import type { RosterData } from './RosterScreen';
@@ -81,6 +83,19 @@ export async function loadRoster(user: AuthUser, now: Date = new Date()): Promis
 export async function loadLeaderScope(): Promise<LeaderReadResult<LeaderScope> | null> {
   try {
     return await getLeaderScope();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Which teams the signed-in person may read, for the read-only Team grid: their own teams in any
+ * role and, for staff, every team at their campus. It grants no write. A failed read is null: the
+ * person sees My roster alone. Leaders ignore it and keep the leader views.
+ */
+export async function loadViewerScope(): Promise<LeaderReadResult<ViewerScope> | null> {
+  try {
+    return await getViewerScope();
   } catch {
     return null;
   }

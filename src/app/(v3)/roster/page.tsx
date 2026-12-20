@@ -3,8 +3,9 @@ import '@/v3/roster/roster.css';
 import '@/v3/ui/mini-loading.css';
 import '@/v3/roster/leader/leader.css';
 import '@/v3/roster/leader/edit/edit.css';
+import '@/v3/roster/viewer/viewer.css';
 import '@/v3/ui/campus-menu/campus-menu.css';
-import { loadLeaderScope, loadRosterData, rosterFrame } from '@/v3/roster/loadRoster';
+import { loadLeaderScope, loadRosterData, loadViewerScope, rosterFrame } from '@/v3/roster/loadRoster';
 import { RosterPageClient } from '@/v3/roster/RosterPageClient';
 import { requireV3User } from '@/v3/signin/gate';
 
@@ -17,10 +18,13 @@ export const metadata: Metadata = { title: 'Roster' };
  * The gate runs first and decides who may read anything. After it the page bar and the screen's
  * shape come from the person and the clock alone, and the Rock read streams into the roster
  * section (SPEC 14.3 C13 keeps loading.tsx as the first frame of the tap). The leader scope streams
- * alongside it: leaders get the Team grid and Member schedule once it lands.
+ * alongside it: leaders get the Team grid and Member schedule once it lands. So does the viewer
+ * scope: everyone else gets a read-only Team grid. `?view=team` (the Open Runsheet button) opens on it.
  */
-export default async function RosterPage() {
-  const user = await requireV3User('/roster');
+export default async function RosterPage({ searchParams }: { searchParams?: Promise<{ view?: string | string[] }> } = {}) {
+  const view = (await searchParams)?.view === 'team' ? ('team' as const) : undefined;
+  // A signed-out person signs in and comes back to the same view.
+  const user = await requireV3User(view ? '/roster?view=team' : '/roster');
   const frame = rosterFrame(user);
   return (
     <RosterPageClient
@@ -30,6 +34,8 @@ export default async function RosterPage() {
       months={frame.months}
       loadedAt={frame.loadedAt}
       leader={{ scope: loadLeaderScope(), homeCampus: frame.campus }}
+      viewer={{ scope: loadViewerScope(), homeCampus: frame.campus }}
+      view={view}
     />
   );
 }
