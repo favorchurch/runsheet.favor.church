@@ -43,21 +43,42 @@ export interface RosteredAttendance {
 }
 
 export const KIDS_ROSTER_KEY_PREFIX = 'kids:';
+export const GLOBAL_ROSTER_KEY_PREFIX = 'global:';
 
 export function rosterKey(campus: RunsheetCampusCode, isoDate: string, timeSignature: string): string {
   return `${campus}:${isoDate}:${timeSignature}`;
+}
+
+export function globalRosterKey(scheduleId: number, manilaDate: string): string {
+  return `${GLOBAL_ROSTER_KEY_PREFIX}${scheduleId}:${manilaDate}`;
+}
+
+export function parseGlobalRosterKey(key: string): { scheduleId: number; date: string } | null {
+  const m = /^global:(\d+):(\d{4}-\d{2}-\d{2})$/.exec(key);
+  if (!m) return null;
+  const scheduleId = Number(m[1]);
+  if (!Number.isSafeInteger(scheduleId) || scheduleId <= 0) return null;
+  return { scheduleId, date: m[2] };
 }
 
 export function buildRosteredViewerKeys(
   attendances: RosteredAttendance[],
   growScheduleIds: ReadonlySet<number>,
   kidsScheduleIds: ReadonlySet<number> = new Set(),
+  globalScheduleIds: ReadonlySet<number> = new Set(),
 ): string[] {
   const keys = new Set<string>();
   for (const a of attendances) {
     // Grow sessions have their own access (growViewer); a Sunday 3PM Grow
     // class must not unlock the Sunday 3PM service runsheet.
     if (a.scheduleId !== null && growScheduleIds.has(a.scheduleId)) continue;
+    // Global schedules grant view access to that exact Global schedule + Manila
+    // date only, and never generate a campus roster key.
+    if (a.scheduleId !== null && globalScheduleIds.has(a.scheduleId)) {
+      const dm = /^(\d{4}-\d{2}-\d{2})T/.exec(a.startDateTime || '');
+      if (dm) keys.add(globalRosterKey(a.scheduleId, dm[1]));
+      continue;
+    }
     const campus = a.campusId !== null ? ROCK_CAMPUS_CODES[a.campusId] : undefined;
     const m = /^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}):?(\d{2})?/.exec(a.startDateTime || '');
     if (!campus || !m) continue;

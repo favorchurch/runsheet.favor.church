@@ -5,8 +5,10 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetColumnMetadata } from '@/types/Runsheet';
 import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS } from '@/constants/runsheetColumns';
 import { hasGrowRole } from '@/lib/permissions';
-import { canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
+import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { canViewRunsheetChannel, globalRosteredOccurrences } from '@/lib/runsheetChannelAccess';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { fetchGlobalSchedules } from '@/server-actions/v3/global/rockGlobalSchedules';
 import { assertRunsheetViewAccess, isRockNotFound } from '@/server-actions/runsheetAuthorization';
 
 /** Rock's `ContentChannelItem` entity type, used to find item attributes. */
@@ -232,6 +234,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
     ])) as [{
       Id: number;
       Name: string;
+      Guid?: string | null;
       Description?: string;
       ForeignKey?: string;
       ChannelUrl?: string;
@@ -243,7 +246,15 @@ export async function rockGetRunsheetDetails(channelId: number) {
 
     // Defense in depth: the channel list already scopes by campus, but this
     // blocks a direct/shared link to a channel outside the user's campus too.
-    if (!canViewRunsheetChannel(session, channel.Name, growSchedules)) {
+    let canView = canViewRunsheetChannel(session, channel.Name, growSchedules, { channelGuid: channel.Guid });
+    if (!canView && isGlobalRunsheetTitle(channel.Name) && globalRosteredOccurrences(session).length > 0) {
+      const globalSchedules = await fetchGlobalSchedules({ noCache: true });
+      canView = canViewRunsheetChannel(session, channel.Name, growSchedules, {
+        channelGuid: channel.Guid,
+        globalSchedules,
+      });
+    }
+    if (!canView) {
       return notFound(channelId, 'outside-view-scope');
     }
 

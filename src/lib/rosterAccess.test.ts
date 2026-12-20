@@ -1,5 +1,12 @@
 import { describe, expect, it } from '@jest/globals';
-import { buildRosteredViewerKeys, channelRosterKey, rosterKey, rosteredAttendanceFromOccurrence } from './rosterAccess';
+import {
+  buildRosteredViewerKeys,
+  channelRosterKey,
+  globalRosterKey,
+  parseGlobalRosterKey,
+  rosterKey,
+  rosteredAttendanceFromOccurrence,
+} from './rosterAccess';
 
 describe('rosterKey', () => {
   it('joins campus, date and time signature', () => {
@@ -235,5 +242,31 @@ describe('buildRosteredViewerKeys start-time parsing', () => {
 
   it('skips a missing start time', () => {
     expect(buildRosteredViewerKeys([{ campusId: 1, startDateTime: '', scheduleId: 311 }], new Set())).toEqual([]);
+  });
+});
+
+describe('Global roster keys', () => {
+  it('formats and parses global:<scheduleId>:<YYYY-MM-DD> keys', () => {
+    expect(globalRosterKey(801, '2026-12-20')).toBe('global:801:2026-12-20');
+    expect(parseGlobalRosterKey('global:801:2026-12-20')).toEqual({ scheduleId: 801, date: '2026-12-20' });
+    expect(parseGlobalRosterKey('MNL:2026-12-20:18:00:00')).toBeNull();
+    expect(parseGlobalRosterKey('global:0:2026-12-20')).toBeNull();
+    expect(parseGlobalRosterKey('global:801:not-a-date')).toBeNull();
+  });
+
+  it('builds Global keys for campusless and campus-tagged Global attendances without emitting campus keys', () => {
+    expect(
+      buildRosteredViewerKeys(
+        [
+          { campusId: null, startDateTime: '2026-12-20T18:00:00', scheduleId: 801 },
+          { campusId: 1, startDateTime: '2026-12-27T18:00:00', scheduleId: 801 },
+          // Campusless attendance outside Global schedule tree produces no key.
+          { campusId: null, startDateTime: '2026-12-20T18:00:00', scheduleId: 999 },
+        ],
+        new Set(),
+        new Set(),
+        new Set([801]),
+      ),
+    ).toEqual(['global:801:2026-12-20', 'global:801:2026-12-27']);
   });
 });

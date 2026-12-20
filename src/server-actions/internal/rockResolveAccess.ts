@@ -25,6 +25,7 @@ import {
 import { scheduleStartTime } from '@/lib/scheduleOccurrences';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+import { fetchGlobalScheduleIds } from '@/server-actions/v3/global/rockGlobalSchedules';
 
 const ROCK_RECORD_STATUS_ACTIVE = 3;
 
@@ -585,11 +586,12 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     // session.
     try {
       const inGrowTeam = memberships.some((m: any) => Number(m.GroupId) === GROW_TEAM_GROUP_ID);
-      const [roleNamesById, roster, growSchedules, kidsScheduleIds] = await Promise.all([
+      const [roleNamesById, roster, growSchedules, kidsScheduleIds, globalScheduleIds] = await Promise.all([
         inGrowTeam ? fetchGroupType23RoleNames() : Promise.resolve(new Map<number, string>()),
         fetchRosteredOccurrences(membershipPersonIds),
         fetchGrowSchedules(),
         fetchKidsScheduleIds(),
+        fetchGlobalScheduleIds(),
       ]);
       const growScheduleIds = new Set(growSchedules.map((s) => s.id));
       const grow = resolveGrowAccess({
@@ -604,7 +606,12 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
       if (grow.growEditor) rolesMap[GROW_EDITOR_ROLE] = [String(GROW_TEAM_GROUP_ID)];
       if (grow.growViewer.length > 0) rolesMap[GROW_VIEWER_ROLE] = grow.growViewer;
 
-      const rosteredKeys = buildRosteredViewerKeys(roster.attendances, growScheduleIds, kidsScheduleIds);
+      const rosteredKeys = buildRosteredViewerKeys(
+        roster.attendances,
+        growScheduleIds,
+        kidsScheduleIds,
+        globalScheduleIds,
+      );
       if (rosteredKeys.length > 0) rolesMap[ROSTERED_VIEWER_ROLE] = rosteredKeys;
     } catch (error) {
       rosterLookupFailed = true;

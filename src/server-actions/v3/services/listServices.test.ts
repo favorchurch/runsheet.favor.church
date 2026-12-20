@@ -254,3 +254,35 @@ describe('listServices special event ids', () => {
     expect(groupEventCards(sundays).map((e) => e.kind)).toEqual(['row', 'row']);
   });
 });
+
+describe('listServices Global exclusion', () => {
+  const WITH_GLOBAL = [
+    ...CHANNELS,
+    { Id: 90, Name: 'Global Prayer Night // December 20, 2026 // 6PM' },
+    { Id: 91, Name: 'GLB Leaders Night // December 21, 2026 // 7PM' },
+  ];
+
+  it('keeps Global channels out of campus lists for campus editors and ALL-tier editors', async () => {
+    jest.mocked(rockGet).mockResolvedValue(WITH_GLOBAL as never);
+
+    session.mockResolvedValue(editorOf('MNL') as never);
+    const mnlIds = ids(await listServices());
+    expect(mnlIds).not.toContain(90);
+    expect(mnlIds).not.toContain(91);
+
+    session.mockResolvedValue({
+      rolesMap: { editor: ['2'], viewer: ['2'] },
+      access: {
+        campusIds: [],
+        runsheetCampuses: ['ALL'],
+        runsheetEditCampuses: ['ALL'],
+        teamRunsheetCampuses: ['ALL'],
+      },
+    } as never);
+    const allIds = ids(await listServices());
+    expect(allIds).not.toContain(90);
+    expect(allIds).not.toContain(91);
+    expect(allIds).toContain(1);
+    expect(allIds).toContain(4);
+  });
+});

@@ -2,15 +2,29 @@
  * Per-channel runsheet access: blanket campus rules first, then Grow Course rules, then rostered-only matching (lib/rosterAccess).
  */
 import type { AuthRolesMap } from '@/types/AuthUser';
-import { ALL_CAMPUSES, canAccessRunsheetChannel, scopeCampusCodes, type RunsheetCampusCode } from './runsheetCampus';
+import {
+  ALL_CAMPUSES,
+  canAccessRunsheetChannel,
+  isGlobalRunsheetTitle,
+  scopeCampusCodes,
+  type RunsheetCampusCode,
+} from './runsheetCampus';
 import { growOccurrenceKey, matchGrowRunsheet, type GrowSchedule } from './growRunsheets';
 import { GROW_EDITOR_ROLE, GROW_VIEWER_ROLE, ROSTERED_VIEWER_ROLE } from './permissions';
-import { ROCK_CAMPUS_CODES, channelRosterKey } from './rosterAccess';
+import {
+  ROCK_CAMPUS_CODES,
+  channelRosterKey,
+  parseGlobalRosterKey,
+} from './rosterAccess';
+import { GLOBAL_STAFF_GROUP_ID } from './runsheetAccessPolicy';
 import { getRunsheetKind, isGrowRunsheetTitle } from './runsheetKind';
+import { globalRunsheetGuid, matchGlobalRunsheetTitle } from './v3/global/identity';
+import type { GlobalSchedule } from './v3/global/types';
 
 export type ChannelAccessSession = {
   rolesMap?: AuthRolesMap;
   contact?: { campusId?: number | null };
+  rosterLookupFailed?: boolean;
   access?: {
     campusIds?: number[];
     runsheetCampuses?: string[];
@@ -21,6 +35,13 @@ export type ChannelAccessSession = {
     staffHomeCampus?: string;
   };
 } | null | undefined;
+
+export interface GlobalChannelMatchContext {
+  channelGuid?: string | null;
+  scheduleId?: number | null;
+  date?: string | null;
+  globalSchedules?: readonly Pick<GlobalSchedule, 'id' | 'name'>[];
+}
 
 const has = (s: ChannelAccessSession, role: string) => Boolean(s?.rolesMap?.[role]?.length);
 
@@ -115,11 +136,103 @@ function isTeamForChannel(session: ChannelAccessSession, channelName: string): b
   return kind === 'grow' && canAccessRunsheetChannel(session?.access?.growTeamCampuses, channelName);
 }
 
+/**
+ * Anyone with runsheet edit on at least one campus (including ALL edit) may
+ * create and edit Global runsheets. Grow-only editors and view-only roles cannot.
+ */
+export function canEditGlobalRunsheet(session: ChannelAccessSession): boolean {
+  return has(session, 'editor') && runsheetEditCampuses(session).length > 0;
+}
+
+/** True when the session explicitly carries Rock group 46 (Global Staff). */
+export function hasGlobalStaffGroup(session: ChannelAccessSession): boolean {
+  const id = String(GLOBAL_STAFF_GROUP_ID);
+  return Boolean(session?.rolesMap?.editor?.includes(id) || session?.rolesMap?.viewer?.includes(id));
+}
+
+/** Parsed `global:<scheduleId>:<YYYY-MM-DD>` roster keys on the session. */
+export function globalRosteredOccurrences(session: ChannelAccessSession): Array<{ scheduleId: number; date: string }> {
+  if (session?.rosterLookupFailed) return [];
+  const raw = session?.rolesMap?.[ROSTERED_VIEWER_ROLE] || [];
+  const out: Array<{ scheduleId: number; date: string }> = [];
+  for (const key of raw) {
+    const parsed = parseGlobalRosterKey(key);
+    if (parsed) out.push(parsed);
+  }
+  return out;
+}
+
+/** True when the session has blanket Global view (editor on >=1 campus, Group 46, or ALL-tier holder). */
+export function hasBlanketGlobalView(session: ChannelAccessSession): boolean {
+  if (canEditGlobalRunsheet(session)) return true;
+  if (hasGlobalStaffGroup(session)) return true;
+  return (
+    (has(session, 'editor') || has(session, 'viewer')) &&
+    Boolean(session?.access?.runsheetCampuses?.includes(ALL_CAMPUSES))
+  );
+}
+
+/**
+ * View access for a Global runsheet:
+ * - Anyone who can edit Global runsheets (runsheet edit on >=1 campus or ALL edit)
+ * - Group 46 Global Staff and existing ALL-tier holders
+ * - A volunteer rostered on that exact Global schedule and Manila date (viewing only that runsheet)
+ * Everyone else is denied; a roster lookup failure denies rostered-only access.
+ */
+export function canViewGlobalRunsheet(
+  session: ChannelAccessSession,
+  channelName?: string,
+  context?: GlobalChannelMatchContext,
+): boolean {
+  if (hasBlanketGlobalView(session)) return true;
+
+  const rostered = globalRosteredOccurrences(session);
+  if (rostered.length === 0) return false;
+
+  if (context?.scheduleId != null && context?.date) {
+    return rostered.some((occ) => occ.scheduleId === context.scheduleId && occ.date === context.date);
+  }
+
+  if (context?.channelGuid) {
+    const targetGuid = context.channelGuid.trim().toLowerCase();
+    for (const occ of rostered) {
+      try {
+        if (globalRunsheetGuid(occ.scheduleId, occ.date).toLowerCase() === targetGuid) return true;
+      } catch {
+        // Ignore malformed key
+      }
+    }
+  }
+
+  if (channelName && context?.globalSchedules?.length) {
+    const match = matchGlobalRunsheetTitle(channelName, context.globalSchedules);
+    if (match) {
+      return rostered.some((occ) => occ.scheduleId === match.scheduleId && occ.date === match.date);
+    }
+  }
+
+  return false;
+}
+
+/** True when the session may see a specific Global `(scheduleId, manilaDate)` occurrence. */
+export function canViewGlobalOccurrence(
+  session: ChannelAccessSession,
+  scheduleId: number,
+  manilaDate: string,
+): boolean {
+  return canViewGlobalRunsheet(session, undefined, { scheduleId, date: manilaDate });
+}
+
 export function canViewRunsheetChannel(
   session: ChannelAccessSession,
   channelName: string,
   growSchedules: GrowSchedule[],
+  globalContext?: GlobalChannelMatchContext,
 ): boolean {
+  if (isGlobalRunsheetTitle(channelName)) {
+    return canViewGlobalRunsheet(session, channelName, globalContext);
+  }
+
   // A roster, Grow assignment or secondary campus role cannot cross home campus.
   if (!canAccessRunsheetChannel(runsheetIdentityCampusScope(session), channelName)) return false;
 
@@ -148,6 +261,10 @@ export function canEditRunsheetChannel(
   channelName: string,
   growSchedules: GrowSchedule[],
 ): boolean {
+  if (isGlobalRunsheetTitle(channelName)) {
+    return canEditGlobalRunsheet(session);
+  }
+
   if (!canAccessRunsheetChannel(runsheetIdentityCampusScope(session), channelName)) return false;
   // An explicit edit scope is required; view rights alone never imply edits.
   const canEdit =
@@ -164,6 +281,10 @@ export function canEditRunsheetChannel(
  * Grow titles against live schedules; here a Grow-looking title suffices).
  */
 export function canEditRunsheetTitle(session: ChannelAccessSession, channelName: string): boolean {
+  if (isGlobalRunsheetTitle(channelName)) {
+    return canEditGlobalRunsheet(session);
+  }
+
   if (!canAccessRunsheetChannel(runsheetIdentityCampusScope(session), channelName)) return false;
   if (
     has(session, 'editor') &&
