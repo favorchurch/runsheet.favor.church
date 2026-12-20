@@ -16,6 +16,7 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatShift } from '@/lib/v3/plan/duration';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -1494,7 +1495,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             <p>
               <b>{label(confirmDelete)}</b>, {formatDuration(confirmDelete.durationMinutes)}.
               {rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
-                ? ` Activities after it move ${formatDuration(confirmDelete.durationMinutes)} earlier.`
+                ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
                 : ''}
             </p>
             <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>

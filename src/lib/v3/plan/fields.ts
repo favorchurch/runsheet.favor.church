@@ -117,7 +117,9 @@ export function normalizeFieldValue(kind: PlanFieldKind, value: string | null | 
   const raw = (value ?? '').trim();
   if (kind === 'duration') {
     const num = Number(raw || '0');
-    return Number.isFinite(num) && num >= 0 ? String(num) : MALFORMED + raw;
+    // Compared to the second (issue 355): the classic editor stores 3:17 as "3.283333333333333" and
+    // V3 as "3.283333"; both are the same duration and must not read as a change or a conflict.
+    return Number.isFinite(num) && num >= 0 ? String(Math.round(num * 60)) : MALFORMED + raw;
   }
   if (kind === 'song') {
     if (!raw) return '';

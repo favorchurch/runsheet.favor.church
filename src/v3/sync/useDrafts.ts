@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { htmlToPlainText } from '@/lib/richText';
+import { durationInputText, durationToStored, sameDuration } from '@/lib/v3/plan/duration';
 import { minutesToStored, parseMinutes, titleToStored } from './values';
 
 /**
@@ -20,23 +21,26 @@ export function useTitleDraft(titleText: string): [string, (text: string) => voi
 export interface MinutesInput {
   /** What the box shows: free text, replaced when the duration changes from outside. */
   draft: string;
-  /** The draft is not whole minutes from 0 to a day. */
+  /** The draft is not minutes (or minutes:seconds) from 0 to a day. */
   invalid: boolean;
-  /** The person typed (or stepped to) this text: shown as is, and saved as whole minutes or kept as invalid. */
+  /** The person typed (or stepped to) this text: shown as is, and saved as minutes or kept as invalid. */
   type: (text: string) => void;
   blur: () => void;
 }
 
 /**
- * A minutes box (editor stepper, grid cell). `onChange` receives the stored value: whole minutes, or
+ * A duration box (editor stepper, grid cell), "3" or "3:17". `onChange` receives the stored value: minutes, or
  * the text as typed while it is invalid, which the save engine keeps and does not send. Leaving an
  * invalid box (blur, or the box going away: Escape, Done, Timeline / Bulk edit) puts back the last
  * good duration, on screen and in the save.
  */
 export function useMinutesInput(minutes: number, onChange: (value: string) => void): MinutesInput {
-  const [draft, setDraft] = useState(String(minutes));
+  const [draft, setDraft] = useState(durationInputText(minutes));
   useEffect(() => {
-    setDraft((current) => (parseMinutes(current) === minutes ? current : String(minutes)));
+    setDraft((current) => {
+      const typed = parseMinutes(current);
+      return typed !== null && sameDuration(typed, minutes) ? current : durationInputText(minutes);
+    });
   }, [minutes]);
   const invalid = parseMinutes(draft) === null;
 
@@ -44,7 +48,7 @@ export function useMinutesInput(minutes: number, onChange: (value: string) => vo
   latest.current = { invalid, minutes, onChange };
   const revert = useCallback(() => {
     const now = latest.current;
-    if (now.invalid) now.onChange(String(now.minutes));
+    if (now.invalid) now.onChange(durationToStored(now.minutes));
   }, []);
   useEffect(() => revert, [revert]);
 
@@ -57,7 +61,7 @@ export function useMinutesInput(minutes: number, onChange: (value: string) => vo
     },
     blur: () => {
       revert();
-      setDraft(String(minutes));
+      setDraft(durationInputText(minutes));
     },
   };
 }

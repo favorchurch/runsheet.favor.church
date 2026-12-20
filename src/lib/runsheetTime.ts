@@ -53,9 +53,11 @@ export function parseStartTimeFromRunsheetName(name: string): string {
 
 /** Renders minutes past midnight as `9:00:00 AM`. */
 export function formatMinutesToTimeWithSeconds(totalMinutes: number): string {
-  const hours24 = Math.floor(totalMinutes / 60) % 24;
-  const mins = Math.floor(totalMinutes % 60);
-  const secs = Math.floor((totalMinutes * 60) % 60);
+  // Whole seconds first: 197/60 min is 3:17, and float noise must not read as 3:16.
+  const totalSeconds = Math.round(totalMinutes * 60);
+  const hours24 = Math.floor(totalSeconds / 3600) % 24;
+  const mins = Math.floor(totalSeconds / 60) % 60;
+  const secs = totalSeconds % 60;
   const period = hours24 >= 12 ? 'PM' : 'AM';
   const hours12 = hours24 % 12 || 12;
 
@@ -66,9 +68,10 @@ export function formatMinutesToTimeWithSeconds(totalMinutes: number): string {
 export function formatDurationToHMS(totalMinutes: number): string {
   if (!totalMinutes || totalMinutes <= 0) return '00:00:00';
 
-  const hours = Math.floor(totalMinutes / 60);
-  const mins = Math.floor(totalMinutes % 60);
-  const secs = Math.floor((totalMinutes * 60) % 60);
+  const totalSeconds = Math.round(totalMinutes * 60);
+  const hours = Math.floor(totalSeconds / 3600);
+  const mins = Math.floor(totalSeconds / 60) % 60;
+  const secs = totalSeconds % 60;
 
   return [hours, mins, secs].map((part) => String(part).padStart(2, '0')).join(':');
 }

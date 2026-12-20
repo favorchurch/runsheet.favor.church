@@ -123,8 +123,13 @@ describe('formatting', () => {
     expect(formatClock(22 * 60 + 44)).toBe('10:44 PM');
     expect(formatClock(24 * 60 + 30)).toBe('12:30 AM');
     expect(formatDuration(45)).toBe('45 min');
-    expect(formatDuration(1 + 4 / 60)).toBe('1:04 min');
-    expect(formatDuration(0.5)).toBe('0:30 min');
+    expect(formatDuration(1 + 4 / 60)).toBe('1:04');
+    expect(formatDuration(0.5)).toBe('0:30');
+    expect(formatDuration(197 / 60)).toBe('3:17');
+    // Issue 355: clock times keep the seconds underneath and show the nearest minute.
+    expect(formatClock(17 * 60 + 7 + 197 / 60)).toBe('5:10 PM');
+    expect(formatClock(9 * 60 + 29.5)).toBe('9:30 AM');
+    expect(formatClock(9 * 60 + 29 + 29 / 60)).toBe('9:29 AM');
     expect(formatDuration(0)).toBe('0 min');
     expect(formatDuration(-3)).toBe('0 min');
   });

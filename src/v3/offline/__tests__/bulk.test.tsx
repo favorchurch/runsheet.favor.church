@@ -52,7 +52,7 @@ it('offers Bulk edit on a phone and opens the grid', () => {
 it('marks a cell typed offline as on this device only, in the cell and the cell bar', async () => {
   const { store } = setup(true);
   fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-  const min = within(grid()).getByRole('textbox', { name: 'Duration in minutes, MC2' });
+  const min = within(grid()).getByRole('textbox', { name: 'Duration, MC2' });
   act(() => min.focus());
   fireEvent.change(min, { target: { value: '7' } });
   await waitFor(async () => expect((await store.loadDraft(MARA, 2291))?.fields).toHaveLength(1));
