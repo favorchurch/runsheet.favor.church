@@ -1,4 +1,4 @@
-import { MAX_DURATION_MINUTES } from './fields';
+import { fieldValuesEqual, MAX_DURATION_MINUTES } from './fields';
 import {
   durationInputText,
   durationSeconds,
@@ -60,6 +60,13 @@ describe('activity durations with optional seconds (issue 355)', () => {
     expect(sameDuration(3 + 17 / 60, 197 / 60)).toBe(true);
     expect(sameDuration(3, 3 + 1 / 60)).toBe(false);
     expect(durationInputText(Number('3.283333'))).toBe('3:17');
+  });
+
+  it('treats the classic and V3 stored forms of 3:17 as the same value', () => {
+    expect(fieldValuesEqual('duration', '3.283333333333333', '3.283333')).toBe(true);
+    expect(fieldValuesEqual('duration', '3', '3.0')).toBe(true);
+    expect(fieldValuesEqual('duration', '3.283333', '3.3')).toBe(false);
+    expect(fieldValuesEqual('duration', 'abc', '0')).toBe(false);
   });
 
   it('rounds clock times to the nearest minute, 30 s or more up', () => {
