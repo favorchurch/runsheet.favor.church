@@ -1,11 +1,15 @@
 import { describe, expect, it } from '@jest/globals';
 import {
+  canEditGlobalRunsheet,
   canEditRunsheetChannel,
   canEditRunsheetTitle,
+  canViewGlobalOccurrence,
+  canViewGlobalRunsheet,
   canViewRunsheetChannel,
   runsheetEditCampuses,
   runsheetHomeCampus,
 } from './runsheetChannelAccess';
+import { globalRunsheetGuid } from './v3/global/identity';
 import type { GrowSchedule } from './growRunsheets';
 
 const grow: GrowSchedule[] = [{ id: 477, name: 'MNL Grow - Bible Essentials', iCalendarContent: '' }];
@@ -427,5 +431,125 @@ describe('Kids and Grow runsheets are team-only', () => {
     const growEditor = { ...mnl, rolesMap: { growEditor: ['19108'] }, access: access({}) };
     expect(canEditRunsheetChannel(growEditor, GROW_TITLE, grow)).toBe(true);
     expect(canEditRunsheetTitle(growEditor, GROW_TITLE)).toBe(true);
+  });
+});
+
+describe('Global runsheet access', () => {
+  const GLOBAL_TITLE = 'Global Prayer Night // December 20, 2026 // 6PM';
+  const OTHER_GLOBAL_DATE = 'Global Prayer Night // December 27, 2026 // 6PM';
+  const GLOBAL_GUID = globalRunsheetGuid(801, '2026-12-20');
+  const OTHER_DATE_GUID = globalRunsheetGuid(801, '2026-12-27');
+  const OTHER_SCHED_GUID = globalRunsheetGuid(802, '2026-12-20');
+  const GLOBAL_SCHEDULES = [{ id: 801, name: 'Global Prayer Night' }];
+
+  const mnlEditor = {
+    rolesMap: { editor: ['7001'], viewer: ['7001'] },
+    contact: { campusId: 1 },
+    access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] },
+  };
+  const bneEditor = {
+    rolesMap: { editor: ['7002'], viewer: ['7002'] },
+    contact: { campusId: 2 },
+    access: { runsheetCampuses: ['BNE'], runsheetEditCampuses: ['BNE'] },
+  };
+  const allEditor = {
+    rolesMap: { editor: ['2'], viewer: ['2'] },
+    access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: ['ALL'] },
+  };
+  const group46ViewOnly = {
+    rolesMap: { viewer: ['46'] },
+    access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: [] },
+  };
+  const group46WithoutAll = {
+    rolesMap: { viewer: ['46'] },
+    access: { runsheetCampuses: [], runsheetEditCampuses: [] },
+  };
+  const allTierViewOnly = {
+    rolesMap: { viewer: ['103375'] },
+    access: { runsheetCampuses: ['ALL'], runsheetEditCampuses: [] },
+  };
+  const mnlViewerOnly = {
+    rolesMap: { viewer: ['20001'] },
+    contact: { campusId: 1 },
+    access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: [] },
+  };
+  const growOnlyEditor = {
+    rolesMap: { growEditor: ['19108'] },
+    contact: { campusId: 1 },
+    access: { runsheetCampuses: [], runsheetEditCampuses: [] },
+  };
+  const globalRostered = {
+    rolesMap: { rosteredViewer: ['global:801:2026-12-20'] },
+    contact: { campusId: 1 },
+    access: { runsheetCampuses: [], runsheetEditCampuses: [] },
+  };
+  const globalRosterFailed = {
+    ...globalRostered,
+    rosterLookupFailed: true,
+  };
+
+  it('allows anyone with runsheet edit on at least one campus (including ALL edit) to view and edit Global', () => {
+    for (const s of [mnlEditor, bneEditor, allEditor]) {
+      expect(canEditGlobalRunsheet(s)).toBe(true);
+      expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(true);
+      expect(canEditRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(true);
+      expect(canEditRunsheetTitle(s, GLOBAL_TITLE)).toBe(true);
+    }
+  });
+
+  it('allows Group 46 Global Staff and ALL-tier view-only holders to view Global, but never edit', () => {
+    for (const s of [group46ViewOnly, group46WithoutAll, allTierViewOnly]) {
+      expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(true);
+      expect(canViewGlobalOccurrence(s, 801, '2026-12-20')).toBe(true);
+      expect(canEditGlobalRunsheet(s)).toBe(false);
+      expect(canEditRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(false);
+      expect(canEditRunsheetTitle(s, GLOBAL_TITLE)).toBe(false);
+    }
+  });
+
+  it('allows a Global-rostered volunteer to view only their exact schedule and Manila date, never edit', () => {
+    expect(canViewRunsheetChannel(globalRostered, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(true);
+    expect(canViewGlobalOccurrence(globalRostered, 801, '2026-12-20')).toBe(true);
+    expect(canViewRunsheetChannel(globalRostered, GLOBAL_TITLE, grow, { globalSchedules: GLOBAL_SCHEDULES })).toBe(true);
+
+    // Different date, different schedule, or missing context all deny.
+    expect(canViewRunsheetChannel(globalRostered, OTHER_GLOBAL_DATE, grow, { channelGuid: OTHER_DATE_GUID })).toBe(false);
+    expect(canViewRunsheetChannel(globalRostered, GLOBAL_TITLE, grow, { channelGuid: OTHER_SCHED_GUID })).toBe(false);
+    expect(canViewGlobalOccurrence(globalRostered, 801, '2026-12-27')).toBe(false);
+    expect(canViewGlobalOccurrence(globalRostered, 802, '2026-12-20')).toBe(false);
+    expect(canViewRunsheetChannel(globalRostered, GLOBAL_TITLE, grow)).toBe(false);
+    expect(canEditRunsheetChannel(globalRostered, GLOBAL_TITLE, grow)).toBe(false);
+  });
+
+  it('denies rostered-only Global access when roster lookup failed', () => {
+    expect(canViewRunsheetChannel(globalRosterFailed, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+    expect(canViewGlobalOccurrence(globalRosterFailed, 801, '2026-12-20')).toBe(false);
+  });
+
+  it('denies campus-only viewers, Grow-only editors, and unprivileged users on Global runsheets', () => {
+    for (const s of [mnlViewerOnly, growOnlyEditor, { rolesMap: {}, access: { runsheetCampuses: [] } }, null]) {
+      expect(canViewRunsheetChannel(s, GLOBAL_TITLE, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+      expect(canViewGlobalRunsheet(s, GLOBAL_TITLE, { scheduleId: 801, date: '2026-12-20' })).toBe(false);
+      expect(canEditRunsheetChannel(s, GLOBAL_TITLE, grow)).toBe(false);
+    }
+  });
+
+  it('proves a Global grant never opens a campus runsheet', () => {
+    const CAMPUS_TITLES = [
+      'MNL Crowne // December 20, 2026 // 6PM',
+      'BNE Chapel // December 20, 2026 // 6PM',
+      'SEL Main // December 20, 2026 // 6PM',
+      'MNL Kids Church // December 20, 2026 // 6PM',
+      GROW_TITLE,
+    ];
+    for (const title of CAMPUS_TITLES) {
+      expect(canViewRunsheetChannel(globalRostered, title, grow, { channelGuid: GLOBAL_GUID })).toBe(false);
+      expect(canEditRunsheetChannel(globalRostered, title, grow)).toBe(false);
+      expect(canViewRunsheetChannel(group46WithoutAll, title, grow)).toBe(false);
+      expect(canEditRunsheetChannel(group46WithoutAll, title, grow)).toBe(false);
+    }
+    // BNE editor can edit Global, yet still cannot view or edit MNL runsheets.
+    expect(canViewRunsheetChannel(bneEditor, 'MNL Crowne // December 20, 2026 // 6PM', grow)).toBe(false);
+    expect(canEditRunsheetChannel(bneEditor, 'MNL Crowne // December 20, 2026 // 6PM', grow)).toBe(false);
   });
 });

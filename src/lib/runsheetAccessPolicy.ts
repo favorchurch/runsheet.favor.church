@@ -1,8 +1,11 @@
 import { ALL_CAMPUSES, type RunsheetCampusCode } from './runsheetCampus';
 import { CAMPUS_GROW_TEAM_ROOT_IDS, CAMPUS_KIDS_TEAM_ROOT_IDS } from './runsheetAccessRoots';
 
+/** Rock's Global Staff group id (cross-campus staff + Global runsheet view). */
+export const GLOBAL_STAFF_GROUP_ID = 46;
+
 /** Group ids that grant runsheet edit access across every campus. */
-export const GLOBAL_EDIT_GROUP_IDS = [2, 46, 32879, 4, 5] as const;
+export const GLOBAL_EDIT_GROUP_IDS = [2, GLOBAL_STAFF_GROUP_ID, 32879, 4, 5] as const;
 
 /** Rock group types that grant campus-scoped runsheet edit access. */
 export const CAMPUS_EDIT_GROUP_TYPE_IDS = [28] as const;

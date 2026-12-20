@@ -17,7 +17,8 @@
  *    │   ├── Grow Courses (483)
  *    │   └── ...
  *    ├── 🇦🇺 Brisbane (306)
- *    └── 🇰🇷 Seoul (307)
+ *    ├── 🇰🇷 Seoul (307)
+ *    └── 🌍 Global (644)
  *
  * 3. YOUTH SERVICES (Category 475)
  *    ├── 🇵🇭 Manila (479)
@@ -36,6 +37,7 @@ import type { RunsheetCampusCode } from './runsheetCampus';
 
 export const SUNDAY_SERVICES_CATEGORY_ID = 50;
 export const ALL_EVENTS_CATEGORY_ID = 171;
+export const GLOBAL_EVENTS_CATEGORY_ID = 644;
 export const YOUTH_SERVICES_CATEGORY_ID = 475;
 export const KIDS_SERVICES_CATEGORY_ID = 470;
 export const SCHEDULE_CATEGORY_ENTITY_TYPE_ID = 54;
@@ -168,4 +170,23 @@ export function scheduleRootsForCategory({
 
 export function scheduleRootForCampus(campus: RunsheetCampusCode | null): number {
   return campus ? CAMPUS_SCHEDULE_ROOT_IDS[campus] : ALL_EVENTS_CATEGORY_ID;
+}
+
+/** Category IDs in Rock's ALL EVENTS -> Global (644) schedule subtree. */
+export function globalScheduleCategoryIds(
+  categories: Array<{ id: number; parentId: number | null }>,
+): number[] {
+  return descendantCategoryIds(categories, GLOBAL_EVENTS_CATEGORY_ID);
+}
+
+/**
+ * True only when `categoryId` is Global (644) or a descendant of 644 in the
+ * schedule category tree. A campusless schedule outside 644 is never Global.
+ */
+export function isGlobalScheduleCategory(
+  categoryId: number | null | undefined,
+  categories: Array<{ id: number; parentId: number | null }>,
+): boolean {
+  if (categoryId == null || !Number.isInteger(categoryId) || categoryId <= 0) return false;
+  return globalScheduleCategoryIds(categories).includes(categoryId);
 }
