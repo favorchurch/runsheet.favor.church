@@ -147,4 +147,48 @@ describe('Back closes the top overlay (issue 342)', () => {
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('dialog', { name: 'Share' })).not.toBeInTheDocument();
   });
+
+  it('keeps an overlay that refuses to close, and its entry, so the next Back still closes it (review S2)', async () => {
+    let busy = true;
+    const onBack = jest.fn();
+    function Busy() {
+      useOverlayHistory(true, onBack, { canClose: () => !busy });
+      return <p>Saving</p>;
+    }
+    render(<Busy />);
+    await back();
+    expect(onBack).not.toHaveBeenCalled();
+    expect(marked()).toEqual(expect.any(String));
+    busy = false;
+    await back();
+    expect(onBack).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the entry of an overlay closing to one opening in the same moment, leaving no dead step (review N2)', async () => {
+    function Swap() {
+      const [which, setWhich] = useState<'a' | 'b' | null>('a');
+      return (
+        <>
+          <button type="button" onClick={() => setWhich('b')}>
+            Swap
+          </button>
+          {which === 'a' ? <Sheet name="A" onBack={() => setWhich(null)} /> : null}
+          {which === 'b' ? <Sheet name="B" onBack={() => setWhich(null)} /> : null}
+        </>
+      );
+    }
+    render(<Swap />);
+    const push = jest.spyOn(window.history, 'pushState');
+    const goBack = jest.spyOn(window.history, 'back');
+    fireEvent.click(screen.getByRole('button', { name: 'Swap' }));
+    await tick();
+    expect(push).not.toHaveBeenCalled();
+    expect(goBack).not.toHaveBeenCalled();
+    expect(screen.getByText('B open')).toBeInTheDocument();
+    push.mockRestore();
+    goBack.mockRestore();
+    await back();
+    expect(screen.queryByText('B open')).not.toBeInTheDocument();
+    expect(marked()).toBeUndefined();
+  });
 });

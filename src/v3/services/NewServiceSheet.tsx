@@ -375,6 +375,7 @@ function SheetBody({
     if (result?.ok) {
       // Stay busy while the workspace opens, so a second press cannot create again.
       const href = `/services/${result.channelId}`;
+      leavingWithOverlay();
       if (onCreated) onCreated(href);
       else router.push(href);
       return;

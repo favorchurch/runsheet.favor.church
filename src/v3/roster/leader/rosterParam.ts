@@ -90,6 +90,8 @@ export function useRosterParam(leader: LeaderRoster): void {
 
   const put = (place: RosterAddress) => {
     const l = latest.current;
+    // Already on screen (a hash step, or Back to the same place): nothing to wait for.
+    if (sameRoster(place, rosterPlace(l))) return;
     settling.current = place;
     if (place.view !== l.view) l.setView(place.view);
     if (place.view === 'mine') return;

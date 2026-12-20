@@ -31,9 +31,7 @@ export function EditSheet({
   const busyRef = useRef(busy);
   busyRef.current = busy;
   // Issue 342: the phone's Back closes the sheet, except while a change is being saved.
-  useOverlayHistory(true, () => {
-    if (!busyRef.current) closeRef.current();
-  });
+  useOverlayHistory(true, () => closeRef.current(), { canClose: () => !busyRef.current });
 
   // Each step names itself: the title takes focus so a screen reader reads where it is.
   useEffect(() => {
