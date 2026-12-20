@@ -659,7 +659,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setHere(entry.at ? { channelId: entry.at.channelId, activityId: entry.at.activityId } : null);
     setReturnSay(backInCompareText(entry));
     // Focus goes back into compare, to the control that left it, without moving the page.
-    const control = entry.control ? document.querySelector<HTMLElement>(`[data-cmp-return="${entry.control}"]`) : null;
+    const control = entry.control ? document.querySelector<HTMLElement>(`[data-cmp-return="${CSS.escape(entry.control)}"]`) : null;
     (control ?? document.querySelector<HTMLElement>('.v3-ws-cmp-body'))?.focus({ preventScroll: true });
     stopScroll.current?.();
     stopScroll.current = restoreScroll(entry.scrollY);
@@ -1022,10 +1022,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
   const compareToggles = Boolean(compare && compare.toggles.length > 0);
   // Issue 330: the right column's details toggle ends the second bar from 1180, while the column is there to
-  // hide: not in compare, Bulk edit, an empty runsheet or while the activity editor holds that column.
+  // hide: not in compare, Bulk edit or while the activity editor holds that column (an empty runsheet keeps it).
   const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
   const details =
-    !comparing && !bulk && !editing && rows.length > 0 ? (
+    !comparing && !bulk && !editing ? (
       <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
     ) : undefined;
   const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
@@ -1219,7 +1219,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws">
         {header}
         {readingRow}
-        <div className="v3-ws-page">
+        {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
+        <div className="v3-svc-body v3-ws-body">
+          <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <div className="v3-ws-inline">
+            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            {entitledNotes ? (
+              <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
+            ) : null}
+          </div>
           <div className="v3-ws-empty">
             <p className="v3-ws-empty-t">No activities yet</p>
             <p>
@@ -1242,6 +1250,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </Button>
             ) : null}
           </div>
+          </section>
+          <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
+            <KeyRolesSection {...roleProps} />
+            {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
+          </aside>
         </div>
         {toastEl}
       </div>

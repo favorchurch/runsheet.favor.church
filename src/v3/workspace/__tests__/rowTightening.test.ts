@@ -84,8 +84,8 @@ describe('rows at every text size (issue 330, section 3.3)', () => {
 
   it('sizes the time column 92 x scale (58 floor), 80 x scale (56 floor) under 600', () => {
     expect([px('tc-time-col'), px('tc-time-min'), px('tc-time-col-phone'), px('tc-time-min-phone')]).toEqual([92, 58, 80, 56]);
-    expect(rule(issue330, '.v3 .v3-ws-list')).toMatch(/--time-col: max\(var\(--tc-time-min\), var\(--time-was\)\)/);
-    expect(issue330).toMatch(/@media \(max-width: 599px\) \{\s*\.v3 \.v3-ws-list \{\s*--time-col: max\(var\(--tc-time-min-phone\), calc\(var\(--tc-time-col-phone\) \* var\(--tc, 1\)\)\);/);
+    expect(rule(issue330, '.v3 .v3-ws .v3-ws-list')).toMatch(/--time-col: max\(var\(--tc-time-min\), var\(--time-was\)\)/);
+    expect(issue330).toMatch(/@media \(max-width: 599px\) \{\s*\.v3 \.v3-ws \.v3-ws-list \{\s*--time-col: max\(var\(--tc-time-min-phone\), calc\(var\(--tc-time-col-phone\) \* var\(--tc, 1\)\)\);/);
   });
 
   it('centres a 20px chevron on the title line, and makes the Manila time strip 36 high', () => {

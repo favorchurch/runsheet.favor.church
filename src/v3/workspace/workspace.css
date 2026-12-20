@@ -1541,13 +1541,13 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 }
 
 /* ---------- rows, every width and text size: padding and gap step with the size, no minimum height ---------- */
-.v3 .v3-ws-list {
+.v3 .v3-ws .v3-ws-list {
   /* the time column as it was, for the reordering rows, which keep their shape */
   --time-was: calc(var(--tc-time-col) * var(--tc, 1));
   --time-col: max(var(--tc-time-min), var(--time-was));
 }
 @media (max-width: 599px) {
-  .v3 .v3-ws-list {
+  .v3 .v3-ws .v3-ws-list {
     --time-col: max(var(--tc-time-min-phone), calc(var(--tc-time-col-phone) * var(--tc, 1)));
   }
 }
@@ -1766,4 +1766,28 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   html[data-ws-side='closed'] .v3 .v3-ws-sk-side {
     display: none;
   }
+}
+
+
+/* Issue 330 review fixes */
+@media (min-width: 1180px) {
+  /* the activity editor sits under the two-bar header, like the right column */
+  .v3 .v3-ws-body > .v3-ws-editor {
+    top: var(--ws-head);
+    height: calc(100dvh - var(--ws-head));
+  }
+}
+@media (min-width: 900px) {
+  /* the Runsheet tab has no Back, so its title keeps the 24px gutter the rows use */
+  .v3 .v3-ws-top .v3-svc-bar.v3-ws-tab {
+    padding-left: var(--s5);
+  }
+  .v3 .v3-ws-top .v3-ws-tab .v3-wsbar {
+    flex-basis: calc(100% + var(--s5) * 2);
+    margin-left: calc(var(--s5) * -1);
+  }
+}
+/* reordering rows use their own condensed grid, so the column names step aside */
+.v3 .v3-ws-tl:has(> .v3-ws-list[data-reordering]) .v3-ws-cols {
+  display: none;
 }

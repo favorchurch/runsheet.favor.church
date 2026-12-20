@@ -93,7 +93,7 @@ describe('the right column collapse (issue 330)', () => {
     expect(document.documentElement).not.toHaveAttribute('data-ws-side');
   });
 
-  it('is not offered in Bulk edit, in compare, on an empty runsheet or while the editor holds that column', async () => {
+  it('is not offered in Bulk edit, in compare or while the editor holds that column; an empty runsheet keeps it with the right column', async () => {
     const bulk = setup({ layout: 'bulk' });
     expect(screen.queryByRole('button', { name: /Key roles and Preacher notes/ })).not.toBeInTheDocument();
     bulk.unmount();
@@ -106,7 +106,9 @@ describe('the right column collapse (issue 330)', () => {
     cleanup();
 
     setup({}, fixturePlan({ canEdit: true, empty: true }));
-    expect(screen.queryByRole('button', { name: /Key roles and Preacher notes/ })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Key roles and Preacher notes/ })).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Service context' })).toBeInTheDocument();
+    expect(screen.getByText('No activities yet')).toBeInTheDocument();
     cleanup();
 
     const plan = fixturePlan({ canEdit: true });

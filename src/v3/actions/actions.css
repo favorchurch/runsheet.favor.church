@@ -957,3 +957,10 @@
     text-decoration-color: currentColor;
   }
 }
+
+/* Issue 330: the hover delay is not motion, so it stays under reduced motion (focus shows at once). */
+@media (prefers-reduced-motion: reduce) and (hover: hover) {
+  .v3 .v3-cmp-t a.v3-cmp-edit:hover .v3-cmp-tip {
+    transition: opacity 0s var(--tip-delay) !important;
+  }
+}
