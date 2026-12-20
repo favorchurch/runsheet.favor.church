@@ -724,19 +724,101 @@ describe('createGlobalRunsheet', () => {
       return [];
     }) as never);
 
-    const res = await createGlobalRunsheet({
-      scheduleId: 801,
-      date: '2026-12-20',
-      startFrom: { kind: 'empty' },
-    });
-
-    expect(res).toEqual({
-      ok: false,
-      code: 'rock-error',
-      error: 'This Global runsheet is being created. Try again shortly.',
-    });
+    jest.useFakeTimers();
+    try {
+      const pending = createGlobalRunsheet({ scheduleId: 801, date: '2026-12-20', startFrom: { kind: 'empty' } });
+      await jest.advanceTimersByTimeAsync(60_000);
+      expect(await pending).toEqual({
+        ok: false,
+        code: 'rock-error',
+        error: 'This Global runsheet is being created. Try again shortly.',
+      });
+    } finally {
+      jest.useRealTimers();
+    }
     expect(mockRockPost).not.toHaveBeenCalled();
     expect(mockRockDelete).not.toHaveBeenCalled();
+  });
+
+  describe('duplicate create while the first template seed is filling', () => {
+    const guid = globalRunsheetGuid(801, '2026-12-20');
+    const TITLE = 'Global Prayer Night // December 20, 2026 // 6PM';
+    const filling = {
+      Id: 630,
+      Name: TITLE,
+      Guid: guid,
+      Description: 'Created by First Editor',
+      ForeignId: 987654,
+      CreatedDateTime: rockTimestampAgo(10_000),
+      ModifiedDateTime: rockTimestampAgo(10_000),
+    };
+
+    function mockChannelReads(readChannel: () => Array<Record<string, unknown>>) {
+      mockRockGet.mockImplementation((async (path: string) => {
+        if (path === '/Categories') return CATEGORIES;
+        if (path === '/Schedules') return GLOBAL_SCHEDULES;
+        if (path === '/ContentChannels') return readChannel();
+        return [];
+      }) as never);
+    }
+
+    async function createWithFakeTimers() {
+      jest.useFakeTimers();
+      try {
+        const pending = createGlobalRunsheet({ scheduleId: 801, date: '2026-12-20', startFrom: { kind: 'empty' } });
+        await jest.advanceTimersByTimeAsync(60_000);
+        return await pending;
+      } finally {
+        jest.useRealTimers();
+      }
+    }
+
+    it('waits for the seed to finish and returns already-created with the first creator', async () => {
+      mockSession.mockResolvedValue(makeSession());
+      let reads = 0;
+      mockChannelReads(() => [++reads <= 3 ? filling : { ...filling, ForeignId: null }]);
+
+      const res = await createWithFakeTimers();
+
+      expect(res).toEqual({
+        ok: true,
+        status: 'already-created',
+        channelId: 630,
+        title: TITLE,
+        guid,
+        createdBy: 'First Editor',
+      });
+      expect(mockRockPost).not.toHaveBeenCalled();
+      expect(mockRockDelete).not.toHaveBeenCalled();
+    });
+
+    it('creates afresh when the first creator rolls its channel back while we wait', async () => {
+      mockSession.mockResolvedValue(makeSession());
+      let reads = 0;
+      mockChannelReads(() => (++reads <= 2 ? [filling] : []));
+      mockRockPost.mockResolvedValue(631 as never);
+
+      const res = await createWithFakeTimers();
+
+      expect(res).toMatchObject({ ok: true, status: 'created', channelId: 631 });
+      expect(mockRockPost).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits on a lost POST race against a still-filling winner and returns the winner creator', async () => {
+      mockSession.mockResolvedValue(makeSession());
+      let reads = 0;
+      mockChannelReads(() => {
+        reads += 1;
+        if (reads <= 1) return []; // pre-POST Guid check
+        if (reads <= 2) return []; // pre-POST title check
+        return [reads <= 4 ? filling : { ...filling, ForeignId: null }];
+      });
+      mockRockPost.mockRejectedValue(new Error('Rock API error: 500 duplicate guid') as never);
+
+      const res = await createWithFakeTimers();
+
+      expect(res).toMatchObject({ ok: true, status: 'already-created', channelId: 630, createdBy: 'First Editor' });
+    });
   });
 
   it('rolls back a stale fill token left by a crashed seed and creates the runsheet afresh', async () => {

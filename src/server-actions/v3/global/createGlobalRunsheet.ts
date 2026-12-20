@@ -80,6 +80,31 @@ interface ExistingGlobalChannelRow {
 
 const BEING_CREATED_ERROR = 'This Global runsheet is being created. Try again shortly.';
 
+// A duplicate create waits this long for the first creator's template seed to finish, so it can
+// report the first creator instead of a generic failure. Seeding takes seconds in practice.
+const FILL_WAIT_ATTEMPTS = 10;
+const FILL_WAIT_INTERVAL_MS = 1000;
+
+const isFillInProgress = (row: ExistingGlobalChannelRow | null): boolean =>
+  !!row && hasActiveFillToken(row) && !isStaleFillToken(row);
+
+/**
+ * Polls a channel that another request is still seeding until its fill token clears, it goes
+ * stale, or it disappears (the first creator rolled back). Returns the latest row, which may
+ * still be in progress after the wait budget.
+ */
+async function waitForFillToSettle(
+  row: ExistingGlobalChannelRow,
+  guid: string,
+): Promise<ExistingGlobalChannelRow | null> {
+  let current: ExistingGlobalChannelRow | null = row;
+  for (let attempt = 0; attempt < FILL_WAIT_ATTEMPTS && isFillInProgress(current); attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, FILL_WAIT_INTERVAL_MS));
+    current = await findGlobalChannelByGuid(guid);
+  }
+  return current;
+}
+
 function createFillToken(): number {
   return Math.floor(Math.random() * 0x7fffffff) + 1;
 }
@@ -334,10 +359,14 @@ export async function createGlobalRunsheet(
       }
       existing = await findGlobalChannelByTitle(title);
     }
-    if (existing && hasActiveFillToken(existing)) {
-      if (!isStaleFillToken(existing)) {
+    if (isFillInProgress(existing)) {
+      // Another request is seeding this exact occurrence: wait so we can report its creator.
+      existing = await waitForFillToSettle(existing as ExistingGlobalChannelRow, guid);
+      if (isFillInProgress(existing)) {
         return { ok: false, code: 'rock-error', error: BEING_CREATED_ERROR };
       }
+    }
+    if (existing && hasActiveFillToken(existing)) {
       // A crashed seed left a half-filled channel behind: roll it back and create afresh.
       if (!(await rollbackCreatedChannel(Number(existing.Id)))) {
         return {
@@ -392,16 +421,18 @@ export async function createGlobalRunsheet(
       if (raced) {
         if (fillToken !== null && Number(raced.ForeignId) === fillToken) {
           channelId = extractCreatedId(raced.Id);
-        } else if (hasActiveFillToken(raced)) {
-          return { ok: false, code: 'rock-error', error: BEING_CREATED_ERROR };
         } else {
+          const settled = hasActiveFillToken(raced) ? await waitForFillToSettle(raced, guid) : raced;
+          if (!settled || hasActiveFillToken(settled)) {
+            return { ok: false, code: 'rock-error', error: BEING_CREATED_ERROR };
+          }
           return {
             ok: true,
             status: 'already-created',
-            channelId: Number(raced.Id),
-            title: raced.Name,
+            channelId: Number(settled.Id),
+            title: settled.Name,
             guid,
-            createdBy: parseGlobalChannelCreator(raced.Description),
+            createdBy: parseGlobalChannelCreator(settled.Description),
           };
         }
       } else {
