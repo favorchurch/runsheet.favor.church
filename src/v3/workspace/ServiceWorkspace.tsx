@@ -777,6 +777,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const changeLayout = (next: WorkspaceLayout) => {
     if (next === 'bulk' && !bulk) timelineY.current = window.scrollY;
+    // A compare an address named is still waiting for the service list: choosing a layout cancels it (issue 336).
+    if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
 

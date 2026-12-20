@@ -132,6 +132,17 @@ describe('the view is in the address (issue 336)', () => {
     expect(here()).toBe('');
   });
 
+  it('choosing Bulk edit while a compare is still waiting for the service list leaves it on Bulk edit', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    render(<Workspace />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bulk edit' }));
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(screen.queryByRole('table', { name: /compare/i })).not.toBeInTheDocument();
+    expect(screen.getByText('grid')).toBeInTheDocument();
+    expect(here()).toBe('?view=bulk');
+  });
+
   it('a view-only person can open the table from an address', async () => {
     window.history.replaceState(null, '', '/services/1?view=bulk');
     render(<Workspace canEdit={false} />);
