@@ -157,13 +157,53 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(time.getAttribute('href')).toMatch(/^\/services\/3304\?activity=\d+$/);
   });
 
-  it("leaves compare at the activity, its editor open, from this service's own time", async () => {
-    const { navigate } = diffSetup();
+  it("opens the activity's editor over compare from this service's own time; Close returns to the same table (issue 342)", async () => {
+    const { navigate } = diffSetup({
+      renderEditor: (activity, close) => (
+        <div>
+          <p>Editing {activity.titleText}</p>
+          <button type="button" onClick={close}>
+            Close editor
+          </button>
+        </div>
+      ),
+    });
+    await compareAll();
+    const table = screen.getByRole('table');
+    const time = screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0];
+    time.focus();
+    fireEvent.click(time);
+    expect(navigate).not.toHaveBeenCalled();
+    expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
+    expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveClass('v3-ws-cmp-ed');
+    // Compare stays on screen under the editor, the same table node: nothing behind it remounted.
+    expect(screen.getByRole('table')).toBe(table);
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close editor' }));
+    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+    expect(screen.getByRole('table')).toBe(table);
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+    expect(time).toHaveFocus();
+  });
+
+  it('closes an editor opened over compare when compare is turned off, so it never reopens over the timeline (issue 342)', async () => {
+    diffSetup();
+    const group = await compareAll();
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
+    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER(time) + ' from compare' }));
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+  });
+
+  it("leaves compare at the activity from this service's own time for a view-only person", async () => {
+    const { navigate } = diffSetup({}, false);
     await compareAll();
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(navigate).not.toHaveBeenCalled();
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
-    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
     expect(window.scrollTo).toHaveBeenCalled();
   });
 
