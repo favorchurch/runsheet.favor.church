@@ -17,6 +17,7 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
    rows, Add activity, planned end) and all of Bulk edit (formatting bar, grid header and body, footer), not
    only the rows and the table body, so no text there keeps a fixed size. */
 .v3 .v3-ws-tl,
+.v3 .v3-ws-bulk > .v3-chg-bar,
 .v3 .v3-bk,
 .v3 .v3-ws-list,
 .v3 .v3-bk-grid tbody,
@@ -257,6 +258,7 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 }
 [data-motion='reduced'] .v3 .tc-float[data-open] .tc-sheet,
 .v3 [data-motion='reduced'] .tc-float[data-open] .tc-sheet {
+  clip-path: none;
   opacity: 1;
   transition: opacity var(--m-effects-fast-d) var(--m-effects-fast), visibility 0s;
 }

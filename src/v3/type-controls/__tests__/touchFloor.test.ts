@@ -27,6 +27,15 @@ describe('type-controls.css on touch screens', () => {
   });
 });
 
+describe('the Aa text sheet with reduced motion (issue 346 review F4)', () => {
+  const open = css.slice(css.indexOf(".v3 [data-motion='reduced'] .tc-float[data-open] .tc-sheet {")).split('}')[0];
+
+  it('drops the open clip-path, so the sheet fades in whole instead of staying cut to the circle', () => {
+    expect(open).toContain('clip-path: none');
+    expect(open).toContain('opacity: 1');
+  });
+});
+
 describe('the Aa text sheet when closed (issue 346)', () => {
   const rule = (selector: string) => css.slice(css.indexOf(selector)).split('}')[0];
 

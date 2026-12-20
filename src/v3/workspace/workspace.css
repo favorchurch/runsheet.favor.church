@@ -853,6 +853,10 @@
 .v3 .v3-ws-item.v3-act-past .v3-ws-slide {
   background: var(--sunk);
 }
+/* a row with swipe buttons is never shorter than they are, at any text size */
+.v3 .v3-ws-item:has(> .v3-ws-act) .v3-ws-slide {
+  min-height: var(--touch);
+}
 .v3 .v3-ws-item[data-swipe] .v3-ws-slide {
   user-select: none;
 }
@@ -879,6 +883,8 @@
   top: 0;
   bottom: 0;
   display: flex;
+  /* a short row at the smallest text size never lets the button labels hang below it */
+  overflow: hidden;
   z-index: 0;
   color: var(--nav-ink);
 }
