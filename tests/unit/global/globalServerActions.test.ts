@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { globalRunsheetGuid } from '@/lib/v3/global/identity';
-import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
@@ -14,7 +14,9 @@ import { listGlobalTemplates } from '@/server-actions/v3/global/listGlobalTempla
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({
+  rockDelete: jest.fn(),
   rockGet: jest.fn(),
+  rockPatch: jest.fn(),
   rockPost: jest.fn(),
 }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: jest.fn() }));
@@ -27,7 +29,9 @@ jest.mock('@/lib/v3/templates/defaults', () => ({
 }));
 
 const mockSession = jest.mocked(getRockSession);
+const mockRockDelete = jest.mocked(rockDelete);
 const mockRockGet = jest.mocked(rockGet);
+const mockRockPatch = jest.mocked(rockPatch);
 const mockRockPost = jest.mocked(rockPost);
 const mockGetDetails = jest.mocked(rockGetRunsheetDetails);
 const mockBulkSave = jest.mocked(rockBulkSaveRunsheetItems);
@@ -80,6 +84,8 @@ describe('createGlobalRunsheet', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockBulkSave.mockResolvedValue({ success: true } as never);
+    mockRockPatch.mockResolvedValue(null as never);
+    mockRockDelete.mockResolvedValue(null as never);
   });
 
   it('creates one channel from Empty and returns already-created with first creator name on second create', async () => {
@@ -169,13 +175,14 @@ describe('createGlobalRunsheet', () => {
       if (path === '/Schedules') return GLOBAL_SCHEDULES;
       if (path === '/ContentChannels') {
         contentChannelReads++;
-        if (contentChannelReads === 1) return []; // pre-check sees nothing
+        if (contentChannelReads <= 2) return []; // both pre-POST checks (Guid + Name) see nothing
         return [
           {
             Id: 501,
             Name: 'Global Prayer Night // December 20, 2026 // 6PM',
             Guid: guid,
             Description: 'Created by First Editor',
+            ForeignId: null,
           },
         ];
       }
@@ -190,6 +197,8 @@ describe('createGlobalRunsheet', () => {
       startFrom: { kind: 'empty' },
     });
 
+    expect(mockRockPost).toHaveBeenCalledTimes(1);
+    expect(contentChannelReads).toBe(3);
     expect(result).toEqual({
       ok: true,
       status: 'already-created',
@@ -444,6 +453,341 @@ describe('createGlobalRunsheet', () => {
     });
     expect(resUncategorized).toMatchObject({ ok: false, code: 'not-found' });
     expect(mockRockPost).not.toHaveBeenCalled();
+  });
+
+  it('rejects before any Rock write when no schedule occurrence matches the requested Manila date', async () => {
+    mockSession.mockResolvedValue(makeSession());
+    const EXDATE_ICAL = [
+      'BEGIN:VCALENDAR',
+      'BEGIN:VEVENT',
+      'DTSTART:20261220T180000',
+      'RRULE:FREQ=WEEKLY;COUNT=3',
+      'EXDATE:20261227/P1D',
+      'END:VEVENT',
+      'END:VCALENDAR',
+    ].join('\r\n');
+
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') {
+        return [
+          ...GLOBAL_SCHEDULES,
+          {
+            Id: 820,
+            Name: 'Global Excluded Prayer',
+            CategoryId: 644,
+            IsActive: true,
+            iCalendarContent: EXDATE_ICAL,
+            WeeklyTimeOfDay: '18:00:00',
+            EffectiveStartDate: '2026-12-21T00:00:00',
+            EffectiveEndDate: '2027-01-01T00:00:00',
+          },
+          {
+            Id: 821,
+            Name: 'Global Empty Ical',
+            CategoryId: 644,
+            IsActive: true,
+            iCalendarContent: '',
+            WeeklyTimeOfDay: '18:00:00',
+          },
+        ];
+      }
+      return [];
+    }) as never);
+
+    // Date not on RRULE (2026-12-21 is Monday; schedule runs Sundays Dec 20 & Dec 27)
+    const nonOcc = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-21',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+    expect(nonOcc).toMatchObject({ ok: false, code: 'validation' });
+
+    // Date excluded by EXDATE
+    const excluded = await createGlobalRunsheet({
+      scheduleId: 820,
+      date: '2026-12-27',
+      startFrom: { kind: 'empty' },
+    });
+    expect(excluded).toMatchObject({ ok: false, code: 'validation' });
+
+    // Date before EffectiveStartDate (2026-12-20 < 2026-12-21)
+    const beforeStart = await createGlobalRunsheet({
+      scheduleId: 820,
+      date: '2026-12-20',
+      startFrom: { kind: 'empty' },
+    });
+    expect(beforeStart).toMatchObject({ ok: false, code: 'validation' });
+
+    // Date after EffectiveEndDate (2027-01-03 > 2027-01-01)
+    const afterEnd = await createGlobalRunsheet({
+      scheduleId: 820,
+      date: '2027-01-03',
+      startFrom: { kind: 'empty' },
+    });
+    expect(afterEnd).toMatchObject({ ok: false, code: 'validation' });
+
+    // Schedule with empty iCalendarContent
+    const emptyIcal = await createGlobalRunsheet({
+      scheduleId: 821,
+      date: '2026-12-20',
+      startFrom: { kind: 'empty' },
+    });
+    expect(emptyIcal).toMatchObject({ ok: false, code: 'validation' });
+
+    expect(mockGetDetails).not.toHaveBeenCalled();
+    expect(mockRockPost).not.toHaveBeenCalled();
+    expect(mockBulkSave).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the created channel and partial items and returns rock-error when template seeding fails', async () => {
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    mockSession.mockResolvedValue(makeSession());
+    mockRockDelete.mockResolvedValue(null as never);
+
+    const templateData = {
+      success: true,
+      data: {
+        name: 'MNL // Prayer Night // Runsheet Master Template',
+        items: [
+          { id: 1, title: 'Opening Prayer', order: 1, attributeValues: {} },
+          { id: 2, title: 'Worship', order: 2, attributeValues: {} },
+        ],
+      },
+    };
+
+    // Case 1: rockBulkSaveRunsheetItems returns { success: false } after creating 1 partial item.
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannelItems') return [{ Id: 901 }];
+      return [];
+    }) as never);
+    mockRockPost.mockResolvedValueOnce(610 as never);
+    mockGetDetails.mockResolvedValueOnce(templateData as never);
+    mockBulkSave.mockResolvedValueOnce({ success: false, error: 'Rock write timeout' } as never);
+
+    const resFailed = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+
+    expect(resFailed).toEqual({
+      ok: false,
+      code: 'rock-error',
+      error: 'Could not apply template items to the Global runsheet. Nothing was created; please try again.',
+    });
+    expect(mockRockGet).toHaveBeenCalledWith(
+      '/ContentChannelItems',
+      expect.objectContaining({ $filter: 'ContentChannelId eq 610' }),
+      true,
+    );
+    expect(mockRockDelete).toHaveBeenNthCalledWith(1, '/ContentChannelItems/901', undefined, [404]);
+    expect(mockRockDelete).toHaveBeenNthCalledWith(2, '/ContentChannels/610', undefined, [404]);
+
+    // Case 2: rockBulkSaveRunsheetItems throws an exception.
+    mockRockDelete.mockClear();
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannelItems') return [];
+      return [];
+    }) as never);
+    mockRockPost.mockResolvedValueOnce(611 as never);
+    mockGetDetails.mockResolvedValueOnce(templateData as never);
+    mockBulkSave.mockRejectedValueOnce(new Error('Rock API error: 503') as never);
+
+    const resThrown = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+
+    expect(resThrown).toEqual({
+      ok: false,
+      code: 'rock-error',
+      error: 'Could not apply template items to the Global runsheet. Nothing was created; please try again.',
+    });
+    expect(mockRockDelete).toHaveBeenCalledTimes(1);
+    expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannels/611', undefined, [404]);
+
+    // Case 3: rollback itself fails — logs rollback failure and does NOT claim nothing was created.
+    mockRockDelete.mockClear();
+    errorSpy.mockClear();
+    mockRockDelete.mockRejectedValueOnce(new Error('Rock delete failed') as never);
+    mockRockPost.mockResolvedValueOnce(612 as never);
+    mockGetDetails.mockResolvedValueOnce(templateData as never);
+    mockBulkSave.mockResolvedValueOnce({ success: false } as never);
+
+    const resRollbackFailed = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+
+    expect(resRollbackFailed).toEqual({
+      ok: false,
+      code: 'rock-error',
+      error:
+        'Could not apply template items to the Global runsheet, and automatic cleanup failed. Please contact an admin before retrying.',
+    });
+    expect(errorSpy).toHaveBeenCalledWith(
+      '[v3/global] failed to roll back Global runsheet channel after seed failure',
+      expect.objectContaining({ channelId: 612 }),
+    );
+    errorSpy.mockRestore();
+  });
+
+  it('recovers and finishes template seeding when POST commits in Rock but drops its response', async () => {
+    const guid = globalRunsheetGuid(801, '2026-12-20');
+    let postedFillToken: number | null = null;
+    let contentChannelReads = 0;
+
+    mockSession.mockResolvedValue(makeSession());
+    mockGetDetails.mockResolvedValueOnce({
+      success: true,
+      data: {
+        name: 'MNL // Prayer Night // Runsheet Master Template',
+        items: [{ id: 1, title: 'Opening Prayer', order: 1, attributeValues: {} }],
+      },
+    } as never);
+
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannels') {
+        contentChannelReads++;
+        if (contentChannelReads <= 2) return [];
+        return [
+          {
+            Id: 620,
+            Name: 'Global Prayer Night // December 20, 2026 // 6PM',
+            Guid: guid,
+            Description: 'Created by Rico Tiongson',
+            ForeignId: postedFillToken,
+          },
+        ];
+      }
+      return [];
+    }) as never);
+
+    mockRockPost.mockImplementationOnce((async (_path: string, body: any) => {
+      postedFillToken = Number(body.ForeignId);
+      throw new Error('socket hang up');
+    }) as never);
+
+    const result = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+
+    expect(postedFillToken).toBeGreaterThan(0);
+    expect(result).toEqual({
+      ok: true,
+      status: 'created',
+      channelId: 620,
+      title: 'Global Prayer Night // December 20, 2026 // 6PM',
+      guid,
+      createdBy: 'Rico Tiongson',
+    });
+    expect(mockBulkSave).toHaveBeenCalledTimes(1);
+    expect(mockBulkSave).toHaveBeenCalledWith(620, expect.any(Array), []);
+    expect(mockRockPatch).toHaveBeenCalledWith('/ContentChannels/620', { ForeignId: null });
+  });
+
+  it('returns retryable rock-error instead of already-created while another editor is still seeding', async () => {
+    const guid = globalRunsheetGuid(801, '2026-12-20');
+    mockSession.mockResolvedValue(makeSession());
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannels') {
+        return [
+          {
+            Id: 625,
+            Name: 'Global Prayer Night // December 20, 2026 // 6PM',
+            Guid: guid,
+            Description: 'Created by First Editor',
+            ForeignId: 987654,
+          },
+        ];
+      }
+      return [];
+    }) as never);
+
+    const res = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'empty' },
+    });
+
+    expect(res).toEqual({
+      ok: false,
+      code: 'rock-error',
+      error: 'This Global runsheet is currently being set up by another editor. Please try again in a moment.',
+    });
+    expect(mockRockPost).not.toHaveBeenCalled();
+  });
+
+  it('refuses invalid POST channel ids and rolls back an orphaned channel if Rock actually created it', async () => {
+    const guid = globalRunsheetGuid(801, '2026-12-20');
+    mockSession.mockResolvedValue(makeSession());
+
+    const templateData = {
+      success: true,
+      data: {
+        name: 'MNL // Prayer Night // Runsheet Master Template',
+        items: [{ id: 1, title: 'Opening Prayer', order: 1, attributeValues: {} }],
+      },
+    };
+
+    // Case A: POST returns null and no channel exists in Rock -> rock-error, no deletes, no seeding.
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      return [];
+    }) as never);
+    mockGetDetails.mockResolvedValueOnce(templateData as never);
+    mockRockPost.mockResolvedValueOnce(null as never);
+
+    const noOrphan = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+    expect(noOrphan).toMatchObject({ ok: false, code: 'rock-error' });
+    expect(mockBulkSave).not.toHaveBeenCalled();
+    expect(mockRockDelete).not.toHaveBeenCalled();
+
+    // Case B: POST returns 0 but Rock created the channel with our fillToken -> rolls back orphan.
+    let postedToken: number | null = null;
+    let channelReads = 0;
+    mockRockGet.mockImplementation((async (path: string) => {
+      if (path === '/Categories') return CATEGORIES;
+      if (path === '/Schedules') return GLOBAL_SCHEDULES;
+      if (path === '/ContentChannels') {
+        channelReads++;
+        if (channelReads <= 2) return [];
+        return [{ Id: 630, Name: 'Global Prayer Night // December 20, 2026 // 6PM', Guid: guid, ForeignId: postedToken }];
+      }
+      return [];
+    }) as never);
+    mockGetDetails.mockResolvedValueOnce(templateData as never);
+    mockRockPost.mockImplementationOnce((async (_path: string, body: any) => {
+      postedToken = Number(body.ForeignId);
+      return 0;
+    }) as never);
+
+    const withOrphan = await createGlobalRunsheet({
+      scheduleId: 801,
+      date: '2026-12-20',
+      startFrom: { kind: 'template', templateId: 77 },
+    });
+    expect(withOrphan).toMatchObject({ ok: false, code: 'rock-error' });
+    expect(mockBulkSave).not.toHaveBeenCalled();
+    expect(mockRockDelete).toHaveBeenCalledWith('/ContentChannels/630', undefined, [404]);
   });
 });
 

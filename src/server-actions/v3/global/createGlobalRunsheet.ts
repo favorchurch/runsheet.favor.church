@@ -15,15 +15,21 @@ import {
   isValidIsoDate,
   parseGlobalChannelCreator,
 } from '@/lib/v3/global';
-import { rockGet, rockPost } from '@/server-actions/internal/rockFetch';
+import { rockDelete, rockGet, rockPatch, rockPost } from '@/server-actions/internal/rockFetch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { extractActorFromSession } from '@/server-actions/v3/internal/channelAccess';
 import type { RunsheetItemRow } from '@/types/Runsheet';
-import { fetchGlobalSchedules, resolveGlobalScheduleTime24 } from './rockGlobalSchedules';
+import {
+  chunk,
+  effectiveScheduleFromDate,
+  fetchGlobalSchedules,
+  resolveGlobalScheduleTime24,
+} from './rockGlobalSchedules';
 
 const RUNSHEET_CONTENT_CHANNEL_TYPE_ID = 13;
+const ITEM_DELETE_BATCH_SIZE = 5;
 
 export type GlobalStartFrom =
   | { kind: 'empty' }
@@ -64,6 +70,28 @@ interface ExistingGlobalChannelRow {
   Name: string;
   Guid?: string | null;
   Description?: string | null;
+  ForeignId?: number | string | null;
+}
+
+function hasActiveFillToken(row: Pick<ExistingGlobalChannelRow, 'ForeignId'>): boolean {
+  if (row.ForeignId == null || row.ForeignId === '') return false;
+  const parsed = Number(row.ForeignId);
+  return Number.isSafeInteger(parsed) && parsed > 0;
+}
+
+function createFillToken(): number {
+  return Math.floor(Math.random() * 0x7fffffff) + 1;
+}
+
+async function clearFillToken(channelId: number): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await rockPatch(`/ContentChannels/${channelId}`, { ForeignId: null });
+      return;
+    } catch (error) {
+      if (attempt >= 3) throw error;
+    }
+  }
 }
 
 async function findGlobalChannelByGuid(guid: string): Promise<ExistingGlobalChannelRow | null> {
@@ -71,7 +99,7 @@ async function findGlobalChannelByGuid(guid: string): Promise<ExistingGlobalChan
     '/ContentChannels',
     {
       $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Guid eq guid'${guid}'`,
-      $select: 'Id,Name,Guid,Description',
+      $select: 'Id,Name,Guid,Description,ForeignId',
       $top: 1,
     },
     true,
@@ -85,7 +113,7 @@ async function findGlobalChannelByTitle(title: string): Promise<ExistingGlobalCh
     '/ContentChannels',
     {
       $filter: `ContentChannelTypeId eq ${RUNSHEET_CONTENT_CHANNEL_TYPE_ID} and Name eq '${escaped}'`,
-      $select: 'Id,Name,Guid,Description',
+      $select: 'Id,Name,Guid,Description,ForeignId',
       $top: 1,
     },
     true,
@@ -114,6 +142,44 @@ function extractCreatedId(result: unknown): number {
       : result;
   const id = Number(raw);
   return Number.isSafeInteger(id) && id > 0 ? id : NaN;
+}
+
+/**
+ * Deletes any partially seeded ContentChannelItems and then the just-created
+ * ContentChannel so a seeding failure leaves nothing behind in Rock.
+ * Returns true when cleanup completed, false if any Rock delete failed.
+ */
+async function rollbackCreatedChannel(channelId: number): Promise<boolean> {
+  try {
+    const items = (await rockGet(
+      '/ContentChannelItems',
+      {
+        $filter: `ContentChannelId eq ${channelId}`,
+        $select: 'Id',
+        $top: 5000,
+      },
+      true,
+    )) as Array<{ Id?: number }> | null;
+
+    const itemIds = (items || [])
+      .map((item) => Number(item?.Id))
+      .filter((id) => Number.isSafeInteger(id) && id > 0);
+
+    for (const batch of chunk(itemIds, ITEM_DELETE_BATCH_SIZE)) {
+      await Promise.all(
+        batch.map((itemId) => rockDelete(`/ContentChannelItems/${itemId}`, undefined, [404])),
+      );
+    }
+
+    await rockDelete(`/ContentChannels/${channelId}`, undefined, [404]);
+    return true;
+  } catch (rollbackError) {
+    console.error('[v3/global] failed to roll back Global runsheet channel after seed failure', {
+      channelId,
+      error: rollbackError instanceof Error ? rollbackError.message : rollbackError,
+    });
+    return false;
+  }
 }
 
 /**
@@ -171,11 +237,34 @@ export async function createGlobalRunsheet(
   }
 
   try {
-    // 1. Verify the schedule belongs to the Global (644) category tree.
+    // 1. Verify the schedule belongs to the Global (644) category tree and occurs on input.date.
     const schedules = await fetchGlobalSchedules({ noCache: true, activeOnly: true });
     const schedule = schedules.find((s) => s.id === input.scheduleId);
     if (!schedule) {
       return { ok: false, code: 'not-found', error: 'This Global event schedule was not found.' };
+    }
+
+    if (extractRunsheetCampuses(globalTitlePrefix(schedule.name)).length > 0) {
+      return {
+        ok: false,
+        code: 'validation',
+        error: 'Global schedule name must not contain a campus code.',
+      };
+    }
+
+    const effectiveFrom = effectiveScheduleFromDate(schedule, input.date);
+    const occMatch = expandIcalOccurrences(
+      schedule.iCalendarContent,
+      effectiveFrom,
+      schedule.effectiveEndDate,
+      10,
+    ).find((o) => o.date === input.date);
+    if (!occMatch) {
+      return {
+        ok: false,
+        code: 'validation',
+        error: 'This Global event schedule does not occur on the selected date.',
+      };
     }
 
     // 2. Load and authorize the chosen template BEFORE any Rock write.
@@ -214,21 +303,7 @@ export async function createGlobalRunsheet(
     }
 
     // 3. Resolve Manila start time, deterministic Guid, and canonical title.
-    if (extractRunsheetCampuses(globalTitlePrefix(schedule.name)).length > 0) {
-      return {
-        ok: false,
-        code: 'validation',
-        error: 'Global schedule name must not contain a campus code.',
-      };
-    }
-
-    const occMatch = expandIcalOccurrences(
-      schedule.iCalendarContent,
-      input.date,
-      schedule.effectiveEndDate,
-      10,
-    ).find((o) => o.date === input.date);
-    const time24 = resolveGlobalScheduleTime24(schedule, occMatch?.time);
+    const time24 = resolveGlobalScheduleTime24(schedule, occMatch.time);
     const manilaTimeLabel = formatFavorTimeString(time24) || '6PM';
 
     const guid = globalRunsheetGuid(schedule.id, input.date);
@@ -246,6 +321,13 @@ export async function createGlobalRunsheet(
     // 4. Existence check on deterministic Guid (with canonical title fallback) before POSTing.
     const existing = (await findGlobalChannelByGuid(guid)) ?? (await findGlobalChannelByTitle(title));
     if (existing) {
+      if (hasActiveFillToken(existing)) {
+        return {
+          ok: false,
+          code: 'rock-error',
+          error: 'This Global runsheet is currently being set up by another editor. Please try again in a moment.',
+        };
+      }
       return {
         ok: true,
         status: 'already-created',
@@ -257,22 +339,29 @@ export async function createGlobalRunsheet(
     }
 
     // 5. Create the single shared ContentChannel with deterministic Guid.
-    let createdResult: unknown;
+    // When seeding from a non-empty template, stamp a per-request ForeignId fill token
+    // until seeding completes so concurrent readers never observe an unseeded channel
+    // and a dropped POST response can still recover and finish seeding.
+    const needsSeeding = input.startFrom.kind === 'template' && seedRows.length > 0;
+    const fillToken = needsSeeding ? createFillToken() : null;
+
+    let channelId = NaN;
     try {
-      createdResult = await rockPost('/ContentChannels', {
+      const createdResult = await rockPost('/ContentChannels', {
         Name: title,
         ContentChannelTypeId: RUNSHEET_CONTENT_CHANNEL_TYPE_ID,
         Guid: guid,
         Description: buildGlobalChannelDescription(actor.displayName),
+        ...(fillToken !== null ? { ForeignId: fillToken } : {}),
         RequiresApproval: false,
         IsIndexEnabled: true,
         EnablePersonalization: true,
         IsStructuredContent: true,
         ItemsManuallyOrdered: true,
       });
+      channelId = extractCreatedId(createdResult);
     } catch (postError) {
-      // Handle concurrent create race: if another request just created the same Guid,
-      // return already-created with the first creator's name.
+      // Handle concurrent create race or dropped response after Rock committed the POST.
       let raced: ExistingGlobalChannelRow | null = null;
       try {
         raced = await findGlobalChannelByGuid(guid);
@@ -280,20 +369,44 @@ export async function createGlobalRunsheet(
         // Preserve the POST failure.
       }
       if (raced) {
-        return {
-          ok: true,
-          status: 'already-created',
-          channelId: Number(raced.Id),
-          title: raced.Name,
-          guid,
-          createdBy: parseGlobalChannelCreator(raced.Description),
-        };
+        if (fillToken !== null && Number(raced.ForeignId) === fillToken) {
+          channelId = extractCreatedId(raced.Id);
+        } else if (hasActiveFillToken(raced)) {
+          return {
+            ok: false,
+            code: 'rock-error',
+            error: 'This Global runsheet is currently being set up by another editor. Please try again in a moment.',
+          };
+        } else {
+          return {
+            ok: true,
+            status: 'already-created',
+            channelId: Number(raced.Id),
+            title: raced.Name,
+            guid,
+            createdBy: parseGlobalChannelCreator(raced.Description),
+          };
+        }
+      } else {
+        throw postError;
       }
-      throw postError;
     }
 
-    const channelId = extractCreatedId(createdResult);
     if (Number.isNaN(channelId)) {
+      let orphaned: ExistingGlobalChannelRow | null = null;
+      try {
+        orphaned = await findGlobalChannelByGuid(guid);
+      } catch {
+        // Best-effort orphan check.
+      }
+      const orphanedId = orphaned ? extractCreatedId(orphaned.Id) : NaN;
+      if (
+        orphaned &&
+        !Number.isNaN(orphanedId) &&
+        (fillToken === null || Number(orphaned.ForeignId) === fillToken)
+      ) {
+        await rollbackCreatedChannel(orphanedId);
+      }
       return {
         ok: false,
         code: 'rock-error',
@@ -302,10 +415,30 @@ export async function createGlobalRunsheet(
     }
 
     // 6. Seed template rows when requested (Empty starts with no rows).
-    if (input.startFrom.kind === 'template' && seedRows.length > 0) {
-      const saved = await rockBulkSaveRunsheetItems(channelId, seedRows, []);
-      if (!saved.success) {
-        console.warn('[v3/global] template items not applied to new Global runsheet', { channelId });
+    // If seeding or clearing the fill token fails, roll back the just-created channel and refuse.
+    if (needsSeeding) {
+      let seedOk = false;
+      try {
+        const saved = await rockBulkSaveRunsheetItems(channelId, seedRows, []);
+        if (saved?.success) {
+          await clearFillToken(channelId);
+          seedOk = true;
+        }
+      } catch (seedError) {
+        console.error('[v3/global] template seeding threw for new Global runsheet', {
+          channelId,
+          error: seedError instanceof Error ? seedError.message : seedError,
+        });
+      }
+      if (!seedOk) {
+        const rolledBack = await rollbackCreatedChannel(channelId);
+        return {
+          ok: false,
+          code: 'rock-error',
+          error: rolledBack
+            ? 'Could not apply template items to the Global runsheet. Nothing was created; please try again.'
+            : 'Could not apply template items to the Global runsheet, and automatic cleanup failed. Please contact an admin before retrying.',
+        };
       }
     }
 
