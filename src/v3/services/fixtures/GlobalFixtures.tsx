@@ -100,7 +100,7 @@ export const GlobalCreateSheetRockError = () => (
 );
 /** M09, D04: the runsheet exists. */
 export const GlobalEditorCreated = () => <Screen events={[createdEvent()]} />;
-/** M10: Global Staff, no runsheet yet: no button, no New service. */
+/** M10: Global Staff, no runsheet yet: a plain row with no plus, no New service. */
 export const GlobalStaffNoRunsheet = () => <Screen user={JOY} canCreate={false} campuses={['MNL', 'BNE', 'SEL']} />;
 /** M11: Global Staff, created. */
 export const GlobalStaffCreated = () => (
@@ -128,7 +128,7 @@ export const GlobalLoading = () => (
 export const GlobalCreateSheetBrisbane = () => <Screen zone="BNE" listProps={sheetFor()} />;
 /** M21: the list at 360 wide, Brisbane editor. */
 export const GlobalList360Brisbane = () => <Screen zone="BNE" />;
-/** M22: Create runsheet with keyboard focus. */
+/** M22: the first create row (the whole row is the button) with keyboard focus. */
 export const GlobalCreateButtonFocus = () => <Screen listProps={{ focusCreate: true }} />;
 /** M24: the sheet opened from New service: the Event field is added. */
 export const GlobalCreateSheetFromNewService = () => <Screen zone="BNE" listProps={sheetFor({}, null)} />;

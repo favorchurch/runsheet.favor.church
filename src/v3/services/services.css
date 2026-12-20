@@ -464,9 +464,9 @@
 .v3 .v3-gl-tools.v3-gl-tools-new {
   grid-template-columns: minmax(0, 1fr) auto;
 }
-/* An event with no runsheet yet is a row, not a link. Phone: Create runsheet sits under the text. */
+/* An event with no runsheet yet. Viewers get a plain row. Editors get the whole row as the create
+ * button: a muted plus at the right edge (the .v3-lrow-chev slot), no label, same on phones. */
 .v3 .v3-gl-row {
-  align-items: start;
   cursor: default;
 }
 @media (hover: hover) {
@@ -474,29 +474,17 @@
     background: transparent;
   }
 }
-.v3 .v3-gl-row .v3-lrow-main {
-  grid-column: 2 / -1;
-  align-self: center;
+.v3 .v3-gl-row-btn {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
-.v3 .v3-gl-row .v3-svc-dt {
-  align-self: center;
-}
-.v3 .v3-gl-row-act {
-  grid-column: 2 / -1;
-  justify-self: start;
-  margin-top: var(--s1);
-}
-@media (min-width: 600px) {
-  .v3 .v3-gl-row {
-    align-items: center;
-  }
-  .v3 .v3-gl-row .v3-lrow-main {
-    grid-column: 2;
-  }
-  .v3 .v3-gl-row-act {
-    grid-column: 3;
-    grid-row: 1;
-    margin-top: 0;
+@media (hover: hover) {
+  .v3 .v3-gl-row-btn:hover {
+    background: var(--sunk);
   }
 }
 /* The event the new runsheet is for, read-only, at the top of the sheet. */

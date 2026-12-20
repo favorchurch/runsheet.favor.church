@@ -101,6 +101,8 @@ describe('Campus menu with Global', () => {
   });
 });
 
+const ROW_BUTTON = 'Create runsheet for Global Prayer Night';
+
 describe('Global list', () => {
   it('shows search only: no type filter, Special event, Suggest an event, archived toggle or Templates', () => {
     renderList();
@@ -113,19 +115,38 @@ describe('Global list', () => {
 
   it('gives an editor Create runsheet and New service while an event has no runsheet', () => {
     renderList();
-    expect(screen.getByRole('button', { name: 'Create runsheet' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: ROW_BUTTON })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New service' })).toBeInTheDocument();
     expect(screen.getByText('No runsheet yet')).toBeInTheDocument();
   });
 
+  it('makes the whole No runsheet yet row the create button: title and meta inside, plus icon, no visible label', () => {
+    renderList();
+    const row = screen.getByRole('button', { name: ROW_BUTTON });
+    expect(row.tagName).toBe('BUTTON');
+    expect(row).toHaveTextContent('Global Prayer Night');
+    expect(row).toHaveTextContent('No runsheet yet');
+    expect(row).not.toHaveTextContent('Create runsheet');
+    expect(row.querySelectorAll('svg')).toHaveLength(1);
+    expect(row.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    expect(row.querySelector('svg')).toHaveClass('v3-lrow-chev');
+  });
+
+  it('keeps the No runsheet yet row plain for someone who cannot create', () => {
+    renderList(listData({ canCreate: false }));
+    expect(screen.getByText('No runsheet yet')).toBeInTheDocument();
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.getByText('No runsheet yet').closest('.v3-gl-row')?.querySelector('svg')).toBeNull();
+  });
+
   it('gives a viewer neither button, and an editor no New service once every event has a runsheet', () => {
     const { unmount } = renderList(listData({ canCreate: false }));
-    expect(screen.queryByRole('button', { name: 'Create runsheet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ROW_BUTTON })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'New service' })).not.toBeInTheDocument();
     unmount();
     renderList(listData({ events: [createdEvent()] }));
     expect(screen.queryByRole('button', { name: 'New service' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Create runsheet' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: ROW_BUTTON })).not.toBeInTheDocument();
   });
 
   it('links a created event to its runsheet with the activity count and end time', () => {
@@ -153,7 +174,7 @@ describe('New Global runsheet sheet', () => {
 
   it('opens from a row with the read-only event block, Start from and the footnote', () => {
     renderList();
-    fireEvent.click(screen.getByRole('button', { name: 'Create runsheet' }));
+    fireEvent.click(screen.getByRole('button', { name: ROW_BUTTON }));
     const d = within(dialog());
     expect(d.getByText('Global Prayer Night')).toBeInTheDocument();
     expect(d.getByText('From Rock · Global, One-off Events')).toBeInTheDocument();
@@ -173,7 +194,7 @@ describe('New Global runsheet sheet', () => {
   it('creates with the chosen start and opens the new rundown', async () => {
     const actions = actionsOf();
     renderList(listData(), actions);
-    fireEvent.click(screen.getByRole('button', { name: 'Create runsheet' }));
+    fireEvent.click(screen.getByRole('button', { name: ROW_BUTTON }));
     fireEvent.change(within(dialog()).getByLabelText('Start from'), { target: { value: 't:901' } });
     await act(async () => {
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Create runsheet' }));
@@ -190,7 +211,7 @@ describe('New Global runsheet sheet', () => {
     let finish: (r: never) => void = () => undefined;
     const actions: GlobalActions = { createGlobalRunsheet: jest.fn(() => new Promise((resolve) => (finish = resolve as typeof finish))) };
     renderList(listData(), actions);
-    fireEvent.click(screen.getByRole('button', { name: 'Create runsheet' }));
+    fireEvent.click(screen.getByRole('button', { name: ROW_BUTTON }));
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Create runsheet' }));
     const d = within(dialog());
     const creating = await d.findByRole('button', { name: 'Creating in Rock' });
@@ -207,7 +228,7 @@ describe('New Global runsheet sheet', () => {
   it('keeps the choice and shows the red alert when Rock refuses', async () => {
     const actions = actionsOf({ ok: false, code: 'rock-error', error: 'x' } as never);
     renderList(listData(), actions);
-    fireEvent.click(screen.getByRole('button', { name: 'Create runsheet' }));
+    fireEvent.click(screen.getByRole('button', { name: ROW_BUTTON }));
     fireEvent.change(within(dialog()).getByLabelText('Start from'), { target: { value: 't:901' } });
     await act(async () => {
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Create runsheet' }));
@@ -222,7 +243,7 @@ describe('New Global runsheet sheet', () => {
   it('says someone else created it first, with Close and Open runsheet', async () => {
     const actions = actionsOf({ ok: true, status: 'exists', channelId: 7002, title: 't', guid: 'g', createdBy: 'Paolo Reyes' } as never);
     renderList(listData(), actions);
-    fireEvent.click(screen.getByRole('button', { name: 'Create runsheet' }));
+    fireEvent.click(screen.getByRole('button', { name: ROW_BUTTON }));
     await act(async () => {
       fireEvent.click(within(dialog()).getByRole('button', { name: 'Create runsheet' }));
     });

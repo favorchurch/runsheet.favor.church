@@ -32,7 +32,7 @@ export interface GlobalListProps {
   initialSheet?: { eventKey: string | null } | null;
   /** Fixtures: extra sheet state (busy, alert, already created, entries). */
   sheetProps?: Partial<NewGlobalRunsheetSheetProps>;
-  /** Fixtures: focus the first Create runsheet button, as a keyboard user would. */
+  /** Fixtures: focus the first create row, as a keyboard user would. */
   focusCreate?: boolean;
 }
 
@@ -153,7 +153,7 @@ export function GlobalList({ data, actions, now, initialSheet = null, sheetProps
   );
 }
 
-/** One Global event. With a runsheet it is a link; without, a row whose editors get Create runsheet (R3, R4). */
+/** One Global event. With a runsheet it is a link; without, a row that is itself the create button for editors (R3, R4). */
 export function GlobalListRow({
   row,
   today,
@@ -209,23 +209,30 @@ export function GlobalListRow({
       </li>
     );
   }
+  if (!canCreate) {
+    return (
+      <li>
+        <div className="v3-lrow v3-gl-row">
+          {dateTile}
+          {main}
+        </div>
+      </li>
+    );
+  }
+  // An editor's row is the create button: the plus sits at the right edge, no label, phone and desktop alike.
   return (
     <li>
-      <div className="v3-lrow v3-gl-row">
+      <button
+        type="button"
+        className="v3-lrow v3-gl-row v3-gl-row-btn"
+        aria-label={`Create runsheet for ${row.name}`}
+        autoFocus={autoFocus}
+        onClick={onCreate}
+      >
         {dateTile}
         {main}
-        {canCreate ? (
-          <Button
-            variant="primary"
-            className="v3-gl-row-act"
-            icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
-            autoFocus={autoFocus}
-            onClick={onCreate}
-          >
-            Create runsheet
-          </Button>
-        ) : null}
-      </div>
+        <PlusIcon aria-hidden="true" className="v3-ic v3-lrow-chev" />
+      </button>
     </li>
   );
 }
