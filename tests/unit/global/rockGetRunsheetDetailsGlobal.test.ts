@@ -101,4 +101,29 @@ describe('rockGetRunsheetDetails Global direct-load access (defect 197857)', () 
     mockSession.mockResolvedValue(makeGlobalRosteredSession({ rosterLookupFailed: true }));
     expect(await rockGetRunsheetDetails(500)).toEqual({ success: false, error: 'Runsheet not found.' });
   });
+
+  it('allows Group 46 Global Staff (without ALL) and ALL-tier view-only on Global channel 500', async () => {
+    for (const viewOnlySession of [
+      makeGlobalRosteredSession({ rolesMap: { viewer: ['46'] }, access: { campusIds: [], runsheetCampuses: [], runsheetEditCampuses: [] } }),
+      makeGlobalRosteredSession({ rolesMap: { viewer: ['103375'] }, access: { campusIds: [], runsheetCampuses: ['ALL'], runsheetEditCampuses: [] } }),
+    ]) {
+      mockSession.mockResolvedValue(viewOnlySession);
+      const res = await rockGetRunsheetDetails(500);
+      expect(res.success).toBe(true);
+      expect(res.data?.name).toBe('Global Prayer Night // December 20, 2026 // 6PM');
+    }
+  });
+
+  it('denies campus-only viewer, Grow-only editor, and unprivileged user on Global channel 500', async () => {
+    jest.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const deniedSession of [
+      makeGlobalRosteredSession({ rolesMap: { viewer: ['20001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: [] } }),
+      makeGlobalRosteredSession({ rolesMap: { growEditor: ['19108'] }, access: { campusIds: [1], runsheetCampuses: [], runsheetEditCampuses: [] } }),
+      makeGlobalRosteredSession({ rolesMap: {}, access: { campusIds: [], runsheetCampuses: [], runsheetEditCampuses: [] } }),
+    ]) {
+      mockSession.mockResolvedValue(deniedSession);
+      const res = await rockGetRunsheetDetails(500);
+      expect(res.success).toBe(false);
+    }
+  });
 });

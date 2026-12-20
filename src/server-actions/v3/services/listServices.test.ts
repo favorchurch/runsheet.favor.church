@@ -267,6 +267,7 @@ describe('listServices Global exclusion', () => {
 
     session.mockResolvedValue(editorOf('MNL') as never);
     const mnlIds = ids(await listServices());
+    expect(mnlIds).toContain(1);
     expect(mnlIds).not.toContain(90);
     expect(mnlIds).not.toContain(91);
 

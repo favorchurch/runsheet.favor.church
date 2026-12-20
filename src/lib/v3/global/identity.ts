@@ -67,7 +67,7 @@ export function buildGlobalRunsheetTitle(
   if (extractRunsheetCampuses(prefix).length > 0) {
     throw new Error('Global schedule name must not contain a campus code.');
   }
-  const formattedTime = formatFavorTimeString(manilaTime) || manilaTime.trim().toUpperCase().replace(/\s+/g, '') || '6PM';
+  const formattedTime = formatFavorTimeString(manilaTime) || '6PM';
   return `${prefix} // ${formatWordyDate(manilaDate)} // ${formattedTime}`;
 }
 
@@ -91,7 +91,8 @@ function toIsoLocal(date: Date): string {
   return `${date.getFullYear()}-${mm}-${dd}`;
 }
 
-const normalize = (value: string) => value.trim().replace(/\s+/g, ' ').toLowerCase();
+const normalizePrefix = (value: string) =>
+  value.trim().replace(/\s+/g, ' ').toLowerCase().replace(/^(?:global|glb)\b/, 'global');
 
 /**
  * Fallback matcher when a Global runsheet channel does not carry our deterministic
@@ -107,8 +108,8 @@ export function matchGlobalRunsheetTitle(
   const date = extractChannelDate(parts[1]);
   if (!date) return null;
 
-  const prefix = normalize(parts[0]);
-  const matches = schedules.filter((s) => normalize(globalTitlePrefix(s.name)) === prefix);
+  const prefix = normalizePrefix(parts[0]);
+  const matches = schedules.filter((s) => normalizePrefix(globalTitlePrefix(s.name)) === prefix);
   if (matches.length !== 1) return null;
   return { scheduleId: matches[0].id, date: toIsoLocal(date) };
 }

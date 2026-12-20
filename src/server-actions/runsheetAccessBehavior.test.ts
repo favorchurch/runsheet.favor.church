@@ -606,6 +606,7 @@ describe('server-action access enforcement', () => {
       const result = await rockCreateServiceRunsheet('Global Prayer Night // August 16, 2026 // 6PM', 13);
 
       expect(result.success).toBe(false);
+      expect(result.error).toBe('Unauthorized: Only runsheet editors can perform this action.');
       expectNoRockWrites();
     });
 
@@ -618,6 +619,7 @@ describe('server-action access enforcement', () => {
       const result = await rockCreateServiceRunsheet('Prayer Night // August 16, 2026 // 6PM', 13);
 
       expect(result.success).toBe(false);
+      expect(result.error).toBe('Runsheet titles must contain exactly one campus marker.');
       expectNoRockWrites();
     });
   });
