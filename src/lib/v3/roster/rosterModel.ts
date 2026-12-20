@@ -242,6 +242,8 @@ export function campusToday(campus: RunsheetCampusCode | null, now: Date = new D
 export function addIsoDays(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T00:00:00Z`);
   d.setUTCDate(d.getUTCDate() + days);
+  // An impossible date such as 2026-13-01 is an Invalid Date, and toISOString throws on it.
+  if (Number.isNaN(d.getTime())) return 'Invalid Date';
   return d.toISOString().slice(0, 10);
 }
 

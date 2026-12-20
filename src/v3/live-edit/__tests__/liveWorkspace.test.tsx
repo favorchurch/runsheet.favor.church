@@ -668,11 +668,24 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
 
   it('before the browser has said how wide it is, both Edit buttons are rendered for the stylesheet to choose between', () => {
     // react-dom/server wants MessageChannel and TextEncoder, which jsdom does not carry.
-    const { MessageChannel } = jest.requireActual('worker_threads') as typeof import('worker_threads');
+    const { MessageChannel: NodeChannel } = jest.requireActual('worker_threads') as typeof import('worker_threads');
     const { TextEncoder } = jest.requireActual('util') as typeof import('util');
-    Object.assign(globalThis, { MessageChannel, TextEncoder });
+    // react-dom/server opens a port and never closes it, which keeps --runInBand from exiting (#261).
+    // Track each channel so both ports can be closed once the render is done.
+    const opened: InstanceType<typeof NodeChannel>[] = [];
+    class TrackedChannel extends NodeChannel {
+      constructor() {
+        super();
+        opened.push(this);
+      }
+    }
+    Object.assign(globalThis, { MessageChannel: TrackedChannel, TextEncoder });
     const { renderToString } = jest.requireActual('react-dom/server') as typeof import('react-dom/server');
     const html = renderToString(<Harness initialEditing={false} />);
+    for (const channel of opened) {
+      channel.port1.close();
+      channel.port2.close();
+    }
     expect(html.match(/v3-wsbar-edit/g)).toHaveLength(2);
     expect(html).toContain('v3-ws-reading');
   });

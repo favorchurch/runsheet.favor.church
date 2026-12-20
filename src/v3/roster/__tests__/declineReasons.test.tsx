@@ -36,7 +36,7 @@ describe('the decline confirmation (SPEC 14.7)', () => {
 
   it('a team that asks gets a list of five choices, not a drop-down', () => {
     const { dialog } = renderDecline();
-    const group = within(dialog).getByRole('group', { name: /^Reason/ });
+    const group = within(dialog).getByRole('radiogroup', { name: /^Reason/ });
     const radios = within(group).getAllByRole('radio');
     expect(radios.map((radio) => radio.parentElement?.textContent)).toEqual([
       'Away or travelling',
@@ -101,7 +101,7 @@ describe('the decline confirmation (SPEC 14.7)', () => {
 
   it('a team that does not ask shows no list and declines at once', () => {
     const { respond, dialog } = renderDecline(102);
-    expect(within(dialog).queryByRole('group')).toBeNull();
+    expect(within(dialog).queryByRole('radiogroup')).toBeNull();
     expect(within(dialog).queryByRole('radio')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).toHaveBeenCalledWith({ attendanceId: 102, response: 'decline', reasonValueId: null });
