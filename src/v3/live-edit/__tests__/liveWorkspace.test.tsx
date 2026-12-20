@@ -159,26 +159,18 @@ function mockNarrow() {
 
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const rowButton = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M \\d+ min ${title}`) });
-const editButton = () => screen.getByRole('button', { name: 'Edit' });
-const finishButton = () => screen.getByRole('button', { name: 'Finish editing and return to reading' });
-const announcer = () => screen.getAllByRole('status').find((el) => el.classList.contains('v3-vh'))!;
 const menuLabels = () => within(screen.getByRole('menu')).getAllByRole('menuitem').map((item) => item.textContent);
 
-/** A planner editing a running service: the bar is in its live-edit state, with Finish editing and no reading row. */
+/**
+ * A planner on a running service edits as on any other day (Rico, 2026-12-20: "editing shouldn't be
+ * off during a service"): the plain edit bar, no Finish editing, no reading row and no read-first line.
+ */
 function expectLiveEditing() {
-  expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'live-edit');
-  expect(finishButton()).toBeInTheDocument();
+  expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
+  expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
   expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
   expect(document.querySelector('.v3-ws-reading')).toBeNull();
   expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
-}
-
-function expectReadFirst() {
-  expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
-  expect(editButton()).toBeInTheDocument();
-  expect(screen.queryByRole('group', { name: 'Workspace layout' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
-  expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
 }
 
 describe('campus time line across the service day', () => {
@@ -227,21 +219,6 @@ describe('J1 a planner on a running service', () => {
     expect(screen.getByText('9:47 AM Manila time. Activities above were planned for earlier.')).toBeInTheDocument();
   });
 
-  it('reading (after Finish editing) gives a planner no edit controls, no layout switch and no route into the grid, with the live context shown', () => {
-    render(<Harness initialEditing={false} />);
-    expectReadFirst();
-    fireEvent.click(rowButton('Sermon'));
-    expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'More actions for Sermon' })).not.toBeInTheDocument();
-    expect(screen.getByText('Live')).toBeInTheDocument();
-    const line = screen.getByText('9:47 AM Manila time. Activities above were planned for earlier.').closest('li')!;
-    expect(line.previousElementSibling).toHaveClass('v3-act-past');
-    expect(line.nextElementSibling).toBe(rowButton('Sermon').closest('li'));
-    expect(screen.getByRole('button', { name: /^Earlier/ })).toHaveTextContent('Earlier · 10 activities, 8:00 AM to 9:44 AM');
-    // Key roles are plain text while reading.
-    expect(screen.queryByRole('button', { name: /Service Director: .*Change/ })).not.toBeInTheDocument();
-  });
-
   it('opens at the campus time line, once, with nothing marked current or done', () => {
     render(<Harness />);
     expect(scrollTo).toHaveBeenCalledTimes(1);
@@ -269,119 +246,25 @@ describe('J1 a planner on a running service', () => {
   });
 });
 
-describe('J2 Edit', () => {
-  it('is one tap with no dialog: the controls appear, the live context stays, focus moves to Finish editing', () => {
-    render(<Harness initialEditing={false} />);
-    fireEvent.click(rowButton('Sermon'));
-    editButton().focus();
-    fireEvent.click(editButton());
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(finishButton()).toHaveFocus();
-    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add below' })).toBeInTheDocument();
-    expect(screen.getByText('9:47 AM Manila time. Activities above were planned for earlier.')).toBeInTheDocument();
-    expect(document.querySelectorAll('.v3-act-past')).toHaveLength(10);
-    expect(rowButton('Sermon')).toHaveAttribute('aria-expanded', 'true');
-    expect(announcer()).toHaveTextContent('Editing is on.');
-    // The reading position is not moved: only the opening scroll happened.
-    expect(scrollTo).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the reader on the activity they were reading when the controls appear above it', () => {
-    // Sermon is read 300px down; once editing is on, the controls above push it 40px lower.
-    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      const sermon = this.tagName === 'LI' && this.querySelector('.v3-act-title')?.textContent === 'Sermon';
-      const top = sermon ? (document.querySelector('.v3-wsbar-done') ? 340 : 300) : -1000;
-      return { x: 0, y: top, top, left: 0, right: 0, width: 0, height: 50, bottom: top + 50, toJSON: () => ({}) } as DOMRect;
-    });
-    render(<Harness initialEditing={false} />);
-    const scrollBy = jest.mocked(window.scrollBy);
-    scrollBy.mockClear();
-    fireEvent.click(editButton());
-    expect(scrollBy).toHaveBeenCalledWith(0, 40);
-    scrollBy.mockClear();
-    fireEvent.click(finishButton());
-    expect(scrollBy).toHaveBeenCalledWith(0, -40);
-  });
-});
-
 describe('J3 editing held across views, layouts and the editor', () => {
   it('stays on through Bulk edit, back to Timeline, a team view and the activity editor', () => {
     render(<Harness />);
     fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
     expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
-    expect(finishButton()).toBeInTheDocument();
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
     fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    expect(finishButton()).toBeInTheDocument();
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
     fireEvent.click(screen.getByRole('button', { name: 'View: All' }));
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Audio' }));
-    expect(finishButton()).toBeInTheDocument();
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
     fireEvent.click(rowButton('Sermon'));
     fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
     expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
-    expect(finishButton()).toBeInTheDocument();
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'edit');
   });
 });
 
-describe('J4 Finish editing', () => {
-  it('returns to reading with the toast, announces it, closes the editor and leaves Bulk edit, discarding nothing', () => {
-    render(<Harness />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    fireEvent.click(finishButton());
-    expectReadFirst();
-    expect(editButton()).toHaveFocus();
-    expect(screen.getByText('Editing is off. Your changes are saved.')).toBeInTheDocument();
-    expect(announcer()).toHaveTextContent('Editing is off.');
-    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
-  });
-
-  it('closes an open activity editor', () => {
-    render(<Harness />);
-    fireEvent.click(rowButton('Sermon'));
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
-    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
-    fireEvent.click(finishButton());
-    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
-  });
-
-  it('J15: says how many changes are still on this device when offline', () => {
-    render(<Harness pending={{ kind: 'offline', count: 3 }} />);
-    fireEvent.click(finishButton());
-    expect(screen.getByText('Editing is off. 3 changes are saved on this device and will sync when you reconnect.')).toBeInTheDocument();
-  });
-});
-
-describe('J5 and J6: Finish editing never outlives the visit or the service', () => {
-  it('J5: leaving the workspace after Finish editing and coming back starts with editing on again', () => {
-    const { unmount } = render(<Harness />);
-    fireEvent.click(finishButton());
-    expectReadFirst();
-    unmount();
-    render(<Harness />);
-    expectLiveEditing();
-  });
-
-  it('J6: another service does not inherit reading, and coming back to the running one starts with editing on', () => {
-    const { rerender } = render(<Harness />);
-    fireEvent.click(finishButton());
-    expectReadFirst();
-    // The 11:00 AM service has not started: planners edit it without the gate.
-    rerender(<Harness serviceId={2292} />);
-    expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
-    rerender(<Harness serviceId={2291} />);
-    expectLiveEditing();
-  });
-
-  it('J6: after Finish editing, switching to another running service starts it with editing on', () => {
-    const { rerender } = render(<Harness />);
-    fireEvent.click(finishButton());
-    expectReadFirst();
-    rerender(<Harness serviceId={2299} />);
-    expectLiveEditing();
-  });
-
+describe('J5 and J6: a service starting mid-edit', () => {
   it('R9: a service that starts while its planner is editing does not interrupt them', () => {
     // 7:59:30 AM Manila: the 9:00 AM service's first activity starts at 8:00.
     jest.useFakeTimers({ now: new Date('2026-12-12T23:59:30Z') });
@@ -392,20 +275,29 @@ describe('J5 and J6: Finish editing never outlives the visit or the service', ()
       jest.advanceTimersByTime(40_000);
     });
     expect(screen.getByText('Live')).toBeInTheDocument();
-    expect(finishButton()).toBeInTheDocument();
+    expectLiveEditing();
     expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
-    fireEvent.click(finishButton());
-    expectReadFirst();
   });
 });
 
-describe('J7 and J8: no bypass', () => {
-  it('J7: a Bulk edit layout or an open activity cannot bypass read-first', () => {
-    render(<Harness initialEditing={false} layout="bulk" extra={{ initialEditingId: ACT.sermon }} />);
-    expectReadFirst();
-    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+describe('no read-first during a service (Rico, 2026-12-20: "editing shouldn\'t be off during a service")', () => {
+  it('a planner never meets "Editing is off during the service", even when the visit starts with editing off', () => {
+    render(<Harness initialEditing={false} />);
+    expectLiveEditing();
+    expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    fireEvent.click(rowButton('Sermon'));
+    expect(screen.getByRole('button', { name: 'More actions for Sermon' })).toBeInTheDocument();
   });
 
+  it('More has no Edit item while the service runs, since editing is already on', () => {
+    render(<Harness withMenu entry="link" />);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
+    expect(menuLabels()).not.toContain('Edit');
+  });
+});
+
+describe('J8: no bypass', () => {
   it('J8: a volunteer gets no bar and no edit controls, even with editing, bulk and the editor forced on', () => {
     render(<Harness canEdit={false} initialEditing layout="bulk" extra={{ initialEditingId: ACT.sermon }} />);
     // #305: the only bar a viewer gets is the Timeline / Table switch, and the table is read-only.
@@ -441,14 +333,6 @@ describe('bulk edit gate after the T14 restack', () => {
     expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
   });
 
-  it('J7: reading first, an empty runsheet asked for Bulk edit shows no grid until Edit', () => {
-    render(<Harness initialEditing={false} layout="bulk" extra={{ plan: emptyPlan(true) }} />);
-    expect(screen.getByText('Turn on Edit to add the first activity.')).toBeInTheDocument();
-    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
-    fireEvent.click(editButton());
-    expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
-  });
-
   it('opens the side editor for an add from the timeline when Bulk edit has no grid to show', async () => {
     render(<Harness clock={BEFORE} layout="bulk" extra={{ renderBulk: undefined }} />);
     const adds = screen.getAllByRole('button', { name: 'Add activity' });
@@ -471,35 +355,19 @@ describe('bulk edit gate after the T14 restack', () => {
   });
 });
 
-describe('C5 and J9: menus under read-first', () => {
-  it('C5 and T5: More shows Edit first, then Share, Export PDF, Version history, Duplicate, then the caption (compare is the toggles, issue 330)', () => {
+describe('C5 and J9: menus during a service', () => {
+  it('C5: a planner on a running service gets the full menu, with no Edit and no "Turn on Edit" caption (compare is the toggles, issue 330)', () => {
     render(<Harness withMenu entry="link" initialEditing={false} />);
     fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
     expect(menuLabels()).toEqual([
-      'Edit',
       'Share',
       'Export PDF',
+      'Reorder activities',
       'Version history',
       'Duplicate',
-      'Turn on Edit for more actions.',
+      'Copy rows to another service',
+      'Delete service',
     ]);
-  });
-
-  it('C5: editing brings back Copy changes and Delete service', () => {
-    render(<Harness withMenu entry="link" initialEditing={false} />);
-    fireEvent.click(editButton());
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(menuLabels()).toEqual(expect.arrayContaining(['Copy rows to another service', 'Delete service']));
-    expect(menuLabels()).not.toContain('Turn on Edit for more actions.');
-  });
-
-  it('C5: Version history has no Restore while reading', async () => {
-    render(<Harness withMenu entry="link" initialEditing={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Version history' }));
-    expect(await screen.findByRole('list', { name: 'Versions' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /^Restore/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Turn on Edit to restore a version./)).toBeInTheDocument();
   });
 
   it('J9: a volunteer on the Runsheet tab under 900 gets Share, Export PDF and Account (compare is the toggles, issue 330)', () => {
@@ -509,12 +377,6 @@ describe('C5 and J9: menus under read-first', () => {
     expect(menuLabels()).toEqual(['Share', 'Export PDF', 'Account']);
   });
 
-  it('R6: a planner reading on the Runsheet tab under 900 ends the menu with Account', () => {
-    mockNarrow();
-    render(<Harness withMenu initialEditing={false} />);
-    fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-    expect(menuLabels().slice(-2)).toEqual(['Turn on Edit for more actions.', 'Account']);
-  });
 });
 
 describe('J17 to J19: entries and lifecycle', () => {
@@ -611,111 +473,11 @@ describe('J21 and 13.9: accessibility of the new controls', () => {
 describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swipe buttons', () => {
   const header = () => document.querySelector('header') as HTMLElement;
 
-  it('under 900 the reading row sits under the header, not in it, and Edit works from there', () => {
-    mockNarrow();
-    render(<Harness initialEditing={false} />);
-    expect(within(header()).queryByText('Editing is off during the service')).not.toBeInTheDocument();
-    expect(within(header()).queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-    const row = document.querySelector('.v3-ws-reading') as HTMLElement;
-    expect(row).toBeInTheDocument();
-    expect(header().nextElementSibling).toBe(row);
-    expect(within(row).getByText('Editing is off during the service')).toBeInTheDocument();
-    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
-    fireEvent.click(editButton());
-    expect(document.querySelector('.v3-ws-reading')).toBeNull();
-    expect(finishButton()).toBeInTheDocument();
-    expect(header()).toContainElement(finishButton());
-    expect(announcer()).toHaveTextContent('Editing is on.');
-  });
-
-  it('at 900 and up Edit stays in the header row and there is no reading row', () => {
-    render(<Harness initialEditing={false} />);
-    expect(within(header()).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    expect(within(header()).getByText('Editing is off during the service')).toBeInTheDocument();
-    expect(document.querySelector('.v3-ws-reading')).toBeNull();
-  });
-
-  it('on a phone in landscape the bar joins the header row, as at 900', () => {
-    window.matchMedia = ((query: string) => ({
-      matches: query.startsWith('(max-width: 899px)') || query.startsWith('(min-width: 600px) and (max-width: 899px)'),
-      addEventListener: () => undefined,
-      removeEventListener: () => undefined,
-    })) as unknown as typeof window.matchMedia;
-    render(<Harness initialEditing={false} />);
-    expect(within(header()).getByRole('button', { name: 'Edit' })).toBeInTheDocument();
-    expect(document.querySelector('.v3-ws-reading')).toBeNull();
-  });
-
-  it('keeps the reading position when Edit is pressed under the header, and does not scroll to the focused button', () => {
-    mockNarrow();
-    render(<Harness initialEditing={false} />);
-    const focus = jest.spyOn(HTMLElement.prototype, 'focus');
-    fireEvent.click(editButton());
-    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
-    expect(document.activeElement).toBe(finishButton());
-  });
-
-  it('returns focus to the reading row Edit button after Finish editing under 900', () => {
-    mockNarrow();
-    render(<Harness />);
-    fireEvent.click(finishButton());
-    fireEvent.click(editButton());
-    fireEvent.click(finishButton());
-    expect(screen.getByRole('button', { name: 'Edit' })).toHaveFocus();
-    expect(document.querySelector('.v3-ws-reading')).toContainElement(screen.getByRole('button', { name: 'Edit' }));
-  });
-
-  it('before the browser has said how wide it is, both Edit buttons are rendered for the stylesheet to choose between', () => {
-    // react-dom/server wants MessageChannel and TextEncoder, which jsdom does not carry.
-    const { MessageChannel: NodeChannel } = jest.requireActual('worker_threads') as typeof import('worker_threads');
-    const { TextEncoder } = jest.requireActual('util') as typeof import('util');
-    // react-dom/server opens a port and never closes it, which keeps --runInBand from exiting (#261).
-    // Track each channel so both ports can be closed once the render is done.
-    const opened: InstanceType<typeof NodeChannel>[] = [];
-    class TrackedChannel extends NodeChannel {
-      constructor() {
-        super();
-        opened.push(this);
-      }
-    }
-    Object.assign(globalThis, { MessageChannel: TrackedChannel, TextEncoder });
-    const { renderToString } = jest.requireActual('react-dom/server') as typeof import('react-dom/server');
-    const html = renderToString(<Harness initialEditing={false} />);
-    for (const channel of opened) {
-      channel.port1.close();
-      channel.port2.close();
-    }
-    expect(html.match(/v3-wsbar-edit/g)).toHaveLength(2);
-    expect(html).toContain('v3-ws-reading');
-  });
-
-  it('shows the reading row in the empty-plan state too', () => {
-    mockNarrow();
-    render(<Harness initialEditing={false} extra={{ plan: { ...fixturePlan({ canEdit: true }), activities: [] } }} />);
-    expect(document.querySelector('.v3-ws-reading')).toBeInTheDocument();
-  });
-
   it('the reading row scrolls away: it is not sticky or fixed and is shown under 900 only', () => {
     const css = fs.readFileSync(path.join(process.cwd(), 'src/v3/workspace/workspace.css'), 'utf8');
     const rule = css.match(/\.v3 \.v3-ws-reading \{[^}]*\}/g)!.join('\n');
     expect(rule).not.toMatch(/position:\s*(sticky|fixed)/);
     expect(css).toMatch(/@media \(max-width: 899px\) \{\s*\.v3 \.v3-ws-reading \{\s*display: flex/);
-  });
-
-  it('T5: a planner reading a running service finds Edit first in More, at every width, and it turns editing on', () => {
-    for (const narrow of [false, true]) {
-      if (narrow) mockNarrow();
-      const { unmount } = render(<Harness withMenu entry="link" initialEditing={false} />);
-      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-      expect(menuLabels()[0]).toBe('Edit');
-      expect(menuLabels()[1]).toBe('Share');
-      fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
-      expect(finishButton()).toBeInTheDocument();
-      expect(document.activeElement).toBe(finishButton());
-      fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
-      expect(menuLabels()).not.toContain('Edit');
-      unmount();
-    }
   });
 
   it('T5: no Edit in More for an upcoming service, a volunteer or while editing', () => {
@@ -728,10 +490,8 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
     expect(menuLabels()).not.toContain('Edit');
   });
 
-  it('a running service is calm for everyone, editing on or off; an upcoming one is expressive', () => {
-    const { unmount } = render(<Harness initialEditing={false} />);
-    expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'calm');
-    fireEvent.click(editButton());
+  it('a running service is calm for everyone; an upcoming one is expressive', () => {
+    const { unmount } = render(<Harness />);
     expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'calm');
     unmount();
     render(<Harness canEdit={false} />);
@@ -741,10 +501,8 @@ describe('T4 to T6 (14.21): the reading row, Edit in More, calm springs and swip
     expect(document.querySelector('[data-motion]')).toHaveAttribute('data-motion', 'expressive');
   });
 
-  it('swipe buttons are absent while reading, a volunteer or a viewer, and present once Edit is on', () => {
-    const { unmount } = render(<Harness initialEditing={false} />);
-    expect(document.querySelector('.v3-ws-act')).toBeNull();
-    fireEvent.click(editButton());
+  it('swipe buttons are present for a planner during the service, and absent for a volunteer or a viewer', () => {
+    const { unmount } = render(<Harness />);
     expect(document.querySelectorAll('.v3-ws-act-end').length).toBeGreaterThan(0);
     unmount();
     render(<Harness canEdit={false} />);

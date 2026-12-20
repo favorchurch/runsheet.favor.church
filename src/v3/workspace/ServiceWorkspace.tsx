@@ -1028,7 +1028,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     !comparing && !bulk && !editing && rows.length > 0 ? (
       <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
     ) : undefined;
-  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: reorder.moves,

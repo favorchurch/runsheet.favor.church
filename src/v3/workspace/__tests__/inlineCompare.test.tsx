@@ -61,6 +61,22 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
   });
 
+  it('shows the toggles to a planner during a running service, with no read-first in the way (Rico, 2026-12-20)', async () => {
+    const live = {
+      phase: 'running',
+      readFirst: false,
+      editing: true,
+      setEditing: () => undefined,
+      clock: null,
+      schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
+    } as unknown as ServiceWorkspaceProps['live'];
+    setup({ live });
+    const group = await toggles();
+    expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
+    fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+  });
+
   it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
     const group = await toggles();

@@ -20,8 +20,9 @@ export interface EditVisit {
 /**
  * The edit visit (SPEC 13.4): whether a planner has editing on for a running service. It is client
  * state for one visit to one service and is never stored. Editing starts on, during a service too
- * (Rico, 2026-12-20: planners must be able to edit while the service runs). Finish editing turns it
- * off for this visit only; a different service starts on again. Who may edit is unchanged:
+ * (Rico, 2026-12-20: planners must be able to edit while the service runs). There is no read-first
+ * mode any more (Rico, 2026-12-20: "editing shouldn't be off during a service"), so a running service
+ * never locks editing and readFirst is always false. Who may edit is unchanged:
  * `canEdit` is the runsheet's edit right, and someone without it never edits.
  */
 export function useEditVisit({
@@ -44,7 +45,7 @@ export function useEditVisit({
 
   const editing = canEdit && current.on;
   return {
-    readFirst: canEdit && phase === 'running' && !editing,
+    readFirst: false,
     editing,
     setEditing: (on) => {
       if (!canEdit) return;
