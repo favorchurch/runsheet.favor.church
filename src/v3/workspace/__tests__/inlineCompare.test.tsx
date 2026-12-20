@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -207,6 +207,22 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(screen.getByRole('table')).toBe(table);
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
     expect(time).toHaveFocus();
+  });
+
+  it("closes the editor opened over compare with the phone's Back, after sending unsaved values; compare stays (issue 342 F3)", async () => {
+    const { flushSaves } = diffSetup();
+    await compareAll();
+    const table = screen.getByRole('table');
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
+    await act(async () => {
+      window.history.back();
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+    expect(flushSaves).toHaveBeenCalled();
+    expect(screen.getByRole('table')).toBe(table);
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
   });
 
   it('closes an editor opened over compare when compare is turned off, so it never reopens over the timeline (issue 342)', async () => {

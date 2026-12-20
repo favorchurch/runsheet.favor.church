@@ -1,5 +1,6 @@
 'use client';
 
+import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
@@ -204,6 +205,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
             navigate(`/services/${id}`);
           }}
           onOpenCreated={(id) => {
+            leavingWithOverlay();
             close();
             navigate(`/services/${id}`);
           }}
@@ -218,6 +220,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
           api={api}
           onClose={close}
           onDeleted={() => {
+            leavingWithOverlay();
             close();
             navigate('/services');
           }}

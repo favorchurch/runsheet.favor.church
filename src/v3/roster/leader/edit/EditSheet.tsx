@@ -3,6 +3,7 @@
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { getTabbable, IconButton } from '@/v3/ui';
+import { useOverlayHistory } from '@/v3/ui/overlayHistory';
 
 /**
  * The editor's modal: a bottom sheet under 720 (460 wide at most, 90dvh high, title and close pinned),
@@ -29,6 +30,10 @@ export function EditSheet({
   closeRef.current = onClose;
   const busyRef = useRef(busy);
   busyRef.current = busy;
+  // Issue 342: the phone's Back closes the sheet, except while a change is being saved.
+  useOverlayHistory(true, () => {
+    if (!busyRef.current) closeRef.current();
+  });
 
   // Each step names itself: the title takes focus so a screen reader reads where it is.
   useEffect(() => {

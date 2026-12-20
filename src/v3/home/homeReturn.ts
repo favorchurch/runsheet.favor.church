@@ -1,3 +1,5 @@
+import { isOverlayStep, OVERLAY_STEP_EVENT } from '@/v3/ui/overlayHistory';
+
 /**
  * Where a runsheet opened from Home goes back to, and the one-shot flag that tells Home it was
  * reached by going back (so it restores the card's scroll and focus) rather than by a fresh visit.
@@ -29,7 +31,13 @@ export function backTarget(fromHome: boolean): { href: string; label: string } {
 let backToHome = false;
 if (typeof window !== 'undefined') {
   window.addEventListener('popstate', () => {
+    // A Back that only closed a sheet on Home (issue 342) is not a step back to Home.
+    if (isOverlayStep()) return;
     backToHome = window.location.pathname === '/';
+  });
+  // The overlay module may handle the same Back after this listener: it says so.
+  window.addEventListener(OVERLAY_STEP_EVENT, () => {
+    backToHome = false;
   });
 }
 

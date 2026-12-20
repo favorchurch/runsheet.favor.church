@@ -1,0 +1,150 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode, useState } from 'react';
+import { Dialog } from '../Dialog';
+import { isOverlayStep, leavingWithOverlay, OVERLAY_KEY, useOverlayHistory } from '../overlayHistory';
+
+const tick = () => act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+const back = async () => {
+  await act(async () => {
+    window.history.back();
+  });
+  await tick();
+};
+const marked = () => (window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY];
+
+function Sheet({ name, onBack }: { name: string; onBack: () => void }) {
+  useOverlayHistory(true, onBack);
+  return <p>{name} open</p>;
+}
+
+function Two() {
+  const [outer, setOuter] = useState(false);
+  const [inner, setInner] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOuter(true)}>
+        Open outer
+      </button>
+      <button type="button" onClick={() => setInner(true)}>
+        Open inner
+      </button>
+      <button type="button" onClick={() => setOuter(false)}>
+        Close outer
+      </button>
+      {outer ? <Sheet name="Outer" onBack={() => setOuter(false)} /> : null}
+      {inner ? <Sheet name="Inner" onBack={() => setInner(false)} /> : null}
+    </>
+  );
+}
+
+beforeEach(async () => {
+  // Start every test on a plain entry.
+  window.history.replaceState(null, '', '/services/1');
+  await tick();
+});
+
+describe('Back closes the top overlay (issue 342)', () => {
+  it('gives an open overlay one entry at the same address; Back closes it and the page stays', async () => {
+    render(<Two />);
+    const before = window.history.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    expect(window.history.length).toBe(before + 1);
+    expect(marked()).toEqual(expect.any(String));
+    expect(window.location.pathname).toBe('/services/1');
+    await back();
+    expect(screen.queryByText('Outer open')).not.toBeInTheDocument();
+    expect(marked()).toBeUndefined();
+    expect(window.location.pathname).toBe('/services/1');
+  });
+
+  it('goes back over the entry when the overlay is closed by its own controls', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    const id = marked();
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    await tick();
+    expect(marked()).toBeUndefined();
+    expect(marked()).not.toBe(id);
+  });
+
+  it('closes only the innermost of two overlays per Back', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Open inner' }));
+    await back();
+    expect(screen.queryByText('Inner open')).not.toBeInTheDocument();
+    expect(screen.getByText('Outer open')).toBeInTheDocument();
+    await back();
+    expect(screen.queryByText('Outer open')).not.toBeInTheDocument();
+  });
+
+  it('says a Back that only closed an overlay is an overlay step', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    let seen: boolean | null = null;
+    const listener = () => {
+      seen = isOverlayStep();
+    };
+    // Registered after the module's own listener, as a component's would be.
+    window.addEventListener('popstate', listener);
+    await back();
+    window.removeEventListener('popstate', listener);
+    expect(seen).toBe(true);
+  });
+
+  it('keeps one entry under strict mode', async () => {
+    const push = jest.spyOn(window.history, 'pushState');
+    const back = jest.spyOn(window.history, 'back');
+    render(
+      <StrictMode>
+        <Sheet name="Strict" onBack={() => undefined} />
+      </StrictMode>,
+    );
+    await tick();
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(back).not.toHaveBeenCalled();
+    expect(marked()).toEqual(expect.any(String));
+    push.mockRestore();
+    back.mockRestore();
+  });
+
+  it('never goes back when a control in the overlay navigates away', async () => {
+    render(<Two />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
+    const length = window.history.length;
+    leavingWithOverlay();
+    fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
+    await tick();
+    // The entry stays; the navigation that follows is never undone.
+    expect(window.history.length).toBe(length);
+    expect(marked()).toEqual(expect.any(String));
+  });
+
+  it('closes a Dialog on Back, through its own onClose', async () => {
+    const onClose = jest.fn();
+    function Host() {
+      const [open, setOpen] = useState(true);
+      return (
+        <Dialog
+          open={open}
+          onClose={() => {
+            onClose();
+            setOpen(false);
+          }}
+          title="Share"
+        >
+          <p>Link</p>
+        </Dialog>
+      );
+    }
+    render(<Host />);
+    expect(screen.getByRole('dialog', { name: 'Share' })).toBeInTheDocument();
+    await back();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('dialog', { name: 'Share' })).not.toBeInTheDocument();
+  });
+});

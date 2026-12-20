@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
 import { compareToReturnTo, readCompareReturn, subscribeAddress, type CompareReturn } from './compareReturn';
+import { previousPath } from '@/v3/shell/navTrail';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
@@ -82,7 +83,17 @@ export function BackLink({ href, channelId }: { href?: string; channelId?: numbe
       className="v3-btn v3-btn-icon"
       aria-label={target.label}
       title={target.label}
-      onClick={toHome ? markOnPlainClick : undefined}
+      onClick={(event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (toHome) markHistoryStep();
+        // Issue 342 F5: arrived from that very page in this tab: go back one step, as the browser's
+        // Back does, so the page returns where it was and no copy of it is pushed on top.
+        const path = new URL(href ?? target.href, window.location.href).pathname;
+        if (previousPath() === path) {
+          event.preventDefault();
+          window.history.back();
+        }
+      }}
     >
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
     </Link>

@@ -15,6 +15,9 @@ import { LeaderEditor } from '../LeaderEditor';
 import { createFixtureStore } from '../fixtureServices';
 
 const settle = () => act(async () => undefined);
+
+// Issue 358: the Roster tab lives in the address, so every test starts on a plain /roster.
+beforeEach(() => window.history.replaceState(null, '', '/roster'));
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = async (name: string | RegExp) => {
   fireEvent.click(button(name));

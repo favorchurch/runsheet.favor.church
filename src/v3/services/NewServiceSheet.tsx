@@ -1,5 +1,6 @@
 'use client';
 
+import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import { ArrowTopRightOnSquareIcon, ExclamationCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -335,6 +336,7 @@ function SheetBody({
   };
 
   const openRunsheet = (channelId: number) => {
+    leavingWithOverlay();
     close();
     const href = `/services/${channelId}`;
     if (onCreated) onCreated(href);
