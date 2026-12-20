@@ -7,6 +7,7 @@ import type { LeaderReadResult, TeamGrid } from '@/lib/v3/roster/leader/leaderTy
 import { assignment, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
 import { fixtureGrid, fixtureLoaders, fixtureScope, LEADER_TODAY, personIdOf, PRODUCTION } from '../leader/fixtureData';
 import type { LeaderInitial, LeaderLoaders, OnLeaderEdit } from '../leader/types';
+import { breakAtSlashes } from '../leader/LeaderViews';
 import { ROSTER_SUB, RosterScreen, type RosterScreenProps } from '../RosterScreen';
 
 function renderLeader({
@@ -456,5 +457,14 @@ describe('Member schedule', () => {
     const names = [...(screen.getByRole('combobox', { name: 'Member schedule' }) as HTMLSelectElement).options].map((o) => o.text);
     expect(names.slice(0, 7)).toEqual(['Bea Villanueva', 'Jun Dela Cruz', 'Hannah Lim', 'Tess Navarro-Villaseñor', 'Paolo Reyes', 'Ana Lopez', 'Migs Fernandez']);
     expect(names.slice(7)).toEqual(['Carlo Mendoza', 'Liza Ramos']);
+  });
+});
+
+describe('long position names (#361)', () => {
+  it('offers a wrap point after each slash and keeps the name as it reads', () => {
+    const { container } = render(<p>{breakAtSlashes('Documentation/Maintenance')}</p>);
+    expect(container.querySelector('p')).toHaveTextContent('Documentation/Maintenance');
+    expect(container.querySelectorAll('wbr')).toHaveLength(1);
+    expect(container.querySelector('p')!.innerHTML).toBe('Documentation<wbr>/Maintenance');
   });
 });
