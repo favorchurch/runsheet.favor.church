@@ -209,6 +209,20 @@ describe('nothing selected', () => {
     expect(runsheet()).toEqual(['live', 'live']);
   });
 
+  it('keeps the live tab from a selected service to a page with none, before anything settles (#356)', async () => {
+    const read = jest.fn().mockResolvedValue([manila]);
+    const view = open(read, 10);
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    mockPath = '/roster';
+    view.rerender(show(read, <p>Current view</p>));
+    expect(runsheet()).toEqual(['live', 'live']);
+    await settle();
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    expectCurrent('Roster');
+  });
+
   it('marks the live tab current on the /runsheet page, in the bar too (#356)', async () => {
     mockPath = '/runsheet';
     render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
@@ -334,7 +348,8 @@ describe('a selected service', () => {
     await settle();
     mockPath = '/roster';
     view.rerender(show(read, <Open id={10} />));
-    expect(runsheet()).toEqual(['ordinary', 'none']);
+    // The campus read still says service 10 is running, so the live tab stays, on Roster.
+    expect(runsheet()).toEqual(['live', 'live']);
     expectCurrent('Roster');
   });
 
@@ -418,9 +433,10 @@ describe('useLiveNavigation renders', () => {
     expect(seen.at(-1)).toEqual({ href: '/services/10', live: false, liveIds: [] });
     seen.length = 0;
     rerender({ id: 11 });
-    // Every render for service 11 until its own read arrives says not live, then its own read says live.
+    // The read is the campus's whole list, so it answers service 11 at once, from the window it holds
+    // for 11 itself (running now), never from service 10's.
     expect(seen.length).toBeGreaterThan(0);
-    for (const nav of seen) expect(nav).toEqual({ href: '/services/11', live: false, liveIds: [] });
+    for (const nav of seen) expect(nav).toEqual({ href: '/services/11', live: true, liveIds: [11] });
     await settle();
     expect(seen.at(-1)).toEqual({ href: '/services/11', live: true, liveIds: [11] });
   });
