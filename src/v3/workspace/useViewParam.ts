@@ -1,0 +1,81 @@
+'use client';
+
+import { useCallback, useEffect, useRef } from 'react';
+import { parseView, sameView, TIMELINE, withView, type ViewState } from './viewParam';
+
+export interface UseViewParamOptions {
+  /** The view on screen now. */
+  current: ViewState;
+  /** Bulk edit can be shown (the person may edit or read the table, and not a reading-first service). */
+  bulkAvailable: boolean;
+  /** Compare can be shown. */
+  compareAvailable: boolean;
+  /** Puts the workspace in this view. Compare reads the services in `with` before it shows. */
+  apply: (state: ViewState) => void;
+  /** Compare is still reading the services an address named. */
+  settling: boolean;
+}
+
+function here(): ViewState {
+  return parseView(window.location.search);
+}
+
+function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
+  window.history[method](window.history.state, '', window.location.pathname + withView(window.location.search, state) + window.location.hash);
+}
+
+/**
+ * Keeps the address in step with the view (issue 336). The address is the truth: when the view on
+ * screen differs from the one it names, one history entry is pushed with `?view=`. So a switch makes
+ * one entry, a step another feature already made (Back to compare, issue 330) makes none, and Back and
+ * Forward, which move the address first, put the view back without adding any. An address that names a
+ * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
+ */
+export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling }: UseViewParamOptions): void {
+  /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
+  const restoring = useRef<ViewState | null>(null);
+  const applyRef = useRef(apply);
+  applyRef.current = apply;
+  const latest = useRef({ bulkAvailable, compareAvailable, current });
+  latest.current = { bulkAvailable, compareAvailable, current };
+
+  const open = useCallback(() => {
+    const wanted = here();
+    const can = latest.current;
+    const target = (wanted.view === 'bulk' && !can.bulkAvailable) || (wanted.view === 'compare' && !can.compareAvailable) ? TIMELINE : wanted;
+    // The address names a view this person cannot have: it says Timeline instead, without a new entry.
+    if (target !== wanted) rewrite('replaceState', target);
+    if (sameView(target, can.current)) return;
+    restoring.current = target;
+    applyRef.current(target);
+  }, []);
+
+  // The address a page opens with, and Back and Forward.
+  useEffect(() => {
+    if (here().view !== 'timeline') open();
+    // A page that opens in a view of its own (its layout was set before the address was read) names it.
+    else if (latest.current.current.view !== 'timeline') rewrite('replaceState', latest.current.current);
+    window.addEventListener('popstate', open);
+    return () => window.removeEventListener('popstate', open);
+  }, [open]);
+
+  const { view } = current;
+  const withKey = current.with.join(',');
+  const first = useRef(true);
+  useEffect(() => {
+    // On arrival the address and the screen are one thing; `open` above brings the screen to it.
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (settling) return;
+    const named = here();
+    const target = restoring.current;
+    restoring.current = null;
+    if (sameView(named, current)) return;
+    // What the address named could not be shown in full (a service that cannot be read): it says what is on screen.
+    rewrite(target ? 'replaceState' : 'pushState', current);
+    // `current` is read through its two parts.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [view, withKey, settling]);
+}

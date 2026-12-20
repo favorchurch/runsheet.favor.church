@@ -148,7 +148,8 @@ export function rememberCompare(entry: Omit<CompareReturn, 'key' | 'href' | 'sav
 
 /** Leaving compare for this same service's timeline (its own column) is a history step too. */
 export function stepToOwnTimeline(key: string): void {
-  pushAddress(withParam(withParam(currentHref(), RETURN_PARAM, null), BACK_PARAM, key));
+  // The step is the timeline: the address stops naming compare (issue 336).
+  pushAddress(withParam(withParam(withParam(withParam(currentHref(), RETURN_PARAM, null), 'view', null), 'with', null), BACK_PARAM, key));
 }
 
 /** The compare remembered for this entry, when it belongs to this service. */

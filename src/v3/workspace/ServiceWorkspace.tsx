@@ -92,6 +92,7 @@ import { applyStoredSideCollapsed, setSideCollapsed, useSideCollapsed } from './
 import { compactName, compactTime } from '@/v3/actions/compareModel';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
+import { useViewParam } from './useViewParam';
 
 /**
  * Pass as `flash` to turn change awareness on. Rows are never tinted for a remote change (SPEC 14.9),
@@ -406,6 +407,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);
   bulkRef.current = bulk;
+  // Issue 336: the view on screen is in the address, so Back and Forward move between Timeline, Bulk
+  // edit and Compare.
+  const { onLayoutChange } = props;
+  const bulkAvailable = (editorAllowed || viewer) && props.renderBulk !== undefined && onLayoutChange !== undefined;
+  const others = comparing && compare ? compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service.channelId) : [];
+  useViewParam({
+    current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
+    bulkAvailable,
+    compareAvailable: compare !== undefined && compare.toggles.length > 0 && !readFirst,
+    apply: (target) => {
+      if (target.view === 'compare') {
+        compare?.apply(target.with);
+        return;
+      }
+      compare?.clear();
+      onLayoutChange?.(target.view);
+    },
+    settling: compare?.settling ?? false,
+  });
   // SPEC 14.4: one swiped row at a time, and while one is open or a finger is down nothing incoming lands (14.9).
   const swipe = useSwipeRows(canEdit, initial?.swiped);
   const motion = useMotion();

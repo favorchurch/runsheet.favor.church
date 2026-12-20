@@ -140,6 +140,8 @@ function Harness({
 
 let scrollTo: jest.SpyInstance;
 beforeEach(() => {
+  // The workspace keeps its view in the address (issue 336): a view left by one test must not open the next.
+  window.history.replaceState(null, '', '/');
   scrollTo = jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   jest.spyOn(window, 'scrollBy').mockImplementation(() => undefined);
 });

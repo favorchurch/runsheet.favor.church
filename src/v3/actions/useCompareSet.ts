@@ -85,6 +85,10 @@ export interface CompareSet {
   restore: (services: readonly CompareService[]) => void;
   /** Reads a service again after it failed. */
   retry: (channelId: number) => void;
+  /** Puts exactly these services in compare (Back, Forward or an address naming them). They are read once the service list is. */
+  apply: (channelIds: readonly number[]) => void;
+  /** `apply` is waiting for the service list. */
+  settling: boolean;
   /** A song's title once it has been read ('' until then). */
   songTitle: (songId: number) => string;
   /** Every service the person may read, for the Add picker. */
@@ -114,6 +118,8 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
   const requested = useRef(new Set<number>());
   const reads = useRef(new Map<number, number>());
   const started = useRef(false);
+  /** Services an address named, waiting for the listing that tells what they are. */
+  const [wanted, setWanted] = useState<readonly number[] | null>(null);
   // A listing that cannot be read leaves no toggles; the timeline is unaffected. It is one light read
   // (runsheet ids and names, from the shared Rock read cache), asked for once the page is idle after
   // its first paint so it never queues ahead of the workspace's own first reads.
@@ -213,6 +219,29 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     [slots, read],
   );
 
+  const apply = useCallback(
+    (ids: readonly number[]) => {
+      const keep = new Set(ids.slice(0, COMPARE_MAX - 1));
+      keep.delete(plan.channelId);
+      setSlots((prev) => (prev.every((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId)) ? prev : prev.filter((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId))));
+      setWanted(keep.size > 0 ? [...keep] : null);
+    },
+    [plan.channelId],
+  );
+  useEffect(() => {
+    if (!wanted || listing.state.status === 'loading') return;
+    setWanted(null);
+    if (offline) return;
+    const missing = wanted
+      .filter((id) => !slots.some((slot) => slot.service.channelId === id))
+      .map((id) => services.find((s) => s.channelId === id))
+      .filter((s): s is ServiceOption => Boolean(s))
+      .map((option) => compareService(option, now));
+    if (missing.length === 0) return;
+    setSlots((prev) => [...prev, ...missing.map((service): CompareSlot => ({ service, status: 'loading' }))].slice(0, COMPARE_MAX));
+    for (const service of missing) read(service);
+  }, [wanted, listing.state.status, offline, slots, services, now, read]);
+
   // Dev fixtures start with services already in compare.
   useEffect(() => {
     if (started.current || !initial?.length || services.length === 0) return;
@@ -277,6 +306,8 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     clear,
     restore,
     retry,
+    apply,
+    settling: wanted !== null,
     songTitle,
     services,
     listing: listingStatus,
