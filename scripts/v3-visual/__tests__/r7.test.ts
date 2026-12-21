@@ -46,7 +46,7 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
     for (const ratio of Object.values(R7_RATIOS)) expect(ratio).toBeGreaterThan(0);
     const tablet = r7ToleranceFor({ size: 'tablet', scene: 'grid' });
     expect(tablet.notes.length).toBeGreaterThan(0);
-    // The same notes that hold at every size are on the mobile and desktop scenes too, the tablet-only song wrap is not.
+    // The same notes that hold at every size are on the mobile and desktop scenes too, the footer band note is on desktop and tablet only.
     expect(r7ToleranceFor({ size: 'mobile', scene: 'grid' }).notes.length).toBeGreaterThan(0);
     expect(r7ToleranceFor({ size: 'mobile', scene: 'grid' }).notes.length).toBeLessThan(tablet.notes.length);
     // A scene nobody listed is held to anti-aliasing noise.
@@ -130,6 +130,9 @@ describe('compareFootprint (DESIGN W1)', () => {
     const wrapped = build({ rowHeights: [75, 75, 94, 96] });
     expect(compareFootprint(wrapped, reference, { songRows: [3], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(true);
     expect(compareFootprint(wrapped, reference, { songRows: [3] }).problems[0]).toContain('Row 4 is 96px');
+    // 55 + 23 + 18 = 96: one pixel of slack, no more.
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94, 97] }), reference, { songRows: [3], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(true);
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94, 98] }), reference, { songRows: [3], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(false);
     expect(compareFootprint(wrapped, reference, { songRows: [], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(false);
     expect(compareFootprint(build({ rowHeights: [75, 75, 94, 99] }), reference, { songRows: [3], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(false);
     expect(R7_SONG_WRAP_PX).toEqual({ mobile: 0, tablet: SONG_WRAP_LINE_PX, desktop: 0 });
@@ -456,7 +459,10 @@ describe('compareR7Capture masks', () => {
     for (const size of ['mobile', 'tablet', 'desktop'] as const) {
       expect(r7ToleranceFor({ size, scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('Steadfast / Key D');
     }
-    // Before the fix the tablet scenes carried the wrap's 5% of the frame.
-    for (const [key, ratio] of Object.entries(R7_RATIOS)) if (key.startsWith('tablet-') && key !== 'tablet-drag-reorder' && key !== 'tablet-link-chip') expect(ratio).toBeLessThan(0.03);
+    // Before the fix every tablet scene carried the wrap's 5% of the frame. Now only scenes with a difference of their own go past 1.5%
+    // (and the report lists those under "Differences the shared causes do not account for").
+    const ownDifference = ['tablet-drag-reorder', 'tablet-link-chip', 'tablet-long-content'];
+    for (const [key, ratio] of Object.entries(R7_RATIOS)) if (key.startsWith('tablet-') && !ownDifference.includes(key)) expect(ratio).toBeLessThan(0.015);
+    expect(R7_RATIOS['tablet-grid']).toBeLessThan(0.005);
   });
 });
