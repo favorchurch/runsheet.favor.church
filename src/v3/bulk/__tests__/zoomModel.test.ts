@@ -54,8 +54,14 @@ describe('zoom model (issue 351 Z1, Z5)', () => {
   it('puts Activity away only with the pin off and its width scrolled past', () => {
     expect(activityAway(true, 900, 220)).toBe(false);
     expect(activityAway(false, 0, 220)).toBe(false);
-    expect(activityAway(false, 175, 220)).toBe(false);
-    expect(activityAway(false, 176, 220)).toBe(true);
+    // A sliver of Activity still showing is not away: only its full width scrolled past is.
+    expect(activityAway(false, 176, 220)).toBe(false);
+    expect(activityAway(false, 219, 220)).toBe(false);
+    expect(activityAway(false, 220, 220)).toBe(true);
+    // A fractional width at a zoomed scale: any part of Activity left showing is not away.
+    expect(activityAway(false, 220, 220.5)).toBe(false);
+    expect(activityAway(false, 220.4, 220.5)).toBe(false);
+    expect(activityAway(false, 220.5, 220.5)).toBe(true);
     expect(activityAway(false, 900, 220)).toBe(true);
   });
 

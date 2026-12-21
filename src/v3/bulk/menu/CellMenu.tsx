@@ -39,6 +39,23 @@ const CLIP: Array<{ action: 'cut' | 'copy' | 'paste'; label: string; icon: Icon 
 ];
 
 /**
+ * Moves a cell up by `by` pixels (down when negative) when a box around it, else the window, can scroll that far.
+ * Says whether it did: a scroll that falls short would only move the cell without making the room.
+ */
+function scrollCell(cell: HTMLElement, by: number): boolean {
+  const room = (at: number, most: number) => (by > 0 ? most - at : at);
+  for (let box = cell.parentElement; box && box !== document.documentElement; box = box.parentElement) {
+    if (!/auto|scroll/.test(getComputedStyle(box).overflowY)) continue;
+    if (room(box.scrollTop, box.scrollHeight - box.clientHeight) < Math.abs(by)) continue;
+    box.scrollTop += by;
+    return true;
+  }
+  if (room(window.scrollY, document.documentElement.scrollHeight - window.innerHeight) < Math.abs(by)) return false;
+  window.scrollBy(0, by);
+  return true;
+}
+
+/**
  * The cell menu of Bulk edit (issue 351 M1 to M7, C22, C23): a 228px panel floating beside a closed cell at every
  * size. One row of icons that scrolls sideways (Cut, Copy, Paste, then on a text cell the workspace bar's format
  * tools), then the row actions. Formatting applies to the whole cell without opening it, and the menu stays open
@@ -58,14 +75,26 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, can,
     if (source && !source.isDestroyed) source.commands.selectAll();
   }, [source, value]);
 
+  // The cell is scrolled to make room for the menu once, as it opens: a later scroll is the person's own.
+  const scrolledFor = useRef<HTMLElement | null>(null);
   const locate = useCallback(() => {
     const el = panel.current;
     const anchor = cell();
     if (!el || !anchor) return;
     // Its whole height, also while it scrolls inside a height of its own.
     const height = el.scrollHeight + el.offsetHeight - el.clientHeight;
-    const next = placeMenu(anchor.getBoundingClientRect(), { width: el.offsetWidth, height }, { width: window.innerWidth, height: window.innerHeight });
-    setPlace((prev) => (prev && prev.top === next.top && prev.left === next.left && prev.maxHeight === next.maxHeight ? prev : next));
+    const size = { width: el.offsetWidth, height };
+    const place = () => placeMenu(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight });
+    let next = place();
+    // A cell nearly as tall as the window is scrolled to make room for the menu beside it, never covered (M3): up for
+    // room below it, else down for room above it. Only a page that cannot scroll that far either way leaves it covered.
+    if (next.scroll && scrolledFor.current !== anchor) {
+      scrolledFor.current = anchor;
+      const { below, above } = next.scroll;
+      if (scrollCell(anchor, Math.ceil(below)) || scrollCell(anchor, -Math.ceil(above))) next = place();
+    }
+    const { top, left, maxHeight } = next;
+    setPlace((prev) => (prev && prev.top === top && prev.left === left && prev.maxHeight === maxHeight ? prev : { top, left, maxHeight }));
   }, [cell]);
 
   // Placed before it shows; placed again whenever the cell or the window moves.

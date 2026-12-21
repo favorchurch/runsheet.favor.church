@@ -12,9 +12,6 @@ export const WHEEL_CAP = 25;
 const WHEEL_LINE = 16;
 /** How fast the wheel zooms: a pixel of wheel is this much of an e-fold. */
 export const WHEEL_RATE = 0.01;
-/** Activity counts as out of view once the sideways scroll is within this much of its edge. */
-const AWAY_MARGIN = 44;
-
 /** The scale that fits the whole table across the screen: 1 when it already does. */
 export function fitScale(viewWidth: number, tableWidth: number): number {
   if (!(viewWidth > 0) || !(tableWidth > 0)) return 1;
@@ -49,9 +46,9 @@ export function scrollAfterZoom(scroll: number, pointer: number, before: number,
   return ((scroll + pointer) * after) / before - pointer;
 }
 
-/** "Pin Activity" shows once the pin is off and Activity has scrolled out of view (C21). */
+/** "Pin Activity" shows once the pin is off and Activity has scrolled fully out of view, not a sliver of it left (C21). */
 export function activityAway(pinned: boolean, scrollLeft: number, activityWidth: number): boolean {
-  return !pinned && scrollLeft >= activityWidth - AWAY_MARGIN;
+  return !pinned && scrollLeft >= activityWidth;
 }
 
 export const percent = (scale: number): string => Math.round(scale * 100) + '%';
