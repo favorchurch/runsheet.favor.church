@@ -216,11 +216,11 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
   // Compute column widths to fit A4 landscape (available printable width ~793 pt)
   const startWidth = 65;
   const durationWidth = 55;
-  const activityWidth = 140;
-
   const dynamicCols = model.columns.filter(
     (c) => c.key !== 'start' && c.key !== 'duration' && c.key !== 'activityTitle',
   );
+  const missingViewColumn = dynamicCols.length === 0 && / view: this service has no .+ column\)$/.test(model.scope);
+  const activityWidth = missingViewColumn ? CONTENT_WIDTH - startWidth - durationWidth : 140;
   const remainingWidth = Math.max(200, 793 - (startWidth + durationWidth + activityWidth));
   const dynamicColWidth = dynamicCols.length > 0 ? remainingWidth / dynamicCols.length : remainingWidth;
 
