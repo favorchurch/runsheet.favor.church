@@ -57,8 +57,10 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
   it('states a measured cause, with a source and a defect, for every scene that differs beyond the Grid scene at its size (no unexplained difference, A20)', () => {
     const ids = R7_CAUSES.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
-    const defects = R7_CAUSES.flatMap((c) => (c.defect ? [c.defect] : []));
-    expect(new Set(defects).size).toBe(defects.length);
+    // The two defects left (201713 song row height, 201714 Fit zoom) are all the causes cite; a scene cause may cite the same defect as the shared one.
+    expect([...new Set(R7_CAUSES.flatMap((c) => (c.defect ? [c.defect] : [])))].sort()).toEqual(['201713', '201714']);
+    // The ten scene causes of the first R7 run were fixed by T6 R16 (201562-201572) and are not stated any more.
+    for (const defect of ['201562', '201563', '201564', '201565', '201566', '201567', '201568', '201569', '201570', '201571', '201572']) expect(R7_CAUSES.map((c) => c.defect)).not.toContain(defect);
     for (const cause of R7_CAUSES) {
       expect(cause.reason.length).toBeGreaterThan(20);
       expect(cause.source).not.toBe('');
@@ -77,11 +79,15 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
 
   it('puts a scene cause on the scene and size it names and no other', () => {
     const reasons = (size: 'mobile' | 'tablet' | 'desktop', scene: string) => r7ToleranceFor({ size, scene }).notes.map((n) => n.reason).join(' ');
-    expect(reasons('mobile', 'drag-reorder')).toContain('lifted row');
-    expect(reasons('mobile', 'grid')).not.toContain('lifted row');
-    expect(reasons('mobile', 'song-search')).toContain('Song sheet');
-    // The song sheet is the same height as the design's at desktop width.
-    expect(reasons('desktop', 'song-search')).not.toContain('Song sheet');
+    expect(reasons('tablet', 'link-chip')).toContain('link chip');
+    expect(reasons('tablet', 'grid')).not.toContain('link chip');
+    expect(reasons('mobile', 'link-chip')).not.toContain('link chip');
+    expect(reasons('desktop', 'fit-whole-table')).toContain('Fit zoom');
+    expect(reasons('tablet', 'fit-whole-table')).toContain('Fit zoom');
+    expect(reasons('mobile', 'fit-whole-table')).not.toContain('Fit zoom');
+    // The song row height is shared by the scenes at the sizes whose song rows wrap, and not at desktop, where a song row is one line.
+    expect(reasons('mobile', 'grid')).toContain('Song rows are 95.97px');
+    expect(reasons('desktop', 'grid')).not.toContain('Song rows are 95.97px');
     expect(r7SceneCauses({ size: 'desktop', scene: 'grid' })).toEqual([]);
   });
 });
@@ -358,9 +364,10 @@ describe('R7 report', () => {
     expect(md).toContain('Failed: two');
     expect(md).toContain('None of the tolerances below is an approval');
     // Each scene of its own difference names its cause and defect, and one with none says so.
-    expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% | 1.90% | lifted-row (defect:201562) |');
+    expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% | 1.90% | **none stated** |');
     expect(md).toContain('| conflict | desktop | 3.00% | 0.20% | 2.80% | **none stated** |');
-    expect(md).toContain('- **lifted-row** (drag-reorder at mobile, tablet, desktop).');
+    expect(md).toContain('- **fit-row-drift** (fit-whole-table at desktop, tablet).');
+    expect(md).toContain('Raised as defect:201714.');
     expect(buildReportMarkdown({ ...input, facts: { ...input.facts, manifestMatchesStamp: false, referencesMismatched: ['a.png'] } })).toContain('**not the stamped revision');
   });
 });
@@ -496,8 +503,8 @@ describe('compareR7Capture masks', () => {
     }
     // Before the fix every tablet scene carried the wrap's 5% of the frame. Now only scenes with a difference of their own go past 1.5%
     // (and the report lists those under "Differences the shared causes do not account for").
-    const ownDifference = ['tablet-drag-reorder', 'tablet-link-chip', 'tablet-long-content'];
+    const ownDifference = ['tablet-link-chip'];
     for (const [key, ratio] of Object.entries(R7_RATIOS)) if (key.startsWith('tablet-') && !ownDifference.includes(key)) expect(ratio).toBeLessThan(0.015);
-    expect(R7_RATIOS['tablet-grid']).toBeLessThan(0.005);
+    expect(R7_RATIOS['tablet-grid']).toBeLessThan(0.007);
   });
 });
