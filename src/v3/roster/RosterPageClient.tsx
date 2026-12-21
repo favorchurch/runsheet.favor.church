@@ -6,20 +6,35 @@ import { respondToAssignment } from '@/server-actions/v3/roster/rosterActions';
 import { LIVE_EDIT_SERVICES } from './leader/edit/liveServices';
 import { useLeaderEditing } from './leader/LeaderWorkspace';
 import type { LeaderLoaders } from './leader/types';
-import { RosterScreen, type RosterLeaderProps, type RosterScreenProps } from './RosterScreen';
+import { RosterScreen, type RosterLeaderProps, type RosterScreenProps, type RosterViewerProps } from './RosterScreen';
+import type { ViewerLoaders } from './viewer/types';
 
 /** The leader views read through the server actions, which recheck who leads which team on every call. */
 const LEADER_LOADERS: LeaderLoaders = { grid: getLeaderTeamGrid, people: searchLeaderPicker };
+
+/**
+ * The Team grid reads through the server action, which rechecks which teams the person may read on
+ * every call. It is imported when first called, so a leader's page never loads it.
+ */
+const VIEWER_LOADERS: ViewerLoaders = {
+  grid: async (input) => (await import('@/server-actions/v3/roster/viewer/viewerReadActions')).getViewerTeamGrid(input),
+};
 
 /** /roster in the app: Rock responses go through the server action; Try again re-reads the page. */
 export function RosterPageClient({
   version,
   leader,
+  viewer,
+  view,
   ...props
-}: Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader'> & {
+}: Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer'> & {
   version: string;
   /** The leader scope read, still in flight. Leaders get the views and the editor once it lands. */
   leader?: Pick<RosterLeaderProps, 'scope' | 'homeCampus'>;
+  /** The viewer scope read, still in flight. Everyone who is not a leader gets the read-only Team grid once it lands. */
+  viewer?: Pick<RosterViewerProps, 'scope' | 'homeCampus'>;
+  /** `/roster?view=team`: open on the Team grid. */
+  view?: 'team';
 }) {
   const router = useRouter();
   const editing = useLeaderEditing({ services: LIVE_EDIT_SERVICES });
@@ -29,7 +44,8 @@ export function RosterPageClient({
         key={version}
         {...props}
         // Only leaders get an editor: for everyone else the scope read leaves the views, and so every edit control, out.
-        leader={leader ? { ...leader, loaders: LEADER_LOADERS, onEdit: editing.onEdit } : undefined}
+        leader={leader ? { ...leader, loaders: LEADER_LOADERS, onEdit: editing.onEdit, initial: view ? { view } : undefined } : undefined}
+        viewer={viewer ? { ...viewer, loaders: VIEWER_LOADERS, initial: view ? { view } : undefined } : undefined}
         respond={respondToAssignment}
         onReload={() => router.refresh()}
       />

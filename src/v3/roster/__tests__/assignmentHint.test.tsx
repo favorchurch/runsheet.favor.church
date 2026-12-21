@@ -9,7 +9,7 @@ import { FIXTURE_TODAY, volunteerAssignments } from '../fixtureData';
 import { RosterScreen, type RosterScreenProps } from '../RosterScreen';
 import { measureRows, pointer, rowFor, travelOf } from '../__fixtures__/swipeHarness';
 
-const YOUTH = 'Favor Youth Night · 7:00 PM';
+const YOUTH = 'Favor Youth Night · 7PM';
 const TIP = 'Swipe right to accept. Swipe left to decline.';
 
 function setWidth(width: number) {
@@ -132,7 +132,7 @@ describe('the first-use hint for assignments (SPEC 14.8)', () => {
     expect(respond).not.toHaveBeenCalled();
     expect(screen.queryByRole('dialog')).toBeNull();
     // The other rows did not move.
-    expect(travelOf(rowFor('Sunday Service · 11:00 AM'))).toBe(0);
+    expect(travelOf(rowFor('Sunday Service · 11AM'))).toBe(0);
   });
 
   it('any touch stops it and puts the row back', () => {

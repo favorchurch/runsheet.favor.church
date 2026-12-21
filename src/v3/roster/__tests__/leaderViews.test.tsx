@@ -7,6 +7,7 @@ import type { LeaderReadResult, TeamGrid } from '@/lib/v3/roster/leader/leaderTy
 import { assignment, FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
 import { fixtureGrid, fixtureLoaders, fixtureScope, LEADER_TODAY, personIdOf, PRODUCTION } from '../leader/fixtureData';
 import type { LeaderInitial, LeaderLoaders, OnLeaderEdit } from '../leader/types';
+import { breakAtSlashes } from '../leader/LeaderViews';
 import { ROSTER_SUB, RosterScreen, type RosterScreenProps } from '../RosterScreen';
 
 function renderLeader({
@@ -42,6 +43,9 @@ function renderLeader({
 }
 
 const settle = () => act(async () => undefined);
+
+// Issue 358: the tab lives in the address, so every test starts on a plain /roster.
+beforeEach(() => window.history.replaceState(null, '', '/roster'));
 const tab = (name: string) => within(screen.getByRole('group', { name: 'Roster views' })).getByRole('button', { name });
 
 describe('Roster for volunteers', () => {
@@ -147,7 +151,7 @@ describe('Roster for leaders', () => {
     const table = screen.getByRole('table');
     const heads = within(table).getAllByRole('columnheader').map((h) => h.textContent);
     expect(heads.slice(0, 5)).toEqual(['Position', 'Sun 20 Dec', 'Sun 27 Dec', 'Sun 3 Jan', 'Sun 10 Jan']);
-    expect(heads).toContain('9:00 AMSunday AM · 3 gaps');
+    expect(heads).toContain('9AMSunday AM · 3 gaps');
     expect(within(table).getAllByRole('rowheader').map((h) => h.textContent)).toEqual([
       'Director',
       'Camera 1',
@@ -165,7 +169,7 @@ describe('Roster for leaders', () => {
   it('opens the picker hook from a cell with everyone already in it, and adds rather than replaces', async () => {
     const { onEdit } = renderLeader({ initial: { view: 'team' } });
     await settle();
-    const cell = screen.getByRole('button', { name: 'Edit Camera 1, Sun 20 Dec, Sunday AM 9:00 AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted' });
+    const cell = screen.getByRole('button', { name: 'Edit Camera 1, Sun 20 Dec, Sunday AM 9AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted' });
     fireEvent.click(cell);
     expect(onEdit).toHaveBeenCalledTimes(1);
     const [target, context] = (onEdit as jest.Mock).mock.calls[0];
@@ -235,7 +239,7 @@ describe('Roster for leaders', () => {
     expect((screen.getByRole('combobox', { name: 'Date' }) as HTMLSelectElement).value).toBe('2026-12-20');
     expect(screen.getByRole('button', { name: 'Edit' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('button', { name: 'Past' })).toHaveAttribute('aria-expanded', 'false');
-    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('10:00 AMSunday AM · 2 gaps');
+    expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toContain('10AMSunday AM · 2 gaps');
   });
 
   it('reads each team’s grid once across view switches', async () => {
@@ -411,9 +415,9 @@ describe('Member schedule', () => {
     expect((screen.getByRole('combobox', { name: 'Member schedule' }) as HTMLSelectElement).value).toBe(String(personIdOf(0)));
     const day = screen.getByRole('group', { name: 'Sun 20 Dec' });
     expect(within(day).getAllByRole('button', { name: /Manage Bea Villanueva/ }).map((b) => b.textContent)).toEqual([
-      'DirectorSunday AM · 9:00 AMAccepted',
-      'Stage managerSunday AM · 11:30 AMPending',
-      'AudioSunday PM · 4:00 PMPending',
+      'DirectorSunday AM · 9AMAccepted',
+      'Stage managerSunday AM · 11:30AMPending',
+      'AudioSunday PM · 4PMPending',
     ]);
     const free = screen.getAllByText('Not scheduled');
     expect(free.length).toBeGreaterThan(0);
@@ -425,10 +429,10 @@ describe('Member schedule', () => {
     await settle();
     const day = screen.getByRole('group', { name: 'Sun 20 Dec' });
     expect(within(day).getAllByRole('button', { name: /Manage Bea Villanueva/ }).map((b) => b.textContent)).toEqual([
-      'DirectorSunday AM · 9:00 AMAccepted',
-      'Camera 2Sunday AM · 9:00 AMPending',
-      'Stage managerSunday AM · 11:30 AMPending',
-      'AudioSunday PM · 4:00 PMPending',
+      'DirectorSunday AM · 9AMAccepted',
+      'Camera 2Sunday AM · 9AMPending',
+      'Stage managerSunday AM · 11:30AMPending',
+      'AudioSunday PM · 4PMPending',
     ]);
   });
 
@@ -456,5 +460,66 @@ describe('Member schedule', () => {
     const names = [...(screen.getByRole('combobox', { name: 'Member schedule' }) as HTMLSelectElement).options].map((o) => o.text);
     expect(names.slice(0, 7)).toEqual(['Bea Villanueva', 'Jun Dela Cruz', 'Hannah Lim', 'Tess Navarro-Villaseñor', 'Paolo Reyes', 'Ana Lopez', 'Migs Fernandez']);
     expect(names.slice(7)).toEqual(['Carlo Mendoza', 'Liza Ramos']);
+  });
+});
+
+describe('long position names (#361)', () => {
+  it('offers a wrap point after each slash and keeps the name as it reads', () => {
+    const { container } = render(<p>{breakAtSlashes('Documentation/Maintenance')}</p>);
+    expect(container.querySelector('p')).toHaveTextContent('Documentation/Maintenance');
+    expect(container.querySelectorAll('wbr')).toHaveLength(1);
+    expect(container.querySelector('p')!.innerHTML).toBe('Documentation<wbr>/Maintenance');
+  });
+});
+
+describe('Roster tabs in the address (issue 358)', () => {
+  const pause = () => act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+  beforeEach(() => window.history.replaceState(null, '', '/roster'));
+
+  it('puts each tab switch in the address as one entry, and Back returns to the previous tab', async () => {
+    renderLeader();
+    await settle();
+    const push = jest.spyOn(window.history, 'pushState');
+    fireEvent.click(tab('Team grid'));
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('team');
+    expect(push).toHaveBeenCalledTimes(1);
+    fireEvent.click(tab('Member schedule'));
+    await settle();
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('member');
+    push.mockRestore();
+    await act(async () => {
+      window.history.back();
+    });
+    await pause();
+    expect(tab('Team grid')).toHaveAttribute('aria-pressed', 'true');
+    await act(async () => {
+      window.history.back();
+    });
+    await pause();
+    expect(tab('My roster')).toHaveAttribute('aria-pressed', 'true');
+    expect(window.location.search).toBe('');
+  });
+
+  it('opens the tab and team an address names', async () => {
+    const team = fixtureScope().teams[0].groupId;
+    window.history.replaceState(null, '', '/roster?view=team&team=' + team);
+    renderLeader();
+    await settle();
+    await settle();
+    expect(tab('Team grid')).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('team')).toBe(String(team));
+  });
+
+  it('opens on the Team grid from the Open Runsheet link (?view=team, #372) without an extra entry', async () => {
+    window.history.replaceState(null, '', '/roster?view=team');
+    const push = jest.spyOn(window.history, 'pushState');
+    renderLeader({ initial: { view: 'team' } });
+    await settle();
+    await settle();
+    expect(tab('Team grid')).toHaveAttribute('aria-pressed', 'true');
+    expect(new URLSearchParams(window.location.search).get('view')).toBe('team');
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
   });
 });

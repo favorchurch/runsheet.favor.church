@@ -9,7 +9,8 @@ import { DeleteServiceSheet } from '../DeleteServiceSheet';
 import { DuplicateSheet } from '../DuplicateSheet';
 import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
-import { SongSheet, safeHref } from '../SongSheet';
+import { SongSheet } from '../SongSheet';
+import { safeHref } from '@/lib/safeHref';
 import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
@@ -328,6 +329,16 @@ describe('ServiceActionsHost', () => {
   };
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   const itemNames = () => screen.getAllByRole('menuitem').map((el) => el.textContent);
+
+  it('moves to the duplicate without stepping back over the closing sheet, which would cancel the move (issue 342 review B1)', async () => {
+    const navigate = jest.fn();
+    const back = jest.spyOn(window.history, 'back');
+    renderHost({ navigate, initialSheet: 'duplicate', api: api({ duplicateService: jest.fn().mockResolvedValue({ success: true, channelId: 2300 }) }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/services/2300'));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(back).not.toHaveBeenCalled();
+  });
 
   it('keeps the service action menu scoped to the open service, without the Classic Grow creator', () => {
     renderHost({ extraItems: [{ id: 'history', label: 'Version history' }] });

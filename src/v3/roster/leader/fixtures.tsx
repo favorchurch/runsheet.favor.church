@@ -74,6 +74,10 @@ function Leader({
 export function LeaderTeamGrid() {
   return <Leader />;
 }
+/** Runsheet#361: long position names wrap at words, and the column subtitles wrap instead of clipping. */
+export function LeaderTeamLongNames() {
+  return <Leader grid="long-names" />;
+}
 /** edit, desktop-edit: Edit on, persistent cues. */
 export function LeaderTeamEdit() {
   return <Leader initial={{ edit: true }} />;

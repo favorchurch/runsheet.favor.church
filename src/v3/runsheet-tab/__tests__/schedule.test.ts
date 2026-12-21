@@ -10,7 +10,7 @@ import {
   toTabService,
 } from '../schedule';
 
-// 9:47 AM Sunday 13 Dec 2026 in Manila (UTC+8), which is 1:47 AM UTC the same day.
+// 9:47AM Sunday 13 Dec 2026 in Manila (UTC+8), which is 1:47AM UTC the same day.
 const SUNDAY_947 = new Date('2026-12-13T01:47:00Z');
 
 const CHANNELS = [
@@ -28,7 +28,7 @@ describe('toTabService', () => {
       id: 1,
       name: CHANNELS[0].name,
       title: 'MNL Sunday Service',
-      time: '9:00 AM',
+      time: '9AM',
       startMinutes: 540,
       dateKey: '2026-12-13',
       timeZone: 'Asia/Manila',
@@ -48,10 +48,10 @@ describe('servicesToday', () => {
   });
 
   it('judges today on each runsheet campus calendar, not the server calendar', () => {
-    // 9:30 PM Saturday 12 Dec UTC is already Sunday 13 Dec in Manila and Brisbane (UTC+10).
+    // 9:30PM Saturday 12 Dec UTC is already Sunday 13 Dec in Manila and Brisbane (UTC+10).
     const saturdayNight = new Date('2026-12-12T21:30:00Z');
     expect(servicesToday(CHANNELS, saturdayNight, 'BNE').map((s) => s.id)).toEqual([5]);
-    // 3:30 PM UTC Saturday is 11:30 PM Saturday in Manila: nothing is dated today yet.
+    // 3:30PM UTC Saturday is 11:30PM Saturday in Manila: nothing is dated today yet.
     expect(servicesToday(CHANNELS, new Date('2026-12-12T15:30:00Z'), 'MNL')).toEqual([]);
   });
 
@@ -95,18 +95,18 @@ describe('chooseService (R10)', () => {
   });
 
   it('opens the service running now, by its first activity and planned end, not its name', () => {
-    expect(chooseService(today, null, at('2026-12-13T00:10:00Z'))?.id).toBe(1); // 8:10 AM, before the 9:00 start time
+    expect(chooseService(today, null, at('2026-12-13T00:10:00Z'))?.id).toBe(1); // 8:10AM, before the 9:00 start time
     expect(chooseService(today, null, SUNDAY_947)?.id).toBe(1);
-    expect(chooseService(today, null, at('2026-12-13T03:20:00Z'))?.id).toBe(2); // 11:20 AM: 9:00 has ended
+    expect(chooseService(today, null, at('2026-12-13T03:20:00Z'))?.id).toBe(2); // 11:20AM: 9:00 has ended
   });
 
   it('opens the one that started last when two run at once', () => {
-    expect(chooseService(today, null, at('2026-12-13T02:30:00Z'))?.id).toBe(2); // 10:30 AM: both running
+    expect(chooseService(today, null, at('2026-12-13T02:30:00Z'))?.id).toBe(2); // 10:30AM: both running
   });
 
   it('opens the next one today when none is running, else the last one', () => {
-    expect(chooseService(today, null, at('2026-12-12T23:15:00Z'))?.id).toBe(1); // 7:15 AM
-    expect(chooseService(today, null, at('2026-12-13T05:00:00Z'))?.id).toBe(2); // 1:00 PM, both ended
+    expect(chooseService(today, null, at('2026-12-12T23:15:00Z'))?.id).toBe(1); // 7:15AM
+    expect(chooseService(today, null, at('2026-12-13T05:00:00Z'))?.id).toBe(2); // 1PM, both ended
   });
 
   it('is null when there is no service today', () => {
@@ -144,7 +144,7 @@ describe('chooseService (R10)', () => {
     });
 
     it('opens the earliest planned start when none has started, whatever the row order', () => {
-      const early = at('2026-12-12T22:00:00Z'); // 6:00 AM Manila
+      const early = at('2026-12-12T22:00:00Z'); // 6AM Manila
       expect(chooseService(disagreeing, null, early)?.id).toBe(2);
       expect(chooseService([...disagreeing].reverse(), null, early)?.id).toBe(2);
     });
@@ -222,7 +222,7 @@ describe('labels', () => {
   it('formats the next service for the empty state', () => {
     expect(formatServiceDate('2026-12-20')).toBe('Sun 20 Dec');
     expect(formatServiceDate('2027-01-01')).toBe('Fri 1 Jan');
-    expect(describeService({ title: 'Sunday Service', dateKey: '2026-12-20', time: '9:00 AM' })).toBe('Sunday Service, Sun 20 Dec, 9:00 AM');
+    expect(describeService({ title: 'Sunday Service', dateKey: '2026-12-20', time: '9AM' })).toBe('Sunday Service, Sun 20 Dec, 9AM');
     expect(describeService({ title: 'Youth Night', dateKey: '2026-12-18' })).toBe('Youth Night, Fri 18 Dec');
   });
 

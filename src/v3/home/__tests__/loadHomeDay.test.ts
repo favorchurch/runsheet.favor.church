@@ -141,8 +141,8 @@ describe('loadHomeDay', () => {
     expect(day.meta).toEqual(['Manila', 'Crowne', '2 services']);
     expect(day.cards.map((c) => [c.id, c.heading, c.meta, c.href])).toEqual([
       // ?from=home makes the runsheet's Back return to Home (#281).
-      [1, '10 AM', 'Crowne · Sunday service', '/services/1?from=home'],
-      [2, '4 PM', 'Crowne · Sunday service', '/services/2?from=home'],
+      [1, '10AM', 'Crowne · Sunday service', '/services/1?from=home'],
+      [2, '4PM', 'Crowne · Sunday service', '/services/2?from=home'],
     ]);
     const first = day.cards[0].rundown;
     expect(first.state === 'ready' && first.cues.map((c) => c.title)).toEqual(many);

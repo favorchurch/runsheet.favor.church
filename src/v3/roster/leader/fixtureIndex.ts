@@ -10,6 +10,7 @@ export const rosterLeaderFixtures: Record<string, ComponentType> = {
   'RL-team-phone': dynamic(() => leader().then((m) => m.LeaderTeamGrid)),
   'RL-team-desktop': dynamic(() => leader().then((m) => m.LeaderTeamGrid)),
   'RL-beside': dynamic(() => leader().then((m) => m.LeaderTeamGrid)),
+  'RL-long-names': dynamic(() => leader().then((m) => m.LeaderTeamLongNames)),
   'RL-edit': dynamic(() => leader().then((m) => m.LeaderTeamEdit)),
   'RL-past': dynamic(() => leader().then((m) => m.LeaderTeamPast)),
   'RL-jump': dynamic(() => leader().then((m) => m.LeaderTeamJump)),

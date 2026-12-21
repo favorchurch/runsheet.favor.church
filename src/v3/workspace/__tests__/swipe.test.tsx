@@ -164,6 +164,22 @@ describe('the gesture', () => {
     expect(row.style.getPropertyValue('--swipe-reveal-end')).toBe('0');
   });
 
+  it('marks a row data-moved from the first dragged pixel until it is back at rest (377 hides buttons otherwise)', () => {
+    setup();
+    const row = slide('Fast Songs');
+    expect(item('Fast Songs')).not.toHaveAttribute('data-moved');
+    pointer(row, 'pointerdown', 300);
+    for (const x of [280, 250, 200]) pointer(row, 'pointermove', x);
+    expect(item('Fast Songs')).toHaveAttribute('data-moved');
+    clock += 900;
+    pointer(row, 'pointerup', 200);
+    expect(item('Fast Songs')).toHaveAttribute('data-swipe', 'end');
+    expect(item('Fast Songs')).toHaveAttribute('data-moved');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(item('Fast Songs')).not.toHaveAttribute('data-swipe');
+    expect(item('Fast Songs')).not.toHaveAttribute('data-moved');
+  });
+
   it('follows the finger exactly up to the action width, then at 22% of it (a left swipe)', () => {
     setup();
     const row = slide('Fast Songs');

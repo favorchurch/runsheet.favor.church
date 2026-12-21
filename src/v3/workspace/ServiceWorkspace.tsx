@@ -38,11 +38,13 @@ import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
 import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
+import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import {
   collapsedLine,
@@ -94,6 +96,7 @@ import { applyStoredSideCollapsed, setSideCollapsed, useSideCollapsed } from './
 import { compactName, compactTime } from '@/v3/actions/compareModel';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
+import { useViewParam } from './useViewParam';
 
 /**
  * Pass as `flash` to turn change awareness on. Rows are never tinted for a remote change (SPEC 14.9),
@@ -138,6 +141,11 @@ export interface ServiceWorkspaceProps {
   live?: LiveService;
   /** "Sun 13 Dec": joins the sub line, left out while running under 600 and from 900 to 1179. */
   date?: string;
+  /**
+   * A Global runsheet (#286): activity times are planned in Manila and shown shifted to the viewer's
+   * zone, with the Manila strip above the activities for a viewer outside Manila.
+   */
+  globalTime?: GlobalViewerTime;
   /** Today's services on the campus (tab entry). The title becomes a picker when there are two or more. */
   services?: readonly TodayChoice[];
   onPickService?: (id: number) => void;
@@ -408,6 +416,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);
   bulkRef.current = bulk;
+  // Issue 336: the view on screen is in the address, so Back and Forward move between Timeline, Bulk
+  // edit and Compare.
+  const { onLayoutChange } = props;
+  const bulkAvailable = (editorAllowed || viewer) && props.renderBulk !== undefined && onLayoutChange !== undefined;
+  const others = comparing && compare ? compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service.channelId) : [];
+  useViewParam({
+    current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
+    bulkAvailable,
+    // The service list is read once the page is idle, so toggles may not exist yet: compare waits for it.
+    compareAvailable: compare !== undefined && !readFirst && (compare.toggles.length > 0 || compare.listing === 'loading'),
+    apply: (target) => {
+      if (target.view === 'compare') {
+        compare?.apply(target.with);
+        return;
+      }
+      compare?.clear();
+      onLayoutChange?.(target.view);
+    },
+    settling: compare?.settling ?? false,
+  });
   // SPEC 14.4: one swiped row at a time, and while one is open or a finger is down nothing incoming lands (14.9).
   const swipe = useSwipeRows(canEdit, initial?.swiped);
   const motion = useMotion();
@@ -645,6 +673,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   }, []);
   useEffect(() => {
     const onPop = () => {
+      // Back that only closed an editor or a sheet leaves compare as it is.
+      if (isOverlayStep()) return;
       const entry = compareToRestore(channelId);
       if (entry) {
         if (!compareRef.current?.active) restoreCompare(entry);
@@ -714,7 +744,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   }, []);
 
   const view = teamView(viewId);
-  const campusName = live?.schedule.campusName ?? props.campus;
+  // A Global runsheet is read on the viewer's clock: planned times shift, and so does the campus clock.
+  const globalTime = props.globalTime;
+  const shift = globalTime?.shiftMinutes ?? 0;
+  const campusName = globalTime?.campusName ?? live?.schedule.campusName ?? props.campus;
   // SPEC 14.8: the tip line and the peek, once for each person, on a touch layout, never during a running service.
   const hint = useActivitiesHint({
     personId: props.personId ?? personFromRoute,
@@ -737,7 +770,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   });
   // T22: what the bulk grid needs from this visit.
   // A running service shows the time row from its start, before the first row while none is past (C12).
-  const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
+  const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', elapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
     () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools }),
     [viewId, gridNow, elapsed, offline, history],
@@ -767,6 +800,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const changeLayout = (next: WorkspaceLayout) => {
     if (next === 'bulk' && !bulk) timelineY.current = window.scrollY;
+    // A compare an address named is still waiting for the service list: choosing a layout cancels it (issue 336).
+    if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
 
@@ -985,6 +1020,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  // Issue 342 F3: the open editor is one history entry, so the phone's Back closes it over the view
+  // that opened it instead of leaving the page. Values in their typing pause are sent first.
+  const editingRowId = editing?.id;
+  useOverlayHistory(editing !== undefined, () => {
+    props.flushSaves?.();
+    setEditingId(null);
+    const opener = editorOpener.current;
+    editorOpener.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    else if (editingRowId !== undefined) rowRefs.current.get(editingRowId)?.focus({ preventScroll: true });
+  });
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = notes;
   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
@@ -1360,7 +1406,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           if (el) rowRefs.current.set(activity.id, el);
           else rowRefs.current.delete(activity.id);
         }}
-        start={formatClock(reorder.previewStart(activity.id) ?? activity.plannedStartMinutes)}
+        start={formatClock((reorder.previewStart(activity.id) ?? activity.plannedStartMinutes) + shift)}
         duration={formatDuration(activity.durationMinutes)}
         title={
           open && change ? (
@@ -1437,7 +1483,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         >
           {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
           <span>
-            <b>Earlier</b> · {earlierSummary(earlier)}
+            <b>Earlier</b> ·{' '}
+            {earlierSummary(
+              shift ? earlier.map((a) => ({ plannedStartMinutes: a.plannedStartMinutes + shift, plannedEndMinutes: a.plannedEndMinutes + shift })) : earlier,
+            )}
           </span>
           <span className="v3-ws-tog">{hideEarlier ? 'Show' : 'Hide'}</span>
         </button>
@@ -1448,12 +1497,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const nowShown = Boolean(clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd);
   // Before the service, the campus time and the first-use tip share one row above the list (Dec 2026
   // prototype). The tip never shows while the service runs, so the time line keeps its place then.
-  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes)) : null;
+  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes + shift)) : null;
   const nowLine =
     clock && nowShown && !tipWithTime ? (
       <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
-        <span>{campusTimeLine(clock.minutes, campusName ?? '', elapsed)}</span>
+        <span>{campusTimeLine(clock.minutes + shift, campusName ?? '', elapsed)}</span>
       </li>
     ) : null;
 
@@ -1492,6 +1541,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </button>
             </div>
           ) : null}
+          {globalTime?.strip ? (
+            <p className="v3-ws-now v3-ws-tz">
+              <ClockIcon aria-hidden="true" className="v3-ic-s" />
+              <span>{globalTime.strip}</span>
+            </p>
+          ) : null}
           {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
           <div className="v3-ws-cols" aria-hidden="true">
             <span>Time</span>
@@ -1511,7 +1566,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </Button>
             </div>
           ) : null}
-          <p className="v3-ws-end">Planned end {formatClock(plannedEnd)}</p>
+          <p className="v3-ws-end">Planned end {globalTime ? formatFavorMinutes(plannedEnd + shift) : formatClock(plannedEnd)}</p>
         </section>
 
         {editing && renderEditor ? (

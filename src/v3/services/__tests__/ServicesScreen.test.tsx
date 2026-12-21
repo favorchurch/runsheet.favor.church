@@ -51,7 +51,7 @@ describe('Services screen', () => {
     renderScreen();
     expect(groupHeadings()).toEqual(['Today', 'This week', 'Later', 'Templates']);
     expect(screen.getByRole('heading', { level: 1, name: 'Services' })).toBeInTheDocument();
-    const first = screen.getAllByRole('link').find((a) => a.textContent?.includes('Sunday Service · 9:00 AM'))!;
+    const first = screen.getAllByRole('link').find((a) => a.textContent?.includes('Sunday Service · 9AM'))!;
     expect(first).toHaveAttribute('href', '/services/101');
     expect(first).toHaveTextContent('Main Auditorium · 13 activities, ends 10:46 AM');
     expect(first).toHaveTextContent('You serve: Service Producer');
@@ -81,13 +81,13 @@ describe('Services screen', () => {
   it('searches and filters by type, with a clear action when nothing matches', () => {
     renderScreen();
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search services' }), { target: { value: 'youth' } });
-    expect(rowTitles()).toEqual(['Favor Youth Night · 7:00 PM']);
+    expect(rowTitles()).toEqual(['Favor Youth Night · 7PM']);
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search services' }), { target: { value: '' } });
 
     const type = screen.getByRole('combobox', { name: 'Type' });
     expect(within(type).getAllByRole('option').map((o) => o.textContent)).toEqual(['All types', 'Sunday', 'Youth', 'Kids', 'Grow', 'Other']);
     fireEvent.change(type, { target: { value: 'grow' } });
-    expect(rowTitles()).toEqual(['Grow Class, Session 4 · 2:00 PM']);
+    expect(rowTitles()).toEqual(['Grow Class, Session 4 · 2PM']);
     fireEvent.change(type, { target: { value: 'kids' } });
     expect(screen.getByText('No services match.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Clear search and type' }));
@@ -97,11 +97,11 @@ describe('Services screen', () => {
   it('offers a campus switcher only to people with several campuses, and filters by it', () => {
     const { unmount } = renderScreen({ groups: BNE_GROUPS });
     const switcher = screen.getByRole('button', { name: 'Campus: Manila' });
-    expect(rowTitles()).not.toContain('Brisbane Sunday · 11:00 AM');
+    expect(rowTitles()).not.toContain('Brisbane Sunday · 11AM');
     fireEvent.click(switcher);
     fireEvent.click(screen.getByRole('menuitemradio', { name: 'Brisbane' }));
     expect(screen.getByRole('button', { name: 'Campus: Brisbane' })).toBeInTheDocument();
-    expect(rowTitles()).toEqual(['Brisbane Sunday · 11:00 AM']);
+    expect(rowTitles()).toEqual(['Brisbane Sunday · 11AM']);
     // Templates follow the campus too.
     expect(screen.getByRole('link', { name: /Sunday Service.*16 activities/ })).toHaveAttribute('href', '/services/903');
     unmount();
@@ -123,7 +123,7 @@ describe('Services screen', () => {
     expect(screen.queryByRole('heading', { name: 'Templates' })).toBeNull();
     expect(screen.queryByRole('checkbox', { name: 'Show archived services' })).toBeNull();
     expect(screen.queryByText('Manila', { selector: '.v3-campus-label' })).toBeNull();
-    expect(screen.getAllByText('Sunday Service · 9:00 AM').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Sunday Service · 9AM').length).toBeGreaterThan(0);
   });
 
   it('offers no New service or New template when Rock planning options could not be read', () => {

@@ -65,6 +65,7 @@ export interface OfflineWorkspaceProps
     | 'entry'
     | 'live'
     | 'date'
+    | 'globalTime'
     | 'onPickService'
     | 'picked'
     | 'presence'
@@ -682,11 +683,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       );
     } else if (restorable && restorable.length > 0) {
       strip = (
-        <AlertStrip action="Restore unsaved changes" onAction={restoreEdits}>
-          {restorable.length === 1 ? '1 change' : `${restorable.length} changes`} you made here earlier did not finish saving.{' '}
-          <button type="button" className="v3-sync-btn" onClick={discardEdits}>
-            Discard
-          </button>
+        <AlertStrip action="Restore unsaved changes" onAction={restoreEdits} secondaryAction="Discard" onSecondaryAction={discardEdits}>
+          {restorable.length === 1 ? '1 change' : `${restorable.length} changes`} you made here earlier did not finish saving.
         </AlertStrip>
       );
     }
@@ -779,6 +777,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         entry={props.entry}
         live={props.live}
         date={props.date}
+        globalTime={props.globalTime}
         services={props.todayServices}
         onPickService={props.onPickService}
         picked={props.picked}

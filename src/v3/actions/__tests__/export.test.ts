@@ -3,6 +3,7 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { sourcePlan } from '../fixtures/data';
 import { buildExportPayload } from '../exportPayload';
 import { payloadToExportModel } from '../exportModel';
+import { inflateSync } from 'zlib';
 
 const plan = sourcePlan();
 const PREACHER_FILE = 'Rooted-part-3-deep-water-notes.pdf';
@@ -72,6 +73,15 @@ describe('export payload (never preacher notes)', () => {
     expect(all.plan.columns).toHaveLength(plan.columns.length);
     expect(all.plan.activities).toHaveLength(plan.activities.length);
   });
+
+  it('keeps the legacy Screens column and does not report it missing', () => {
+    const legacy = { ...plan, columns: [{ key: 'LEDLIVESCREENS', name: 'Screens', kind: 'richText' as const }] };
+    const payload = buildExportPayload(legacy, { view: 'screens', includeKeyRoles: false });
+    expect(payload.plan.columns.map((column) => column.key)).toEqual(['LEDLIVESCREENS']);
+    const model = payloadToExportModel(payload);
+    expect(model.columns.map((column) => column.name)).toEqual(['Screens']);
+    expect(model.scope).toBe('Service: MNL Sunday Service 9AM (Screens view)');
+  });
 });
 
 describe('export model', () => {
@@ -110,5 +120,24 @@ describe('export model', () => {
     const pdf = await renderRunsheetPdf(payloadToExportModel(buildExportPayload(plan, { view: 'lighting', includeKeyRoles: true })));
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
     expect(pdf.length).toBeGreaterThan(1000);
+  });
+
+  it('renders a missing team column with a full-width three-column table and an explanation', async () => {
+    const withoutLighting = { ...plan, columns: plan.columns.filter((column) => column.key !== 'LIGHTING') };
+    const payload = buildExportPayload(withoutLighting, { view: 'lighting', includeKeyRoles: false });
+    expect(payload.plan.columns).toEqual([]);
+    expect(payload.plan.activities.every((activity) => activity.teamNotes.length === 0)).toBe(true);
+    const model = payloadToExportModel(payload);
+    expect(model.columns).toEqual([]);
+    expect(model.scope).toContain('(Lighting view: this service has no Lighting column)');
+    const { renderRunsheetPdf } = await import('@/lib/runsheetExport');
+    const pdf = await renderRunsheetPdf(model);
+    expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');
+    const streams = [...pdf.toString('latin1').matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)]
+      .flatMap((match) => {
+        try { return [inflateSync(Buffer.from(match[1], 'latin1')).toString('latin1')]; } catch { return []; }
+      });
+    // The third header cell's right border reaches the page's usable width, leaving no blank column.
+    expect(streams.some((stream) => /793\.\d+ 1 m\n793\.\d+ [\d.]+ l/.test(stream))).toBe(true);
   });
 });

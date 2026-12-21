@@ -70,7 +70,7 @@ describe('leader date rules', () => {
     expect(dayLabel('2026-12-20')).toBe('Sun 20 Dec');
     expect(dateOption('2026-12-20')).toBe('20 Dec');
     expect(dateOption('2027-01-03')).toBe('3 Jan');
-    expect(timeLabel({ startTime: '16:00', service: 'Sunday PM' })).toBe('4:00 PM');
+    expect(timeLabel({ startTime: '16:00', service: 'Sunday PM' })).toBe('4PM');
     expect(timeLabel({ startTime: null, service: 'Prayer Night' })).toBe('Prayer Night');
     expect([gapNote(0), gapNote(1), gapNote(3)]).toEqual(['All filled', '1 gap', '3 gaps']);
   });
@@ -145,7 +145,7 @@ describe('Member schedule rules', () => {
     const camera1 = grid.positions[1];
     const cell = o.cells.find((c) => c.locationId === camera1.locationId);
     expect(cellName(camera1, o, cell!)).toBe(
-      'Edit Camera 1, Sun 20 Dec, Sunday AM 9:00 AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted',
+      'Edit Camera 1, Sun 20 Dec, Sunday AM 9AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted',
     );
     expect(cellName(camera1, o, { locationId: 1, occupants: [], gap: true })).toMatch(/, Open$/);
   });

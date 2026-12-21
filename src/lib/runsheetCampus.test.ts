@@ -5,6 +5,7 @@ import {
   canSeeRunsheetCategory,
   extractRunsheetCampus,
   extractRunsheetCampuses,
+  isGlobalRunsheetTitle,
   scopeCampusCodes,
 } from './runsheetCampus';
 
@@ -68,5 +69,21 @@ describe('canSeeRunsheetCategory', () => {
 
   it('reads only real campus codes out of a scope', () => {
     expect(scopeCampusCodes(['ALL', 'BNE', 'XYZ', 'MNL'])).toEqual(['MNL', 'BNE']);
+  });
+});
+
+describe('isGlobalRunsheetTitle', () => {
+  it('recognizes explicit Global and GLB titles with no campus marker', () => {
+    expect(isGlobalRunsheetTitle('Global Prayer Night // December 20, 2026 // 6PM')).toBe(true);
+    expect(isGlobalRunsheetTitle('GLB Prayer Night // December 20, 2026 // 6PM')).toBe(true);
+    expect(isGlobalRunsheetTitle('  global all church // January 5, 2027 // 7PM')).toBe(true);
+  });
+
+  it('rejects campus-marked titles and unlabeled campusless titles', () => {
+    expect(isGlobalRunsheetTitle('MNL Global Prayer Night // December 20, 2026 // 6PM')).toBe(false);
+    expect(isGlobalRunsheetTitle('Global Prayer Night (BNE) // December 20, 2026 // 6PM')).toBe(false);
+    expect(isGlobalRunsheetTitle('Prayer Night // December 20, 2026 // 6PM')).toBe(false);
+    expect(isGlobalRunsheetTitle('Master Template')).toBe(false);
+    expect(isGlobalRunsheetTitle('')).toBe(false);
   });
 });

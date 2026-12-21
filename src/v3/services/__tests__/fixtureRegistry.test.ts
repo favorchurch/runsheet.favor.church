@@ -10,6 +10,7 @@ import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtur
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
@@ -20,7 +21,9 @@ import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
+import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
+import { u318Fixtures } from '@/v3/offline/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -36,6 +39,7 @@ describe('fixture registry', () => {
     offlineFixtures,
     bulkFixtures,
     servicesFixtures,
+    globalServicesFixtures,
     batchFixtures,
     homeRosterFixtures,
     rev5Fixtures,
@@ -48,7 +52,9 @@ describe('fixture registry', () => {
     eventFormFixtures,
     rosterLeaderFixtures,
     rosterLeaderEditFixtures,
+    rosterViewerFixtures,
     n267Fixtures,
+    u318Fixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -100,13 +106,37 @@ describe('fixture registry', () => {
     for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
   });
 
+  it('serves the read-only Team grid renders V335-vol1 to V335-mine', () => {
+    const ids = ['V335-vol1', 'V335-vol2', 'V335-staff', 'V335-leader', 'V335-next', 'V335-prev', 'V335-loading', 'V335-empty', 'V335-error', 'V335-offline', 'V335-mine'];
+    expect(Object.keys(rosterViewerFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(rosterViewerFixtures[id]);
+  });
+
   it('serves the contextual Runsheet tab renders N267-services, -upcoming, -live, -ended and the collapsed rails', () => {
-    const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed'];
+    const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed', 'N356-roster-live', 'N356-services-live'];
     expect(Object.keys(n267Fixtures).sort()).toEqual([...ids].sort());
-    for (const id of ids) expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
+    for (const id of ids) {
+      expect(n267Fixtures[id]).toBeDefined();
+      expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
+    }
+  });
+
+  it('serves every Global render of the 286 coverage map as G286-<id>', () => {
+    const ids = [
+      ...['M01', 'M02', 'M03', 'M04', 'M05', 'M06', 'M09', 'M10', 'M11', 'M13'],
+      ...['M16', 'M17', 'M18', 'M19', 'M20', 'M21', 'M22', 'M23', 'M24'],
+      ...['D01', 'D02', 'D03', 'D04', 'D08', 'D10', 'T01'],
+    ].map((id) => `G286-${id}`);
+    expect(Object.keys(globalServicesFixtures).sort()).toEqual([...ids].sort());
+    for (const id of ids) expect(fixtureRegistry[id]).toBe(globalServicesFixtures[id]);
   });
 
   it('serves the services renders from the services fixtures', () => {
     for (const [id, screen] of Object.entries(servicesFixtures)) expect(fixtureRegistry[id]).toBe(screen);
+  });
+
+  it('serves the unsaved changes strip fixture', () => {
+    expect(u318Fixtures['U318-unsaved-strip']).toBeDefined();
+    expect(fixtureRegistry['U318-unsaved-strip']).toBe(u318Fixtures['U318-unsaved-strip']);
   });
 });

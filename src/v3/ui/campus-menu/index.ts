@@ -1,1 +1,1 @@
-export { CampusMenu, type CampusMenuProps } from './CampusMenu';
+export { CampusMenu, type CampusMenuGlobal, type CampusMenuProps } from './CampusMenu';

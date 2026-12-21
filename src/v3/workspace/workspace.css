@@ -725,6 +725,13 @@
 .v3 .v3-ws-now .v3-ic-s {
   flex: none;
 }
+/* Global runsheet, viewer outside Manila: the Manila reference in the Favor orange (#286, R10). */
+.v3 .v3-ws-tz {
+  margin: 0;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
 .v3 .v3-rt-sk {
   border-top: 1px solid var(--rule);
 }
@@ -887,6 +894,11 @@
   overflow: hidden;
   z-index: 0;
   color: var(--nav-ink);
+}
+/* Issue 377: at rest the buttons sit behind the row at exactly its height, so on a fractional pixel row
+   edge their bottom edge bleeds through as a faint coloured line. Hidden until the row is moved or open. */
+.v3 .v3-ws-item:not([data-swipe], [data-moved]) .v3-ws-act {
+  visibility: hidden;
 }
 .v3 .v3-ws-act-start {
   left: 0;

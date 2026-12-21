@@ -1,5 +1,7 @@
 'use client';
 
+import { safeHref } from '@/lib/safeHref';
+
 import React, { useEffect, useState, useRef, useCallback } from 'react';
 import { rockSearchSongs, SongOption } from '@/server-actions/rockSearchSongs';
 import { rockGetSongDetails } from '@/server-actions/rockGetSongDetails';
@@ -392,7 +394,7 @@ export function SongDetailModal({
 
                 {/* Tabs */}
                 {(() => {
-                  const youtubeUrl = songDetails.youtubeUrl;
+                  const youtubeUrl = songDetails.youtubeUrl ? safeHref(songDetails.youtubeUrl) : null;
                   const youtubeVideoId = songDetails.youtubeVideoId;
                   const hasYoutube = !!(youtubeUrl || youtubeVideoId);
 
@@ -560,10 +562,11 @@ export function SongDetailModal({
                                 </h4>
                               )}
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                                {songDetails.sheetMusicLinks.map((link, idx) => (
-                                  <a
+                                {songDetails.sheetMusicLinks.map((link, idx) => {
+                                  const href = safeHref(link.url);
+                                  return href ? <a
                                     key={idx}
-                                    href={link.url}
+                                    href={href}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="flex items-center justify-between rounded-xl border border-indigo-200 bg-indigo-50/50 p-3 text-xs font-bold text-indigo-950 hover:bg-indigo-100/70 hover:border-indigo-300 transition-all shadow-2xs group"
@@ -573,8 +576,8 @@ export function SongDetailModal({
                                       <span className="truncate">{link.label}</span>
                                     </span>
                                     <HiArrowTopRightOnSquare className="h-3.5 w-3.5 text-indigo-400 group-hover:text-indigo-700 shrink-0" />
-                                  </a>
-                                ))}
+                                  </a> : <span key={idx}>{link.label}</span>;
+                                })}
                               </div>
                             </div>
                           ) : !hasYoutube ? (

@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { FIXTURE_NOW } from '@/v3/actions/fixtures/data';
@@ -86,9 +87,9 @@ describe('Back to compare (issue 330)', () => {
     const to = first.navigate.mock.calls[0][0] as string;
     expect(to).toMatch(/^\/services\/3303\?back=\w+$/);
     const key = new URLSearchParams(to.split('?')[1]).get('back')!;
-    expect(window.location.search).toBe('?compare=' + key);
+    expect(window.location.search).toBe('?view=compare&with=3303&compare=' + key);
     const entry = readCompareReturn(key)!;
-    expect(entry).toMatchObject({ from: DIFF_SOURCE_ID, to: FOUR_PM, scrollY: SCROLLED, control: 'edit:3303', href: '/services/3301?compare=' + key });
+    expect(entry).toMatchObject({ from: DIFF_SOURCE_ID, to: FOUR_PM, scrollY: SCROLLED, control: 'edit:3303', href: '/services/3301?view=compare&with=3303&compare=' + key });
     expect(entry.with.map((s) => s.channelId)).toEqual([FOUR_PM]);
     expect(entry.at).toBeUndefined();
 
@@ -100,7 +101,7 @@ describe('Back to compare (issue 330)', () => {
     renderService(four);
     expect(back()).toHaveAccessibleName('Back to compare');
     expect(back()).toHaveAttribute('title', 'Back to compare');
-    expect(back()).toHaveAttribute('href', '/services/3301?compare=' + key);
+    expect(back()).toHaveAttribute('href', '/services/3301?view=compare&with=3303&compare=' + key);
     fireEvent.click(back());
     expect(historyBack).toHaveBeenCalledTimes(1);
     // A modified click is left to the browser (a new tab), not a step back.
@@ -139,14 +140,16 @@ describe('Back to compare (issue 330)', () => {
     expect(screen.queryByText('You were here')).not.toBeInTheDocument();
   }, 15000);
 
-  it("this service's own column, planner: its time opens the editor over compare (issue 342), with no history step", async () => {
+  it("this service's own column, planner: its time opens the editor over compare (issue 342), with no step that leaves compare", async () => {
     renderService(diffSourcePlan());
     await compareWithFour();
-    const before = window.history.length;
+    const address = window.location.pathname + window.location.search;
     fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
     expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
     expect(screen.getByRole('table')).toBeInTheDocument();
-    expect(window.history.length).toBe(before);
+    // The open editor is one entry at the same address (issue 342 F3): Back closes it over compare.
+    expect(window.location.pathname + window.location.search).toBe(address);
+    expect((window.history.state as Record<string, unknown>)[OVERLAY_KEY]).toEqual(expect.any(String));
   });
 
   it("this service's own column, no editor: its time leaves compare for the timeline as a history step, and the browser's Back returns", async () => {
@@ -161,7 +164,7 @@ describe('Back to compare (issue 330)', () => {
 
     // The browser's own Back (the arrow calls the same history.back()).
     act(() => window.history.back());
-    await waitFor(() => expect(window.location.search).toMatch(/^\?compare=\w+$/));
+    await waitFor(() => expect(window.location.search).toMatch(/^\?view=compare&with=3303&compare=\w+$/));
     expect(await screen.findByRole('table')).toBeInTheDocument();
     await waitFor(() => expect(document.querySelector('tr.v3-cmp-band[data-here]')).toHaveTextContent(/^Sermon/));
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
@@ -174,7 +177,7 @@ describe('Back to compare (issue 330)', () => {
     fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     fireEvent.click(back());
-    await waitFor(() => expect(window.location.search).toMatch(/^\?compare=\w+$/));
+    await waitFor(() => expect(window.location.search).toMatch(/^\?view=compare&with=3303&compare=\w+$/));
     expect(await screen.findByRole('table')).toBeInTheDocument();
   });
 

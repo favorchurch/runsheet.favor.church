@@ -4,10 +4,17 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import type { GrowSchedule } from '@/lib/growRunsheets';
 import { SIGNED_OUT_SAVE_MESSAGE, isSignedOutError } from '@/lib/signedOut';
 import { canUserEditRunsheet, hasGrowRole } from '@/lib/permissions';
-import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
+import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
+import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
+import {
+  canEditRunsheetChannel,
+  canViewRunsheetChannel,
+  globalRosteredOccurrences,
+} from '@/lib/runsheetChannelAccess';
 import type { V3StoreActor } from '@/lib/v3/store/types';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
+import { fetchGlobalSchedules } from '@/server-actions/v3/global/rockGlobalSchedules';
 import {
   assertRunsheetEditAccess,
   assertRunsheetViewAccess,
@@ -40,7 +47,8 @@ export type V3ChannelAccessResult =
     };
 
 type ChannelLookup =
-  | { status: 'found'; name: string }
+  | { status: 'found'; name: string; guid?: string | null }
+  | { status: 'filling' }
   | { status: 'missing' }
   | { status: 'not-runsheet' };
 
@@ -80,14 +88,20 @@ async function resolveRunsheetChannelName(channelId: number, cached = false): Pr
     try {
       const channel = (await rockGet(`/ContentChannels/${channelId}`, undefined, !cached)) as {
         Name?: string;
+        Guid?: string | null;
+        ForeignId?: number | string | null;
         ContentChannelTypeId?: number;
       } | null;
       if (!channel) return { status: 'missing' };
       if (channel.ContentChannelTypeId !== RUNSHEET_CONTENT_CHANNEL_TYPE_ID) {
         return { status: 'not-runsheet' };
       }
+      // A Global channel still carrying its fill token is partially seeded: not found until it clears.
+      if (typeof channel.Name === 'string' && isGlobalRunsheetTitle(channel.Name) && hasActiveFillToken(channel)) {
+        return { status: 'filling' };
+      }
       return typeof channel.Name === 'string' && channel.Name.trim()
-        ? { status: 'found', name: channel.Name.trim() }
+        ? { status: 'found', name: channel.Name.trim(), guid: typeof channel.Guid === 'string' ? channel.Guid : null }
         : { status: 'not-runsheet' };
     } catch (error) {
       if (isRockNotFound(error)) return { status: 'missing' };
@@ -157,9 +171,19 @@ export async function requireV3ChannelViewAccess(
       return { allowed: false, error: NOT_FOUND_ERROR, notFound: true };
     }
 
-    const canView =
-      canViewRunsheetChannel(session, lookup.name, []) ||
+    let canView =
+      canViewRunsheetChannel(session, lookup.name, [], { channelGuid: lookup.guid }) ||
       (hasGrowRole(session) && canViewRunsheetChannel(session, lookup.name, growSchedules));
+
+    // Fallback for Global channels created outside createGlobalRunsheet (random Rock Guid):
+    // match by title against live Global schedules (category 644 subtree) for rostered volunteers.
+    if (!canView && isGlobalRunsheetTitle(lookup.name) && globalRosteredOccurrences(session).length > 0) {
+      const globalSchedules = await fetchGlobalSchedules({ noCache: !options.cachedGrowSchedules });
+      canView = canViewRunsheetChannel(session, lookup.name, [], {
+        channelGuid: lookup.guid,
+        globalSchedules,
+      });
+    }
 
     if (!canView) {
       console.warn('[v3-store-access] view denied as not found', {

@@ -78,9 +78,9 @@ describe('New service sheet', () => {
     await waitFor(() => expect(radios()).toHaveLength(4));
     expect(actions.getScheduleChoices).toHaveBeenCalledWith({ campus: 'MNL', type: 'sunday', date: '2026-12-20' });
     expect(radioNames()).toEqual([
-      'Sunday Service · 9:00 AM',
-      'Sunday Service · 11:00 AM',
-      'Sunday Service · 4:00 PM',
+      'Sunday Service · 9AM',
+      'Sunday Service · 11AM',
+      'Sunday Service · 4PM',
       'New scheduleNot in Rock yet. Add it here.',
     ]);
     expect(screen.getByText('From Rock · Sunday services')).toBeInTheDocument();
@@ -303,7 +303,7 @@ describe('New service sheet', () => {
     await act(async () => fireEvent.click(primary()));
     expect(screen.getByRole('alert')).toHaveTextContent('The runsheet was not created.');
     await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole('radio', { name: 'New Year Eve Thanksgiving · 9:00 PM' })).toBeChecked();
+    expect(await screen.findByRole('radio', { name: 'New Year Eve Thanksgiving · 9PM' })).toBeChecked();
     expect(primary()).toHaveTextContent('Create runsheet');
 
     await act(async () => fireEvent.click(primary()));
@@ -330,7 +330,7 @@ describe('New service sheet', () => {
       // The reload still lacks 600 (Rock's list lags), and the planner edits an entry.
       await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
       fireEvent.change(screen.getByLabelText('Start from'), { target: { value: EMPTY_START } });
-      const kept = screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ });
+      const kept = screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9PM/ });
       expect(kept).toBeChecked();
       expect(screen.getByRole('radio', { name: /New schedule/ })).toBeDisabled();
       expect(primary()).toHaveTextContent('Create runsheet');
@@ -354,7 +354,7 @@ describe('New service sheet', () => {
 
       fireEvent.change(screen.getByLabelText('Date'), { target: { value: '2026-12-30' } });
       await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-30' }));
-      await waitFor(() => expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeChecked());
+      await waitFor(() => expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9PM/ })).toBeChecked());
 
       await act(async () => fireEvent.click(primary()));
       expect(createService).toHaveBeenLastCalledWith({ campus: 'MNL', type: 'events', date: '2026-12-30', templateId: 901, scheduleId: 600 });
@@ -377,7 +377,7 @@ describe('New service sheet', () => {
       await act(async () => fireEvent.click(primary()));
       expect(screen.getByRole('alert')).toHaveTextContent('The runsheet was not created.');
       expect(screen.getByLabelText('Date')).toHaveValue('2026-12-20');
-      await waitFor(() => expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeChecked());
+      await waitFor(() => expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9PM/ })).toBeChecked());
 
       await act(async () => fireEvent.click(primary()));
       expect(createService).toHaveBeenCalledTimes(2);
@@ -396,7 +396,7 @@ describe('New service sheet', () => {
       await act(async () => fireEvent.click(primary()));
       await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(2));
       await screen.findByRole('button', { name: 'Try again' });
-      expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeChecked();
+      expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9PM/ })).toBeChecked();
 
       await act(async () => fireEvent.click(primary()));
       expect(createService).toHaveBeenCalledTimes(2);
@@ -444,7 +444,7 @@ describe('New service sheet', () => {
     await waitFor(() => expect(getScheduleChoices).toHaveBeenCalledTimes(3));
     await act(async () => pending[1]({ ...empty, choices: [added] }));
     await act(async () => pending[0](empty));
-    expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9:00 PM/ })).toBeInTheDocument();
+    expect(screen.getByRole('radio', { name: /New Year Eve Thanksgiving · 9PM/ })).toBeInTheDocument();
   });
 
   it('reloads the list when the server says the chosen schedule is gone', async () => {
