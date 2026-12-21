@@ -217,6 +217,8 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
         busy={controls.busy}
         readOnly={controls.readOnly}
         searchPeople={services?.searchPeople}
+        rowOps={controls.readOnly ? undefined : controls.rows}
+        songs={songs}
       />
     ),
   };

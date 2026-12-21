@@ -746,6 +746,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             onAddActivity={controls.readOnly ? undefined : controls.addActivity}
             busy={controls.busy}
             readOnly={controls.readOnly}
+            rowOps={controls.readOnly ? undefined : controls.rows}
           />
         ),
         actions: mode === 'draft' ? offlineActions : server.actions,

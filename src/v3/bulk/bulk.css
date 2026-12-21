@@ -666,3 +666,242 @@
     inset: calc(var(--s3) * -1) calc(var(--s7) * -1);
   }
 }
+
+/*
+ * The cell menu (issue 351 M1 to M7, C22, C23): a 228px panel floating beside a closed cell at every size, never a
+ * sheet. One row of icons that scrolls sideways (Cut, Copy, Paste, then the format tools on a text cell), then the
+ * row actions in 13px. Rows are 30px with a mouse and 36px on touch (HANDOFF L2).
+ */
+.v3 .v3-bk-menu {
+  --v3-bk-mi-h: calc(var(--s5) + var(--r1));
+  --v3-bk-mtool: var(--s6);
+  position: fixed;
+  z-index: var(--z-pop);
+  width: calc(var(--s7) * 4 + var(--s6) + var(--s1));
+  max-height: calc(100dvh - var(--s4));
+  overflow: auto;
+  padding: var(--s1);
+  background: var(--surface);
+  border: 1px solid var(--rule-2);
+  border-radius: calc(var(--r1) + var(--s1));
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+@media (pointer: coarse) {
+  .v3 .v3-bk-menu {
+    --v3-bk-mi-h: calc(var(--s6) + var(--s1));
+    --v3-bk-mtool: calc(var(--s6) + var(--s1));
+  }
+}
+.v3 .v3-bk-mstrip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  padding: 2px 2px var(--s1);
+  margin-bottom: var(--s1);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-bk-mstrip::-webkit-scrollbar {
+  display: none;
+}
+/* The format tools are the workspace bar's own, laid out in the row. */
+.v3 .v3-bk-menu .tc-bar,
+.v3 .v3-bk-menu .tc-bar-scroll {
+  display: contents;
+}
+.v3 .v3-bk-menu .tc-grp {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  margin: 0 0 0 2px;
+  padding: 0 0 0 var(--s1);
+  border: 0;
+  border-left: 1px solid var(--rule);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+.v3 .v3-bk-mstrip > button,
+.v3 .v3-bk-menu .tc-grp button {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: var(--v3-bk-mtool);
+  height: var(--v3-bk-mtool);
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--ink);
+  font-size: var(--t-s);
+}
+.v3 .v3-bk-mstrip > button svg,
+.v3 .v3-bk-menu .tc-grp svg {
+  width: calc(var(--ic-s) + var(--nudge));
+  height: calc(var(--ic-s) + var(--nudge));
+}
+.v3 .v3-bk-menu .tc-grp button[aria-pressed='true'] {
+  background: var(--sunk);
+  box-shadow: none;
+}
+.v3 .v3-bk-mstrip button:focus-visible,
+.v3 .v3-bk-mi:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--ring-offset) * -1);
+}
+/* A soft end while more tools are to the right. */
+.v3 .v3-bk-mfade {
+  position: sticky;
+  right: 0;
+  flex: none;
+  width: var(--s5);
+  height: var(--v3-bk-mtool);
+  margin-left: calc(var(--s5) * -1);
+  background: linear-gradient(90deg, transparent, var(--surface));
+  pointer-events: none;
+}
+.v3 .v3-bk-mstrip[data-end] .v3-bk-mfade {
+  display: none;
+}
+/* The copy of the cell the format tools act on: there, but not seen or reached. */
+.v3 .v3-bk-msrc {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.v3 .v3-bk-mi {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--v3-bk-mi-h);
+  padding: 0 var(--s2);
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--ink);
+  font: 400 var(--t-s) var(--font-inter), Arial, sans-serif;
+  text-align: left;
+  cursor: pointer;
+}
+.v3 .v3-bk-mi:disabled {
+  color: var(--muted);
+  cursor: default;
+}
+.v3 .v3-bk-mi-bad {
+  height: calc(var(--v3-bk-mi-h) + var(--s1));
+  margin-top: var(--s1);
+  padding-top: var(--s1);
+  border-top: 1px solid var(--rule);
+  border-radius: 0;
+  color: var(--bad);
+}
+@media (hover: hover) {
+  .v3 .v3-bk-mstrip button:hover,
+  .v3 .v3-bk-mi:not(:disabled):hover {
+    background: var(--sunk);
+  }
+}
+
+/* A copied cell keeps a dashed outline until something is pasted (M5). */
+.v3 .v3-bk-grid td[data-copied],
+.v3 .v3-bk-grid tbody th[data-copied] {
+  outline: 2px dashed var(--focus);
+  outline-offset: calc(var(--ring-offset) * -1);
+}
+/* A held finger opens the cell menu, not the phone's own text callout. */
+.v3 .v3-bk-grid [data-cell]:not([data-editing]) {
+  -webkit-touch-callout: none;
+}
+
+/*
+ * Row drag (R1, C8, C17): a grip on the row under the mouse, or the selected row on a touch screen. The lifted row
+ * dims and a 4px focus-colour line marks the edge of the row it will land on.
+ */
+.v3 .v3-bk-grid .v3-bk-grip {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: var(--s6);
+  height: var(--s6);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--muted);
+  opacity: 0;
+  cursor: grab;
+  touch-action: none;
+}
+.v3 .v3-bk-grid .v3-bk-grip svg {
+  width: var(--ic);
+  height: var(--ic);
+}
+.v3 .v3-bk-grid tr:has([data-selected]) .v3-bk-grip,
+.v3 .v3-bk-grid tr[data-lifted] .v3-bk-grip {
+  opacity: 1;
+}
+@media (hover: hover) {
+  .v3 .v3-bk-grid tbody tr:hover .v3-bk-grip {
+    opacity: 1;
+  }
+  .v3 .v3-bk-grid .v3-bk-grip:hover {
+    background: var(--sunk);
+  }
+}
+@media (hover: none) {
+  .v3 .v3-bk-grid tr:not(:has([data-selected])) .v3-bk-grip {
+    pointer-events: none;
+  }
+}
+.v3 .v3-bk-grid tr[data-lifted] > * {
+  background: var(--ok-soft);
+  opacity: 0.55;
+}
+.v3 .v3-bk-grid tr[data-drop='after'] > * {
+  box-shadow: inset 0 calc(var(--s1) * -1) 0 var(--focus) !important;
+}
+.v3 .v3-bk-grid tr[data-drop='before'] > * {
+  box-shadow: inset 0 var(--s1) 0 var(--focus) !important;
+}
+
+/* Delete activity asks first (M6): a small dialog at every size. */
+.v3 .v3-bk-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sheet);
+  display: grid;
+  place-items: center;
+  background: var(--scrim);
+}
+.v3 .v3-bk-confirm {
+  max-width: min(var(--side), 95vw);
+  padding: var(--s5);
+  background: var(--surface);
+  border-radius: var(--r2);
+  box-shadow: var(--shadow);
+}
+.v3 .v3-bk-confirm:focus {
+  outline: none;
+}
+.v3 .v3-bk-confirm h2 {
+  font-size: calc(var(--t-xl) + var(--nudge));
+  line-height: 1.5;
+}
+.v3 .v3-bk-confirm p {
+  margin: var(--s4) 0;
+}
+.v3 .v3-bk-confirm-acts .v3-btn {
+  margin: var(--s1);
+}

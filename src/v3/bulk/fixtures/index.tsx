@@ -74,4 +74,9 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R7-people-no-results': r7('people-no-results'),
   'R7-people-error': r7('people-error'),
   'R7-people-offline': r7('people-offline'),
+  // Issue 351 (R7): the cell menu, the clipboard and the row actions (M1 to M7, R1).
+  'R7-cell-menu': r7('cell-menu'),
+  'R7-row-actions': r7('row-actions'),
+  'R7-delete-confirm': r7('delete-confirm'),
+  'R7-drag-reorder': r7('drag-reorder'),
 };
