@@ -3,12 +3,14 @@
 import { createContext, useContext } from 'react';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { createTableHistory, type BulkTools, type TableHistory } from './history';
+import type { ZoomStore } from './zoom/zoomStore';
 
 /**
  * What the workspace tells the grid about the visit (SPEC 13.5, 13.6): the team view chosen with the
  * View button (one selection for Timeline and Bulk edit), the campus time row of a running service,
  * and whether the device is offline (for the cell bar's save state). It also holds the table's undo
- * history for the visit (issue 351 B3, B4) and where the grid tells the workspace bar which text cell is open (B2).
+ * history for the visit (issue 351 B3, B4), where the grid tells the workspace bar which text cell is open (B2) and
+ * the table's zoom and Activity pin, which the bar's pills show (Z4, Z5).
  */
 export interface BulkGridContextValue {
   view: TeamViewId;
@@ -18,6 +20,8 @@ export interface BulkGridContextValue {
   history: TableHistory;
   /** The open text cell, for the bar's format tools; null when none is open. */
   setTools: (tools: BulkTools | null) => void;
+  /** The visit's zoom and Activity pin (Z6); a grid without one keeps its own. */
+  zoom?: ZoomStore;
 }
 
 export const BulkGridContext = createContext<BulkGridContextValue>({

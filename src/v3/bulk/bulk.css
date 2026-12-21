@@ -200,7 +200,7 @@
   z-index: 3;
 }
 /* Activity gains a shadow once the grid is scrolled sideways. */
-.v3 .v3-bk[data-scrolled] .v3-bk-grid .v3-bk-sticky {
+.v3 .v3-bk[data-scrolled] .v3-bk-grid:not([data-free]) .v3-bk-sticky {
   box-shadow: calc(var(--s1) + var(--v3-bk-nudge)) 0 calc(var(--s2) + var(--v3-bk-nudge)) calc((var(--s1) + var(--v3-bk-nudge)) * -1) color-mix(in srgb, var(--nav-bg) 40%, transparent);
 }
 
@@ -218,6 +218,8 @@
   resize: none;
 }
 .v3 .v3-bk-title textarea {
+  /* a form control reads as the design does, not with the page's tightened tracking */
+  letter-spacing: normal;
   font-weight: 700;
   overflow: hidden;
   field-sizing: content;
@@ -242,6 +244,10 @@
 .v3 .v3-bk-grid td.v3-bk-ro.v3-bk-ppl {
   white-space: normal;
   color: var(--ink);
+}
+/* An editable People cell is a cell like the others (issue 351 P1): the ground tint is for the view-only ones. */
+.v3 .v3-bk-grid td.v3-bk-ro.v3-bk-ppl[data-cell]:not(.v3-bk-pend):not(.v3-bk-bad) {
+  background: var(--surface);
 }
 .v3 .v3-bk-view {
   min-height: var(--cell);
@@ -425,6 +431,83 @@
 .v3 .v3-bk-end {
   color: var(--ink);
   font-weight: 700;
+}
+
+/*
+ * Zoom and the Activity pin (issue 351, Z1 to Z6). The table alone is scaled, with CSS zoom, so its sticky header row
+ * and sticky Activity column stay pinned at every scale; the header, nav, tools and bottom bar are outside it. Two
+ * fingers on the table are the pinch: while it lasts nothing scrolls under them.
+ */
+.v3 .v3-bk-wrap[data-pinch] {
+  overflow: hidden;
+}
+/* The pin in Activity's header: its 100% size zoomed in (the grid sets --v3-bk-pin-zoom), smaller with the table below 100%. */
+.v3 .v3-bk-grid thead th .v3-bk-pin {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  zoom: var(--v3-bk-pin-zoom, 1);
+  width: var(--touch);
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  cursor: pointer;
+}
+.v3 .v3-bk-grid thead th .v3-bk-pin[aria-pressed='false'] {
+  color: var(--muted);
+}
+.v3 .v3-bk-grid thead th .v3-bk-pin svg {
+  width: calc(var(--s4) + var(--s1) / 2);
+  height: calc(var(--s4) + var(--s1) / 2);
+}
+.v3 .v3-bk-grid thead th .v3-bk-pin:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: calc(var(--s1) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-bk-grid thead th .v3-bk-pin:hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+}
+/* Pin off: Activity scrolls away with the other columns; the header row stays pinned either way. */
+.v3 .v3-bk-grid[data-free] .v3-bk-sticky {
+  left: auto;
+  border-right-color: var(--rule);
+}
+.v3 .v3-bk-grid[data-free] tbody .v3-bk-sticky {
+  position: relative;
+  z-index: auto;
+}
+.v3 .v3-bk-grid[data-free] thead .v3-bk-sticky {
+  z-index: 2;
+}
+.v3 .v3-bk-grid[data-free] tbody :is(th, td) {
+  scroll-margin-left: var(--s3);
+}
+/* The zoom pill and "Pin Activity" in the workspace bar, beside the layout switch. */
+.v3 .v3-wsbar .v3-wsbar-zoom {
+  flex: none;
+  min-height: var(--s6);
+  padding: 0 calc(var(--s2) + var(--v3-bk-nudge));
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: var(--r-round);
+  background: none;
+  color: inherit;
+  font-family: inherit;
+  font-size: var(--t-s);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+@media (max-width: 899px) {
+  /* the format tools take the bar's width while a text cell is open, as the layout switch does */
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-zoom {
+    display: none;
+  }
 }
 
 /* ---------- under 900 or on a touch screen: 44px cells, 16px text ---------- */

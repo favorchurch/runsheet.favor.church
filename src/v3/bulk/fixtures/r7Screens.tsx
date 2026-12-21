@@ -4,6 +4,7 @@ import { useEffect, useMemo } from 'react';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import { EditingFixtureContext, type EditingFixture } from '@/v3/editor/useActivityEditing';
+import { WHEEL_CAP, WHEEL_RATE } from '../zoom/zoomModel';
 import { PEOPLE_SCENES, seedPeople, type PeopleScene } from './peopleScenes';
 import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
 
@@ -11,7 +12,8 @@ import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
  * The Bulk edit scenes of issue 351 (R7) for /dev/v3/R7-<scene>: Grid, Selected cell, Text editor, Duration and
  * Baseline (cell selection and editing), then Table undo redo, Text colour, Highlight and Live service (the
  * workspace bar's tools), the People scenes, then Cell menu, Row actions, Delete confirm and Drag reorder (the cell menu
- * and the row actions). The sunday plan on Sun 20 Dec: the third activity, "All Teams Prep, Doors Open", is the
+ * and the row actions), then 200% zoom, 200% zoom unpinned, Fit whole table and Zoomed out (the zoom and the Activity pin).
+ * The sunday plan on Sun 20 Dec: the third activity, "All Teams Prep, Doors Open", is the
  * one the scenes select (Detail) or open (Detail, Duration). Baseline is the table with nothing selected: the
  * footprint every other scene must keep (column widths, row heights, header row). Live service is the running
  * 9:00 AM service of Sun 13 Dec, with the co-editors in the bar.
@@ -34,7 +36,11 @@ export type R7Scene =
   | 'cell-menu'
   | 'row-actions'
   | 'delete-confirm'
-  | 'drag-reorder';
+  | 'drag-reorder'
+  | '200-zoom'
+  | '200-zoom-unpinned'
+  | 'fit-whole-table'
+  | 'zoomed-out';
 
 const SCENE_ROW = 2;
 /** The text the Table undo redo scene has written into the cell, so Undo has something to take back. */
@@ -71,6 +77,59 @@ function holdOver(cell: HTMLElement, target: number) {
   const to = over.getBoundingClientRect();
   grip.dispatchEvent(pointer('pointerdown', from.left + from.width / 2, from.top + from.height / 2));
   grip.dispatchEvent(pointer('pointermove', from.left + from.width / 2, to.top + to.height / 2));
+}
+
+/** What the zoom scenes do: the table's scale (or the whole table's fit), whether Activity's pin is turned off, and Activity's width scrolled past. */
+interface ZoomSteps {
+  scale: number | 'fit';
+  unpin?: boolean;
+  scrolled?: boolean;
+}
+
+const ZOOM_STEPS: Partial<Record<R7Scene, ZoomSteps>> = {
+  '200-zoom': { scale: 2, scrolled: true },
+  '200-zoom-unpinned': { scale: 2, unpin: true, scrolled: true },
+  'fit-whole-table': { scale: 'fit' },
+  'zoomed-out': { scale: 0.8, scrolled: true },
+};
+
+/** Ctrl+scroll steps that take the table from 100% to a scale: what a person's pinch or Ctrl+scroll sends. */
+function wheelSteps(scale: number | 'fit'): number[] {
+  // Anything past the smallest scale stops at it: enough steps to get there from any size.
+  if (scale === 'fit') return Array(30).fill(WHEEL_CAP);
+  const steps: number[] = [];
+  for (let left = -Math.log(scale) / WHEEL_RATE; Math.abs(left) > 1e-6; ) {
+    const step = Math.max(-WHEEL_CAP, Math.min(WHEEL_CAP, left));
+    steps.push(step);
+    left -= step;
+  }
+  return steps;
+}
+
+/** Zooms the table with Ctrl+scroll over its top left, as a person does, and turns Activity's pin off with its toggle when the scene says so. */
+function useZoomSteps(steps: ZoomSteps | undefined) {
+  useEffect(() => {
+    if (!steps) return;
+    let tries = 0;
+    let timer = 0;
+    const play = () => {
+      const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap');
+      const head = document.querySelector<HTMLElement>('.v3-bk-grid thead th');
+      if (!wrap || !head) {
+        if (++tries < 80) timer = window.setTimeout(play, 50);
+        return;
+      }
+      const at = wrap.getBoundingClientRect();
+      for (const deltaY of wheelSteps(steps.scale)) {
+        wrap.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, ctrlKey: true, deltaY, clientX: at.left, clientY: at.top }));
+      }
+      if (steps.unpin) document.querySelector<HTMLElement>('.v3-bk-pin')?.click();
+      // Past Activity: the columns beside it, and Activity itself only where it is pinned.
+      if (steps.scrolled) timer = window.setTimeout(() => (wrap.scrollLeft = head.getBoundingClientRect().width), 50);
+    };
+    timer = window.setTimeout(play, 150);
+    return () => window.clearTimeout(timer);
+  }, [steps]);
 }
 
 /** The editor of the open text cell. */
@@ -201,6 +260,7 @@ export function R7Screen({ scene }: { scene: R7Scene }) {
   const people = (PEOPLE_SCENES as readonly string[]).includes(scene) ? (scene as PeopleScene) : undefined;
   const fixture = useMemo<EditingFixture | undefined>(() => (people ? { services: { searchPeople: searchWith(SEARCH_MODE[people]) }, seed: seedPeople } : undefined), [people]);
   useCellSteps(STEPS[scene]);
+  useZoomSteps(ZOOM_STEPS[scene]);
   useOpenPeople(people !== undefined);
   return (
     <EditingFixtureContext.Provider value={fixture}>

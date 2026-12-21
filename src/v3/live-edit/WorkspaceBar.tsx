@@ -54,6 +54,8 @@ export interface WorkspaceBarProps {
    */
   tools?: ReactNode;
   formatting?: boolean;
+  /** Issue 351 (Z4, Z5): the table's zoom pill, and "Pin Activity" while Activity is out of view. Each shows only when it applies. */
+  zoom?: ReactNode;
   /** Without it there is no Timeline / Bulk edit switch. */
   onLayoutChange?: (layout: WorkspaceLayoutMode) => void;
   /**
@@ -108,7 +110,7 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * Timeline / Table switch ('view', #305). Issue 303: the same-day compare toggles lead it, and Timeline
  * and Bulk edit are two icons at its end; the row scrolls sideways rather than wrap.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, zoom, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
   const end = details ? <DetailsSlot>{details}</DetailsSlot> : null;
   if (state === 'read') {
@@ -134,6 +136,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, tools, formatti
       {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : null}
       <span className="v3-wsbar-gap" />
       {presence}
+      {zoom}
       {onLayoutChange ? (
         <div className="v3-wsbar-lay" role="group" aria-label="Workspace layout">
           <button

@@ -142,7 +142,8 @@ describe('C7 grid frame', () => {
 
   it('keeps the frame for pans only: no row action inside the grid but the drag grip (C13, issue 351 R1)', () => {
     render(<Harness />);
-    const buttons = within(grid()).queryAllByRole('button');
+    // The pin in Activity's header is a control of the header row, not a row action (issue 351 C20).
+    const buttons = within(grid()).queryAllByRole('button').filter((button) => !button.classList.contains('v3-bk-pin'));
     expect(buttons).toHaveLength(bodyRows().length);
     for (const button of buttons) expect(button).toHaveClass('v3-bk-grip');
     const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');

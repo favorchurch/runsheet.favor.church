@@ -79,4 +79,9 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R7-row-actions': r7('row-actions'),
   'R7-delete-confirm': r7('delete-confirm'),
   'R7-drag-reorder': r7('drag-reorder'),
+  // Issue 351 (R7): zoom and the Activity pin (Z1 to Z6).
+  'R7-200-zoom': r7('200-zoom'),
+  'R7-200-zoom-unpinned': r7('200-zoom-unpinned'),
+  'R7-fit-whole-table': r7('fit-whole-table'),
+  'R7-zoomed-out': r7('zoomed-out'),
 };
