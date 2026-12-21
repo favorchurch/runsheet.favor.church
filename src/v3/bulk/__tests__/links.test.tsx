@@ -44,6 +44,7 @@ describe('cell link model (issue 351 R3)', () => {
     expect(linkSiteName('https://www.example.org/path/to/doc')).toBe('example.org');
     expect(linkSiteName('https://docs.example.org/cue-sheet')).toBe('docs.example.org');
     expect(linkSiteName('example.org:8080/cue')).toBe('example.org');
+    expect(linkSiteName('mailto:team@example.org?subject=Runsheet')).toBe('team@example.org');
     expect(safeLinkHref('https://example.org')).toBe('https://example.org/');
     expect(safeLinkHref('example.org:8080/cue')).toBe('https://example.org:8080/cue');
     expect(safeLinkHref('mailto:')).toBeNull();
@@ -174,6 +175,25 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     expect(detailCell).not.toHaveAttribute('data-editing');
     const nextCell = detailCell.nextElementSibling as HTMLElement;
     expect(nextCell).toHaveAttribute('data-selected');
+  });
+
+  it('lets Tab leave the grid when the link field is open in the last cell of the last row', async () => {
+    render(<Harness />);
+
+    const rows = screen.getAllByRole('row');
+    const lastRow = rows[rows.length - 1];
+    const cells = within(lastRow).getAllByRole('cell');
+    const lastCell = cells[cells.length - 1];
+    fireEvent.doubleClick(lastCell);
+    await waitFor(() => expect(lastCell.querySelector('.ProseMirror')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
+    const input = screen.getByPlaceholderText(LINK_PLACEHOLDER);
+    const tabEvent = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    input.dispatchEvent(tabEvent);
+
+    expect(tabEvent.defaultPrevented).toBe(false);
+    expect(screen.getByPlaceholderText(LINK_PLACEHOLDER)).toBeInTheDocument();
   });
 
   it('keeps RichTextEditor selection intact when only the embedded cell link changes', async () => {

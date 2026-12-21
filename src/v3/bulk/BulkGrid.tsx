@@ -1175,8 +1175,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
                   editor?.commands.focus(undefined, { scrollIntoView: false });
                 }}
                 onTab={(shift) => {
-                  setLinkOpen(false);
-                  go(at, shift ? 'ShiftTab' : 'Tab');
+                  const moved = go(at, shift ? 'ShiftTab' : 'Tab');
+                  if (moved) setLinkOpen(false);
+                  return moved;
                 }}
               />
             ) : parsedLink.url ? (
