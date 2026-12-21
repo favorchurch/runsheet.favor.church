@@ -80,6 +80,26 @@ describe('SongDetailModal', () => {
     expect(screen.getByText('Hide Song List')).toBeInTheDocument();
   });
 
+  it('does not render unsafe song resource links received from the server', async () => {
+    mockRockGetSongDetails.mockResolvedValueOnce({
+      success: true,
+      song: {
+        id: 101, title: 'Unsafe Song', cleanTitle: 'Unsafe Song',
+        rockUrl: 'https://rock.favor.church/ContentChannelItem/101',
+        sheetMusicLinks: [{ label: 'Bad chart', url: 'javascript:alert(1)' }, { label: 'Bad data', url: 'data:text/html,hello' }],
+        youtubeUrl: 'javascript:alert(1)',
+        sections: [{ title: 'Verse', content: 'Lyrics', youtubeUrl: 'javascript:alert(1)' }],
+      },
+    });
+    const { container } = render(<SongDetailModal isOpen initialValue="Unsafe Song" initialSongItemId={101} onClose={jest.fn()} />);
+    fireEvent.click(await screen.findByRole('button', { name: /Resources & Charts/i }));
+    expect(screen.getByText('Bad chart')).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Bad chart|Bad data|Watch on YouTube/i })).not.toBeInTheDocument();
+    for (const anchor of container.querySelectorAll('a')) {
+      expect(anchor.getAttribute('href')).not.toMatch(/^\s*(javascript|data):/i);
+    }
+  });
+
   it('opens search sidebar by default when no song is selected', async () => {
     render(
       <SongDetailModal

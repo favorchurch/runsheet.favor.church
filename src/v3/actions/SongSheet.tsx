@@ -5,16 +5,7 @@ import { Button, Dialog, Note, Spinner } from '@/v3/ui';
 import type { SongDetails } from '@/types/Song';
 import type { ServiceActionsApi } from './types';
 import { useLoad } from './useLoad';
-
-/** Only web links open from a song sheet: Rock content is free text. */
-export function safeHref(url: string): string | null {
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : null;
-  } catch {
-    return null;
-  }
-}
+import { safeHref } from '@/lib/safeHref';
 
 function Facts({ song, fallbackKey, fallbackBpm }: { song: Partial<SongDetails>; fallbackKey?: string; fallbackBpm?: string | number }) {
   const facts: Array<[string, string | undefined]> = [
