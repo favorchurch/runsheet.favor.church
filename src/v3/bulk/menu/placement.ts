@@ -4,6 +4,8 @@ export const MENU_GAP = 6;
 export const MENU_MARGIN = 8;
 /** The shortest a scrolling menu is made beside its cell: the icon row and one list row with the panel's padding. */
 export const MENU_MIN_HEIGHT = 80;
+/** One menu row with the panel's padding: the least a menu squeezed beside its cell is scrolled to have. */
+export const MENU_ROW_HEIGHT = 44;
 
 export interface Rect {
   top: number;
@@ -19,10 +21,15 @@ export interface MenuPlace {
   maxHeight?: number;
   /**
    * Set when neither side of the cell has MENU_MIN_HEIGHT of room: how far the cell must move up to make that room
-   * below it, or down to make it above it. Placed again after that scroll, the menu keeps clear of the cell; top,
-   * left and maxHeight here are only for when the page cannot scroll that far, and then overlap the cell.
+   * below it, or down to make it above it. Without that scroll the menu still keeps clear of the cell, in the little
+   * room of the roomier side.
    */
   scroll?: { below: number; above: number };
+  /**
+   * Set when the menu sits above its cell with a height of its own: where its bottom edge goes. Drawn from there, its
+   * padding and border grow away from the cell, also when the room is less than they take.
+   */
+  end?: number;
 }
 
 /**
@@ -44,17 +51,14 @@ export function placeMenu(cell: Rect, menu: { width: number; height: number }, v
       top: Math.max(MENU_MARGIN, Math.min(cell.top, view.height - MENU_MARGIN - menu.height)),
     };
   }
-  if (Math.max(below, above) >= MENU_MIN_HEIGHT) {
-    // A cell scrolled partly out of the window still keeps the menu inside it.
-    if (below >= above) {
-      const top = Math.max(MENU_MARGIN, cell.bottom + MENU_GAP);
-      return { left, top, maxHeight: view.height - MENU_MARGIN - top };
-    }
-    const bottom = Math.min(view.height - MENU_MARGIN, cell.top - MENU_GAP);
-    const maxHeight = bottom - MENU_MARGIN;
-    return { left, top: bottom - Math.min(menu.height, maxHeight), maxHeight };
+  const scroll = Math.max(below, above) < MENU_MIN_HEIGHT ? { scroll: { below: MENU_MIN_HEIGHT - below, above: MENU_MIN_HEIGHT - above } } : {};
+  // A cell scrolled partly out of the window still keeps the menu inside it. A side with no room at all gives the
+  // menu no height, just past the cell: never over it.
+  if (below >= above) {
+    const top = Math.max(MENU_MARGIN, cell.bottom + MENU_GAP);
+    return { left, top, maxHeight: Math.max(0, view.height - MENU_MARGIN - top), ...scroll };
   }
-  const maxHeight = Math.max(0, view.height - 2 * MENU_MARGIN);
-  const top = Math.min(cell.bottom + MENU_GAP, view.height - MENU_MARGIN - Math.min(menu.height, maxHeight));
-  return { left, top: Math.max(MENU_MARGIN, top), maxHeight, scroll: { below: MENU_MIN_HEIGHT - below, above: MENU_MIN_HEIGHT - above } };
+  const bottom = Math.min(view.height - MENU_MARGIN, cell.top - MENU_GAP);
+  const maxHeight = Math.max(0, bottom - MENU_MARGIN);
+  return { left, top: bottom - Math.min(menu.height, maxHeight), end: bottom, maxHeight, ...scroll };
 }
