@@ -111,9 +111,12 @@ describe('fixture registry', () => {
   });
 
   it('serves the contextual Runsheet tab renders N267-services, -upcoming, -live, -ended and the collapsed rails', () => {
-    const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed'];
+    const ids = ['N267-services', 'N267-upcoming', 'N267-live', 'N267-ended', 'N267-live-collapsed', 'N267-upcoming-collapsed', 'N356-roster-live', 'N356-services-live'];
     expect(Object.keys(n267Fixtures).sort()).toEqual([...ids].sort());
-    for (const id of ids) expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
+    for (const id of ids) {
+      expect(n267Fixtures[id]).toBeDefined();
+      expect(fixtureRegistry[id]).toBe(n267Fixtures[id]);
+    }
   });
 
   it('serves every Global render of the 286 coverage map as G286-<id>', () => {
