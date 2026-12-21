@@ -15,7 +15,7 @@ import sharp from 'sharp';
 import { DimensionMismatchError, comparePngBuffers } from './diff';
 import { compareFootprint, measureFootprint, type FootprintComparison } from './r7Footprint';
 import { R7_ALL_SCENES, R7_FOOTPRINT_SCENE, R7_REFERENCE_DIR, buildR7Targets, type R7Target } from './renders';
-import { R7_KNOWN_ROW_DELTAS, r7ToleranceFor } from './r7Tolerances';
+import { R7_KNOWN_ROW_DELTAS, R7_SONG_WRAP_PX, r7ToleranceFor } from './r7Tolerances';
 
 /** The design's evidence folder is <r7>/evidence: the rest of the stamped design sits beside it. */
 export const R7_DESIGN_DIR = join(R7_REFERENCE_DIR, '..');
@@ -260,7 +260,7 @@ export async function compareR7Capture(target: R7Target, capture: R7Capture, opt
     const bottom = maskFor(target, capture.dom)?.y;
     const [actual, reference] = await Promise.all([measureFootprint(capture.png, bottom), measureFootprint(refPng, bottom)]);
     const songRows = capture.dom.rows.flatMap((row, index) => (row.song ? [index] : []));
-    const footprint = compareFootprint(actual, reference, { songRows, knownRowDeltas: R7_KNOWN_ROW_DELTAS[target.size] });
+    const footprint = compareFootprint(actual, reference, { songRows, songWrapPx: R7_SONG_WRAP_PX[target.size], knownRowDeltas: R7_KNOWN_ROW_DELTAS[target.size] });
     return { record: { ...base, footprint, withinTolerance: footprint.ok }, diffPng: null, sideBySidePng: null };
   }
 

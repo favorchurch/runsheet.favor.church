@@ -128,6 +128,8 @@ export async function measureFootprint(png: Buffer, bottom?: number): Promise<Fo
 export interface FootprintOptions {
   /** Rows of the build's table that carry a song line, which the design makes taller by SONG_LINE_PX. */
   songRows: readonly number[];
+  /** What a song line that wraps to a second line adds beyond one line (R7 DESIGN W1 gives one line). Where the design wraps it, at tablet width. */
+  songWrapPx?: number;
   /** How far a measured edge or height may differ from the target and still be the same footprint. */
   slackPx?: number;
   /** Rows known to differ from the baseline, by row index: how much, and why. Listed in the comparison, not counted as a problem. */
@@ -136,6 +138,8 @@ export interface FootprintOptions {
 
 /** What a song line adds to a row (R7 DESIGN W1). */
 export const SONG_LINE_PX = 23;
+/** What the second line of a wrapped song adds: the design's tablet Grid scene has its Slow Songs row at 96px, the baseline's 55px row plus 23 plus this. */
+export const SONG_WRAP_LINE_PX = 18;
 /** The design's baseline header is 47px (a "View only" note under People), the build's is 44px (W1). */
 export const BASELINE_HEADER_PX = 47;
 export const BUILD_HEADER_PX = 44;
@@ -173,7 +177,7 @@ export function compareFootprint(actual: Footprint, reference: Footprint, option
     row,
     actual: actual.rowHeights[row],
     reference: reference.rowHeights[row],
-    allowed: options.songRows.includes(row) ? SONG_LINE_PX : 0,
+    allowed: options.songRows.includes(row) ? SONG_LINE_PX + (options.songWrapPx ?? 0) : 0,
     ...(options.knownRowDeltas?.[row] ? { known: options.knownRowDeltas[row].reason } : {}),
   }));
   if (rows < 3) problems.push('Only ' + rows + ' row rule(s) to compare');

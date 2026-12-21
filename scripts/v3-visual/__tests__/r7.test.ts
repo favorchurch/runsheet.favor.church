@@ -13,13 +13,14 @@ import {
   HEADER_RGB,
   RULE_RGB,
   SONG_LINE_PX,
+  SONG_WRAP_LINE_PX,
   compareFootprint,
   measureFootprint,
   type Footprint,
 } from '../r7Footprint';
 import { arg, assertSafeArtifactsDir, buildReportMarkdown, designFacts, ownDifferences, packArtifacts, parseManifest, type ReportInput } from '../r7Report';
 import { choosePort, devServerCommand, parsePort } from '../r7Server';
-import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_RATIOS, r7ToleranceFor } from '../r7Tolerances';
+import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_RATIOS, R7_SONG_WRAP_PX, r7ToleranceFor } from '../r7Tolerances';
 
 // The gallery routes are looked up by id.
 jest.mock('next/dynamic', () => ({ __esModule: true, default: () => () => null }));
@@ -123,6 +124,16 @@ describe('compareFootprint (DESIGN W1)', () => {
     // 55 + 23 = 78: 80 is two pixels too tall; a row that is shorter than the design's is wrong too.
     expect(compareFootprint(build({ rowHeights: [75, 75, 94, 80] }), reference, { songRows: [3] }).problems[0]).toContain('Row 4 is 80px');
     expect(compareFootprint(build({ rowHeights: [75, 75, 94, 50] }), reference, { songRows: [3] }).ok).toBe(false);
+  });
+
+  it('lets a song row that wraps be the second line taller, only where the size allows it, and only on a song row', () => {
+    const wrapped = build({ rowHeights: [75, 75, 94, 96] });
+    expect(compareFootprint(wrapped, reference, { songRows: [3], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(true);
+    expect(compareFootprint(wrapped, reference, { songRows: [3] }).problems[0]).toContain('Row 4 is 96px');
+    expect(compareFootprint(wrapped, reference, { songRows: [], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(false);
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94, 99] }), reference, { songRows: [3], songWrapPx: SONG_WRAP_LINE_PX }).ok).toBe(false);
+    expect(R7_SONG_WRAP_PX).toEqual({ mobile: 0, tablet: SONG_WRAP_LINE_PX, desktop: 0 });
+    expect(55 + SONG_LINE_PX + SONG_WRAP_LINE_PX).toBe(96);
   });
 
   it('holds a row without a song line to the design\'s height', () => {
@@ -439,9 +450,13 @@ describe('compareR7Capture masks', () => {
     }
   });
 
-  it('names the song wrap among the tablet causes only, with the defect raised for it', () => {
-    expect(R7_CAUSES.find((c) => c.id === 'song-wrap')).toMatchObject({ sizes: ['tablet'], defect: '201388' });
-    expect(r7ToleranceFor({ size: 'tablet', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).toContain('Steadfast / Key D');
-    expect(r7ToleranceFor({ size: 'desktop', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('Steadfast / Key D');
+  it('carries no cause for the song wrap T6 fixed (201388), and holds the tablet scenes to ratios measured without it', () => {
+    expect(R7_CAUSES.map((c) => c.id)).not.toContain('song-wrap');
+    expect(R7_CAUSES.map((c) => c.defect)).not.toContain('201388');
+    for (const size of ['mobile', 'tablet', 'desktop'] as const) {
+      expect(r7ToleranceFor({ size, scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('Steadfast / Key D');
+    }
+    // Before the fix the tablet scenes carried the wrap's 5% of the frame.
+    for (const [key, ratio] of Object.entries(R7_RATIOS)) if (key.startsWith('tablet-') && key !== 'tablet-drag-reorder' && key !== 'tablet-link-chip') expect(ratio).toBeLessThan(0.03);
   });
 });

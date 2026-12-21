@@ -19,7 +19,7 @@ touches:
 ---
 
 ## Decided
-The Bulk edit build (issue 351) is accepted against the Gold Stamped R7 design, not by eye. 30 designed scenes are compared with the design's own captures at 390x844, 820x1180 and 1440x900, from the local fixture routes /dev/v3/R7-<scene>. The 31st scene, Baseline, is today's Bulk edit and is read for footprint only (DESIGN W1): column rules equal, row heights equal except a row with a song line (up to 23px taller), header 44px against the baseline's 47px. It is never a pixel target.
+The Bulk edit build (issue 351) is accepted against the Gold Stamped R7 design, not by eye. 30 designed scenes are compared with the design's own captures at 390x844, 820x1180 and 1440x900, from the local fixture routes /dev/v3/R7-<scene>. The 31st scene, Baseline, is today's Bulk edit and is read for footprint only (DESIGN W1): column rules equal, row heights equal except a row with a song line (up to 23px taller, 41px where the song wraps at tablet width as the design does), header 44px against the baseline's 47px. It is never a pixel target.
 
 A tolerance is a record of a known difference, not an approval. A scene is held to 0.1% (anti-aliasing) unless r7Tolerances.ts lists it, and a listed scene carries the causes with their source files. The report lists every difference the shared causes do not account for as an open item. Each is fixed or goes back to Rico for a new stamp. Nobody widens a tolerance to make a run green.
 
@@ -33,7 +33,7 @@ The 102 browser checks of the design (R7/tools/checks.mjs) are a Playwright spec
 
 ## Watch out
 - Ratios are re-measured, not nudged, when the build changes: T6's song space, phone reveal and list margin fixes dropped them (tablet Selected cell 5.5% to about 1%). A change that moves a ratio up needs a named cause in R7_CAUSES: main's issue 362 shows a dash for an empty People cell where the design says "None", which is such a cause once this stack is on main.
-- The tablet Slow Songs row is still 79px against the design's 96px (the design wraps the song, the build does not). It is a listed cause with defect 201388, not a pass.
+- The tablet Slow Songs row was 79px against the design's 96px (the design wraps the song, the build did not): defect 201388. T6 A18 (letter-spacing: normal on the song button, Tailwind preflight had passed tbody's tightened tracking to buttons) fixed it, the cause is gone from R7_CAUSES, and the tablet ratios dropped from about 5% to under 1%. The footprint check lets a tablet song row be 41px taller (R7_SONG_WRAP_PX).
 - Port 8000 may already be taken by another run's dev server. The config does not kill it: set R7_PORT to run on another port (and R7_REUSE_SERVER=1 to use a server you started). Only stop servers you started.
 - A scene that edits a cell is captured by a stable screenshot, which can land inside the one-second "Saving" state. r7.ts waits for the header to say Saved (and for Live in the live-service scene) before it captures.
 - A scroll sent right after a tap on a phone is undone: the table brings the tapped cell into view a few frames later. Wait 300ms before scrolling in a check.

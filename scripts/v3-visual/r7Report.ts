@@ -211,7 +211,7 @@ export function buildReportMarkdown(input: ReportInput): string {
   }
   out.push('');
 
-  out.push('## Baseline footprint (DESIGN W1)', '', 'Column rules equal the design baseline\'s, row heights equal them except rows with a song line (up to 23px taller), and the header is 44px against the baseline\'s 47px (the "View only" note is gone). Rows are read above the footer band.', '');
+  out.push('## Baseline footprint (DESIGN W1)', '', 'Column rules equal the design baseline\'s, row heights equal them except rows with a song line (up to 23px taller, 41px where the song wraps as the design does at tablet width), and the header is 44px against the baseline\'s 47px (the "View only" note is gone). Rows are read above the footer band.', '');
   for (const r of footprint) {
     const f = r.footprint;
     if (!f) continue;
