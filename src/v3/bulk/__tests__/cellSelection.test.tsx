@@ -51,7 +51,7 @@ afterEach(async () => {
   // Leaving the grid with a cell open takes its history step back, which lands a moment later:
   // let it land before the next test opens a cell.
   cleanup();
-  await settle();
+  await waitFor(() => expect(window.history.state?.v3BulkCell).toBeUndefined());
 });
 
 describe('A1 one click selects, a second opens', () => {
@@ -111,7 +111,7 @@ describe('A1 one click selects, a second opens', () => {
     key(cellOf(detail('MC1')), 'F2');
     const editor = await editorOf('Detail, MC1');
     expect(editor).toHaveTextContent('Welcome and invite for prayer.');
-    expect(editor).toHaveFocus();
+    await waitFor(() => expect(editor).toHaveFocus());
     expect(window.getSelection()?.anchorNode?.textContent).toBe('Welcome and invite for prayer.');
     expect(window.getSelection()?.anchorOffset).toBe('Welcome and invite for prayer.'.length);
   });
@@ -356,15 +356,12 @@ describe('A3 Back closes an open cell and stays on Bulk edit', () => {
     key(cellOf(detail('MC1')), 'F2');
     await editorOf('Detail, MC1');
     expect(window.history.state).toEqual(expect.objectContaining({ v3BulkCell: true }));
-    await act(async () => {
-      window.history.back();
-      await new Promise((r) => setTimeout(r, 60));
-    });
-    expect(isOpen(detail('MC1'))).toBe(false);
+    act(() => window.history.back());
+    await waitFor(() => expect(isOpen(detail('MC1'))).toBe(false));
     expect(cellOf(detail('MC1'))).toHaveAttribute('data-selected');
     expect(grid()).toBeInTheDocument();
     expect(window.location.href).toBe(before);
-    expect(window.history.state?.v3BulkCell).toBeUndefined();
+    await waitFor(() => expect(window.history.state?.v3BulkCell).toBeUndefined());
   });
 
   it('does not stack a step per cell: moving the editor on keeps one, and closing it takes it back', async () => {
@@ -381,7 +378,7 @@ describe('A3 Back closes an open cell and stays on Bulk edit', () => {
     key(document.activeElement as HTMLElement, 'Escape');
     expect(back).toHaveBeenCalledTimes(1);
     await settle();
-    expect(window.history.state?.v3BulkCell).toBeUndefined();
+    await waitFor(() => expect(window.history.state?.v3BulkCell).toBeUndefined());
     expect(grid()).toBeInTheDocument();
   });
 });
@@ -394,10 +391,8 @@ describe('leaving Bulk edit with a cell open', () => {
     key(cellOf(detail('MC1')), 'F2');
     await editorOf('Detail, MC1');
     view.unmount();
-    await settle();
-    expect(back).toHaveBeenCalledTimes(1);
-    await settle();
-    expect(window.history.state?.v3BulkCell).toBeUndefined();
+    await waitFor(() => expect(back).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(window.history.state?.v3BulkCell).toBeUndefined());
   });
 
   it('leaves the step for a view that pushed its own entry as the grid went, so a late Back does not pop that view', async () => {
@@ -422,6 +417,8 @@ describe('leaving Bulk edit with a cell open', () => {
     await editorOf('Detail, MC1');
     window.history.pushState({}, '', '/services');
     view.unmount();
+    // The cleanup's step back waits a task: let it run while the page is still on the link's address.
+    await settle();
     expect(back).not.toHaveBeenCalled();
     window.history.replaceState(null, '', '/');
   });
@@ -438,8 +435,7 @@ describe('Back after Next replaces the entry state (review of #399)', () => {
     window.history.replaceState({ __NA: true }, '');
     key(editor, 'Escape');
     expect(back).toHaveBeenCalledTimes(1);
-    await settle();
-    expect(isOpen(detail('MC1'))).toBe(false);
+    await waitFor(() => expect(isOpen(detail('MC1'))).toBe(false));
   });
 });
 
@@ -457,12 +453,9 @@ describe('S4 Escape and reopening at once', () => {
     expect(await editorOf('Detail, MC1')).toBeInTheDocument();
     // It has its own step: one Back closes it.
     expect(window.history.state).toEqual(expect.objectContaining({ v3BulkCell: true }));
-    await act(async () => {
-      window.history.back();
-      await new Promise((r) => setTimeout(r, 60));
-    });
-    expect(isOpen(detail('MC1'))).toBe(false);
-    expect(window.history.state?.v3BulkCell).toBeUndefined();
+    act(() => window.history.back());
+    await waitFor(() => expect(isOpen(detail('MC1'))).toBe(false));
+    await waitFor(() => expect(window.history.state?.v3BulkCell).toBeUndefined());
   });
 
   it('keeps a Duration opened again straight after Escape', async () => {
