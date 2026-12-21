@@ -187,7 +187,7 @@
   background: var(--surface);
   text-align: left;
   font-weight: 400;
-  scroll-margin: calc(var(--touch) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) calc(var(--v3-bk-act) + var(--s3));
+  scroll-margin: calc(var(--touch) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) var(--v3-bk-act);
   cursor: text;
 }
 .v3 .v3-bk-grid .v3-bk-sticky {
@@ -257,6 +257,10 @@
   padding: var(--s2) var(--s3);
   line-height: 1.4;
   overflow-wrap: anywhere;
+}
+/* Bulleted and numbered lists in Bulk edit cells add no top margin so rows match the R7 design height. */
+.v3 .v3-bk-grid .runsheet-rich-text :is(ul, ol) {
+  margin-top: 0;
 }
 
 /*
@@ -489,7 +493,7 @@
   z-index: 2;
 }
 .v3 .v3-bk-grid[data-free] tbody :is(th, td) {
-  scroll-margin-left: var(--s3);
+  scroll-margin-left: 0;
 }
 /* The zoom pill and "Pin Activity" in the workspace bar, beside the layout switch. */
 .v3 .v3-wsbar .v3-wsbar-zoom {

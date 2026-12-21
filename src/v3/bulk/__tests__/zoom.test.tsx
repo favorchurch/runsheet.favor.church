@@ -492,9 +492,9 @@ describe('Zoom reaches what already reads the table\'s size', () => {
   });
 
   describe('a selected cell kept clear of Activity', () => {
-    const select = async () => {
+    const select = async (left = 100) => {
       Element.prototype.scrollIntoView = jest.fn();
-      cellLeft = 100;
+      cellLeft = left;
       wrap().scrollLeft = 500;
       const cell = table().querySelector('td[data-cell]') as HTMLElement;
       act(() => cell.focus());
@@ -506,12 +506,19 @@ describe('Zoom reaches what already reads the table\'s size', () => {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     });
 
-    it('is moved out from under Activity, which covers 440 of the screen at 200%', async () => {
+    it('is moved out from under Activity flush against it, which covers 440 of the screen at 200%', async () => {
       render(<Harness />);
       zoomAll(-25);
       await select();
-      // Activity ends at 440, the cell starts at 100: 440 + 12 - 100 further left.
-      expect(wrap().scrollLeft).toBe(500 - 352);
+      // Activity ends at 440, the cell starts at 100: 440 - 100 further left so it sits flush beside Activity.
+      expect(wrap().scrollLeft).toBe(500 - 340);
+    });
+
+    it('stays put when already flush against the pinned Activity column', async () => {
+      render(<Harness />);
+      zoomAll(-25);
+      await select(440);
+      expect(wrap().scrollLeft).toBe(500);
     });
 
     it('is left where it is once Activity is not pinned, since Activity covers nothing', async () => {

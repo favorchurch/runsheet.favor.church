@@ -25,10 +25,13 @@ describe('cell link model (issue 351 R3)', () => {
   it('parses valid web links, normalises bare domains, percent-encodes quotes, and rejects malformed or unsafe input', () => {
     expect(parseCellLink('https://docs.example.org/cue-sheet')).toEqual({ url: 'https://docs.example.org/cue-sheet' });
     expect(parseCellLink('example.org/notes')).toEqual({ url: 'https://example.org/notes' });
+    expect(parseCellLink('example.org:8080/cue')).toEqual({ url: 'https://example.org:8080/cue' });
     expect(parseCellLink('https://example.org/?q="test"')).toEqual({ url: 'https://example.org/?q=%22test%22' });
     expect(parseCellLink('mailto:team@example.org')).toEqual({ url: 'mailto:team@example.org' });
     expect(parseCellLink('')).toEqual({ url: '' });
     expect(parseCellLink('mailto:')).toEqual({ error: LINK_HINT });
+    expect(parseCellLink('.')).toEqual({ error: LINK_HINT });
+    expect(parseCellLink('foo.')).toEqual({ error: LINK_HINT });
     expect(parseCellLink('not a link')).toEqual({ error: LINK_HINT });
     expect(parseCellLink('localhost')).toEqual({ error: LINK_HINT });
     expect(parseCellLink('javascript:alert(1)')).toEqual({ error: LINK_HINT });
@@ -37,7 +40,10 @@ describe('cell link model (issue 351 R3)', () => {
   it('extracts the site name without www and filters unsafe href schemes', () => {
     expect(linkSiteName('https://www.example.org/path/to/doc')).toBe('example.org');
     expect(linkSiteName('https://docs.example.org/cue-sheet')).toBe('docs.example.org');
+    expect(linkSiteName('example.org:8080/cue')).toBe('example.org');
     expect(safeLinkHref('https://example.org')).toBe('https://example.org/');
+    expect(safeLinkHref('example.org:8080/cue')).toBe('https://example.org:8080/cue');
+    expect(safeLinkHref('mailto:')).toBeNull();
     expect(safeLinkHref('javascript:alert(1)')).toBeNull();
   });
 });
@@ -114,5 +120,39 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Escape' });
     fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(within(cell).getByRole('link', { name: 'Open example.org' })).toBeInTheDocument());
+  });
+
+  it('cancels the link field on Escape without saving and clears an existing link when submitted empty', async () => {
+    const save = jest.fn(ok);
+    const base = fixturePlan({ canEdit: true });
+    const linked = {
+      ...base,
+      activities: base.activities.map((a, i) =>
+        i === 2 ? { ...a, detail: embedCellUrl('<p>Final checks. Hosts to stations.</p>', 'https://example.org') } : a,
+      ),
+    };
+    render(<Harness plan={linked} save={save} />);
+
+    const cell = screen.getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }).closest('td')!;
+    fireEvent.doubleClick(cell);
+    await waitFor(() => expect(cell.querySelector('.ProseMirror')).toBeInTheDocument());
+
+    // Open link field and press Escape: closes the field, keeps the cell open, does not save.
+    fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
+    const input = screen.getByPlaceholderText(LINK_PLACEHOLDER);
+    fireEvent.change(input, { target: { value: 'https://other.example.org' } });
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByPlaceholderText(LINK_PLACEHOLDER)).not.toBeInTheDocument();
+    expect(cell.querySelector('.ProseMirror')).toBeInTheDocument();
+    expect(within(cell).getByRole('link', { name: 'Open example.org' })).toBeInTheDocument();
+    expect(save).not.toHaveBeenCalled();
+
+    // Open link field again and submit empty string: removes the existing link.
+    fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
+    const clearInput = screen.getByPlaceholderText(LINK_PLACEHOLDER);
+    fireEvent.change(clearInput, { target: { value: '' } });
+    fireEvent.keyDown(clearInput, { key: 'Enter' });
+    await waitFor(() => expect(within(cell).queryByRole('link', { name: 'Open example.org' })).not.toBeInTheDocument());
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ field: 'DESCRIPTION', value: '<p>Final checks. Hosts to stations.</p>' })));
   });
 });

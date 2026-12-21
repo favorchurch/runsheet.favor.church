@@ -36,12 +36,22 @@ export function SongLine({ songs, songItemId, readOnly, onOpen }: SongLineProps)
 
   return (
     <>
-      {shown.map((song) =>
-        readOnly || !onOpen ? (
-          <div key={song.id} className="v3-bk-song">
+      {shown.map((song) => {
+        const content = (
+          <>
             <MusicalNoteIcon aria-hidden="true" />
             <span className="v3-bk-song-t">{song.title}</span>
-            {song.key ? <span className="v3-bk-song-k">Key {song.key}</span> : null}
+            {song.key ? (
+              <>
+                {' '}
+                <span className="v3-bk-song-k">Key {song.key}</span>
+              </>
+            ) : null}
+          </>
+        );
+        return readOnly || !onOpen ? (
+          <div key={song.id} className="v3-bk-song">
+            {content}
           </div>
         ) : (
           <button
@@ -56,12 +66,10 @@ export function SongLine({ songs, songItemId, readOnly, onOpen }: SongLineProps)
               onOpen();
             }}
           >
-            <MusicalNoteIcon aria-hidden="true" />
-            <span className="v3-bk-song-t">{song.title}</span>
-            {song.key ? <span className="v3-bk-song-k">Key {song.key}</span> : null}
+            {content}
           </button>
-        ),
-      )}
+        );
+      })}
     </>
   );
 }
