@@ -58,6 +58,9 @@ describe('zoom model (issue 351 Z1, Z5)', () => {
     expect(activityAway(false, 176, 220)).toBe(false);
     expect(activityAway(false, 219, 220)).toBe(false);
     expect(activityAway(false, 220, 220)).toBe(true);
+    // Rounded scroll against a fractional width at a zoomed scale.
+    expect(activityAway(false, 220, 220.5)).toBe(true);
+    expect(activityAway(false, 219, 220.5)).toBe(false);
     expect(activityAway(false, 900, 220)).toBe(true);
   });
 

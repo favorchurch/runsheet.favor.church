@@ -5,6 +5,8 @@
 export const MAX_SCALE = 2;
 /** A table never goes smaller than this, however many columns it has. */
 const FLOOR_SCALE = 0.05;
+/** Scroll positions round to whole pixels while a zoomed column's width does not: half a pixel of Activity left is out of view. */
+const HALF_PIXEL = 0.5;
 /** Within this of 100% the table is at 100%: the pill never reads "100%" while showing. */
 const SNAP = 0.005;
 /** One notch of a mouse wheel can be a hundred pixels: a step is never more than this, a trackpad pinch is far below it. */
@@ -48,7 +50,7 @@ export function scrollAfterZoom(scroll: number, pointer: number, before: number,
 
 /** "Pin Activity" shows once the pin is off and Activity has scrolled fully out of view, not a sliver of it left (C21). */
 export function activityAway(pinned: boolean, scrollLeft: number, activityWidth: number): boolean {
-  return !pinned && scrollLeft >= activityWidth;
+  return !pinned && scrollLeft >= activityWidth - HALF_PIXEL;
 }
 
 export const percent = (scale: number): string => Math.round(scale * 100) + '%';
