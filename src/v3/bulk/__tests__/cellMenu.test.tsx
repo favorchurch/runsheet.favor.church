@@ -276,14 +276,24 @@ describe('M3 the menu never covers its cell', () => {
     }
     return state;
   };
-  /** The Sermon detail cell, 5 to 295 in the window before `scrolled()` moves it up. */
-  const tallCell = (scrolled: () => number) => {
+  /** The Sermon detail cell, `top` to `bottom` in the window before `scrolled()` moves it up. */
+  const tallCell = (scrolled: () => number, bottom = 295, top = 5) => {
     const cell = detail('Sermon');
     const real = Element.prototype.getBoundingClientRect;
     jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-      return this === cell ? ({ top: 5 - scrolled(), bottom: 295 - scrolled(), left: 10, right: 380, width: 370, height: 290 } as DOMRect) : real.call(this);
+      return this === cell ? ({ top: top - scrolled(), bottom: bottom - scrolled(), left: 10, right: 380, width: 370, height: bottom - top } as DOMRect) : real.call(this);
     });
     return cell;
+  };
+  /** The menu as drawn never meets the cell. */
+  const clear = (cell: HTMLElement) => {
+    const at = cell.getBoundingClientRect();
+    const style = menu()!.style;
+    const height = Math.min(400, parseFloat(style.maxHeight));
+    // A menu drawn up from its bottom edge, or down from its top.
+    const bottom = style.bottom ? window.innerHeight - parseFloat(style.bottom) : parseFloat(style.top) + height;
+    const top = style.bottom ? bottom - height : parseFloat(style.top);
+    expect(bottom <= at.top || top >= at.bottom).toBe(true);
   };
 
   it('scrolls a cell nearly as tall as the window to make room below it instead of covering it', async () => {
@@ -301,8 +311,9 @@ describe('M3 the menu never covers its cell', () => {
     fireEvent.scroll(document);
     await settle();
     expect(page.calls).toEqual([]);
-    // Placed again for where the cell is now.
-    expect(menu()).toHaveStyle({ top: '8px' });
+    // Placed again for where the cell is now: in the 31px left below it, not over it.
+    expect(menu()).toHaveStyle({ top: 295 - 40 + 6 + 'px', maxHeight: '31px' });
+    clear(cell);
   });
 
   it('scrolls the grid that holds the cell, not the page, when the grid can scroll that far', async () => {
@@ -324,18 +335,66 @@ describe('M3 the menu never covers its cell', () => {
     const cell = tallCell(() => wrap.at - 700);
     await openMenu(cell);
     // Above needs 80px and had 5 - 6 - 8 = -9: the cell goes down 89px and the menu ends 6px above it.
-    await waitFor(() => expect(menu()).toHaveStyle({ top: 5 + 89 - 6 - 80 + 'px', maxHeight: '80px' }));
+    await waitFor(() => expect(menu()).toHaveStyle({ bottom: 300 - (5 + 89 - 6) + 'px', maxHeight: '80px' }));
+    clear(cell);
     expect(wrap.at).toBe(700 - 89);
   });
 
-  it('stays inside the window without scrolling when nothing can scroll far enough', async () => {
+  it('scrolls inside the little room beside the cell, never over it, when nothing can scroll', async () => {
     shortWindow();
     render(<Harness />);
-    const page = scrolling(window.document.documentElement, 300 + 50, 20);
-    const cell = tallCell(() => page.at - 20);
+    const page = scrolling(window.document.documentElement, 300);
+    const cell = tallCell(() => page.at, 230);
     await openMenu(cell);
-    await waitFor(() => expect(menu()).toHaveStyle({ top: '8px', maxHeight: '284px' }));
+    // 300 - 8 - 230 - 6 = 56px below: under MENU_MIN_HEIGHT, at least a row.
+    await waitFor(() => expect(menu()).toHaveStyle({ top: 230 + 6 + 'px', maxHeight: '56px' }));
     expect(page.calls).toEqual([]);
+    clear(cell);
+  });
+
+  it('scrolls the cell for one row, its top past the window, when the free side is under a row and nothing scrolls far enough for more', async () => {
+    shortWindow();
+    render(<Harness />);
+    // The page goes up 40px at most: short of the 64px for MENU_MIN_HEIGHT below, enough for one row.
+    const page = scrolling(window.document.documentElement, 340);
+    const cell = tallCell(() => page.at, 270);
+    await openMenu(cell);
+    // 16px below, 44 - 16 = 28px of scroll: the cell's top goes to -23 and the menu gets its one row under it.
+    await waitFor(() => expect(menu()).toHaveStyle({ top: 270 - 28 + 6 + 'px', maxHeight: '44px' }));
+    expect(page.calls).toEqual([28]);
+    expect(cell.getBoundingClientRect().top).toBeLessThan(0);
+    clear(cell);
+    // Placed again on a resize, it does not scroll again.
+    fireEvent(window, new Event('resize'));
+    await settle();
+    expect(page.calls).toEqual([28]);
+    clear(cell);
+  });
+
+  it('scrolls the cell as far as it can when nothing goes the whole row, still beside it', async () => {
+    shortWindow();
+    render(<Harness />);
+    // 20px of page scroll for a 28px row deficit.
+    const page = scrolling(window.document.documentElement, 320);
+    const cell = tallCell(() => page.at, 270);
+    await openMenu(cell);
+    // 300 - 8 - 250 - 6 = 36px below once the cell is 20px up.
+    await waitFor(() => expect(menu()).toHaveStyle({ top: 250 + 6 + 'px', maxHeight: '36px' }));
+    expect(page.calls).toEqual([20]);
+    clear(cell);
+  });
+
+  it('scrolls the cell down for one row above it when that is the shorter scroll, drawing the menu up from above the cell', async () => {
+    shortWindow();
+    render(<Harness />);
+    // The grid is at its end (it cannot go up) and goes down 30px at most.
+    const wrap = scrolling(grid().closest<HTMLElement>('.v3-bk-wrap')!, 330, 30);
+    const cell = tallCell(() => wrap.at - 30, 298, 40);
+    await openMenu(cell);
+    // Above had 40 - 6 - 8 = 26px: 44 - 26 = 18px down, and the menu's bottom edge is 6px above the cell's top at 58.
+    await waitFor(() => expect(menu()).toHaveStyle({ bottom: 300 - 52 + 'px', maxHeight: '44px' }));
+    expect(wrap.calls).toEqual([-18]);
+    clear(cell);
   });
 });
 
