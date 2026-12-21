@@ -84,6 +84,7 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
     expect(reasons('desktop', 'fit-whole-table')).toContain('Fit zoom');
     expect(reasons('tablet', 'fit-whole-table')).toContain('Fit zoom');
     expect(reasons('tablet', 'grid')).not.toContain('Fit zoom');
+    expect(reasons('desktop', 'fit-whole-table')).toContain('#396');
     // The phone's Fit scene matches the design (0.15% measured), so it carries no Fit zoom cause.
     expect(reasons('mobile', 'fit-whole-table')).not.toContain('Fit zoom');
     expect(reasons('tablet', 'link-chip')).not.toContain('Song rows');

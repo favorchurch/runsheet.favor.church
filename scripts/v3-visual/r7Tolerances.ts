@@ -12,7 +12,7 @@ import { SONG_WRAP_LINE_PX } from './r7Footprint';
  * Every cause was measured in the browser on the fixture gallery, and each is in another task's files, so each is raised as an
  * out-of-scope defect. The scene causes of the first R7 run (defects 201562-201572) were fixed by T6 R16 (b94c476b) and the song
  * row height (201713) by T6 R19 (e107dfd5), and they are gone: their scenes fell to the size's Grid scene or below. One cause with a
- * defect is left, the Fit zoom scale (201804, owner T5), and it is not isolated to a line.
+ * defect is left, the Fit zoom scale (201804, owner T5, follow-up issue #396), and it is not isolated to a line.
  */
 export type R7Size = R7Target['size'];
 
@@ -51,8 +51,8 @@ export const R7_CAUSES: readonly R7Cause[] = [
     id: 'fit-row-drift',
     sizes: ['desktop', 'tablet'],
     scenes: ['fit-whole-table'],
-    reason: 'The Fit zoom scales the table a fraction less than the design\'s: rows above the MC2 row match to the pixel, and from it down the build is 1px higher (tablet last row border at y 750, the design 751; desktop MC2 row text 1px higher, row borders equal). It stayed the same when the song rows became exactly 96px (T6 R19), so it is the zoom scale and not the row height.',
-    source: 'the Fit zoom scale (T5), src/v3/bulk/layout.ts or the zoom controller',
+    reason: 'The Fit zoom scales the table a fraction less than the design\'s: rows above the MC2 row match to the pixel, and from it down the build is 1px higher (tablet last row border at y 750, the design 751; desktop MC2 row text 1px higher, row borders equal). It stayed the same when the song rows became exactly 96px (T6 R19), so it is the zoom scale and not the row height. Tracked in #396.',
+    source: 'the Fit zoom scale (T5), src/v3/bulk/layout.ts or the zoom controller; follow-up issue #396',
     defect: '201804',
   },
 ];
