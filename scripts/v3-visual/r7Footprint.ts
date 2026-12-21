@@ -164,6 +164,10 @@ export function compareFootprint(actual: Footprint, reference: Footprint, option
     if (!(Math.abs(edge.actual - edge.reference) <= slack)) problems.push('Column rule at x=' + edge.actual + ', the design at x=' + edge.reference);
   }
 
+  // Rows are read above the same line in both images, but a song line pushes the build's rows down and the 3px of header it saves
+  // pulls them up: one row more or less at the bottom is the same table. Two is a table that lost or gained rows.
+  if (actual.columnEdges.length > reference.columnEdges.length) problems.push('Column rules: ' + actual.columnEdges.length + ' in the build, ' + reference.columnEdges.length + ' in the design');
+  if (Math.abs(actual.rowHeights.length - reference.rowHeights.length) > 1) problems.push('Row rules: ' + actual.rowHeights.length + ' in the build, ' + reference.rowHeights.length + ' in the design');
   const rows = Math.min(actual.rowHeights.length, reference.rowHeights.length);
   const rowHeights = Array.from({ length: rows }, (_, row) => ({
     row,

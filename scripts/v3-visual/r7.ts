@@ -2,12 +2,12 @@
  * Design acceptance for Bulk edit (issue 351, R7): captures every R7 fixture scene at the design's three sizes
  * from the local /dev/v3 gallery, compares the 30 designed scenes to the design's own captures, and reads the
  * Baseline scene for footprint only. tests/bulk-r7/scenes.spec.ts drives it from Playwright;
- * `ts-node scripts/v3-visual/r7.ts report` turns what it wrote into the report and the Office artifacts.
+ * scripts/v3-visual/r7Report.ts (its header has the ts-node command) turns what it wrote into the report and the Office artifacts.
  *
  * The gallery is local only: V3_FIXTURE_GALLERY=1 outside production and off on Vercel (src/v3/fixtures/gallery/guard.ts),
  * so these captures never run against a Vercel deployment.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs';
 import { createHash } from 'crypto';
 import { join, resolve } from 'path';
 import type { Page } from 'playwright';
@@ -151,9 +151,19 @@ export function maskFor(target: R7Target, dom: R7Dom): R7Rect | null {
 }
 
 async function masked(png: Buffer, rect: R7Rect | null): Promise<Buffer> {
-  if (!rect || rect.width <= 0 || rect.height <= 0) return png;
-  const fill = await sharp({ create: { width: rect.width, height: rect.height, channels: 3, background: { r: 255, g: 0, b: 255 } } }).png().toBuffer();
+  if (!rect) return png;
+  // The band is the build's: on an image of another size it is cut to what that image holds, and the sizes are compared after.
+  const meta = await sharp(png).metadata();
+  const width = Math.min(rect.width, (meta.width ?? 0) - rect.x);
+  const height = Math.min(rect.height, (meta.height ?? 0) - rect.y);
+  if (width <= 0 || height <= 0) return png;
+  const fill = await sharp({ create: { width, height, channels: 3, background: { r: 255, g: 0, b: 255 } } }).png().toBuffer();
   return sharp(png).composite([{ input: fill, left: rect.x, top: rect.y }]).png().toBuffer();
+}
+
+/** Clears the results of an earlier run (scenes, checks, report): a run reports only what it captured. */
+export function clearR7Results(outDir: string = R7_OUT_DIR): void {
+  for (const name of ['scenes', 'checks', 'report.md', 'summary.json']) rmSync(join(outDir, name), { recursive: true, force: true });
 }
 
 /** One difference the design and the build are known to have, with where it comes from. */

@@ -1,11 +1,11 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'fs';
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
 import sharp from 'sharp';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { R7_ALL_SCENES, R7_FOOTPRINT_SCENE, R7_TARGET_SCENES, buildR7Targets } from '../renders';
-import { compareR7Capture, maskFor, r7ScenePasses, type R7Capture, type R7SceneRecord } from '../r7';
+import { clearR7Results, compareR7Capture, maskFor, r7ScenePasses, type R7Capture, type R7SceneRecord } from '../r7';
 import {
   BASELINE_HEADER_PX,
   BUILD_HEADER_PX,
@@ -17,7 +17,8 @@ import {
   measureFootprint,
   type Footprint,
 } from '../r7Footprint';
-import { buildReportMarkdown, designFacts, floorScene, ownDifferences, parseManifest, type ReportInput } from '../r7Report';
+import { arg, assertSafeArtifactsDir, buildReportMarkdown, designFacts, floorScene, ownDifferences, packArtifacts, parseManifest, type ReportInput } from '../r7Report';
+import { choosePort, devServerCommand, parsePort } from '../r7Server';
 import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_MOBILE_DETAIL_SCENES, R7_RATIOS, r7ToleranceFor } from '../r7Tolerances';
 
 // The gallery routes are looked up by id.
@@ -318,5 +319,124 @@ describe('R7 report', () => {
     expect(md).toContain('None of the tolerances below is an approval');
     expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% (grid) | 1.90% |');
     expect(buildReportMarkdown({ ...input, facts: { ...input.facts, manifestMatchesStamp: false, referencesMismatched: ['a.png'] } })).toContain('**not the stamped revision');
+  });
+});
+
+describe('footprint row and column counts', () => {
+  const reference: Footprint = { tableLeft: 231, headerTop: 136, headerHeight: BASELINE_HEADER_PX, columnEdges: [367, 607], rowEdges: [316, 391, 485, 540, 595, 670], rowHeights: [75, 75, 94, 55, 55, 75] };
+  const build = (patch: Partial<Footprint>): Footprint => ({ ...reference, headerHeight: BUILD_HEADER_PX, ...patch });
+
+  it('flags a column rule the design does not have', () => {
+    expect(compareFootprint(build({ columnEdges: [367, 607, 700] }), reference, { songRows: [] }).problems).toEqual(['Column rules: 3 in the build, 2 in the design']);
+  });
+
+  it('allows one row more or less at the bottom and flags a table that lost or gained more', () => {
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94, 55, 55, 75, 55] }), reference, { songRows: [] }).ok).toBe(true);
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94, 55, 55] }), reference, { songRows: [] }).ok).toBe(true);
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94] }), reference, { songRows: [] }).problems).toEqual(['Row rules: 3 in the build, 6 in the design']);
+    expect(compareFootprint(build({ rowHeights: [75, 75, 94, 55, 55, 75, 55, 55] }), reference, { songRows: [] }).problems).toEqual(['Row rules: 8 in the build, 6 in the design']);
+  });
+});
+
+describe('R7 results folders', () => {
+  it('clears the results of an earlier run and nothing else', () => {
+    const out = mkdtempSync(join(tmpdir(), 'r7-out-'));
+    for (const dir of ['scenes', 'checks']) {
+      mkdirSync(join(out, dir));
+      writeFileSync(join(out, dir, 'old.json'), '[]');
+    }
+    writeFileSync(join(out, 'report.md'), 'old');
+    writeFileSync(join(out, 'keep.txt'), 'mine');
+    clearR7Results(out);
+    expect(readdirSync(out)).toEqual(['keep.txt']);
+    rmSync(out, { recursive: true });
+  });
+
+  it('refuses to clear a folder that holds the results, the repo or the working directory', () => {
+    const out = '/tmp/work/.scratch/bulk-r7';
+    expect(() => assertSafeArtifactsDir(out, out, '/tmp/work')).toThrow('Refusing to clear');
+    expect(() => assertSafeArtifactsDir('/tmp/work/.scratch', out, '/tmp/work')).toThrow('holds');
+    expect(() => assertSafeArtifactsDir('/tmp/work', out, '/tmp/work')).toThrow('holds');
+    expect(() => assertSafeArtifactsDir(join(out, 'scenes'), out, '/tmp/work')).toThrow('inside the results folder');
+    expect(() => assertSafeArtifactsDir(process.cwd(), out, '/tmp/work')).toThrow('holds');
+    expect(() => assertSafeArtifactsDir('/tmp/work/OFFICE_ARTIFACTS', out, '/tmp/work')).not.toThrow();
+  });
+
+  it('packArtifacts does not delete the results it reads when it is pointed at them', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'r7-pack-'));
+    mkdirSync(join(out, 'scenes'));
+    writeFileSync(join(out, 'scenes', 'desktop-grid.actual.png'), 'x');
+    await expect(packArtifacts(out, out, [], '', {}, [])).rejects.toThrow('Refusing to clear');
+    expect(existsSync(join(out, 'scenes', 'desktop-grid.actual.png'))).toBe(true);
+    rmSync(out, { recursive: true });
+  });
+
+  it('packs a scene that has no image at all as a labelled tile instead of failing the run', async () => {
+    const out = mkdtempSync(join(tmpdir(), 'r7-pack-'));
+    const artifacts = mkdtempSync(join(tmpdir(), 'r7-art-'));
+    const empty: R7SceneRecord = {
+      id: 'R7-grid', scene: 'grid', size: 'desktop', viewport: '1x1@1x', routeId: 'R7-grid', refFile: 'none.png', kind: 'compared', status: 'error', httpStatus: null, pageErrors: [], overflowX: null,
+      diffRatio: null, meanAbsDiff: null, maxChannelDiff: null, sizeMismatch: false, tolerance: null, maskedShare: 0, withinTolerance: null, footprint: null, rows: [], columns: [], error: 'boom',
+    };
+    const packed = await packArtifacts(out, join(artifacts, 'pack'), [empty], 'report', {}, [], join(out, 'no-references'));
+    expect(packed.files.map((f) => f.name)).toEqual(expect.arrayContaining(['report.md', 'summary.json', 'checks.json', 'desktop-grid-to-grid.png']));
+    rmSync(out, { recursive: true });
+    rmSync(artifacts, { recursive: true });
+  });
+
+  it('needs a directory after a flag', () => {
+    expect(arg('--out', ['--out', 'here'])).toBe('here');
+    expect(arg('--out', [])).toBeUndefined();
+    expect(() => arg('--out', ['--out'])).toThrow('needs a directory');
+    expect(() => arg('--out', ['--out', '--artifacts', 'x'])).toThrow('needs a directory');
+  });
+});
+
+describe('R7 dev server', () => {
+  it('serves on 8000 when it is free and on the port the probe finds when it is not', () => {
+    expect(choosePort({}, (preferred) => preferred)).toBe(8000);
+    expect(choosePort({}, () => 51234)).toBe(51234);
+  });
+
+  it('takes R7_PORT first, and reuses 8000 when told to reuse a server without a port', () => {
+    const never = () => {
+      throw new Error('probed');
+    };
+    expect(choosePort({ R7_PORT: '8123' }, never)).toBe(8123);
+    expect(choosePort({ R7_REUSE_SERVER: '1' }, never)).toBe(8000);
+    expect(choosePort({ R7_REUSE_SERVER: '1', R7_PORT: '9001' }, never)).toBe(9001);
+  });
+
+  it('rejects a port that is not one', () => {
+    for (const bad of ['abc', '', '0', '70000', '80.5', '-1']) expect(() => parsePort(bad)).toThrow('R7_PORT');
+    expect(parsePort('8000')).toBe(8000);
+  });
+
+  it('runs pnpm dev on 8000 and never clears .next for another port', () => {
+    expect(devServerCommand(8000)).toBe('pnpm dev');
+    expect(devServerCommand(51234)).toBe('pnpm exec next dev --turbopack -p 51234');
+    expect(devServerCommand(51234)).not.toContain('rm ');
+  });
+});
+
+describe('compareR7Capture masks', () => {
+  it('reports a reference of another shape as a size mismatch, not a crash, when the footer band reaches past it', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'r7-mask-'));
+    const target = buildR7Targets(['grid']).find((t) => t.size === 'desktop')!;
+    writeFileSync(join(dir, target.refFile), await sharp({ create: { width: 1440, height: 500, channels: 3, background: '#fff' } }).png().toBuffer());
+    const png = await sharp({ create: { width: 1440, height: 900, channels: 3, background: '#fff' } }).png().toBuffer();
+    const dom = { wrap: { x: 240, y: 117, width: 1200, height: 700 }, footTop: 600, rows: [], columns: [] };
+    const { record } = await compareR7Capture(target, { png, httpStatus: 200, pageErrors: [], overflowX: 0, dom }, { referenceDir: dir });
+    expect(record.status).toBe('ok');
+    expect(record.sizeMismatch).toBe(true);
+    expect(record.withinTolerance).toBe(false);
+    rmSync(dir, { recursive: true });
+  });
+
+  it('names the list margin among the tablet causes with its defect', () => {
+    const cause = R7_CAUSES.find((c) => c.id === 'list-margin');
+    expect(cause).toMatchObject({ sizes: ['tablet'], defect: '201058' });
+    expect(r7ToleranceFor({ size: 'tablet', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).toContain('margin 0.15em');
+    expect(r7ToleranceFor({ size: 'desktop', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('margin 0.15em');
   });
 });

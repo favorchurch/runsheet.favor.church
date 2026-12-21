@@ -10,7 +10,7 @@
  */
 import { execFileSync } from 'child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs';
-import { join, resolve } from 'path';
+import { join, resolve, sep } from 'path';
 import sharp from 'sharp';
 import { R7_ALL_SCENES, R7_REFERENCE_DIR, R7_SIZES, R7_TARGET_SCENES, buildR7Targets } from './renders';
 import {
@@ -244,6 +244,7 @@ export function buildReportMarkdown(input: ReportInput): string {
 // ---- Office artifacts
 
 const HEADER = 22;
+const MIN_TILE_WIDTH = 240;
 const TILE_HEIGHT = 380;
 const GAP = 10;
 const PER_SHEET: Record<Size, { cols: number; rows: number }> = { mobile: { cols: 4, rows: 4 }, tablet: { cols: 3, rows: 4 }, desktop: { cols: 1, rows: 4 } };
@@ -261,7 +262,8 @@ async function tile(record: R7SceneRecord, dir: string, refDir: string): Promise
   const target = buildR7Targets([record.scene]).find((t) => t.size === record.size)!;
   const panels = [join(refDir, target.refFile), join(dir, key + '.actual.png'), join(dir, key + '.diff.png')].filter((p) => existsSync(p));
   const images = await Promise.all(panels.map((p) => sharp(p).resize({ height: TILE_HEIGHT }).png().toBuffer({ resolveWithObject: true })));
-  const width = images.reduce((n, i) => n + i.info.width, 0) + GAP * (images.length - 1);
+  // A scene with no image at all (it errored, and the design's capture is missing) still gets a tile with its label.
+  const width = Math.max(MIN_TILE_WIDTH, images.reduce((n, i) => n + i.info.width, 0) + GAP * Math.max(0, images.length - 1));
   const text = record.scene + ' · ' + record.size + ' · ' + (record.kind === 'footprint' ? 'footprint ' + (record.withinTolerance ? 'matches' : 'DIFFERS') : pct(record.diffRatio) + ' of ' + pct(record.tolerance?.ratio ?? null) + (record.withinTolerance ? '' : ' OVER'));
   let left = 0;
   const composites = images.map((i) => {
@@ -282,6 +284,7 @@ export interface PackResult {
 
 /** Contact sheets (design | build | difference) of every scene, then report.md, summary.json and checks.json: at most OFFICE_MAX_FILES files. */
 export async function packArtifacts(outDir: string, artifactsDir: string, records: R7SceneRecord[], reportMd: string, summary: unknown, checks: CheckResult[], refDir: string = R7_REFERENCE_DIR): Promise<PackResult> {
+  assertSafeArtifactsDir(artifactsDir, outDir);
   rmSync(artifactsDir, { recursive: true, force: true });
   mkdirSync(artifactsDir, { recursive: true });
   const dir = r7SceneDir(outDir);
@@ -318,9 +321,22 @@ export async function packArtifacts(outDir: string, artifactsDir: string, record
   return { files };
 }
 
-function arg(name: string, argv: string[]): string | undefined {
+export function arg(name: string, argv: string[]): string | undefined {
   const i = argv.indexOf(name);
-  return i >= 0 ? argv[i + 1] : undefined;
+  if (i < 0) return undefined;
+  const value = argv[i + 1];
+  if (!value || value.startsWith('--')) throw new Error(name + ' needs a directory');
+  return value;
+}
+
+/** The folder packArtifacts clears must be a place of its own: never the results it reads, the repo, the working directory or a parent of any. */
+export function assertSafeArtifactsDir(artifactsDir: string, outDir: string, repoRoot: string = resolve(__dirname, '../..')): void {
+  const target = resolve(artifactsDir);
+  const contains = (parent: string, child: string) => child === parent || child.startsWith(parent + sep);
+  for (const protectedDir of [resolve(outDir), resolve(repoRoot), resolve(process.cwd())]) {
+    if (contains(target, protectedDir)) throw new Error('Refusing to clear ' + target + ': it holds ' + protectedDir);
+  }
+  if (contains(resolve(outDir), target)) throw new Error('Refusing to clear ' + target + ': it is inside the results folder ' + resolve(outDir));
 }
 
 export async function main(argv: string[] = process.argv.slice(2)): Promise<void> {

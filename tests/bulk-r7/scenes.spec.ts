@@ -7,7 +7,7 @@ import { R7_OUT_DIR } from './support';
  * The 31 scenes of the Bulk edit design at 390x844, 820x1180 and 1440x900, captured from the fixture routes
  * (/dev/v3/R7-<scene>) and compared with the design's own captures. The 30 designed scenes are compared as targets, pixel by
  * pixel with the tolerance the report records. Baseline (today's Bulk edit) is read for footprint only (DESIGN W1).
- * Each scene's record and images go to <out>/scenes; `pnpm exec ts-node scripts/v3-visual/r7Report.ts` turns them into the report.
+ * Each scene's record and images go to <out>/scenes; scripts/v3-visual/r7Report.ts (the ts-node command is in its header) turns them into the report.
  */
 test.describe('Bulk edit R7 scenes', () => {
   for (const size of Object.keys(R7_SIZES) as Array<keyof typeof R7_SIZES>) {

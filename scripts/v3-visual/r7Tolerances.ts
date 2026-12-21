@@ -51,6 +51,14 @@ export const R7_CAUSES: readonly R7Cause[] = [
     defect: '201057',
   },
   {
+    id: 'list-margin',
+    sizes: ['tablet'],
+    reason:
+      'A Detail cell with a bulleted list is 3px taller than the design\'s: .runsheet-rich-text ul takes margin 0.15em (2.4px) above the list. At 820px that is the MC2 row, 118px against 115px, and every row under it sits 3px lower.',
+    source: 'the shared .runsheet-rich-text list rule (R7_KNOWN_ROW_DELTAS carries the row)',
+    defect: '201058',
+  },
+  {
     id: 'footer-band',
     sizes: ['desktop', 'tablet'],
     reason: 'Issue 360 made the footer band under the table taller than the one the design was drawn on. It is left out of both images (maskFor in r7.ts).',
