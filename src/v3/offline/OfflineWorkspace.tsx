@@ -683,11 +683,8 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       );
     } else if (restorable && restorable.length > 0) {
       strip = (
-        <AlertStrip action="Restore unsaved changes" onAction={restoreEdits}>
-          {restorable.length === 1 ? '1 change' : `${restorable.length} changes`} you made here earlier did not finish saving.{' '}
-          <button type="button" className="v3-sync-btn" onClick={discardEdits}>
-            Discard
-          </button>
+        <AlertStrip action="Restore unsaved changes" onAction={restoreEdits} secondaryAction="Discard" onSecondaryAction={discardEdits}>
+          {restorable.length === 1 ? '1 change' : `${restorable.length} changes`} you made here earlier did not finish saving.
         </AlertStrip>
       );
     }

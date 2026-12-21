@@ -12,3 +12,7 @@ export const offlineFixtures: Record<string, ComponentType> = {
   M27: dynamic(() => screens().then((m) => m.M27ReconcileFailed)),
   M28: dynamic(() => screens().then((m) => m.M28AccessChanged)),
 };
+
+export const u318Fixtures: Record<string, ComponentType> = {
+  'U318-unsaved-strip': dynamic(() => screens().then((m) => m.U318UnsavedStrip)),
+};
