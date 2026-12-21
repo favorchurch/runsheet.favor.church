@@ -18,9 +18,9 @@ import {
   measureFootprint,
   type Footprint,
 } from '../r7Footprint';
-import { arg, assertSafeArtifactsDir, buildReportMarkdown, designFacts, ownDifferences, packArtifacts, parseManifest, type ReportInput } from '../r7Report';
+import { R7_OWN_DIFFERENCE, arg, assertSafeArtifactsDir, buildReportMarkdown, designFacts, ownDifferences, packArtifacts, parseManifest, type ReportInput } from '../r7Report';
 import { choosePort, devServerCommand, parsePort } from '../r7Server';
-import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_RATIOS, R7_SONG_WRAP_PX, r7ToleranceFor } from '../r7Tolerances';
+import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_RATIOS, R7_SONG_WRAP_PX, r7SceneCauses, r7ToleranceFor } from '../r7Tolerances';
 
 // The gallery routes are looked up by id.
 jest.mock('next/dynamic', () => ({ __esModule: true, default: () => () => null }));
@@ -52,6 +52,37 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
     // A scene nobody listed is held to anti-aliasing noise.
     expect(r7ToleranceFor({ size: 'desktop', scene: 'not-a-scene' })).toEqual({ ratio: 0.001, notes: [] });
     for (const cause of R7_CAUSES) expect(cause.source).not.toBe('');
+  });
+
+  it('states a measured cause, with a source and a defect, for every scene that differs beyond the Grid scene at its size (no unexplained difference, A20)', () => {
+    const ids = R7_CAUSES.map((c) => c.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const defects = R7_CAUSES.flatMap((c) => (c.defect ? [c.defect] : []));
+    expect(new Set(defects).size).toBe(defects.length);
+    for (const cause of R7_CAUSES) {
+      expect(cause.reason.length).toBeGreaterThan(20);
+      expect(cause.source).not.toBe('');
+      // A cause that names scenes names scenes the gallery has, and a defect is a plain id.
+      for (const scene of cause.scenes ?? []) expect(R7_TARGET_SCENES).toContain(scene);
+      if (cause.scenes) expect(cause.defect).toMatch(/^\d{6}$/);
+    }
+    // The scenes above the Grid scene by the margin the report lists as "differences the shared causes do not account for".
+    for (const [key, ratio] of Object.entries(R7_RATIOS)) {
+      const [size, ...rest] = key.split('-');
+      const scene = rest.join('-');
+      if (ratio - R7_RATIOS[size + '-grid'] <= R7_OWN_DIFFERENCE) continue;
+      expect(r7SceneCauses({ size: size as 'mobile', scene }).length).toBeGreaterThan(0);
+    }
+  });
+
+  it('puts a scene cause on the scene and size it names and no other', () => {
+    const reasons = (size: 'mobile' | 'tablet' | 'desktop', scene: string) => r7ToleranceFor({ size, scene }).notes.map((n) => n.reason).join(' ');
+    expect(reasons('mobile', 'drag-reorder')).toContain('lifted row');
+    expect(reasons('mobile', 'grid')).not.toContain('lifted row');
+    expect(reasons('mobile', 'song-search')).toContain('Song sheet');
+    // The song sheet is the same height as the design's at desktop width.
+    expect(reasons('desktop', 'song-search')).not.toContain('Song sheet');
+    expect(r7SceneCauses({ size: 'desktop', scene: 'grid' })).toEqual([]);
   });
 });
 
@@ -305,6 +336,7 @@ describe('R7 report', () => {
     const records: R7SceneRecord[] = [
       record('desktop', 'grid', 0.002),
       record('desktop', 'drag-reorder', 0.021, { withinTolerance: false }),
+      record('desktop', 'conflict', 0.03),
       record('desktop', 'baseline', null, { withinTolerance: true }),
     ];
     const input: ReportInput = {
@@ -319,13 +351,16 @@ describe('R7 report', () => {
     const md = buildReportMarkdown(input);
     expect(md).toContain('`abc123`');
     expect(md).toContain('the stamped revision');
-    expect(md).toContain('Scenes captured: 3 of 93');
+    expect(md).toContain('Scenes captured: 4 of 93');
     expect(md).toContain('| drag-reorder | 2.10% | 3.10% | **no** |');
     expect(md).toContain('| baseline (footprint) | n/a | n/a | yes |');
     expect(md).toContain('1 of 2 results pass; 2 expected');
     expect(md).toContain('Failed: two');
     expect(md).toContain('None of the tolerances below is an approval');
-    expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% | 1.90% |');
+    // Each scene of its own difference names its cause and defect, and one with none says so.
+    expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% | 1.90% | lifted-row (defect:201562) |');
+    expect(md).toContain('| conflict | desktop | 3.00% | 0.20% | 2.80% | **none stated** |');
+    expect(md).toContain('- **lifted-row** (drag-reorder at mobile, tablet, desktop).');
     expect(buildReportMarkdown({ ...input, facts: { ...input.facts, manifestMatchesStamp: false, referencesMismatched: ['a.png'] } })).toContain('**not the stamped revision');
   });
 });

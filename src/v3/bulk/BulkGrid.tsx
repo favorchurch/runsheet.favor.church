@@ -948,7 +948,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           sticky && 'v3-bk-sticky v3-bk-title',
           emphasis === 'hit' && 'v3-bk-hit',
           emphasis === 'dim' && 'v3-bk-dim',
-          editing && selColumn?.key === column.key && 'v3-bk-colf',
+          (editing || drag) && selColumn?.key === column.key && 'v3-bk-colf',
         )}
       >
         {column.label}

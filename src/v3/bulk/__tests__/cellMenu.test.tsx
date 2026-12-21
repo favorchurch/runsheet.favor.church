@@ -528,14 +528,18 @@ describe('R1 drag a row by its grip', () => {
     render(<Harness actions={actions} />);
     layRows();
     const before = titles();
+    const activityHead = () => [...grid().querySelectorAll('thead th')].find((th) => th.textContent?.startsWith('Activity'))!;
     pointer(grip(2), 'pointerdown', { y: 190 });
     expect(rowEl(2)).toHaveAttribute('data-lifted');
     expect(activityCell(2)).toHaveAttribute('data-selected');
+    // The design keeps the selected column's header underline while the row is lifted.
+    expect(activityHead()).toHaveClass('v3-bk-colf');
     pointer(grip(2), 'pointermove', { y: 100 + 4 * 60 + 30 });
     expect(rowEl(5)).toHaveAttribute('data-drop', 'after');
     expect(grid().querySelectorAll('[data-drop]')).toHaveLength(1);
     pointer(grip(2), 'pointerup', { y: 100 + 4 * 60 + 30 });
     expect(grid().querySelector('[data-lifted], [data-drop]')).toBeNull();
+    expect(activityHead()).not.toHaveClass('v3-bk-colf');
     await waitFor(() => expect(titles()[4]).toBe('All-In Huddle'));
     expect(actions.moveActivity).toHaveBeenCalledTimes(3);
     expect(actions.moveActivity).toHaveBeenCalledWith({ itemId: PLAN.activities[1].id, direction: 'down' });

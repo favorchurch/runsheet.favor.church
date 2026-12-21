@@ -23,7 +23,7 @@ import {
   sha256File,
   type R7SceneRecord,
 } from './r7';
-import { R7_CAUSES, R7_KNOWN_ROW_DELTAS } from './r7Tolerances';
+import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, r7SceneCauses } from './r7Tolerances';
 
 export const OFFICE_MAX_FILES = 24;
 export const OFFICE_MAX_BYTES = 10 * 1024 * 1024;
@@ -180,7 +180,8 @@ export function buildReportMarkdown(input: ReportInput): string {
 
   out.push('## Where the differences come from', '');
   for (const cause of R7_CAUSES) {
-    out.push('- **' + cause.id + '** (' + cause.sizes.join(', ') + '). ' + cause.reason + ' Source: ' + cause.source + '.' + (cause.defect ? ' Raised as defect:' + cause.defect + '.' : ''));
+    const where = cause.scenes ? cause.scenes.join(', ') + ' at ' : 'every listed scene at ';
+    out.push('- **' + cause.id + '** (' + where + cause.sizes.join(', ') + '). ' + cause.reason + ' Source: ' + cause.source + '.' + (cause.defect ? ' Raised as defect:' + cause.defect + '.' : ''));
   }
   out.push('');
 
@@ -202,12 +203,15 @@ export function buildReportMarkdown(input: ReportInput): string {
   if (own.length === 0) out.push('None: every scene is within ' + pct(R7_OWN_DIFFERENCE, 1) + ' of the Grid scene at its size, which holds the shared causes.');
   else {
     out.push(
-      'These scenes differ from the design by more than ' + pct(R7_OWN_DIFFERENCE, 1) + ' above the Grid scene at their size, which carries the shared causes. They have a difference of their own that is not yet attributed. Each is an open item: fix it, or it goes back to Rico for a new stamp.',
+      'These scenes differ from the design by more than ' + pct(R7_OWN_DIFFERENCE, 1) + ' above the Grid scene at their size, which carries the shared causes. Each has a cause of its own, measured in the browser, and the defect raised for it. Each is an open item: fix it, or it goes back to Rico for a new stamp.',
       '',
-      '| Scene | Size | Difference | Grid scene | Over |',
-      '|---|---|---|---|---|',
+      '| Scene | Size | Difference | Grid scene | Over | Cause (defect) |',
+      '|---|---|---|---|---|---|',
     );
-    for (const { record, floor, over } of own) out.push('| ' + record.scene + ' | ' + record.size + ' | ' + pct(record.diffRatio) + ' | ' + pct(floor) + ' | ' + pct(over) + ' |');
+    for (const { record, floor, over } of own) {
+      const causes = r7SceneCauses(record).map((c) => c.id + (c.defect ? ' (defect:' + c.defect + ')' : ''));
+      out.push('| ' + record.scene + ' | ' + record.size + ' | ' + pct(record.diffRatio) + ' | ' + pct(floor) + ' | ' + pct(over) + ' | ' + (causes.length ? causes.join(', ') : '**none stated**') + ' |');
+    }
   }
   out.push('');
 
