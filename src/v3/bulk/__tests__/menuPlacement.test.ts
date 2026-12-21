@@ -69,13 +69,24 @@ describe('M3 the cell menu never covers its cell', () => {
     expect(above.top + Math.min(tall.height, above.maxHeight!)).toBe(101 - MENU_GAP);
   });
 
-  it('stays inside the window when no side of a very tall cell has room', () => {
+  it('asks to scroll a very tall cell to make room, and then keeps clear of it inside the window', () => {
     const view = { width: 390, height: 300 };
     const tall = { width: 228, height: 700 };
-    for (const cell of [cellAt(5, 10, 290, 370), cellAt(-50, 10, 450, 370)]) {
+    const shift = (cell: Rect, by: number) => ({ ...cell, top: cell.top - by, bottom: cell.bottom - by });
+    for (const cell of [cellAt(5, 10, 290, 370), cellAt(-50, 10, 450, 370), cellAt(20, 10, 260, 370)]) {
       const place = placeMenu(cell, tall, view);
-      expect(place.maxHeight).toBe(view.height - 2 * MENU_MARGIN);
-      expect(place.top).toBe(MENU_MARGIN);
+      expect(place.scroll).toBeDefined();
+      // Still inside the window when the page cannot scroll.
+      expect(place.top).toBeGreaterThanOrEqual(MENU_MARGIN);
+      expect(place.top + Math.min(tall.height, place.maxHeight!)).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+      for (const moved of [shift(cell, place.scroll!.below), shift(cell, -place.scroll!.above)]) {
+        const after = placeMenu(moved, tall, view);
+        expect(after.scroll).toBeUndefined();
+        expect(after.maxHeight).toBeGreaterThanOrEqual(MENU_MIN_HEIGHT);
+        expect(covers(moved, after, tall)).toBe(false);
+        expect(after.top).toBeGreaterThanOrEqual(MENU_MARGIN);
+        expect(after.top + Math.min(tall.height, after.maxHeight!)).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+      }
     }
   });
 
@@ -106,6 +117,11 @@ describe('M3 the cell menu never covers its cell', () => {
         if (room >= MENU_MIN_HEIGHT) {
           expect(place.maxHeight).toBeGreaterThanOrEqual(MENU_MIN_HEIGHT);
           expect(covers(cell, place, tall)).toBe(false);
+        } else {
+          expect(place.scroll!.below).toBeGreaterThan(0);
+          expect(place.scroll!.above).toBeGreaterThan(0);
+          const moved = { ...cell, top: cell.top - place.scroll!.below, bottom: cell.bottom - place.scroll!.below };
+          expect(covers(moved, placeMenu(moved, tall, view), tall)).toBe(false);
         }
       }
     }
