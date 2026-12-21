@@ -98,6 +98,8 @@ describe('P1 the People cell opens one labelled chip row per person column', () 
     render(<Harness plan={PLAN} services={services} />);
     expect(huddle()).toHaveTextContent('Mara Santos');
     expect(cellAt(2)).toHaveTextContent('None');
+    // The one empty marker (#362): a muted dash, with "None" kept for screen readers.
+    expect(cellAt(2).querySelector('.v3-muted[aria-hidden="true"]')).toHaveTextContent('–');
   });
 });
 
