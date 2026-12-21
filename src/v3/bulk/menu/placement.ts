@@ -17,14 +17,19 @@ export interface MenuPlace {
   left: number;
   /** Set when the menu fits on neither side of its cell: it scrolls inside this height. */
   maxHeight?: number;
+  /**
+   * Set when neither side of the cell has MENU_MIN_HEIGHT of room: how far the cell must move up to make that room
+   * below it, or down to make it above it. Placed again after that scroll, the menu keeps clear of the cell; top,
+   * left and maxHeight here are only for when the page cannot scroll that far, and then overlap the cell.
+   */
+  scroll?: { below: number; above: number };
 }
 
 /**
  * Where the cell menu goes (issue 351 M3, C23). It never covers its cell: below it, else above it, else beside it
  * (right, then left), else in the roomier of below and above with a scroll of its own. It starts at the cell's left
  * edge and stays inside the window: a scrolling menu is never taller than the room on its side. When neither side has
- * MENU_MIN_HEIGHT of room (a cell nearly as tall as the window), no placement can both show the menu and keep the cell
- * clear, so the menu stays in the window and may overlap the cell.
+ * MENU_MIN_HEIGHT of room (a cell nearly as tall as the window), it asks for the cell to be scrolled to make that room.
  */
 export function placeMenu(cell: Rect, menu: { width: number; height: number }, view: { width: number; height: number }): MenuPlace {
   const below = view.height - MENU_MARGIN - cell.bottom - MENU_GAP;
@@ -51,5 +56,5 @@ export function placeMenu(cell: Rect, menu: { width: number; height: number }, v
   }
   const maxHeight = Math.max(0, view.height - 2 * MENU_MARGIN);
   const top = Math.min(cell.bottom + MENU_GAP, view.height - MENU_MARGIN - Math.min(menu.height, maxHeight));
-  return { left, top: Math.max(MENU_MARGIN, top), maxHeight };
+  return { left, top: Math.max(MENU_MARGIN, top), maxHeight, scroll: { below: MENU_MIN_HEIGHT - below, above: MENU_MIN_HEIGHT - above } };
 }

@@ -222,6 +222,121 @@ describe('M3 the menu never covers its cell', () => {
     await openMenu(cell);
     await waitFor(() => expect(menu()).toHaveStyle({ top: 800 - 6 - 300 + 'px', left: '700px' }));
   });
+
+  // The page's scroll is faked per test and put back after it.
+  const pageScroll = ['scrollY', 'scrollBy'].map((key) => [key, Object.getOwnPropertyDescriptor(window, key)] as const);
+  afterEach(() => {
+    for (const [key, was] of pageScroll) {
+      if (was) Object.defineProperty(window, key, was);
+      else delete (window as unknown as Record<string, unknown>)[key];
+    }
+    for (const key of ['scrollHeight', 'clientHeight']) delete (document.documentElement as unknown as Record<string, unknown>)[key];
+  });
+
+  /** A 390 by 300 window with a 400px menu: nothing that tall fits beside a 290px cell. */
+  const shortWindow = () => {
+    Object.defineProperty(window, 'innerHeight', { configurable: true, value: 300 });
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 });
+    const size = (value: number) =>
+      function (this: HTMLElement) {
+        return this.classList.contains('v3-bk-menu') ? value : 0;
+      };
+    jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(size(228));
+    jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(size(400));
+    jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockImplementation(size(400));
+    jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockImplementation(size(400));
+  };
+  /** A box (or the page) that scrolls over `height` px of content, from `at`, recording each scroll. */
+  const scrolling = (el: HTMLElement, height: number, at = 0) => {
+    const state = { at, calls: [] as number[] };
+    const page = el === document.documentElement;
+    const visible = page ? window.innerHeight : 300;
+    Object.defineProperty(el, 'scrollHeight', { configurable: true, get: () => height });
+    Object.defineProperty(el, 'clientHeight', { configurable: true, get: () => visible });
+    if (page) {
+      Object.defineProperty(window, 'scrollY', { configurable: true, get: () => state.at });
+      Object.defineProperty(window, 'scrollBy', {
+        configurable: true,
+        writable: true,
+        value: (_x: number, y: number) => {
+          state.calls.push(y);
+          state.at += y;
+        },
+      });
+    } else {
+      el.style.overflowY = 'auto';
+      Object.defineProperty(el, 'scrollTop', {
+        configurable: true,
+        get: () => state.at,
+        set: (value: number) => {
+          state.calls.push(value - state.at);
+          state.at = value;
+        },
+      });
+    }
+    return state;
+  };
+  /** The Sermon detail cell, 5 to 295 in the window before `scrolled()` moves it up. */
+  const tallCell = (scrolled: () => number) => {
+    const cell = detail('Sermon');
+    const real = Element.prototype.getBoundingClientRect;
+    jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      return this === cell ? ({ top: 5 - scrolled(), bottom: 295 - scrolled(), left: 10, right: 380, width: 370, height: 290 } as DOMRect) : real.call(this);
+    });
+    return cell;
+  };
+
+  it('scrolls a cell nearly as tall as the window to make room below it instead of covering it', async () => {
+    shortWindow();
+    render(<Harness />);
+    const page = scrolling(window.document.documentElement, 2000);
+    const cell = tallCell(() => page.at);
+    await openMenu(cell);
+    // Below needs 80px and had 300 - 8 - 295 - 6 = -9: the cell goes up 89px, the menu opens under it.
+    await waitFor(() => expect(menu()).toHaveStyle({ top: 295 - 89 + 6 + 'px', maxHeight: '80px' }));
+    expect(page.at).toBe(89);
+    // A scroll of the person's own after that is left alone.
+    page.calls.length = 0;
+    page.at = 40;
+    fireEvent.scroll(document);
+    await settle();
+    expect(page.calls).toEqual([]);
+    // Placed again for where the cell is now.
+    expect(menu()).toHaveStyle({ top: '8px' });
+  });
+
+  it('scrolls the grid that holds the cell, not the page, when the grid can scroll that far', async () => {
+    shortWindow();
+    render(<Harness />);
+    const page = scrolling(window.document.documentElement, 2000);
+    const wrap = scrolling(grid().closest<HTMLElement>('.v3-bk-wrap')!, 1000);
+    const cell = tallCell(() => wrap.at + page.at);
+    await openMenu(cell);
+    await waitFor(() => expect(menu()).toHaveStyle({ top: 295 - 89 + 6 + 'px' }));
+    expect(wrap.at).toBe(89);
+    expect(page.calls).toEqual([]);
+  });
+
+  it('scrolls the cell down to open above it when it cannot go up', async () => {
+    shortWindow();
+    render(<Harness />);
+    const wrap = scrolling(grid().closest<HTMLElement>('.v3-bk-wrap')!, 1000, 1000 - 300);
+    const cell = tallCell(() => wrap.at - 700);
+    await openMenu(cell);
+    // Above needs 80px and had 5 - 6 - 8 = -9: the cell goes down 89px and the menu ends 6px above it.
+    await waitFor(() => expect(menu()).toHaveStyle({ top: 5 + 89 - 6 - 80 + 'px', maxHeight: '80px' }));
+    expect(wrap.at).toBe(700 - 89);
+  });
+
+  it('stays inside the window without scrolling when nothing can scroll far enough', async () => {
+    shortWindow();
+    render(<Harness />);
+    const page = scrolling(window.document.documentElement, 300 + 50, 20);
+    const cell = tallCell(() => page.at - 20);
+    await openMenu(cell);
+    await waitFor(() => expect(menu()).toHaveStyle({ top: '8px', maxHeight: '284px' }));
+    expect(page.calls).toEqual([]);
+  });
 });
 
 describe('M4 format from the menu applies to the whole closed cell', () => {
