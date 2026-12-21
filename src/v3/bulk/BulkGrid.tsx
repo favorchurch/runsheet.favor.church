@@ -160,6 +160,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   /** The copied cell, outlined dashed until something is pasted (M5), and what it held. */
   const [copied, setCopied] = useState<CellRef | null>(null);
   const clip = useRef<CellClip | null>(null);
+  /** The text the system clipboard got from the last copy here: other text there was copied in another app since. */
+  const clipText = useRef<string | null>(null);
   /** Why a paste did not go in, said on its cell until another is selected. */
   const [notice, setNotice] = useState<(CellRef & { text: string }) | null>(null);
   /** A cell to select, or open, once its row is in the table: after an insert, a move or a delete. */
@@ -569,6 +571,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const taken = activity ? copyCell(table[at.col], activity, valueOf) : null;
     if (!activity || !taken) return;
     clip.current = taken;
+    clipText.current = taken.text;
     setCopied(cut ? null : { id: activity.id, col: at.col });
     setNotice(null);
     navigator.clipboard?.writeText?.(taken.text)?.catch(() => undefined);
@@ -579,11 +582,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const pasteAt = async (at: At) => {
     const id = rows[at.row]?.id;
     let taken = clip.current;
-    if (!taken) {
-      // Text copied in another app, when the browser lets it be read (HANDOFF L4).
-      const text = await navigator.clipboard?.readText?.().catch(() => '');
-      if (text) taken = { kind: 'text', text };
-    }
+    // Text copied in another app since, when the browser lets it be read (HANDOFF L4), wins over the last copy here.
+    const text = await navigator.clipboard?.readText?.().catch(() => '');
+    if (text && text !== clipText.current) taken = { kind: 'text', text };
     const row = latest.current.rows.findIndex((activity) => activity.id === id);
     const activity = latest.current.rows[row];
     if (!activity) return;
@@ -996,7 +997,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           {srMark}
           {said}
           {conflictNote}
-          {commands && !open ? (
+          {rowsReady && !open ? (
             // The drag grip (R1): on the row under the mouse, or the selected row on a touch screen.
             <button type="button" tabIndex={-1} className="v3-bk-grip" aria-label={'Drag to reorder ' + name} title="Drag to reorder" {...grip(rowIndex, activity.id)}>
               <Bars3Icon aria-hidden="true" />

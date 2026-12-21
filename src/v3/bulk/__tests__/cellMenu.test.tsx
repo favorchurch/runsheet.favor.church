@@ -315,6 +315,31 @@ describe('M5 cut, copy and paste act on the selected cell', () => {
     await waitFor(() => expect(people(2)).toHaveTextContent('None'));
   });
 
+  it('pastes text copied in another app since the last copy here', async () => {
+    let held = '';
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText: jest.fn(async (text: string) => void (held = text)), readText: jest.fn(async () => held) },
+    });
+    try {
+      render(<Harness />);
+      select(detail('MC1'));
+      fireEvent.keyDown(detail('MC1'), { key: 'c', ctrlKey: true });
+      held = 'From the notes app';
+      select(detail('Doors Open'));
+      fireEvent.keyDown(detail('Doors Open'), { key: 'v', ctrlKey: true });
+      await waitFor(() => expect(detail('Doors Open')).toHaveTextContent(/^From the notes app$/));
+      // Unchanged since the copy here: the copy keeps its formatting.
+      select(detail('MC2'));
+      fireEvent.keyDown(detail('MC2'), { key: 'c', ctrlKey: true });
+      select(detail('Sermon'));
+      fireEvent.keyDown(detail('Sermon'), { key: 'v', ctrlKey: true });
+      await waitFor(() => expect(detail('Sermon').querySelector('ul')).toHaveTextContent('Tithes and offerings'));
+    } finally {
+      delete (navigator as { clipboard?: unknown }).clipboard;
+    }
+  });
+
   it('says so when nothing was copied', async () => {
     render(<Harness />);
     select(detail('MC1'));

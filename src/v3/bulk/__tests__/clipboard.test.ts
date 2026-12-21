@@ -1,7 +1,7 @@
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '../cells';
 import type { TableColumn } from '../layout';
-import { PEOPLE_PASTE_HINT, clipboardShortcut, copyCell, pasteInto, textToRich, type CellClip } from '../menu/clipboard';
+import { PEOPLE_PASTE_HINT, TITLE_PASTE_HINT, clipboardShortcut, copyCell, pasteInto, textToRich, type CellClip } from '../menu/clipboard';
 
 /* Issue 351 M5 (C16): what Cut, Copy and Paste carry between cells, and what each kind of cell takes. */
 
@@ -72,6 +72,20 @@ describe('pasteInto', () => {
     // An activity with other person columns takes them in order.
     const other = activity({ id: 3, people: [{ key: 'WORSHIP', label: 'Worship', names: [] }] });
     expect(pasteInto(PEOPLE, other, people)).toEqual({ writes: [['WORSHIP', 'Ana Lopez']] });
+  });
+  it('fills columns without a match from the values no column matched, never one value twice', () => {
+    const people = copyCell(PEOPLE, activity(), valueOf)!;
+    const other = activity({ id: 4, people: [{ key: 'HOST', label: 'Host', names: [] }, { key: 'WORSHIP', label: 'Worship', names: [] }] });
+    expect(pasteInto(PEOPLE, other, people)).toEqual({
+      writes: [
+        ['HOST', 'Sam Tan (guest)'],
+        ['WORSHIP', 'Ana Lopez'],
+      ],
+    });
+  });
+  it('refuses an empty title', () => {
+    expect(pasteInto(TITLE, activity(), { kind: 'rich', html: '', text: '' })).toEqual({ problem: TITLE_PASTE_HINT });
+    expect(pasteInto(TITLE, activity(), { kind: 'text', text: '  \n ' })).toEqual({ problem: TITLE_PASTE_HINT });
   });
   it('makes a title one line, stored escaped', () => {
     expect(pasteInto(TITLE, activity(), { kind: 'text', text: ' Pray\nfor <all> ' })).toEqual({ writes: [['TITLE', 'Pray for &lt;all&gt;']] });
