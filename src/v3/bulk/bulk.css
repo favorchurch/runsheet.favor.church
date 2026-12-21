@@ -217,6 +217,12 @@
   font-size: var(--t-m);
   resize: none;
 }
+/* Revert Tailwind preflight's placeholder colour to the UA default (#757575) inside Bulk edit inputs and pickers. */
+.v3 .v3-bk :is(input, textarea)::placeholder,
+.v3 .v3-bk-people :is(input, textarea)::placeholder {
+  color: revert;
+  opacity: 1;
+}
 .v3 .v3-bk-title textarea {
   /* a form control reads as the design does, not with the page's tightened tracking */
   letter-spacing: normal;
@@ -224,7 +230,7 @@
   overflow: hidden;
   field-sizing: content;
 }
-.v3 .v3-bk-title .v3-bk-view {
+.v3 .v3-bk-title[data-cell] .v3-bk-view {
   font-weight: 700;
 }
 .v3 .v3-bk-num input {
@@ -292,6 +298,10 @@
 .v3 .v3-bk-grid .v3-bk-on .v3-rte,
 .v3 .v3-bk-grid .v3-bk-on .v3-rte-c {
   outline: none;
+}
+.v3 .v3-bk-grid .v3-bk-on .v3-rte-c,
+.v3 .v3-bk-grid [data-editing] [contenteditable] {
+  font-feature-settings: inherit;
 }
 /* An open text cell reads at the size the closed one does, so the text does not move (A4). */
 @media (pointer: fine) {
@@ -724,7 +734,7 @@
   margin: var(--s2) 0 0;
 }
 @media (max-width: 899px) {
-  .v3:has(.v3-bk-people) :is(.tc-float, .v3-ws-fab) {
+  .v3:has(.v3-bk-people, .v3-bk-menu) :is(.tc-float, .v3-ws-fab) {
     display: none;
   }
 }
@@ -874,7 +884,7 @@
   width: 100%;
   height: var(--v3-bk-mi-h);
   padding: 0 var(--s2);
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--r1);
   background: none;
   color: var(--ink);
@@ -956,8 +966,14 @@
   }
 }
 .v3 .v3-bk-grid tr[data-lifted] > * {
-  background: var(--ok-soft);
   opacity: 0.55;
+}
+.v3 .v3-bk-grid tr[data-lifted] > :not(.v3-bk-pend):not(.v3-bk-bad),
+.v3 .v3-bk-grid tr[data-lifted] > td.v3-bk-ro.v3-bk-ppl[data-cell]:not(.v3-bk-pend):not(.v3-bk-bad):not([data-selected]) {
+  background: var(--ok-soft);
+}
+.v3 .v3-bk-grid tr[data-lifted] > [data-selected]:not(.v3-bk-pend):not(.v3-bk-bad) {
+  background: var(--surface);
 }
 .v3 .v3-bk-grid tr[data-drop='after'] > * {
   box-shadow: inset 0 calc(var(--s1) * -1) 0 var(--focus) !important;
@@ -987,6 +1003,7 @@
 }
 .v3 .v3-bk-confirm h2 {
   font-size: calc(var(--t-xl) + var(--nudge));
+  font-weight: 700;
   line-height: 1.5;
 }
 .v3 .v3-bk-confirm p {
@@ -1003,7 +1020,7 @@
 .v3 .v3-bk-song {
   display: block;
   padding: 0 var(--s3) var(--s2);
-  font: 400 var(--t-s) / 1.3 var(--font-inter), Arial, sans-serif;
+  font: 400 var(--t-s) / 1.298 var(--font-inter), Arial, sans-serif;
   color: var(--muted);
   text-align: left;
 }
@@ -1036,6 +1053,9 @@
     text-decoration: underline;
   }
 }
+.v3 .v3-bk-song-pop .v3-bk-prole {
+  padding-bottom: var(--s3);
+}
 .v3 .v3-bk-song-pop .v3-ed-songs {
   margin: var(--s2) 0 0;
 }
@@ -1054,7 +1074,7 @@
   background: var(--bg);
   color: var(--link);
   font-size: var(--t-s);
-  line-height: 1.3;
+  line-height: 1.5;
   text-decoration: underline;
   max-width: calc(100% - var(--s4));
   overflow-wrap: anywhere;
@@ -1084,8 +1104,9 @@
   border: 1px solid var(--rule-2);
   border-radius: var(--r1);
   background: var(--surface);
-  font-size: var(--t-s);
+  font-size: calc(var(--t-s) + var(--v3-bk-hair));
   font-weight: 400;
+  letter-spacing: normal;
   color: var(--ink);
 }
 .v3 .v3-bk-grid .v3-bk-link .v3-bk-url[aria-invalid='true'] {

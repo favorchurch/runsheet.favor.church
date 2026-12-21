@@ -1132,7 +1132,7 @@
     top: 0;
     right: 0;
     bottom: 0;
-    width: var(--s6);
+    width: var(--s5);
     pointer-events: none;
     background: linear-gradient(to right, transparent, var(--nav-bg));
   }
