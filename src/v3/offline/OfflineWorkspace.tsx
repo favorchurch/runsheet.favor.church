@@ -746,7 +746,11 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             onAddActivity={controls.readOnly ? undefined : controls.addActivity}
             busy={controls.busy}
             readOnly={controls.readOnly}
+            searchPeople={props.services?.searchPeople}
+            searchSongs={props.services?.searchSongs}
+            onSongPicked={(song) => setPicked((prev) => ({ ...prev, [String(song.id)]: song }))}
             rowOps={controls.readOnly ? undefined : controls.rows}
+            songs={songs}
           />
         ),
         actions: mode === 'draft' ? offlineActions : server.actions,
@@ -754,10 +758,10 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     : plan.canEdit
       ? { sync: chip }
       : {
-          // View-only people get the same Timeline / Table switch, the table read-only (#305).
+          // View-only people get the same Timeline / Table switch, the table read-only (#305); songs still show (issue 351 S3).
           layout,
           onLayoutChange: setLayout,
-          renderBulk: (rows) => <BulkGrid rows={rows} plan={shownPlan} snapshot={snapshot} sync={engine} readOnly />,
+          renderBulk: (rows) => <BulkGrid rows={rows} plan={shownPlan} snapshot={snapshot} sync={engine} songs={baseSongs} readOnly />,
         };
 
   return (

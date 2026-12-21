@@ -54,4 +54,39 @@ describe('read-only table for view-only people (#305)', () => {
     expect(screen.getByRole('table', { name: 'Bulk edit grid' })).toBeInTheDocument();
     expect(within(screen.getByRole('table', { name: 'Bulk edit grid' })).getAllByRole('textbox').length).toBeGreaterThan(0);
   });
+
+  it('shows songs and cell links as read-only, omits tools and cell menu, and keeps zoom and Activity pin working (S3)', () => {
+    const fastSongs = VIEWER.activities[5];
+    const linkedViewer = {
+      ...VIEWER,
+      activities: VIEWER.activities.map((a, i) =>
+        i === 2 ? { ...a, detail: '<p>Final checks.</p><a href="https://example.org" data-cell-url="https://example.org" target="_blank" rel="noopener noreferrer" class="runsheet-cell-link">https://example.org</a>' } : a,
+      ),
+    };
+    render(<Harness plan={linkedViewer} initial={{ layout: 'bulk' }} songs={{ [fastSongs.id]: [{ id: 1, title: 'Morning Mercies', key: 'G' }] }} />);
+    const grid = screen.getByRole('table', { name: 'Runsheet table' });
+
+    // Songs still show, read-only (no button).
+    expect(within(grid).getByText('Morning Mercies')).toBeInTheDocument();
+    expect(within(grid).getByText('Key G')).toBeInTheDocument();
+    expect(within(grid).queryByRole('button', { name: /Morning Mercies/ })).not.toBeInTheDocument();
+
+    // Link chip renders read-only with no remove button.
+    const link = within(grid).getByRole('link', { name: 'Open example.org' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(within(grid).queryByRole('button', { name: 'Remove link' })).not.toBeInTheDocument();
+
+    // No Undo/Redo tools, no cell menu on right-click.
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    const detailCell = grid.querySelector<HTMLElement>('tbody tr:nth-child(3) td:nth-child(4)')!;
+    fireEvent.contextMenu(detailCell);
+    expect(screen.queryByRole('group', { name: /cell and row actions/i })).not.toBeInTheDocument();
+
+    // Pin toggle works for viewers.
+    const pin = within(grid).getByRole('button', { name: 'Pin the Activity column' });
+    expect(pin).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(pin);
+    expect(pin).toHaveAttribute('aria-pressed', 'false');
+    expect(grid).toHaveAttribute('data-free');
+  });
 });

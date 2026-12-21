@@ -1,0 +1,213 @@
+'use client';
+
+import { MusicalNoteIcon, XMarkIcon } from '@heroicons/react/24/outline';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { createPortal } from 'react-dom';
+import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
+import { SearchPopover } from '@/v3/editor/SearchPopover';
+import type { EditorServices } from '@/v3/editor/types';
+import { IconButton } from '@/v3/ui';
+import { useSheetDrag } from '@/v3/ui/sheetDrag';
+import { isWideViewport } from '@/v3/ui/uiMotion';
+import type { WorkspaceSong } from '@/v3/workspace/types';
+import { shownActivitySongs } from './SongLine';
+
+/** Marks the song picker so the grid treats focus inside it as part of the table's overlay. */
+export const SONG_PICKER_ATTR = 'data-bulk-song';
+export const SONGS_OFFLINE_NOTE = 'Songs need a connection.';
+const CELL_GAP = 4;
+const EDGE = 12;
+const HEADER_ROOM = 72;
+
+const isSheet = () => !isWideViewport();
+
+export interface SongPickerProps {
+  activityName: string;
+  songs: readonly WorkspaceSong[];
+  songItemId: number | null;
+  search?: EditorServices['searchSongs'];
+  offline: boolean;
+  /** The activity cell the popover anchors to. */
+  cell: () => HTMLElement | null;
+  /** The grid's scrolling frame: a sheet keeps the cell above it. */
+  frame: () => HTMLElement | null;
+  /** Where the picker is drawn: inside the app's own styles. */
+  host: HTMLElement;
+  /** The keyboard's height over the screen, so a sheet or popover sits above it. */
+  inset: number;
+  onPick: (song: WorkspaceSong) => void;
+  onRemove: () => void;
+  /** Escape, a click outside, or the sheet dragged away. */
+  onClose: (refocus: boolean) => void;
+}
+
+/**
+ * Song picker for Bulk edit (issue 351 R2): anchored popover from 600px up, bottom sheet on phones.
+ * Shows the current song (with a Remove button) if one is attached, plus the library search box.
+ * Picking or removing a song saves to SONG_FIELD_KEY and closes the picker.
+ */
+export function SongPicker({
+  activityName,
+  songs,
+  songItemId,
+  search,
+  offline,
+  cell,
+  frame,
+  host,
+  inset,
+  onPick,
+  onRemove,
+  onClose,
+}: SongPickerProps) {
+  const panelRef = useRef<HTMLElement>(null);
+  const scrimRef = useRef<HTMLElement>(null);
+  const dismissed = useRef(false);
+  const found = useRef(new Map<string, WorkspaceSong>());
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  const drag = useSheetDrag({
+    open: true,
+    enabled: isSheet,
+    panelRef,
+    scrimRef,
+    onDismiss: () => onCloseRef.current(true),
+    dismissedRef: dismissed,
+  });
+
+  const locate = () => {
+    const panel = panelRef.current;
+    const anchor = cell();
+    if (!panel || !anchor) return;
+    const room = window.innerHeight - inset;
+    const a = anchor.getBoundingClientRect();
+    if (isSheet()) {
+      panel.style.bottom = inset ? inset + 'px' : '';
+      const over = a.bottom + 8 - (room - panel.offsetHeight);
+      const scroller = frame();
+      if (over > 0 && scroller) scroller.scrollTop += over;
+      return;
+    }
+    panel.style.bottom = '';
+    const bounds = frame()?.getBoundingClientRect();
+    const height = panel.offsetHeight;
+    const below = a.bottom + CELL_GAP;
+    const above = a.top - height - CELL_GAP;
+    panel.style.left = Math.max((bounds?.left ?? 0) + 8, Math.min(a.left, window.innerWidth - panel.offsetWidth - EDGE)) + 'px';
+    panel.style.top = (below + height + 8 <= room ? below : above >= HEADER_ROOM ? above : Math.max(HEADER_ROOM, room - height - 8)) + 'px';
+  };
+  const locateRef = useRef(locate);
+  locateRef.current = locate;
+
+  useLayoutEffect(() => {
+    locateRef.current();
+    const again = () => locateRef.current();
+    const scroller = frame();
+    window.addEventListener('resize', again);
+    scroller?.addEventListener('scroll', again, { passive: true });
+    const observer = typeof ResizeObserver === 'function' && panelRef.current ? new ResizeObserver(again) : null;
+    if (observer && panelRef.current) observer.observe(panelRef.current);
+    return () => {
+      window.removeEventListener('resize', again);
+      scroller?.removeEventListener('scroll', again);
+      observer?.disconnect();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  useLayoutEffect(() => locateRef.current(), [inset]);
+
+  const canSearch = Boolean(search) && !offline;
+  useEffect(() => {
+    if (!canSearch) panelRef.current?.focus({ preventScroll: true });
+    // Only when it opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Element | null;
+      if (!target?.closest) return;
+      if (panelRef.current?.contains(target) || target.closest('[' + SHARED_BAR_ATTR + '], .tc-pop')) return;
+      onCloseRef.current(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    return () => document.removeEventListener('pointerdown', onPointerDown, true);
+  }, []);
+
+  const onPanelKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key === 'Escape' && !event.defaultPrevented) {
+      event.preventDefault();
+      onClose(true);
+    }
+  };
+
+  const shown = shownActivitySongs(songs, songItemId);
+
+  return createPortal(
+    <section
+      ref={panelRef}
+      className="v3-bk-people v3-bk-song-pop"
+      role="dialog"
+      aria-label={'Song, ' + activityName}
+      tabIndex={-1}
+      {...{ [SONG_PICKER_ATTR]: '' }}
+      onKeyDown={onPanelKeyDown}
+    >
+      <i className="v3-bk-grab" aria-hidden="true" {...drag} />
+      <div className="v3-bk-prole">
+        <div className="v3-lab">
+          <span>Song</span>
+          {offline ? <span className="v3-small v3-muted">Offline</span> : null}
+        </div>
+        {shown.length > 0 ? (
+          <ul className="v3-ws-songs v3-ed-songs">
+            {shown.map((song) => (
+              <li key={song.id}>
+                <span className="v3-ws-song">
+                  <MusicalNoteIcon aria-hidden="true" className="v3-ic" />
+                  <span className="v3-ws-trunc">{song.title}</span>
+                  {song.key ? <span className="v3-ws-meta">Key {song.key}</span> : null}
+                </span>
+                <IconButton
+                  label={'Remove ' + song.title}
+                  icon={<XMarkIcon aria-hidden="true" className="v3-ic" />}
+                  className="v3-btn-quiet"
+                  disabled={offline}
+                  onClick={() => {
+                    onRemove();
+                    onClose(true);
+                  }}
+                />
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {canSearch && search ? (
+          <SearchPopover
+            label="Search the song library"
+            placeholder="Search by title"
+            opener={panelRef}
+            minChars={0}
+            enterPicks
+            search={async (query) =>
+              (await search(query)).map((song) => {
+                found.current.set(String(song.id), song);
+                return { id: String(song.id), label: song.title, meta: song.key ? 'Key ' + song.key : undefined };
+              })
+            }
+            onClose={() => onClose(true)}
+            onPick={(option) => {
+              const picked = found.current.get(option.id);
+              if (picked) onPick(picked);
+              onClose(true);
+            }}
+          />
+        ) : offline ? (
+          <p className="v3-small v3-muted v3-bk-off">{SONGS_OFFLINE_NOTE}</p>
+        ) : null}
+      </div>
+    </section>,
+    host,
+  );
+}

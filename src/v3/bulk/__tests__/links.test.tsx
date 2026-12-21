@@ -1,0 +1,118 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { embedCellUrl } from '@/lib/richText';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { LINK_HINT, LINK_PLACEHOLDER, linkSiteName, parseCellLink, safeLinkHref } from '../links/linkModel';
+import { Harness, clearMedia, ok } from '../__fixtures__/harness';
+
+configure({ asyncUtilTimeout: 4000 });
+jest.mock('@/v3/editor/styles', () => ({}));
+
+beforeEach(() => {
+  (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+});
+afterEach(() => {
+  clearMedia();
+  delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
+  jest.restoreAllMocks();
+});
+
+describe('cell link model (issue 351 R3)', () => {
+  it('parses valid web links, normalises bare domains, percent-encodes quotes, and rejects malformed or unsafe input', () => {
+    expect(parseCellLink('https://docs.example.org/cue-sheet')).toEqual({ url: 'https://docs.example.org/cue-sheet' });
+    expect(parseCellLink('example.org/notes')).toEqual({ url: 'https://example.org/notes' });
+    expect(parseCellLink('https://example.org/?q="test"')).toEqual({ url: 'https://example.org/?q=%22test%22' });
+    expect(parseCellLink('mailto:team@example.org')).toEqual({ url: 'mailto:team@example.org' });
+    expect(parseCellLink('')).toEqual({ url: '' });
+    expect(parseCellLink('mailto:')).toEqual({ error: LINK_HINT });
+    expect(parseCellLink('not a link')).toEqual({ error: LINK_HINT });
+    expect(parseCellLink('localhost')).toEqual({ error: LINK_HINT });
+    expect(parseCellLink('javascript:alert(1)')).toEqual({ error: LINK_HINT });
+  });
+
+  it('extracts the site name without www and filters unsafe href schemes', () => {
+    expect(linkSiteName('https://www.example.org/path/to/doc')).toBe('example.org');
+    expect(linkSiteName('https://docs.example.org/cue-sheet')).toBe('docs.example.org');
+    expect(safeLinkHref('https://example.org')).toBe('https://example.org/');
+    expect(safeLinkHref('javascript:alert(1)')).toBeNull();
+  });
+});
+
+describe('Bulk edit cell links (issue 351 R3)', () => {
+  it('attaches a link via the workspace bar button, validates bad input, shows a chip with remove while open, and keeps the cell closed when clicked', async () => {
+    const save = jest.fn(ok);
+    render(<Harness save={save} />);
+
+    const cell = screen.getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }).closest('td')!;
+    fireEvent.doubleClick(cell);
+    await waitFor(() => expect(cell.querySelector('.ProseMirror')).toBeInTheDocument());
+
+    const attachBtn = screen.getByRole('button', { name: 'Attach link' });
+    fireEvent.click(attachBtn);
+
+    const input = screen.getByPlaceholderText(LINK_PLACEHOLDER);
+    fireEvent.change(input, { target: { value: 'not a link' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    expect(within(cell).getByRole('alert')).toHaveTextContent(LINK_HINT);
+
+    fireEvent.change(input, { target: { value: 'https://docs.example.org/cue-sheet' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+
+    const chip = await within(cell).findByRole('link', { name: 'Open docs.example.org' });
+    expect(chip).toHaveTextContent('docs.example.org');
+    expect(chip).toHaveAttribute('href', 'https://docs.example.org/cue-sheet');
+    expect(chip).toHaveAttribute('target', '_blank');
+    expect(chip).toHaveAttribute('rel', 'noopener noreferrer');
+    // Remove button shows while the cell is open.
+    expect(within(cell).getByRole('button', { name: 'Remove link' })).toBeInTheDocument();
+    // Text content was preserved and the embedded link was saved.
+    expect(cell.querySelector('.ProseMirror')).toHaveTextContent('Final checks. Hosts to stations.');
+    await waitFor(() =>
+      expect(save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          field: 'DESCRIPTION',
+          value: expect.stringContaining('data-cell-url="https://docs.example.org/cue-sheet"'),
+        }),
+      ),
+    );
+
+    // Close the cell: remove button hides, and clicking the chip does not open the editor.
+    fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Escape' });
+    await waitFor(() => expect(cell.querySelector('.ProseMirror')).not.toBeInTheDocument());
+    expect(within(cell).queryByRole('button', { name: 'Remove link' })).not.toBeInTheDocument();
+
+    const closedChip = within(cell).getByRole('link', { name: 'Open docs.example.org' });
+    fireEvent.click(closedChip);
+    expect(cell).not.toHaveAttribute('data-editing');
+    expect(cell.querySelector('.ProseMirror')).not.toBeInTheDocument();
+  });
+
+  it('removes an attached link while the cell is open and restores it on undo', async () => {
+    const base = fixturePlan({ canEdit: true });
+    const linked = {
+      ...base,
+      activities: base.activities.map((a, i) =>
+        i === 2 ? { ...a, detail: embedCellUrl('<p>Final checks. Hosts to stations.</p>', 'https://example.org') } : a,
+      ),
+    };
+    render(<Harness plan={linked} />);
+
+    const cell = screen.getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }).closest('td')!;
+    expect(within(cell).getByRole('link', { name: 'Open example.org' })).toBeInTheDocument();
+
+    fireEvent.doubleClick(cell);
+    await waitFor(() => expect(cell.querySelector('.ProseMirror')).toBeInTheDocument());
+
+    fireEvent.click(within(cell).getByRole('button', { name: 'Remove link' }));
+    await waitFor(() => expect(within(cell).queryByRole('link', { name: 'Open example.org' })).not.toBeInTheDocument());
+
+    // Close cell and undo the removal.
+    fireEvent.keyDown(cell.querySelector('.ProseMirror')!, { key: 'Escape' });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(within(cell).getByRole('link', { name: 'Open example.org' })).toBeInTheDocument());
+  });
+});

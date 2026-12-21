@@ -1,6 +1,6 @@
 'use client';
 
-import { ArrowUturnLeftIcon, ArrowUturnRightIcon } from '@heroicons/react/24/outline';
+import { ArrowUturnLeftIcon, ArrowUturnRightIcon, LinkIcon } from '@heroicons/react/24/outline';
 import { useCallback, useLayoutEffect, useRef } from 'react';
 import type { BulkTools, BulkUndo } from '@/v3/bulk/history';
 import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
@@ -53,6 +53,15 @@ export function BulkBarTools({ undo, tools }: { undo: BulkUndo; tools: BulkTools
         <>
           <span className="v3-wsbar-tdiv" aria-hidden="true" />
           <BulkFormatBar editor={tools.editor} column={tools.column} activity={tools.activity} />
+          {tools.link ? (
+            <IconButton
+              className="v3-wsbar-ic"
+              label="Attach link"
+              icon={<LinkIcon aria-hidden="true" className="v3-ic" />}
+              aria-pressed={tools.link.open}
+              onClick={tools.link.toggle}
+            />
+          ) : null}
         </>
       ) : null}
     </div>

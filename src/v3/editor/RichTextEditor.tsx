@@ -98,10 +98,14 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || value === shownRef.current) return;
+    const prev = extractCellUrl(shownRef.current);
     const parsed = extractCellUrl(value);
     urlRef.current = parsed.url;
     shownRef.current = value;
-    editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+    // Updating only the attached cell link keeps the editor's selection and typing history intact.
+    if (parsed.contentHtml !== prev.contentHtml) {
+      editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+    }
   }, [editor, value]);
 
   useEffect(() => {
