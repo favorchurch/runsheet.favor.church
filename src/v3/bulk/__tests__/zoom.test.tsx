@@ -2,21 +2,32 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import fs from 'fs';
 import path from 'path';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, clearMedia } from '../__fixtures__/harness';
+import { R7Screen, type R7Scene } from '../fixtures/r7Screens';
 
 configure({ asyncUtilTimeout: 4000 });
 
 jest.mock('@/v3/editor/styles', () => ({}));
+// The scenes put the real workspace and grid where the app's screen would be.
+jest.mock('@/v3/live-edit/fixtures/screens', () => ({
+  R6Screen: () => {
+    const { Harness: Workspace } = jest.requireActual('../__fixtures__/harness') as typeof import('../__fixtures__/harness');
+    return <Workspace />;
+  },
+}));
 
 /** A screen 600 wide and a table 1500 wide at 100%: the whole table fits at 40%. Activity is 220 wide. */
 const WRAP = 600;
 const TABLE = 1500;
 const ACTIVITY = 220;
 const FIT = WRAP / TABLE;
+/** Where the frame sits on the screen, and where a cell of the table sits sideways. */
+const ORIGIN = { left: 240, top: 117 };
+let cellLeft = 0;
 const VIEWER = fixturePlan({ canEdit: false });
 const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
 
@@ -29,7 +40,7 @@ const pinPill = () => screen.queryByRole('button', { name: 'Pin Activity' });
 const toggle = () => screen.getByRole('button', { name: 'Pin the Activity column' });
 
 /** Ctrl+scroll over the table: what a mouse and a trackpad pinch both send. Returns whether it was left alone. */
-const wheel = (deltaY: number, init: Record<string, unknown> = {}) => fireEvent.wheel(wrap(), { ctrlKey: true, deltaY, clientX: 0, clientY: 0, ...init });
+const wheel = (deltaY: number, init: Record<string, unknown> = {}) => fireEvent.wheel(wrap(), { ctrlKey: true, deltaY, clientX: ORIGIN.left, clientY: ORIGIN.top, ...init });
 /** Ctrl+scroll steps until the scale stops changing at an end of its range. */
 function zoomAll(deltaY: number) {
   for (let i = 0; i < 40; i++) wheel(deltaY);
@@ -55,11 +66,13 @@ function layout() {
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
     const zoom = Number((this.closest('table') as HTMLElement | null)?.style.zoom || '1');
     const width = this.tagName === 'TH' ? ACTIVITY * zoom : 0;
-    return { x: 0, y: 0, left: 0, top: 0, right: width, bottom: 0, width, height: 0, toJSON: () => ({}) } as DOMRect;
+    const { left, top } = this.classList.contains('v3-bk-wrap') ? ORIGIN : { left: this.tagName === 'TD' ? cellLeft : 0, top: 0 };
+    return { x: left, y: top, left, top, right: left + width, bottom: top, width, height: 0, toJSON: () => ({}) } as DOMRect;
   });
 }
 
 beforeEach(() => {
+  cellLeft = 0;
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   layout();
@@ -132,7 +145,7 @@ describe('Z1 zoom scales only the table', () => {
     render(<Harness />);
     const gesture = (type: string, scaleBy: number) => {
       const event = new Event(type, { bubbles: true, cancelable: true });
-      Object.assign(event, { scale: scaleBy, clientX: 0, clientY: 0 });
+      Object.assign(event, { scale: scaleBy, clientX: ORIGIN.left, clientY: ORIGIN.top });
       act(() => {
         wrap().dispatchEvent(event);
       });
@@ -146,13 +159,114 @@ describe('Z1 zoom scales only the table', () => {
     expect(scale()).toBe(1.5);
   });
 
-  it('keeps the point under the pointer under it', () => {
+  it('keeps the point under the pointer under it, on both axes, zooming in and out', () => {
     render(<Harness />);
     wrap().scrollLeft = 100;
-    wheel(-25, { clientX: 300 });
+    wrap().scrollTop = 50;
+    // The pointer is 300 in and 300 down from the frame's own corner, which is not the screen's.
+    wheel(-25, { clientX: ORIGIN.left + 300, clientY: ORIGIN.top + 300 });
     const next = scale();
-    // 100 scrolled and the pointer 300 in: that point of the table is at (100 + 300) * next after.
-    expect(wrap().scrollLeft).toBeCloseTo((400 * next) - 300, 6);
+    expect(next).toBeCloseTo(Math.exp(0.25), 6);
+    expect(wrap().scrollLeft).toBeCloseTo((100 + 300) * next - 300, 6);
+    expect(wrap().scrollTop).toBeCloseTo((50 + 300) * next - 300, 6);
+    wheel(25, { clientX: ORIGIN.left + 300, clientY: ORIGIN.top + 300 });
+    expect(scale()).toBeCloseTo(1, 6);
+    expect(wrap().scrollLeft).toBeCloseTo(100, 6);
+    expect(wrap().scrollTop).toBeCloseTo(50, 6);
+  });
+
+  it('holds the middle of two fingers where it is', () => {
+    render(<Harness />);
+    wrap().scrollLeft = 100;
+    wrap().scrollTop = 50;
+    const cell = table().querySelector('td') as HTMLElement;
+    const y = ORIGIN.top + 300;
+    touch('touchstart', [[ORIGIN.left + 200, y], [ORIGIN.left + 400, y]], cell);
+    touch('touchmove', [[ORIGIN.left + 100, y], [ORIGIN.left + 500, y]], cell);
+    expect(scale()).toBe(2);
+    expect(wrap().scrollLeft).toBeCloseTo((100 + 300) * 2 - 300, 6);
+    expect(wrap().scrollTop).toBeCloseTo((50 + 300) * 2 - 300, 6);
+  });
+
+  it('does not move the scroll while it measures the table at 100%', () => {
+    render(<Harness />);
+    zoomAll(-25);
+    expect(scale()).toBe(2);
+    const frame = wrap();
+    frame.scrollLeft = 700;
+    frame.scrollTop = 250;
+    // At 100% the table is smaller, so a browser clamps the scroll while the table is measured.
+    jest.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.tagName !== 'TABLE') return this.tagName === 'TH' ? ACTIVITY : 0;
+      if (!this.style.zoom) {
+        frame.scrollLeft = Math.min(frame.scrollLeft, 100);
+        frame.scrollTop = Math.min(frame.scrollTop, 50);
+      }
+      return TABLE;
+    });
+    act(() => {
+      window.dispatchEvent(new Event('resize'));
+    });
+    expect(scale()).toBe(2);
+    expect(frame.scrollLeft).toBe(700);
+    expect(frame.scrollTop).toBe(250);
+  });
+
+  it('leaves 100% on a pinch that starts with steps smaller than the snap to 100%', () => {
+    render(<Harness />);
+    for (let i = 0; i < 20; i++) wheel(-0.3);
+    expect(scale()).toBeGreaterThan(1.05);
+    // A step back from the end of the range starts from the end.
+    zoomAll(-25);
+    expect(scale()).toBe(2);
+    wheel(25);
+    expect(scale()).toBeCloseTo(2 * Math.exp(-0.25), 6);
+  });
+
+  it('does not apply a gesture a second time while two fingers are down', () => {
+    render(<Harness />);
+    const cell = table().querySelector('td') as HTMLElement;
+    touch('touchstart', [[100, 100], [200, 100]], cell);
+    for (const [type, scaleBy] of [['gesturestart', 1], ['gesturechange', 1.5]] as const) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { scale: scaleBy, clientX: 0, clientY: 0 });
+      act(() => {
+        cell.dispatchEvent(event);
+      });
+    }
+    expect(scale()).toBe(1);
+    touch('touchmove', [[50, 100], [250, 100]], cell);
+    expect(scale()).toBe(2);
+  });
+
+  it('ends a pinch that the browser cancels, and never starts one for a third finger', () => {
+    render(<Harness />);
+    const cell = table().querySelector('td') as HTMLElement;
+    touch('touchstart', [[100, 100], [200, 100]], cell);
+    expect(wrap()).toHaveAttribute('data-pinch');
+    touch('touchstart', [[100, 100], [200, 100], [300, 100]], cell);
+    expect(wrap()).not.toHaveAttribute('data-pinch');
+    touch('touchstart', [[100, 100], [200, 100]], cell);
+    const cancel = new Event('touchcancel', { bubbles: true });
+    Object.defineProperty(cancel, 'touches', { value: [] });
+    act(() => {
+      cell.dispatchEvent(cancel);
+    });
+    expect(wrap()).not.toHaveAttribute('data-pinch');
+    touch('touchmove', [[0, 100], [400, 100]], cell);
+    expect(scale()).toBe(1);
+  });
+
+  it('lets go of the frame when the grid goes away in the middle of a pinch', () => {
+    const { unmount } = render(<Harness />);
+    const frame = wrap();
+    const grid = table();
+    touch('touchstart', [[100, 100], [200, 100]], grid.querySelector('td') as HTMLElement);
+    expect(frame).toHaveAttribute('data-pinch');
+    unmount();
+    expect(frame).not.toHaveAttribute('data-pinch');
+    fireEvent.wheel(frame, { ctrlKey: true, deltaY: -25 });
+    expect(grid.style.zoom).toBeFalsy();
   });
 
   it('brings a table that no longer fits back to the fit when the screen gets narrower', () => {
@@ -314,6 +428,102 @@ describe('Z4 the pin toggle keeps its size, and Pin Activity comes back when Act
   });
 });
 
+describe('Z4 Pin Activity reads where Activity really is', () => {
+  it('shows when the pin is turned off with Activity already scrolled past, without another scroll', () => {
+    render(<Harness />);
+    wrap().scrollLeft = 2000;
+    fireEvent.scroll(wrap());
+    expect(pinPill()).not.toBeInTheDocument();
+    fireEvent.click(toggle());
+    expect(pinPill()).toBeInTheDocument();
+  });
+
+  it('reads the frame again on coming back to Bulk edit, not what it held when it was left', () => {
+    render(<Harness />);
+    fireEvent.click(toggle());
+    wrap().scrollLeft = 2000;
+    fireEvent.scroll(wrap());
+    expect(pinPill()).toBeInTheDocument();
+    const layout = screen.getByRole('group', { name: 'Workspace layout' });
+    fireEvent.click(within(layout).getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(within(layout).getByRole('button', { name: 'Bulk edit' }));
+    // A new frame starts at the left: Activity is in view.
+    expect(table()).toHaveAttribute('data-free');
+    expect(pinPill()).not.toBeInTheDocument();
+  });
+
+  it('does not take the focus out of a cell being edited when pressed', () => {
+    render(<Harness />);
+    expect(fireEvent.mouseDown(toggle())).toBe(false);
+  });
+});
+
+describe('Zoom reaches what already reads the table\'s size', () => {
+  const choose = (team: string) => {
+    fireEvent.click(screen.getByRole('button', { name: /^View: / }));
+    fireEvent.click(screen.getByRole('menuitemradio', { name: team }));
+  };
+  const scrollTo = () => HTMLElement.prototype.scrollTo as unknown as jest.Mock;
+
+  it('brings a chosen team column next to Activity at the scale the table has', () => {
+    Object.defineProperty(HTMLTableCellElement.prototype, 'offsetLeft', {
+      configurable: true,
+      get(this: HTMLElement) {
+        return { LIGHTING: 1016 }[this.getAttribute('data-key') ?? ''] ?? 0;
+      },
+    });
+    try {
+      render(<Harness />);
+      zoomAll(-25);
+      choose('Lighting');
+      // The column is at 1016 of the table and Activity is 220 wide, both at twice the size.
+      expect(scrollTo()).toHaveBeenLastCalledWith({ left: 1016 * 2 - ACTIVITY * 2, behavior: 'smooth' });
+    } finally {
+      delete (HTMLTableCellElement.prototype as { offsetLeft?: unknown }).offsetLeft;
+    }
+  });
+
+  it('steps Show more columns by what is left beside Activity at the scale the table has', () => {
+    render(<Harness />);
+    zoomAll(-25);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more columns' }));
+    // (600 - 440) * 0.8 is under the 160 least; at 100% Activity would leave 304.
+    expect(scrollTo()).toHaveBeenLastCalledWith({ left: 160, behavior: 'smooth' });
+  });
+
+  describe('a selected cell kept clear of Activity', () => {
+    const select = async () => {
+      Element.prototype.scrollIntoView = jest.fn();
+      cellLeft = 100;
+      wrap().scrollLeft = 500;
+      const cell = table().querySelector('td[data-cell]') as HTMLElement;
+      act(() => cell.focus());
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 120));
+      });
+    };
+    afterEach(() => {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    });
+
+    it('is moved out from under Activity, which covers 440 of the screen at 200%', async () => {
+      render(<Harness />);
+      zoomAll(-25);
+      await select();
+      // Activity ends at 440, the cell starts at 100: 440 + 12 - 100 further left.
+      expect(wrap().scrollLeft).toBe(500 - 352);
+    });
+
+    it('is left where it is once Activity is not pinned, since Activity covers nothing', async () => {
+      render(<Harness />);
+      zoomAll(-25);
+      fireEvent.click(toggle());
+      await select();
+      expect(wrap().scrollLeft).toBe(500);
+    });
+  });
+});
+
 describe('Z5 no standing zoom control, a percentage pill off 100%', () => {
   it('has no zoom control at 100%', () => {
     render(<Harness />);
@@ -380,5 +590,45 @@ describe('Z6 zoom and the pin last for the visit and reset on leaving the runshe
     expect(zoomPill()).not.toBeInTheDocument();
     expect(toggle()).toHaveAttribute('aria-pressed', 'true');
     expect(table()).not.toHaveAttribute('data-free');
+  });
+});
+
+describe('the zoom scenes drive the grid as a person does', () => {
+  const scene = (name: R7Scene) => render(<R7Screen scene={name} />);
+
+  it('200% zoom: the table at 200%, Activity pinned and scrolled past', async () => {
+    scene('200-zoom');
+    await waitFor(() => expect(scale()).toBe(2));
+    await waitFor(() => expect(wrap().scrollLeft).toBe(ACTIVITY * 2));
+    expect(zoomPill()).toHaveTextContent('200%');
+    expect(toggle()).toHaveAttribute('aria-pressed', 'true');
+    expect(pinPill()).not.toBeInTheDocument();
+  });
+
+  it('200% zoom unpinned: the pin off, and Pin Activity beside the zoom pill', async () => {
+    scene('200-zoom-unpinned');
+    await waitFor(() => expect(toggle()).toHaveAttribute('aria-pressed', 'false'));
+    await waitFor(() => expect(wrap().scrollLeft).toBe(ACTIVITY * 2));
+    // A browser says so when the scene scrolls the frame; jsdom does not.
+    fireEvent.scroll(wrap());
+    expect(pinPill()).toBeInTheDocument();
+    expect(scale()).toBe(2);
+    expect(zoomPill()).toHaveTextContent('200%');
+  });
+
+  it('Fit whole table: the scale at which the table fits the frame', async () => {
+    scene('fit-whole-table');
+    await waitFor(() => expect(scale()).toBeCloseTo(FIT, 6));
+    expect(zoomPill()).toHaveTextContent('40%');
+  });
+
+  it('Zoomed out: 80%, Activity pinned and scrolled past', async () => {
+    jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(function (this: Element) {
+      return this.classList.contains('v3-bk-wrap') ? WRAP : 0;
+    });
+    scene('zoomed-out');
+    await waitFor(() => expect(scale()).toBeCloseTo(0.8, 4));
+    await waitFor(() => expect(wrap().scrollLeft).toBeCloseTo(ACTIVITY * 0.8, 3));
+    expect(zoomPill()).toHaveTextContent('80%');
   });
 });

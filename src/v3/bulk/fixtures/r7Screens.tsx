@@ -80,13 +80,13 @@ function holdOver(cell: HTMLElement, target: number) {
 }
 
 /** What the zoom scenes do: the table's scale (or the whole table's fit), whether Activity's pin is turned off, and Activity's width scrolled past. */
-interface ZoomSteps {
+export interface ZoomSteps {
   scale: number | 'fit';
   unpin?: boolean;
   scrolled?: boolean;
 }
 
-const ZOOM_STEPS: Partial<Record<R7Scene, ZoomSteps>> = {
+export const ZOOM_STEPS: Partial<Record<R7Scene, ZoomSteps>> = {
   '200-zoom': { scale: 2, scrolled: true },
   '200-zoom-unpinned': { scale: 2, unpin: true, scrolled: true },
   'fit-whole-table': { scale: 'fit' },
@@ -94,7 +94,7 @@ const ZOOM_STEPS: Partial<Record<R7Scene, ZoomSteps>> = {
 };
 
 /** Ctrl+scroll steps that take the table from 100% to a scale: what a person's pinch or Ctrl+scroll sends. */
-function wheelSteps(scale: number | 'fit'): number[] {
+export function wheelSteps(scale: number | 'fit'): number[] {
   // Anything past the smallest scale stops at it: enough steps to get there from any size.
   if (scale === 'fit') return Array(30).fill(WHEEL_CAP);
   const steps: number[] = [];

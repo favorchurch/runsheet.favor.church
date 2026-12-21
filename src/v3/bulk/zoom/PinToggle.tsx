@@ -17,6 +17,8 @@ export function PinToggle({ store }: { store: ZoomStore }) {
       aria-pressed={pinned}
       aria-label="Pin the Activity column"
       title={pinned ? 'Activity column is pinned. Click to let it scroll away.' : 'Pin the Activity column'}
+      // A press must not take focus out of the cell being edited, as the bar's buttons do not.
+      onMouseDown={(event) => event.preventDefault()}
       onClick={() => store.setPinned(!pinned)}
     >
       <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.75} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

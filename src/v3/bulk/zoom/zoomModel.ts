@@ -28,7 +28,8 @@ export function snapScale(scale: number): number {
 /** A requested scale held between the fit and the top: what Z1 allows. */
 export function clampScale(scale: number, fit: number): number {
   if (!Number.isFinite(scale)) return 1;
-  return snapScale(Math.min(MAX_SCALE, Math.max(Math.min(1, fit), scale)));
+  // Whole millionths: steps that add up to 2 land on 2, not a hair under it.
+  return snapScale(Math.round(Math.min(MAX_SCALE, Math.max(Math.min(1, fit), scale)) * 1e6) / 1e6);
 }
 
 /** The scale a Ctrl+scroll step, or a trackpad pinch (which browsers send as one), asks for. */

@@ -16,6 +16,8 @@ describe('zoom model (issue 351 Z1, Z5)', () => {
     // A table that already fits cannot go below 100%.
     expect(clampScale(0.5, 1)).toBe(1);
     expect(clampScale(Number.NaN, 0.4)).toBe(1);
+    // Steps that add up to 200% land on it.
+    expect(clampScale(1.9999999999999998, 0.4)).toBe(2);
   });
 
   it('is at 100% within half a percent of it, so the pill never reads 100% while showing', () => {

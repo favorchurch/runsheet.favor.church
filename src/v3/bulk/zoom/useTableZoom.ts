@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
-import { activityAway, clampScale, fitScale, pinchScale, scrollAfterZoom, wheelScale } from './zoomModel';
+import { activityAway, clampScale, fitScale, pinchScale, scrollAfterZoom, snapScale, wheelScale } from './zoomModel';
 import { useZoom, type ZoomStore } from './zoomStore';
 
 /** The custom property the Activity pin toggle reads to keep its 100% size while the table is zoomed in (Z4). */
@@ -47,15 +47,21 @@ export function useTableZoom({
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
 
-  /** Whether the whole table fits at what scale: measured at 100%, since that is the table's own width. */
+  /**
+   * The scale at which the whole table fits: measured at 100%, since that is the table's own width. A smaller
+   * table clamps the frame's scroll while it is measured, so the position is put back.
+   */
   const fit = useCallback(() => {
     const wrap = wrapRef.current;
     const table = tableRef.current;
     if (!wrap || !table) return 1;
+    const { scrollLeft, scrollTop } = wrap;
     const zoom = table.style.zoom;
     table.style.zoom = '';
     const natural = table.offsetWidth;
     table.style.zoom = zoom;
+    wrap.scrollLeft = scrollLeft;
+    wrap.scrollTop = scrollTop;
     return fitScale(wrap.clientWidth, natural);
   }, [wrapRef, tableRef]);
 
@@ -114,11 +120,17 @@ export function useTableZoom({
     const wrap = wrapRef.current;
     if (!wrap) return;
 
-    // Ctrl+scroll, and the trackpad pinch that Chrome and Firefox send as Ctrl+wheel.
+    // Ctrl+scroll, and the trackpad pinch that Chrome and Firefox send as Ctrl+wheel. A pinch starts with steps
+    // smaller than the snap to 100%: they add up here until they are not.
+    let running = 1;
     const onWheel = (event: WheelEvent) => {
       if (!event.ctrlKey) return;
       event.preventDefault();
-      apply(wheelScale(applied.current, event.deltaY, event.deltaMode), { x: event.clientX, y: event.clientY });
+      if (snapScale(running) !== applied.current) running = applied.current;
+      running = wheelScale(running, event.deltaY, event.deltaMode);
+      apply(running, { x: event.clientX, y: event.clientY });
+      // Held at an end of the range, the next step starts from there.
+      if (snapScale(running) !== applied.current) running = applied.current;
     };
 
     // Two fingers on the table. They are the pinch; one finger still scrolls.
