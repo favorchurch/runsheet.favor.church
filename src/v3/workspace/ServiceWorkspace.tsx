@@ -778,7 +778,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools, zoom }),
     [viewId, gridNow, elapsed, offline, history, zoom],
   );
-  const tableTools = bulk && !viewer;
+  // Compare hides the grid: the table's Undo and Redo (bar and keys) are not live then (review of #399), as the zoom pills are not.
+  const tableTools = bulk && !viewer && !comparing;
   const tableUndo = useBulkUndo(history, tools, tableTools, (outcome) => {
     // A row change Rock refused has said why already.
     if (outcome === 'later' && rowFailed.current) return;

@@ -197,6 +197,28 @@ describe('TableHistory', () => {
     ]);
   });
 
+  it('drops an undo or redo whose cell was changed since, instead of writing over the newer value (review of #399)', async () => {
+    const history = createTableHistory();
+    const cells = new Map<string, string>([['1:DETAIL', 'B']]);
+    history.setCellWriter(
+      (id, key, value) => (cells.set(id + ':' + key, value), true),
+      (id, key, expected) => cells.get(id + ':' + key) === expected,
+    );
+    history.change('1:DETAIL', 'A', 'B', (value, expected) => history.writeCell(1, 'DETAIL', value, expected));
+    // Changed to C elsewhere (Timeline, or a co-editor's save the plan reloaded).
+    cells.set('1:DETAIL', 'C');
+    expect(await history.undo()).toBe('gone');
+    expect(cells.get('1:DETAIL')).toBe('C');
+    // Unchanged since: undo and redo apply.
+    history.change('1:DETAIL', 'C', 'D', (value, expected) => history.writeCell(1, 'DETAIL', value, expected));
+    cells.set('1:DETAIL', 'D');
+    expect(await history.undo()).toBe('done');
+    expect(cells.get('1:DETAIL')).toBe('C');
+    cells.set('1:DETAIL', 'E');
+    expect(await history.redo()).toBe('gone');
+    expect(cells.get('1:DETAIL')).toBe('E');
+  });
+
   it('tells a subscriber on every change', async () => {
     const history = createTableHistory();
     const seen: number[] = [];

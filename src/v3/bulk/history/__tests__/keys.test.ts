@@ -37,6 +37,12 @@ describe('isTableTarget', () => {
     expect(isTableTarget(document.getElementById('undo'))).toBe(true);
   });
 
+  it('leaves a field inside the grid that is not a cell field its own undo (the link field)', () => {
+    document.body.innerHTML = '<div class="v3-bk"><table><tbody><tr><td data-cell="0:1"><input id="cell" data-bk-field /><input id="url" class="v3-bk-url" /></td></tr></tbody></table></div>';
+    expect(isTableTarget(document.getElementById('cell'))).toBe(true);
+    expect(isTableTarget(document.getElementById('url'))).toBe(false);
+  });
+
   it('leaves another field its own undo', () => {
     document.body.innerHTML = '<input id="search" /><div role="dialog"><textarea id="note"></textarea></div>';
     expect(isTableTarget(document.getElementById('search'))).toBe(false);

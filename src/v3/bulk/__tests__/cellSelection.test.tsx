@@ -394,9 +394,24 @@ describe('leaving Bulk edit with a cell open', () => {
     key(cellOf(detail('MC1')), 'F2');
     await editorOf('Detail, MC1');
     view.unmount();
+    await settle();
     expect(back).toHaveBeenCalledTimes(1);
     await settle();
     expect(window.history.state?.v3BulkCell).toBeUndefined();
+  });
+
+  it('leaves the step for a view that pushed its own entry as the grid went, so a late Back does not pop that view', async () => {
+    const back = jest.spyOn(window.history, 'back');
+    const view = render(<Harness />);
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'F2');
+    await editorOf('Detail, MC1');
+    view.unmount();
+    // The workspace's view switch pushes ?view=timeline in an effect of the same commit, after the grid's cleanup.
+    window.history.pushState({ ...window.history.state }, '', '/?view=timeline');
+    await settle();
+    expect(back).not.toHaveBeenCalled();
+    window.history.replaceState(null, '', '/');
   });
 
   it('does not pull the page back when it was left by a link, which put its own step on top', async () => {
@@ -409,6 +424,22 @@ describe('leaving Bulk edit with a cell open', () => {
     view.unmount();
     expect(back).not.toHaveBeenCalled();
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('Back after Next replaces the entry state (review of #399)', () => {
+  it('still takes the cell step back when a server action dropped its mark', async () => {
+    const back = jest.spyOn(window.history, 'back');
+    render(<Harness />);
+    select(detail('MC1'));
+    key(cellOf(detail('MC1')), 'F2');
+    const editor = await editorOf('Detail, MC1');
+    // A field save revalidates the plan: Next's HistoryUpdater replaces the state with only its own keys.
+    window.history.replaceState({ __NA: true }, '');
+    key(editor, 'Escape');
+    expect(back).toHaveBeenCalledTimes(1);
+    await settle();
+    expect(isOpen(detail('MC1'))).toBe(false);
   });
 });
 

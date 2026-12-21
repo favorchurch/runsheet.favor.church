@@ -4,10 +4,13 @@ import { useEffect, useRef } from 'react';
 
 const ENTRY = 'v3BulkCell';
 
-/** Takes our step back, unless the page has moved on from it (a link followed with a cell open): then it is not ours to pop. */
-function takeStepBack(): boolean {
-  const state: unknown = window.history.state;
-  if (!state || typeof state !== 'object' || !(ENTRY in state)) return false;
+/**
+ * Takes our step back, unless the page has moved on from it (a link followed, or another view pushed, with a cell
+ * open): then it is not ours to pop. Our step is known by its address, not its history state: a server action that
+ * reloads the plan has Next replace the entry's state with its own, dropping our mark (review of #399).
+ */
+function takeStepBack(href: string | null): boolean {
+  if (href === null || window.location.href !== href) return false;
   window.history.back();
   return true;
 }
@@ -19,7 +22,7 @@ function takeStepBack(): boolean {
  * F2) is kept and gets its own step once the first has gone (S4).
  */
 export function useCellHistory(open: boolean, close: () => void): void {
-  const state = useRef({ entry: false, skip: 0, open });
+  const state = useRef({ entry: false, skip: 0, open, href: null as string | null });
   const closeRef = useRef(close);
   closeRef.current = close;
   state.current.open = open;
@@ -27,6 +30,7 @@ export function useCellHistory(open: boolean, close: () => void): void {
   const push = () => {
     window.history.pushState({ ...(window.history.state ?? {}), [ENTRY]: true }, '');
     state.current.entry = true;
+    state.current.href = window.location.href;
   };
 
   useEffect(() => {
@@ -36,7 +40,7 @@ export function useCellHistory(open: boolean, close: () => void): void {
       if (!now.entry && now.skip === 0) push();
     } else if (now.entry) {
       now.entry = false;
-      if (takeStepBack()) now.skip += 1;
+      if (takeStepBack(now.href)) now.skip += 1;
     }
   }, [open]);
 
@@ -56,14 +60,16 @@ export function useCellHistory(open: boolean, close: () => void): void {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
-  // Leaving Bulk edit with a cell open takes its step back, so Back does not stop on a dead step.
+  // Leaving Bulk edit with a cell open takes its step back, so Back does not stop on a dead step. It waits a task, so
+  // the view switch that unmounted the grid has pushed its own entry first: then the address has moved on and the
+  // step stays (Back from that view returns to Bulk edit), rather than a late Back popping the new view (review of #399).
   useEffect(
     () => () => {
       const now = state.current;
-      if (now.entry) {
-        now.entry = false;
-        takeStepBack();
-      }
+      if (!now.entry) return;
+      now.entry = false;
+      const href = now.href;
+      window.setTimeout(() => takeStepBack(href), 0);
     },
     [],
   );

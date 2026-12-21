@@ -502,8 +502,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return baseOf(activity, key);
   };
   /** What a table step needs when it is applied, long after the render that recorded it: the rows and the sync as they are now. */
-  const latest = useRef({ rows, sync, snapshot, detailKey, songs });
-  latest.current = { rows, sync, snapshot, detailKey, songs };
+  /** How two values of a column are the same one: rich cells compare what they show, the rest compare exactly. */
+  const sameFor = (key: string): ((a: string, b: string) => boolean) => (table.find((column) => column.key === key)?.kind === 'rich' ? sameRichValue : Object.is);
+  const latest = useRef({ rows, sync, snapshot, detailKey, songs, valueOf, sameFor });
+  latest.current = { rows, sync, snapshot, detailKey, songs, valueOf, sameFor };
   const writeCell = (id: number, key: string, value: string): boolean => {
     const now = latest.current;
     const activity = now.rows.find((row) => row.id === id);
@@ -515,21 +517,28 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     now.sync.edit(activity.id, key, value, loaded);
     return true;
   };
+  /** Whether a cell still shows the value a step left in it (review of #399: undo must not write over a newer value). */
+  const cellHolds = (id: number, key: string, expected: string): boolean => {
+    const now = latest.current;
+    const activity = now.rows.find((row) => row.id === id);
+    if (!activity) return false;
+    return now.sameFor(key)(now.valueOf(activity, key), expected);
+  };
   useEffect(() => {
-    history.setCellWriter(writeCell);
+    history.setCellWriter(writeCell, cellHolds);
     return () => history.setCellWriter(null);
     // The writer reads the latest rows from a ref: it is attached once for as long as the grid is.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history]);
   /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
-  const sameRichValue = (a: string, b: string) => {
+  function sameRichValue(a: string, b: string): boolean {
     const pa = extractCellUrl(a);
     const pb = extractCellUrl(b);
     return pa.url === pb.url && sameContent(pa.contentHtml, pb.contentHtml);
-  };
+  }
   const edit = (activity: PlanActivity, key: string, value: string) => {
     // The editor tidying a cell as it opens is saved like an edit, but it is not one of the person's: the same content is no change.
-    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next) => history.writeCell(activity.id, key, next), table.find((column) => column.key === key)?.kind === 'rich' ? sameRichValue : undefined);
+    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next, expected) => history.writeCell(activity.id, key, next, expected), sameFor(key));
     sync.edit(activity.id, key, value, loadedOf(activity, key));
   };
 
@@ -575,12 +584,16 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const keys = changed.map(([key]) => key);
     const before = keys.map((key) => valueOf(activity, key));
     const after = changed.map(([, value]) => value);
-    const apply = (values: string[]): StepResult => {
+    // Each cell must still hold what the step left there; one changed since makes the whole step stale.
+    const apply = (values: string[], expected: string[]): StepResult => {
+      const holds = keys.map((key, i) => history.cellHolds(activity.id, key, expected[i]));
+      if (holds.includes('later')) return 'later';
+      if (holds.includes(false)) return false;
       const results = keys.map((key, i) => history.writeCell(activity.id, key, values[i]));
       return results.includes('later') ? 'later' : results.some(Boolean);
     };
     history.seal();
-    history.record({ undo: () => apply(before), redo: () => apply(after) });
+    history.record({ undo: () => apply(before, after), redo: () => apply(after, before) });
     keys.forEach((key, i) => sync.edit(activity.id, key, after[i], storedValue(activity, key, detailKey)));
   };
 
@@ -894,8 +907,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     else cells.current.delete(cellId(row, col));
   };
   const registerField = (row: number, col: number) => (el: HTMLInputElement | HTMLTextAreaElement | null) => {
-    if (el) fields.current.set(cellId(row, col), el);
-    else fields.current.delete(cellId(row, col));
+    if (el) {
+      // The table takes Undo and Redo keys from its own cell fields only (isTableTarget).
+      el.setAttribute('data-bk-field', '');
+      fields.current.set(cellId(row, col), el);
+    } else fields.current.delete(cellId(row, col));
   };
   const registerHead = (key: string) => (el: HTMLTableCellElement | null) => {
     if (el) heads.current.set(key, el);

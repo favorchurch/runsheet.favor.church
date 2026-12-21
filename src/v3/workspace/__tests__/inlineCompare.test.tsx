@@ -80,6 +80,15 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
   });
 
+  it('takes the table tools and their Undo keys away while compare hides the Bulk edit grid (review of #399)', async () => {
+    setup({ layout: 'bulk' });
+    expect(screen.getByRole('group', { name: 'Table tools' })).toBeInTheDocument();
+    const group = await toggles();
+    fireEvent.click(await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN }));
+    await screen.findByRole('table');
+    expect(screen.queryByRole('group', { name: 'Table tools' })).not.toBeInTheDocument();
+  });
+
   it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
     const group = await toggles();

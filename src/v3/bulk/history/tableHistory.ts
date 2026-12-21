@@ -41,6 +41,7 @@ export class TableHistory {
   private listeners = new Set<() => void>();
   private aliases = new Map<number, number>();
   private writer: ((id: number, key: string, value: string) => boolean) | null = null;
+  private holder: ((id: number, key: string, expected: string) => boolean) | null = null;
   private tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly limit: number = HISTORY_LIMIT) {}
@@ -59,21 +60,23 @@ export class TableHistory {
     group: string,
     before: T,
     after: T,
-    apply: (value: T) => StepResult | Promise<StepResult>,
+    apply: (value: T, expected: T) => StepResult | Promise<StepResult>,
     same: (a: T, b: T) => boolean = Object.is,
   ): void {
     const top = this.past[this.past.length - 1];
     if (top && this.open === group && top.group === group && top.value) {
       top.value.after = after;
       if (same(top.value.before as T, after)) this.past.pop();
-      else top.redo = () => apply(after);
       this.future = [];
       this.recorded += 1;
       this.changed();
       return;
     }
     if (same(before, after)) return;
-    this.push({ group, value: { before, after }, undo: () => apply(before), redo: () => apply(after) });
+    // Undo puts `before` back only over `after`, and redo `after` only over `before`: a value changed since
+    // (in Timeline, or by someone else) is not written over (`apply` answers false and the step is dropped).
+    const value = { before: before as unknown, after: after as unknown };
+    this.push({ group, value, undo: () => apply(value.before as T, value.after as T), redo: () => apply(value.after as T, value.before as T) });
     this.open = group;
   }
 
@@ -117,12 +120,28 @@ export class TableHistory {
    * The grid that is showing the table says how a cell takes a value. Steps write cells through it, so a step made in
    * an earlier visit to Bulk edit still finds the grid there is now; with none showing the step waits.
    */
-  setCellWriter(writer: ((id: number, key: string, value: string) => boolean) | null): void {
+  setCellWriter(
+    writer: ((id: number, key: string, value: string) => boolean) | null,
+    holds: ((id: number, key: string, expected: string) => boolean) | null = null,
+  ): void {
     this.writer = writer;
+    this.holder = writer ? holds : null;
   }
 
-  writeCell(id: number, key: string, value: string): StepResult {
-    return this.writer ? this.writer(this.resolve(id), key, value) : 'later';
+  /** Whether a cell still holds the value a step left in it: false when it was changed since (the step is stale). */
+  cellHolds(id: number, key: string, expected: string): StepResult {
+    if (!this.writer) return 'later';
+    return this.holder ? this.holder(this.resolve(id), key, expected) : true;
+  }
+
+  /** Writes a cell. With `expected`, only when the cell still holds it: a cell changed since is not written over. */
+  writeCell(id: number, key: string, value: string, expected?: string): StepResult {
+    if (!this.writer) return 'later';
+    if (expected !== undefined) {
+      const holds = this.cellHolds(id, key, expected);
+      if (holds !== true) return holds;
+    }
+    return this.writer(this.resolve(id), key, value);
   }
 
   subscribe = (listener: () => void): (() => void) => {
