@@ -1,6 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
+import type { EditorServices } from '@/v3/editor/types';
+import { EditingFixtureContext, type EditingFixture } from '@/v3/editor/useActivityEditing';
+import { PEOPLE_SCENES, seedPeople, type PeopleScene } from './peopleScenes';
 import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
 
 /**
@@ -20,7 +23,12 @@ export type R7Scene =
   | 'table-undo-redo'
   | 'text-colour'
   | 'highlight'
-  | 'live-service';
+  | 'live-service'
+  | 'people-editor'
+  | 'people-loading'
+  | 'people-no-results'
+  | 'people-error'
+  | 'people-offline';
 
 const SCENE_ROW = 2;
 /** The text the Table undo redo scene has written into the cell, so Undo has something to take back. */
@@ -106,7 +114,56 @@ const SCREEN: Partial<Record<R7Scene, R6Options>> = {
   'live-service': { service: 'sun9', editing: true, bulk: true },
 };
 
+const PEOPLE = ['Mara Santos', 'Paolo Reyes', 'Carlo Mendoza', 'Hannah Lim', 'Liza Ramos', 'Migs Fernandez', 'Ana Lopez', 'Ptr. Noel Aquino'];
+
+/** How Rock answers a search in each People scene. */
+type SearchMode = 'ok' | 'loading' | 'none' | 'error';
+const SEARCH_MODE: Record<PeopleScene, SearchMode> = {
+  'people-editor': 'ok',
+  'people-loading': 'loading',
+  'people-no-results': 'none',
+  'people-error': 'error',
+  'people-offline': 'ok',
+};
+
+function searchWith(how: SearchMode): NonNullable<EditorServices['searchPeople']> {
+  return async (query) => {
+    if (how === 'loading') return new Promise(() => undefined);
+    if (how === 'error') throw new Error('Rock did not answer.');
+    if (how === 'none') return [];
+    return PEOPLE.filter((name) => name.toLowerCase().includes(query.toLowerCase())).map((name, index) => ({ id: index + 1, name }));
+  };
+}
+
+/** Opens the first activity's People cell with F2, as a person does: the picker comes up with its search open. */
+function useOpenPeople(enabled: boolean) {
+  useEffect(() => {
+    if (!enabled) return;
+    let tries = 0;
+    let timer = 0;
+    const play = () => {
+      const columns = [...document.querySelectorAll('.v3-bk-grid thead th')].map((th) => th.getAttribute('data-key'));
+      const cell = document.querySelector('.v3-bk-grid tbody tr:not(.v3-bk-now)')?.children[columns.indexOf('PEOPLE')] as HTMLElement | undefined;
+      if (!cell) {
+        if (++tries < 80) timer = window.setTimeout(play, 50);
+        return;
+      }
+      cell.focus();
+      cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
+    };
+    timer = window.setTimeout(play, 150);
+    return () => window.clearTimeout(timer);
+  }, [enabled]);
+}
+
 export function R7Screen({ scene }: { scene: R7Scene }) {
+  const people = (PEOPLE_SCENES as readonly string[]).includes(scene) ? (scene as PeopleScene) : undefined;
+  const fixture = useMemo<EditingFixture | undefined>(() => (people ? { services: { searchPeople: searchWith(SEARCH_MODE[people]) }, seed: seedPeople } : undefined), [people]);
   useCellSteps(STEPS[scene]);
-  return <R6Screen {...(SCREEN[scene] ?? { service: 'sun9b', bulk: true })} />;
+  useOpenPeople(people !== undefined);
+  return (
+    <EditingFixtureContext.Provider value={fixture}>
+      <R6Screen {...(SCREEN[scene] ?? { service: 'sun9b', bulk: true, ...(scene === 'people-offline' ? { offline: true } : {}) })} />
+    </EditingFixtureContext.Provider>
+  );
 }

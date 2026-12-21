@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
+import type { EditorServices } from '@/v3/editor/types';
 import { useActivityEditing, type UseActivityEditingOptions } from '@/v3/editor/useActivityEditing';
 import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
@@ -32,14 +33,16 @@ export interface HarnessProps {
   view?: TeamViewId;
   /** The plan as Rock returns it (a reload with other activities). Defaults to the fixture plan. */
   plan?: ServicePlan;
+  /** Rock lookups, as the real route binds them (People search). */
+  services?: EditorServices;
 }
 
 /** The workspace with the real editing engine and grid, optionally on a running service. */
 const FIXTURE = fixturePlan({ canEdit: true });
 
-export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING }: HarnessProps) {
+export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING, services }: HarnessProps) {
   const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10 });
+  const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10, services });
   const live = useLiveService({
     serviceId: plan.channelId,
     canEdit: true,

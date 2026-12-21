@@ -68,4 +68,10 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R7-text-colour': r7('text-colour'),
   'R7-highlight': r7('highlight'),
   'R7-live-service': r7('live-service'),
+  // Issue 351 (R7): People editing in a cell (P1 to P5).
+  'R7-people-editor': r7('people-editor'),
+  'R7-people-loading': r7('people-loading'),
+  'R7-people-no-results': r7('people-no-results'),
+  'R7-people-error': r7('people-error'),
+  'R7-people-offline': r7('people-offline'),
 };

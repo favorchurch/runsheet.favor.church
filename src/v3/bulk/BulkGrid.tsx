@@ -20,19 +20,23 @@ import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/p
 import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
+import type { EditorServices } from '@/v3/editor/types';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored } from '@/v3/sync/values';
-import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
+import { Button, cx, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
 import { markEditorOpened, sameContent } from './history';
+import type { StepResult } from './history/tableHistory';
 import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
-import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
+import { PEOPLE_PICKER_ATTR, PeoplePicker } from './people/PeoplePicker';
+import { peopleCellText, personRoles } from './people/peopleModel';
+import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
 
 export interface BulkGridProps {
   /** Every activity as shown, local values included. */
@@ -44,6 +48,8 @@ export interface BulkGridProps {
   busy?: boolean;
   /** #305: view-only people. Every cell is plain text: nothing to type in, no Add activity. */
   readOnly?: boolean;
+  /** Rock people search for the People cell (the editor's own service); without it people can be removed but not added. */
+  searchPeople?: EditorServices['searchPeople'];
 }
 
 interface GridColumn {
@@ -63,7 +69,6 @@ export function gridColumns(plan: Pick<ServicePlan, 'columns'>): GridColumn[] {
 type CellRef = { id: number; col: number };
 type At = CellAt;
 const cellId = (row: number, col: number) => `${row}:${col}`;
-const HINT_MS = 4_000;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
 const CARET_GAP = 8;
 /** Room kept between the sticky Activity column and a focused cell. */
@@ -86,7 +91,10 @@ function parseCell(el: Element | null): At | null {
   return { row, col };
 }
 
-const isEditable = (column: TableColumn | undefined): column is TableColumn => column?.kind === 'title' || column?.kind === 'minutes' || column?.kind === 'rich';
+const isEditable = (column: TableColumn | undefined): column is TableColumn =>
+  column?.kind === 'title' || column?.kind === 'minutes' || column?.kind === 'rich' || column?.kind === 'people';
+/** The cells the touch keyboard's Previous and Next bar moves between: People has its own sheet, not the keyboard. */
+const takesTyping = (column: TableColumn | undefined): column is TableColumn => isEditable(column) && column.kind !== 'people';
 
 /** Sets a box's text as typing would: React reads the input event. */
 function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
@@ -111,7 +119,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * through the same engine as the editor: a pending cell is warm with a hollow dot, a failed one red with
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
-export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false }: BulkGridProps) {
+export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople }: BulkGridProps) {
   const { view, now, offline, history, setTools } = useBulkGridContext();
   const table = useMemo(() => tableColumns(plan), [plan]);
   const cells = useRef(new Map<string, HTMLElement>());
@@ -126,7 +134,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const [sel, setSel] = useState<CellRef | null>(null);
   /** The selected cell is open for typing. */
   const [editing, setEditing] = useState(false);
-  const [hint, setHint] = useState<{ text: string; at: number } | null>(null);
+  /** A key typed on a selected People cell: it starts the picker's search. */
+  const [peopleQuery, setPeopleQuery] = useState<string | undefined>();
   /** Why the open cell cannot be left (a Duration that is not a duration). */
   const [problem, setProblem] = useState<string | null>(null);
   /** A move between cells is under way: the cell being left reports focus going nowhere for a moment. */
@@ -143,20 +152,23 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setEditor(next);
   }, []);
   const touch = useTouchKeyboard();
-  const keyboard = touch && editing && sel !== null;
+  const selKind = (sel && table[sel.col]?.kind) || undefined;
+  const peopleOpen = editing && selKind === 'people';
+  // People has its own sheet: the cell bar is for the cells that take the keyboard.
+  const keyboard = touch && editing && sel !== null && !peopleOpen;
   const inset = useKeyboardInset(keyboard);
+  const peopleInset = useKeyboardInset(touch && peopleOpen);
 
   const selRow = sel ? rows.findIndex((row) => row.id === sel.id) : -1;
   const selAt: At | null = sel && selRow >= 0 ? { row: selRow, col: sel.col } : null;
   const selColumn = selAt ? table[selAt.col] : undefined;
   const selActivity = selAt ? rows[selAt.row] : undefined;
   const isHere = (row: number, col: number) => selAt?.row === row && selAt.col === col;
-
-  useEffect(() => {
-    if (!hint) return;
-    const timer = window.setTimeout(() => setHint(null), HINT_MS);
-    return () => window.clearTimeout(timer);
-  }, [hint]);
+  /** A cell that opens: People only when the activity has a person column to edit. */
+  const opens = (at: At) => {
+    const column = table[at.col];
+    return isEditable(column) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
+  };
 
   // A reload can remove the selected row, or take editing away: nothing stays selected or open.
   useLayoutEffect(() => {
@@ -190,6 +202,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
     setEditing(false);
     setProblem(null);
+    setPeopleQuery(undefined);
     typed.current = null;
     focusCell(at);
   };
@@ -198,11 +211,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const open = (at: At, options: { text?: string; clear?: boolean } = {}): boolean => {
     const row = rows[at.row];
     const column = table[at.col];
-    if (!row || !isEditable(column) || readOnly) return false;
+    if (!row || !opens(at) || readOnly) return false;
     settle();
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
     setEditing(true);
     setProblem(null);
+    if (column.kind === 'people') {
+      setPeopleQuery(options.text);
+      return true;
+    }
     if (column.kind === 'rich') {
       const again = editing && isHere(at.row, at.col);
       // Already open and its editor up: a key that still reached the cell goes in at the end.
@@ -234,6 +251,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     settle();
     setEditing(false);
     setProblem(null);
+    setPeopleQuery(undefined);
     typed.current = null;
     if (refocus && selAt) focusCell(selAt);
   };
@@ -271,7 +289,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as Element | null;
       if (!target?.closest || moving.current) return;
-      if (target.closest('[' + SHARED_BAR_ATTR + ']') || tableRef.current?.contains(target)) return;
+      if (target.closest('[' + SHARED_BAR_ATTR + '], [' + PEOPLE_PICKER_ATTR + ']') || tableRef.current?.contains(target)) return;
       closeRef.current(false);
     };
     document.addEventListener('focusin', onFocusIn);
@@ -433,15 +451,28 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const target = moveCell(from, key, { rows: rows.length, cols: table.length });
     if (!target) return false;
     if (heldByDuration()) return true;
-    if (editing && isEditable(table[target.col])) open(target);
+    if (editing && opens(target)) open(target);
     else select(target);
     return true;
   };
 
-  /** Enter or F2 on a cell that is only selected. People are edited in the timeline. */
+  /** Enter or F2 on a cell that is only selected. */
   const activate = (at: At, text?: string) => {
-    if (table[at.col].kind === 'people') setHint({ text: VIEW_ONLY_HINT.people, at: Date.now() });
-    else open(at, { text });
+    open(at, { text });
+  };
+
+  /** Everyone on the activity goes, from every person column, as one step for Undo. */
+  const clearPeople = (activity: PlanActivity) => {
+    const keys = activity.people.map((cell) => cell.key).filter((key) => valueOf(activity, key) !== '');
+    if (keys.length === 0) return;
+    const before = keys.map((key) => valueOf(activity, key));
+    const apply = (values: string[]): StepResult => {
+      const results = keys.map((key, i) => history.writeCell(activity.id, key, values[i]));
+      return results.includes('later') ? 'later' : results.some(Boolean);
+    };
+    history.seal();
+    history.record({ undo: () => apply(before), redo: () => apply(keys.map(() => '')) });
+    for (const key of keys) sync.edit(activity.id, key, '', storedValue(activity, key, detailKey));
   };
 
   /** Delete or Backspace on a selected cell empties it. */
@@ -449,6 +480,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const column = table[at.col];
     const activity = rows[at.row];
     if (column.kind === 'rich') edit(activity, column.key, '');
+    // Everyone on the activity goes, from every person column; Undo brings them back as one step.
+    else if (column.kind === 'people') clearPeople(activity);
     // A title or a duration is never empty once it is left: the cell opens empty to be filled in.
     else if (column.kind === 'title' || column.kind === 'minutes') open(at, { clear: true });
   };
@@ -521,13 +554,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       return;
     }
     if (!selAt) return;
-    // The bar moves between cells that take typing: People is passed over.
+    // The bar moves between cells that take the keyboard: People is passed over.
     const key: CellMove = move === 'prev' ? 'ShiftTab' : move === 'next' ? 'Tab' : 'Enter';
     let from = selAt;
     for (;;) {
       const target = moveCell(from, key, { rows: rows.length, cols: table.length });
       if (!target) return;
-      if (isEditable(table[target.col])) {
+      if (takesTyping(table[target.col])) {
         open(target);
         return;
       }
@@ -542,10 +575,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const time = Date.now();
     const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
     lastTap.current = again ? { key: '', time: 0 } : { key, time };
-    if (table[at.col].kind === 'people') {
-      select(at);
-      setHint({ text: VIEW_ONLY_HINT.people, at: Date.now() });
-    } else if (editing || again || event.detail >= 2) open(at);
+    if (editing || again || event.detail >= 2) open(at);
     else select(at);
   };
 
@@ -577,7 +607,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const onGridBlur = (event: ReactFocusEvent) => {
     if (!editing || moving.current) return;
     const to = event.relatedTarget as Element | null;
-    if (to && (tableRef.current?.contains(to) || to.closest?.('[' + SHARED_BAR_ATTR + ']'))) return;
+    if (to && (tableRef.current?.contains(to) || to.closest?.('[' + SHARED_BAR_ATTR + '], [' + PEOPLE_PICKER_ATTR + ']'))) return;
     // Another window or tab taking focus is not leaving the cell: the browser gives focus back with the window.
     if (!to && !document.hasFocus()) return;
     close(false);
@@ -609,13 +639,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     onFocus: onCellFocus(at),
   });
 
+  /** Where the picker is drawn: inside the app's own styles, outside the table. */
+  const peopleHost = peopleOpen ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
   const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const selEntry = selColumn && selActivity ? entryOf(selActivity, selColumn.key) : undefined;
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
     const sticky = column.kind === 'title';
-    // Editors see no label: People are edited in the timeline and the cell says so when tapped (W1: 44px header).
+    // Editors see no label (W1: 44px header); view-only people are told.
     const note = readOnly && column.kind === 'people' ? 'View only' : null;
     return (
       <th
@@ -657,14 +689,32 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     );
 
     if (column.kind === 'people') {
-      const names = peopleNames(activity);
+      // Viewers read plain names; editors read what the column holds, guests marked.
+      const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
+      const peopleKeys = activity.people.map((cell) => cell.key);
+      // The worst of the columns' marks speaks for the cell: a decision needed, then not saved, then saving.
+      const marked = peopleKeys.flatMap((key) => entryOf(activity, key) ?? []).filter((candidate) => cellMark(candidate));
+      const entry = marked.find((candidate) => candidate.state === 'conflict') ?? marked.find((candidate) => cellMark(candidate) === 'bad') ?? marked[0];
+      const mark = readOnly ? null : cellMark(entry);
+      const markText = mark === 'bad' ? (entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : mark === 'pending' ? cellSaveLabel(entry, offline) : '';
+      const conflicted = readOnly ? undefined : peopleKeys.map((key) => entryOf(activity, key)).find((candidate) => candidate?.state === 'conflict' && candidate.theirs !== undefined);
       return (
-        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone)}>
-          {names.length > 0 ? (
-            names.join(', ')
-          ) : (
-            <span className="v3-muted">None</span>
-          )}
+        <td
+          key={column.key}
+          {...(readOnly ? {} : cellProps(at))}
+          className={cx('v3-bk-ro', 'v3-bk-ppl', tone, mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad')}
+        >
+          {shown ? shown : <span className="v3-muted">None</span>}
+          {markText ? <VisuallyHidden>{markText}</VisuallyHidden> : null}
+          {conflicted ? (
+            <ConflictNote
+              fieldLabel={activity.people.find((cell) => cell.key === conflicted.field)?.label ?? column.label}
+              theirs={conflicted.theirs ?? ''}
+              by={conflicted.by}
+              onKeepMine={() => sync.keepMine(conflicted.key)}
+              onUseTheirs={() => sync.useTheirs(conflicted.key)}
+            />
+          ) : null}
         </td>
       );
     }
@@ -863,7 +913,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
             </span>
             {readOnly ? null : (
-              <span className="v3-bk-note">Same plan as the timeline. Cells save as you type. People, songs and reordering are edited in the timeline.</span>
+              <span className="v3-bk-note">Same plan as the timeline. Cells save as you type. Songs and reordering are edited in the timeline.</span>
             )}
           </div>
         </div>
@@ -882,7 +932,23 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           onMove={onBarMove}
         />
       ) : null}
-      {hint ? <Toast>{hint.text}</Toast> : null}
+      {peopleOpen && !readOnly && selActivity && peopleHost ? (
+        <PeoplePicker
+          key={selActivity.id}
+          activityName={selActivity.titleText || 'Untitled activity'}
+          roles={personRoles(selActivity)}
+          valueOf={(key) => valueOf(selActivity, key)}
+          onChange={(key, value) => edit(selActivity, key, value)}
+          search={searchPeople}
+          offline={offline}
+          cell={() => (selAt ? (cells.current.get(cellId(selAt.row, selAt.col)) ?? null) : null)}
+          frame={() => wrapRef.current}
+          host={peopleHost}
+          inset={peopleInset}
+          initialQuery={peopleQuery}
+          onClose={(refocus) => closeRef.current(refocus)}
+        />
+      ) : null}
     </div>
   );
 }

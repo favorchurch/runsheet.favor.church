@@ -150,16 +150,14 @@ describe('C7 grid frame', () => {
 });
 
 describe('C8 cells', () => {
-  it('explains where to change a view-only cell when it is tapped, and holds no box to type in', () => {
+  it('selects a People cell like any other, says nothing about the timeline, and holds no box to type in', () => {
     render(<Harness />);
     const people = bodyRows()[0].querySelectorAll('td')[1];
     expect(people).toHaveClass('v3-bk-ppl');
     expect(people.querySelector('input, textarea, [contenteditable]')).toBeNull();
     fireEvent.click(people);
-    expect(screen.getByText('People are edited in the timeline.')).toBeInTheDocument();
-    // It is selected like any cell, but there is nothing to open.
+    expect(screen.queryByText('People are edited in the timeline.')).not.toBeInTheDocument();
     expect(people).toHaveAttribute('data-selected');
-    fireEvent.keyDown(people, { key: 'F2' });
     expect(people).not.toHaveAttribute('data-editing');
   });
 

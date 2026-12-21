@@ -22,6 +22,8 @@ export function SearchPopover({
   onClose,
   extra,
   opener,
+  initialQuery = '',
+  enterPicks = false,
 }: {
   label: string;
   placeholder: string;
@@ -33,31 +35,58 @@ export function SearchPopover({
   extra?: (query: string) => SearchOption | null;
   /** The button that opened it: its own click toggles, so it does not count as outside. */
   opener?: RefObject<HTMLElement | null>;
+  /** Text already in the box when it opens (a key typed on a selected People cell). */
+  initialQuery?: string;
+  /** Enter in the box adds the top match (the grid's People picker); off elsewhere. */
+  enterPicks?: boolean;
 }) {
-  const [query, setQuery] = useState('');
-  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'done' | 'failed'; options: SearchOption[] }>({ status: 'idle', options: [] });
+  const [query, setQuery] = useState(initialQuery);
+  const [state, setState] = useState<{ status: 'idle' | 'loading' | 'done' | 'failed'; options: SearchOption[]; /** The query these options answer. */ for?: string }>({ status: 'idle', options: [] });
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const seq = useRef(0);
   const searchRef = useRef(search);
   searchRef.current = search;
+  const pickRef = useRef(onPick);
+  pickRef.current = onPick;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
+  /** Enter was pressed before the answer to the typed query came: the top match is added when it does. */
+  const enterWhenDone = useRef(false);
   const listId = useId();
 
-  useEffect(() => inputRef.current?.focus(), []);
+  /** Closing drops any answer still on its way: it must not add a person after the picker is gone. */
+  const cancelPending = () => {
+    seq.current++;
+    enterWhenDone.current = false;
+  };
+  const close = () => {
+    cancelPending();
+    closeRef.current();
+  };
+
+  useEffect(() => cancelPending, []);
+
+  useEffect(() => {
+    const input = inputRef.current;
+    input?.focus();
+    input?.setSelectionRange(input.value.length, input.value.length);
+  }, []);
 
   useEffect(() => {
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (opener?.current?.contains(target)) return;
-      if (wrapRef.current && !wrapRef.current.contains(target)) onClose();
+      if (wrapRef.current && !wrapRef.current.contains(target)) close();
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [onClose, opener]);
+  }, [opener]);
 
   useEffect(() => {
     const trimmed = query.trim();
     const mine = ++seq.current;
+    enterWhenDone.current = false;
     if (trimmed.length < minChars) {
       setState({ status: 'idle', options: [] });
       return;
@@ -66,7 +95,13 @@ export function SearchPopover({
     const timer = setTimeout(() => {
       searchRef.current(trimmed).then(
         (options) => {
-          if (seq.current === mine) setState({ status: 'done', options });
+          if (seq.current !== mine) return;
+          setState({ status: 'done', options, for: trimmed });
+          // The top match is Rock's first answer; "Add as a guest" is never picked by Enter.
+          if (enterPicks && enterWhenDone.current && options[0]) {
+            enterWhenDone.current = false;
+            pickRef.current(options[0]);
+          }
         },
         () => {
           if (seq.current === mine) setState({ status: 'failed', options: [] });
@@ -80,8 +115,20 @@ export function SearchPopover({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      close();
+      return;
     }
+    // Enter in the box adds the top match (P2). One typed before the answer comes waits for it.
+    // Safari reports the Enter that ends an input method's text with keyCode 229, not isComposing.
+    if (!enterPicks || event.key !== 'Enter' || event.target !== inputRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    const trimmed = query.trim();
+    if (trimmed.length < minChars || state.status === 'failed') return;
+    if (state.status === 'done' && state.for === trimmed) {
+      if (state.options[0]) onPick(state.options[0]);
+      return;
+    }
+    enterWhenDone.current = true;
   };
 
   const extraOption = extra ? extra(query.trim()) : null;

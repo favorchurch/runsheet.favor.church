@@ -228,17 +228,23 @@ describe('A2 selection keys', () => {
     expect(isOpen(minutes('MC1'))).toBe(false);
   });
 
-  it('says where People are edited, and opens nothing, on F2, typing or a double-click on a People cell', () => {
+  it('opens the People picker on F2, typing or a double-click on a People cell, and says nothing about the timeline', () => {
     render(<Harness />);
     const people = grid().querySelector('[data-cell="6:2"]') as HTMLElement;
     fireEvent.click(people);
     expect(people).toHaveAttribute('data-selected');
+    expect(people).not.toHaveAttribute('data-editing');
     key(people, 'F2');
+    expect(people).toHaveAttribute('data-editing');
+    expect(screen.getByRole('dialog', { name: 'People, MC1' })).toBeInTheDocument();
+    key(screen.getByRole('dialog', { name: 'People, MC1' }), 'Escape');
     expect(people).not.toHaveAttribute('data-editing');
     key(people, 'q');
+    expect(people).toHaveAttribute('data-editing');
+    key(screen.getByRole('dialog', { name: 'People, MC1' }), 'Escape');
     fireEvent.doubleClick(people);
-    expect(people).not.toHaveAttribute('data-editing');
-    expect(screen.getByText('People are edited in the timeline.')).toBeInTheDocument();
+    expect(people).toHaveAttribute('data-editing');
+    expect(screen.queryByText('People are edited in the timeline.')).not.toBeInTheDocument();
   });
 });
 
@@ -283,11 +289,12 @@ describe('A3 editing keys', () => {
     key(minutes('MC1'), 'Tab', { shiftKey: true });
     expect(isOpen(title(7))).toBe(true);
     expect(title(7)).toHaveFocus();
-    // Tab out of Duration goes over People, which has nothing to open, and the cell is only selected there.
+    // Tab out of Duration opens the People cell's picker.
     key(title(7), 'Tab');
     key(minutes('MC1'), 'Tab');
     expect(grid().querySelector('[data-cell="6:2"]')).toHaveAttribute('data-selected');
-    expect(grid().querySelectorAll('[data-editing]')).toHaveLength(0);
+    expect(grid().querySelector('[data-cell="6:2"]')).toHaveAttribute('data-editing');
+    expect(screen.getByRole('dialog', { name: 'People, MC1' })).toBeInTheDocument();
   });
 
   it('closes with Escape, keeps the text and the selection, and gives focus back to the cell', async () => {
@@ -311,7 +318,7 @@ describe('A3 editing keys', () => {
     expect(cellOf(detail('MC1Z'))).toHaveFocus();
   });
 
-  it('moves the editor to another cell that is clicked, and only selects a People cell', async () => {
+  it('moves the editor to another cell that is clicked, People included', async () => {
     render(<Harness />);
     select(detail('MC1'));
     key(cellOf(detail('MC1')), 'F2');
@@ -323,8 +330,9 @@ describe('A3 editing keys', () => {
     expect(isOpen(minutes('MC1'))).toBe(true);
     expect(minutes('MC1')).toHaveFocus();
     fireEvent.click(grid().querySelector('[data-cell="6:2"]')!);
-    expect(grid().querySelectorAll('[data-editing]')).toHaveLength(0);
-    expect(grid().querySelector('[data-cell="6:2"]')).toHaveAttribute('data-selected');
+    expect(grid().querySelectorAll('[data-editing]')).toHaveLength(1);
+    expect(grid().querySelector('[data-cell="6:2"]')).toHaveAttribute('data-editing');
+    expect(isOpen(minutes('MC1'))).toBe(false);
   });
 
   it('closes when focus leaves the grid for another control, but not for the formatting bar', async () => {
