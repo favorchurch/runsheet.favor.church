@@ -555,3 +555,114 @@
     background: var(--sunk);
   }
 }
+
+/*
+ * People editing (issue 351 P1 to P5): the Timeline's chips and Rock search in a popover hung from the open
+ * People cell, or a bottom sheet on phones up to 599px. No title, close button, Done or Saved footer.
+ */
+.v3 .v3-bk-people {
+  position: fixed;
+  z-index: 65;
+  width: 360px;
+  max-height: min(580px, calc(100dvh - 96px));
+  overflow: auto;
+  padding: 4px 16px 12px;
+  background: var(--surface);
+  border: 1px solid var(--rule-2);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.v3 .v3-bk-people:focus {
+  outline: none;
+}
+.v3 .v3-bk-grab {
+  display: none;
+}
+.v3 .v3-bk-prole {
+  padding: 12px 0 4px;
+}
+.v3 .v3-bk-prole + .v3-bk-prole {
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-bk-prole .v3-lab {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.v3 .v3-bk-prole .v3-chips {
+  margin: 8px 0 0;
+}
+.v3 .v3-bk-prole .v3-chip {
+  gap: 8px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+/* One word, Guest, switches a chip between person and guest. */
+.v3 .v3-bk-prole .v3-chip .v3-bk-guest {
+  width: auto;
+  height: auto;
+  min-height: 24px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font: 400 12px var(--font-inter), Arial, sans-serif;
+  color: var(--muted);
+  border: 1px solid var(--rule-2);
+}
+.v3 .v3-bk-prole .v3-chip .v3-bk-guest[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+.v3 .v3-bk-prole .v3-search {
+  display: block;
+  position: static;
+  width: 100%;
+  min-width: 0;
+  max-width: none;
+  margin-top: 8px;
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+}
+.v3 .v3-bk-prole .v3-search-list {
+  max-height: 184px;
+  overflow: auto;
+}
+.v3 .v3-bk-off {
+  margin: 8px 0 0;
+}
+@media (max-width: 899px) {
+  .v3:has(.v3-bk-people) :is(.tc-float, .v3-ws-fab) {
+    display: none;
+  }
+}
+@media (max-width: 599px) {
+  .v3 .v3-bk-people {
+    top: auto !important;
+    bottom: 0;
+    left: 0 !important;
+    right: 0;
+    width: 100%;
+    max-height: 72dvh;
+    border-radius: 12px 12px 0 0;
+    padding-bottom: calc(12px + env(safe-area-inset-bottom));
+  }
+  .v3 .v3-bk-grab {
+    position: relative;
+    display: block;
+    width: 36px;
+    height: 4px;
+    margin: 4px auto 0;
+    border-radius: 2px;
+    background: var(--rule-2);
+    touch-action: none;
+  }
+  /* A hand-sized target for dragging the sheet away, around the 4px grabber. */
+  .v3 .v3-bk-grab::after {
+    content: '';
+    position: absolute;
+    inset: -12px -40px;
+  }
+}
