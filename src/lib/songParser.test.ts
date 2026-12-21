@@ -86,6 +86,15 @@ Here is my song
     expect(result.youtubeUrl).toBe('https://youtu.be/shortsVid123');
   });
 
+  it('normalizes top-level and section YouTube URLs', () => {
+    const result = parseRockSongContent({
+      Id: 1, Title: 'Song',
+      Content: '**YouTube:** HTTPS://YOUTUBE.COM/watch?v=abc\n---\n## Video\nHTTPS://YOUTUBE.COM/watch?v=xyz',
+    });
+    expect(result.youtubeUrl).toBe('https://youtube.com/watch?v=abc');
+    expect(result.sections[0].youtubeUrl).toBe('https://youtube.com/watch?v=xyz');
+  });
+
   it.each(['top content', 'sheet music section'])('only returns normalized web links from %s', (location) => {
     const links = `[Chord chart](javascript:alert(1))
 [Lead sheet](JaVaScRiPt:alert(1))
