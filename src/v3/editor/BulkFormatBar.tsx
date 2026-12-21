@@ -3,7 +3,7 @@
 import { CheckIcon, ListBulletIcon, NumberedListIcon } from '@heroicons/react/24/outline';
 import type { Editor } from '@tiptap/react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
-import { cx } from '@/v3/ui';
+import { cx, VisuallyHidden } from '@/v3/ui';
 import { useFormatState } from './FormatBar';
 import { HIGHLIGHT_COLOURS, TEXT_COLOURS, type ContentColour } from './palette';
 
@@ -180,16 +180,16 @@ function BarButton({
 }
 
 /**
- * The shared formatting bar of Bulk edit (issue 322, C7 and C8): always shown to editors under the
- * header, it formats whichever rich text cell is being edited with the same TipTap commands and HTML
- * schema as the in-cell bar it replaces. Inactive until a cell is open.
+ * The shared format tools of Bulk edit (issue 322, C7 and C8): they format whichever rich text cell is being
+ * edited with the same TipTap commands and HTML schema as the in-cell bar they replace. Issue 351 (B2) moves them
+ * into the workspace bar, where they show only while a text cell is open; the cell is open before its editor is
+ * up, so for that moment the buttons wait.
  */
 export function BulkFormatBar({ editor, column, activity }: { editor: Editor | null; column?: string; activity?: string }) {
   const state = useFormatState(editor, { whileBlurred: true });
   const active = Boolean(editor && !editor.isDestroyed);
   const [picker, setPicker] = useState<Picker | null>(null);
   const buttons = useRef(new Map<Picker, HTMLButtonElement>());
-  const scrollRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
 
   const chain = () => (editor && !editor.isDestroyed ? editor.chain().focus() : null);
@@ -198,16 +198,14 @@ export function BulkFormatBar({ editor, column, activity }: { editor: Editor | n
     if (!active) setPicker(null);
   }, [active]);
 
-  const edge = useCallback(() => {
-    const scroll = scrollRef.current;
-    if (!scroll || !barRef.current) return;
-    barRef.current.toggleAttribute('data-end', scroll.scrollLeft + scroll.clientWidth >= scroll.scrollWidth - 2);
-  }, []);
-  useLayoutEffect(() => {
-    edge();
-    window.addEventListener('resize', edge);
-    return () => window.removeEventListener('resize', edge);
-  }, [edge]);
+  // The workspace bar scrolls its tools sideways; a picker open under a button that moved would point at nothing.
+  useEffect(() => {
+    const row = barRef.current?.parentElement;
+    if (!picker || !row) return;
+    const close = () => setPicker(null);
+    row.addEventListener('scroll', close);
+    return () => row.removeEventListener('scroll', close);
+  }, [picker]);
 
   const closePicker = useCallback(() => {
     setPicker((current) => {
@@ -231,21 +229,13 @@ export function BulkFormatBar({ editor, column, activity }: { editor: Editor | n
       role="toolbar"
       aria-label="Formatting"
       aria-describedby="tc-bar-note"
-      data-active={active ? '' : undefined}
       {...{ [SHARED_BAR_ATTR]: '' }}
-      // A press on the bar's note or gaps keeps focus in the cell being edited.
+      // A press on the bar's gaps keeps focus in the cell being edited.
       onMouseDown={(event) => {
         if (!(event.target as Element).closest('button')) event.preventDefault();
       }}
     >
-      <div
-        className="tc-bar-scroll"
-        ref={scrollRef}
-        onScroll={() => {
-          edge();
-          setPicker(null);
-        }}
-      >
+      <div className="tc-bar-scroll">
         <div className="tc-grp">
           <BarButton label="Bold" pressed={state.bold} active={active} onPress={() => chain()?.toggleBold().run()}>
             <b>B</b>
@@ -297,15 +287,9 @@ export function BulkFormatBar({ editor, column, activity }: { editor: Editor | n
           </BarButton>
         </div>
       </div>
-      <span className="tc-bar-note" id="tc-bar-note">
-        {active && column ? (
-          <>
-            Formatting <b>{column}</b> in <b>{activity || 'Untitled activity'}</b>
-          </>
-        ) : (
-          'Select a cell to format its text'
-        )}
-      </span>
+      <VisuallyHidden id="tc-bar-note">
+        Formatting {column} in {activity || 'Untitled activity'}
+      </VisuallyHidden>
       {picker && anchor ? (
         <SwatchPicker
           kind={picker}

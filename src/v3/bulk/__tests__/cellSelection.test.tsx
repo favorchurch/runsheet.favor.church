@@ -62,7 +62,7 @@ describe('A1 one click selects, a second opens', () => {
     expect(cellOf(detail('MC1'))).toHaveFocus();
     expect(isOpen(detail('MC1'))).toBe(false);
     expect(grid().querySelector('[contenteditable="true"]')).toBeNull();
-    expect(formatBar()).not.toHaveAttribute('data-active');
+    expect(formatBar()).toBeNull();
     // One cell is selected at a time.
     fireEvent.click(cellOf(minutes('MC1')));
     expect(grid().querySelectorAll('[data-selected]')).toHaveLength(1);

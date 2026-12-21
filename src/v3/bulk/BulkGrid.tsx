@@ -19,7 +19,7 @@ import { durationInputText } from '@/lib/v3/plan/duration';
 import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
-import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
+import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
@@ -28,6 +28,7 @@ import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
+import { markEditorOpened, sameContent } from './history';
 import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
@@ -111,7 +112,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false }: BulkGridProps) {
-  const { view, now, offline } = useBulkGridContext();
+  const { view, now, offline, history, setTools } = useBulkGridContext();
   const table = useMemo(() => tableColumns(plan), [plan]);
   const cells = useRef(new Map<string, HTMLElement>());
   const fields = useRef(new Map<string, HTMLInputElement | HTMLTextAreaElement>());
@@ -137,7 +138,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const typed = useRef<string | null>(null);
   /** The open text cell's editor: the shared formatting bar drives it (issue 322). */
   const [editor, setEditor] = useState<Editor | null>(null);
-  const onEditor = useCallback((next: Editor | null) => setEditor(next), []);
+  const onEditor = useCallback((next: Editor | null) => {
+    if (next) markEditorOpened(next);
+    setEditor(next);
+  }, []);
   const touch = useTouchKeyboard();
   const keyboard = touch && editing && sel !== null;
   const inset = useKeyboardInset(keyboard);
@@ -236,6 +240,22 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const closeRef = useRef(close);
   closeRef.current = close;
   useCellHistory(editing, () => closeRef.current(true));
+
+  // The workspace bar knows the open cell: Undo closes it before it changes the table, and a text cell shows the format
+  // tools there, only then (B2). A text cell is open before its editor is up: the tools show at once and take the
+  // editor when it arrives.
+  const cellOpen = editing && !readOnly && selColumn !== undefined;
+  const textOpen = cellOpen && selColumn?.kind === 'rich';
+  const toolsColumn = textOpen ? selColumn.label : undefined;
+  const toolsActivity = textOpen && selActivity ? selActivity.titleText || 'Untitled activity' : undefined;
+  useLayoutEffect(() => {
+    setTools(cellOpen ? { formatting: textOpen, editor: textOpen ? editor : null, column: toolsColumn, activity: toolsActivity, closeCell: () => closeCellRef.current() } : null);
+  }, [setTools, cellOpen, textOpen, editor, toolsColumn, toolsActivity]);
+  useEffect(() => () => setTools(null), [setTools]);
+
+  // Edits made in one cell, one visit to it, are one step. Moving to another cell or closing this one ends it.
+  const stepKey = selAt ? cellId(selAt.row, selAt.col) : null;
+  useEffect(() => history.seal(), [history, stepKey, editing]);
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || typed.current === null) return;
@@ -365,7 +385,31 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   const detailKey = detailColumnKey(plan.columns);
   const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
-  const edit = (activity: PlanActivity, key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+  /** What a table step needs when it is applied, long after the render that recorded it: the rows and the sync as they are now. */
+  const latest = useRef({ rows, sync, snapshot, detailKey });
+  latest.current = { rows, sync, snapshot, detailKey };
+  const writeCell = (id: number, key: string, value: string): boolean => {
+    const now = latest.current;
+    const activity = now.rows.find((row) => row.id === id);
+    if (!activity) return false;
+    // Against the value the plan loaded with, as the field's own entry holds it: the rows show local values, and a
+    // step applied while the one before it is still being saved must not take the value it just changed as the plan's.
+    const loaded = now.snapshot.entries.get(fieldKey(activity.id, key))?.loaded ?? storedValue(activity, key, now.detailKey);
+    now.sync.edit(activity.id, key, value, loaded);
+    return true;
+  };
+  useEffect(() => {
+    history.setCellWriter(writeCell);
+    return () => history.setCellWriter(null);
+    // The writer reads the latest rows from a ref: it is attached once for as long as the grid is.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [history]);
+  /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
+  const edit = (activity: PlanActivity, key: string, value: string) => {
+    // The editor tidying a cell as it opens is saved like an edit, but it is not one of the person's: the same content is no change.
+    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next) => history.writeCell(activity.id, key, next), table.find((column) => column.key === key)?.kind === 'rich' ? sameContent : undefined);
+    sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+  };
 
   /** An open Duration that is not a duration cannot be left by committing: it says so and stays open (A5). */
   const heldByDuration = (): boolean => {
@@ -373,6 +417,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const el = fields.current.get(cellId(selAt.row, selAt.col));
     if (!el || parseDuration(el.value) !== null) return false;
     setProblem(DURATION_HINT);
+    return true;
+  };
+
+  /** Closes the open cell for a table step. A Duration that is not a duration stays open and says why (A5). */
+  const closeCellRef = useRef<() => boolean>(() => true);
+  closeCellRef.current = () => {
+    if (heldByDuration()) return false;
+    close(true);
     return true;
   };
 
@@ -762,13 +814,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   return (
     <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
-      {readOnly ? null : (
-        <BulkFormatBar
-          editor={editor}
-          column={editing && selColumn?.kind === 'rich' ? selColumn.label : undefined}
-          activity={editing && selColumn?.kind === 'rich' && selActivity ? selActivity.titleText || 'Untitled activity' : undefined}
-        />
-      )}
       <div className="v3-bk-pos" aria-hidden="true">
         <i ref={thumbRef} />
       </div>

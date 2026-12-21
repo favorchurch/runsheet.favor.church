@@ -1061,6 +1061,83 @@
   flex: none;
 }
 
+/* ---------- Bulk edit's tools in the bar (issue 351 B1 to B3) ---------- */
+/* Undo and Redo always; the format tools join them while a text cell is open. The row shrinks and scrolls sideways
+   before it pushes the presence marks or the switch out. */
+.v3 .v3-wsbar-tools {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: calc(var(--tc-slash) * 2);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.v3 .v3-wsbar-tools::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-wsbar-tools > * {
+  flex: none;
+}
+/* the same 40 square at every width, so the tools do not change place between the sizes */
+.v3 .v3-wsbar-tools .v3-wsbar-ic {
+  width: var(--cell);
+  min-width: var(--cell);
+  height: var(--cell);
+}
+.v3 .v3-wsbar-tdiv {
+  width: 1px;
+  height: var(--s5);
+  margin: 0 var(--tc-gap);
+  background: currentColor;
+  opacity: 0.25;
+}
+@media (max-width: 899px) {
+  /* the format tools take the bar's width: the switch is back when the cell closes (B2) */
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-lay {
+    display: none;
+  }
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-gap {
+    display: none;
+  }
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-tools {
+    flex: 1 1 auto;
+  }
+  /* on the dark header the groups are outlined, not white blocks */
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp {
+    border-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+    background: transparent;
+  }
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button {
+    color: var(--nav-ink);
+  }
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button + button {
+    border-left-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+  }
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-pressed='true'],
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-expanded='true'] {
+    background: var(--nav-cur);
+    box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--nav-ink);
+  }
+  .v3 .v3-wsbar:has(.v3-wsbar-tools[data-formatting]:not([data-end])) {
+    position: relative;
+  }
+  /* a shade at the right edge says there are more tools to scroll to */
+  .v3 .v3-wsbar:has(.v3-wsbar-tools[data-formatting]:not([data-end]))::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--s6);
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--nav-bg));
+  }
+}
+
 /* ---------- the header is the cancel zone while a row is carried (words and ring change at once, the ground stays) ---------- */
 .v3 .v3-ws-cancel {
   position: absolute;

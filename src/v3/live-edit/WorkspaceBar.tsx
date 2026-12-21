@@ -48,6 +48,12 @@ export interface WorkspaceBarProps {
   /** Other editors' initials. */
   presence?: ReactNode;
   layout: WorkspaceLayoutMode;
+  /**
+   * Issue 351 (B1, B2): Bulk edit's Undo, Redo and, while a text cell is open, its format tools. They lead the bar.
+   * `formatting` is set while the format tools are there: under 900 they take the bar's width and the switch hides.
+   */
+  tools?: ReactNode;
+  formatting?: boolean;
   /** Without it there is no Timeline / Bulk edit switch. */
   onLayoutChange?: (layout: WorkspaceLayoutMode) => void;
   /**
@@ -102,7 +108,7 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
  * Timeline / Table switch ('view', #305). Issue 303: the same-day compare toggles lead it, and Timeline
  * and Bulk edit are two icons at its end; the row scrolls sideways rather than wrap.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
   const end = details ? <DetailsSlot>{details}</DetailsSlot> : null;
   if (state === 'read') {
@@ -116,7 +122,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
   const toggles = compare && compare.toggles.length > 0 ? compare : null;
   const comparing = Boolean(compare?.active);
   // Only the details toggle: the bar is shown from 1180, where that toggle is (issue 330).
-  const onlyDetails = !toggles && !onLayoutChange && !presence && (state === 'view' || state === 'edit');
+  const onlyDetails = !toggles && !onLayoutChange && !presence && !tools && (state === 'view' || state === 'edit');
   // A layout icon also leaves compare: while comparing neither is pressed.
   const pick = (next: WorkspaceLayoutMode) => {
     if (comparing) compare?.clear();
@@ -124,6 +130,7 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
   };
   const parts = (
     <>
+      {tools}
       {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : null}
       <span className="v3-wsbar-gap" />
       {presence}
@@ -154,7 +161,13 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
     </>
   );
   return (
-    <div className="v3-wsbar" data-state={state} data-compare={toggles ? '' : undefined} data-only-details={onlyDetails || undefined}>
+    <div
+      className="v3-wsbar"
+      data-state={state}
+      data-compare={toggles ? '' : undefined}
+      data-formatting={formatting || undefined}
+      data-only-details={onlyDetails || undefined}
+    >
       {/* With many services the toggles, presence and layout icons scroll sideways in one row;
           Finish editing and the details toggle stay outside that part, so they are always on screen. */}
       {toggles ? <div className="v3-wsbar-scroll">{parts}</div> : parts}

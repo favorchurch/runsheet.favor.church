@@ -257,30 +257,27 @@ describe('a reload while a cell is open', () => {
   });
 });
 
-describe('shared formatting bar (issue 322)', () => {
-  it('is inactive with a note until a rich cell is open, then formats that cell', async () => {
+describe('shared formatting tools (issues 322 and 351)', () => {
+  it('are not there until a rich cell is open, then format that cell from the workspace bar', async () => {
     render(<Harness />);
-    const bar = formatBar()!;
-    expect(bar).toBeInTheDocument();
-    for (const name of ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']) {
-      expect(within(bar).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'true');
-    }
-    expect(bar).toHaveTextContent('Select a cell to format its text');
-    expect(bar).not.toHaveAttribute('data-active');
+    expect(formatBar()).toBeNull();
 
     openCell(within(grid()).getByRole('textbox', { name: 'Detail, MC2' }));
     await waitFor(() => expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true'));
     await waitFor(() => expect(formatBar()).toHaveTextContent('Formatting Detail in MC2'));
-    expect(formatBar()).toHaveAttribute('data-active');
-    expect(within(formatBar()!).getByRole('button', { name: 'Bold' })).toHaveAttribute('aria-disabled', 'false');
-    // The cell itself carries no formatting bar of its own.
+    for (const name of ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']) {
+      expect(within(formatBar()!).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'false');
+    }
+    // The tools are in the workspace bar, never in the table's own frame.
+    expect(formatBar()!.closest('.v3-wsbar')).not.toBeNull();
+    expect(frame().contains(formatBar())).toBe(false);
     expect(within(grid()).queryByRole('toolbar')).toBeNull();
   });
 
   it('opens the Text colour picker as a radio group starting at Default colour', async () => {
     render(<Harness />);
     openCell(within(grid()).getByRole('textbox', { name: 'Detail, MC2' }));
-    await waitFor(() => expect(formatBar()).toHaveAttribute('data-active'));
+    await waitFor(() => expect(within(formatBar()!).getByRole('button', { name: 'Text colour' })).toHaveAttribute('aria-disabled', 'false'));
     fireEvent.click(within(formatBar()!).getByRole('button', { name: 'Text colour' }));
     const dialog = await screen.findByRole('dialog', { name: 'Text colour' });
     const radios = within(within(dialog).getByRole('radiogroup')).getAllByRole('radio');
