@@ -6,6 +6,7 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
 import { OfflineWorkspace, type OfflineServer } from '@/v3/offline/OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { Harness, clearMedia, ok } from '../__fixtures__/harness';
@@ -248,5 +249,38 @@ describe('Bulk edit songs (issue 351 R2)', () => {
 
     await waitFor(() => expect(server.saveField).toHaveBeenCalledWith(expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '' })));
     await waitFor(() => expect(within(cell).queryByText('Morning Mercies')).not.toBeInTheDocument());
+  });
+
+  it('shows song conflict and failed marks on the Activity cell and lets the user resolve a song conflict', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const fastSongs = plan.activities[5];
+    let firstConflict = true;
+    const save = jest.fn(async (req: FieldSaveRequest) => {
+      if (req.field === SONG_FIELD_KEY && req.value === '4' && firstConflict) {
+        firstConflict = false;
+        return {
+          status: 'conflict' as const,
+          itemId: req.itemId,
+          field: req.field,
+          theirs: '3',
+          by: { personId: 5001, displayName: 'Paolo', changedAt: '2026-12-20T09:00:00Z' },
+        };
+      }
+      return ok(req);
+    });
+    render(<Harness plan={plan} songs={{ [fastSongs.id]: [LIBRARY[0]] }} save={save} services={{ searchSongs }} />);
+
+    const cell = activityCell(6);
+    fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: /Steadfast/ }));
+
+    await waitFor(() => expect(cell).toHaveClass('v3-bk-bad'));
+    expect(within(cell).getByText('Needs your decision')).toBeInTheDocument();
+    const keepMine = within(cell).getByRole('button', { name: /Keep mine/i });
+    expect(keepMine).toBeInTheDocument();
+
+    fireEvent.click(keepMine);
+    await waitFor(() => expect(cell).not.toHaveClass('v3-bk-bad'));
   });
 });

@@ -3,7 +3,9 @@
  */
 import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { Editor } from '@tiptap/react';
 import { embedCellUrl } from '@/lib/richText';
+import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { LINK_HINT, LINK_PLACEHOLDER, linkSiteName, parseCellLink, safeLinkHref } from '../links/linkModel';
 import { Harness, clearMedia, ok } from '../__fixtures__/harness';
@@ -28,6 +30,7 @@ describe('cell link model (issue 351 R3)', () => {
     expect(parseCellLink('example.org:8080/cue')).toEqual({ url: 'https://example.org:8080/cue' });
     expect(parseCellLink('https://example.org/?q="test"')).toEqual({ url: 'https://example.org/?q=%22test%22' });
     expect(parseCellLink('mailto:team@example.org')).toEqual({ url: 'mailto:team@example.org' });
+    expect(parseCellLink('mailto:a"b@example.org')).toEqual({ error: LINK_HINT });
     expect(parseCellLink('')).toEqual({ url: '' });
     expect(parseCellLink('mailto:')).toEqual({ error: LINK_HINT });
     expect(parseCellLink('.')).toEqual({ error: LINK_HINT });
@@ -154,5 +157,54 @@ describe('Bulk edit cell links (issue 351 R3)', () => {
     fireEvent.keyDown(clearInput, { key: 'Enter' });
     await waitFor(() => expect(within(cell).queryByRole('link', { name: 'Open example.org' })).not.toBeInTheDocument());
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ field: 'DESCRIPTION', value: '<p>Final checks. Hosts to stations.</p>' })));
+  });
+
+  it('closes the link field and moves to the next cell on Tab without leaving the previous cell stuck open', async () => {
+    render(<Harness />);
+
+    const detailCell = screen.getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }).closest('td')!;
+    fireEvent.doubleClick(detailCell);
+    await waitFor(() => expect(detailCell.querySelector('.ProseMirror')).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
+    const input = screen.getByPlaceholderText(LINK_PLACEHOLDER);
+    fireEvent.keyDown(input, { key: 'Tab' });
+
+    await waitFor(() => expect(screen.queryByPlaceholderText(LINK_PLACEHOLDER)).not.toBeInTheDocument());
+    expect(detailCell).not.toHaveAttribute('data-editing');
+    const nextCell = detailCell.nextElementSibling as HTMLElement;
+    expect(nextCell).toHaveAttribute('data-selected');
+  });
+
+  it('keeps RichTextEditor selection intact when only the embedded cell link changes', async () => {
+    let editorRef: Editor | null = null;
+    const html = '<p>Final checks.</p>';
+    const onEditor = (ed: Editor | null) => {
+      editorRef = ed;
+    };
+    const { rerender } = render(
+      <RichTextEditor label="Detail" value={html} toolbar="none" onEditor={onEditor} onChange={jest.fn()} />,
+    );
+    await waitFor(() => expect(editorRef).not.toBeNull());
+    editorRef!.commands.setTextSelection({ from: 2, to: 7 });
+    expect(editorRef!.state.selection.from).toBe(2);
+    expect(editorRef!.state.selection.to).toBe(7);
+
+    rerender(
+      <RichTextEditor label="Detail" value={embedCellUrl(html, 'https://example.org')} toolbar="none" onEditor={onEditor} onChange={jest.fn()} />,
+    );
+    expect(editorRef!.state.selection.from).toBe(2);
+    expect(editorRef!.state.selection.to).toBe(7);
+
+    rerender(
+      <RichTextEditor
+        label="Detail"
+        value={embedCellUrl('<p>Updated text.</p>', 'https://example.org')}
+        toolbar="none"
+        onEditor={onEditor}
+        onChange={jest.fn()}
+      />,
+    );
+    expect(editorRef!.getText()).toBe('Updated text.');
   });
 });

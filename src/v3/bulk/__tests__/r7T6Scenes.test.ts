@@ -40,4 +40,12 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
     expect(css).toMatch(/\.v3 \.v3-bk-grid\[data-free\] tbody :is\(th, td\)\s*\{\s*scroll-margin-left:\s*0;\s*\}/);
     expect(css).toMatch(/\.v3 \.v3-bk-grid \.runsheet-rich-text :is\(ul, ol\)\s*\{\s*margin-top:\s*0;\s*\}/);
   });
+
+  it('restores normal letter-spacing on the editor song button without changing viewer song lines (A18)', () => {
+    const css = readFileSync(join(__dirname, '..', 'bulk.css'), 'utf8');
+    const buttonBlock = css.match(/\.v3 button\.v3-bk-song\s*\{[^}]*\}/)?.[0] ?? '';
+    const sharedBlock = css.match(/\.v3 \.v3-bk-song\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(buttonBlock).toMatch(/letter-spacing:\s*normal;/);
+    expect(sharedBlock).not.toMatch(/letter-spacing:/);
+  });
 });

@@ -1011,11 +1011,13 @@
   width: 100%;
   border: 0;
   background: none;
+  /* Tailwind preflight inherits tbody's tightened tracking onto buttons; match the design's UA normal tracking (A18). */
+  letter-spacing: normal;
   cursor: pointer;
 }
 .v3 .v3-bk-song svg {
   display: inline-block;
-  vertical-align: -2px;
+  vertical-align: calc(var(--v3-bk-nudge) * -1);
   width: calc(var(--s3) + var(--v3-bk-nudge));
   height: calc(var(--s3) + var(--v3-bk-nudge));
   margin-right: var(--s1);
@@ -1085,6 +1087,10 @@
   font-size: var(--t-s);
   font-weight: 400;
   color: var(--ink);
+}
+.v3 .v3-bk-grid .v3-bk-link .v3-bk-url[aria-invalid='true'] {
+  color: var(--bad);
+  border-color: var(--bad);
 }
 .v3 .v3-bk-linkrow {
   display: flex;
