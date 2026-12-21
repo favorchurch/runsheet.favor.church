@@ -19,7 +19,7 @@ export function parseCellLink(raw: string): { url: string } | { error: string } 
     const parsed = new URL(candidate);
     if (!ALLOWED_PROTOCOLS.has(parsed.protocol)) return { error: LINK_HINT };
     if (parsed.protocol === 'mailto:') {
-      if (!parsed.pathname.trim()) return { error: LINK_HINT };
+      if (!parsed.pathname.trim() || /["'<>]/.test(trimmed)) return { error: LINK_HINT };
       return { url: parsed.href };
     }
     if (!VALID_HOST.test(parsed.hostname)) return { error: LINK_HINT };

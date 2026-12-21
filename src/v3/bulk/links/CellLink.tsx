@@ -66,13 +66,14 @@ export interface CellLinkFieldProps {
   initialUrl: string | null;
   onSubmit: (url: string) => void;
   onCancel: () => void;
+  onTab?: (shift: boolean) => void;
 }
 
 /**
  * In-cell link input (issue 351 R3): "Paste a link, then Enter".
  * Validates on Enter; Escape closes without saving and keeps the cell open.
  */
-export function CellLinkField({ initialUrl, onSubmit, onCancel }: CellLinkFieldProps) {
+export function CellLinkField({ initialUrl, onSubmit, onCancel, onTab }: CellLinkFieldProps) {
   const [draft, setDraft] = useState(initialUrl ?? '');
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -88,6 +89,12 @@ export function CellLinkField({ initialUrl, onSubmit, onCancel }: CellLinkFieldP
       event.preventDefault();
       event.stopPropagation();
       onCancel();
+      return;
+    }
+    if (event.key === 'Tab' && onTab) {
+      event.preventDefault();
+      event.stopPropagation();
+      onTab(event.shiftKey);
       return;
     }
     if (event.key === 'Enter') {

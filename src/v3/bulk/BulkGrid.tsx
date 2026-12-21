@@ -1066,8 +1066,25 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       ) : null;
 
     if (column.kind === 'title') {
+      const songEntry = entryOf(activity, SONG_FIELD_KEY);
+      const titleMarked = [entry, songEntry].filter((candidate): candidate is FieldEntry => !!candidate && cellMark(candidate) !== null);
+      const primary = titleMarked.find((candidate) => candidate.state === 'conflict') ?? titleMarked.find((candidate) => cellMark(candidate) === 'bad') ?? titleMarked[0];
+      const titleMark = cellMark(primary);
+      const titleMarkClass = cx(titleMark === 'pending' && 'v3-bk-pend', titleMark === 'bad' && 'v3-bk-bad');
+      const titleMarkText =
+        titleMark === 'bad' ? (primary?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : titleMark === 'pending' ? cellSaveLabel(primary, offline) : '';
+      const songConflictNote =
+        songEntry?.state === 'conflict' && songEntry.theirs !== undefined ? (
+          <ConflictNote
+            fieldLabel="Song"
+            theirs={songEntry.theirs}
+            by={songEntry.by}
+            onKeepMine={() => sync.keepMine(songEntry.key)}
+            onUseTheirs={() => sync.useTheirs(songEntry.key)}
+          />
+        ) : null;
       return (
-        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', markClass)}>
+        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', titleMarkClass)}>
           {startLine}
           <TitleInput
             inputRef={registerField(rowIndex, colIndex)}
@@ -1085,9 +1102,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             readOnly={false}
             onOpen={() => openSongFor(activity, rowIndex)}
           />
-          {srMark}
+          {titleMarkText ? <VisuallyHidden>{titleMarkText}</VisuallyHidden> : null}
           {said}
           {conflictNote}
+          {songConflictNote}
           {rowsReady && !open ? (
             // The drag grip (R1): on the row under the mouse, or the selected row on a touch screen.
             <button type="button" tabIndex={-1} className="v3-bk-grip" aria-label={'Drag to reorder ' + name} title="Drag to reorder" {...grip(rowIndex, activity.id)}>
@@ -1156,9 +1174,20 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
                   setLinkOpen(false);
                   editor?.commands.focus(undefined, { scrollIntoView: false });
                 }}
+                onTab={(shift) => {
+                  setLinkOpen(false);
+                  go(at, shift ? 'ShiftTab' : 'Tab');
+                }}
               />
             ) : parsedLink.url ? (
-              <CellLinkChip url={parsedLink.url} editable onRemove={() => setCellLink(null)} />
+              <CellLinkChip
+                url={parsedLink.url}
+                editable
+                onRemove={() => {
+                  setCellLink(null);
+                  editor?.commands.focus(undefined, { scrollIntoView: false });
+                }}
+              />
             ) : null}
             {conflictNote}
           </>

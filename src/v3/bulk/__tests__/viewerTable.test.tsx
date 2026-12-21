@@ -3,12 +3,15 @@
  */
 import '@testing-library/jest-dom';
 import { configure, fireEvent, render, screen, within } from '@testing-library/react';
-import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { OfflineWorkspace, type OfflineServer } from '@/v3/offline/OfflineWorkspace';
+import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
+import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { Harness, clearMedia } from '../__fixtures__/harness';
 
 configure({ asyncUtilTimeout: 4000 });
 
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/offline/styles', () => ({}));
 
 // #305: view-only people get the table layout with editing off, like the old view. Editors are unchanged.
 const VIEWER = fixturePlan({ canEdit: false });
@@ -88,5 +91,36 @@ describe('read-only table for view-only people (#305)', () => {
     fireEvent.click(pin);
     expect(pin).toHaveAttribute('aria-pressed', 'false');
     expect(grid).toHaveAttribute('data-free');
+
+    // Zoom works for viewers via Ctrl+wheel.
+    const wrap = screen.getByRole('region', { name: /Runsheet table/ });
+    fireEvent.wheel(wrap, { deltaY: -100, ctrlKey: true });
+    expect(screen.getByRole('button', { name: /Zoom/ })).toBeInTheDocument();
+  });
+
+  it('passes baseSongs through OfflineWorkspace for view-only users', () => {
+    const fastSongs = VIEWER.activities[5];
+    const server: OfflineServer = {
+      saveField: jest.fn(),
+      actions: fixtureActions(VIEWER),
+      applyBatch: jest.fn(async () => ({ success: true, results: [] })),
+      loadPlan: jest.fn(async () => VIEWER),
+    };
+    render(
+      <OfflineWorkspace
+        plan={VIEWER}
+        songs={{ [fastSongs.id]: [{ id: 1, title: 'Morning Mercies', key: 'G' }] }}
+        title="Sunday Service"
+        sub="Sun 13 Dec · Manila"
+        identity={{ personId: 4021, campus: 'MNL' }}
+        server={server}
+        store={new OfflineStore(createMemoryArea())}
+        offline={false}
+      />,
+    );
+    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    const grid = screen.getByRole('table', { name: 'Runsheet table' });
+    expect(within(grid).getByText('Morning Mercies').closest('.v3-bk-song')?.textContent).toBe('Morning Mercies Key G');
+    expect(within(grid).queryByRole('button', { name: /Morning Mercies/ })).not.toBeInTheDocument();
   });
 });
