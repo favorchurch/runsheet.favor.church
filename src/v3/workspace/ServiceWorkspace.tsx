@@ -28,6 +28,7 @@ import {
 import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
 import { createTableHistory, useBulkUndo, type BulkTools } from '@/v3/bulk/history';
 import { gridTimeLine } from '@/v3/bulk/layout';
+import { ZoomPills, createZoomStore } from '@/v3/bulk/zoom';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
@@ -431,6 +432,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Issue 351: the table's undo steps for this visit, and the text cell open in the grid (for the bar's format tools).
   const [history] = useState(() => createTableHistory());
   const [tools, setTools] = useState<BulkTools | null>(null);
+  // Issue 351 Z6: the table's zoom and Activity's pin last for this visit and are gone when the runsheet is left.
+  const [zoom] = useState(createZoomStore);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
@@ -739,8 +742,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // A running service shows the time row from its start, before the first row while none is past (C12).
   const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools }),
-    [viewId, gridNow, elapsed, offline, history],
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools, zoom }),
+    [viewId, gridNow, elapsed, offline, history, zoom],
   );
   const tableTools = bulk && !viewer;
   const tableUndo = useBulkUndo(history, tools, tableTools, (outcome) => {
@@ -1170,6 +1173,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         layout={bulk ? 'bulk' : 'timeline'}
         tools={tableTools ? <BulkBarTools undo={tableUndo} tools={tools} /> : undefined}
         formatting={tableTools && tools?.formatting === true}
+        zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
         onLayoutChange={layoutSwitch}
         compare={compare}
         onEdit={startEditing}

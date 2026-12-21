@@ -44,6 +44,9 @@ import { NOTHING_TO_PASTE, clipboardShortcut, copyCell, pasteInto, type CellClip
 import { useLongPress } from './menu/useLongPress';
 import { DeleteConfirm } from './rows/DeleteConfirm';
 import { dropEdge } from './rows/drag';
+import { PinToggle } from './zoom/PinToggle';
+import { useTableZoom } from './zoom/useTableZoom';
+import { createZoomStore } from './zoom/zoomStore';
 import { createRowCommands } from './rows/rowCommands';
 import { useRowDrag } from './rows/useRowDrag';
 
@@ -135,7 +138,10 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, onSong }: BulkGridProps) {
-  const { view, now, offline, history, setTools } = useBulkGridContext();
+  const { view, now, offline, history, setTools, zoom } = useBulkGridContext();
+  // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
+  const [ownZoom] = useState(createZoomStore);
+  const zoomStore = zoom ?? ownZoom;
   const table = useMemo(() => tableColumns(plan), [plan]);
   const cells = useRef(new Map<string, HTMLElement>());
   const fields = useRef(new Map<string, HTMLInputElement | HTMLTextAreaElement>());
@@ -368,7 +374,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     [syncScroll],
   );
 
-  const stickyWidth = () => heads.current.get(TITLE_FIELD_KEY)?.offsetWidth ?? 0;
+  // Zoom and the pin (issue 351, Z1 to Z6): the table is scaled, so its sizes are read at the scale it has now.
+  const pinned = useTableZoom({ wrapRef, tableRef, store: zoomStore, onChange: syncScroll });
+  const pinnedRef = useRef(pinned);
+  pinnedRef.current = pinned;
+  /** What Activity covers of the screen: nothing once it is not pinned. */
+  const stickyWidth = () => (pinnedRef.current ? (heads.current.get(TITLE_FIELD_KEY)?.offsetWidth ?? 0) * zoomStore.get().scale : 0);
 
   // Choosing a team brings its column next to Activity: at once when the grid opens with a team
   // chosen, with a smooth scroll when the team changes here (none under reduced motion).
@@ -379,7 +390,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const column = table.find((c) => teamEmphasis(c, view) === 'hit');
     const th = column ? heads.current.get(column.key) : undefined;
     if (!th) return;
-    scrollWrapTo(locateLeft(th.offsetLeft, stickyWidth()), !first);
+    scrollWrapTo(locateLeft(th.offsetLeft * zoomStore.get().scale, stickyWidth()), !first);
     // The column is located when the team changes, never when the plan reloads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view]);
@@ -420,7 +431,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       // A cell wider than the room beside Activity shows its start, never hides it under Activity.
       const sticky = heads.current.get(TITLE_FIELD_KEY);
       const wrap = wrapRef.current;
-      if (!sticky || !wrap || el === sticky || el.classList.contains('v3-bk-sticky')) return;
+      if (!pinnedRef.current || !sticky || !wrap || el === sticky || el.classList.contains('v3-bk-sticky')) return;
       const hidden = sticky.getBoundingClientRect().right + CELL_GAP - el.getBoundingClientRect().left;
       if (hidden > 0) wrap.scrollLeft -= hidden;
     }, CARET_SETTLE_MS);
@@ -869,6 +880,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         )}
       >
         {column.label}
+        {sticky ? <PinToggle store={zoomStore} /> : null}
         {note ? (
           <>
             {' '}
@@ -1104,6 +1116,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             ref={tableRef}
             aria-label={readOnly ? 'Runsheet table' : 'Bulk edit grid'}
             style={{ ['--v3-bk-w' as string]: width }}
+            data-free={pinned ? undefined : ''}
             onKeyDown={onGridKey}
             onBlur={onGridBlur}
             onInput={() => window.requestAnimationFrame?.(keepCaretInView)}
