@@ -1,4 +1,4 @@
-import { MENU_GAP, MENU_MARGIN, MENU_MIN_HEIGHT, placeMenu, type Rect } from '../menu/placement';
+import { MENU_GAP, MENU_MARGIN, MENU_MIN_HEIGHT, MENU_ROW_HEIGHT, placeMenu, type Rect } from '../menu/placement';
 
 /*
  * Issue 351 M3 (C23): the cell menu never covers its cell. Below it, else above it, else beside it, else in the
@@ -8,6 +8,11 @@ import { MENU_GAP, MENU_MARGIN, MENU_MIN_HEIGHT, placeMenu, type Rect } from '..
 const VIEW = { width: 1440, height: 900 };
 const MENU = { width: 228, height: 240 };
 const cellAt = (top: number, left: number, height = 72, width = 260): Rect => ({ top, left, bottom: top + height, right: left + width });
+/** Overlap of the menu's box with the cell, a menu with no height included. */
+const intersects = (cell: Rect, place: { top: number; left: number; maxHeight?: number }, menu = MENU) => {
+  const height = Math.min(menu.height, place.maxHeight ?? Infinity);
+  return place.top < cell.bottom && place.top + height > cell.top && place.left < cell.right && place.left + menu.width > cell.left;
+};
 const covers = (cell: Rect, place: { top: number; left: number; maxHeight?: number }, menu = MENU) => {
   const height = Math.min(menu.height, place.maxHeight ?? Infinity);
   return !(place.top + height <= cell.top || place.top >= cell.bottom || place.left + menu.width <= cell.left || place.left >= cell.right);
@@ -76,9 +81,12 @@ describe('M3 the cell menu never covers its cell', () => {
     for (const cell of [cellAt(5, 10, 290, 370), cellAt(-50, 10, 450, 370), cellAt(20, 10, 260, 370)]) {
       const place = placeMenu(cell, tall, view);
       expect(place.scroll).toBeDefined();
-      // Still inside the window when the page cannot scroll.
-      expect(place.top).toBeGreaterThanOrEqual(MENU_MARGIN);
-      expect(place.top + Math.min(tall.height, place.maxHeight!)).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+      // Clear of the cell also when the page cannot scroll, and inside the window when either side has room.
+      expect(intersects(cell, place, tall)).toBe(false);
+      if (place.maxHeight! > 0) {
+        expect(place.top).toBeGreaterThanOrEqual(MENU_MARGIN);
+        expect(place.top + place.maxHeight!).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+      }
       for (const moved of [shift(cell, place.scroll!.below), shift(cell, -place.scroll!.above)]) {
         const after = placeMenu(moved, tall, view);
         expect(after.scroll).toBeUndefined();
@@ -88,6 +96,33 @@ describe('M3 the cell menu never covers its cell', () => {
         expect(after.top + Math.min(tall.height, after.maxHeight!)).toBeLessThanOrEqual(view.height - MENU_MARGIN);
       }
     }
+  });
+
+  it('without a scroll, squeezes in beside the cell in the roomier side, under one row too, never over it', () => {
+    const view = { width: 390, height: 300 };
+    const tall = { width: 228, height: 700 };
+    // 56px below (300 - 8 - 230 - 6): fewer than MENU_MIN_HEIGHT, at least a row.
+    const some = cellAt(5, 10, 225, 370);
+    expect(placeMenu(some, tall, view)).toMatchObject({ top: 236, maxHeight: 56 });
+    expect(intersects(some, placeMenu(some, tall, view), tall)).toBe(false);
+    // 16px below and none above: under one row, still beside the cell.
+    const less = cellAt(5, 10, 265, 370);
+    const place = placeMenu(less, tall, view);
+    expect(place).toMatchObject({ top: 276, maxHeight: 16 });
+    expect(place.maxHeight).toBeLessThan(MENU_ROW_HEIGHT);
+    expect(intersects(less, place, tall)).toBe(false);
+    // What it asks for is MENU_MIN_HEIGHT of room; one row is that less the difference.
+    expect(place.scroll!.below - (MENU_MIN_HEIGHT - MENU_ROW_HEIGHT)).toBe(MENU_ROW_HEIGHT - 16);
+  });
+
+  it('above its cell, gives the menu\'s bottom edge so its padding grows away from the cell', () => {
+    const view = { width: 390, height: 300 };
+    const tall = { width: 228, height: 700 };
+    // 26px above (40 - 6 - 8), none below.
+    const place = placeMenu(cellAt(40, 10, 258, 370), tall, view);
+    expect(place).toMatchObject({ end: 40 - MENU_GAP, maxHeight: 26 });
+    // Room less than the panel's own padding: its bottom edge still stays off the cell.
+    expect(placeMenu(cellAt(15, 10, 283, 370), tall, view)).toMatchObject({ end: 15 - MENU_GAP, maxHeight: 1 });
   });
 
   it('keeps the menu inside the window sideways', () => {
@@ -111,9 +146,12 @@ describe('M3 the cell menu never covers its cell', () => {
         const cell = cellAt(top, 10, cellHeight, 370);
         const place = placeMenu(cell, tall, view);
         const height = Math.min(tall.height, place.maxHeight ?? Infinity);
-        expect(place.top).toBeGreaterThanOrEqual(MENU_MARGIN);
-        expect(place.top + height).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+        if (height > 0) {
+          expect(place.top).toBeGreaterThanOrEqual(MENU_MARGIN);
+          expect(place.top + height).toBeLessThanOrEqual(view.height - MENU_MARGIN);
+        }
         const room = Math.max(view.height - MENU_MARGIN - cell.bottom - MENU_GAP, cell.top - MENU_GAP - MENU_MARGIN);
+        expect(intersects(cell, place, tall)).toBe(false);
         if (room >= MENU_MIN_HEIGHT) {
           expect(place.maxHeight).toBeGreaterThanOrEqual(MENU_MIN_HEIGHT);
           expect(covers(cell, place, tall)).toBe(false);
