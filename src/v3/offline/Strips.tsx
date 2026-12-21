@@ -27,11 +27,15 @@ export function AlertStrip({
   children,
   action,
   onAction,
+  secondaryAction,
+  onSecondaryAction,
 }: {
   icon?: 'warn' | 'lock';
   children: ReactNode;
   action?: string;
   onAction?: () => void;
+  secondaryAction?: string;
+  onSecondaryAction?: () => void;
 }) {
   const Icon = icon === 'lock' ? LockClosedIcon : ExclamationTriangleIcon;
   return (
@@ -41,6 +45,11 @@ export function AlertStrip({
       {action && onAction ? (
         <button type="button" className="v3-off-strip-act" onClick={onAction}>
           {action}
+        </button>
+      ) : null}
+      {secondaryAction && onSecondaryAction ? (
+        <button type="button" className="v3-off-strip-act" onClick={onSecondaryAction}>
+          {secondaryAction}
         </button>
       ) : null}
     </div>

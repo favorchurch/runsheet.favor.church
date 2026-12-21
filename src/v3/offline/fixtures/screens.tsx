@@ -1,14 +1,15 @@
 'use client';
 
 import { ArrowDownTrayIcon, ClockIcon, ShareIcon, TrashIcon } from '@heroicons/react/24/outline';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import '@/v3/bulk/bulk.css';
 import '@/v3/editor/editor.css';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/sync/sync.css';
 import type { MenuItem } from '@/v3/ui';
-import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { saveUnsaved, siteStorage, unsavedKey } from '@/v3/sync/unsavedStore';
 import '@/v3/workspace/workspace.css';
 import '../offline.css';
 import { OfflineWorkspace } from '../OfflineWorkspace';
@@ -105,4 +106,23 @@ export function M27ReconcileFailed() {
 /** M28 "Access changed": edit access changed while offline; nothing was sent. */
 export function M28AccessChanged() {
   return <OfflineFixture offline={false} mode="access" draft={accessDraft} sheet />;
+}
+
+export function U318UnsavedStrip() {
+  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
+  const server = useMemo(() => fixtureServer(plan), [plan]);
+  const store = useMemo(() => new OfflineStore(createMemoryArea()), []);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    saveUnsaved(siteStorage(), unsavedKey(318318, plan.channelId), [
+      { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon' },
+    ]);
+    setReady(true);
+  }, [plan.channelId]);
+  if (!ready) return null;
+  return (
+    <AppShell user={MARA} rosterCount={1} current="services">
+      <OfflineWorkspace plan={plan} {...SUNDAY_9} songs={FIXTURE_SONGS} identity={{ personId: 318318, campus: 'MNL' }} server={server} store={store} offline={false} cachePlan={false} moreItems={MORE} roleOptions={ROLE_OPTIONS} />
+    </AppShell>
+  );
 }
