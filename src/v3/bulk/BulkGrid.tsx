@@ -23,11 +23,14 @@ import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
-import { useMinutesInput, useTitleDraft } from '@/v3/sync/useDrafts';
+import { useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, Toast, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
+import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
+import { useCellHistory } from './useCellHistory';
+import { useDurationDraft } from './useDurationDraft';
 import { VIEW_ONLY_HINT, locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
 
 export interface BulkGridProps {
@@ -55,25 +58,9 @@ export function gridColumns(plan: Pick<ServicePlan, 'columns'>): GridColumn[] {
     .map(({ key, label, kind }) => ({ key, label, kind }));
 }
 
-/**
- * Where Tab, Shift+Tab and Enter go from a cell (SPEC "Editing": Tab moves across, Enter moves down).
- * Tab wraps to the next row; null when the move would leave the grid. The cell bar's Previous, Next
- * and Same column next activity move the same way.
- */
-export function nextCell(
-  at: { row: number; col: number },
-  key: 'Tab' | 'ShiftTab' | 'Enter',
-  size: { rows: number; cols: number },
-): { row: number; col: number } | null {
-  if (key === 'Enter') return at.row + 1 < size.rows ? { row: at.row + 1, col: at.col } : null;
-  const flat = at.row * size.cols + at.col + (key === 'Tab' ? 1 : -1);
-  if (flat < 0 || flat >= size.rows * size.cols) return null;
-  return { row: Math.floor(flat / size.cols), col: flat % size.cols };
-}
-
-type At = { row: number; col: number };
-/** A cell by activity, so it stays the same cell when a reload moves its row. */
+/** A cell by activity, so it stays the same cell when a reload moves its row; col is the column of the table. */
 type CellRef = { id: number; col: number };
+type At = CellAt;
 const cellId = (row: number, col: number) => `${row}:${col}`;
 const HINT_MS = 4_000;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
@@ -82,6 +69,10 @@ const CARET_GAP = 8;
 const CELL_GAP = 12;
 /** Long enough for a text cell's editor to mount and take focus. */
 const CARET_SETTLE_MS = 50;
+/** Two taps this close on one cell open it (a double-tap; touch screens send no double-click). */
+const DOUBLE_TAP_MS = 500;
+/** What Safari reports for the Enter that commits an input method's text. */
+const COMPOSING_KEY_CODE = 229;
 
 function reducedMotion(): boolean {
   return typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -94,63 +85,68 @@ function parseCell(el: Element | null): At | null {
   return { row, col };
 }
 
+const isEditable = (column: TableColumn | undefined): column is TableColumn => column?.kind === 'title' || column?.kind === 'minutes' || column?.kind === 'rich';
+
+/** Sets a box's text as typing would: React reads the input event. */
+function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string) {
+  const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto, 'value')?.set?.call(el, value);
+  el.setSelectionRange(value.length, value.length);
+  el.dispatchEvent(new Event('input', { bubbles: true }));
+}
+
 /**
  * Bulk edit on every width (SPEC 13.5 to 13.7, 13.9): the whole plan as a 10-column grid that scrolls
  * both ways inside its own frame, so the app never scrolls sideways. Column headers and Activity stay
- * put; a position bar, "Show more columns" and a soft edge say more columns are to the right. Start
- * and People are view only (tapping one says where to change it). The focused cell is ringed, its row
- * and column marked. A chosen team's column is emphasised and brought next to Activity; the other team
- * columns go quiet and stay editable. Cells save as you type through the same engine as the editor:
- * a pending cell is warm with a hollow dot, a failed one red with "!". On a touch keyboard the cell bar
- * sits on the keyboard. The frame takes pans only: no row action starts here.
+ * put; a position bar, "Show more columns" and a soft edge say more columns are to the right.
+ *
+ * Issue 351, selecting and editing: a click or tap selects a cell (a 2px outline, no tools). Double-click,
+ * double-tap, F2 or typing opens it in place, with its text kept and typing going on the end. Selection
+ * and editing are two states: the keys of a selected cell move the selection, the keys of an open cell
+ * move the editor. Opening or closing a cell moves nothing else: a closed Activity or Duration cell is
+ * the same input the open one is, only read-only, and a closed text cell is the text the editor shows.
+ * Browser Back closes an open cell and stays on Bulk edit. A chosen team's column is emphasised and
+ * brought next to Activity; the other team columns go quiet and stay editable. Cells save as you type
+ * through the same engine as the editor: a pending cell is warm with a hollow dot, a failed one red with
+ * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false }: BulkGridProps) {
   const { view, now, offline } = useBulkGridContext();
   const table = useMemo(() => tableColumns(plan), [plan]);
-  const columns = useMemo(() => table.filter((column) => column.edit !== undefined), [table]);
   const cells = useRef(new Map<string, HTMLElement>());
+  const fields = useRef(new Map<string, HTMLInputElement | HTMLTextAreaElement>());
   const heads = useRef(new Map<string, HTMLTableCellElement>());
   const frameRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const thumbRef = useRef<HTMLElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
-  /** The text cell open for typing, by activity id. */
-  const [active, setActive] = useState<CellRef | null>(null);
-  const [focused, setFocused] = useState<At | null>(null);
+  /** The selected cell. It holds focus until it is opened. */
+  const [sel, setSel] = useState<CellRef | null>(null);
+  /** The selected cell is open for typing. */
+  const [editing, setEditing] = useState(false);
   const [hint, setHint] = useState<{ text: string; at: number } | null>(null);
-  const pendingFocus = useRef<At | null>(null);
-  /** Escape hands focus back to the cell without opening its editor again. */
-  const keepClosed = useRef(false);
-  /** A move into a text cell is under way: focus is nowhere until its editor mounts and takes it. */
+  /** Why the open cell cannot be left (a Duration that is not a duration). */
+  const [problem, setProblem] = useState<string | null>(null);
+  /** A move between cells is under way: the cell being left reports focus going nowhere for a moment. */
   const moving = useRef(false);
+  /** A cell is being opened: focusing its box is part of that, not a second request to open it. */
+  const opening = useRef(false);
+  const lastTap = useRef({ key: '', time: 0 });
+  /** A character typed on a selected text cell, put in once its editor is up. */
+  const typed = useRef<string | null>(null);
   /** The open text cell's editor: the shared formatting bar drives it (issue 322). */
   const [editor, setEditor] = useState<Editor | null>(null);
   const onEditor = useCallback((next: Editor | null) => setEditor(next), []);
   const touch = useTouchKeyboard();
-  const keyboard = touch && focused !== null;
+  const keyboard = touch && editing && sel !== null;
   const inset = useKeyboardInset(keyboard);
 
-  useEffect(() => {
-    const target = pendingFocus.current;
-    if (!target) return;
-    pendingFocus.current = null;
-    cells.current.get(cellId(target.row, target.col))?.focus();
-  });
-
-  // A reload can move or remove the focused row: read the focused cell again from the page.
-  useLayoutEffect(() => {
-    if (active && !rows.some((row) => row.id === active.id)) {
-      moving.current = false;
-      setActive(null);
-    }
-    if (moving.current) return;
-    const el = document.activeElement;
-    const at = el && tableRef.current?.contains(el) ? parseCell(el) : null;
-    setFocused((prev) => (prev?.row === at?.row && prev?.col === at?.col ? prev : at));
-    // Only a new set of rows can move a cell.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rows]);
+  const selRow = sel ? rows.findIndex((row) => row.id === sel.id) : -1;
+  const selAt: At | null = sel && selRow >= 0 ? { row: selRow, col: sel.col } : null;
+  const selColumn = selAt ? table[selAt.col] : undefined;
+  const selActivity = selAt ? rows[selAt.row] : undefined;
+  const isHere = (row: number, col: number) => selAt?.row === row && selAt.col === col;
 
   useEffect(() => {
     if (!hint) return;
@@ -158,23 +154,109 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return () => window.clearTimeout(timer);
   }, [hint]);
 
-  // Focus leaving the open text cell for anywhere but the shared bar closes the cell. The cell's own
-  // blur covers most moves; this covers focus that went to the bar first and then elsewhere.
+  // A reload can remove the selected row, or take editing away: nothing stays selected or open.
+  useLayoutEffect(() => {
+    if (sel && !rows.some((row) => row.id === sel.id)) {
+      setSel(null);
+      setEditing(false);
+    }
+    // Only a new set of rows can remove a cell.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [rows]);
+  useLayoutEffect(() => {
+    if (!readOnly) return;
+    setSel(null);
+    setEditing(false);
+  }, [readOnly]);
+
+  const settle = () => {
+    moving.current = true;
+    window.setTimeout(() => {
+      moving.current = false;
+    }, 0);
+  };
+
+  const focusCell = (at: At) => cells.current.get(cellId(at.row, at.col))?.focus();
+
+  /** Selects a cell and holds focus on it; whatever was open closes. */
+  const select = (at: At) => {
+    const row = rows[at.row];
+    if (!row) return;
+    settle();
+    setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
+    setEditing(false);
+    setProblem(null);
+    typed.current = null;
+    focusCell(at);
+  };
+
+  /** Opens a cell for typing, caret at the end. A text cell's editor takes focus as it mounts. */
+  const open = (at: At, options: { text?: string; clear?: boolean } = {}): boolean => {
+    const row = rows[at.row];
+    const column = table[at.col];
+    if (!row || !isEditable(column) || readOnly) return false;
+    settle();
+    setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
+    setEditing(true);
+    setProblem(null);
+    if (column.kind === 'rich') {
+      const again = editing && isHere(at.row, at.col);
+      // Already open and its editor up: a key that still reached the cell goes in at the end.
+      if (again && editor && !editor.isDestroyed) {
+        if (options.text) editor.chain().focus('end').insertContent({ type: 'text', text: options.text }).run();
+        return true;
+      }
+      // Keys pressed before the editor is up all go in, in order.
+      typed.current = pendingText(typed.current, options.text, again);
+      return true;
+    }
+    // An input opens at once, inside the tap or key press: a phone raises its keyboard only then.
+    const el = fields.current.get(cellId(at.row, at.col));
+    if (el) {
+      opening.current = true;
+      el.readOnly = false;
+      el.focus();
+      opening.current = false;
+      if (options.clear) setFieldValue(el, '');
+      else el.setSelectionRange(el.value.length, el.value.length);
+      if (options.text) setFieldValue(el, el.value + options.text);
+    }
+    return true;
+  };
+
+  /** Closes the open cell, keeping its text. The selection stays. */
+  const close = (refocus: boolean) => {
+    if (!editing) return;
+    settle();
+    setEditing(false);
+    setProblem(null);
+    typed.current = null;
+    if (refocus && selAt) focusCell(selAt);
+  };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useCellHistory(editing, () => closeRef.current(true));
+
   useEffect(() => {
-    if (!active) return;
-    const open = active;
+    if (!editor || editor.isDestroyed || typed.current === null) return;
+    const text = typed.current;
+    typed.current = null;
+    editor.chain().focus('end').insertContent({ type: 'text', text }).run();
+  }, [editor]);
+
+  // Focus leaving the open cell for anywhere but the shared bar closes it. The cell's own blur covers most
+  // moves; this covers focus that went to the bar first and then elsewhere.
+  useEffect(() => {
+    if (!editing) return;
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as Element | null;
-      if (!target?.closest || target.closest(`[${SHARED_BAR_ATTR}]`)) return;
-      const at = parseCell(target);
-      const row = rows.findIndex((r) => r.id === open.id);
-      if (at && at.row === row && at.col === open.col) return;
-      // Functional, so a cell opened by this same focus move is kept.
-      setActive((current) => (current === open ? null : current));
+      if (!target?.closest || moving.current) return;
+      if (target.closest('[' + SHARED_BAR_ATTR + ']') || tableRef.current?.contains(target)) return;
+      closeRef.current(false);
     };
     document.addEventListener('focusin', onFocusIn);
     return () => document.removeEventListener('focusin', onFocusIn);
-  }, [active, rows]);
+  }, [editing]);
 
   // ---- sideways position: Activity's shadow, Show more columns, edge shade, position bar ----------
   const syncScroll = useCallback(() => {
@@ -186,8 +268,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     frame.toggleAttribute('data-end', state.end);
     frame.toggleAttribute('data-fits', state.fits);
     if (thumbRef.current) {
-      thumbRef.current.style.left = `${state.thumbLeft}%`;
-      thumbRef.current.style.width = `${state.thumbWidth}%`;
+      thumbRef.current.style.left = state.thumbLeft + '%';
+      thumbRef.current.style.width = state.thumbWidth + '%';
     }
   }, []);
 
@@ -244,19 +326,20 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       host.style.removeProperty('--v3-kb-h');
       return;
     }
-    host.style.setProperty('--v3-kb-h', `${(barRef.current?.offsetHeight ?? 0) + inset}px`);
+    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
     return () => {
       host.style.removeProperty('--v3-kb-h');
     };
   }, [keyboard, inset]);
 
-  // The focused cell is kept in view (clear of the sticky header and Activity column), also once a
+  // The selected cell is kept in view (clear of the sticky header and Activity column), also once a
   // text cell's editor has mounted and taken focus.
+  const selKey = selAt ? cellId(selAt.row, selAt.col) : null;
   useEffect(() => {
-    if (!focused) return;
+    if (!selKey) return;
     // After the editor's own focus scroll, which ignores the sticky column's margin.
     const timer = window.setTimeout(() => {
-      const el = tableRef.current?.querySelector(`[data-cell="${cellId(focused.row, focused.col)}"]`);
+      const el = tableRef.current?.querySelector('[data-cell="' + selKey + '"]');
       if (!el || typeof el.scrollIntoView !== 'function') return;
       el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       // A cell wider than the room beside Activity shows its start, never hides it under Activity.
@@ -267,7 +350,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       if (hidden > 0) wrap.scrollLeft -= hidden;
     }, CARET_SETTLE_MS);
     return () => window.clearTimeout(timer);
-  }, [focused, active]);
+  }, [selKey, editing]);
 
   /** A cell growing as it is typed in keeps its end above the keyboard. */
   const keepCaretInView = () => {
@@ -278,101 +361,210 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (below > 0) wrap.scrollTop += below;
   };
 
-  const onFocusIn = (event: ReactFocusEvent) => {
-    const at = parseCell(event.target as Element);
-    if (!at) return;
-    moving.current = false;
-    setFocused((prev) => (prev && prev.row === at.row && prev.col === at.col ? prev : at));
-  };
-  const onFocusOut = () => {
-    // Focus may move between a cell's view and its editor; decide once it has landed.
-    // A move into a text cell keeps the cell bar (and the keyboard) up while its editor mounts.
-    window.setTimeout(() => {
-      if (moving.current) return;
-      const el = document.activeElement;
-      if (!el || !tableRef.current?.contains(el) || !parseCell(el)) setFocused(null);
-    }, 0);
-  };
-
   // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   const detailKey = detailColumnKey(plan.columns);
   const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
   const edit = (activity: PlanActivity, key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
 
-  /** Moves to another cell; a rich cell opens its editor when it takes focus. */
-  const go = (from: At, key: 'Tab' | 'ShiftTab' | 'Enter'): boolean => {
-    const target = nextCell(from, key, { rows: rows.length, cols: columns.length });
-    if (!target) return false;
-    // A text cell opens its editor, which takes focus as it mounts; inputs take it at once.
-    const rich = columns[target.col].kind === 'rich';
-    moving.current = rich;
-    setActive(rich ? { id: rows[target.row].id, col: target.col } : null);
-    if (!rich) cells.current.get(cellId(target.row, target.col))?.focus();
+  /** An open Duration that is not a duration cannot be left by committing: it says so and stays open (A5). */
+  const heldByDuration = (): boolean => {
+    if (!editing || !selAt || table[selAt.col].kind !== 'minutes') return false;
+    const el = fields.current.get(cellId(selAt.row, selAt.col));
+    if (!el || parseDuration(el.value) !== null) return false;
+    setProblem(DURATION_HINT);
     return true;
   };
 
-  const onInputKey = (event: ReactKeyboardEvent, at: At) => {
-    const key = event.key === 'Tab' ? (event.shiftKey ? 'ShiftTab' : 'Tab') : event.key === 'Enter' ? 'Enter' : null;
-    // Enter never adds a line to a title or a number, even on the last row.
-    if (key === 'Enter') event.preventDefault();
-    if (key && go(at, key)) event.preventDefault();
+  /** Moves to the cell a key leads to: an open cell opens the next one, a selected cell only selects it. */
+  const go = (from: At, key: CellMove): boolean => {
+    const target = moveCell(from, key, { rows: rows.length, cols: table.length });
+    if (!target) return false;
+    if (heldByDuration()) return true;
+    if (editing && isEditable(table[target.col])) open(target);
+    else select(target);
+    return true;
   };
 
-  const onRichKey = (event: KeyboardEvent, editor: Editor, at: At): boolean => {
+  /** Enter or F2 on a cell that is only selected. People are edited in the timeline. */
+  const activate = (at: At, text?: string) => {
+    if (table[at.col].kind === 'people') setHint({ text: VIEW_ONLY_HINT.people, at: Date.now() });
+    else open(at, { text });
+  };
+
+  /** Delete or Backspace on a selected cell empties it. */
+  const clear = (at: At) => {
+    const column = table[at.col];
+    const activity = rows[at.row];
+    if (column.kind === 'rich') edit(activity, column.key, '');
+    // A title or a duration is never empty once it is left: the cell opens empty to be filled in.
+    else if (column.kind === 'title' || column.kind === 'minutes') open(at, { clear: true });
+  };
+
+  /** Keys of a selected cell (A1, A2): the selection moves, F2 or typing opens, Delete clears. */
+  const onGridKey = (event: ReactKeyboardEvent) => {
+    const el = event.target as HTMLElement;
+    if (readOnly || !el.hasAttribute?.('data-cell') || event.ctrlKey || event.metaKey || event.altKey) return;
+    const at = parseCell(el);
+    if (!at) return;
+    const move = selectionMove(event);
+    if (move) {
+      // Tab at the first or last cell leaves the grid; the other keys stay in it.
+      if (go(at, move) || (move !== 'Tab' && move !== 'ShiftTab')) event.preventDefault();
+      return;
+    }
+    if (event.key === 'F2') {
+      event.preventDefault();
+      activate(at);
+    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+      event.preventDefault();
+      clear(at);
+    } else {
+      const text = typedCharacter({ key: event.key, ctrlKey: event.ctrlKey, metaKey: event.metaKey, altKey: event.altKey, isComposing: event.nativeEvent.isComposing });
+      if (text === null) return;
+      event.preventDefault();
+      activate(at, text);
+    }
+  };
+
+  /** Keys of an open title or Duration: Enter commits and goes down, Tab goes right, Escape closes (A3, A5). */
+  const onFieldKey = (event: ReactKeyboardEvent, at: At) => {
+    if (event.nativeEvent.isComposing || event.keyCode === COMPOSING_KEY_CODE) return;
     if (event.key === 'Escape') {
-      setActive(null);
-      keepClosed.current = true;
-      pendingFocus.current = at;
+      event.preventDefault();
+      close(true);
+      return;
+    }
+    // Enter never adds a line to a title or a number, even on the last row.
+    if (event.key === 'Enter') event.preventDefault();
+    const key: CellMove | null = event.key === 'Tab' ? (event.shiftKey ? 'ShiftTab' : 'Tab') : event.key === 'Enter' && !event.shiftKey ? 'Enter' : null;
+    if (!key) return;
+    if (go(at, key)) event.preventDefault();
+    else if (key === 'Enter' && !heldByDuration()) close(true);
+  };
+
+  /** Keys of an open text cell. Shift+Enter adds a line and Enter inside a list adds an item. */
+  const onRichKey = (event: KeyboardEvent, editor: Editor, at: At): boolean => {
+    if (event.isComposing || event.keyCode === COMPOSING_KEY_CODE) return false;
+    if (event.key === 'Escape') {
+      close(true);
       return true;
     }
     if (event.key === 'Tab') return go(at, event.shiftKey ? 'ShiftTab' : 'Tab');
     const plainEnter = event.key === 'Enter' && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
     // On a touch keyboard Return adds a line and the cell bar moves between cells (R3). With a
     // hardware keyboard Enter moves down; inside a list it continues the list.
-    if (plainEnter && !touch && !editor.isActive('listItem')) return go(at, 'Enter');
+    if (plainEnter && !touch && !editor.isActive('listItem')) {
+      if (!go(at, 'Enter')) close(true);
+      return true;
+    }
     return false;
   };
 
   const onBarMove = (move: CellBarMove) => {
-    // A text cell being opened is where the person is, even before its editor has taken focus.
-    const opening = active ? rows.findIndex((row) => row.id === active.id) : -1;
-    const from = opening >= 0 ? { row: opening, col: active!.col } : focused;
-    if (!from) return;
+    if (heldByDuration()) return;
     if (move === 'done') {
-      moving.current = false;
+      close(false);
       (document.activeElement as HTMLElement | null)?.blur();
       return;
     }
-    go(from, move === 'prev' ? 'ShiftTab' : move === 'next' ? 'Tab' : 'Enter');
+    if (!selAt) return;
+    // The bar moves between cells that take typing: People is passed over.
+    const key: CellMove = move === 'prev' ? 'ShiftTab' : move === 'next' ? 'Tab' : 'Enter';
+    let from = selAt;
+    for (;;) {
+      const target = moveCell(from, key, { rows: rows.length, cols: table.length });
+      if (!target) return;
+      if (isEditable(table[target.col])) {
+        open(target);
+        return;
+      }
+      from = target;
+    }
   };
 
-  const register = (row: number, col: number) => (el: HTMLElement | null) => {
+  /** A click or tap selects; a second one, or one while another cell is open, opens it (A1, A3). */
+  const onCellClick = (at: At) => (event: ReactMouseEvent) => {
+    if (readOnly || (editing && isHere(at.row, at.col)) || heldByDuration()) return;
+    const key = cellId(at.row, at.col);
+    const time = Date.now();
+    const again = lastTap.current.key === key && time - lastTap.current.time < DOUBLE_TAP_MS;
+    lastTap.current = again ? { key: '', time: 0 } : { key, time };
+    if (table[at.col].kind === 'people') {
+      select(at);
+      setHint({ text: VIEW_ONLY_HINT.people, at: Date.now() });
+    } else if (editing || again || event.detail >= 2) open(at);
+    else select(at);
+  };
+
+  const onCellDoubleClick = (at: At) => () => {
+    if (!readOnly && !(editing && isHere(at.row, at.col))) activate(at);
+  };
+
+  /** A press on another cell keeps focus in an open Duration that cannot be left. */
+  const onCellMouseDown = (at: At) => (event: ReactMouseEvent) => {
+    if (!isHere(at.row, at.col) && heldByDuration()) event.preventDefault();
+  };
+
+  /**
+   * Focus put on a closed cell's own box (by assistive technology, or a script) opens the cell: that box is the
+   * cell's text. A pointer never gets there: it selects the cell.
+   */
+  const onBoxFocus = (at: At) => () => {
+    if (!opening.current && !(editing && isHere(at.row, at.col))) open(at);
+  };
+
+  /** Focus reaching a cell some other way (Tab into the grid) selects it. */
+  const onCellFocus = (at: At) => (event: ReactFocusEvent) => {
+    const row = rows[at.row];
+    if (readOnly || editing || !row || event.target !== event.currentTarget) return;
+    setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
+  };
+
+  /** Focus leaving the grid closes the open cell; focus in the shared formatting bar or its pickers keeps it open. */
+  const onGridBlur = (event: ReactFocusEvent) => {
+    if (!editing || moving.current) return;
+    const to = event.relatedTarget as Element | null;
+    if (to && (tableRef.current?.contains(to) || to.closest?.('[' + SHARED_BAR_ATTR + ']'))) return;
+    // Another window or tab taking focus is not leaving the cell: the browser gives focus back with the window.
+    if (!to && !document.hasFocus()) return;
+    close(false);
+  };
+
+  const registerCell = (row: number, col: number) => (el: HTMLElement | null) => {
     if (el) cells.current.set(cellId(row, col), el);
     else cells.current.delete(cellId(row, col));
+  };
+  const registerField = (row: number, col: number) => (el: HTMLInputElement | HTMLTextAreaElement | null) => {
+    if (el) fields.current.set(cellId(row, col), el);
+    else fields.current.delete(cellId(row, col));
   };
   const registerHead = (key: string) => (el: HTMLTableCellElement | null) => {
     if (el) heads.current.set(key, el);
     else heads.current.delete(key);
   };
 
-  const activeRow = active ? rows.find((row) => row.id === active.id) : undefined;
-  const activeColumn = active ? columns[active.col] : undefined;
+  /** What every editable or selectable cell carries: one tab stop on the selected cell, its state, its gestures. */
+  const cellProps = (at: At) => ({
+    ref: registerCell(at.row, at.col),
+    'data-cell': cellId(at.row, at.col),
+    tabIndex: isHere(at.row, at.col) || (!selAt && at.row === 0 && at.col === 0) ? 0 : -1,
+    'data-selected': isHere(at.row, at.col) ? '' : undefined,
+    'data-editing': isHere(at.row, at.col) && editing ? '' : undefined,
+    onMouseDown: onCellMouseDown(at),
+    onClick: onCellClick(at),
+    onDoubleClick: onCellDoubleClick(at),
+    onFocus: onCellFocus(at),
+  });
 
   const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
-  const focusedColumn = focused ? columns[focused.col] : undefined;
-  const focusedRow = focused ? rows[focused.row] : undefined;
-  const focusedEntry = focusedColumn && focusedRow ? entryOf(focusedRow, focusedColumn.key) : undefined;
-
-  /** A tap anywhere in a cell starts typing, not only on its text. */
-  const focusCell = (at: At) => (event: ReactMouseEvent) => {
-    if (event.target === event.currentTarget) cells.current.get(cellId(at.row, at.col))?.focus();
-  };
+  const selEntry = selColumn && selActivity ? entryOf(selActivity, selColumn.key) : undefined;
 
   const header = (column: TableColumn) => {
     const emphasis = teamEmphasis(column, view);
     const sticky = column.kind === 'title';
-    const note = column.kind === 'people' ? 'View only' : null;
+    // Editors see no label: People are edited in the timeline and the cell says so when tapped (W1: 44px header).
+    const note = readOnly && column.kind === 'people' ? 'View only' : null;
     return (
       <th
         key={column.key}
@@ -383,7 +575,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           sticky && 'v3-bk-sticky v3-bk-title',
           emphasis === 'hit' && 'v3-bk-hit',
           emphasis === 'dim' && 'v3-bk-dim',
-          focusedColumn?.key === column.key && 'v3-bk-colf',
+          editing && selColumn?.key === column.key && 'v3-bk-colf',
         )}
       >
         {column.label}
@@ -398,10 +590,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     );
   };
 
-  const renderCell = (activity: PlanActivity, rowIndex: number, column: TableColumn) => {
+  const renderCell = (activity: PlanActivity, rowIndex: number, column: TableColumn, colIndex: number) => {
     const name = activity.titleText || 'Untitled activity';
     const emphasis = teamEmphasis(column, view);
     const tone = cx(emphasis === 'hit' && 'v3-bk-hit', emphasis === 'dim' && 'v3-bk-dim');
+    const at = { row: rowIndex, col: colIndex };
+    const open = isHere(rowIndex, colIndex) && editing;
 
     // Issue 322: the start time shows, muted and not editable, above the activity name.
     const startLine = (
@@ -413,11 +607,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (column.kind === 'people') {
       const names = peopleNames(activity);
       return (
-        <td
-          key={column.key}
-          className={cx('v3-bk-ro', 'v3-bk-ppl', tone)}
-          onClick={readOnly ? undefined : () => setHint({ text: VIEW_ONLY_HINT.people, at: Date.now() })}
-        >
+        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone)}>
           {names.length > 0 ? (
             names.join(', ')
           ) : (
@@ -456,8 +646,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       );
     }
 
-    const colIndex = column.edit!;
-    const at = { row: rowIndex, col: colIndex };
     const entry = entryOf(activity, column.key);
     const mark = cellMark(entry);
     const markClass = cx(mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad');
@@ -478,22 +666,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
     if (column.kind === 'title') {
       return (
-        <th
-          scope="row"
-          key={column.key}
-          data-cell={cellId(rowIndex, colIndex)}
-          className={cx('v3-bk-sticky v3-bk-title', markClass, focused?.row === rowIndex && 'v3-bk-rowf')}
-          onClick={focusCell(at)}
-        >
+        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', markClass)}>
           {startLine}
           <TitleInput
-            inputRef={register(rowIndex, colIndex)}
-            label={`Activity title, row ${rowIndex + 1}`}
+            inputRef={registerField(rowIndex, colIndex)}
+            label={'Activity title, row ' + (rowIndex + 1)}
             invalid={entry?.state === 'invalid'}
             titleText={activity.titleText}
-            onFocus={() => setActive(null)}
+            readOnly={!open}
+            onFocus={onBoxFocus(at)}
             onChange={(text) => edit(activity, column.key, titleToStored(text))}
-            onKeyDown={(event) => onInputKey(event, at)}
+            onKeyDown={(event) => onFieldKey(event, at)}
           />
           {srMark}
           {conflictNote}
@@ -502,39 +685,36 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     }
     if (column.kind === 'minutes') {
       return (
-        <td key={column.key} data-cell={cellId(rowIndex, colIndex)} className={cx('v3-bk-num', markClass)} onClick={focusCell(at)}>
-          <MinutesInput
-            inputRef={register(rowIndex, colIndex)}
-            label={`Duration, ${name}`}
+        <td key={column.key} {...cellProps(at)} className={cx('v3-bk-num', markClass)}>
+          <DurationInput
+            inputRef={registerField(rowIndex, colIndex)}
+            label={'Duration, ' + name}
             minutes={activity.durationMinutes}
-            onFocus={() => setActive(null)}
-            onChange={(value) => edit(activity, column.key, value)}
-            onKeyDown={(event) => onInputKey(event, at)}
+            readOnly={!open}
+            onFocus={onBoxFocus(at)}
+            onChange={(value) => {
+              setProblem(null);
+              edit(activity, column.key, value);
+            }}
+            onKeyDown={(event) => onFieldKey(event, at)}
           />
+          {open && problem ? (
+            <span className="v3-bk-problem" role="alert">
+              {problem}
+            </span>
+          ) : null}
           {srMark}
           {conflictNote}
         </td>
       );
     }
-    const isActive = active?.id === activity.id && active.col === colIndex;
     const value = valueOf(activity, column.key);
     return (
-      <td
-        key={column.key}
-        data-cell={cellId(rowIndex, colIndex)}
-        className={cx('v3-bk-rich', tone, markClass, isActive && 'v3-bk-on')}
-        onClick={focusCell(at)}
-        onBlur={(event) => {
-          const to = event.relatedTarget as Element | null;
-          // Focus in the shared formatting bar or its pickers keeps the cell open.
-          if (!isActive || event.currentTarget.contains(to) || to?.closest?.(`[${SHARED_BAR_ATTR}]`)) return;
-          setActive((current) => (current && current.id === activity.id && current.col === colIndex ? null : current));
-        }}
-      >
-        {isActive ? (
+      <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone, markClass, open && 'v3-bk-on')}>
+        {open ? (
           <>
             <RichTextEditor
-              label={`${column.label}, ${name}`}
+              label={column.label + ', ' + name}
               value={value}
               toolbar="none"
               onEditor={onEditor}
@@ -547,16 +727,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           </>
         ) : (
           <div
-            ref={register(rowIndex, colIndex)}
             role="textbox"
             aria-multiline="true"
-            aria-label={`${column.label}, ${name}`}
-            tabIndex={0}
+            aria-readonly="true"
+            aria-label={column.label + ', ' + name}
+            tabIndex={-1}
             className="v3-bk-view"
-            onFocus={() => {
-              if (keepClosed.current) keepClosed.current = false;
-              else setActive({ id: activity.id, col: colIndex });
-            }}
+            onFocus={onBoxFocus(at)}
+            // A press on the text selects the cell, not the text: the pointer never focuses this box.
+            onMouseDown={(event) => event.preventDefault()}
           >
             <RichTextContent value={value} />
             {srMark}
@@ -579,11 +758,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       </tr>
     ) : null;
 
-  const width = `calc(${table.map((column) => `var(--v3-bk-${column.width})`).join(' + ')})`;
+  const width = 'calc(' + table.map((column) => 'var(--v3-bk-' + column.width + ')').join(' + ') + ')';
 
   return (
     <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
-      {readOnly ? null : <BulkFormatBar editor={editor} column={activeColumn?.label} activity={activeRow ? activeRow.titleText || 'Untitled activity' : undefined} />}
+      {readOnly ? null : (
+        <BulkFormatBar
+          editor={editor}
+          column={editing && selColumn?.kind === 'rich' ? selColumn.label : undefined}
+          activity={editing && selColumn?.kind === 'rich' && selActivity ? selActivity.titleText || 'Untitled activity' : undefined}
+        />
+      )}
       <div className="v3-bk-pos" aria-hidden="true">
         <i ref={thumbRef} />
       </div>
@@ -593,7 +778,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           ref={wrapRef}
           role="region"
           tabIndex={-1}
-          aria-label={`${readOnly ? 'Runsheet table' : 'Bulk edit'}. ${rows.length} ${rows.length === 1 ? 'activity' : 'activities'}, ${table.length} columns. Scrolls sideways.`}
+          aria-label={(readOnly ? 'Runsheet table' : 'Bulk edit') + '. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
           onScroll={syncScroll}
         >
           <table
@@ -601,13 +786,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             ref={tableRef}
             aria-label={readOnly ? 'Runsheet table' : 'Bulk edit grid'}
             style={{ ['--v3-bk-w' as string]: width }}
-            onFocus={onFocusIn}
-            onBlur={onFocusOut}
+            onKeyDown={onGridKey}
+            onBlur={onGridBlur}
             onInput={() => window.requestAnimationFrame?.(keepCaretInView)}
           >
             <colgroup>
               {table.map((column) => (
-                <col key={column.key} className={`v3-bk-c-${column.width}`} />
+                <col key={column.key} className={'v3-bk-c-' + column.width} />
               ))}
             </colgroup>
             <thead>
@@ -617,7 +802,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               {rows.map((activity, rowIndex) => (
                 <Fragment key={activity.id}>
                   {nowRow(rowIndex)}
-                  <tr>{table.map((column) => renderCell(activity, rowIndex, column))}</tr>
+                  <tr>{table.map((column, colIndex) => renderCell(activity, rowIndex, column, colIndex))}</tr>
                 </Fragment>
               ))}
               {nowRow(rows.length)}
@@ -641,13 +826,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           <ChevronRightIcon aria-hidden="true" className="v3-ic" />
         </button>
       </div>
-      {keyboard && focusedColumn && focusedRow ? (
+      {keyboard && selColumn && selActivity ? (
         <CellBar
           ref={barRef}
-          column={focusedColumn.kind === 'minutes' ? 'Duration' : focusedColumn.label}
-          state={cellSaveLabel(focusedEntry, offline)}
-          stateTone={cellMark(focusedEntry)}
-          activity={focusedRow.titleText || 'Untitled activity'}
+          column={selColumn.kind === 'minutes' ? 'Duration' : selColumn.label}
+          state={cellSaveLabel(selEntry, offline)}
+          stateTone={cellMark(selEntry)}
+          activity={selActivity.titleText || 'Untitled activity'}
           bottom={inset}
           onMove={onBarMove}
         />
@@ -662,6 +847,7 @@ function TitleInput({
   label,
   invalid,
   titleText,
+  readOnly,
   onFocus,
   onChange,
   onKeyDown,
@@ -670,6 +856,8 @@ function TitleInput({
   label: string;
   invalid: boolean;
   titleText: string;
+  /** Closed: the same box as open, read-only, so the row keeps its height (C11). Clicks reach the cell, not the box. */
+  readOnly: boolean;
   onFocus: () => void;
   onChange: (text: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
@@ -681,7 +869,7 @@ function TitleInput({
     const el = own.current;
     if (!el || (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content'))) return;
     el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+    el.style.height = el.scrollHeight + 'px';
   }, [draft]);
   return (
     <textarea
@@ -690,6 +878,8 @@ function TitleInput({
         inputRef(el);
       }}
       rows={1}
+      tabIndex={-1}
+      readOnly={readOnly}
       aria-label={label}
       aria-invalid={invalid || undefined}
       value={draft}
@@ -705,10 +895,11 @@ function TitleInput({
   );
 }
 
-function MinutesInput({
+function DurationInput({
   inputRef,
   label,
   minutes,
+  readOnly,
   onFocus,
   onChange,
   onKeyDown,
@@ -716,16 +907,18 @@ function MinutesInput({
   inputRef: (el: HTMLInputElement | null) => void;
   label: string;
   minutes: number;
+  /** Closed: the same box as open, read-only (C11). */
+  readOnly: boolean;
   onFocus: () => void;
   /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid (kept, not sent). */
   onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const box = useMinutesInput(minutes, onChange);
+  const box = useDurationDraft(minutes, onChange);
   // Issue 322: the number, then a small muted "min" right after it ("2min"). Only the number is typed.
   // Issue 355: "3:17" takes seconds and shows no unit.
   return (
-    <label className="tc-dur">
+    <div className="tc-dur">
       <span className="tc-dur-size" data-v={box.draft || '0'}>
         <input
           ref={inputRef}
@@ -733,6 +926,8 @@ function MinutesInput({
           // A text keyboard: phone number pads have no ":" for "3:17".
           inputMode="text"
           autoComplete="off"
+          tabIndex={-1}
+          readOnly={readOnly}
           value={box.draft}
           aria-invalid={box.invalid || undefined}
           onFocus={onFocus}
@@ -746,6 +941,6 @@ function MinutesInput({
           min
         </span>
       )}
-    </label>
+    </div>
   );
 }

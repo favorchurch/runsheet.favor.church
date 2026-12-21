@@ -354,3 +354,43 @@ export function buildRenderManifest(): RenderTarget[] {
 
   return targets;
 }
+
+// ---- Issue 351 (R7): the Bulk edit scenes. Shared registry: add your own scenes below, one per line. ----
+
+/** Where the R7 design's captures live: <size>-<scene>.png at three sizes. */
+export const R7_REFERENCE_DIR = '/Users/rico/.local/share/favor-design/351-bulk-edit/r7/evidence';
+
+const R7_SIZES = {
+  desktop: { prefix: 'desktop-1440', viewport: VP_DESKTOP },
+  tablet: { prefix: 'tablet-820', viewport: { width: 820, height: 1180, deviceScaleFactor: 1, hasTouch: true } },
+  mobile: { prefix: 'phone-390', viewport: { width: 390, height: 844, deviceScaleFactor: 1, hasTouch: true } },
+} as const satisfies Record<string, { prefix: string; viewport: RenderViewport }>;
+
+/** T1 (cell selection and editing). Baseline is compared for footprint only, not as a visual target. */
+export const R7_SCENES = ['grid', 'selected-cell', 'text-editor', 'duration', 'baseline'] as const;
+
+export interface R7Target {
+  /** e.g. "R7-selected-cell". */
+  id: string;
+  /** Route segment for /dev/v3/[render]. */
+  routeId: string;
+  scene: string;
+  size: keyof typeof R7_SIZES;
+  /** Reference PNG inside R7_REFERENCE_DIR. */
+  refFile: string;
+  viewport: RenderViewport;
+}
+
+/** One target per scene and size, in scene order, for the R7 scenes given (all of this registry by default). */
+export function buildR7Targets(scenes: readonly string[] = R7_SCENES): R7Target[] {
+  return scenes.flatMap((scene) =>
+    (Object.keys(R7_SIZES) as Array<keyof typeof R7_SIZES>).map((size) => ({
+      id: `R7-${scene}`,
+      routeId: `R7-${scene}`,
+      scene,
+      size,
+      refFile: `${R7_SIZES[size].prefix}-${scene}.png`,
+      viewport: R7_SIZES[size].viewport,
+    })),
+  );
+}
