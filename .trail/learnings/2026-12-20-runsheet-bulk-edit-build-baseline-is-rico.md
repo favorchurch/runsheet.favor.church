@@ -32,6 +32,8 @@ The 102 browser checks of the design (R7/tools/checks.mjs) are a Playwright spec
 - Passing the Text colour press in the cell menu twice to get the swatches up. Playwright's click scrolls the menu's tool strip into view in the same frame as the press, and that scroll event closes the swatches as they open. Scroll the button into view first and let it settle, as a person does.
 
 ## Watch out
+- Ratios are re-measured, not nudged, when the build changes: T6's song space, phone reveal and list margin fixes dropped them (tablet Selected cell 5.5% to about 1%). A change that moves a ratio up needs a named cause in R7_CAUSES: main's issue 362 shows a dash for an empty People cell where the design says "None", which is such a cause once this stack is on main.
+- The tablet Slow Songs row is still 79px against the design's 96px (the design wraps the song, the build does not). It is a listed cause with defect 201388, not a pass.
 - Port 8000 may already be taken by another run's dev server. The config does not kill it: set R7_PORT to run on another port (and R7_REUSE_SERVER=1 to use a server you started). Only stop servers you started.
 - A scene that edits a cell is captured by a stable screenshot, which can land inside the one-second "Saving" state. r7.ts waits for the header to say Saved (and for Live in the live-service scene) before it captures.
 - A scroll sent right after a tap on a phone is undone: the table brings the tapped cell into view a few frames later. Wait 300ms before scrolling in a check.

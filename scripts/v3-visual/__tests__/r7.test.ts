@@ -17,9 +17,9 @@ import {
   measureFootprint,
   type Footprint,
 } from '../r7Footprint';
-import { arg, assertSafeArtifactsDir, buildReportMarkdown, designFacts, floorScene, ownDifferences, packArtifacts, parseManifest, type ReportInput } from '../r7Report';
+import { arg, assertSafeArtifactsDir, buildReportMarkdown, designFacts, ownDifferences, packArtifacts, parseManifest, type ReportInput } from '../r7Report';
 import { choosePort, devServerCommand, parsePort } from '../r7Server';
-import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_MOBILE_DETAIL_SCENES, R7_RATIOS, r7ToleranceFor } from '../r7Tolerances';
+import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_RATIOS, r7ToleranceFor } from '../r7Tolerances';
 
 // The gallery routes are looked up by id.
 jest.mock('next/dynamic', () => ({ __esModule: true, default: () => () => null }));
@@ -45,8 +45,9 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
     for (const ratio of Object.values(R7_RATIOS)) expect(ratio).toBeGreaterThan(0);
     const tablet = r7ToleranceFor({ size: 'tablet', scene: 'grid' });
     expect(tablet.notes.length).toBeGreaterThan(0);
-    expect(tablet.notes.map((n) => n.reason).join(' ')).not.toContain('reveal margin');
-    expect(r7ToleranceFor({ size: 'mobile', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).toContain('12px');
+    // The same notes that hold at every size are on the mobile and desktop scenes too, the tablet-only song wrap is not.
+    expect(r7ToleranceFor({ size: 'mobile', scene: 'grid' }).notes.length).toBeGreaterThan(0);
+    expect(r7ToleranceFor({ size: 'mobile', scene: 'grid' }).notes.length).toBeLessThan(tablet.notes.length);
     // A scene nobody listed is held to anti-aliasing noise.
     expect(r7ToleranceFor({ size: 'desktop', scene: 'not-a-scene' })).toEqual({ ratio: 0.001, notes: [] });
     for (const cause of R7_CAUSES) expect(cause.source).not.toBe('');
@@ -144,9 +145,8 @@ describe('compareFootprint (DESIGN W1)', () => {
     expect(compareFootprint(build({ headerHeight: 47 }), reference, { songRows: [] }).problems).toEqual(['Header row is 47px, not 44px']);
   });
 
-  it('records the known row differences of the tablet baseline', () => {
-    expect(R7_KNOWN_ROW_DELTAS.tablet[8].delta).toBe(3);
-    expect(R7_KNOWN_ROW_DELTAS.desktop).toEqual({});
+  it('records no known row difference at any size, now that the list margin is fixed', () => {
+    expect(R7_KNOWN_ROW_DELTAS).toEqual({ mobile: {}, tablet: {}, desktop: {} });
   });
 });
 
@@ -251,28 +251,22 @@ describe('R7 report', () => {
     ...extra,
   });
 
-  it('measures a scene against the scene that holds the shared causes at its size', () => {
-    expect(floorScene({ size: 'desktop', scene: 'cell-menu' })).toBe('grid');
-    expect(floorScene({ size: 'mobile', scene: 'cell-menu' })).toBe('grid');
-    for (const scene of R7_MOBILE_DETAIL_SCENES) expect(floorScene({ size: 'mobile', scene })).toBe('selected-cell');
-    expect(floorScene({ size: 'tablet', scene: 'text-editor' })).toBe('grid');
-  });
-
   it('lists a scene as its own difference only when it is well above that floor', () => {
     const records = [
       record('desktop', 'grid', 0.002),
       record('desktop', 'cell-menu', 0.0049),
       record('desktop', 'drag-reorder', 0.021),
       record('mobile', 'grid', 0.0127),
-      record('mobile', 'selected-cell', 0.0528),
-      record('mobile', 'text-editor', 0.0573),
-      record('mobile', 'long-content', 0.1244),
+      record('mobile', 'selected-cell', 0.0101),
+      record('mobile', 'text-editor', 0.0132),
+      record('mobile', 'long-content', 0.0624),
       record('tablet', 'link-chip', 0.0681),
     ];
     const own = ownDifferences(records);
     expect(own.map((o) => o.record.size + '-' + o.record.scene)).toEqual(['mobile-long-content', 'desktop-drag-reorder']);
-    expect(own[0].floorScene).toBe('selected-cell');
-    expect(own[0].over).toBeCloseTo(0.0716);
+    // A phone scene that scrolls a Detail cell into view is measured against Grid like the rest: the reveal margin is fixed (201057).
+    expect(own[0].floor).toBe(0.0127);
+    expect(own[0].over).toBeCloseTo(0.0497);
     // No Grid scene captured at tablet: there is nothing to measure link-chip against.
     expect(own.find((o) => o.record.size === 'tablet')).toBeUndefined();
   });
@@ -317,7 +311,7 @@ describe('R7 report', () => {
     expect(md).toContain('1 of 2 results pass; 2 expected');
     expect(md).toContain('Failed: two');
     expect(md).toContain('None of the tolerances below is an approval');
-    expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% (grid) | 1.90% |');
+    expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% | 1.90% |');
     expect(buildReportMarkdown({ ...input, facts: { ...input.facts, manifestMatchesStamp: false, referencesMismatched: ['a.png'] } })).toContain('**not the stamped revision');
   });
 });
@@ -433,10 +427,21 @@ describe('compareR7Capture masks', () => {
     rmSync(dir, { recursive: true });
   });
 
-  it('names the list margin among the tablet causes with its defect', () => {
-    const cause = R7_CAUSES.find((c) => c.id === 'list-margin');
-    expect(cause).toMatchObject({ sizes: ['tablet'], defect: '201058' });
-    expect(r7ToleranceFor({ size: 'tablet', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).toContain('margin 0.15em');
-    expect(r7ToleranceFor({ size: 'desktop', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('margin 0.15em');
+  it('carries no cause for the song space, the phone reveal margin or the list margin T6 fixed', () => {
+    const ids = R7_CAUSES.map((c) => c.id);
+    const defects = R7_CAUSES.map((c) => c.defect);
+    for (const id of ['song-line', 'reveal-margin', 'list-margin']) expect(ids).not.toContain(id);
+    for (const defect of ['201055', '201057', '201058']) expect(defects).not.toContain(defect);
+    const notes = (size: 'mobile' | 'tablet' | 'desktop') => r7ToleranceFor({ size, scene: 'grid' }).notes.map((n) => n.reason).join(' ');
+    for (const size of ['mobile', 'tablet', 'desktop'] as const) {
+      expect(notes(size)).not.toContain('margin 0.15em');
+      expect(notes(size)).not.toContain('scroll-margin');
+    }
+  });
+
+  it('names the song wrap among the tablet causes only, with the defect raised for it', () => {
+    expect(R7_CAUSES.find((c) => c.id === 'song-wrap')).toMatchObject({ sizes: ['tablet'], defect: '201388' });
+    expect(r7ToleranceFor({ size: 'tablet', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).toContain('Steadfast / Key D');
+    expect(r7ToleranceFor({ size: 'desktop', scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('Steadfast / Key D');
   });
 });

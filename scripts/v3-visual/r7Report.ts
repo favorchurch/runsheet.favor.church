@@ -23,7 +23,7 @@ import {
   sha256File,
   type R7SceneRecord,
 } from './r7';
-import { R7_CAUSES, R7_KNOWN_ROW_DELTAS, R7_MOBILE_DETAIL_SCENES } from './r7Tolerances';
+import { R7_CAUSES, R7_KNOWN_ROW_DELTAS } from './r7Tolerances';
 
 export const OFFICE_MAX_FILES = 24;
 export const OFFICE_MAX_BYTES = 10 * 1024 * 1024;
@@ -121,23 +121,17 @@ export function runFacts(cwd: string = resolve(__dirname, '../..'), files: reado
 
 const pct = (ratio: number | null, digits = 2) => (ratio === null ? 'n/a' : (ratio * 100).toFixed(digits) + '%');
 
-/**
- * The scene that holds a scene's shared causes: the Grid scene at its size, or on a phone, for the scenes that scroll a Detail cell
- * into view, the Selected cell scene (which adds the reveal margin to the Grid's causes).
- */
-export function floorScene(record: Pick<R7SceneRecord, 'size' | 'scene'>): string {
-  return record.size === 'mobile' && R7_MOBILE_DETAIL_SCENES.includes(record.scene) ? 'selected-cell' : 'grid';
-}
+/** The scene that holds the shared causes at each size: every other scene is measured against it. */
+export const R7_FLOOR_SCENE = 'grid';
 
-/** The scenes whose difference is more than their floor scene's (the shared causes) by R7_OWN_DIFFERENCE. */
-export function ownDifferences(records: readonly R7SceneRecord[]): Array<{ record: R7SceneRecord; floor: number; floorScene: string; over: number }> {
+/** The scenes whose difference is more than the Grid scene's at their size (the shared causes) by R7_OWN_DIFFERENCE. */
+export function ownDifferences(records: readonly R7SceneRecord[]): Array<{ record: R7SceneRecord; floor: number; over: number }> {
   const diff = new Map(records.filter((r) => r.diffRatio !== null).map((r) => [r.size + '-' + r.scene, r.diffRatio as number]));
   return records
     .filter((r) => r.kind === 'compared' && r.diffRatio !== null)
     .map((record) => {
-      const scene = floorScene(record);
-      const floor = diff.get(record.size + '-' + scene);
-      return floor === undefined ? null : { record, floor, floorScene: scene, over: (record.diffRatio as number) - floor };
+      const floor = diff.get(record.size + '-' + R7_FLOOR_SCENE);
+      return floor === undefined ? null : { record, floor, over: (record.diffRatio as number) - floor };
     })
     .filter((x): x is NonNullable<typeof x> => x !== null && x.over > R7_OWN_DIFFERENCE)
     .sort((a, b) => b.over - a.over);
@@ -205,15 +199,15 @@ export function buildReportMarkdown(input: ReportInput): string {
 
   const own = ownDifferences(records);
   out.push('## Differences the shared causes do not account for', '');
-  if (own.length === 0) out.push('None: every scene is within ' + pct(R7_OWN_DIFFERENCE, 1) + ' of the scene that holds the shared causes at its size.');
+  if (own.length === 0) out.push('None: every scene is within ' + pct(R7_OWN_DIFFERENCE, 1) + ' of the Grid scene at its size, which holds the shared causes.');
   else {
     out.push(
-      'These scenes differ from the design by more than ' + pct(R7_OWN_DIFFERENCE, 1) + ' above the scene that carries the shared causes at their size (Grid; on a phone, Selected cell for the scenes that scroll a Detail cell into view). They have a difference of their own that is not yet attributed. Each is an open item: fix it, or it goes back to Rico for a new stamp.',
+      'These scenes differ from the design by more than ' + pct(R7_OWN_DIFFERENCE, 1) + ' above the Grid scene at their size, which carries the shared causes. They have a difference of their own that is not yet attributed. Each is an open item: fix it, or it goes back to Rico for a new stamp.',
       '',
-      '| Scene | Size | Difference | Shared causes (scene) | Over |',
+      '| Scene | Size | Difference | Grid scene | Over |',
       '|---|---|---|---|---|',
     );
-    for (const { record, floor, floorScene: base, over } of own) out.push('| ' + record.scene + ' | ' + record.size + ' | ' + pct(record.diffRatio) + ' | ' + pct(floor) + ' (' + base + ') | ' + pct(over) + ' |');
+    for (const { record, floor, over } of own) out.push('| ' + record.scene + ' | ' + record.size + ' | ' + pct(record.diffRatio) + ' | ' + pct(floor) + ' | ' + pct(over) + ' |');
   }
   out.push('');
 

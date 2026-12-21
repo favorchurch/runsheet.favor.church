@@ -22,13 +22,12 @@ const ALL: readonly R7Size[] = ['mobile', 'tablet', 'desktop'];
 
 export const R7_CAUSES: readonly R7Cause[] = [
   {
-    id: 'song-line',
-    sizes: ALL,
+    id: 'song-wrap',
+    sizes: ['tablet'],
     reason:
-      'The song line under an activity has no space between the title and the key: 2px from the key\'s margin, where the design has that margin and a text space (about 5px). ' +
-      'At 820px the design wraps "Steadfast / Key D" onto a second line and the build keeps it on one, so Slow Songs is 79px against the design\'s 96px and every row under it sits 17px higher. That shift is most of the tablet scenes\' difference.',
-    source: 'src/v3/bulk/songs/SongLine.tsx (T6)',
-    defect: '201055',
+      'At 820px the design wraps "Steadfast / Key D" onto a second line and the build keeps the song on one, so Slow Songs is 79px against the design\'s 96px and every row under it sits 17px higher. The song line has its space between the title and the key now (defect 201055), and its row is the one-line height DESIGN W1 gives. Why the design\'s text box is narrower is not yet found.',
+    source: 'src/v3/bulk/songs/SongLine.tsx, bulk.css (T6)',
+    defect: '201388',
   },
   {
     id: 'undo-redo-tint',
@@ -43,22 +42,6 @@ export const R7_CAUSES: readonly R7Cause[] = [
     source: 'src/v3/bulk/BulkGrid.tsx, bulk.css (T1)',
   },
   {
-    id: 'reveal-margin',
-    sizes: ['mobile'],
-    reason:
-      'A cell opened or selected on a phone is scrolled into view with 12px of the previous column left showing beside the pinned Activity column (scroll-margin-left: var(--s3)). The design leaves the cell flush against it, so every column shifts 12px.',
-    source: 'src/v3/bulk/bulk.css:492 (T1)',
-    defect: '201057',
-  },
-  {
-    id: 'list-margin',
-    sizes: ['tablet'],
-    reason:
-      'A Detail cell with a bulleted list is 3px taller than the design\'s: .runsheet-rich-text ul takes margin 0.15em (2.4px) above the list. At 820px that is the MC2 row, 118px against 115px, and every row under it sits 3px lower.',
-    source: 'the shared .runsheet-rich-text list rule (R7_KNOWN_ROW_DELTAS carries the row)',
-    defect: '201058',
-  },
-  {
     id: 'footer-band',
     sizes: ['desktop', 'tablet'],
     reason: 'Issue 360 made the footer band under the table taller than the one the design was drawn on. It is left out of both images (maskFor in r7.ts).',
@@ -66,25 +49,12 @@ export const R7_CAUSES: readonly R7Cause[] = [
   },
 ];
 
-/** On a phone these scenes have a Detail cell selected or open, so the table is scrolled to it (see reveal-margin above). */
-export const R7_MOBILE_DETAIL_SCENES: readonly string[] = [
-  'selected-cell',
-  'text-editor',
-  'table-undo-redo',
-  'text-colour',
-  'highlight',
-  'live-service',
-  'attach-link',
-  'link-chip',
-  'long-content',
-  'failed-save',
-  'conflict',
-];
-
-/** Where each scene's difference is allowed to reach: the share of the frame, by "<size>-<scene>". */
-/*
- * Measured on the fixture gallery at the stamped revision, then rounded up with 0.15% of headroom. The captures are
- * deterministic (a repeat run gives the same numbers), so a ratio is a guard against the difference growing, not a margin for noise.
+/**
+ * Where each scene's difference is allowed to reach: the share of the frame, by "<size>-<scene>".
+ *
+ * Measured on the fixture gallery with the T6 fixes (201055 song space, 201057 phone reveal, 201058 list margin),
+ * then rounded up to the next 0.1% with 0.15% of headroom. The captures are deterministic (a repeat run gives the same numbers), so a ratio is a
+ * guard against the difference growing, not a margin for noise.
  */
 export const R7_RATIOS: Readonly<Record<string, number>> = {
   'desktop-200-zoom': 0.002,
@@ -97,7 +67,7 @@ export const R7_RATIOS: Readonly<Record<string, number>> = {
   'desktop-duration': 0.004,
   'desktop-empty-table': 0.002,
   'desktop-failed-save': 0.004,
-  'desktop-fit-whole-table': 0.009,
+  'desktop-fit-whole-table': 0.003,
   'desktop-grid': 0.004,
   'desktop-highlight': 0.005,
   'desktop-link-chip': 0.028,
@@ -116,79 +86,76 @@ export const R7_RATIOS: Readonly<Record<string, number>> = {
   'desktop-text-colour': 0.005,
   'desktop-text-editor': 0.005,
   'desktop-viewer': 0.006,
-  'desktop-zoomed-out': 0.004,
+  'desktop-zoomed-out': 0.003,
   'mobile-200-zoom': 0.003,
   'mobile-200-zoom-unpinned': 0.010,
-  'mobile-attach-link': 0.064,
-  'mobile-cell-menu': 0.029,
-  'mobile-conflict': 0.061,
-  'mobile-delete-confirm': 0.026,
-  'mobile-drag-reorder': 0.087,
-  'mobile-duration': 0.017,
+  'mobile-attach-link': 0.022,
+  'mobile-cell-menu': 0.030,
+  'mobile-conflict': 0.014,
+  'mobile-delete-confirm': 0.027,
+  'mobile-drag-reorder': 0.088,
+  'mobile-duration': 0.018,
   'mobile-empty-table': 0.002,
-  'mobile-failed-save': 0.063,
-  'mobile-fit-whole-table': 0.063,
-  'mobile-grid': 0.015,
-  'mobile-highlight': 0.041,
-  'mobile-link-chip': 0.077,
-  'mobile-live-service': 0.055,
-  'mobile-long-content': 0.126,
+  'mobile-failed-save': 0.016,
+  'mobile-fit-whole-table': 0.062,
+  'mobile-grid': 0.016,
+  'mobile-highlight': 0.019,
+  'mobile-link-chip': 0.035,
+  'mobile-live-service': 0.012,
+  'mobile-long-content': 0.038,
   'mobile-people-editor': 0.007,
   'mobile-people-error': 0.007,
   'mobile-people-loading': 0.007,
   'mobile-people-no-results': 0.007,
   'mobile-people-offline': 0.007,
   'mobile-row-actions': 0.028,
-  'mobile-saving': 0.016,
-  'mobile-selected-cell': 0.055,
+  'mobile-saving': 0.017,
+  'mobile-selected-cell': 0.012,
   'mobile-song-search': 0.051,
-  'mobile-table-undo-redo': 0.054,
-  'mobile-text-colour': 0.041,
-  'mobile-text-editor': 0.059,
-  'mobile-viewer': 0.023,
+  'mobile-table-undo-redo': 0.012,
+  'mobile-text-colour': 0.019,
+  'mobile-text-editor': 0.019,
+  'mobile-viewer': 0.020,
   'mobile-zoomed-out': 0.034,
-  'tablet-200-zoom': 0.005,
+  'tablet-200-zoom': 0.006,
   'tablet-200-zoom-unpinned': 0.006,
-  'tablet-attach-link': 0.057,
-  'tablet-cell-menu': 0.059,
-  'tablet-conflict': 0.053,
-  'tablet-delete-confirm': 0.054,
-  'tablet-drag-reorder': 0.077,
-  'tablet-duration': 0.056,
+  'tablet-attach-link': 0.054,
+  'tablet-cell-menu': 0.057,
+  'tablet-conflict': 0.050,
+  'tablet-delete-confirm': 0.052,
+  'tablet-drag-reorder': 0.074,
+  'tablet-duration': 0.054,
   'tablet-empty-table': 0.002,
-  'tablet-failed-save': 0.053,
-  'tablet-fit-whole-table': 0.058,
-  'tablet-grid': 0.052,
-  'tablet-highlight': 0.057,
-  'tablet-link-chip': 0.070,
-  'tablet-live-service': 0.070,
+  'tablet-failed-save': 0.051,
+  'tablet-fit-whole-table': 0.059,
+  'tablet-grid': 0.050,
+  'tablet-highlight': 0.055,
+  'tablet-link-chip': 0.068,
+  'tablet-live-service': 0.072,
   'tablet-long-content': 0.031,
-  'tablet-people-editor': 0.053,
-  'tablet-people-error': 0.053,
-  'tablet-people-loading': 0.053,
-  'tablet-people-no-results': 0.053,
-  'tablet-people-offline': 0.053,
-  'tablet-row-actions': 0.057,
-  'tablet-saving': 0.052,
-  'tablet-selected-cell': 0.052,
-  'tablet-song-search': 0.056,
-  'tablet-table-undo-redo': 0.052,
-  'tablet-text-colour': 0.057,
-  'tablet-text-editor': 0.057,
-  'tablet-viewer': 0.042,
-  'tablet-zoomed-out': 0.071,
+  'tablet-people-editor': 0.051,
+  'tablet-people-error': 0.051,
+  'tablet-people-loading': 0.051,
+  'tablet-people-no-results': 0.051,
+  'tablet-people-offline': 0.051,
+  'tablet-row-actions': 0.054,
+  'tablet-saving': 0.050,
+  'tablet-selected-cell': 0.050,
+  'tablet-song-search': 0.053,
+  'tablet-table-undo-redo': 0.050,
+  'tablet-text-colour': 0.055,
+  'tablet-text-editor': 0.055,
+  'tablet-viewer': 0.011,
+  'tablet-zoomed-out': 0.070,
 };
 
-/** Rows of the baseline that are known to be taller than the design's, by size and row index (0 is the first activity). */
+/**
+ * Rows of the baseline that are known to be taller than the design's, by size and row index (0 is the first activity). None:
+ * the list margin (defect 201058) is fixed, so every baseline row is the design's height, plus a song line where there is one.
+ */
 export const R7_KNOWN_ROW_DELTAS: Readonly<Record<R7Size, Readonly<Record<number, { delta: number; reason: string }>>>> = {
   mobile: {},
-  tablet: {
-    8: {
-      delta: 3,
-      reason:
-        'MC2 has a bulleted list in Detail: .runsheet-rich-text ul takes margin 0.15em (2.4px) above it and the row ends up 118px against the design\'s 115px (defect:201058).',
-    },
-  },
+  tablet: {},
   desktop: {},
 };
 
