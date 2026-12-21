@@ -14,6 +14,8 @@ import {
   resendLeaderConfirmation,
 } from '@/server-actions/v3/roster/leader/write/leaderWriteActions';
 import { clearIdempotencyForTests } from '@/server-actions/v3/roster/leader/write/idempotency';
+import { getViewerTeamGrid } from '@/server-actions/v3/roster/viewer/viewerReadActions';
+import { NORA, VERA, ZED, withViewers } from '@/server-actions/v3/roster/viewer/viewerWorld.testkit';
 import {
   BOBBY,
   DATE_ONLY_TIMERS,
@@ -964,5 +966,103 @@ describe('monthly and yearly Rock schedules', () => {
     expect(rock.writes.calls).toEqual([]);
     setRule(557, 'RRULE:FREQ=MONTHLY;BYDAY=2SU;UNTIL=20270329T000000');
     expect(await overflow('2026-12-06', { personId: ANA })).toMatchObject({ ok: true });
+  });
+});
+
+describe('read-only viewers and non-leader staff: every leader write action refuses them', () => {
+  // Ana is a plain member of 5001 MNL Audio. Zed is MNL Org Chart staff with no team of their own, so 5001 is readable only through their campus.
+  // Both can read the grid of 5001, and neither leads it, so every write for it must answer exactly as for a team that does not exist.
+  const NOT_FOUND = { ok: false, kind: 'not-found', error: 'That team was not found.' };
+  const WINDOW = { from: '2026-12-06', to: '2026-12-27' };
+  const ids = () => ({
+    accepted: rowOf(db, 9001, ANA).Id as number,
+    pending: attendancesExcept(db, []).find((a: any) => a.OccurrenceId === 9001 && a.PersonAliasId === BEN * 10 && a.RSVP === 3)!.Id as number,
+  });
+
+  /** Every exposed leader write, for team 5001, with otherwise valid requests. */
+  const writes = (extra: Record<string, unknown> = {}) => {
+    const { accepted, pending } = ids();
+    const id = () => ({ clientRequestId: newRequestId(), groupId: 5001 });
+    // Remove's request has no override field. The others take it.
+    const withExtra = () => ({ ...id(), ...extra });
+    return {
+      assign: () => assignLeaderPerson({ ...withExtra(), locationId: 1001, scheduleId: 557, date: '2026-12-06', personId: BOBBY } as any),
+      move: () => moveLeaderAssignment({ ...withExtra(), attendanceId: accepted, date: '2026-12-06', toLocationId: 1002, toScheduleId: 557 } as any),
+      remove: () => removeLeaderAssignment({ ...id(), attendanceId: accepted } as any),
+      resend: () => resendLeaderConfirmation({ ...withExtra(), attendanceId: pending } as any),
+      markAccepted: () => markLeaderAssignmentAccepted({ ...withExtra(), attendanceId: pending } as any),
+    };
+  };
+
+  beforeEach(() => {
+    withViewers(db);
+    install();
+  });
+
+  const people: [string, number, Record<string, unknown>][] = [
+    ['a member with no lead role', ANA, {}],
+    ['a member whose session also carries runsheet edit access', ANA, { rolesMap: { editor: ['5001'], viewer: ['5001'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'] } }],
+    ['a non-leader staff member at the team\'s campus', ZED, {}],
+    ['a staff member whose session claims a staff home campus and edit access', ZED, { rolesMap: { editor: ['5007'] }, access: { campusIds: [1], runsheetCampuses: ['MNL'], runsheetEditCampuses: ['MNL'], staffHomeCampus: 'MNL' } }],
+  ];
+
+  describe.each(people)('%s', (_label, personId, overrides) => {
+    beforeEach(() => {
+      mockSession.mockResolvedValue(leaderSession(personId, overrides));
+    });
+
+    it('can read the team\'s grid, so the refusals below are about writing and not about seeing', async () => {
+      expect((await getViewerTeamGrid({ groupId: 5001, ...WINDOW })).ok).toBe(true);
+    });
+
+    it.each(['assign', 'move', 'remove', 'resend', 'markAccepted'] as const)('is refused by %s with the answer a missing team gets', async (action) => {
+      const before = clone(db.Attendances);
+      const result = await writes()[action]();
+      expect(result).toEqual(NOT_FOUND);
+      // Nothing was written, and nothing was read about the team's people, services or availability.
+      expect(rock.writes.calls).toEqual([]);
+      const read = new Set(rock.reads.calls.map((c) => c.path));
+      for (const path of ['/PersonScheduleExclusions', '/Attendances', '/AttendanceOccurrences', '/Schedules', '/GroupLocations']) expect(read.has(path)).toBe(false);
+      expect(clone(db.Attendances)).toEqual(before);
+      expect(revalidate).not.toHaveBeenCalled();
+    });
+
+    it('is refused when the request overrides conflicts, so no availability or confirmation step is ever reached', async () => {
+      const results = await Promise.all(
+        Object.values(writes({ overrideConflicts: true })).map((run) => run()),
+      );
+      for (const result of results) expect(result).toEqual(NOT_FOUND);
+      expect(rock.writes.calls.map((c) => c.path)).toEqual([]);
+      expect(rock.writes.calls.some((c) => c.path === '/Attendances/ScheduledPersonSendConfirmationCommunication')).toBe(false);
+    });
+
+    it('is refused again on a replay of the same request id, never served from a stored success', async () => {
+      const request = { clientRequestId: newRequestId(), groupId: 5001, ...{ locationId: 1001, scheduleId: 557, date: '2026-12-06', personId: BOBBY } };
+      expect(await assignLeaderPerson(request)).toEqual(NOT_FOUND);
+      expect(await assignLeaderPerson(request)).toEqual(NOT_FOUND);
+      expect(rock.writes.calls).toEqual([]);
+    });
+  });
+
+  it('refuses a member of a team that is not theirs even when they are a leader of another team', async () => {
+    // Ana is made a Unit Head of 5003. That is no authority over 5001, where she is only a member.
+    db.GroupMembers.push({ Id: 9700, GroupId: 5003, PersonId: ANA, GroupRoleId: 55, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false });
+    mockSession.mockResolvedValue(leaderSession(ANA));
+    expect(await writes().assign()).toEqual(NOT_FOUND);
+    expect(await writes().remove()).toEqual(NOT_FOUND);
+    expect(rock.writes.calls).toEqual([]);
+  });
+
+  it('still lets the same person write on the team they do lead, so the refusal is about the team and not the person', async () => {
+    db.GroupMembers.push({ Id: 9701, GroupId: 5001, PersonId: VERA, GroupRoleId: 55, GroupTypeId: 23, GroupMemberStatus: 1, IsArchived: false });
+    mockSession.mockResolvedValue(leaderSession(VERA));
+    expect(await writes().assign()).toMatchObject({ ok: true, data: { action: 'assign' } });
+    expect(rock.writes.order()).toEqual([ADD, SEND]);
+  });
+
+  it('refuses a signed-in person with no team and no staff node', async () => {
+    mockSession.mockResolvedValue(leaderSession(NORA));
+    for (const run of Object.values(writes())) expect(await run()).toEqual(NOT_FOUND);
+    expect(rock.writes.calls).toEqual([]);
   });
 });

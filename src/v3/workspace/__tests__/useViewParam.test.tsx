@@ -1,0 +1,151 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useState } from 'react';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
+import { fixtureActions } from '../fixtures/data';
+import { ServiceWorkspace, type WorkspaceLayout } from '../ServiceWorkspace';
+
+configure({ asyncUtilTimeout: 5000 });
+
+const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
+
+function Workspace({ canEdit = true, initialLayout = 'timeline' }: { canEdit?: boolean; initialLayout?: WorkspaceLayout }) {
+  // One plan for the life of the component: a new object each render would reload compare's column forever.
+  const [plan] = useState(() => sourcePlan(canEdit));
+  const [layout, setLayout] = useState<WorkspaceLayout>(initialLayout);
+  const compare = useCompareSet({ plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+  return (
+    <ServiceWorkspace
+      {...HEADING}
+      offline={false}
+      plan={plan}
+      actions={canEdit ? fixtureActions(plan) : undefined}
+      renderBulk={() => <p>grid</p>}
+      layout={layout}
+      onLayoutChange={setLayout}
+      compare={compare}
+    />
+  );
+}
+
+const icon = (name: string) => within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name });
+const pressed = () => within(screen.getByRole('group', { name: 'Workspace layout' })).getAllByRole('button').map((b) => b.getAttribute('aria-pressed'));
+const here = () => window.location.search;
+
+/** What a browser does on Back: the address goes back, then popstate. */
+function goTo(url: string) {
+  act(() => {
+    window.history.replaceState(window.history.state, '', url);
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+}
+
+describe('the view is in the address (issue 336)', () => {
+  beforeEach(() => window.history.replaceState(null, '', '/services/1?from=home'));
+
+  it('pushes one entry per switch, keeps other params and does not push for the view already shown', async () => {
+    const push = jest.spyOn(window.history, 'pushState');
+    render(<Workspace />);
+    await screen.findByRole('group', { name: 'Workspace layout' });
+    expect(push).not.toHaveBeenCalled();
+
+    fireEvent.click(icon('Bulk edit'));
+    await waitFor(() => expect(here()).toBe('?from=home&view=bulk'));
+    fireEvent.click(icon('Bulk edit'));
+    expect(push).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(icon('Timeline'));
+    await waitFor(() => expect(here()).toBe('?from=home'));
+    expect(push).toHaveBeenCalledTimes(2);
+    push.mockRestore();
+  });
+
+  it('Back and Forward restore the view without a new entry', async () => {
+    const push = jest.spyOn(window.history, 'pushState');
+    render(<Workspace />);
+    await screen.findByRole('group', { name: 'Workspace layout' });
+    fireEvent.click(icon('Bulk edit'));
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+
+    goTo('/services/1?from=home');
+    await waitFor(() => expect(pressed()).toEqual(['true', 'false']));
+    expect(screen.queryByText('grid')).not.toBeInTheDocument();
+
+    goTo('/services/1?from=home&view=bulk');
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+    expect(push).toHaveBeenCalledTimes(1);
+    push.mockRestore();
+  });
+
+  it('a page that opens in a view already names it, without a new entry', async () => {
+    const push = jest.spyOn(window.history, 'pushState');
+    render(<Workspace initialLayout="bulk" />);
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+    expect(here()).toBe('?from=home&view=bulk');
+    expect(push).not.toHaveBeenCalled();
+    push.mockRestore();
+  });
+
+  it('opens the view an address names', async () => {
+    window.history.replaceState(null, '', '/services/1?view=bulk');
+    render(<Workspace />);
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+    expect(here()).toBe('?view=bulk');
+  });
+
+  it('compare goes in the address with its services; Back leaves it and Forward returns', async () => {
+    render(<Workspace />);
+    const group = await screen.findByRole('group', { name: 'Services on the same day' });
+    await waitFor(() => expect(within(group).getAllByRole('button').length).toBeGreaterThan(1));
+    fireEvent.click(within(group).getAllByRole('button')[0]);
+    await waitFor(() => expect(here()).toMatch(/^\?from=home&view=compare&with=\d+/));
+    const compareUrl = '/services/1' + here();
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+
+    goTo('/services/1?from=home');
+    await waitFor(() => expect(screen.queryByRole('table')).not.toBeInTheDocument());
+
+    goTo(compareUrl);
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    expect(here()).toBe(compareUrl.slice('/services/1'.length));
+  });
+
+  it('opens a compare an address names, even before the service list has been read', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    render(<Workspace />);
+    await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+    expect(here()).toBe('?view=compare&with=2292');
+  });
+
+  it('Back to Timeline while a compare is still waiting for the service list leaves it on Timeline', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    render(<Workspace />);
+    goTo('/services/1');
+    await screen.findByRole('group', { name: 'Services on the same day' });
+    await waitFor(() => expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(here()).toBe('');
+  });
+
+  it('choosing Bulk edit while a compare is still waiting for the service list leaves it on Bulk edit', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    render(<Workspace />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Bulk edit' }));
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    expect(screen.queryByRole('table', { name: /compare/i })).not.toBeInTheDocument();
+    expect(screen.getByText('grid')).toBeInTheDocument();
+    expect(here()).toBe('?view=bulk');
+  });
+
+  it('a view-only person can open the table from an address', async () => {
+    window.history.replaceState(null, '', '/services/1?view=bulk');
+    render(<Workspace canEdit={false} />);
+    await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+  });
+});

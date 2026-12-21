@@ -157,7 +157,10 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
   };
 }
 
-export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused';
+export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused' | 'long-names';
+
+/** Names as Rock has them (runsheet#361): long, with a slash, that must wrap at words. */
+const LONG_NAMES = ['Troubleshooters', 'Documentation/Maintenance'];
 
 /** Fixture reads. `error` fails the first read only, so Try again recovers. */
 export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
@@ -173,7 +176,9 @@ export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
         failures -= 1;
         return Promise.resolve({ ok: false, kind: 'read-failed', error: 'Could not read the roster.' });
       }
-      return Promise.resolve({ ok: true, data: fixtureGrid(team, { empty: mode === 'empty', overlap: mode === 'overlap' }) });
+      const grid = fixtureGrid(team, { empty: mode === 'empty', overlap: mode === 'overlap' });
+      if (mode === 'long-names') grid.positions = grid.positions.map((p, i) => ({ ...p, name: LONG_NAMES[i] ?? p.name }));
+      return Promise.resolve({ ok: true, data: grid });
     },
     people: ({ groupId, date, query }) => Promise.resolve({ ok: true, data: fixturePeople(groupId, date, query ?? '') }),
   };

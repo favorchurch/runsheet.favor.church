@@ -91,9 +91,9 @@ describe('destinationsFor', () => {
 
   it('labels a destination with its position, time and who is there', () => {
     const [open] = destinationsFor(grid, DAY, null, { onlyScheduleId: nine.scheduleId });
-    expect(destinationLabel(open)).toBe(`${open.place.position} · 9:00 AM · Open`);
+    expect(destinationLabel(open)).toBe(`${open.place.position} · 9AM · Open`);
     const shared = destinationsFor(grid, DAY, null, { onlyScheduleId: nine.scheduleId }).find((d) => d.assigned === 2);
-    expect(shared && destinationLabel(shared)).toMatch(/^Camera 1 · 9:00 AM · 2 assigned$/);
+    expect(shared && destinationLabel(shared)).toMatch(/^Camera 1 · 9AM · 2 assigned$/);
   });
 });
 
@@ -140,7 +140,7 @@ describe('pickerRows', () => {
       [],
     );
     expect(team[0].blocked).toBe(false);
-    expect(team[0].note).toEqual({ tone: 'conflict', text: 'Conflict · Director at 9:00 AM (+1 more)' });
+    expect(team[0].note).toEqual({ tone: 'conflict', text: 'Conflict · Director at 9AM (+1 more)' });
   });
 
   it('puts team members before guests and gives a free person no note', () => {
@@ -156,9 +156,9 @@ describe('pickerRows', () => {
 
 describe('conflicts and availability', () => {
   it('names your own team’s position, or the other team and its role, with the time', () => {
-    expect(conflictText(conflict())).toBe('Director at 9:00 AM');
-    expect(conflictText(conflict({ sameTeam: false, team: 'Kids', role: 'Check-in' }))).toBe('Kids · Check-in at 9:00 AM');
-    expect(conflictText(conflict({ sameTeam: false, team: 'Kids check-in', role: '' }))).toBe('Kids check-in at 9:00 AM');
+    expect(conflictText(conflict())).toBe('Director at 9AM');
+    expect(conflictText(conflict({ sameTeam: false, team: 'Kids', role: 'Check-in' }))).toBe('Kids · Check-in at 9AM');
+    expect(conflictText(conflict({ sameTeam: false, team: 'Kids check-in', role: '' }))).toBe('Kids check-in at 9AM');
     expect(conflictText(conflict({ startTime: null, role: '' }))).toBe('Sunday AM');
   });
 
@@ -169,7 +169,7 @@ describe('conflicts and availability', () => {
         candidate({ personId: 103, name: 'H', blackout: { reason: 'Away' } }),
       ],
     };
-    expect(availabilityOf(read, 105)).toEqual({ warnings: ['Conflict · Director at 9:00 AM'], blocked: null });
+    expect(availabilityOf(read, 105)).toEqual({ warnings: ['Conflict · Director at 9AM'], blocked: null });
     expect(availabilityOf(read, 103)).toEqual({ warnings: [], blocked: 'Unavailable · Away' });
     expect(availabilityOf(read, 999)).toEqual({ warnings: [], blocked: null });
   });
@@ -184,7 +184,7 @@ describe('conflicts and availability', () => {
         }),
       ],
     };
-    expect(availabilityOf(read, 105, 7).warnings).toEqual(['Conflict · Audio at 9:00 AM']);
+    expect(availabilityOf(read, 105, 7).warnings).toEqual(['Conflict · Audio at 9AM']);
   });
 });
 
@@ -217,7 +217,7 @@ describe('outcomeOf', () => {
   it('turns a conflict into the lines for the review, and a blackout into a block', () => {
     expect(outcomeOf(failure({ kind: 'conflict', conflicts: [conflict()] } as never))).toEqual({
       kind: 'conflict',
-      lines: ['Conflict · Director at 9:00 AM'],
+      lines: ['Conflict · Director at 9AM'],
     });
     expect(outcomeOf(failure({ kind: 'blackout', reason: 'Away' } as never))).toMatchObject({ kind: 'blocked', title: 'Unavailable' });
   });
@@ -236,7 +236,7 @@ describe('copy and ids', () => {
   const place = placeOf(grid.positions[2], nine);
 
   it('writes a place as position, day and service time', () => {
-    expect(placeLine(place)).toBe('Camera 2 · Sun 20 Dec · Sunday AM 9:00 AM');
+    expect(placeLine(place)).toBe('Camera 2 · Sun 20 Dec · Sunday AM 9AM');
   });
 
   it('tells the leader what each confirmed change did', () => {
@@ -250,7 +250,7 @@ describe('copy and ids', () => {
     ];
     expect(changes.map(savedMessage)).toEqual([
       'Migs added. Pending until they respond.',
-      'Moved Jun Dela Cruz to Camera 2 · Sunday AM 9:00 AM. Pending until they respond.',
+      'Moved Jun Dela Cruz to Camera 2 · Sunday AM 9AM. Pending until they respond.',
       'Confirmation sent',
       'Jun Dela Cruz marked accepted',
       'Jun Dela Cruz removed',

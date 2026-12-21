@@ -4,6 +4,7 @@ import '@/v3/services/services.css';
 import '@/v3/templates/templates.css';
 import '@/v3/ui/mini-loading.css';
 import { plannerCampuses } from '@/lib/v3/services/servicePermissions';
+import { createGlobalRunsheet } from '@/server-actions/v3/global/createGlobalRunsheet';
 import { createBatch } from '@/server-actions/v3/batch/createBatch';
 import { getBatchOptions } from '@/server-actions/v3/batch/getBatchOptions';
 import { createService } from '@/server-actions/v3/services/createService';
@@ -15,6 +16,7 @@ import {
   updateTemplateSettings,
 } from '@/server-actions/v3/templates/templateActions';
 import { eventAccess } from '@/v3/events/access';
+import { hasGlobalAccess, loadGlobalList } from '@/v3/services/global/loadGlobalList';
 import { loadServicesList, loadServicesTemplates } from '@/v3/services/loadServicesPage';
 import { ServicesPageClient } from '@/v3/services/ServicesPageClient';
 import { requireV3User } from '@/v3/signin/gate';
@@ -39,6 +41,7 @@ export default async function ServicesPage({ searchParams }: { searchParams: Pro
       data={loadServicesList(user, campus)}
       templates={templates}
       eventAccess={eventAccess(user)}
+      global={hasGlobalAccess(user) ? { data: loadGlobalList(user), actions: { createGlobalRunsheet } } : null}
       serviceActions={{ getScheduleChoices, createService, getBatchOptions, createBatch }}
       templateActions={{ createTemplate, updateTemplateSettings, duplicateTemplate, deleteTemplate }}
     />

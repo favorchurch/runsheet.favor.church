@@ -1,4 +1,4 @@
-import { extractRunsheetCampus, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { extractRunsheetCampus, isGlobalRunsheetTitle, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { getRunsheetDateKey, getRunsheetTimeZone, type CampusClock } from '@/lib/runsheetLiveProgress';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
 import type { PlanActivity } from '@/lib/v3/plan/types';
@@ -17,6 +17,8 @@ export interface ServiceSchedule {
   campusName: string;
   /** A campus template (its name says so): the header reads "Template · campus". */
   template?: boolean;
+  /** A Global runsheet (#286): planned in Manila time, shared by every campus. `campusName` reads "Global". */
+  global?: true;
 }
 
 /** The campus of a runsheet name, as shown ("Manila"). Runsheets without a marker are Manila's. */
@@ -27,11 +29,14 @@ export function campusName(name: string): string {
 
 export function serviceSchedule(name: string): ServiceSchedule {
   const template = isMasterTemplateName(name);
+  // A Global title names no campus, so its clock is Manila's, the source zone of Global events.
+  const global = !template && isGlobalRunsheetTitle(name);
   return {
     dateKey: template ? null : getRunsheetDateKey(name),
     timeZone: getRunsheetTimeZone(name),
-    campusName: campusName(name),
+    campusName: global ? 'Global' : campusName(name),
     ...(template ? { template: true } : {}),
+    ...(global ? { global: true } : {}),
   };
 }
 

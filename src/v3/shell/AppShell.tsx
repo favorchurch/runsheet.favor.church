@@ -2,6 +2,7 @@
 
 import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
+import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
@@ -130,6 +131,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
   useServicesScrollReturn(pathname);
+  useNavTrail(pathname);
   const [override, setOverride] = useState<DestinationId | null>(null);
   const [scope, setLiveNavScope] = useState<LiveNavScope | null>(null);
   const activeScope = scope && scope.path === pathname ? scope : null;

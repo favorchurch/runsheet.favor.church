@@ -28,7 +28,7 @@ import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } fro
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored } from '@/v3/sync/values';
-import { Button, cx, VisuallyHidden } from '@/v3/ui';
+import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
 import { useBulkGridContext } from './context';
@@ -1001,7 +1001,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           {...(readOnly ? {} : cellProps(at))}
           className={cx('v3-bk-ro', 'v3-bk-ppl', tone, mark === 'pending' && 'v3-bk-pend', mark === 'bad' && 'v3-bk-bad')}
         >
-          {shown ? shown : <span className="v3-muted">None</span>}
+          {shown ? shown : <EmptyValue label="None" />}
           {markText ? <VisuallyHidden>{markText}</VisuallyHidden> : null}
           {said}
           {conflicted ? (
@@ -1031,9 +1031,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
         return (
           <td key={column.key} className="v3-bk-num">
             <div className="tc-dur">
-              <span className="tc-dur-n">{durationInputText(activity.durationMinutes)}</span>
-              {/* "3:17" carries its own seconds; whole minutes read "3 min" (issue 355). */}
-              {durationInputText(activity.durationMinutes).includes(':') ? null : <span className="tc-unit">min</span>}
+              {activity.durationMinutes > 0 ? (
+                <>
+                  <span className="tc-dur-n">{durationInputText(activity.durationMinutes)}</span>
+                  {/* "3:17" carries its own seconds; whole minutes read "3 min" (issue 355). */}
+                  {durationInputText(activity.durationMinutes).includes(':') ? null : <span className="tc-unit">min</span>}
+                </>
+              ) : (
+                <EmptyValue label="0 min" />
+              )}
             </div>
           </td>
         );

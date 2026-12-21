@@ -69,37 +69,37 @@ function day(cards: HomeServiceCard[], venue = 'Crowne'): HomeDay {
 }
 
 const TYPICAL = day([
-  card(5101, '10 AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
-  card(5102, '4 PM', 'Crowne · Sunday service', {
+  card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
+  card(5102, '4PM', 'Crowne · Sunday service', {
     serving: { role: 'Troubleshooters' },
     rundown: { state: 'ready', cues: cues(16, SERVICE, 200) },
   }),
 ]);
 
 const LONG_DAY = day([
-  card(5101, '10 AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, LONG, 100) } }),
-  card(5102, '4 PM', 'Crowne · Sunday service', {
+  card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, LONG, 100) } }),
+  card(5102, '4PM', 'Crowne · Sunday service', {
     serving: { role: 'Troubleshooters' },
     rundown: { state: 'ready', cues: cues(16, LONG, 300) },
   }),
 ]);
 
 const BLANK = day([
-  card(5101, '10 AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
-  card(5102, '4 PM', 'Crowne · Sunday service', { serving: { role: 'Troubleshooters' }, rundown: { state: 'empty' } }),
+  card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
+  card(5102, '4PM', 'Crowne · Sunday service', { serving: { role: 'Troubleshooters' }, rundown: { state: 'empty' } }),
 ]);
 
 const MIXED = day(
   [
-    card(5201, '9 AM', 'Crowne · Sunday service', {
+    card(5201, '9AM', 'Crowne · Sunday service', {
       serving: { role: '' },
       rundown: {
         state: 'ready',
         cues: SERVICE.map(([, title], i) => ({ id: 400 + i, title, time: null })),
       },
     }),
-    card(5202, '11:30 AM', 'Metrotent · Sunday service', { rundown: { state: 'error' } }),
-    card(5203, '6 PM', 'Metrotent · Youth', { rundown: { state: 'ready', cues: cues(18, SERVICE.slice(0, 3), 500) } }),
+    card(5202, '11:30AM', 'Metrotent · Sunday service', { rundown: { state: 'error' } }),
+    card(5203, '6PM', 'Metrotent · Youth', { rundown: { state: 'ready', cues: cues(18, SERVICE.slice(0, 3), 500) } }),
   ],
   '',
 );

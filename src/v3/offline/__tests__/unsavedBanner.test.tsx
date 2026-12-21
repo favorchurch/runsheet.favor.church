@@ -72,7 +72,10 @@ describe('restore unsaved changes', () => {
   it('forgets them on Discard', async () => {
     saveUnsaved(window.localStorage, KEY, [{ itemId: ACT.sermon, field: 'ACTIVITYTITLE', value: 'Sermon part 3', base: 'Sermon' }]);
     mount(ok);
-    fireEvent.click(await screen.findByRole('button', { name: 'Discard' }));
+    const discard = await screen.findByRole('button', { name: 'Discard' });
+    expect(discard).toHaveClass('v3-off-strip-act');
+    expect(screen.getByRole('button', { name: 'Restore unsaved changes' })).toHaveClass('v3-off-strip-act');
+    fireEvent.click(discard);
     await waitFor(() => expect(screen.queryByText(/did not finish saving/)).toBeNull());
     expect(window.localStorage.getItem(KEY)).toBeNull();
     expect(ok).not.toHaveBeenCalled();

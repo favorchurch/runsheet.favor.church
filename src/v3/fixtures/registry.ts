@@ -5,6 +5,7 @@ import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
@@ -23,6 +24,8 @@ import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
+import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
+import { u318Fixtures } from '@/v3/offline/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -35,6 +38,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   D16: D16KeyboardFocusRing,
   ...shellFixtures,
   ...servicesFixtures,
+  ...globalServicesFixtures,
   ...batchFixtures,
   ...workspaceFixtures,
   ...actionFixtures,
@@ -56,5 +60,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...eventFormFixtures,
   ...rosterLeaderFixtures,
   ...rosterLeaderEditFixtures,
+  ...rosterViewerFixtures,
   ...n267Fixtures,
+  ...u318Fixtures,
 };

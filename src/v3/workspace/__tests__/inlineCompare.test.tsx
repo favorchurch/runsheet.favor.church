@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { diffServiceApi, diffSourcePlan } from '@/v3/actions/fixtures/compareDiff';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
@@ -11,6 +11,9 @@ import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 
 configure({ asyncUtilTimeout: 5000 });
+
+// The workspace keeps its view in the address (issue 336): one test's compare must not open the next.
+beforeEach(() => window.history.replaceState(null, '', '/'));
 
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
 const ELEVEN = 'MNL Sunday Service · 11:00 AM · today';
@@ -206,6 +209,22 @@ describe('compare with more than two services a day, and opening a compared serv
     expect(time).toHaveFocus();
   });
 
+  it("closes the editor opened over compare with the phone's Back, after sending unsaved values; compare stays (issue 342 F3)", async () => {
+    const { flushSaves } = diffSetup();
+    await compareAll();
+    const table = screen.getByRole('table');
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
+    await act(async () => {
+      window.history.back();
+    });
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+    expect(flushSaves).toHaveBeenCalled();
+    expect(screen.getByRole('table')).toBe(table);
+    expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
+  });
+
   it('closes an editor opened over compare when compare is turned off, so it never reopens over the timeline (issue 342)', async () => {
     diffSetup();
     const group = await compareAll();
@@ -214,6 +233,20 @@ describe('compare with more than two services a day, and opening a compared serv
     for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER(time) + ' from compare' }));
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument();
+  });
+
+  it('keeps the timeline when compare is turned off with the editor open: its close does not step back over the view change (review of #376)', async () => {
+    window.history.replaceState(null, '', '/services/1');
+    diffSetup();
+    const group = await compareAll();
+    expect(window.location.search).toContain('view=compare');
+    fireEvent.click(screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0]);
+    expect(await screen.findByText('Editing Sermon')).toBeInTheDocument();
+    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(within(group).getByRole('button', { name: 'Remove ' + OTHER(time) + ' from compare' }));
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(window.location.search).not.toContain('view=compare');
+    expect(screen.getByRole('list', { name: 'Service flow' })).toBeInTheDocument();
   });
 
   it("leaves compare at the activity from this service's own time for a view-only person", async () => {

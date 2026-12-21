@@ -1,5 +1,6 @@
 'use client';
 
+import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import { CalendarDaysIcon, LightBulbIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -55,6 +56,7 @@ export function SuggestEventEntry({ permissions }: { permissions: EventPermissio
           campuses={permissions.suggestCampuses}
           homeCampus={permissions.homeCampus}
           onOpenSession={(channelId) => {
+            leavingWithOverlay();
             setOpen(false);
             router.push(servicePath(channelId));
           }}
@@ -70,6 +72,7 @@ export function SpecialEventEntry({ permissions }: { permissions: EventPermissio
   const [open, setOpen] = useState(false);
   if (!permissions.canCreateEvent) return null;
   const openService = (channelId: number) => {
+    leavingWithOverlay();
     setOpen(false);
     router.push(servicePath(channelId));
   };

@@ -308,6 +308,9 @@
 }
 .v3 .v3-lr tbody th {
   vertical-align: middle;
+  /* Wrap at spaces and slashes; a single word breaks only when it alone is wider than the column (#361). */
+  overflow-wrap: break-word;
+  word-break: normal;
 }
 .v3 .v3-lr th {
   background: var(--bg);
@@ -360,6 +363,10 @@
 }
 .v3 .v3-lr-time span {
   display: block;
+  /* The service and its gap count wrap inside the column instead of being clipped (#361). */
+  max-width: calc(var(--s7) * 2 + var(--s6) + var(--s1));
+  overflow-wrap: break-word;
+  white-space: normal;
   margin-top: 2px;
   font-size: var(--t-s);
   color: var(--muted);
