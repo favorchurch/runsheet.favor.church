@@ -86,6 +86,32 @@ Here is my song
     expect(result.youtubeUrl).toBe('https://youtu.be/shortsVid123');
   });
 
+  it('normalizes top-level and section YouTube URLs', () => {
+    const result = parseRockSongContent({
+      Id: 1, Title: 'Song',
+      Content: '**YouTube:** HTTPS://YOUTUBE.COM/watch?v=abc\n---\n## Video\nHTTPS://YOUTUBE.COM/watch?v=xyz',
+    });
+    expect(result.youtubeUrl).toBe('https://youtube.com/watch?v=abc');
+    expect(result.sections[0].youtubeUrl).toBe('https://youtube.com/watch?v=xyz');
+  });
+
+  it.each(['top content', 'sheet music section'])('only returns normalized web links from %s', (location) => {
+    const links = `[Chord chart](javascript:alert(1))
+[Lead sheet](JaVaScRiPt:alert(1))
+[x.pdf](data:text/html;base64,PHNjcmlwdD4=)
+[Sheet](vbscript:msgbox(1))
+[Sheet](https://a.example/x" onmouseover="alert(1))
+[PDF](https://EXAMPLE.com/a.pdf)`;
+    const content = location === 'sheet music section' ? `Intro\n\n## Sheet Music\n${links}` : links;
+    const result = parseRockSongContent({ Id: 1, Title: 'Song', Content: content });
+    expect(result.sheetMusicLinks).toContainEqual({ label: 'PDF', url: 'https://example.com/a.pdf' });
+    for (const { url } of result.sheetMusicLinks) {
+      expect(new URL(url).protocol).toMatch(/^https?:$/);
+      expect(url).not.toContain('"');
+    }
+    expect(result.sheetMusicLinks).toHaveLength(2);
+  });
+
   it('handles empty or missing content gracefully', () => {
     const result = parseRockSongContent({
       Id: 202,
