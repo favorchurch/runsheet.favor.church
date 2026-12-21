@@ -550,12 +550,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return true;
   };
 
-  /** Moves to the cell a key leads to: an open cell opens the next one, a selected cell only selects it. */
+  /**
+   * Moves to the cell a key leads to. Tab and Shift+Tab out of an open cell open the next one. Enter commits the open cell and
+   * only selects the one below, as in a spreadsheet (A3: "Enter commits and moves down"), and a selected cell only selects.
+   */
   const go = (from: At, key: CellMove): boolean => {
     const target = moveCell(from, key, { rows: rows.length, cols: table.length });
     if (!target) return false;
     if (heldByDuration()) return true;
-    if (editing && opens(target)) open(target);
+    if (editing && key !== 'Enter' && opens(target)) open(target);
     else select(target);
     return true;
   };
@@ -945,7 +948,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           sticky && 'v3-bk-sticky v3-bk-title',
           emphasis === 'hit' && 'v3-bk-hit',
           emphasis === 'dim' && 'v3-bk-dim',
-          editing && selColumn?.key === column.key && 'v3-bk-colf',
+          (editing || drag) && selColumn?.key === column.key && 'v3-bk-colf',
         )}
       >
         {column.label}

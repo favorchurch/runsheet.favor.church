@@ -249,14 +249,15 @@ describe('A2 selection keys', () => {
 });
 
 describe('A3 editing keys', () => {
-  it('commits with Enter and moves the editor down; Enter on the last row commits and stays', async () => {
+  it('commits with Enter and selects the cell below without opening it; Enter on the last row commits and stays', async () => {
     render(<Harness />);
     select(detail('MC1'));
     key(cellOf(detail('MC1')), 'F2');
     key(await editorOf('Detail, MC1'), 'Enter');
-    await editorOf('Detail, Slow Songs');
     expect(isOpen(detail('MC1'))).toBe(false);
-    expect(grid().querySelectorAll('[data-editing]')).toHaveLength(1);
+    expect(grid().querySelectorAll('[data-editing]')).toHaveLength(0);
+    expect(grid().querySelector('[data-selected]')).toBe(cellOf(detail('Slow Songs')));
+    expect(cellOf(detail('Slow Songs'))).toHaveFocus();
 
     select(title(13));
     key(cellOf(title(13)), 'F2');
@@ -373,8 +374,8 @@ describe('A3 Back closes an open cell and stays on Bulk edit', () => {
     select(title(7));
     key(cellOf(title(7)), 'F2');
     key(title(7), 'Tab');
-    key(minutes('MC1'), 'Enter');
-    expect(isOpen(minutes('Slow Songs'))).toBe(true);
+    key(minutes('MC1'), 'Tab', { shiftKey: true });
+    expect(isOpen(title(7))).toBe(true);
     expect(push).toHaveBeenCalledTimes(1);
     expect(back).not.toHaveBeenCalled();
     key(document.activeElement as HTMLElement, 'Escape');
@@ -516,9 +517,11 @@ describe('A5 Duration', () => {
     expect(minutes('Doors Open')).not.toHaveAttribute('aria-invalid');
     expect(screen.queryByRole('alert')).toBeNull();
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 4, field: 'DURATION', value: stored })));
-    // Enter moves on, and the box then shows the duration as it stands.
+    // Enter commits and selects the next activity's duration without opening it.
     key(minutes('Doors Open'), 'Enter');
-    expect(isOpen(minutes('Pre-roll Starts'))).toBe(true);
+    expect(isOpen(minutes('Doors Open'))).toBe(false);
+    expect(isOpen(minutes('Pre-roll Starts'))).toBe(false);
+    expect(grid().querySelector('[data-selected]')).toBe(cellOf(minutes('Pre-roll Starts')));
   });
 
   it.each(['abc', '2:3', '2:75', '1:02:75', '1:2:30', '4.5', '9999', ''])('says "Use 2, 2:30 or 1:02:30." for %p on Enter and keeps the cell open', (typed) => {
@@ -538,7 +541,8 @@ describe('A5 Duration', () => {
     fireEvent.change(minutes('Doors Open'), { target: { value: '30' } });
     expect(screen.queryByRole('alert')).toBeNull();
     key(minutes('Doors Open'), 'Enter');
-    expect(isOpen(minutes('Pre-roll Starts'))).toBe(true);
+    expect(isOpen(minutes('Pre-roll Starts'))).toBe(false);
+    expect(grid().querySelector('[data-selected]')).toBe(cellOf(minutes('Pre-roll Starts')));
   });
 
   it('puts the last good duration back when a bad one is left with Escape', async () => {
