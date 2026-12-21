@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
+import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import { EditingFixtureContext, type EditingFixture } from '@/v3/editor/useActivityEditing';
 import { PEOPLE_SCENES, seedPeople, type PeopleScene } from './peopleScenes';
@@ -9,7 +10,8 @@ import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
 /**
  * The Bulk edit scenes of issue 351 (R7) for /dev/v3/R7-<scene>: Grid, Selected cell, Text editor, Duration and
  * Baseline (cell selection and editing), then Table undo redo, Text colour, Highlight and Live service (the
- * workspace bar's tools). The sunday plan on Sun 20 Dec: the third activity, "All Teams Prep, Doors Open", is the
+ * workspace bar's tools), the People scenes, then Cell menu, Row actions, Delete confirm and Drag reorder (the cell menu
+ * and the row actions). The sunday plan on Sun 20 Dec: the third activity, "All Teams Prep, Doors Open", is the
  * one the scenes select (Detail) or open (Detail, Duration). Baseline is the table with nothing selected: the
  * footprint every other scene must keep (column widths, row heights, header row). Live service is the running
  * 9:00 AM service of Sun 13 Dec, with the co-editors in the bar.
@@ -28,7 +30,11 @@ export type R7Scene =
   | 'people-loading'
   | 'people-no-results'
   | 'people-error'
-  | 'people-offline';
+  | 'people-offline'
+  | 'cell-menu'
+  | 'row-actions'
+  | 'delete-confirm'
+  | 'drag-reorder';
 
 const SCENE_ROW = 2;
 /** The text the Table undo redo scene has written into the cell, so Undo has something to take back. */
@@ -45,6 +51,26 @@ interface CellSteps {
   replace?: string;
   /** Press this button of the workspace bar once the text cell is open. */
   tool?: string;
+  /** Open the cell menu with a right-click on the cell. */
+  menu?: boolean;
+  /** Then press Delete activity in the menu. */
+  remove?: boolean;
+  /** Lift the row by its grip and hold it over this row. */
+  dragTo?: number;
+}
+
+/** A pointer event as a mouse sends it, at a point of the screen. */
+const pointer = (type: string, x: number, y: number) => new PointerEvent(type, { bubbles: true, cancelable: true, pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x, clientY: y });
+
+/** Lifts a row by its grip and holds it over another, as a person dragging does. */
+function holdOver(cell: HTMLElement, target: number) {
+  const grip = cell.querySelector<HTMLElement>('.v3-bk-grip');
+  const over = document.querySelectorAll<HTMLElement>('.v3-bk-grid tbody tr[data-row]')[target];
+  if (!grip || !over) return;
+  const from = grip.getBoundingClientRect();
+  const to = over.getBoundingClientRect();
+  grip.dispatchEvent(pointer('pointerdown', from.left + from.width / 2, from.top + from.height / 2));
+  grip.dispatchEvent(pointer('pointermove', from.left + from.width / 2, to.top + to.height / 2));
 }
 
 /** The editor of the open text cell. */
@@ -86,6 +112,16 @@ function useCellSteps(steps: CellSteps | undefined) {
         if (++tries < 80) later(play, 50);
         return;
       }
+      if (steps.menu) {
+        const at = cell.getBoundingClientRect();
+        cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: at.left + 12, clientY: at.top + 12 }));
+        if (steps.remove) later(() => document.querySelector<HTMLElement>('.v3-bk-menu .v3-bk-mi-bad')?.click(), 100);
+      }
+      if (steps.dragTo !== undefined) {
+        const target = steps.dragTo;
+        later(() => holdOver(cell, target), 100);
+      }
+      if (steps.menu || steps.dragTo !== undefined) return;
       cell.focus();
       if (!steps.open) return;
       cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true }));
@@ -107,6 +143,11 @@ const STEPS: Partial<Record<R7Scene, CellSteps>> = {
   'text-colour': { row: SCENE_ROW, column: 'DESCRIPTION', open: true, tool: 'Text colour' },
   highlight: { row: SCENE_ROW, column: 'DESCRIPTION', open: true, tool: 'Highlight' },
   'live-service': { row: SCENE_ROW, column: 'DESCRIPTION', open: false },
+  // Issue 351 M1 to M7 and R1: the menu of a text cell, the menu of the Activity cell, Delete's question, a row held over the fifth.
+  'cell-menu': { row: SCENE_ROW, column: 'DESCRIPTION', open: false, menu: true },
+  'row-actions': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, menu: true },
+  'delete-confirm': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, menu: true, remove: true },
+  'drag-reorder': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, dragTo: SCENE_ROW + 2 },
 };
 
 /** What each scene renders: the service, and whether it is the running one. */

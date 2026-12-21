@@ -507,7 +507,7 @@ describe('P5 labels and the old hint', () => {
     key(huddle(), 'F2');
     expect(screen.queryByText('People are edited in the timeline.')).toBeNull();
     expect(VIEW_ONLY_HINT).not.toHaveProperty('people');
-    expect(screen.getByText(/Songs and reordering are edited in the timeline\./)).toBeInTheDocument();
+    expect(screen.getByText('Same plan as the timeline. Cells save as you type.')).toBeInTheDocument();
     expect(screen.queryByText(/People, songs/)).toBeNull();
   });
 

@@ -140,9 +140,11 @@ describe('C7 grid frame', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ left: 160, behavior: 'auto' });
   });
 
-  it('keeps the frame for pans only: no row action and no reorder control inside the grid (C13)', () => {
+  it('keeps the frame for pans only: no row action inside the grid but the drag grip (C13, issue 351 R1)', () => {
     render(<Harness />);
-    expect(within(grid()).queryAllByRole('button')).toHaveLength(0);
+    const buttons = within(grid()).queryAllByRole('button');
+    expect(buttons).toHaveLength(bodyRows().length);
+    for (const button of buttons) expect(button).toHaveClass('v3-bk-grip');
     const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
     expect(css).toMatch(/\.v3-bk-wrap \{[^}]*touch-action: pan-x pan-y;/);
     expect(css).toMatch(/\.v3-bk-wrap \{[^}]*overscroll-behavior: contain;/);
