@@ -16,15 +16,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from 'react';
 import { RichTextContent } from '@/components/runsheet/RichTextContent';
+import { embedCellUrl, extractCellUrl } from '@/lib/richText';
 import { durationInputText } from '@/lib/v3/plan/duration';
-import { TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { CellBar, cellMark, cellSaveLabel, useKeyboardInset, useTouchKeyboard, type CellBarMove } from '@/v3/cell-bar';
 import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import type { EditorServices } from '@/v3/editor/types';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
-import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
+import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
 import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, VisuallyHidden } from '@/v3/ui';
@@ -38,6 +39,9 @@ import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
 import { PEOPLE_PICKER_ATTR, PeoplePicker } from './people/PeoplePicker';
 import { peopleCellText, personRoles } from './people/peopleModel';
+import { CellLinkChip, CellLinkField } from './links/CellLink';
+import { SongLine } from './songs/SongLine';
+import { SONG_PICKER_ATTR, SongPicker } from './songs/SongPicker';
 import { locateLeft, moreColumnsStep, scrollState, tableColumns, teamEmphasis, type TableColumn } from './layout';
 import { CellMenu, type RowAction } from './menu/CellMenu';
 import { NOTHING_TO_PASTE, clipboardShortcut, copyCell, pasteInto, type CellClip } from './menu/clipboard';
@@ -64,9 +68,13 @@ export interface BulkGridProps {
   searchPeople?: EditorServices['searchPeople'];
   /** The row changes (insert, move, delete): the cell menu's row actions and the drag grip. Without them neither shows. */
   rowOps?: BulkRowOperations;
-  /** Songs per activity: the cell menu offers to add one, or to change the one there. */
+  /** Songs per activity: shown under the activity name and offered in the cell menu. */
   songs?: Readonly<Record<number, readonly WorkspaceSong[]>>;
-  /** Add song or Change song from the cell menu. */
+  /** Rock song search for the Song picker; without it an attached song can still be removed. */
+  searchSongs?: EditorServices['searchSongs'];
+  /** Remembers a song picked here so its title and key show before the plan reloads. */
+  onSongPicked?: (song: WorkspaceSong) => void;
+  /** Optional override for Add song / Change song from the cell menu. */
   onSong?: (activity: PlanActivity) => void;
 }
 
@@ -89,8 +97,6 @@ type At = CellAt;
 const cellId = (row: number, col: number) => `${row}:${col}`;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
 const CARET_GAP = 8;
-/** Room kept between the sticky Activity column and a focused cell. */
-const CELL_GAP = 12;
 /** Long enough for a text cell's editor to mount and take focus. */
 const CARET_SETTLE_MS = 50;
 /** Two taps this close on one cell open it (a double-tap; touch screens send no double-click). */
@@ -137,7 +143,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * through the same engine as the editor: a pending cell is warm with a hollow dot, a failed one red with
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
-export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, onSong }: BulkGridProps) {
+export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
   const { view, now, offline, history, setTools, zoom } = useBulkGridContext();
   // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
   const [ownZoom] = useState(createZoomStore);
@@ -163,6 +169,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const [menu, setMenu] = useState<CellRef | null>(null);
   /** The activity Delete activity is asking about (M6). */
   const [confirming, setConfirming] = useState<number | null>(null);
+  /** The activity whose Song picker is open (R2). */
+  const [songFor, setSongFor] = useState<number | null>(null);
+  /** Whether the open text cell's link field ("Paste a link, then Enter") is open (R3). */
+  const [linkOpen, setLinkOpen] = useState(false);
   /** The copied cell, outlined dashed until something is pasted (M5), and what it held. */
   const [copied, setCopied] = useState<CellRef | null>(null);
   const clip = useRef<CellClip | null>(null);
@@ -188,10 +198,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const touch = useTouchKeyboard();
   const selKind = (sel && table[sel.col]?.kind) || undefined;
   const peopleOpen = editing && selKind === 'people';
+  const songOpen = !readOnly && songFor !== null;
   // People has its own sheet: the cell bar is for the cells that take the keyboard.
-  const keyboard = touch && editing && sel !== null && !peopleOpen;
+  const keyboard = touch && editing && sel !== null && !peopleOpen && !songOpen;
   const inset = useKeyboardInset(keyboard);
-  const peopleInset = useKeyboardInset(touch && peopleOpen);
+  const peopleInset = useKeyboardInset(touch && (peopleOpen || songOpen));
 
   const selRow = sel ? rows.findIndex((row) => row.id === sel.id) : -1;
   const selAt: At | null = sel && selRow >= 0 ? { row: selRow, col: sel.col } : null;
@@ -212,6 +223,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     }
     if (menu && !rows.some((row) => row.id === menu.id)) setMenu(null);
     if (confirming !== null && !rows.some((row) => row.id === confirming)) setConfirming(null);
+    if (songFor !== null && !rows.some((row) => row.id === songFor)) setSongFor(null);
     // Only a new set of rows can remove a cell.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
@@ -221,6 +233,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setEditing(false);
     setMenu(null);
     setConfirming(null);
+    setSongFor(null);
+    setLinkOpen(false);
   }, [readOnly]);
 
   const settle = () => {
@@ -242,6 +256,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setProblem(null);
     setNotice(null);
     setPeopleQuery(undefined);
+    setLinkOpen(false);
     typed.current = null;
     focusCell(at);
   };
@@ -256,6 +271,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setEditing(true);
     setProblem(null);
     setNotice(null);
+    setSongFor(null);
+    setLinkOpen(false);
     if (column.kind === 'people') {
       setPeopleQuery(options.text);
       return true;
@@ -292,6 +309,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setEditing(false);
     setProblem(null);
     setPeopleQuery(undefined);
+    setLinkOpen(false);
     typed.current = null;
     if (refocus && selAt) focusCell(selAt);
   };
@@ -306,9 +324,27 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const textOpen = cellOpen && selColumn?.kind === 'rich';
   const toolsColumn = textOpen ? selColumn.label : undefined;
   const toolsActivity = textOpen && selActivity ? selActivity.titleText || 'Untitled activity' : undefined;
+  const toggleLinkRef = useRef(() => undefined);
+  toggleLinkRef.current = () => {
+    setLinkOpen((prev) => {
+      if (prev) editor?.commands.focus(undefined, { scrollIntoView: false });
+      return !prev;
+    });
+  };
   useLayoutEffect(() => {
-    setTools(cellOpen ? { formatting: textOpen, editor: textOpen ? editor : null, column: toolsColumn, activity: toolsActivity, closeCell: () => closeCellRef.current() } : null);
-  }, [setTools, cellOpen, textOpen, editor, toolsColumn, toolsActivity]);
+    setTools(
+      cellOpen
+        ? {
+            formatting: textOpen,
+            editor: textOpen ? editor : null,
+            column: toolsColumn,
+            activity: toolsActivity,
+            closeCell: () => closeCellRef.current(),
+            link: textOpen ? { open: linkOpen, toggle: () => toggleLinkRef.current() } : undefined,
+          }
+        : null,
+    );
+  }, [setTools, cellOpen, textOpen, editor, toolsColumn, toolsActivity, linkOpen]);
   useEffect(() => () => setTools(null), [setTools]);
 
   // Edits made in one cell, one visit to it, are one step. Moving to another cell or closing this one ends it.
@@ -329,7 +365,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const onFocusIn = (event: FocusEvent) => {
       const target = event.target as Element | null;
       if (!target?.closest || moving.current) return;
-      if (target.closest('[' + SHARED_BAR_ATTR + '], [' + PEOPLE_PICKER_ATTR + ']') || tableRef.current?.contains(target)) return;
+      if (target.closest('[' + SHARED_BAR_ATTR + '], [' + PEOPLE_PICKER_ATTR + '], [' + SONG_PICKER_ATTR + ']') || tableRef.current?.contains(target)) return;
       closeRef.current(false);
     };
     document.addEventListener('focusin', onFocusIn);
@@ -432,7 +468,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       const sticky = heads.current.get(TITLE_FIELD_KEY);
       const wrap = wrapRef.current;
       if (!pinnedRef.current || !sticky || !wrap || el === sticky || el.classList.contains('v3-bk-sticky')) return;
-      const hidden = sticky.getBoundingClientRect().right + CELL_GAP - el.getBoundingClientRect().left;
+      const hidden = sticky.getBoundingClientRect().right - el.getBoundingClientRect().left;
       if (hidden > 0) wrap.scrollLeft -= hidden;
     }, CARET_SETTLE_MS);
     return () => window.clearTimeout(timer);
@@ -450,17 +486,32 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   const detailKey = detailColumnKey(plan.columns);
-  const valueOf = (activity: PlanActivity, key: string) => shownValue(entryOf(activity, key), activity, key, detailKey);
+  const baseOf = (activity: PlanActivity, key: string) => {
+    const base = storedValue(activity, key, detailKey);
+    if (key === SONG_FIELD_KEY && !base && songs?.[activity.id]?.[0]) return String(songs[activity.id][0].id);
+    return base;
+  };
+  const loadedOf = (activity: PlanActivity, key: string) => {
+    const existing = entryOf(activity, key);
+    if (existing) return existing.loaded;
+    return baseOf(activity, key);
+  };
+  const valueOf = (activity: PlanActivity, key: string) => {
+    const entry = entryOf(activity, key);
+    if (entry && (entry.state !== 'saved' || baseOf(activity, key) === entry.loaded)) return entry.value;
+    return baseOf(activity, key);
+  };
   /** What a table step needs when it is applied, long after the render that recorded it: the rows and the sync as they are now. */
-  const latest = useRef({ rows, sync, snapshot, detailKey });
-  latest.current = { rows, sync, snapshot, detailKey };
+  const latest = useRef({ rows, sync, snapshot, detailKey, songs });
+  latest.current = { rows, sync, snapshot, detailKey, songs };
   const writeCell = (id: number, key: string, value: string): boolean => {
     const now = latest.current;
     const activity = now.rows.find((row) => row.id === id);
     if (!activity) return false;
     // Against the value the plan loaded with, as the field's own entry holds it: the rows show local values, and a
     // step applied while the one before it is still being saved must not take the value it just changed as the plan's.
-    const loaded = now.snapshot.entries.get(fieldKey(activity.id, key))?.loaded ?? storedValue(activity, key, now.detailKey);
+    const base = storedValue(activity, key, now.detailKey) || (key === SONG_FIELD_KEY && now.songs?.[activity.id]?.[0] ? String(now.songs[activity.id][0].id) : '');
+    const loaded = now.snapshot.entries.get(fieldKey(activity.id, key))?.loaded ?? base;
     now.sync.edit(activity.id, key, value, loaded);
     return true;
   };
@@ -471,10 +522,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [history]);
   /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
+  const sameRichValue = (a: string, b: string) => {
+    const pa = extractCellUrl(a);
+    const pb = extractCellUrl(b);
+    return pa.url === pb.url && sameContent(pa.contentHtml, pb.contentHtml);
+  };
   const edit = (activity: PlanActivity, key: string, value: string) => {
     // The editor tidying a cell as it opens is saved like an edit, but it is not one of the person's: the same content is no change.
-    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next) => history.writeCell(activity.id, key, next), table.find((column) => column.key === key)?.kind === 'rich' ? sameContent : undefined);
-    sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next) => history.writeCell(activity.id, key, next), table.find((column) => column.key === key)?.kind === 'rich' ? sameRichValue : undefined);
+    sync.edit(activity.id, key, value, loadedOf(activity, key));
   };
 
   /** An open Duration that is not a duration cannot be left by committing: it says so and stays open (A5). */
@@ -620,6 +676,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const menuRow = menu ? rows.findIndex((activity) => activity.id === menu.id) : -1;
   const menuAt: At | null = menu && menuRow >= 0 ? { row: menuRow, col: menu.col } : null;
 
+  const openSongFor = (activity: PlanActivity, rowIndex: number) => {
+    if (readOnly || heldByDuration()) return;
+    select({ row: rowIndex, col: titleCol });
+    if (onSong) onSong(activity);
+    else setSongFor(activity.id);
+  };
+
   /** A row action from the menu. Delete asks first; an inserted row opens its title; a moved row stays selected. */
   const onRowAction = (action: RowAction) => {
     const activity = menuAt ? rows[menuAt.row] : undefined;
@@ -629,9 +692,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       setConfirming(activity.id);
       return;
     }
+    if (action === 'song') {
+      closeMenu(false);
+      openSongFor(activity, menuAt.row);
+      return;
+    }
     closeMenu(true);
-    if (action === 'song') onSong?.(activity);
-    else if (action === 'insert-above' || action === 'insert-below') {
+    if (action === 'insert-above' || action === 'insert-below') {
       const after = action === 'insert-above' ? (rows[menuAt.row - 1]?.id ?? null) : activity.id;
       void commands?.insert(after).then((id) => {
         if (id !== null) setLanding({ id, col: titleCol, open: true });
@@ -813,7 +880,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const onGridBlur = (event: ReactFocusEvent) => {
     if (!editing || moving.current) return;
     const to = event.relatedTarget as Element | null;
-    if (to && (tableRef.current?.contains(to) || to.closest?.('[' + SHARED_BAR_ATTR + '], [' + PEOPLE_PICKER_ATTR + ']'))) return;
+    if (to && (tableRef.current?.contains(to) || to.closest?.('[' + SHARED_BAR_ATTR + '], [' + PEOPLE_PICKER_ATTR + '], [' + SONG_PICKER_ATTR + ']'))) return;
     // Another window or tab taking focus is not leaving the cell: the browser gives focus back with the window.
     if (!to && !document.hasFocus()) return;
     close(false);
@@ -855,8 +922,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   });
 
   /** Where the picker, the cell menu and Delete's question are drawn: inside the app's own styles, outside the table. */
-  const host = peopleOpen || menu || confirming !== null ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
+  const host = peopleOpen || songOpen || menu || confirming !== null ? (frameRef.current?.closest<HTMLElement>('.v3') ?? document.body) : null;
   const peopleHost = peopleOpen ? host : null;
+  const songRowIndex = songFor === null ? -1 : rows.findIndex((row) => row.id === songFor);
+  const songActivity = songRowIndex >= 0 ? rows[songRowIndex] : undefined;
   const rowsReady = Boolean(commands) && !busy;
   const plannedEnd = rows.length > 0 ? rows[rows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const selEntry = selColumn && selActivity ? entryOf(selActivity, selColumn.key) : undefined;
@@ -951,6 +1020,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           <th scope="row" key={column.key} className="v3-bk-sticky v3-bk-title">
             {startLine}
             <div className="v3-bk-view">{activity.titleText || <span className="v3-muted">Untitled activity</span>}</div>
+            <SongLine songs={songs?.[activity.id] ?? []} songItemId={activity.songItemId} readOnly />
           </th>
         );
       }
@@ -965,11 +1035,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           </td>
         );
       }
+      const roValue = valueOf(activity, column.key);
+      const roParsed = extractCellUrl(roValue);
       return (
         <td key={column.key} className={cx('v3-bk-rich', tone)}>
           <div className="v3-bk-view">
-            <RichTextContent value={valueOf(activity, column.key)} />
+            <RichTextContent value={roParsed.contentHtml} />
           </div>
+          {roParsed.url ? <CellLinkChip url={roParsed.url} /> : null}
         </td>
       );
     }
@@ -993,8 +1066,25 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       ) : null;
 
     if (column.kind === 'title') {
+      const songEntry = entryOf(activity, SONG_FIELD_KEY);
+      const titleMarked = [entry, songEntry].filter((candidate): candidate is FieldEntry => !!candidate && cellMark(candidate) !== null);
+      const primary = titleMarked.find((candidate) => candidate.state === 'conflict') ?? titleMarked.find((candidate) => cellMark(candidate) === 'bad') ?? titleMarked[0];
+      const titleMark = cellMark(primary);
+      const titleMarkClass = cx(titleMark === 'pending' && 'v3-bk-pend', titleMark === 'bad' && 'v3-bk-bad');
+      const titleMarkText =
+        titleMark === 'bad' ? (primary?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : titleMark === 'pending' ? cellSaveLabel(primary, offline) : '';
+      const songConflictNote =
+        songEntry?.state === 'conflict' && songEntry.theirs !== undefined ? (
+          <ConflictNote
+            fieldLabel="Song"
+            theirs={songEntry.theirs}
+            by={songEntry.by}
+            onKeepMine={() => sync.keepMine(songEntry.key)}
+            onUseTheirs={() => sync.useTheirs(songEntry.key)}
+          />
+        ) : null;
       return (
-        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', markClass)}>
+        <th scope="row" key={column.key} {...cellProps(at)} className={cx('v3-bk-sticky v3-bk-title', titleMarkClass)}>
           {startLine}
           <TitleInput
             inputRef={registerField(rowIndex, colIndex)}
@@ -1006,9 +1096,16 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             onChange={(text) => edit(activity, column.key, titleToStored(text))}
             onKeyDown={(event) => onFieldKey(event, at)}
           />
-          {srMark}
+          <SongLine
+            songs={songs?.[activity.id] ?? []}
+            songItemId={activity.songItemId}
+            readOnly={false}
+            onOpen={() => openSongFor(activity, rowIndex)}
+          />
+          {titleMarkText ? <VisuallyHidden>{titleMarkText}</VisuallyHidden> : null}
           {said}
           {conflictNote}
+          {songConflictNote}
           {rowsReady && !open ? (
             // The drag grip (R1): on the row under the mouse, or the selected row on a touch screen.
             <button type="button" tabIndex={-1} className="v3-bk-grip" aria-label={'Drag to reorder ' + name} title="Drag to reorder" {...grip(rowIndex, activity.id)}>
@@ -1045,6 +1142,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       );
     }
     const value = valueOf(activity, column.key);
+    const parsedLink = extractCellUrl(value);
+    const setCellLink = (nextUrl: string | null) => {
+      history.seal();
+      edit(activity, column.key, embedCellUrl(parsedLink.contentHtml, nextUrl));
+      history.seal();
+    };
     return (
       <td key={column.key} {...cellProps(at)} className={cx('v3-bk-rich', tone, markClass, open && 'v3-bk-on')}>
         {open ? (
@@ -1059,23 +1162,54 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               onKeyDown={(event, editor) => onRichKey(event, editor, at)}
               className="v3-bk-rte"
             />
+            {linkOpen ? (
+              <CellLinkField
+                initialUrl={parsedLink.url}
+                onSubmit={(url) => {
+                  setCellLink(url || null);
+                  setLinkOpen(false);
+                  editor?.commands.focus(undefined, { scrollIntoView: false });
+                }}
+                onCancel={() => {
+                  setLinkOpen(false);
+                  editor?.commands.focus(undefined, { scrollIntoView: false });
+                }}
+                onTab={(shift) => {
+                  const moved = go(at, shift ? 'ShiftTab' : 'Tab');
+                  if (moved) setLinkOpen(false);
+                  return moved;
+                }}
+              />
+            ) : parsedLink.url ? (
+              <CellLinkChip
+                url={parsedLink.url}
+                editable
+                onRemove={() => {
+                  setCellLink(null);
+                  editor?.commands.focus(undefined, { scrollIntoView: false });
+                }}
+              />
+            ) : null}
             {conflictNote}
           </>
         ) : (
-          <div
-            role="textbox"
-            aria-multiline="true"
-            aria-readonly="true"
-            aria-label={column.label + ', ' + name}
-            tabIndex={-1}
-            className="v3-bk-view"
-            onFocus={onBoxFocus(at)}
-            // A press on the text selects the cell, not the text: the pointer never focuses this box.
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            <RichTextContent value={value} />
-            {srMark}
-          </div>
+          <>
+            <div
+              role="textbox"
+              aria-multiline="true"
+              aria-readonly="true"
+              aria-label={column.label + ', ' + name}
+              tabIndex={-1}
+              className="v3-bk-view"
+              onFocus={onBoxFocus(at)}
+              // A press on the text selects the cell, not the text: the pointer never focuses this box.
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <RichTextContent value={parsedLink.contentHtml} />
+              {srMark}
+            </div>
+            {parsedLink.url ? <CellLinkChip url={parsedLink.url} /> : null}
+          </>
         )}
         {said}
       </td>
@@ -1187,13 +1321,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           cell={() => cells.current.get(cellId(menuAt.row, menuAt.col)) ?? null}
           host={host}
           format={table[menuAt.col].kind === 'rich' ? { value: valueOf(rows[menuAt.row], table[menuAt.col].key), onChange: (next) => edit(rows[menuAt.row], table[menuAt.col].key, next) } : undefined}
-          songLabel={songs?.[rows[menuAt.row].id]?.length ? 'Change song' : 'Add song'}
+          songLabel={songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null ? 'Change song' : 'Add song'}
           can={{
             'insert-above': rowsReady,
             'insert-below': rowsReady,
             'move-up': rowsReady && menuAt.row > 0,
             'move-down': rowsReady && menuAt.row < rows.length - 1,
-            song: Boolean(onSong),
+            song: !readOnly && Boolean(onSong || searchSongs || songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null),
             delete: rowsReady,
           }}
           onClip={(action) => {
@@ -1222,6 +1356,35 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           inset={peopleInset}
           initialQuery={peopleQuery}
           onClose={(refocus) => closeRef.current(refocus)}
+        />
+      ) : null}
+      {songOpen && songActivity && host ? (
+        <SongPicker
+          key={songActivity.id}
+          activityName={songActivity.titleText || 'Untitled activity'}
+          songs={songs?.[songActivity.id] ?? []}
+          songItemId={songActivity.songItemId}
+          search={searchSongs}
+          offline={offline}
+          cell={() => cells.current.get(cellId(songRowIndex, titleCol)) ?? null}
+          frame={() => wrapRef.current}
+          host={host}
+          inset={peopleInset}
+          onPick={(song) => {
+            onSongPicked?.(song);
+            history.seal();
+            edit(songActivity, SONG_FIELD_KEY, String(song.id));
+            history.seal();
+          }}
+          onRemove={() => {
+            history.seal();
+            edit(songActivity, SONG_FIELD_KEY, '');
+            history.seal();
+          }}
+          onClose={(refocus) => {
+            setSongFor(null);
+            if (refocus) focusCell({ row: songRowIndex, col: titleCol });
+          }}
         />
       ) : null}
     </div>

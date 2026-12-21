@@ -187,7 +187,7 @@
   background: var(--surface);
   text-align: left;
   font-weight: 400;
-  scroll-margin: calc(var(--touch) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) calc(var(--v3-bk-act) + var(--s3));
+  scroll-margin: calc(var(--touch) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) var(--v3-bk-act);
   cursor: text;
 }
 .v3 .v3-bk-grid .v3-bk-sticky {
@@ -217,12 +217,21 @@
   font-size: var(--t-m);
   resize: none;
 }
+/* Revert Tailwind preflight's placeholder colour to the UA default (#757575) inside Bulk edit inputs and pickers. */
+.v3 .v3-bk :is(input, textarea)::placeholder,
+.v3 .v3-bk-people :is(input, textarea)::placeholder {
+  color: revert;
+  opacity: 1;
+}
 .v3 .v3-bk-title textarea {
   /* a form control reads as the design does, not with the page's tightened tracking */
   letter-spacing: normal;
   font-weight: 700;
   overflow: hidden;
   field-sizing: content;
+}
+.v3 .v3-bk-title[data-cell] .v3-bk-view {
+  font-weight: 700;
 }
 .v3 .v3-bk-num input {
   text-align: right;
@@ -255,6 +264,10 @@
   line-height: 1.4;
   overflow-wrap: anywhere;
 }
+/* Bulleted and numbered lists in Bulk edit cells add no top margin so rows match the R7 design height. */
+.v3 .v3-bk-grid .runsheet-rich-text :is(ul, ol) {
+  margin-top: 0;
+}
 
 /*
  * Selecting and editing (issue 351): one click selects a cell, a 2px focus-colour outline and no tools.
@@ -285,6 +298,10 @@
 .v3 .v3-bk-grid .v3-bk-on .v3-rte,
 .v3 .v3-bk-grid .v3-bk-on .v3-rte-c {
   outline: none;
+}
+.v3 .v3-bk-grid .v3-bk-on .v3-rte-c,
+.v3 .v3-bk-grid [data-editing] [contenteditable] {
+  font-feature-settings: inherit;
 }
 /* An open text cell reads at the size the closed one does, so the text does not move (A4). */
 @media (pointer: fine) {
@@ -486,7 +503,7 @@
   z-index: 2;
 }
 .v3 .v3-bk-grid[data-free] tbody :is(th, td) {
-  scroll-margin-left: var(--s3);
+  scroll-margin-left: 0;
 }
 /* The zoom pill and "Pin Activity" in the workspace bar, beside the layout switch. */
 .v3 .v3-wsbar .v3-wsbar-zoom {
@@ -717,7 +734,7 @@
   margin: var(--s2) 0 0;
 }
 @media (max-width: 899px) {
-  .v3:has(.v3-bk-people) :is(.tc-float, .v3-ws-fab) {
+  .v3:has(.v3-bk-people, .v3-bk-menu) :is(.tc-float, .v3-ws-fab) {
     display: none;
   }
 }
@@ -867,7 +884,7 @@
   width: 100%;
   height: var(--v3-bk-mi-h);
   padding: 0 var(--s2);
-  border: 0;
+  border: 1px solid transparent;
   border-radius: var(--r1);
   background: none;
   color: var(--ink);
@@ -949,8 +966,14 @@
   }
 }
 .v3 .v3-bk-grid tr[data-lifted] > * {
-  background: var(--ok-soft);
   opacity: 0.55;
+}
+.v3 .v3-bk-grid tr[data-lifted] > :not(.v3-bk-pend):not(.v3-bk-bad),
+.v3 .v3-bk-grid tr[data-lifted] > td.v3-bk-ro.v3-bk-ppl[data-cell]:not(.v3-bk-pend):not(.v3-bk-bad):not([data-selected]) {
+  background: var(--ok-soft);
+}
+.v3 .v3-bk-grid tr[data-lifted] > [data-selected]:not(.v3-bk-pend):not(.v3-bk-bad) {
+  background: var(--surface);
 }
 .v3 .v3-bk-grid tr[data-drop='after'] > * {
   box-shadow: inset 0 calc(var(--s1) * -1) 0 var(--focus) !important;
@@ -980,6 +1003,7 @@
 }
 .v3 .v3-bk-confirm h2 {
   font-size: calc(var(--t-xl) + var(--nudge));
+  font-weight: 700;
   line-height: 1.5;
 }
 .v3 .v3-bk-confirm p {
@@ -987,4 +1011,130 @@
 }
 .v3 .v3-bk-confirm-acts .v3-btn {
   margin: var(--s1);
+}
+
+/*
+ * Songs under the activity name (issue 351 R2, S3): sits below the title with its key. Editors tap it to change
+ * or remove the song; viewers read it as plain text.
+ */
+.v3 .v3-bk-song {
+  display: block;
+  padding: 0 var(--s3) var(--s2);
+  font: 400 var(--t-s) / 1.2985 var(--font-inter), Arial, sans-serif;
+  color: var(--muted);
+  text-align: left;
+}
+.v3 button.v3-bk-song {
+  width: 100%;
+  border: 0;
+  background: none;
+  /* Tailwind preflight inherits tbody's tightened tracking onto buttons; match the design's UA normal tracking (A18). */
+  letter-spacing: normal;
+  cursor: pointer;
+}
+.v3 .v3-bk-song svg {
+  display: inline-block;
+  vertical-align: calc(var(--v3-bk-nudge) * -1);
+  width: calc(var(--s3) + var(--v3-bk-nudge));
+  height: calc(var(--s3) + var(--v3-bk-nudge));
+  margin-right: var(--s1);
+}
+.v3 .v3-bk-song-t {
+  min-width: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.v3 .v3-bk-song-k {
+  margin-left: var(--v3-bk-nudge);
+  white-space: nowrap;
+}
+@media (hover: hover) {
+  .v3 button.v3-bk-song:hover .v3-bk-song-t {
+    text-decoration: underline;
+  }
+}
+.v3 .v3-bk-song-pop .v3-bk-prole {
+  padding-bottom: var(--s3);
+}
+.v3 .v3-bk-song-pop .v3-ed-songs {
+  margin: var(--s2) 0 0;
+}
+
+/*
+ * Cell links (issue 351 R3): "Paste a link, then Enter" inside the open cell, and a chip showing the site name
+ * that opens in a new tab without opening the editor, with a remove button while the cell is open.
+ */
+.v3 .v3-bk-grid .v3-bk-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  margin: var(--s1) var(--s2);
+  padding: calc(var(--s1) + var(--v3-bk-nudge));
+  border-radius: var(--r1);
+  background: var(--bg);
+  color: var(--link);
+  font-size: var(--t-s);
+  line-height: 1.5;
+  text-decoration: underline;
+  max-width: calc(100% - var(--s4));
+  overflow-wrap: anywhere;
+}
+.v3 .v3-bk-grid .v3-bk-chip svg {
+  flex: none;
+  width: var(--s4);
+  height: var(--s4);
+}
+.v3 .v3-bk-link {
+  display: flex;
+  align-items: center;
+  gap: calc(var(--s1) + var(--v3-bk-nudge));
+  padding: 0 var(--s2) var(--s2);
+  color: var(--muted);
+}
+.v3 .v3-bk-link svg {
+  flex: none;
+  width: var(--s4);
+  height: var(--s4);
+}
+.v3 .v3-bk-grid .v3-bk-link .v3-bk-url {
+  flex: 1;
+  min-width: 0;
+  min-height: calc(var(--s6) + var(--s1));
+  padding: 0 var(--s2);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  font-size: calc(var(--t-s) + var(--v3-bk-hair));
+  font-weight: 400;
+  letter-spacing: normal;
+  color: var(--ink);
+}
+.v3 .v3-bk-grid .v3-bk-link .v3-bk-url[aria-invalid='true'] {
+  color: var(--bad);
+  border-color: var(--bad);
+}
+.v3 .v3-bk-linkrow {
+  display: flex;
+  align-items: center;
+}
+.v3 .v3-bk-linkrow button {
+  display: grid;
+  place-items: center;
+  width: calc(var(--s5) + var(--s1));
+  height: calc(var(--s5) + var(--s1));
+  border: 0;
+  border-radius: var(--r1);
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.v3 .v3-bk-linkrow button svg {
+  width: calc(var(--s3) + var(--v3-bk-nudge));
+  height: calc(var(--s3) + var(--v3-bk-nudge));
+}
+@media (hover: hover) {
+  .v3 .v3-bk-linkrow button:hover {
+    background: var(--sunk);
+    color: var(--ink);
+  }
 }

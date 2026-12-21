@@ -394,3 +394,16 @@ export function buildR7Targets(scenes: readonly string[] = R7_SCENES): R7Target[
     })),
   );
 }
+
+/** T6 (songs, links, viewer and save states). */
+export const R7_T6_SCENES = [
+  'song-search',
+  'attach-link',
+  'link-chip',
+  'viewer',
+  'empty-table',
+  'long-content',
+  'saving',
+  'failed-save',
+  'conflict',
+] as const;

@@ -1,9 +1,12 @@
 'use client';
 
 import { useEffect, useMemo } from 'react';
-import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
+import { embedCellUrl } from '@/lib/richText';
+import { TITLE_FIELD_KEY, type PlanActivity } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import { EditingFixtureContext, type EditingFixture } from '@/v3/editor/useActivityEditing';
+import { ACT } from '@/v3/workspace/fixtures/data';
+import type { WorkspaceSong } from '@/v3/workspace/types';
 import { WHEEL_CAP, WHEEL_RATE } from '../zoom/zoomModel';
 import { PEOPLE_SCENES, seedPeople, type PeopleScene } from './peopleScenes';
 import { R6Screen, type R6Options } from '@/v3/live-edit/fixtures/screens';
@@ -40,7 +43,16 @@ export type R7Scene =
   | '200-zoom'
   | '200-zoom-unpinned'
   | 'fit-whole-table'
-  | 'zoomed-out';
+  | 'zoomed-out'
+  | 'song-search'
+  | 'attach-link'
+  | 'link-chip'
+  | 'viewer'
+  | 'empty-table'
+  | 'long-content'
+  | 'saving'
+  | 'failed-save'
+  | 'conflict';
 
 const SCENE_ROW = 2;
 /** The text the Table undo redo scene has written into the cell, so Undo has something to take back. */
@@ -61,6 +73,8 @@ interface CellSteps {
   menu?: boolean;
   /** Then press Delete activity in the menu. */
   remove?: boolean;
+  /** Then press Add song / Change song in the menu. */
+  song?: boolean;
   /** Lift the row by its grip and hold it over this row. */
   dragTo?: number;
 }
@@ -175,6 +189,13 @@ function useCellSteps(steps: CellSteps | undefined) {
         const at = cell.getBoundingClientRect();
         cell.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: at.left + 12, clientY: at.top + 12 }));
         if (steps.remove) later(() => document.querySelector<HTMLElement>('.v3-bk-menu .v3-bk-mi-bad')?.click(), 100);
+        if (steps.song) {
+          later(() => {
+            [...document.querySelectorAll<HTMLElement>('.v3-bk-menu .v3-bk-mi')]
+              .find((button) => /^(Add|Change) song$/.test(button.textContent?.trim() ?? ''))
+              ?.click();
+          }, 100);
+        }
       }
       if (steps.dragTo !== undefined) {
         const target = steps.dragTo;
@@ -207,12 +228,44 @@ const STEPS: Partial<Record<R7Scene, CellSteps>> = {
   'row-actions': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, menu: true },
   'delete-confirm': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, menu: true, remove: true },
   'drag-reorder': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, dragTo: SCENE_ROW + 2 },
+  // Issue 351 R2, R3, S1 to S3: songs, links, long content and save states.
+  'song-search': { row: SCENE_ROW, column: TITLE_FIELD_KEY, open: false, menu: true, song: true },
+  'attach-link': { row: SCENE_ROW, column: 'DESCRIPTION', open: true, tool: 'Attach link' },
+  'link-chip': { row: SCENE_ROW, column: 'DESCRIPTION', open: false },
+  'long-content': { row: SCENE_ROW, column: 'DESCRIPTION', open: true },
+  'failed-save': { row: SCENE_ROW, column: 'DESCRIPTION', open: false },
+  conflict: { row: SCENE_ROW, column: 'DESCRIPTION', open: false },
 };
 
 /** What each scene renders: the service, and whether it is the running one. */
 const SCREEN: Partial<Record<R7Scene, R6Options>> = {
   'live-service': { service: 'sun9', editing: true, bulk: true },
+  viewer: { service: 'sun9b', role: 'volunteer', bulk: true },
+  'empty-table': { service: 'sun9b', empty: true, bulk: true },
+  'failed-save': { service: 'sun9b', bulk: true, saveFail: true },
+  conflict: { service: 'sun9b', bulk: true, conflict: true },
 };
+
+const SONGS: readonly WorkspaceSong[] = [
+  { id: 1, title: 'Morning Mercies', key: 'G' },
+  { id: 2, title: 'Higher Than the Hills', key: 'A' },
+  { id: 3, title: 'Alive in Us', key: 'B' },
+  { id: 4, title: 'Steadfast', key: 'D' },
+];
+
+const LONG_DETAIL = Array(10).fill('Confirm the next cue with the stage manager.').join(' ');
+
+function seedDetail(rows: PlanActivity[], itemId: number, detail: string): PlanActivity[] {
+  return rows.map((row) => (row.id === itemId ? { ...row, detail, fields: { ...row.fields, DESCRIPTION: detail } } : row));
+}
+
+const searchSongs: NonNullable<EditorServices['searchSongs']> = async (query) => {
+  const q = query.trim().toLowerCase();
+  return q ? SONGS.filter((song) => song.title.toLowerCase().includes(q)) : [...SONGS];
+};
+
+const neverSave: NonNullable<EditingFixture['save']> = () => new Promise(() => undefined);
+const SAVE_SCENE_EDITS = [{ itemId: ACT.teamsPrep, field: 'DESCRIPTION', value: '<p>Final checks. Hosts to stations.</p>', loaded: '' }];
 
 const PEOPLE = ['Mara Santos', 'Paolo Reyes', 'Carlo Mendoza', 'Hannah Lim', 'Liza Ramos', 'Migs Fernandez', 'Ana Lopez', 'Ptr. Noel Aquino'];
 
@@ -258,7 +311,22 @@ function useOpenPeople(enabled: boolean) {
 
 export function R7Screen({ scene }: { scene: R7Scene }) {
   const people = (PEOPLE_SCENES as readonly string[]).includes(scene) ? (scene as PeopleScene) : undefined;
-  const fixture = useMemo<EditingFixture | undefined>(() => (people ? { services: { searchPeople: searchWith(SEARCH_MODE[people]) }, seed: seedPeople } : undefined), [people]);
+  const fixture = useMemo<EditingFixture | undefined>(() => {
+    if (people) return { services: { searchPeople: searchWith(SEARCH_MODE[people]), searchSongs }, seed: seedPeople };
+    if (scene === 'song-search') return { services: { searchSongs } };
+    if (scene === 'link-chip') {
+      return {
+        services: { searchSongs },
+        seed: (rows) => seedDetail(rows, ACT.teamsPrep, embedCellUrl('<p>Final checks. Hosts to stations.</p>', 'https://example.org')),
+      };
+    }
+    if (scene === 'long-content') {
+      return { services: { searchSongs }, seed: (rows) => seedDetail(rows, ACT.teamsPrep, '<p>' + LONG_DETAIL + '</p>') };
+    }
+    if (scene === 'saving') return { services: { searchSongs }, save: neverSave, edits: SAVE_SCENE_EDITS };
+    if (scene === 'failed-save' || scene === 'conflict') return { services: { searchSongs }, edits: SAVE_SCENE_EDITS };
+    return { services: { searchSongs } };
+  }, [people, scene]);
   useCellSteps(STEPS[scene]);
   useZoomSteps(ZOOM_STEPS[scene]);
   useOpenPeople(people !== undefined);

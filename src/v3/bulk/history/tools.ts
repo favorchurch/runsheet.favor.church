@@ -14,4 +14,6 @@ export interface BulkTools {
   activity?: string;
   /** Closes the open cell, keeping its text. False when the cell cannot be left (a Duration that is not a duration). */
   closeCell: () => boolean;
+  /** The open text cell's link field (issue 351 R3): toggled by the bar's Attach link button. */
+  link?: { open: boolean; toggle: () => void };
 }

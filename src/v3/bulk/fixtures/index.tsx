@@ -84,4 +84,14 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R7-200-zoom-unpinned': r7('200-zoom-unpinned'),
   'R7-fit-whole-table': r7('fit-whole-table'),
   'R7-zoomed-out': r7('zoomed-out'),
+  // Issue 351 (R7): songs, links, viewer and save states (R2, R3, S1 to S3).
+  'R7-song-search': r7('song-search'),
+  'R7-attach-link': r7('attach-link'),
+  'R7-link-chip': r7('link-chip'),
+  'R7-viewer': r7('viewer'),
+  'R7-empty-table': r7('empty-table'),
+  'R7-long-content': r7('long-content'),
+  'R7-saving': r7('saving'),
+  'R7-failed-save': r7('failed-save'),
+  'R7-conflict': r7('conflict'),
 };
