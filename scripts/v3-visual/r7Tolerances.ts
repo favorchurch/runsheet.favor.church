@@ -44,7 +44,7 @@ export const R7_CAUSES: readonly R7Cause[] = [
   {
     id: 'empty-marker',
     sizes: ALL,
-    reason: 'An empty People cell shows main\'s shared muted dash, where the design (stamped before it) writes "None". Main made the dash the one empty marker in Bulk edit, Compare and the PDF after R7 was stamped, and the requirements keep main\'s later changes.',
+    reason: 'An empty People cell shows main\'s shared muted dash, where the design (stamped before it) writes "None". Main made the dash the one empty marker in Bulk edit, Compare and the PDF after R7 was stamped, and the requirements keep main\'s later changes. It shows at every size (desktop Grid went from 0.09% to 0.16%, still inside its ratio); for Rico to accept with a new stamp.',
     source: 'issue 362, src/v3/ui/EmptyValue.tsx (main 29c54a7a); merged into this run at 9dcf8546',
   },
   {
@@ -67,7 +67,7 @@ export const R7_CAUSES: readonly R7Cause[] = [
  * Where each scene's difference is allowed to reach: the share of the frame, by "<size>-<scene>".
  *
  * Measured on the fixture gallery with the T6 fixes (201055 song space, 201057 phone reveal, 201058 list margin, 201388 normal tracking on the song button so the tablet song line wraps as the design's does, T6 R16 b94c476b for 201562-201572 and T6 R19 e107dfd5 for the 96.00px song rows, 201713),
- * then rounded up to the next 0.1% with 0.15% of headroom. After merging main (9dcf8546), the scenes the empty marker pushed over were measured again and raised the same way, except mobile-200-zoom-unpinned (measured 1.355%): at 200% the marker is drawn twice as large, and it is held to 1.39% so it stays within R7_OWN_DIFFERENCE of the phone Grid scene. The captures are deterministic (a repeat run gives the same numbers), so a ratio is a
+ * then rounded up to the next 0.1% with 0.15% of headroom. After merging main (9dcf8546), the scenes the empty marker pushed over were measured again and raised the same way, except mobile-200-zoom-unpinned (measured 1.355%), held to its measured value plus 0.035% (1.39%). At 200% the marker is drawn twice as large, so this scene is 0.66% over the phone Grid scene's measured 0.70%, past R7_OWN_DIFFERENCE: the report lists it under "Differences the shared causes do not account for", and that open item is the empty marker at 200%, for Rico to accept with a new stamp. The captures are deterministic (a repeat run gives the same numbers), so a ratio is a
  * guard against the difference growing, not a margin for noise.
  */
 export const R7_RATIOS: Readonly<Record<string, number>> = {
