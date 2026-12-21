@@ -97,9 +97,9 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
       /\.v3 \.v3-bk :is\(input,\s*textarea\)::placeholder,\s*\.v3 \.v3-bk-people :is\(input,\s*textarea\)::placeholder\s*\{\s*color:\s*revert;\s*opacity:\s*1;\s*\}/,
     );
 
-    // 201572 whole-pixel 96px song rows and 14px normal-tracked link input
+    // 201572 / 201713 whole-pixel 96.00px song rows and 14px normal-tracked link input
     const songBlock = bulk.match(/\.v3 \.v3-bk-song\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(songBlock).toMatch(/var\(--t-s\) \/ 1\.298\b/);
+    expect(songBlock).toMatch(/var\(--t-s\) \/ 1\.2985\b/);
     const urlBlock = bulk.match(/\.v3 \.v3-bk-grid \.v3-bk-link \.v3-bk-url\s*\{[^}]*\}/)?.[0] ?? '';
     expect(urlBlock).toMatch(/font-size:\s*calc\(var\(--t-s\) \+ var\(--v3-bk-hair\)\);/);
     expect(urlBlock).toMatch(/letter-spacing:\s*normal;/);
@@ -107,5 +107,39 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
     // 201571 workspace tools strip right-edge fade width matches R7 (24px = --s5)
     const fadeBlock = workspace.match(/\.v3 \.v3-wsbar:has\(\.v3-wsbar-tools\[data-formatting\]:not\(\[data-end\]\)\)::after\s*\{[^}]*\}/)?.[0] ?? '';
     expect(fadeBlock).toMatch(/width:\s*var\(--s5\);/);
+  });
+
+  it('keeps song rows at exactly 96.00px at mobile (390) and tablet (820) (A24, defect 201713)', () => {
+    const bulk = readFileSync(join(__dirname, '..', 'bulk.css'), 'utf8');
+    const tokens = readFileSync(join(__dirname, '..', '..', 'styles', 'tokens.css'), 'utf8');
+
+    const tokenPx = (name: string): number => {
+      const m = tokens.match(new RegExp(`--${name}:\\s*([\\d.]+)px;`));
+      expect(m).not.toBeNull();
+      return Number(m![1]);
+    };
+
+    const tS = tokenPx('t-s');
+    const s2 = tokenPx('s2');
+    const songBlock = bulk.match(/\.v3 \.v3-bk-song\s*\{[^}]*\}/)?.[0] ?? '';
+    expect(songBlock).toMatch(/padding:\s*0\s+var\(--s3\)\s+var\(--s2\);/);
+    const lhMatch = songBlock.match(/var\(--t-s\)\s*\/\s*([\d.]+)/);
+    expect(lhMatch).not.toBeNull();
+    const songLineHeight = Number(lhMatch![1]);
+
+    // Both mobile (390px) and tablet (820px) match the <900px bulk grid breakpoint where song rows wrap to 2 lines.
+    const bpMatch = bulk.match(/@media \(max-width:\s*(\d+)px\),\s*\(pointer:\s*coarse\)/);
+    expect(bpMatch).not.toBeNull();
+    const compactMaxWidth = Number(bpMatch![1]);
+    for (const viewportWidth of [390, 820]) {
+      expect(viewportWidth).toBeLessThanOrEqual(compactMaxWidth);
+      // Blink LayoutUnit quantization (1/64px): 13 * 1.2985 = 16.8805 -> 1080/64 = 16.875px per line.
+      // 2 song lines (33.75px) + 8px bottom padding = 41.75px, plus 54.25px title cell + border = 96.00px.
+      const quantizedLinePx = Math.floor(tS * songLineHeight * 64) / 64;
+      const songBlockHeightPx = 2 * quantizedLinePx + s2;
+      const rowHeightPx = 54.25 + songBlockHeightPx;
+      expect(songBlockHeightPx).toBe(41.75);
+      expect(rowHeightPx).toBe(96);
+    }
   });
 });

@@ -1020,7 +1020,7 @@
 .v3 .v3-bk-song {
   display: block;
   padding: 0 var(--s3) var(--s2);
-  font: 400 var(--t-s) / 1.298 var(--font-inter), Arial, sans-serif;
+  font: 400 var(--t-s) / 1.2985 var(--font-inter), Arial, sans-serif;
   color: var(--muted);
   text-align: left;
 }

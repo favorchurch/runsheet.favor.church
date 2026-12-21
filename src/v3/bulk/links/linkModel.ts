@@ -48,7 +48,7 @@ export function safeLinkHref(rawUrl: string): string | null {
 export function linkSiteName(rawUrl: string): string {
   const trimmed = rawUrl.trim();
   if (!trimmed) return '';
-  if (/^mailto:/i.test(trimmed)) return trimmed.slice(7);
+  if (/^mailto:/i.test(trimmed)) return trimmed.slice(7).split(/[?#]/)[0];
   const candidate = HAS_SCHEME.test(trimmed) ? trimmed : 'https://' + trimmed;
   try {
     return new URL(candidate).hostname.replace(/^www\./i, '');

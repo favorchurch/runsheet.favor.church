@@ -66,7 +66,7 @@ export interface CellLinkFieldProps {
   initialUrl: string | null;
   onSubmit: (url: string) => void;
   onCancel: () => void;
-  onTab?: (shift: boolean) => void;
+  onTab?: (shift: boolean) => boolean | void;
 }
 
 /**
@@ -92,9 +92,10 @@ export function CellLinkField({ initialUrl, onSubmit, onCancel, onTab }: CellLin
       return;
     }
     if (event.key === 'Tab' && onTab) {
-      event.preventDefault();
-      event.stopPropagation();
-      onTab(event.shiftKey);
+      if (onTab(event.shiftKey) !== false) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
       return;
     }
     if (event.key === 'Enter') {
