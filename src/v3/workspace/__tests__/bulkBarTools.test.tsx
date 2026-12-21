@@ -58,6 +58,8 @@ beforeAll(() => {
   Range.prototype.getBoundingClientRect = () => rect as DOMRect;
 });
 beforeEach(() => {
+  // Bulk edit writes ?view=bulk into the address (useViewParam, #336); start every test at the plain address.
+  window.history.replaceState(null, '', '/');
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo = jest.fn();
 });
