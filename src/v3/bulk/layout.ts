@@ -95,5 +95,4 @@ export function gridTimeLine(minutes: number, campusName: string, rowsAbove = tr
 /** What tapping a view-only cell explains (SPEC 13.5, R6-G15). */
 export const VIEW_ONLY_HINT = {
   start: 'Start times follow the durations before them. Change Min to move a start.',
-  people: 'People are edited in the timeline.',
 } as const;

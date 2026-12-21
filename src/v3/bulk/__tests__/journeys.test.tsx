@@ -21,9 +21,11 @@ const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 const chip = () => document.querySelector('.v3-svc-tools .v3-sync');
 const AUDIO_EDIT = [{ itemId: 7, field: 'AUDIO', value: '<p>Handheld 2, lectern mic muted</p>' }];
 
-/** A rich cell is open for typing once its editor has mounted with focus. */
+/** A rich cell is open for typing once its editor has mounted with focus: selected, then F2. */
 async function openText(name: string) {
-  act(() => cell(name).focus());
+  const td = cell(name).closest('td')!;
+  act(() => td.focus());
+  fireEvent.keyDown(td, { key: 'F2' });
   await waitFor(() => expect(within(grid()!).getByRole('textbox', { name })).toHaveAttribute('contenteditable', 'true'));
   return within(grid()!).getByRole('textbox', { name });
 }
@@ -87,7 +89,9 @@ it('J13: the cell bar moves to the next cell, down the column and back, opens a 
   expect(bar()).toHaveTextContent('MC1');
 
   const min = cell('Duration, MC2');
-  act(() => min.focus());
+  act(() => min.closest('td')!.focus());
+  fireEvent.keyDown(min.closest('td')!, { key: 'F2' });
+  expect(min).toHaveFocus();
   expect(min).toHaveAttribute('inputmode', 'text');
   expect(bar()).toHaveTextContent('Duration');
   fireEvent.click(screen.getByRole('button', { name: 'Hide keyboard' }));
@@ -103,7 +107,7 @@ it('J14: a Duration edit in the grid moves the later starts and the planned end 
   expect(screen.getByText('13 activities · Planned end 10:48 AM')).toBeInTheDocument();
 });
 
-it('J16: on the desktop Tab moves across, Enter moves down, with no cell bar and no Edit gate on an upcoming service', async () => {
+it('J16: on the desktop Tab moves across, Enter commits and selects the cell below, with no cell bar and no Edit gate on an upcoming service', async () => {
   mockMedia({ touch: false });
   render(<Harness schedule={UPCOMING} initial={{ layout: 'bulk' }} />);
   expect(screen.queryByRole('button', { name: /Finish editing/ })).toBeNull();
@@ -116,6 +120,7 @@ it('J16: on the desktop Tab moves across, Enter moves down, with no cell bar and
     return el;
   });
   fireEvent.keyDown(screens, { key: 'Enter' });
-  await waitFor(() => expect(within(grid()!).getByRole('textbox', { name: 'LED / Live screens, MC1' })).toHaveAttribute('contenteditable', 'true'));
+  await waitFor(() => expect(within(grid()!).getByRole('textbox', { name: 'LED / Live screens, MC1' }).closest('td')).toHaveAttribute('data-selected'));
+  expect(within(grid()!).getByRole('textbox', { name: 'LED / Live screens, MC1' })).toHaveAttribute('aria-readonly', 'true');
   expect(bar()).toBeNull();
 });
