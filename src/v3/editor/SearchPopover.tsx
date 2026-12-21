@@ -49,9 +49,23 @@ export function SearchPopover({
   searchRef.current = search;
   const pickRef = useRef(onPick);
   pickRef.current = onPick;
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
   /** Enter was pressed before the answer to the typed query came: the top match is added when it does. */
   const enterWhenDone = useRef(false);
   const listId = useId();
+
+  /** Closing drops any answer still on its way: it must not add a person after the picker is gone. */
+  const cancelPending = () => {
+    seq.current++;
+    enterWhenDone.current = false;
+  };
+  const close = () => {
+    cancelPending();
+    closeRef.current();
+  };
+
+  useEffect(() => cancelPending, []);
 
   useEffect(() => {
     const input = inputRef.current;
@@ -63,11 +77,11 @@ export function SearchPopover({
     const onPointerDown = (event: MouseEvent) => {
       const target = event.target as Node;
       if (opener?.current?.contains(target)) return;
-      if (wrapRef.current && !wrapRef.current.contains(target)) onClose();
+      if (wrapRef.current && !wrapRef.current.contains(target)) close();
     };
     document.addEventListener('mousedown', onPointerDown);
     return () => document.removeEventListener('mousedown', onPointerDown);
-  }, [onClose, opener]);
+  }, [opener]);
 
   useEffect(() => {
     const trimmed = query.trim();
@@ -101,7 +115,7 @@ export function SearchPopover({
     if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
-      onClose();
+      close();
       return;
     }
     // Enter in the box adds the top match (P2). One typed before the answer comes waits for it.

@@ -313,6 +313,54 @@ describe('P2 Enter and the answer it waits for', () => {
   });
 });
 
+describe('P2 closing the picker cancels a search that is still on its way', () => {
+  /** A search whose answer the test releases by hand, after the popover has gone through the 250 ms wait. */
+  function deferred() {
+    let release: (options: { id: string; label: string }[]) => void = () => undefined;
+    const search = jest.fn(() => new Promise<{ id: string; label: string }[]>((resolve) => (release = resolve)));
+    return { search, release: (options: { id: string; label: string }[]) => act(async () => release(options)) };
+  }
+  const pending = async (onClose = jest.fn()) => {
+    const later = deferred();
+    const onPick = jest.fn();
+    const view = render(<SearchPopover label="People" placeholder="Name" minChars={2} enterPicks search={later.search} onPick={onPick} onClose={onClose} />);
+    const box = screen.getByRole('searchbox', { name: 'People' });
+    type(box, 'Pa');
+    await waitFor(() => expect(later.search).toHaveBeenCalledTimes(1));
+    key(box, 'Enter');
+    return { ...later, onPick, onClose, box, view };
+  };
+
+  it('does not add the top match when Escape closed the picker before the answer came', async () => {
+    const { box, release, onPick, onClose } = await pending();
+    key(box, 'Escape');
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await release([{ id: 'p1', label: 'Paolo Reyes' }]);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('does not add the top match when a click outside closed the picker before the answer came', async () => {
+    const { release, onPick, onClose } = await pending();
+    fireEvent.mouseDown(document.body);
+    expect(onClose).toHaveBeenCalledTimes(1);
+    await release([{ id: 'p1', label: 'Paolo Reyes' }]);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('does not add the top match when the picker went away before the answer came', async () => {
+    const { view, release, onPick } = await pending();
+    view.unmount();
+    await release([{ id: 'p1', label: 'Paolo Reyes' }]);
+    expect(onPick).not.toHaveBeenCalled();
+  });
+
+  it('still adds the top match when Enter waits and the picker stays open', async () => {
+    const { release, onPick } = await pending();
+    await release([{ id: 'p1', label: 'Paolo Reyes' }]);
+    expect(onPick).toHaveBeenCalledWith({ id: 'p1', label: 'Paolo Reyes' });
+  });
+});
+
 describe('P1 columns and marks', () => {
   it('empties every person column with one Delete, and one Undo brings them all back', async () => {
     const save = jest.fn(ok);
