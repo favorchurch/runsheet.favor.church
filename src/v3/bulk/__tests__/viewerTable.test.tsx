@@ -66,9 +66,9 @@ describe('read-only table for view-only people (#305)', () => {
     render(<Harness plan={linkedViewer} initial={{ layout: 'bulk' }} songs={{ [fastSongs.id]: [{ id: 1, title: 'Morning Mercies', key: 'G' }] }} />);
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
 
-    // Songs still show, read-only (no button).
-    expect(within(grid).getByText('Morning Mercies')).toBeInTheDocument();
-    expect(within(grid).getByText('Key G')).toBeInTheDocument();
+    // Songs still show, read-only (no button), with a text space between title and key.
+    const songLine = within(grid).getByText('Morning Mercies').closest('.v3-bk-song');
+    expect(songLine?.textContent).toBe('Morning Mercies Key G');
     expect(within(grid).queryByRole('button', { name: /Morning Mercies/ })).not.toBeInTheDocument();
 
     // Link chip renders read-only with no remove button.

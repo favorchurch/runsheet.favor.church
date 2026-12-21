@@ -161,7 +161,12 @@ function shownSongs(
   for (const entry of snapshot.entries.values()) {
     if (entry.field !== SONG_FIELD_KEY) continue;
     const activity = plan.activities.find((a) => a.id === entry.itemId);
-    if (activity && !isLocalValueCurrent(entry, activity, detailKey)) continue;
+    const baseSong = base[entry.itemId]?.[0];
+    const current =
+      !activity ||
+      isLocalValueCurrent(entry, activity, detailKey) ||
+      (activity.songItemId === null && baseSong !== undefined && String(baseSong.id) === entry.loaded);
+    if (!current) continue;
     if (!entry.value) {
       songs[entry.itemId] = [];
       continue;

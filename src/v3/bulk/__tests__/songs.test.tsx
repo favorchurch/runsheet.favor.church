@@ -4,12 +4,15 @@
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { SONG_FIELD_KEY } from '@/lib/v3/plan/types';
-import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { OfflineWorkspace, type OfflineServer } from '@/v3/offline/OfflineWorkspace';
+import { OfflineStore, createMemoryArea } from '@/v3/offline/store';
+import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 import { Harness, clearMedia, ok } from '../__fixtures__/harness';
 
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/offline/styles', () => ({}));
 
 const PLAN = fixturePlan({ canEdit: true });
 const LIBRARY: readonly WorkspaceSong[] = [
@@ -49,8 +52,7 @@ describe('Bulk edit songs (issue 351 R2)', () => {
 
     const cell = activityCell(6);
     const songBtn = within(cell).getByRole('button', { name: /Morning Mercies, Key G/ });
-    expect(songBtn).toHaveTextContent('Morning Mercies');
-    expect(songBtn).toHaveTextContent('Key G');
+    expect(songBtn.textContent).toBe('Morning Mercies Key G');
 
     fireEvent.click(songBtn);
     const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });
@@ -142,5 +144,109 @@ describe('Bulk edit songs (issue 351 R2)', () => {
       fireEvent.keyDown(dialog, { key: 'Escape' });
     });
     expect(screen.queryByRole('dialog', { name: /Song,/ })).not.toBeInTheDocument();
+  });
+
+  it('omits trailing space when a song has no key', () => {
+    const fastSongs = PLAN.activities[5];
+    render(
+      <Harness
+        songs={{ [fastSongs.id]: [{ id: 9, title: 'Instrumental Interlude' }] }}
+        services={{ searchSongs }}
+      />,
+    );
+
+    const songBtn = within(activityCell(6)).getByRole('button', { name: 'Change or remove song Instrumental Interlude' });
+    expect(songBtn.textContent).toBe('Instrumental Interlude');
+  });
+
+  it('disables Add song in the cell menu when no song service or attached song exists', async () => {
+    render(<Harness />);
+
+    const cell = activityCell(3);
+    fireEvent.contextMenu(cell);
+    const menu = await screen.findByRole('group', { name: /All Teams Prep, Doors Open/ });
+    expect(within(menu).getByRole('button', { name: 'Add song' })).toBeDisabled();
+  });
+
+  it('shows a reloaded plan value when it supersedes a previously saved cell edit', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const server: OfflineServer = {
+      saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false as const, reason: 'unconfigured' as const } })),
+      actions: { ...fixtureActions(plan), refresh: jest.fn() },
+      applyBatch: jest.fn(async () => ({ success: true, results: [] })),
+      loadPlan: jest.fn(async () => plan),
+    };
+    const store = new OfflineStore(createMemoryArea());
+    const { rerender } = render(
+      <OfflineWorkspace
+        plan={plan}
+        title="Sunday Service"
+        sub="Sun 13 Dec · Manila"
+        identity={{ personId: 4021, campus: 'MNL' }}
+        server={server}
+        store={store}
+        debounceMs={5}
+        offline={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Bulk edit/ }));
+    const minutesInput = screen.getByRole('textbox', { name: 'Duration, All Teams Prep, Doors Open' }) as HTMLInputElement;
+    fireEvent.change(minutesInput, { target: { value: '12' } });
+    await waitFor(() => expect(server.saveField).toHaveBeenCalledWith(expect.objectContaining({ itemId: plan.activities[2].id, value: '12' })));
+    await waitFor(() => expect(screen.getAllByRole('status')[0]).toHaveTextContent(/Saved/));
+
+    const reloaded = {
+      ...plan,
+      activities: plan.activities.map((a, i) =>
+        i === 2 ? { ...a, durationMinutes: 25, fields: { ...a.fields, DURATION: '25' } } : a,
+      ),
+    };
+    rerender(
+      <OfflineWorkspace
+        plan={reloaded}
+        title="Sunday Service"
+        sub="Sun 13 Dec · Manila"
+        identity={{ personId: 4021, campus: 'MNL' }}
+        server={server}
+        store={store}
+        debounceMs={5}
+        offline={false}
+      />,
+    );
+    await waitFor(() => expect((screen.getByRole('textbox', { name: 'Duration, All Teams Prep, Doors Open' }) as HTMLInputElement).value).toBe('25'));
+  });
+
+  it('keeps a removed baseSongs-backed song gone after save in OfflineWorkspace', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const fastSongs = plan.activities[5];
+    const server: OfflineServer = {
+      saveField: jest.fn(async (r) => ({ status: 'saved' as const, itemId: r.itemId, field: r.field, value: r.value, history: { recorded: false as const, reason: 'unconfigured' as const } })),
+      actions: { ...fixtureActions(plan), refresh: jest.fn() },
+      applyBatch: jest.fn(async () => ({ success: true, results: [] })),
+      loadPlan: jest.fn(async () => plan),
+    };
+    render(
+      <OfflineWorkspace
+        plan={plan}
+        songs={{ [fastSongs.id]: [LIBRARY[0]] }}
+        title="Sunday Service"
+        sub="Sun 13 Dec · Manila"
+        identity={{ personId: 4021, campus: 'MNL' }}
+        server={server}
+        store={new OfflineStore(createMemoryArea())}
+        debounceMs={5}
+        offline={false}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Bulk edit/ }));
+    const cell = activityCell(6);
+    fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Remove Morning Mercies' }));
+
+    await waitFor(() => expect(server.saveField).toHaveBeenCalledWith(expect.objectContaining({ itemId: fastSongs.id, field: SONG_FIELD_KEY, value: '' })));
+    await waitFor(() => expect(within(cell).queryByText('Morning Mercies')).not.toBeInTheDocument());
   });
 });

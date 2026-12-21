@@ -97,8 +97,6 @@ type At = CellAt;
 const cellId = (row: number, col: number) => `${row}:${col}`;
 /** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
 const CARET_GAP = 8;
-/** Room kept between the sticky Activity column and a focused cell. */
-const CELL_GAP = 12;
 /** Long enough for a text cell's editor to mount and take focus. */
 const CARET_SETTLE_MS = 50;
 /** Two taps this close on one cell open it (a double-tap; touch screens send no double-click). */
@@ -470,7 +468,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       const sticky = heads.current.get(TITLE_FIELD_KEY);
       const wrap = wrapRef.current;
       if (!pinnedRef.current || !sticky || !wrap || el === sticky || el.classList.contains('v3-bk-sticky')) return;
-      const hidden = sticky.getBoundingClientRect().right + CELL_GAP - el.getBoundingClientRect().left;
+      const hidden = sticky.getBoundingClientRect().right - el.getBoundingClientRect().left;
       if (hidden > 0) wrap.scrollLeft -= hidden;
     }, CARET_SETTLE_MS);
     return () => window.clearTimeout(timer);
@@ -488,17 +486,20 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   const detailKey = detailColumnKey(plan.columns);
-  const loadedOf = (activity: PlanActivity, key: string) => {
-    const existing = entryOf(activity, key);
-    if (existing) return existing.loaded;
+  const baseOf = (activity: PlanActivity, key: string) => {
     const base = storedValue(activity, key, detailKey);
     if (key === SONG_FIELD_KEY && !base && songs?.[activity.id]?.[0]) return String(songs[activity.id][0].id);
     return base;
   };
+  const loadedOf = (activity: PlanActivity, key: string) => {
+    const existing = entryOf(activity, key);
+    if (existing) return existing.loaded;
+    return baseOf(activity, key);
+  };
   const valueOf = (activity: PlanActivity, key: string) => {
     const entry = entryOf(activity, key);
-    if (entry && (entry.state !== 'saved' || loadedOf(activity, key) === entry.loaded)) return entry.value;
-    return loadedOf(activity, key);
+    if (entry && (entry.state !== 'saved' || baseOf(activity, key) === entry.loaded)) return entry.value;
+    return baseOf(activity, key);
   };
   /** What a table step needs when it is applied, long after the render that recorded it: the rows and the sync as they are now. */
   const latest = useRef({ rows, sync, snapshot, detailKey, songs });
@@ -1299,7 +1300,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             'insert-below': rowsReady,
             'move-up': rowsReady && menuAt.row > 0,
             'move-down': rowsReady && menuAt.row < rows.length - 1,
-            song: !readOnly,
+            song: !readOnly && Boolean(onSong || searchSongs || songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null),
             delete: rowsReady,
           }}
           onClip={(action) => {
