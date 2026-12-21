@@ -325,7 +325,8 @@ export function R7Screen({ scene }: { scene: R7Scene }) {
     }
     if (scene === 'saving') return { services: { searchSongs }, save: neverSave, edits: SAVE_SCENE_EDITS };
     if (scene === 'failed-save' || scene === 'conflict') return { services: { searchSongs }, edits: SAVE_SCENE_EDITS };
-    return { services: { searchSongs } };
+    // The design's Grid answers a People search too (its checks add a person from Rock), so every other scene does.
+    return { services: { searchPeople: searchWith('ok'), searchSongs } };
   }, [people, scene]);
   useCellSteps(STEPS[scene]);
   useZoomSteps(ZOOM_STEPS[scene]);

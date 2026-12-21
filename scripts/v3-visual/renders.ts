@@ -360,7 +360,7 @@ export function buildRenderManifest(): RenderTarget[] {
 /** Where the R7 design's captures live: <size>-<scene>.png at three sizes. */
 export const R7_REFERENCE_DIR = '/Users/rico/.local/share/favor-design/351-bulk-edit/r7/evidence';
 
-const R7_SIZES = {
+export const R7_SIZES = {
   desktop: { prefix: 'desktop-1440', viewport: VP_DESKTOP },
   tablet: { prefix: 'tablet-820', viewport: { width: 820, height: 1180, deviceScaleFactor: 1, hasTouch: true } },
   mobile: { prefix: 'phone-390', viewport: { width: 390, height: 844, deviceScaleFactor: 1, hasTouch: true } },
@@ -407,3 +407,25 @@ export const R7_T6_SCENES = [
   'failed-save',
   'conflict',
 ] as const;
+
+/** The slice scenes in between: the workspace bar's tools, People, the cell menu and the row actions, zoom. */
+export const R7_BAR_SCENES = ['table-undo-redo', 'text-colour', 'highlight', 'live-service'] as const;
+export const R7_PEOPLE_SCENES = ['people-editor', 'people-loading', 'people-no-results', 'people-error', 'people-offline'] as const;
+export const R7_MENU_SCENES = ['cell-menu', 'row-actions', 'delete-confirm', 'drag-reorder'] as const;
+export const R7_ZOOM_SCENES = ['200-zoom', '200-zoom-unpinned', 'fit-whole-table', 'zoomed-out'] as const;
+
+/** T7: all 31 scenes of the design (30 designed scenes and Baseline) in the order of the slices. */
+export const R7_ALL_SCENES = [
+  ...R7_SCENES,
+  ...R7_BAR_SCENES,
+  ...R7_PEOPLE_SCENES,
+  ...R7_MENU_SCENES,
+  ...R7_ZOOM_SCENES,
+  ...R7_T6_SCENES,
+] as const;
+
+/** Baseline is today's Bulk edit: it is compared for footprint only (R7 DESIGN W1), never as a visual target. */
+export const R7_FOOTPRINT_SCENE = 'baseline';
+
+/** The 30 scenes compared to the design's captures as targets. */
+export const R7_TARGET_SCENES: readonly string[] = R7_ALL_SCENES.filter((scene) => scene !== R7_FOOTPRINT_SCENE);

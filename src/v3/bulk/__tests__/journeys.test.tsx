@@ -107,7 +107,7 @@ it('J14: a Duration edit in the grid moves the later starts and the planned end 
   expect(screen.getByText('13 activities · Planned end 10:48 AM')).toBeInTheDocument();
 });
 
-it('J16: on the desktop Tab moves across, Enter moves down, with no cell bar and no Edit gate on an upcoming service', async () => {
+it('J16: on the desktop Tab moves across, Enter commits and selects the cell below, with no cell bar and no Edit gate on an upcoming service', async () => {
   mockMedia({ touch: false });
   render(<Harness schedule={UPCOMING} initial={{ layout: 'bulk' }} />);
   expect(screen.queryByRole('button', { name: /Finish editing/ })).toBeNull();
@@ -120,6 +120,7 @@ it('J16: on the desktop Tab moves across, Enter moves down, with no cell bar and
     return el;
   });
   fireEvent.keyDown(screens, { key: 'Enter' });
-  await waitFor(() => expect(within(grid()!).getByRole('textbox', { name: 'LED / Live screens, MC1' })).toHaveAttribute('contenteditable', 'true'));
+  await waitFor(() => expect(within(grid()!).getByRole('textbox', { name: 'LED / Live screens, MC1' }).closest('td')).toHaveAttribute('data-selected'));
+  expect(within(grid()!).getByRole('textbox', { name: 'LED / Live screens, MC1' })).toHaveAttribute('aria-readonly', 'true');
   expect(bar()).toBeNull();
 });
