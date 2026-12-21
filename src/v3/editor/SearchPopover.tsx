@@ -23,6 +23,7 @@ export function SearchPopover({
   extra,
   opener,
   initialQuery = '',
+  enterPicks = false,
 }: {
   label: string;
   placeholder: string;
@@ -36,6 +37,8 @@ export function SearchPopover({
   opener?: RefObject<HTMLElement | null>;
   /** Text already in the box when it opens (a key typed on a selected People cell). */
   initialQuery?: string;
+  /** Enter in the box adds the top match (the grid's People picker); off elsewhere. */
+  enterPicks?: boolean;
 }) {
   const [query, setQuery] = useState(initialQuery);
   const [state, setState] = useState<{ status: 'idle' | 'loading' | 'done' | 'failed'; options: SearchOption[]; /** The query these options answer. */ for?: string }>({ status: 'idle', options: [] });
@@ -81,7 +84,7 @@ export function SearchPopover({
           if (seq.current !== mine) return;
           setState({ status: 'done', options, for: trimmed });
           // The top match is Rock's first answer; "Add as a guest" is never picked by Enter.
-          if (enterWhenDone.current && options[0]) {
+          if (enterPicks && enterWhenDone.current && options[0]) {
             enterWhenDone.current = false;
             pickRef.current(options[0]);
           }
@@ -102,7 +105,8 @@ export function SearchPopover({
       return;
     }
     // Enter in the box adds the top match (P2). One typed before the answer comes waits for it.
-    if (event.key !== 'Enter' || event.target !== inputRef.current || event.nativeEvent.isComposing) return;
+    // Safari reports the Enter that ends an input method's text with keyCode 229, not isComposing.
+    if (!enterPicks || event.key !== 'Enter' || event.target !== inputRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     const trimmed = query.trim();
     if (trimmed.length < minChars || state.status === 'failed') return;

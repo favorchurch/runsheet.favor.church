@@ -25,23 +25,28 @@ export function peopleCellText(values: readonly string[]): string {
   const shown: string[] = [];
   for (const value of values) {
     for (const token of splitPeople(value)) {
-      if (seen.has(token.raw)) continue;
-      seen.add(token.raw);
+      const name = token.name.toLowerCase();
+      if (seen.has(name)) continue;
+      seen.add(name);
       shown.push(token.raw);
     }
   }
   return shown.join(', ');
 }
 
+const GUEST_SUFFIX = /\s*\(guest\)$/i;
+/** The column stores names separated by commas, semicolons and line breaks, so a name carries none of them. */
+const oneName = (text: string) => text.replace(/[,;\n]+/g, ' ').replace(/\s+/g, ' ').trim();
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
 /** A person or guest added to a column's value (P2). Someone already in the column, as a person or a guest, is skipped: null. */
 export function withPerson(value: string, raw: string): string | null {
-  const [added] = splitPeople(raw);
-  if (!added) return null;
+  // Not re-split: a stored column splits on commas, and the one name must stay one chip.
+  const name = raw.replace(GUEST_SUFFIX, '').trim();
+  if (!name) return null;
   const tokens = splitPeople(value);
-  if (tokens.some((token) => sameName(token.name, added.name))) return null;
-  return joinPeople([...tokens, added]);
+  if (tokens.some((token) => sameName(token.name, name))) return null;
+  return joinPeople([...tokens, { raw: raw.trim() }]);
 }
 
 /** The column's value with one chip removed. */
@@ -56,5 +61,7 @@ export function withGuestSwitched(value: string, index: number): string {
 
 /** A person picked from Rock, or the typed name as a guest, as the column stores it. */
 export function rawPerson(optionId: string, label: string): string {
-  return optionId.startsWith('guest:') ? optionId.slice('guest:'.length) + ' (guest)' : label;
+  if (!optionId.startsWith('guest:')) return oneName(label);
+  const name = oneName(optionId.slice('guest:'.length)).replace(GUEST_SUFFIX, '').trim();
+  return name ? name + ' (guest)' : '';
 }

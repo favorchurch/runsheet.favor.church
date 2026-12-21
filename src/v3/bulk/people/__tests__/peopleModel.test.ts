@@ -17,6 +17,8 @@ describe('pickerLabel (G3)', () => {
 describe('peopleCellText', () => {
   it('names everyone once, in column order, guests marked', () => {
     expect(peopleCellText(['Mara Santos, Liza Ramos (guest)', 'Liza Ramos (guest), Hannah Lim'])).toBe('Mara Santos, Liza Ramos (guest), Hannah Lim');
+    // The same name in two columns shows once, whatever its case or guest mark.
+    expect(peopleCellText(['Ann', 'ann (guest)'])).toBe('Ann');
     expect(peopleCellText(['', ''])).toBe('');
   });
 });
@@ -30,6 +32,9 @@ describe('withPerson', () => {
     expect(withPerson('Mara Santos', 'mara santos')).toBeNull();
     expect(withPerson('Mara Santos (guest)', 'Mara Santos')).toBeNull();
     expect(withPerson('Mara Santos', 'Mara Santos (guest)')).toBeNull();
+  });
+  it('keeps one name as one chip even when it carries a comma', () => {
+    expect(withPerson('Mara Santos', 'Lopez Ana (guest)')).toBe('Mara Santos, Lopez Ana (guest)');
   });
   it('skips an empty name', () => {
     expect(withPerson('Mara Santos', '  ')).toBeNull();
@@ -47,5 +52,10 @@ describe('chips', () => {
   it('stores a picked person by name and a typed one as a guest', () => {
     expect(rawPerson('p:4', 'Liza Ramos')).toBe('Liza Ramos');
     expect(rawPerson('guest:Zed Quill', 'Add “Zed Quill” as a guest')).toBe('Zed Quill (guest)');
+    // The column splits on commas, semicolons and line breaks: a name has none, and "(guest)" is said once.
+    expect(rawPerson('guest:Lopez, Ana', '')).toBe('Lopez Ana (guest)');
+    expect(rawPerson('guest:Zed; Quill\n (guest)', '')).toBe('Zed Quill (guest)');
+    expect(rawPerson('guest:  , ', '')).toBe('');
+    expect(rawPerson('p:1', 'Lopez, Ana')).toBe('Lopez Ana');
   });
 });

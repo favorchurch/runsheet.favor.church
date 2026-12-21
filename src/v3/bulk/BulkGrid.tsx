@@ -30,6 +30,7 @@ import { Button, cx, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import { useBulkGridContext } from './context';
 import { markEditorOpened, sameContent } from './history';
+import type { StepResult } from './history/tableHistory';
 import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
 import { useDurationDraft } from './useDurationDraft';
@@ -163,6 +164,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const selColumn = selAt ? table[selAt.col] : undefined;
   const selActivity = selAt ? rows[selAt.row] : undefined;
   const isHere = (row: number, col: number) => selAt?.row === row && selAt.col === col;
+  /** A cell that opens: People only when the activity has a person column to edit. */
+  const opens = (at: At) => {
+    const column = table[at.col];
+    return isEditable(column) && !(column.kind === 'people' && rows[at.row]?.people.length === 0);
+  };
 
   // A reload can remove the selected row, or take editing away: nothing stays selected or open.
   useLayoutEffect(() => {
@@ -205,7 +211,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const open = (at: At, options: { text?: string; clear?: boolean } = {}): boolean => {
     const row = rows[at.row];
     const column = table[at.col];
-    if (!row || !isEditable(column) || readOnly) return false;
+    if (!row || !opens(at) || readOnly) return false;
     settle();
     setSel((prev) => (prev && prev.id === row.id && prev.col === at.col ? prev : { id: row.id, col: at.col }));
     setEditing(true);
@@ -445,7 +451,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const target = moveCell(from, key, { rows: rows.length, cols: table.length });
     if (!target) return false;
     if (heldByDuration()) return true;
-    if (editing && isEditable(table[target.col])) open(target);
+    if (editing && opens(target)) open(target);
     else select(target);
     return true;
   };
@@ -455,15 +461,27 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     open(at, { text });
   };
 
+  /** Everyone on the activity goes, from every person column, as one step for Undo. */
+  const clearPeople = (activity: PlanActivity) => {
+    const keys = activity.people.map((cell) => cell.key).filter((key) => valueOf(activity, key) !== '');
+    if (keys.length === 0) return;
+    const before = keys.map((key) => valueOf(activity, key));
+    const apply = (values: string[]): StepResult => {
+      const results = keys.map((key, i) => history.writeCell(activity.id, key, values[i]));
+      return results.includes('later') ? 'later' : results.some(Boolean);
+    };
+    history.seal();
+    history.record({ undo: () => apply(before), redo: () => apply(keys.map(() => '')) });
+    for (const key of keys) sync.edit(activity.id, key, '', storedValue(activity, key, detailKey));
+  };
+
   /** Delete or Backspace on a selected cell empties it. */
   const clear = (at: At) => {
     const column = table[at.col];
     const activity = rows[at.row];
     if (column.kind === 'rich') edit(activity, column.key, '');
     // Everyone on the activity goes, from every person column; Undo brings them back as one step.
-    else if (column.kind === 'people') {
-      for (const cell of activity.people) if (valueOf(activity, cell.key) !== '') edit(activity, cell.key, '');
-    }
+    else if (column.kind === 'people') clearPeople(activity);
     // A title or a duration is never empty once it is left: the cell opens empty to be filled in.
     else if (column.kind === 'title' || column.kind === 'minutes') open(at, { clear: true });
   };
@@ -674,7 +692,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       // Viewers read plain names; editors read what the column holds, guests marked.
       const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
       const peopleKeys = activity.people.map((cell) => cell.key);
-      const entry = peopleKeys.map((key) => entryOf(activity, key)).find((candidate) => candidate && cellMark(candidate)) ?? undefined;
+      // The worst of the columns' marks speaks for the cell: a decision needed, then not saved, then saving.
+      const marked = peopleKeys.flatMap((key) => entryOf(activity, key) ?? []).filter((candidate) => cellMark(candidate));
+      const entry = marked.find((candidate) => candidate.state === 'conflict') ?? marked.find((candidate) => cellMark(candidate) === 'bad') ?? marked[0];
       const mark = readOnly ? null : cellMark(entry);
       const markText = mark === 'bad' ? (entry?.state === 'conflict' ? 'Needs your decision' : 'Not saved') : mark === 'pending' ? cellSaveLabel(entry, offline) : '';
       const conflicted = readOnly ? undefined : peopleKeys.map((key) => entryOf(activity, key)).find((candidate) => candidate?.state === 'conflict' && candidate.theirs !== undefined);

@@ -9,18 +9,18 @@ import type { EditorServices } from '@/v3/editor/types';
 import { splitPeople } from '@/v3/sync/values';
 import { Button } from '@/v3/ui';
 import { useSheetDrag } from '@/v3/ui/sheetDrag';
+import { isWideViewport } from '@/v3/ui/uiMotion';
 import { PEOPLE_OFFLINE_NOTE, rawPerson, withGuestSwitched, withPerson, withoutPerson, type PersonRole } from './peopleModel';
 
 /** What marks the picker, so the grid knows focus moving into it has not left the open cell. */
 export const PEOPLE_PICKER_ATTR = 'data-bulk-people';
-/** Phones up to this width get a bottom sheet; wider screens an anchored popover (P4). */
-const SHEET_QUERY = '(max-width: 599px)';
 /** Room left between the cell and the popover, and between the popover and the screen's edge. */
 const CELL_GAP = 4;
 const EDGE = 12;
 const HEADER_ROOM = 72;
 
-const isSheet = () => typeof window.matchMedia === 'function' && window.matchMedia(SHEET_QUERY).matches;
+/** Phones up to 599px get a bottom sheet; from 600 up an anchored popover (P4). */
+const isSheet = () => !isWideViewport();
 
 export interface PeoplePickerProps {
   /** For the dialog's name. */
@@ -208,6 +208,7 @@ export function PeoplePicker({ activityName, roles, valueOf, onChange, search, o
                 label="Search people in Rock"
                 placeholder="Search by name"
                 minChars={2}
+                enterPicks
                 initialQuery={typed}
                 search={async (query) => (await search(query)).map((p) => ({ id: 'p:' + p.id, label: p.name }))}
                 extra={(query) => (query.length >= 2 ? { id: 'guest:' + query, label: 'Add “' + query + '” as a guest' } : null)}

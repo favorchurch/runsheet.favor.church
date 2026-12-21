@@ -8,7 +8,8 @@ import path from 'path';
 import type { EditorServices } from '@/v3/editor/types';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { ServicePlan } from '@/lib/v3/plan/types';
-import { Harness, clearMedia, ok } from '../__fixtures__/harness';
+import { SearchPopover } from '@/v3/editor/SearchPopover';
+import { Harness, clearMedia, failed, ok } from '../__fixtures__/harness';
 import { VIEW_ONLY_HINT } from '../layout';
 
 /*
@@ -231,6 +232,126 @@ describe('P2 Rock search, Enter, guests and duplicates', () => {
   });
 });
 
+describe('P2 names that the column cannot hold as typed', () => {
+  it('keeps a typed guest name with a comma as one chip, without the comma, and never doubles "(guest)"', async () => {
+    const save = jest.fn(ok);
+    render(<Harness plan={PLAN} services={services} save={save} />);
+    open(huddle());
+    type(searchBox(), 'Lopez, Ana');
+    fireEvent.click(await within(picker()).findByRole('button', { name: 'Add “Lopez, Ana” as a guest' }));
+    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Lopez Ana (guest)' })));
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Add person' }));
+    type(searchBox(), 'Zed (guest)');
+    fireEvent.click(await within(picker()).findByRole('button', { name: 'Add “Zed (guest)” as a guest' }));
+    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Lopez Ana (guest), Zed (guest)' })));
+  });
+});
+
+describe('P2 Enter and the answer it waits for', () => {
+  const deferred = () => {
+    let resolve!: (names: Array<{ id: number; name: string }>) => void;
+    const promise = new Promise<Array<{ id: number; name: string }>>((r) => {
+      resolve = r;
+    });
+    return { promise, resolve };
+  };
+
+  it('adds the top match of the typed text, never the top match of an older answer', async () => {
+    const save = jest.fn(ok);
+    const first = deferred();
+    const second = deferred();
+    searchPeople.mockImplementationOnce(() => first.promise).mockImplementationOnce(() => second.promise);
+    render(<Harness plan={PLAN} services={services} save={save} />);
+    open(huddle());
+    type(searchBox(), 'Pa');
+    await waitFor(() => expect(searchPeople).toHaveBeenCalledTimes(1));
+    await act(async () => first.resolve([{ id: 2, name: 'Paolo Reyes' }]));
+    await within(picker()).findByRole('button', { name: 'Paolo Reyes' });
+    type(searchBox(), 'Pat');
+    key(searchBox(), 'Enter');
+    await waitFor(() => expect(searchPeople).toHaveBeenCalledTimes(2));
+    await settle();
+    expect(peopleSaves(save)).toHaveLength(0);
+    await act(async () => second.resolve([{ id: 3, name: 'Pat Lim' }]));
+    await waitFor(() => expect(peopleSaves(save).at(-1)).toEqual(expect.objectContaining({ value: 'Mara Santos, Pat Lim' })));
+  });
+
+  it('forgets an Enter pressed before the answer when more is typed', async () => {
+    const save = jest.fn(ok);
+    render(<Harness plan={PLAN} services={services} save={save} />);
+    open(huddle());
+    type(searchBox(), 'Pa');
+    key(searchBox(), 'Enter');
+    type(searchBox(), 'Pao');
+    await within(picker()).findByRole('button', { name: 'Paolo Reyes' });
+    await settle();
+    expect(peopleSaves(save)).toHaveLength(0);
+  });
+
+  it('does nothing on Enter before 2 letters, or for the Enter that ends an input method composition', async () => {
+    const save = jest.fn(ok);
+    render(<Harness plan={PLAN} services={services} save={save} />);
+    open(huddle());
+    type(searchBox(), 'P');
+    key(searchBox(), 'Enter');
+    type(searchBox(), 'Pa');
+    await within(picker()).findByRole('button', { name: 'Paolo Reyes' });
+    key(searchBox(), 'Enter', { keyCode: 229 });
+    await settle();
+    expect(peopleSaves(save)).toHaveLength(0);
+  });
+
+  it('is only for the People picker: the Timeline searches do not add on Enter', async () => {
+    const onPick = jest.fn();
+    render(<SearchPopover label="Songs" placeholder="Title" search={async () => [{ id: 's1', label: 'Even Here' }]} onPick={onPick} onClose={jest.fn()} />);
+    const box = screen.getByRole('searchbox', { name: 'Songs' });
+    type(box, 'Ev');
+    await screen.findByRole('button', { name: 'Even Here' });
+    key(box, 'Enter');
+    await settle();
+    expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+describe('P1 columns and marks', () => {
+  it('empties every person column with one Delete, and one Undo brings them all back', async () => {
+    const save = jest.fn(ok);
+    render(<Harness plan={twoRoles()} services={services} save={save} />);
+    fireEvent.click(huddle());
+    key(huddle(), 'Delete');
+    expect(huddle()).toHaveTextContent('None');
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(huddle()).toHaveTextContent('Mara Santos, Hannah Lim'));
+  });
+
+  it('says the worst mark of the cell: a column that did not save wins over one still saving', async () => {
+    const save = jest.fn(async (request: Parameters<typeof ok>[0]) => (request.field === 'HOST' ? failed() : new Promise<never>(() => undefined)));
+    render(<Harness plan={twoRoles()} services={services} save={save as never} />);
+    open(huddle());
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Mara Santos is a guest' }));
+    fireEvent.click(within(picker()).getByRole('button', { name: 'Hannah Lim is a guest' }));
+    await waitFor(() => expect(huddle()).toHaveTextContent('Not saved'));
+    expect(huddle()).toHaveClass('v3-bk-bad');
+    expect(huddle()).not.toHaveClass('v3-bk-pend');
+  });
+
+  it('opens nothing for an activity with no person column', () => {
+    const plan = loaded(fixturePlan({ canEdit: true }));
+    render(<Harness plan={{ ...plan, activities: plan.activities.map((activity) => ({ ...activity, people: [] })) }} services={services} />);
+    open(huddle());
+    expect(screen.queryByRole('dialog', { name: /^People, / })).toBeNull();
+    expect(huddle()).toHaveAttribute('data-selected');
+  });
+
+  it('ignores a key typed while the picker is already open', () => {
+    render(<Harness plan={PLAN} services={services} />);
+    open(huddle());
+    key(searchBox(), 'x');
+    expect(picker()).toBeInTheDocument();
+    expect(searchBox()).toHaveValue('');
+  });
+});
+
 describe('P2 Rock search answers', () => {
   it('says it is searching while Rock has not answered, and that it did not work when it fails', async () => {
     searchPeople.mockImplementationOnce(() => new Promise(() => undefined));
@@ -313,7 +434,7 @@ describe('P4 closing', () => {
 
   it('is an anchored popover from 600 up and a bottom sheet on phones up to 599', () => {
     const media = (sheet: boolean) => {
-      window.matchMedia = ((query: string) => ({ matches: /max-width: 599px/.test(query) ? sheet : false, media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() })) as never;
+      window.matchMedia = ((query: string) => ({ matches: /min-width: 600px/.test(query) ? !sheet : false, media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() })) as never;
     };
     media(false);
     const { unmount } = render(<Harness plan={PLAN} services={services} />);
@@ -327,7 +448,7 @@ describe('P4 closing', () => {
     open(huddle());
     expect(picker().style.top).toBe('');
     const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
-    expect(css).toMatch(/@media \(max-width: 599px\) \{\s*\.v3 \.v3-bk-people \{[^}]*bottom: 0;[^}]*border-radius: 12px 12px 0 0;/);
+    expect(css).toMatch(/@media \(max-width: 599px\) \{\s*\.v3 \.v3-bk-people \{[^}]*bottom: 0;[^}]*border-radius: var\(--r2\) var\(--r2\) 0 0;/);
   });
 });
 
