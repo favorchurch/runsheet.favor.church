@@ -666,7 +666,7 @@ describe('activity actions', () => {
       { Id: 7618, Key: 'LIGHTING', Name: 'Lighting', FieldTypeId: 1 },
       { Id: 7700, Key: 'HOST', Name: 'Host', FieldTypeId: 18 },
     ];
-    const { post, patch, del } = fakeRock;
+    const { get, post, patch, del } = fakeRock;
 
     beforeEach(() => {
       ATTRIBUTES.push(...extraAttributes);
@@ -686,7 +686,7 @@ describe('activity actions', () => {
 
     afterEach(() => {
       ATTRIBUTES.splice(-extraAttributes.length);
-      Object.assign(fakeRock, { post, patch, del });
+      Object.assign(fakeRock, { get, post, patch, del });
     });
 
     /** Everything a person would miss: its place (the row above), title and every stored value. */
@@ -782,6 +782,28 @@ describe('activity actions', () => {
         const writes = fakeRock.dataWrites().length;
         await expectOneWholeRow(await restore(), first.Id, deleted);
         expect(fakeRock.dataWrites()).toHaveLength(writes);
+      },
+    );
+
+    it.each(['a row it just made', 'a row an earlier call left'])(
+      'answers failed, and keeps the row, when the done mark and the read after it both fail on %s',
+      async (which) => {
+        const store = configureStore();
+        const { deleted, restore } = await deleteWorship();
+        if (which.includes('left')) await stoppedCall(restore, 'post', (url) => url === '/AttributeValues');
+        fakeRock.patch = async (url, body) => {
+          if (!isDoneMark(url, body)) return patch(url, body);
+          fakeRock.get = async () => down();
+          return down();
+        };
+
+        expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error', error: 'It could not be confirmed.' });
+        Object.assign(fakeRock, { get, patch });
+        const [first] = worships();
+        expect(activity(first.Id)).toEqual(deleted);
+
+        await expectOneWholeRow(await restore(), first.Id, deleted);
+        expect(restoredEntries(store)).toHaveLength(1);
       },
     );
 

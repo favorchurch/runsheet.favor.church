@@ -169,19 +169,47 @@ describe('undoing a delete', () => {
     expect(restore).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps the step when Rock refuses to bring the activity back, and says why', async () => {
+  it('keeps the step after a Rock error, and waits before sending its key again', async () => {
     const actions = spyActions();
-    (actions.restoreActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    const restore = actions.restoreActivity as jest.Mock;
+    restore.mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
     timeline({ actions });
     const before = titles();
     menuDelete('MC2');
     await screen.findByText('"MC2" deleted.');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+
     await press('Undo');
     expect(await screen.findByText('Could not bring back "MC2". Failed to save changes to Rock.')).toBeInTheDocument();
     expect(barButton('Undo')).toBeEnabled();
     expect(barButton('Redo')).toBeDisabled();
+    clock.mockReturnValue(now + 9_000);
+    await press('Undo');
+    expect(await screen.findByText('Still checking whether "MC2" came back. Try Undo again in a few seconds.')).toBeInTheDocument();
+    expect(restore).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(now + 11_000);
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
+    expect(restore.mock.calls[1][0].requestKey).toBe(restore.mock.calls[0][0].requestKey);
+  });
+
+  it('keeps the step when the restore is rejected, and sends it again at once', async () => {
+    const actions = spyActions();
+    const restore = actions.restoreActivity as jest.Mock;
+    restore.mockResolvedValueOnce({ status: 'failed', reason: 'rejected', error: 'Not allowed.' });
+    timeline({ actions });
+    const before = titles();
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+
+    await press('Undo');
+    expect(await screen.findByText('Could not bring back "MC2". Not allowed.')).toBeInTheDocument();
+    expect(barButton('Undo')).toBeEnabled();
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(restore).toHaveBeenCalledTimes(2);
   });
 });
 

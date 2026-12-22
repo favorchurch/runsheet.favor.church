@@ -17,6 +17,8 @@ touches:
 Undo of a delete sends the same request key again when it cannot tell how the first try ended. The recreated activity carries a "still being filled" form of that key from the moment it is created, and the plain form once every field is saved. A retry that finds the first form fills only the values still empty, so a value someone else saved meanwhile is kept, and then answers with that same activity.
 
 ## Tried and ruled out
+When the finished form could not be written and the row could not be read back either, the answer is "not confirmed": the row is left alone, and the same key finds it. Answering saved there dropped the key for a row that might be gone. A Rock error on a restore also makes the client wait before sending the key again, as no answer does, because the request may have reached Rock.
+
 Writing the key only after the fields was ruled out: a complete activity whose key was refused looked like no activity at all, and the retry made a second copy. Writing the finished key in the create call was ruled out too, because a retry would then answer with a half-filled activity. Taking the incomplete row out when a retry fails was ruled out, because by then others may have typed into it. A new table or column for request keys was not needed.
 
 ## Watch out

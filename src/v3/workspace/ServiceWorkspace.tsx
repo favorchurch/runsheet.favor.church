@@ -1047,8 +1047,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const removed = visit.removed.get(snapshot);
     if (!removed) return null;
     const name = label(removed.activity);
-    // One key until Rock has answered: sent again, it finds the activity the first call made. A call with no
-    // answer may still be writing, so nothing more is sent for a while.
+    // One key until the activity is back: sent again, it finds the activity the first call made. A call with no
+    // answer, or a Rock error, may still be writing, so nothing more is sent for a while.
     const attempt = visit.restores.get(snapshot) ?? { key: newOpId(), heldUntil: 0, before: new Set(rowsRef.current.map((row) => row.id)), from: removed.activity };
     visit.restores.set(snapshot, attempt);
     if (Date.now() < attempt.heldUntil) {
@@ -1056,10 +1056,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       fail(`Still checking whether "${name}" came back. Try Undo again in a few seconds.`);
       return null;
     }
+    const hold = () => (attempt.heldUntil = Date.now() + RESTORE_HOLD_MS);
     const result = await write(
-      () => actions!.restoreActivity({ snapshot, requestKey: attempt.key }),
+      async () => {
+        const answer = await actions!.restoreActivity({ snapshot, requestKey: attempt.key });
+        if (answer.status === 'failed' && answer.reason === 'rock-error') hold();
+        return answer;
+      },
       `Could not bring back "${name}".`,
-      { row: bulkRef.current, unconfirmed: () => (attempt.heldUntil = Date.now() + RESTORE_HOLD_MS) },
+      { row: bulkRef.current, unconfirmed: hold },
     );
     if (!result || !('itemId' in result)) return null;
     visit.restores.delete(snapshot);

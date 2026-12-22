@@ -336,6 +336,8 @@ describe('planner controls', () => {
     expect(await screen.findByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
     expect(titles()).not.toContain('MC1');
 
+    // Past the wait a Rock error puts on the next try.
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 11_000);
     fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('MC1'));
     expect(actions.restoreActivity).toHaveBeenCalledTimes(2);

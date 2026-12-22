@@ -65,6 +65,7 @@ const PENDING_MARKER_PREFIX = 'v3pend:';
 /** `Approved` on Rock's ContentChannelItem status enum, as rockBulkSaveRunsheetItems creates rows. */
 const APPROVED_STATUS = 2;
 const INCOMPLETE_ROW_ERROR = 'An incomplete row may remain. Reload the destination before retrying.';
+const UNCONFIRMED_RESTORE_ERROR = 'It could not be confirmed.';
 /** How far back saveField looks in the change log to name the last editor of a field. */
 const LAST_EDITOR_LOOKBACK = 500;
 /** The DURATION attribute id rockBulkSaveRunsheetItems falls back to when the channel's own attribute list lacks it. */
@@ -1040,10 +1041,16 @@ async function createPendingRow(
 
 /**
  * Saves the snapshot values the pending row does not hold yet, leaving any value already there, then
- * marks it done. A refused done mark still counts as saved: the row stays pending, and a retry finds
- * it. False when Rock refused a field, or the row has gone.
+ * marks it done. A failed done mark still counts as saved when the row can be read: it stays pending,
+ * and a retry finds it. 'not-saved' when the field save failed, or the row has gone; 'unknown' when
+ * that read fails too.
  */
-async function finishRestoredRow(ctx: PlanWriteContext, row: RockItem, snapshot: ActivitySnapshot, marker: string): Promise<boolean> {
+async function finishRestoredRow(
+  ctx: PlanWriteContext,
+  row: RockItem,
+  snapshot: ActivitySnapshot,
+  marker: string,
+): Promise<'saved' | 'not-saved' | 'unknown'> {
   const wanted: Record<string, string> = {
     ...snapshot.attributeValues,
     [TITLE_FIELD_KEY]: snapshot.title,
@@ -1071,16 +1078,16 @@ async function finishRestoredRow(ctx: PlanWriteContext, row: RockItem, snapshot:
     // Never recreate the row if it has gone: the new one would carry no marker.
     true,
   );
-  if (!write.ok) return false;
+  if (!write.ok) return 'not-saved';
 
   try {
     await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker });
   } catch (error) {
     log.warn('Could not mark a restored row as done:', error instanceof Error ? error.message : error);
     // A first call that was still running may have taken the row out meanwhile: then nothing is saved.
-    return readItem(row.Id).then(Boolean, () => true);
+    return readItem(row.Id).then((found) => (found ? 'saved' : 'not-saved'), () => 'unknown');
   }
-  return true;
+  return 'saved';
 }
 
 /**
@@ -1115,7 +1122,8 @@ async function restoreOnce(
     const left = rows.find((row) => row.ForeignKey === pending);
     if (left) {
       // It has been on the runsheet since the earlier call, so it stays even if this save fails.
-      if (!(await finishRestoredRow(ctx, left, snapshot, marker))) return failure('rock-error', INCOMPLETE_ROW_ERROR);
+      const finished = await finishRestoredRow(ctx, left, snapshot, marker);
+      if (finished !== 'saved') return failure('rock-error', finished === 'unknown' ? UNCONFIRMED_RESTORE_ERROR : INCOMPLETE_ROW_ERROR);
       const recorded = await latestFieldEntry(ctx.channelId, left.Id, 'activity');
       const history: PlanHistoryOutcome = recorded ? { recorded: false, reason: 'unchanged' } : await recordRestore(ctx, left.Id, snapshot);
       return { status: 'saved', itemId: left.Id, history };
@@ -1123,7 +1131,10 @@ async function restoreOnce(
 
     const row = await createPendingRow(ctx, rows, snapshot, pending);
     if (isFailure(row)) return row;
-    if (!(await finishRestoredRow(ctx, row, snapshot, marker))) {
+    const finished = await finishRestoredRow(ctx, row, snapshot, marker);
+    // The row may be whole, so it is left for the same key to find.
+    if (finished === 'unknown') return failure('rock-error', UNCONFIRMED_RESTORE_ERROR);
+    if (finished === 'not-saved') {
       const removed = await removeUnfinishedRow(ctx, row.Id, marker);
       return failure('rock-error', removed ? SAVE_FAILED_ERROR : INCOMPLETE_ROW_ERROR);
     }
