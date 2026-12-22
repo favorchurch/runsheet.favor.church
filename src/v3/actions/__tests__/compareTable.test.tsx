@@ -219,6 +219,10 @@ describe('compare on a phone (actions.css)', () => {
     expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-t')).toContain('grid-template-columns: repeat(var(--n), minmax(0, 1fr));');
   });
 
+  it('keeps the band compare was left from in view while the table scrolls sideways', () => {
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band[data-here] div')).toContain('position: sticky;');
+  });
+
   it('shows the repeated names on phones only', () => {
     expect(rule(css.slice(0, phoneAt), '.v3 .v3-cmp-pin')).toContain('display: none;');
     expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin')).toContain('position: sticky;');

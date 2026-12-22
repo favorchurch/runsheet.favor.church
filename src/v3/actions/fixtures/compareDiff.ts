@@ -99,16 +99,13 @@ const LONG: Record<string, Partial<Act>> = {
   },
 };
 
-/** Added to a long note in every service but the first, so long values also show differences. */
-const LONG_EXTRA: Record<string, Partial<Act>> = {
-  manger: { band: '<ul><li>Backing vocals join before and after the bridge</li></ul>' },
-};
+/** Added to the long band note in every service but the first, so a long value also shows a difference. */
+const LONG_BAND_EXTRA = '<ul><li>Backing vocals join before and after the bridge</li></ul>';
 
 function longNotes(act: Act, first: boolean): Act {
   const long = LONG[act.k];
   if (!long) return act;
-  const extra = first ? {} : (LONG_EXTRA[act.k] ?? {});
-  return { ...act, ...long, ...(extra.band ? { band: long.band + extra.band } : {}) };
+  return { ...act, ...long, ...(long.band && !first ? { band: long.band + LONG_BAND_EXTRA } : {}) };
 }
 
 const VARIANTS: Variant[] = [

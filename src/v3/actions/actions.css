@@ -1057,6 +1057,10 @@
   .v3 .v3-cmp-t .v3-cmp-tb tbody td.v3-cmp-len:not(:empty) ~ td.v3-cmp-at {
     padding-top: 0;
   }
+  /* "You were here" positions its band for the accent bar: keep that band in view like the others */
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band[data-here] div {
+    position: sticky;
+  }
   /* the time link's box is one line, so its 44px target is exact at every text size */
   .v3 .v3-cmp-t a.v3-cmp-at-a {
     display: inline-block;
@@ -1107,8 +1111,6 @@
   .v3 .v3-cmp-t .v3-cmp-pin-t .v3-cmp-time {
     padding: var(--s1) var(--s2);
     border-left: 1px solid var(--rule);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
 }
