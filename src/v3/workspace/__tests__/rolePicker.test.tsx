@@ -1,13 +1,13 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import type { KeyRolePerson } from '@/lib/v3/keyRoles';
+import { ROLE_UNCONFIRMED, type KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
 import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { KeyRolesSection } from '../KeyRoles';
 import { RolePicker } from '../RolePicker';
 import { connectKeyRoleSource } from '../rolePicker/connected';
-import { KeyRoleSourceContext, ROLE_UNCONFIRMED, TYPED_ROLE_REFUSAL, type KeyRoleSource } from '../rolePicker/source';
+import { KeyRoleSourceContext, TYPED_ROLE_REFUSAL, type KeyRoleSource } from '../rolePicker/source';
 import { ConnectedWorkspace } from '../ConnectedWorkspace';
 import { fixturePlan } from '../fixtures/data';
 
@@ -17,8 +17,20 @@ const mockDetails = jest.fn();
 const mockSaveField = jest.fn();
 const mockBulkSave = jest.fn();
 const mockSearch = jest.fn();
+const mockRosterWrite = jest.fn();
 jest.mock('@/server-actions/v3/keyRoles/getKeyRoleTeam', () => ({ getKeyRoleTeam: (...a: unknown[]) => mockGetTeam(...a) }));
 jest.mock('@/server-actions/v3/keyRoles/changeKeyRole', () => ({ changeKeyRole: (...a: unknown[]) => mockChange(...a) }));
+// Under the real changeKeyRole, for the tests that run it.
+jest.mock('@/server-actions/rockSyncRosterRole', () => ({ rockSyncRosterRole: (...a: unknown[]) => mockRosterWrite(...a) }));
+jest.mock('@/server-actions/v3/keyRoles/schemas', () => ({ KeyRoleChangeInputSchema: { safeParse: (data: unknown) => ({ success: true, data }) } }));
+jest.mock('@/server-actions/v3/keyRoles/roleRock', () => ({
+  failed: (reason: string, error: string) => ({ status: 'failed', reason, error }),
+  gateKeyRoleEditor: async () => ({ ok: true, channelName: 'MNL Crowne // December 27, 2099 // 3PM' }),
+  rosterableRole: (_channel: string, roleTitle: string) => ({ roleTitle }),
+  resolveRoleLinkage: async () => ({}),
+  readRolePeople: async () => [{ personId: 1, name: 'Ana Lopez' }],
+  readTeamMembers: async () => [1, 2, 3].map((personId) => ({ personId, name: `P${personId}` })),
+}));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: (...a: unknown[]) => mockDetails(...a) }));
 jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: (...a: unknown[]) => mockSaveField(...a) }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: (...a: unknown[]) => mockBulkSave(...a) }));
@@ -317,7 +329,9 @@ describe('role picker on a Rock-linked role', () => {
     source.change.mockRejectedValueOnce(new Error('network'));
     await press(within(dialog).getByRole('button', { name: 'Tess Navarro-Villaseñor' }));
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(dialog).toHaveTextContent('Rock did not save this. Nothing changed.');
+    // Rock does not show it yet, but the server may still be writing it.
+    expect(dialog).toHaveTextContent(ROLE_UNCONFIRMED);
+    expect(dialog).not.toHaveTextContent('Nothing changed');
 
     // A removal that reached Rock is a removal, not a refusal.
     source.change.mockImplementationOnce(async (...args) => {
@@ -337,6 +351,27 @@ describe('role picker on a Rock-linked role', () => {
     expect(dialog).toHaveTextContent(ROLE_UNCONFIRMED);
     expect(dialog).not.toHaveTextContent('Nothing changed');
     expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('says a change is unconfirmed, with no Undo, when the server could not settle it with Rock', async () => {
+    const { changeKeyRole } = jest.requireActual<typeof import('@/server-actions/v3/keyRoles/changeKeyRole')>('@/server-actions/v3/keyRoles/changeKeyRole');
+    const source = rock();
+    const { dialog, onChange } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
+    expect(within(dialog).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+
+    mockRosterWrite.mockResolvedValueOnce({ success: false, people: [], error: ROLE_UNCONFIRMED, unconfirmed: true });
+    source.change.mockImplementationOnce((_role, op, person) =>
+      changeKeyRole({ channelId: 2291, roleTitle: 'Roster: Worship Leader', op, personId: person.personId }),
+    );
+    await press(within(dialog).getByRole('button', { name: 'Tess Navarro-Villaseñor' }));
+    expect(mockRosterWrite).toHaveBeenCalledTimes(1);
+    const caption = within(dialog).getAllByText(ROLE_UNCONFIRMED).find((el) => el.tagName === 'P');
+    expect(caption).toHaveClass('v3-rp-cap-bad');
+    expect(within(dialog).getByRole('status')).toHaveTextContent(ROLE_UNCONFIRMED);
+    expect(dialog).not.toHaveTextContent('Nothing changed');
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(onChange).toHaveBeenCalledTimes(1);
   });
 
   it('keeps a change saved while the picker was closed and opened again', async () => {
