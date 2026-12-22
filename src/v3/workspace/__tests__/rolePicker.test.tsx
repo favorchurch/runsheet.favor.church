@@ -116,6 +116,36 @@ afterAll(() => {
   window.matchMedia = realMatchMedia;
 });
 
+describe('role picker placement', () => {
+  /** jsdom has no layout: a 360px picker, and a 44px cell with its top at `top` in a 900px window. */
+  const layout = (top: number) => {
+    const spies = [
+      jest.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(358),
+      jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(360),
+      jest.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(358),
+      jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ top, bottom: top + 44, left: 100, right: 190, width: 90, height: 44 } as DOMRect),
+    ];
+    const height = window.innerHeight;
+    window.innerHeight = 900;
+    return () => {
+      spies.forEach((spy) => spy.mockRestore());
+      window.innerHeight = height;
+    };
+  };
+  it.each([
+    ['4px under the cell when there is room', 200, '248px'],
+    ['2px above the cell when there is no room under it, as stamped', 649, '287px'],
+  ])('opens %s', async (_where, cellTop, top) => {
+    const restore = layout(cellTop);
+    try {
+      const { dialog } = await openPicker(rock());
+      expect(dialog.style.top).toBe(top);
+    } finally {
+      restore();
+    }
+  });
+});
+
 describe('role picker on a Rock-linked role', () => {
   it('opens on the field with the people on the role, the rest of the team and the Rock link', async () => {
     const { dialog, field, cell } = await openPicker(rock());

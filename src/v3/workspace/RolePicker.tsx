@@ -12,6 +12,8 @@ import { KeyRoleSourceContext, NO_KEY_ROLE_SOURCE, localKeyRoleSource, splitName
 import { useRolePicker, type RolePerson } from './rolePicker/useRolePicker';
 
 const GAP = 4;
+/** The stamped picker sits closer to its cell when it opens above. */
+const GAP_ABOVE = 2;
 const EDGE = 8;
 const MIN_HEIGHT = 160;
 const SHEET_SHARE = 0.58;
@@ -36,11 +38,11 @@ function placePopover(pop: HTMLElement, trigger: HTMLElement) {
   const cell = trigger.getBoundingClientRect();
   const height = pop.scrollHeight + pop.offsetHeight - pop.clientHeight;
   const below = bottom - cell.bottom - GAP - EDGE;
-  const above = cell.top - viewTop - GAP - EDGE;
+  const above = cell.top - viewTop - GAP_ABOVE - EDGE;
   const up = height > below && above > below;
   const room = Math.max(MIN_HEIGHT, up ? above : below);
   const shown = Math.min(height, room);
-  const top = up ? cell.top - GAP - shown : cell.bottom + GAP;
+  const top = up ? cell.top - GAP_ABOVE - shown : cell.bottom + GAP;
   pop.style.maxHeight = `${room}px`;
   pop.style.top = `${Math.max(viewTop + EDGE, Math.min(top, bottom - EDGE - shown))}px`;
   pop.style.left = `${Math.max(viewLeft + EDGE, Math.min(cell.left, right - EDGE - pop.offsetWidth))}px`;

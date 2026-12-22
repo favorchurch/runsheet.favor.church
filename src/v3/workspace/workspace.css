@@ -1911,6 +1911,11 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   padding: var(--s2) var(--s3);
   font-size: var(--t-m);
 }
+/* the stamped hint is the browser's own grey; the app reset's lighter one is hard to read */
+.v3 .v3-rp-inp::placeholder {
+  color: revert;
+  opacity: revert;
+}
 /* 16px or more, so a phone does not zoom into the field */
 .v3 .v3-rp-sheet .v3-rp-inp {
   min-height: var(--touch);
