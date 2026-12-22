@@ -16,11 +16,14 @@ import {
 } from '../overlayHistory';
 
 const tick = () => act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+// jsdom delivers popstate on a later task, so wait for that event rather than a fixed delay.
+const nextPopState = () => new Promise<void>((resolve) => window.addEventListener('popstate', () => resolve(), { once: true }));
 const back = async () => {
+  const popped = nextPopState();
+  window.history.back();
   await act(async () => {
-    window.history.back();
+    await popped;
   });
-  await tick();
 };
 const marked = () => (window.history.state as Record<string, unknown> | null)?.[OVERLAY_KEY];
 
@@ -73,8 +76,11 @@ describe('Back closes the top overlay (issue 342)', () => {
     render(<Two />);
     fireEvent.click(screen.getByRole('button', { name: 'Open outer' }));
     const id = marked();
+    const popped = nextPopState();
     fireEvent.click(screen.getByRole('button', { name: 'Close outer' }));
-    await tick();
+    await act(async () => {
+      await popped;
+    });
     expect(marked()).toBeUndefined();
     expect(marked()).not.toBe(id);
   });
