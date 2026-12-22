@@ -47,6 +47,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
     };
     const putOut = async (): Promise<StepResult> => {
       if (!exists(state.id)) return 'gone';
+      if (ops.untouched?.(history.resolve(state.id)) === false) return 'changed';
       const taken = await ops.deleteRow({ itemId: history.resolve(state.id) });
       if (!taken) return 'later';
       state.held = taken;

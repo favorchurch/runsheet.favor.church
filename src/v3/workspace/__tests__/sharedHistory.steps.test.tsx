@@ -5,11 +5,15 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Harness, ok } from '@/v3/bulk/__fixtures__/harness';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
+import { startDrag } from '@/v3/workspace/reorderDrag';
 import { setupHistoryTests, place, row, openEditor, barButton, press, timeline, titles, retype, key, spyActions, menu, Running } from '../__fixtures__/sharedHistory';
 
 /* Issue 307, through the rendered workspace: steps that no longer match, the reordering state and the history of one service. */
 
 jest.mock('@/v3/editor/styles', () => ({}));
+// The drag itself needs layout, which jsdom has none of: a test says where the row is dropped.
+jest.mock('@/v3/workspace/reorderDrag', () => ({ ...jest.requireActual('@/v3/workspace/reorderDrag'), startDrag: jest.fn(() => ({ end: jest.fn() })) }));
 setupHistoryTests();
 
 describe('a step that no longer matches', () => {
@@ -144,9 +148,74 @@ describe('one history per service', () => {
     expect(titles()).toEqual(other);
     expect(barButton('Undo')).toBeDisabled();
     expect(barButton('Redo')).toBeDisabled();
+    expect(screen.queryByText(/Waiting for the last change/)).toBeNull();
     await key();
     await key(document.body, { shiftKey: true });
     expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
     expect(actions.addActivity).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a step on work someone else has done since', () => {
+  it('does not take out an added activity they have filled in', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(barButton('Undo')).toBeEnabled());
+    const { itemId } = (await (actions.addActivity as jest.Mock).mock.results[0].value) as { itemId: number };
+    const reload = (title: string) => {
+      const added = {
+        ...plan.activities[0],
+        id: itemId,
+        title,
+        titleText: title,
+        durationMinutes: 5,
+        songItemId: null,
+        detail: '',
+        people: plan.activities[0].people.map((cell) => ({ ...cell, names: [] })),
+        teamNotes: [],
+        fields: { [TITLE_FIELD_KEY]: title, [DURATION_FIELD_KEY]: '5' },
+      };
+      view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: [...plan.activities, added] }} actions={actions} />);
+    };
+    // The reload after the add, then one with their work.
+    reload('New activity');
+    await act(async () => undefined);
+    reload('Their offering');
+    await waitFor(() => expect(row('Their offering')).toBeInTheDocument());
+
+    await press('Undo');
+    expect(await screen.findByText('Skipped "Their offering": it was changed since.')).toBeInTheDocument();
+    expect(actions.deleteActivity).not.toHaveBeenCalled();
+    expect(row('Their offering')).toBeInTheDocument();
+  });
+});
+
+describe('a drag of several places that only partly saves', () => {
+  it('records the places that did save, so Undo takes them back', async () => {
+    const actions = spyActions();
+    const move = actions.moveActivity as jest.Mock;
+    const real = move.getMockImplementation()!;
+    let calls = 0;
+    move.mockImplementation((input) => (++calls === 3 ? Promise.resolve({ status: 'failed', reason: 'rock-error', error: 'Rock said no.' }) : real(input)));
+    timeline({ actions });
+    const before = titles();
+    menu('MC2', 'Reorder activities');
+    const grip = row('MC2').closest('li')!.querySelector('.v3-act-grip')!;
+    const down = new MouseEvent('pointerdown', { bubbles: true, cancelable: true });
+    Object.defineProperties(down, { pointerId: { value: 1 }, pointerType: { value: 'mouse' }, isPrimary: { value: true } });
+    act(() => {
+      grip.dispatchEvent(down);
+    });
+    const [{ onDrop }] = (startDrag as jest.Mock).mock.calls[0];
+    const from = place('MC2');
+    await act(async () => onDrop({ id: ACT.mc2, from, to: from - 3, visualTop: 0, velocity: 0, scale: 1 }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
+    expect(place('MC2')).toBe(from - 2);
+    await reorderPress('Done');
+
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
   });
 });

@@ -35,7 +35,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
-import { cellWriter, fieldName, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
+import { cellWriter, fieldName, readsAsOneOf, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { detailColumnKey } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
@@ -646,6 +646,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
   // Titles seen this visit, so a skipped step can name an activity that is gone.
   for (const row of shownRows) visit.titles.set(row.id, activityLabel(row));
+  for (const row of plan.activities) {
+    const made = visit.added.get(row.id);
+    if (made && !made.reloaded) visit.added.set(row.id, { versions: [...made.versions, row], reloaded: true });
+  }
 
   // T21: the Earlier band and the campus time line of a running service (13.2), by planned times.
   const clock = live?.clock ?? null;
@@ -842,16 +846,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     announce(title ? `${done}: ${title}` : done);
     if (walk.applied) setReveal({ id: history.resolve(walk.applied.id) });
   };
-  refusedRef.current = ({ way, id, field, kept, error }) => {
+  refusedRef.current = ({ way, id, field, kept, changed, error }) => {
     // A save answering after the service changed says nothing on the other one.
     if (channelRef.current !== visit.channelId) return;
+    if (changed) return fail(skippedMessage({ about: { id, field: fieldName(plan.columns, field) }, reason: 'changed' }, titleOf(id)));
     // The row may still show the undone title when this is said: the one it keeps names it.
     const title = field === TITLE_FIELD_KEY ? kept : titleOf(id);
     const what = title ? `"${title}"` : 'a change';
     fail(`Could not ${way} ${what} (${fieldName(plan.columns, field)}). ${error ?? 'Rock refused it.'}`);
   };
   const editorIsSheet = () =>
-    editingId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);
+    announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);
   const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: editorIsSheet });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
@@ -988,7 +993,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
+    const made = blankActivity(plan, id);
+    putIn(id, made);
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
     commands?.added(id);
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
@@ -1001,8 +1008,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * Keeps what an activity shows as it is taken out, values still on this device included, so bringing it back
    * shows and saves all of them.
    */
-  const keepRemoved = (snapshot: ActivitySnapshot, activity: PlanActivity) =>
+  const keepRemoved = (snapshot: ActivitySnapshot, activity: PlanActivity) => {
     visit.removed.set(snapshot, keptValues(activity, props.fieldSync?.getSnapshot(), plan));
+    // A restore that got no answer may have made this activity. Its step then knows it by this id, so it
+    // never makes a second one once this one has been taken out and brought back.
+    for (const { heldUntil, before, from } of visit.restores.values()) {
+      if (heldUntil > 0 && !before.has(activity.id) && activity.fields[TITLE_FIELD_KEY] === from.fields[TITLE_FIELD_KEY]) history.alias(history.resolve(from.id), activity.id);
+    }
+  };
+
+  /** Notes how an activity this visit puts in reads, so a step never takes out one someone else has worked on since. */
+  const putIn = (id: number, ...versions: PlanActivity[]) => visit.added.set(id, { versions, reloaded: false });
+  const untouched = (id: number) => {
+    const made = visit.added.get(id);
+    const activity = rowsRef.current.find((row) => row.id === id);
+    if (!made || !activity) return true;
+    const { fieldSync, columns, songs: named } = cells.current;
+    const snapshot = fieldSync?.getSnapshot() ?? { entries: new Map(), lastSavedAt: null, online: true };
+    return readsAsOneOf(activity, made.versions, { snapshot, columns, songs: named });
+  };
 
   /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
   const dropRow = async (id: number): Promise<ActivitySnapshot | null> => {
@@ -1025,7 +1049,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const name = label(removed.activity);
     // One key until Rock has answered: sent again, it finds the activity the first call made. A call with no
     // answer may still be writing, so nothing more is sent for a while.
-    const attempt = visit.restores.get(snapshot) ?? { key: newOpId(), heldUntil: 0 };
+    const attempt = visit.restores.get(snapshot) ?? { key: newOpId(), heldUntil: 0, before: new Set(rowsRef.current.map((row) => row.id)), from: removed.activity };
     visit.restores.set(snapshot, attempt);
     if (Date.now() < attempt.heldUntil) {
       rowFailure();
@@ -1041,6 +1065,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     visit.restores.delete(snapshot);
     const id = result.itemId as number;
     const restored = { ...removed.activity, id };
+    // It reads as it was, with or without the values still to be saved.
+    putIn(id, restored, { ...restored, fields: { ...restored.fields, ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) } });
     apply((prev) => {
       if (has(prev, id)) return prev;
       const after = snapshot.afterItemId;
@@ -1059,7 +1085,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const result = await write(() => actions!.addActivity({ afterItemId, title, durationMinutes }), 'Could not add an activity.', { row: true });
     if (!result || !('itemId' in result)) return null;
     const id = result.itemId as number;
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id, title, durationMinutes))));
+    const made = blankActivity(plan, id, title, durationMinutes);
+    putIn(id, made);
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
     // Open on the Timeline, as an activity added there is.
     setExpanded((prev) => new Set(prev).add(id));
     actions?.refresh?.();
@@ -1079,8 +1107,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   // Row changes are applied long after the render that asked for them (a step of Undo): they use the latest render's functions.
-  const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack });
-  rowWork.current = { insertRow, moveRow, dropRow, bringBack };
+  const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack, untouched });
+  rowWork.current = { insertRow, moveRow, dropRow, bringBack, untouched };
   /** The typed row operations (issue 351): each wraps one structural action, on this visit's service only. */
   const bulkRows = useMemo<BulkRowOperations | undefined>(() => {
     if (!actions) return undefined;
@@ -1093,6 +1121,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       refresh: () => actions.refresh?.(),
       hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
       neighbour: (itemId, direction) => neighbourId(rowsRef.current, itemId, direction),
+      untouched: (itemId) => rowWork.current.untouched(itemId),
     };
   }, [actions, visit]);
   const commands = useMemo(() => (bulkRows ? createRowCommands(bulkRows, history) : null), [bulkRows, history]);
@@ -1127,7 +1156,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })), { copy: { id, of: activity.id } });
+    const copy = { ...activity, id };
+    putIn(id, copy);
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, copy)), { copy: { id, of: activity.id } });
     commands?.added(id);
     pendingFocus.current = id;
     setToast({ message: `"${label(activity)}" duplicated.` });
@@ -1161,7 +1192,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     focusRestored.current = true;
     const walk = await history.undoStep(step);
     focusRestored.current = false;
-    if (!walk) return;
+    if (!walk || channelRef.current !== visit.channelId) return;
     report(walk, 'undo');
     if (walk.outcome === 'done') setToast((current) => (current?.undo === step ? null : current));
   };

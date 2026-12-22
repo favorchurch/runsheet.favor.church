@@ -49,6 +49,19 @@ describe('the keys in the Timeline', () => {
     expect(row('Message')).toBeInTheDocument();
   });
 
+  it('work again once a reload has taken the activity of an editor shown as a sheet', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} />);
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    openEditor('MC1');
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: plan.activities.filter((a) => a.titleText !== 'MC1') }} />);
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity' })).toBeNull());
+    expect(await key()).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+  });
+
   it('work beside the editor from 1180, outside its text fields', async () => {
     wide();
     await retitled({ services: { searchPeople: async () => [], searchSongs: async () => [] } });

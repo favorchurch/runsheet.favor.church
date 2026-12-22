@@ -236,6 +236,8 @@ export function useReorder(params: UseReorderParams) {
           return activity ? p.current.label(activity) : 'activity';
         })();
         if (!saved) {
+          // The places that did save stay a step of their own.
+          if (step.move && step.move.passed.length > 0 && step.service === p.current.serviceKey) standing.current.push(step.move);
           failed = true;
           takeNext.current = true;
           queue.current = [];
@@ -253,9 +255,10 @@ export function useReorder(params: UseReorderParams) {
         if (step.move) {
           step.move.passed.push(beside);
           if (step.last) standing.current.push(step.move);
-        } else if (step.last) {
+        } else {
+          // Each place taken back leaves the move it undoes, so one only half taken back keeps the rest.
           const at = standing.current.map((move) => move.id).lastIndexOf(step.id);
-          if (at >= 0) standing.current.splice(at, 1);
+          if (at >= 0 && (standing.current[at].passed.pop(), standing.current[at].passed.length === 0)) standing.current.splice(at, 1);
         }
         // The plan follows one confirmed step, so the next step starts from the order it expects.
         flushSync(() => {

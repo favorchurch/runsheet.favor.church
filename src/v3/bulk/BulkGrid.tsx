@@ -543,9 +543,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     // Each cell must still hold what the step left there; one changed since makes the whole step stale.
     const apply = (values: string[], expected: string[]): StepResult => {
       const holds = keys.map((key, i) => history.cellHolds(activity.id, key, expected[i]));
-      const stale = (['later', 'gone'] as const).find((result) => holds.includes(result)) ?? holds.find((result) => result !== true);
+      // A cell already back (Rock refused one of the others) is left as it is.
+      const there = keys.map((key, i) => holds[i] !== true && history.cellHolds(activity.id, key, values[i]) === true);
+      const stale = (['later', 'gone'] as const).find((result) => holds.includes(result)) ?? holds.find((result, i) => result !== true && !there[i]);
       if (stale !== undefined) return stale;
-      const results = keys.map((key, i) => history.writeCell(activity.id, key, values[i]));
+      if (there.every(Boolean)) return 'changed';
+      const results = keys.flatMap((key, i) => (there[i] ? [] : [history.writeCell(activity.id, key, values[i])]));
       return results.find((result) => result !== true) ?? true;
     };
     history.seal();

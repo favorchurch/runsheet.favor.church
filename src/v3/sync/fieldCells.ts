@@ -55,6 +55,15 @@ function sameFor(source: CellSource, key: string): (a: string, b: string) => boo
   return key !== TITLE_FIELD_KEY && source.columns.some((column) => column.key === key && column.kind === 'richText') ? sameRichValue : Object.is;
 }
 
+/** Whether every field the person sees on `activity` reads as it does in one of `versions` of it. */
+export function readsAsOneOf(activity: PlanActivity, versions: readonly PlanActivity[], source: CellSource): boolean {
+  const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...source.columns.map((column) => column.key)];
+  return keys.every((key) => {
+    const now = cellValue(activity, key, source);
+    return versions.some((version) => sameFor(source, key)(now, baseCellValue(version, key, source)));
+  });
+}
+
 /** The field's name as the toast says it. */
 export function fieldName(columns: CellSource['columns'], key: string): string {
   if (key === TITLE_FIELD_KEY) return 'Title';
@@ -81,31 +90,49 @@ export function recordCellChange(history: TableHistory, activity: PlanActivity, 
 }
 
 /** The field save engine a step writes through. */
-export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe'>;
+export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe' | 'resend'>;
 
-/** A step's save Rock refused. */
+/** A step's save Rock did not take. */
 export interface RefusedStep {
   way: 'undo' | 'redo';
   id: number;
   field: string;
   /** The value the field keeps. */
   kept: string;
+  /** Someone else had changed the field: the step is dropped, not kept to be tried again. */
+  changed?: boolean;
   error?: string;
 }
 
 /**
  * Watches the save of a value a step wrote. Refused, the field goes back to what it held and the step back
- * to where it was: nothing reads as done, and the person can ask again.
+ * to where it was: nothing reads as done, and the person can ask again. Answered with someone else's value,
+ * the step leaves the history.
  */
 function watchStep(history: TableHistory, sync: CellSync, id: number, key: string, value: string, before: string, refused: (step: RefusedStep) => void): void {
   const step = history.pending();
   if (!step) return;
+  const field = fieldKey(id, key);
+  let sent = false;
   const stop = sync.subscribe(() => {
-    const entry = sync.getSnapshot().entries.get(fieldKey(id, key));
-    if (entry && entry.value === value && (entry.state === 'pending' || entry.state === 'saving')) return;
+    const entry = sync.getSnapshot().entries.get(field);
+    if (entry?.value === value) {
+      if (entry.state === 'saving') sent = true;
+      if (entry.state === 'pending' || entry.state === 'saving') return;
+      // The failure of a save that was in flight when the step was applied: the step's own value is still to go.
+      if (entry.state === 'failed' && !sent && sync.resend) return sync.resend(field, value, before);
+    }
     stop();
-    if (entry?.state !== 'failed' || entry.value !== value) return;
-    sync.edit(id, key, before, entry.loaded);
+    if (entry?.value !== value) return;
+    if (entry.state === 'conflict') {
+      step.drop();
+      refused({ way: step.way, id, field: key, kept: value, changed: true });
+      return;
+    }
+    if (entry.state !== 'failed') return;
+    // With no answer the step's value may have landed: the old one is sent too, so Rock ends with what shows.
+    if (entry.unreachable && sync.resend) sync.resend(field, before, value);
+    else sync.edit(id, key, before, entry.loaded);
     step.putBack();
     refused({ way: step.way, id, field: key, kept: before, error: entry.error });
   });

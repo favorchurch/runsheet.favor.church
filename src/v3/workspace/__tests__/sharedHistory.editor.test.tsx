@@ -190,3 +190,100 @@ describe('Compare', () => {
     await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'Sermon' })));
   });
 });
+
+/** Retitles Sermon to Message in the Timeline, over `save`, and returns what was sent. */
+function retitled(save: jest.Mock) {
+  render(<Harness initial={{ layout: 'timeline' }} save={save} />);
+  openEditor('Sermon');
+  act(() => field('Title').focus());
+  fireEvent.change(field('Title'), { target: { value: 'Message' } });
+  return () => save.mock.calls.map(([request]: [FieldSaveRequest]) => [request.baseValue, request.value]);
+}
+
+const answerLater = () => {
+  let answer!: (result: unknown) => void;
+  const promise = new Promise((resolve) => (answer = resolve));
+  return { promise, answer };
+};
+
+describe('a step whose save goes wrong', () => {
+  it('sends the old value again when the step gets no answer, since it may have landed', async () => {
+    const save = jest.fn(ok);
+    const sent = retitled(save);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    save.mockImplementationOnce(async () => {
+      throw new Error('network');
+    });
+
+    await press('Undo');
+    expect(await screen.findByText('Could not undo "Message" (Title). Could not reach the server.')).toBeInTheDocument();
+    await waitFor(() => expect(sent()).toEqual([['Sermon', 'Message'], ['Message', 'Sermon'], ['Sermon', 'Message']]));
+    expect(field('Title')).toHaveValue('Message');
+    expect(barButton('Undo')).toBeEnabled();
+  });
+
+  it('does not take the failure of the save still in flight as the refusal of the undo', async () => {
+    const first = answerLater();
+    const save = jest.fn(ok);
+    save.mockImplementationOnce(() => first.promise as ReturnType<typeof ok>);
+    const sent = retitled(save);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+
+    await press('Undo');
+    await act(async () => first.answer({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
+    await waitFor(() => expect(sent()).toEqual([['Sermon', 'Message'], ['Message', 'Sermon']]));
+    expect(screen.queryByText(/Could not undo/)).toBeNull();
+    expect(field('Title')).toHaveValue('Sermon');
+    expect(barButton('Redo')).toBeEnabled();
+  });
+
+  it('drops the step Rock answers with someone else\'s value, and says it was changed since', async () => {
+    const save = jest.fn(ok);
+    const sent = retitled(save);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    save.mockImplementationOnce(async (request) => ({ status: 'conflict', itemId: request.itemId, field: request.field, theirs: 'Theirs', by: null }) as never);
+
+    await press('Undo');
+    expect(await screen.findByText(/^Skipped .*\(Title\): it was changed since\.$/)).toBeInTheDocument();
+    expect(sent()[1]).toEqual(['Message', 'Sermon']);
+    expect(barButton('Undo')).toBeDisabled();
+    expect(barButton('Redo')).toBeDisabled();
+  });
+});
+
+/** The fixture with a second person column and every stored value in `fields`, as Rock loads it. */
+function twoRoles() {
+  const base = fixturePlan({ canEdit: true });
+  return {
+    ...base,
+    columns: [...base.columns, { key: 'HOST', name: 'Host', kind: 'person' as const }],
+    activities: base.activities.map((activity, index) => {
+      const people = [...activity.people, { key: 'HOST', label: 'Host', names: index === 0 ? ['Hannah Lim'] : [] }];
+      return { ...activity, people, fields: { ...activity.fields, ...Object.fromEntries(people.map((cell) => [cell.key, cell.names.join(', ')])) } };
+    }),
+  };
+}
+
+describe('a step of two fields Rock refuses one of', () => {
+  it('can be asked for again, and puts back the one it refused', async () => {
+    let refuse = false;
+    const save = jest.fn(async (request: FieldSaveRequest) =>
+      refuse && request.field === 'HOST' ? { status: 'failed' as const, reason: 'rock-error' as const, error: 'Failed to save changes to Rock.' } : ok(request),
+    );
+    render(<Harness plan={twoRoles()} save={save} />);
+    const people = () => screen.getByRole('table', { name: 'Bulk edit grid' }).querySelector('[data-cell="0:2"]') as HTMLElement;
+    const held = people().textContent;
+    fireEvent.click(people());
+    fireEvent.keyDown(people(), { key: 'Delete' });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+
+    refuse = true;
+    await press('Undo');
+    expect(await screen.findByText(/^Could not undo .*\(Host\)/)).toBeInTheDocument();
+    refuse = false;
+    await press('Undo');
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'HOST', value: 'Hannah Lim' })));
+    await waitFor(() => expect(people()).toHaveTextContent(held!));
+    expect(screen.queryByText(/Skipped/)).toBeNull();
+  });
+});

@@ -166,9 +166,10 @@ export class TableHistory {
 
   /**
    * Asked by a writer while a step is applied, for a write Rock may still refuse: `putBack` then returns that
-   * step to where it was, so it is not lost or counted as done. Null outside a press of Undo or Redo.
+   * step to where it was, so it is not lost or counted as done, and `drop` takes out one that no longer
+   * matches. Null outside a press of Undo or Redo.
    */
-  pending(): { way: 'undo' | 'redo'; putBack: () => void } | null {
+  pending(): { way: 'undo' | 'redo'; putBack: () => void; drop: () => void } | null {
     const current = this.applying;
     if (!current) return null;
     const { entry, way } = current;
@@ -179,6 +180,14 @@ export class TableHistory {
         const at = from.lastIndexOf(entry);
         if (at >= 0) from.splice(at, 1);
         if (!to.includes(entry)) to.push(entry);
+        this.open = null;
+        this.changed();
+      },
+      drop: () => {
+        for (const list of [this.past, this.future]) {
+          const at = list.lastIndexOf(entry);
+          if (at >= 0) list.splice(at, 1);
+        }
         this.open = null;
         this.changed();
       },

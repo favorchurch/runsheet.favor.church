@@ -122,6 +122,53 @@ describe('undoing a delete', () => {
     expect(restore.mock.calls[2][0].requestKey).not.toBe(restore.mock.calls[0][0].requestKey);
   });
 
+  it('never makes a second copy once the activity an unanswered restore made has been deleted too', async () => {
+    const actions = spyActions();
+    const restore = actions.restoreActivity as jest.Mock;
+    const real = restore.getMockImplementation()!;
+    const made = new Map<string, { itemId: number }>();
+    // Rock: the request key finds the activity it made only while that activity is there.
+    const gone = new Set<number>();
+    const remove = (actions.deleteActivity as jest.Mock).getMockImplementation()!;
+    (actions.deleteActivity as jest.Mock).mockImplementation((input: { itemId: number }) => {
+      gone.add(input.itemId);
+      return remove(input);
+    });
+    const rock = async (input: { requestKey: string }) => {
+      const found = made.get(input.requestKey);
+      if (!found || gone.has(found.itemId)) made.set(input.requestKey, await real(input));
+      return made.get(input.requestKey)!;
+    };
+    restore.mockImplementation(rock);
+    const plan = fixturePlan({ canEdit: true });
+    const mc2 = plan.activities.find((a) => a.id === ACT.mc2)!;
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    restore.mockImplementationOnce(async (input) => {
+      await rock(input);
+      throw new Error('network');
+    });
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    await press('Undo');
+    await screen.findByText('Could not bring back "MC2". It could not be confirmed. Reloading from Rock.');
+
+    // The reload shows what that call made, and the planner deletes it too.
+    const [{ itemId }] = [...made.values()];
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: [...plan.activities.filter((a) => a.id !== ACT.mc2), { ...mc2, id: itemId }] }} actions={actions} />);
+    await waitFor(() => expect(place('MC2')).toBeGreaterThan(-1));
+    menuDelete('MC2');
+    await waitFor(() => expect(place('MC2')).toBe(-1));
+
+    clock.mockReturnValue(now + 11_000);
+    await press('Undo');
+    await waitFor(() => expect(place('MC2')).toBeGreaterThan(-1));
+    await press('Undo');
+    expect(titles().filter((title) => title === 'MC2')).toHaveLength(1);
+    expect(restore).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the step when Rock refuses to bring the activity back, and says why', async () => {
     const actions = spyActions();
     (actions.restoreActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });

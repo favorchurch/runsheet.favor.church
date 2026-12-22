@@ -21,12 +21,17 @@ export interface Visit {
   /** Activity titles seen, by id. */
   titles: Map<number, string>;
   removed: WeakMap<ActivitySnapshot, RemovedActivity>;
-  /** Restores Rock has not answered for: the key to send again, and when it may be sent. */
-  restores: WeakMap<ActivitySnapshot, { key: string; heldUntil: number }>;
+  /**
+   * Restores Rock has not answered for: the key to send again, when it may be sent, and what the runsheet
+   * held when it was first sent, to know the activity it may have made.
+   */
+  restores: Map<ActivitySnapshot, { key: string; heldUntil: number; before: ReadonlySet<number>; from: PlanActivity }>;
+  /** How the activities this visit put in read: as they were put in, and as a reload first showed them. */
+  added: Map<number, { versions: PlanActivity[]; reloaded: boolean }>;
 }
 
 export function createVisit(channelId: number): Visit {
-  return { channelId, history: createTableHistory(), titles: new Map(), removed: new WeakMap(), restores: new WeakMap() };
+  return { channelId, history: createTableHistory(), titles: new Map(), removed: new WeakMap(), restores: new Map(), added: new Map() };
 }
 
 export function keptValues(

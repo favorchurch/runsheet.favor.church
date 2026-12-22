@@ -59,6 +59,8 @@ export function useBulkUndo(
   toolsRef.current = tools;
   const reportRef = useRef(report);
   reportRef.current = report;
+  const historyRef = useRef(history);
+  historyRef.current = history;
   const keysRef = useRef(keys);
   keysRef.current = keys;
 
@@ -76,7 +78,8 @@ export function useBulkUndo(
       if (!(way === 'undo' ? history.canUndo : history.canRedo)) return;
       // The table step may change the cell that is open: it closes first, its text kept.
       if (open && !open.closeCell()) return;
-      void history.step(way).then((walk) => reportRef.current?.(walk, way));
+      // A walk that ends after another service took over says nothing there.
+      void history.step(way).then((walk) => historyRef.current === history && reportRef.current?.(walk, way));
     },
     [history],
   );

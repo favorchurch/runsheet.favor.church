@@ -71,6 +71,11 @@ export interface BulkRowOperations {
   hasRow(itemId: number): boolean;
   /** The activity directly above or below this one now: a move is taken back only while it has not moved again. */
   neighbour(itemId: number, direction: MoveDirection): number | undefined;
+  /**
+   * False when an activity this visit put in reads differently now: someone else has worked on it, so a step
+   * does not take it out.
+   */
+  untouched?(itemId: number): boolean;
 }
 
 /** What the workspace hands the bulk grid it renders. */
