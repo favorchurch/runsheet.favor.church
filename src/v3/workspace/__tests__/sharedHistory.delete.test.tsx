@@ -195,6 +195,36 @@ describe('undoing a delete', () => {
     expect(restore.mock.calls[1][0].requestKey).toBe(restore.mock.calls[0][0].requestKey);
   });
 
+  it('does not take a later activity of that title for one a restore Rock refused had made', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const mc2 = plan.activities.find((a) => a.id === ACT.mc2)!;
+    const actions = spyActions(plan);
+    const restore = actions.restoreActivity as jest.Mock;
+    restore.mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    const count = () => titles().filter((title) => title === 'MC2').length;
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    await press('Undo');
+    await screen.findByText('Could not bring back "MC2". Failed to save changes to Rock.');
+
+    // Someone else's activity of the same title arrives, and the planner deletes it.
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: [...plan.activities.filter((a) => a.id !== ACT.mc2), { ...mc2, id: 999_999 }] }} actions={actions} />);
+    await waitFor(() => expect(count()).toBe(1));
+    menuDelete('MC2');
+    await waitFor(() => expect(count()).toBe(0));
+
+    clock.mockReturnValue(now + 11_000);
+    await press('Undo');
+    await waitFor(() => expect(count()).toBe(1));
+    await press('Undo');
+    await waitFor(() => expect(count()).toBe(2));
+    expect(restore).toHaveBeenCalledTimes(3);
+    expect(restore.mock.calls[2][0].requestKey).toBe(restore.mock.calls[0][0].requestKey);
+  });
+
   it('keeps the step when the restore is rejected, and sends it again at once', async () => {
     const actions = spyActions();
     const restore = actions.restoreActivity as jest.Mock;

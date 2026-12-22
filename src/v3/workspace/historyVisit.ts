@@ -23,9 +23,10 @@ export interface Visit {
   removed: WeakMap<ActivitySnapshot, RemovedActivity>;
   /**
    * Restores Rock has not answered for: the key to send again, when it may be sent, and what the runsheet
-   * held when it was first sent, to know the activity it may have made.
+   * held when it was first sent, to know the activity it may have made. `unanswered` once a call got no
+   * answer at all: an answered failure also holds the key, but is not taken to have left an activity.
    */
-  restores: Map<ActivitySnapshot, { key: string; heldUntil: number; before: ReadonlySet<number>; from: PlanActivity }>;
+  restores: Map<ActivitySnapshot, { key: string; heldUntil: number; unanswered?: boolean; before: ReadonlySet<number>; from: PlanActivity }>;
   /** How the activities this visit put in read: as they were put in, and as a reload first showed them. */
   added: Map<number, { versions: PlanActivity[]; reloaded: boolean }>;
 }

@@ -30,6 +30,8 @@ What can still remain:
 - An incomplete activity, when Rock refuses a field and also refuses to take the row out, or the server stops, or the answer to the create was lost, and nobody sends the restore again.
 - Two copies, when two calls both reach Rock before either has created the row. The client waits about 10 s and sends one at a time.
 - A field save or a removal that Rock answers late, after the call has given up. If Rock carries out a removal only after a retry has already finished that row, the activity goes again, and the plan shows it gone at the next refresh.
+- After Rock answers a restore with an error, the workspace does not guess whether an activity it shows later is the one that call made. If someone deletes that activity by hand, brings it back with Undo and then undoes the first delete too, there are two rows.
+- No "Restored activity" entry in the change log, when Rock stored the finished mark, its answer was lost and the row could not be read back.
 - A value someone cleared on the unfinished activity is filled in again by the retry.
 - A first call still running can remove the row in the instant between reading it as unfinished and the retry marking it done. Rock has no conditional delete.
 - If someone deletes an unfinished activity by hand, brings it back with Undo and then undoes the first delete too, there are two rows.

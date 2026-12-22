@@ -1012,8 +1012,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     visit.removed.set(snapshot, keptValues(activity, props.fieldSync?.getSnapshot(), plan));
     // A restore that got no answer may have made this activity. Its step then knows it by this id, so it
     // never makes a second one once this one has been taken out and brought back.
-    for (const { heldUntil, before, from } of visit.restores.values()) {
-      if (heldUntil > 0 && !before.has(activity.id) && activity.fields[TITLE_FIELD_KEY] === from.fields[TITLE_FIELD_KEY]) history.alias(history.resolve(from.id), activity.id);
+    for (const { unanswered, before, from } of visit.restores.values()) {
+      if (unanswered && !before.has(activity.id) && activity.fields[TITLE_FIELD_KEY] === from.fields[TITLE_FIELD_KEY]) history.alias(history.resolve(from.id), activity.id);
     }
   };
 
@@ -1064,7 +1064,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         return answer;
       },
       `Could not bring back "${name}".`,
-      { row: bulkRef.current, unconfirmed: hold },
+      {
+        row: bulkRef.current,
+        unconfirmed: () => {
+          attempt.unanswered = true;
+          hold();
+        },
+      },
     );
     if (!result || !('itemId' in result)) return null;
     visit.restores.delete(snapshot);
