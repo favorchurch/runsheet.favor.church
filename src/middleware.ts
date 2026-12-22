@@ -1,3 +1,4 @@
+import { isChannelId } from '@/app/legacy-link/channelId';
 import {
   APP_MAJOR_VERSION_COOKIE,
   CURRENT_APP_MAJOR_VERSION,
@@ -48,6 +49,16 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
   return NextResponse.redirect(redirectUrl, 307);
 }
 
+/** The legacy runsheet page for a one-part channel-id address (/248), or null for any other path. */
+function legacyLinkUrl(req: NextRequest): URL | null {
+  const channelId = req.nextUrl.pathname.slice(1);
+  if (!isChannelId(channelId)) return null;
+
+  const url = req.nextUrl.clone();
+  url.pathname = `/legacy-link/${channelId}`;
+  return url;
+}
+
 export function middleware(req: NextRequest) {
   // This middleware performs no authentication or authorization; authentication
   // and route access gates are enforced by page components and server actions via
@@ -76,7 +87,12 @@ export function middleware(req: NextRequest) {
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  // A one-part channel id is a legacy runsheet link. It is rewritten, not redirected, to the page that sends
+  // it on to /services/[channelId], so the address in the browser stays the one the person typed.
+  const legacyUrl = legacyLinkUrl(req);
+  const response = legacyUrl
+    ? NextResponse.rewrite(legacyUrl, { request: { headers: requestHeaders } })
+    : NextResponse.next({ request: { headers: requestHeaders } });
   // Only when the browser lacks the current value. A Set-Cookie on every response made Next treat each
   // server action as one that changed cookies: its answer carried a fresh render of the page and the
   // client dropped its router cache, so Home re-ran its mount effects and looped.
