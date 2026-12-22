@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import { DEFAULT_LOOK, LOOKS, LOOK_KEY, LOOK_NAMES, lookBoot, parseLook } from '../look';
+import { applyLook } from '../useLook';
 
 const COLORS = { green: '#aa0001', classic: '#bb0002' };
 const html = () => document.documentElement;
@@ -77,10 +78,10 @@ describe('LOOK boot script (before paint)', () => {
   it('follows a look picked later, in either direction, without a reload', async () => {
     addMeta(COLORS.green);
     boot(undefined);
-    html().setAttribute('data-look', 'classic');
+    applyLook('classic');
     await flush();
     expect(metas()[0].content).toBe(COLORS.classic);
-    html().removeAttribute('data-look');
+    applyLook('green');
     await flush();
     expect(metas()[0].content).toBe(COLORS.green);
   });
