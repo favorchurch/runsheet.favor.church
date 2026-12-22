@@ -323,10 +323,35 @@ describe('rockSyncRosterRole', () => {
         .mockResolvedValueOnce(ids.map((id) => ({ Id: id * 100, PersonId: id })) as any)
         .mockResolvedValueOnce(ids.map((id) => ({ Id: id, NickName: `P${id}`, LastName: 'X' })) as any);
 
+    /** One readTeamMembers read: the role's Rock team is these people. */
+    const teamRead = (ids: number[]) =>
+      jest.mocked(rockGet)
+        .mockResolvedValueOnce(ids.map((id) => ({ Id: id, PersonId: id })) as any)
+        .mockResolvedValueOnce(ids.map((id) => ({ Id: id, NickName: `P${id}`, LastName: 'X' })) as any);
+
+    it('refuses a direct add of someone outside the role\'s Rock team, with no Rock write', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([] as any);
+      teamRead([10, 30]);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op: 'add', personId: 20 },
+      });
+
+      expect(res).toEqual({ success: false, people: [], error: "Only members of this role's Rock team can be added to it." });
+      expect(mockRockGet.mock.calls.some(([path]) => path === '/GroupMembers')).toBe(true);
+      expect(mockRockPut).not.toHaveBeenCalled();
+      expect(rockPost).not.toHaveBeenCalled();
+    });
+
     it('adds one person and leaves the people already on the role untouched', async () => {
       groupReads();
       occupantsRead([10, 30]);
       jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      teamRead([10, 20, 30]);
       occupantsRead([10, 20, 30]);
       mockRockPut.mockResolvedValue({} as any);
 

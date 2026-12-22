@@ -16,6 +16,7 @@ import {
   fetchRosterOccupants,
   fetchRosterScheduleMap,
 } from '@/server-actions/internal/rockRosterQueries';
+import { readTeamMembers } from '@/server-actions/v3/keyRoles/roleRock';
 
 export interface RockSyncRosterRoleResult {
   success: boolean;
@@ -144,6 +145,10 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
       : (input.personIds as number[]);
     const plan = planRosterSlots(occupants, personIds, usableLocationIds);
     if (plan.error) return fail(plan.error);
+    // This action can be called directly, so the team rule holds here and not only in changeKeyRole.
+    if (change?.op === 'add' && !(await readTeamMembers(role)).some((m) => m.personId === change.personId)) {
+      return fail("Only members of this role's Rock team can be added to it.");
+    }
 
     // Removals first, so a swap frees the slot before it is refilled.
     for (const attendanceId of plan.removes) {
