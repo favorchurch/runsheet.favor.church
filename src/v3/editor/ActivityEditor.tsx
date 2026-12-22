@@ -1,7 +1,7 @@
 'use client';
 
 import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
 import {
@@ -11,6 +11,9 @@ import {
   type PlanActivity,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { HistoryContext } from '@/v3/bulk/history/historyContext';
+import type { TableHistory } from '@/v3/bulk/history/tableHistory';
+import { recordCellChange } from '@/v3/sync/fieldCells';
 import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
@@ -45,6 +48,31 @@ export interface ActivityEditorProps {
 }
 
 /**
+ * Issue 307: one visit to one field is one step of Undo. The step ends when the focus or a press moves to
+ * another field or out of the fields, and when the editor closes or shows another activity.
+ */
+function useFieldVisits(history: TableHistory | null, sectionRef: RefObject<HTMLElement | null>, activityId: number) {
+  useEffect(() => {
+    if (!history) return;
+    let current: string | null = null;
+    const visit = (event: Event) => {
+      const target = event.target instanceof Element ? event.target.closest('[data-ed-field]') : null;
+      const field = target && sectionRef.current?.contains(target) ? target.getAttribute('data-ed-field') : null;
+      if (field === current) return;
+      current = field;
+      history.seal();
+    };
+    document.addEventListener('focusin', visit, true);
+    document.addEventListener('pointerdown', visit, true);
+    return () => {
+      document.removeEventListener('focusin', visit, true);
+      document.removeEventListener('pointerdown', visit, true);
+      history.seal();
+    };
+  }, [history, sectionRef, activityId]);
+}
+
+/**
  * The activity editor (SPEC "Editing", M21, T02, T04, D06): title, duration stepper with direct
  * entry and the ripple in place, people from Rock, detail with the formatting bar, the song and the
  * team notes. Every change saves as it is typed; there is no Save or Publish button. Each field says
@@ -60,11 +88,16 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
   const detailKey = detailColumnKey(plan.columns);
 
   useEffect(() => headingRef.current?.focus(), [activity.id]);
+  const history = useContext(HistoryContext);
+  useFieldVisits(history, sectionRef, activity.id);
 
   const entryOf = (key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   /** The stored value now on screen: the local one while it applies, else the plan's. */
   const valueOf = (key: string): string => shownValue(entryOf(key), activity, key, detailKey);
-  const edit = (key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+  const edit = (key: string, value: string) => {
+    if (history) recordCellChange(history, activity, key, value, { snapshot, columns: plan.columns, songs: { [activity.id]: songs } });
+    sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+  };
   const status = (key: string) => <FieldStatus mark={fieldMark(entryOf(key))} />;
   const conflict = (key: string, label: string) => {
     const entry = entryOf(key);
@@ -129,7 +162,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
           {conflict(DURATION_FIELD_KEY, 'Duration')}
 
           {people.map((cell) => (
-            <div key={cell.key} className="v3-field">
+            <div key={cell.key} className="v3-field" data-ed-field={cell.key}>
               <PeopleField
                 label={people.length > 1 ? cell.label : 'People'}
                 value={valueOf(cell.key)}
@@ -143,7 +176,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
           ))}
 
           {detailKey ? (
-            <div className="v3-field">
+            <div className="v3-field" data-ed-field={detailKey}>
               <div className="v3-lab">
                 <span id={`${ids}-detail`}>{detailLabel}</span>
                 {status(detailKey)}
@@ -153,7 +186,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
             </div>
           ) : null}
 
-          <div className="v3-field">
+          <div className="v3-field" data-ed-field={SONG_FIELD_KEY}>
             <SongField
               songs={songs}
               songItemId={activity.songItemId}
@@ -173,7 +206,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
             <>
               <h3 className="v3-ed-sub">Team notes</h3>
               {notes.map((note) => (
-                <div key={note.key} className="v3-field">
+                <div key={note.key} className="v3-field" data-ed-field={note.key}>
                   <div className="v3-lab">
                     <span>{note.label}</span>
                     {status(note.key)}
@@ -211,7 +244,7 @@ function TitleField({
   const [draft, setDraft] = useTitleDraft(titleText);
   const errorId = `${id}-err`;
   return (
-    <div className="v3-field">
+    <div className="v3-field" data-ed-field={TITLE_FIELD_KEY}>
       <div className="v3-lab">
         <label htmlFor={id}>Title</label>
         {status}
@@ -260,7 +293,7 @@ function DurationField({
   const rippleId = `${id}-ripple`;
   const errorId = `${id}-err`;
   return (
-    <div className="v3-field">
+    <div className="v3-field" data-ed-field={DURATION_FIELD_KEY}>
       <div className="v3-lab">
         <label htmlFor={id}>Duration</label>
         {status}

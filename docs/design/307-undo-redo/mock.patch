@@ -1,0 +1,28 @@
+diff --git a/src/v3/workspace/ServiceWorkspace.tsx b/src/v3/workspace/ServiceWorkspace.tsx
+index 8dea5f63..897d16a1 100644
+--- a/src/v3/workspace/ServiceWorkspace.tsx
++++ b/src/v3/workspace/ServiceWorkspace.tsx
+@@ -778,7 +778,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+     [viewId, gridNow, elapsed, offline, history, zoom],
+   );
+   // Compare hides the grid: the table's Undo and Redo (bar and keys) are not live then (review of #399), as the zoom pills are not.
+-  const tableTools = bulk && !viewer && !comparing;
++  const tableTools = (bulk ? !viewer : canEdit && !reorder.active) && !comparing;
+   const tableUndo = useBulkUndo(history, tools, tableTools, (outcome) => {
+     // A row change Rock refused has said why already.
+     if (outcome === 'later' && rowFailed.current) return;
+diff --git a/src/v3/workspace/workspace.css b/src/v3/workspace/workspace.css
+index 26c44051..f892fbc0 100644
+--- a/src/v3/workspace/workspace.css
++++ b/src/v3/workspace/workspace.css
+@@ -1088,6 +1088,10 @@
+   overscroll-behavior-x: contain;
+   scrollbar-width: none;
+ }
++/* Undo and Redo alone are never cut: with many compare toggles the whole row scrolls instead (issue 307) */
++.v3 .v3-wsbar-tools:not([data-formatting]) {
++  flex: none;
++}
+ .v3 .v3-wsbar-tools::-webkit-scrollbar {
+   display: none;
+ }
