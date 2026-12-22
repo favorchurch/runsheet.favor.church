@@ -217,6 +217,66 @@ describe('CompareTable with three other services (Rico: more than two services a
   });
 });
 
+describe('a control focused in a column out of sight (Back to compare)', () => {
+  /** A 390px box scrolled to `scrollLeft`, over four 120px columns. Returns the box. */
+  async function phoneTable(scrollLeft: number, phone = true) {
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({ matches: phone && query === '(max-width: 599px)' })) as typeof window.matchMedia;
+    await setup();
+    const box = document.querySelector<HTMLElement>('.v3-cmp-xs')!;
+    Object.defineProperty(box, 'scrollLeft', { configurable: true, writable: true, value: scrollLeft });
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      if (this === box) return { left: 0, right: 390 } as DOMRect;
+      const cell = this as HTMLTableCellElement;
+      const column = cell.tagName === 'TH' ? cell.cellIndex - 1 : [...cell.parentElement!.querySelectorAll('td.v3-cmp-at')].indexOf(cell);
+      const left = column * 120 - box.scrollLeft;
+      return { left, right: left + 120 } as DOMRect;
+    });
+    return box;
+  }
+  const timeIn = (name: string) => screen.getAllByRole('link', { name: new RegExp(`, open Sermon in ${name}$`) })[0];
+  const pencil = (name: string) => screen.getByRole('link', { name: `Edit ${name} service` });
+  afterEach(() => {
+    jest.restoreAllMocks();
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  it('brings the column of a time, or of a heading pencil, into view from the right', async () => {
+    const box = await phoneTable(0);
+    timeIn('6:30PM').focus({ preventScroll: true });
+    expect(box.scrollLeft).toBe(90);
+    box.scrollLeft = 0;
+    pencil('6:30PM').focus({ preventScroll: true });
+    expect(box.scrollLeft).toBe(90);
+  });
+
+  it('brings a column back from the left, and leaves one already in view where it is', async () => {
+    const box = await phoneTable(90);
+    timeIn('4PM').focus();
+    expect(box.scrollLeft).toBe(90);
+    timeIn('9AM').focus();
+    expect(box.scrollLeft).toBe(0);
+  });
+
+  it('never slides the table under a press, so the click still lands', async () => {
+    const box = await phoneTable(0);
+    const link = timeIn('6:30PM');
+    fireEvent.pointerDown(link);
+    link.focus();
+    expect(box.scrollLeft).toBe(0);
+    // Once that press is over, focus moved by the page is followed again.
+    fireEvent.click(link, { metaKey: true });
+    link.blur();
+    link.focus();
+    expect(box.scrollLeft).toBe(90);
+  });
+
+  it('leaves the table alone from 600 up', async () => {
+    const box = await phoneTable(0, false);
+    timeIn('6:30PM').focus();
+    expect(box.scrollLeft).toBe(0);
+  });
+});
+
 describe('compare on a phone (actions.css)', () => {
   const css = readFileSync(join(__dirname, '../actions.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   /** The last under-600 block, brace for brace, and everything outside it. */

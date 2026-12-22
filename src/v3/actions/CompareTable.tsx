@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
-import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Button, EmptyValue, VisuallyHidden, cx } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { formatServiceTime } from './services';
@@ -335,6 +335,41 @@ function PinnedNames({ slots, reference, scroller }: { slots: readonly CompareSl
   );
 }
 
+/** The under-600 layout (actions.css), where three or four services scroll the table sideways. */
+const PHONE_MAX_WIDTH = 599;
+const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
+
+/**
+ * Phones only: a control compare was left from can take focus in a column scrolled out of sight (Back to
+ * compare focuses it without scrolling, on a table that starts again at its first column). Its column is
+ * brought into view sideways only; the page does not move. Focus from a press is left alone, so the table
+ * never slides from under a finger before the click lands. The props go on the scroll box.
+ */
+function useColumnInView() {
+  const pressed = useRef(false);
+  const release = () => {
+    pressed.current = false;
+  };
+  return {
+    onPointerDown: () => {
+      pressed.current = true;
+    },
+    onPointerCancel: release,
+    onClick: release,
+    onKeyDown: release,
+    onFocus: (event: FocusEvent<HTMLDivElement>) => {
+      if (pressed.current || !window.matchMedia?.(PHONE).matches) return;
+      const column = event.target.closest('[data-cmp-return]')?.closest('th, td');
+      if (!column) return;
+      const box = event.currentTarget;
+      const view = box.getBoundingClientRect();
+      const { left, right } = column.getBoundingClientRect();
+      if (left < view.left) box.scrollLeft += left - view.left;
+      else if (right > view.right) box.scrollLeft += right - view.right;
+    },
+  };
+}
+
 /** "Not in 10AM": a service that does not have the activity, named as its toggle is. */
 function notIn(cell: CompareCell, reference: CompareService): string {
   return 'Not in ' + compactName(cell.service, reference);
@@ -513,6 +548,7 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
   const loadingSlot = slots.find((slot) => slot.status === 'loading');
   const others = comparison.ready.slice(1);
   const scroller = useRef<HTMLDivElement>(null);
+  const columnInView = useColumnInView();
 
   let strip: ReactNode;
   if (comparison.ready.length < 2) {
@@ -546,7 +582,7 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
         {strip}
       </div>
       <PinnedNames slots={slots} reference={self} scroller={scroller} />
-      <div className="v3-cmp-xs" ref={scroller}>
+      <div className="v3-cmp-xs" ref={scroller} {...columnInView}>
         <table role="table" className="v3-cmp-tb">
           <colgroup>
             <col className="v3-cmp-f" />
