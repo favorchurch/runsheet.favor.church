@@ -460,21 +460,23 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     expect(redoButton()).toBeEnabled();
   });
 
-  it('keeps 50 steps: of 52 changes the oldest two cannot be taken back', async () => {
+  // The 50-step limit itself is checked on the history (tableHistory.test.ts): 52 edits through the whole table are slow.
+  it('takes back one change per press, and presses faster than they are applied each wait their turn', async () => {
     render(<Harness />);
-    for (let i = 1; i <= 52; i++) {
+    const original = (minutes('MC1') as HTMLInputElement).value;
+    for (const value of ['61', '62', '63', '64']) {
       open(minutes('MC1'));
-      fireEvent.change(minutes('MC1'), { target: { value: String(10 + i) } });
+      fireEvent.change(minutes('MC1'), { target: { value } });
       fireEvent.keyDown(minutes('MC1'), { key: 'Escape' });
     }
     await settle();
-    expect(minutes('MC1')).toHaveValue('62');
-    // Asked for faster than they are applied: each waits its turn.
-    for (let i = 0; i < 60; i++) shortcut({ key: 'z', ctrlKey: true });
+    expect(minutes('MC1')).toHaveValue('64');
+    shortcut({ key: 'z', ctrlKey: true });
+    await waitFor(() => expect(minutes('MC1')).toHaveValue('63'));
+    for (let i = 0; i < 5; i++) shortcut({ key: 'z', ctrlKey: true });
     await waitFor(() => expect(undoButton()).toBeDisabled());
-    await waitFor(() => expect(minutes('MC1')).toHaveValue('12'));
-    // Fifty applied steps, one at a time: slow when the whole suite shares the machine.
-  }, 120000);
+    await waitFor(() => expect(minutes('MC1')).toHaveValue(original));
+  });
 });
 
 function LiveHarness() {

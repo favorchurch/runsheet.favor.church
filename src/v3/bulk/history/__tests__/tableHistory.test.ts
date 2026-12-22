@@ -31,6 +31,28 @@ describe('TableHistory', () => {
     expect(log[log.length - 1]).toBe('undo 5');
   });
 
+  it('keeps 50 changes of one cell: of 52 the oldest two cannot be taken back, however fast Undo is pressed (B4, G2)', async () => {
+    const history = createTableHistory();
+    let cell = '10';
+    history.setCellWriter(
+      (_id, _key, value) => ((cell = value), true),
+      (_id, _key, expected) => cell === expected,
+    );
+    for (let i = 1; i <= 52; i++) {
+      const before = cell;
+      cell = String(10 + i);
+      history.change('1:DURATION', before, cell, (value, expected) => history.writeCell(1, 'DURATION', value, expected));
+      history.seal();
+    }
+    expect(cell).toBe('62');
+    // Asked for all at once: each waits its turn, and the presses past the limit find nothing.
+    const outcomes = await Promise.all(Array.from({ length: 60 }, () => history.undo()));
+    expect(outcomes.filter((outcome) => outcome === 'done')).toHaveLength(50);
+    expect(outcomes.slice(50)).toEqual(Array(10).fill('empty'));
+    expect(cell).toBe('12');
+    expect(history.canUndo).toBe(false);
+  });
+
   it('forgets what could have been redone when a new step is recorded', async () => {
     const log: string[] = [];
     const history = createTableHistory();
