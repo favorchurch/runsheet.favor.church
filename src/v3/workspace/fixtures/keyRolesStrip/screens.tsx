@@ -55,10 +55,13 @@ interface Scene {
   campus: 'Manila' | 'Brisbane';
   linked?: boolean;
   others?: V3PresenceEntry[];
+  clock?: typeof CLOCK;
 }
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const CLOCK = { dateKey: '2026-12-13', minutes: 9 * 60 + 46 };
+/** The stamped Brisbane capture reads a minute later. */
+const BRISBANE_CLOCK = { ...CLOCK, minutes: CLOCK.minutes + 1 };
 
 /** The stamped Sunday: 20 December, 9:00 AM Manila, seen by its planner. */
 const SUNDAY: Scene = {
@@ -72,7 +75,7 @@ const SUNDAY: Scene = {
   campus: 'Manila',
 };
 
-function Workspace({ open, canEdit = true, day, time, startMinutes, place, campus, linked = true, others }: Scene) {
+function Workspace({ open, canEdit = true, day, time, startMinutes, place, campus, linked = true, others, clock = CLOCK }: Scene) {
   const plan = useMemo(
     () => fixturePlan({ canEdit, roles: linked ? 'linked' : 'not-linked', startMinutes, channelId: 2300, entitled: false }),
     [canEdit, linked, startMinutes],
@@ -86,7 +89,7 @@ function Workspace({ open, canEdit = true, day, time, startMinutes, place, campu
     () => ({ dateKey: `2026-12-${day}`, timeZone: campus === 'Manila' ? 'Asia/Manila' : 'Australia/Brisbane', campusName: campus }),
     [day, campus],
   );
-  const live = useLiveService({ serviceId: 2300, canEdit, schedule, window: span, clock: CLOCK, frozenClock: true, initialEditing: canEdit });
+  const live = useLiveService({ serviceId: 2300, canEdit, schedule, window: span, clock, frozenClock: true, initialEditing: canEdit });
 
   return (
     <ServiceActionsHost
@@ -167,6 +170,7 @@ export function BrisbaneTable() {
       place="Kelvin Grove Hall"
       campus="Brisbane"
       linked={false}
+      clock={BRISBANE_CLOCK}
     />
   );
 }
