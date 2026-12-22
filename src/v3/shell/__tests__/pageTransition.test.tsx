@@ -649,10 +649,10 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     body.forEach((selector) => expect(content()).toContain(one(selector)));
     // The offline strip is in the header, so it stays with it.
     expect(one('.v3-off-strip').closest('header')).not.toBeNull();
-    if ('reading' in props) expect(content()).not.toContain(one('.v3-ws > .v3-ws-reading'));
-    else expect(one('header .v3-wsbar').closest('header')).not.toBeNull();
+    const bar = one('reading' in props ? '.v3-ws > .v3-ws-reading' : 'header .v3-wsbar');
     enteringFadesOnlyTheContent();
     leaveFadesOnlyTheContent();
+    expect(matched([...fadingIn(), ...fadingOut()])).not.toContain(bar);
   });
 
   it('fades the content in and out, never the header or a wrapper: Bulk edit', async () => {
@@ -661,6 +661,7 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     expect(content()).toContain(one('.v3-ws-bulk > .v3-bk'));
     // Switching layout is not a page change: nothing new fades in, and the header is still unmarked.
     matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(content()).toContain(el));
+    expect(one('.v3-ws-bulk > .v3-bk')).not.toHaveAttribute('data-fade');
     still().forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
     leaveFadesOnlyTheContent();
   });
@@ -688,8 +689,34 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     expect(sheet.closest('[data-fade]')).toBeNull();
     expect(one('.v3-off-ws > .v3-scrim').closest('[data-fade]')).toBeNull();
     enteringFadesOnlyTheContent();
-    fireEvent.click(tab('Roster'));
+    leaveFadesOnlyTheContent();
     expect(matched(fadingOut()).filter((el) => el.contains(sheet) || sheet.contains(el))).toEqual([]);
+  });
+
+  // The real workspace opens none of these as it arrives, so the tree is built by hand.
+  it('neither marks nor fades an overlay already inside the workspace', async () => {
+    await enter(
+      <div className="v3-off-ws">
+        <div data-motion="calm" className="contents">
+          <div className="v3-ws">
+            <header />
+            <div className="v3-ws-body" />
+            <div className="v3-scrim" />
+            <div className="v3-sheet" />
+            <div className="v3-toast" />
+            <div className="v3-pop" />
+            <div role="dialog" aria-label="Details" />
+            <div role="alertdialog" aria-label="Warning" />
+            <div className="ghost" inert />
+          </div>
+        </div>
+      </div>,
+    );
+    const body = [one('.v3-ws-body')];
+    expect(Array.from(main().querySelectorAll('[data-fade]'))).toEqual(body);
+    fireEvent.click(tab('Roster'));
+    expect(matched(fadingOut('full'))).toEqual(body);
+    expect(matched(fadingOut('reduced'))).toEqual(body);
   });
 });
 
