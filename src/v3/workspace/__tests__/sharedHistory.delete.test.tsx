@@ -184,3 +184,51 @@ describe('undoing a delete', () => {
     await waitFor(() => expect(titles()).toEqual(before));
   });
 });
+
+describe('an unanswered restore and other deletes', () => {
+  it('is still sent again with its key after another activity of that title, and a new one, were deleted', async () => {
+    const fixture = fixturePlan({ canEdit: true });
+    // As a plan from Rock holds it, the stored title is among the fields. MC1 takes MC2's: the title tells them apart no more.
+    const retitle = (activity: (typeof fixture.activities)[number], title: string) => ({ ...activity, title, titleText: title, fields: { ...activity.fields, ACTIVITYTITLE: title } });
+    const plan = { ...fixture, activities: fixture.activities.map((a) => (a.id === ACT.mc1 || a.id === ACT.mc2 ? retitle(a, 'MC2') : a)) };
+    const sermon = plan.activities.find((a) => a.id === ACT.sermon)!;
+    const actions = spyActions(plan);
+    const restore = actions.restoreActivity as jest.Mock;
+    restore.mockImplementationOnce(async () => {
+      throw new Error('network');
+    });
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    const count = () => titles().filter((title) => title === 'MC2').length;
+    // The later of the two rows with this title is the one deleted first.
+    const later = within(screen.getByRole('list', { name: 'Service flow' })).getAllByRole('button', { name: /min MC2/ })[1];
+    fireEvent.click(later);
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for MC2' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+    await screen.findByText('"MC2" deleted.');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    await press('Undo');
+    await screen.findByText('Could not bring back "MC2". It could not be confirmed. Reloading from Rock.');
+
+    // The reload also shows an activity someone else added since.
+    const added = retitle({ ...sermon, id: 999_999 }, 'Visitor slot');
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: [...plan.activities.filter((a) => a.id !== ACT.mc2), added] }} actions={actions} />);
+    await waitFor(() => expect(titles()).toContain('Visitor slot'));
+    menuDelete('MC2');
+    await waitFor(() => expect(count()).toBe(0));
+    menuDelete('Visitor slot');
+    await waitFor(() => expect(titles()).not.toContain('Visitor slot'));
+
+    clock.mockReturnValue(now + 11_000);
+    await press('Undo');
+    await waitFor(() => expect(titles()).toContain('Visitor slot'));
+    await press('Undo');
+    await waitFor(() => expect(count()).toBe(1));
+    await press('Undo');
+    await waitFor(() => expect(count()).toBe(2));
+    expect(restore).toHaveBeenCalledTimes(4);
+    expect(restore.mock.calls[3][0].requestKey).toBe(restore.mock.calls[0][0].requestKey);
+    expect(screen.queryByText(/Skipped/)).toBeNull();
+  });
+});

@@ -155,7 +155,17 @@ export function cellWriter(
       // Against the value the plan loaded with: a step applied while the one before it is still being saved
       // must not take the value it just changed as the plan's.
       const before = validCellValue(activity, key, now);
-      now.sync.edit(activity.id, key, value, loadedCellValue(activity, key, now));
+      const field = fieldKey(activity.id, key);
+      const unanswered = now.sync.getSnapshot().entries.get(field);
+      // A save that got no answer may have landed: going back to the confirmed value has to be sent, not
+      // taken as already saved.
+      // Only for a save that has stopped: one still waiting or out is sent by the edit below.
+      const stopped = unanswered?.unreachable && (unanswered.state === 'failed' || unanswered.state === 'local');
+      if (stopped && unanswered.base === value && unanswered.value !== value && now.sync.resend) {
+        now.sync.resend(field, value, unanswered.value);
+      } else {
+        now.sync.edit(activity.id, key, value, loadedCellValue(activity, key, now));
+      }
       watchStep(history, now.sync, activity.id, key, value, before, refused);
       return true;
     },

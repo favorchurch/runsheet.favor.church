@@ -92,7 +92,11 @@ export class TableHistory {
     const top = this.past[this.past.length - 1];
     if (top && this.open === group && top.group === group && top.value) {
       top.value.after = after;
-      if (same(top.value.before as T, after)) this.past.pop();
+      if (same(top.value.before as T, after)) {
+        this.past.pop();
+        // The step is gone: typing on starts a new one, and is not merged into the one below it.
+        this.open = null;
+      }
       this.future = [];
       this.recorded += 1;
       this.changed();
@@ -173,13 +177,18 @@ export class TableHistory {
     const current = this.applying;
     if (!current) return null;
     const { entry, way } = current;
+    // Where the step stood, to put it back under any change recorded while its save was out.
+    const stood = this.past.length;
+    const marker = this.recorded;
     return {
       way,
       putBack: () => {
         const [from, to] = way === 'undo' ? [this.future, this.past] : [this.past, this.future];
         const at = from.lastIndexOf(entry);
         if (at >= 0) from.splice(at, 1);
-        if (!to.includes(entry)) to.push(entry);
+        const changedSince = this.recorded !== marker;
+        // A change made since has ended what could be redone, and is newer than a step that was being undone.
+        if (!to.includes(entry) && !(way === 'redo' && changedSince)) to.splice(changedSince ? stood : to.length, 0, entry);
         this.open = null;
         this.changed();
       },

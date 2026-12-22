@@ -219,3 +219,25 @@ describe('a drag of several places that only partly saves', () => {
     await waitFor(() => expect(titles()).toEqual(before));
   });
 });
+
+describe('moves still queued when the service changes', () => {
+  it('are never sent to the other service, and leave its history empty', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    let answer!: (value: unknown) => void;
+    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    menu('MC2', 'Reorder activities');
+    await reorderPress('Move up');
+    await reorderPress('Move up');
+    expect(actions.moveActivity).toHaveBeenCalledTimes(1);
+
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, channelId: plan.channelId + 1, activities: [...plan.activities] }} actions={actions} />);
+    await act(async () => answer({ status: 'saved', itemId: ACT.mc2, history: { recorded: false, reason: 'unconfigured' } }));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    if (reorderBar()) await reorderPress('Done');
+
+    expect(actions.moveActivity).toHaveBeenCalledTimes(1);
+    expect(barButton('Undo')).toBeDisabled();
+  });
+});

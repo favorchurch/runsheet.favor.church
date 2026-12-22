@@ -82,3 +82,36 @@ describe('the delete toast and the bar share one history', () => {
     expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('steps behind a delete that was undone', () => {
+  it('still takes out an added activity after its delete and its rename have been undone', async () => {
+    timeline();
+    const before = titles();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    });
+    retype('Title', 'Prayer');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    menuDelete('Prayer');
+    await screen.findByText('"Prayer" deleted.');
+
+    await press('Undo');
+    await waitFor(() => expect(row('Prayer')).toBeInTheDocument());
+    await press('Undo');
+    await waitFor(() => expect(row('New activity')).toBeInTheDocument());
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(screen.queryByText(/Skipped/)).toBeNull();
+  });
+
+  it('can redo the delete that the toast took back', async () => {
+    timeline();
+    const before = titles();
+    menuDelete('MC2');
+    await toastUndo('MC2');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(barButton('Redo')).toBeEnabled();
+    await press('Redo');
+    await waitFor(() => expect(titles()).toEqual(before.filter((title) => title !== 'MC2')));
+  });
+});

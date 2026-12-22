@@ -287,3 +287,74 @@ describe('a step of two fields Rock refuses one of', () => {
     expect(screen.queryByText(/Skipped/)).toBeNull();
   });
 });
+
+describe('what the editor leaves in the history', () => {
+  it('starts a new step after typing back to where one began, instead of merging into the step below', async () => {
+    timeline();
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    openEditor('Message');
+    retype('Title', 'Messagex');
+    retype('Title', 'Message');
+    retype('Title', 'Talk');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    await press('Undo');
+    expect(row('Message')).toBeInTheDocument();
+    await press('Undo');
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(barButton('Undo')).toBeDisabled();
+  });
+
+  it('records no step for a cleared title, and one step that returns the original after a valid then cleared one', async () => {
+    timeline();
+    openEditor('Sermon');
+    retype('Title', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expect(barButton('Undo')).toBeDisabled();
+
+    openEditor('Untitled activity');
+    retype('Title', 'Message');
+    retype('Title', '');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await press('Undo');
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(screen.queryByText(/Skipped/)).toBeNull();
+    expect(barButton('Undo')).toBeDisabled();
+  });
+});
+
+describe('a step over a save that went wrong', () => {
+  it('sends the old value when the save it takes back got no answer, since that one may have landed', async () => {
+    const save = jest.fn(ok);
+    save.mockImplementationOnce(async () => {
+      throw new Error('network');
+    });
+    const sent = retitled(save);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await act(async () => undefined);
+
+    await press('Undo');
+    await waitFor(() => expect(sent()).toEqual([['Sermon', 'Message'], ['Message', 'Sermon']]));
+    expect(field('Title')).toHaveValue('Sermon');
+  });
+
+  it('keeps a Redo that Rock refuses, says why, and applies it when asked again', async () => {
+    const save = jest.fn(ok);
+    retitled(save);
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    await press('Undo');
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    save.mockImplementationOnce(async () => ({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }) as never);
+
+    await press('Redo');
+    expect(await screen.findByText('Could not redo "Sermon" (Title). Failed to save changes to Rock.')).toBeInTheDocument();
+    await waitFor(() => expect(field('Title')).toHaveValue('Sermon'));
+    expect(barButton('Redo')).toBeEnabled();
+
+    await press('Redo');
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'Message' })));
+    expect(field('Title')).toHaveValue('Message');
+  });
+});

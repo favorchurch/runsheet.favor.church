@@ -22,4 +22,6 @@ Simply setting the field back to what it was fails because the save engine sees 
 ## Watch out
 The same care applies to anything that reverts a field after a failure: a refusal is certain, silence is not. A failure can also belong to an earlier save that was still in flight, not to the value now on screen.
 
-In the code: watchStep in src/v3/sync/fieldCells.ts, resend in src/v3/sync/fieldSync.ts.
+This holds for the save a step takes back too, not only for the step's own: an Undo over a save that stopped with no answer has to send the old value. A save still waiting or out needs no such care, since the next edit is sent after it, and resend does nothing for it.
+
+In the code: watchStep and cellWriter's write in src/v3/sync/fieldCells.ts, resend in src/v3/sync/fieldSync.ts.

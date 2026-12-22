@@ -269,7 +269,8 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
 
     resend(key, value, base) {
       const entry = entries.get(key);
-      if (!entry || entry.state !== 'failed') return;
+      // Offline, a save that got no answer waits as 'local'.
+      if (!entry || (entry.state !== 'failed' && !(entry.state === 'local' && entry.unreachable))) return;
       entries.set(key, { ...entry, value, base, state: waiting(), error: undefined, unreachable: undefined });
       schedule(key);
       emit();

@@ -1065,8 +1065,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     visit.restores.delete(snapshot);
     const id = result.itemId as number;
     const restored = { ...removed.activity, id };
-    // It reads as it was, with or without the values still to be saved.
-    noteAdded(id, restored, { ...restored, fields: { ...restored.fields, ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) } });
+    // It reads as it was, with or without the values still to be saved. What it read as before it was taken out
+    // still counts, for the steps behind this one that put those values back.
+    noteAdded(id, ...(visit.added.get(removed.activity.id)?.versions ?? []), restored, { ...restored, fields: { ...restored.fields, ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) } });
     apply((prev) => {
       if (has(prev, id)) return prev;
       const after = snapshot.afterItemId;
