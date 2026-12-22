@@ -49,18 +49,39 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
   return NextResponse.redirect(redirectUrl, 307);
 }
 
-/** The legacy runsheet page for a one-part channel-id address (/248), or null for any other path. */
-function legacyLinkUrl(req: NextRequest): URL | null {
-  let channelId: string;
+const LEGACY_LINK_PREFIX = '/legacy-link/';
+/** Next's own Not Found page. Rewriting to it renders the finished page, where a notFound() from a dynamic route can leave the page blank. */
+const NOT_FOUND_PATH = '/_not-found';
+
+/** The decoded channel id in one path segment, or null when it is not one. */
+function channelIdOf(segment: string): string | null {
+  let decoded: string;
   try {
-    channelId = decodeURIComponent(req.nextUrl.pathname.slice(1));
+    decoded = decodeURIComponent(segment);
   } catch {
     return null; // malformed percent-encoding is never a channel id
   }
-  if (!isChannelId(channelId)) return null;
+  return isChannelId(decoded) ? decoded : null;
+}
+
+/**
+ * Where a request is rewritten, or null when it is not rewritten. A one-part channel id (/248) goes to the
+ * legacy page. An unknown /legacy-link/ address goes to the Not Found page instead of the dynamic route.
+ */
+function legacyLinkUrl(req: NextRequest): URL | null {
+  const { pathname } = req.nextUrl;
+  let target: string;
+  if (pathname.startsWith(LEGACY_LINK_PREFIX)) {
+    if (channelIdOf(pathname.slice(LEGACY_LINK_PREFIX.length)) !== null) return null;
+    target = NOT_FOUND_PATH;
+  } else {
+    const channelId = channelIdOf(pathname.slice(1));
+    if (channelId === null) return null;
+    target = `/legacy-link/${channelId}`;
+  }
 
   const url = req.nextUrl.clone();
-  url.pathname = `/legacy-link/${channelId}`;
+  url.pathname = target;
   return url;
 }
 
@@ -92,8 +113,9 @@ export function middleware(req: NextRequest) {
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
-  // A one-part channel id is a legacy runsheet link. It is rewritten, not redirected, to the page that sends
-  // it on to /services/[channelId], so the address in the browser stays the one the person typed.
+  // Legacy runsheet links are rewritten, not redirected, so the address in the browser stays the one the
+  // person typed: a one-part channel id goes to the page that sends it on to /services/[channelId], and an
+  // unknown /legacy-link/ address goes to the Not Found page.
   const legacyUrl = legacyLinkUrl(req);
   const response = legacyUrl
     ? NextResponse.rewrite(legacyUrl, { request: { headers: requestHeaders } })

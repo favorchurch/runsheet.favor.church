@@ -131,6 +131,18 @@ describe('middleware legacy channel links', () => {
     expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}${rewritten}`);
   });
 
+  it.each([
+    '/legacy-link/abc',
+    '/legacy-link/0123',
+    '/legacy-link/2147483648',
+    '/legacy-link/248/extra',
+    '/legacy-link/%E0%A4%A',
+  ])('sends the unknown legacy address %s to the Not Found page, not the dynamic route', (path) => {
+    const res = middleware(req(`${BASE}${path}`));
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}/_not-found`);
+    expect(forwarded(res, REQUEST_PATH_HEADER)).toBe(path);
+  });
+
   it('forwards the address the person typed, query included, not the legacy page path', () => {
     const res = middleware(req(`${BASE}/248?view=bulk`));
     expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}/legacy-link/248?view=bulk`);
@@ -165,7 +177,16 @@ describe('middleware legacy channel links', () => {
     expect(res.headers.get('x-middleware-rewrite')).toBeNull();
   });
 
-  it.each(['/2147483648', '/0123', '/abc', '/services/248', '/services/248/unknown', '/%E0%A4%A'])(
+  it.each([
+    '/2147483648',
+    '/0123',
+    '/abc',
+    '/services/248',
+    '/services/248/unknown',
+    '/%E0%A4%A',
+    '/legacy-link/248',
+    '/legacy-link/%32%34%38',
+  ])(
     'does not rewrite %s, which passes on as before',
     (path) => {
       const res = middleware(req(`${BASE}${path}`));
