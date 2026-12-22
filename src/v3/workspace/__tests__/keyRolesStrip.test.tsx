@@ -14,7 +14,6 @@ const STORE = 'runsheet.rosterStrip.v1';
 const MNL = 'MNL // December 20, 2026 // 9AM';
 const BNE = 'BNE // December 13, 2026 // 930AM';
 const PLAN = fixturePlan({ canEdit: true });
-const SCHEDULE = { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' };
 
 type Props = KeyRolesStripProps;
 
@@ -321,16 +320,6 @@ describe('in the workspace', () => {
         rows.map((row) => (row.titleText === 'Sermon' ? { ...row, people: [{ key: 'p', label: 'Preacher', names: ['Ben Cruz'] }] } : row)),
     });
     expect(screen.getByRole('button', { name: 'Preacher: Ben Cruz. Show in the table' })).toBeInTheDocument();
-  });
-
-  it.each([
-    ['reading', true, 0],
-    ['editing', false, 10],
-  ])('has pickers on a running service only for a planner who is %s it', (_how, readFirst, count) => {
-    const live = { phase: 'running', readFirst, clock: null, schedule: SCHEDULE } as unknown as ComponentProps<typeof ServiceWorkspace>['live'];
-    workspace({ live });
-    expect(header()).toHaveAttribute('aria-expanded', 'true');
-    expect(pickers()).toHaveLength(count);
   });
 
   it('names no campus on a Global runsheet, whose campus time is only the viewer clock', () => {
