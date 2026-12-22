@@ -33,9 +33,10 @@ const openEditor = (title: string) => {
   fireEvent.click(row(title));
   fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
 };
+const barButton = (name: 'Undo' | 'Redo') => within(document.querySelector('.v3-wsbar') as HTMLElement).getByRole('button', { name });
 const press = async (name: 'Undo' | 'Redo') => {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(barButton(name));
   });
 };
 const rich = (name: string) => (field(name) as unknown as { editor: Editor }).editor;
@@ -91,6 +92,33 @@ describe('song titles across the steps of Undo', () => {
     await waitFor(() => expect(row('Sermon')).toBeInTheDocument());
     openEditor('Sermon');
     expect(within(editor()).getByText('Oceans')).toBeInTheDocument();
+  });
+});
+
+describe('a step Rock refuses', () => {
+  it('keeps a field step where it was, puts the value back and says why; asking again takes it back', async () => {
+    let refuse = false;
+    const save = jest.fn(async (request: FieldSaveRequest) =>
+      refuse ? { status: 'failed' as const, reason: 'rock-error' as const, error: 'Failed to save changes to Rock.' } : ok(request),
+    );
+    render(<Harness initial={{ layout: 'timeline' }} save={save} />);
+    openEditor('Sermon');
+    act(() => field('Title').focus());
+    fireEvent.change(field('Title'), { target: { value: 'Message' } });
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+
+    refuse = true;
+    await press('Undo');
+    expect(await screen.findByText('Could not undo "Message" (Title). Failed to save changes to Rock.')).toBeInTheDocument();
+    await waitFor(() => expect(field('Title')).toHaveValue('Message'));
+    expect(barButton('Undo')).toBeEnabled();
+    expect(barButton('Redo')).toBeDisabled();
+
+    refuse = false;
+    await press('Undo');
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'Sermon' })));
+    expect(field('Title')).toHaveValue('Sermon');
+    expect(barButton('Redo')).toBeEnabled();
   });
 });
 

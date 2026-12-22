@@ -35,8 +35,7 @@ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/life
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
-import { cellWriter } from '@/v3/sync/fieldCells';
-import type { FieldSync } from '@/v3/sync/fieldSync';
+import { cellWriter, fieldName, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { detailColumnKey } from '@/v3/sync/overlay';
 import { newOpId } from '@/v3/offline/draft';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
@@ -234,7 +233,7 @@ export interface ServiceWorkspaceProps {
    * Issue 307: the field save engine of the editor and the grid. A step of Undo writes a cell through it, in
    * Timeline or Bulk edit. Without it only row changes can be taken back.
    */
-  fieldSync?: Pick<FieldSync, 'edit' | 'getSnapshot'>;
+  fieldSync?: CellSync;
   /** Told which activities the plan holds after every structural change or reload. */
   onRowsChange?: (rows: readonly PlanActivity[]) => void;
   /** Opens the editor on this activity at first render (fixtures and deep links). */
@@ -586,12 +585,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
   cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
   const writesFields = props.fieldSync !== undefined;
+  const refusedRef = useRef<(step: RefusedStep) => void>(() => undefined);
   useEffect(() => {
     if (!writesFields) return;
-    const writer = cellWriter(() => {
-      const { fieldSync, columns, songs: named } = cells.current;
-      return { rows: rowsRef.current, sync: fieldSync!, snapshot: fieldSync!.getSnapshot(), columns, songs: named };
-    });
+    const writer = cellWriter(
+      history,
+      () => {
+        const { fieldSync, columns, songs: named } = cells.current;
+        return { rows: rowsRef.current, sync: fieldSync!, snapshot: fieldSync!.getSnapshot(), columns, songs: named };
+      },
+      (step) => refusedRef.current(step),
+    );
     history.setCellWriter(writer.write, writer.holds);
     return () => history.setCellWriter(null);
   }, [history, writesFields]);
@@ -837,6 +841,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const title = walk.applied && titleOf(walk.applied.id);
     announce(title ? `${done}: ${title}` : done);
     if (walk.applied) setReveal({ id: history.resolve(walk.applied.id) });
+  };
+  refusedRef.current = ({ way, id, field, kept, error }) => {
+    // A save answering after the service changed says nothing on the other one.
+    if (channelRef.current !== visit.channelId) return;
+    // The row may still show the undone title when this is said: the one it keeps names it.
+    const title = field === TITLE_FIELD_KEY ? kept : titleOf(id);
+    const what = title ? `"${title}"` : 'a change';
+    fail(`Could not ${way} ${what} (${fieldName(plan.columns, field)}). ${error ?? 'Rock refused it.'}`);
   };
   const editorIsSheet = () =>
     editingId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);

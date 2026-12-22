@@ -64,6 +64,8 @@ export class TableHistory {
   private writer: ((id: number, key: string, value: string) => boolean) | null = null;
   private holder: ((id: number, key: string, expected: string) => StepResult) | null = null;
   private tail: Promise<unknown> = Promise.resolve();
+  /** The step Undo or Redo is applying right now. */
+  private applying: { entry: Entry; way: 'undo' | 'redo' } | null = null;
 
   constructor(private readonly limit: number = HISTORY_LIMIT) {}
 
@@ -162,6 +164,27 @@ export class TableHistory {
     });
   }
 
+  /**
+   * Asked by a writer while a step is applied, for a write Rock may still refuse: `putBack` then returns that
+   * step to where it was, so it is not lost or counted as done. Null outside a press of Undo or Redo.
+   */
+  pending(): { way: 'undo' | 'redo'; putBack: () => void } | null {
+    const current = this.applying;
+    if (!current) return null;
+    const { entry, way } = current;
+    return {
+      way,
+      putBack: () => {
+        const [from, to] = way === 'undo' ? [this.future, this.past] : [this.past, this.future];
+        const at = from.lastIndexOf(entry);
+        if (at >= 0) from.splice(at, 1);
+        if (!to.includes(entry)) to.push(entry);
+        this.open = null;
+        this.changed();
+      },
+    };
+  }
+
   /** A row restored under a new id: steps made against the old one find it by the new one. */
   alias(from: number, to: number): void {
     if (from !== to) this.aliases.set(from, to);
@@ -249,7 +272,11 @@ export class TableHistory {
       // Taken out while it is applied, so a change recorded meanwhile cannot be mistaken for it.
       from.pop();
       const marker = this.recorded;
-      const result = await this.apply(entry, way);
+      // Set only while the step starts: a writer is called before its first pause.
+      this.applying = { entry, way };
+      const applied = this.apply(entry, way);
+      this.applying = null;
+      const result = await applied;
       if (result === 'later') {
         (way === 'undo' ? this.past : this.future).push(entry);
         this.changed();

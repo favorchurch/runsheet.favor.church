@@ -80,8 +80,43 @@ export function recordCellChange(history: TableHistory, activity: PlanActivity, 
   );
 }
 
+/** The field save engine a step writes through. */
+export type CellSync = Pick<FieldSync, 'edit' | 'getSnapshot' | 'subscribe'>;
+
+/** A step's save Rock refused. */
+export interface RefusedStep {
+  way: 'undo' | 'redo';
+  id: number;
+  field: string;
+  /** The value the field keeps. */
+  kept: string;
+  error?: string;
+}
+
+/**
+ * Watches the save of a value a step wrote. Refused, the field goes back to what it held and the step back
+ * to where it was: nothing reads as done, and the person can ask again.
+ */
+function watchStep(history: TableHistory, sync: CellSync, id: number, key: string, value: string, before: string, refused: (step: RefusedStep) => void): void {
+  const step = history.pending();
+  if (!step) return;
+  const stop = sync.subscribe(() => {
+    const entry = sync.getSnapshot().entries.get(fieldKey(id, key));
+    if (entry && entry.value === value && (entry.state === 'pending' || entry.state === 'saving')) return;
+    stop();
+    if (entry?.state !== 'failed' || entry.value !== value) return;
+    sync.edit(id, key, before, entry.loaded);
+    step.putBack();
+    refused({ way: step.way, id, field: key, kept: before, error: entry.error });
+  });
+}
+
 /** How a step writes a cell and checks it, against the rows and the engine as they are when it is applied. */
-export function cellWriter(read: () => CellSource & { rows: readonly PlanActivity[]; sync: Pick<FieldSync, 'edit'> }) {
+export function cellWriter(
+  history: TableHistory,
+  read: () => CellSource & { rows: readonly PlanActivity[]; sync: CellSync },
+  refused: (step: RefusedStep) => void,
+) {
   const find = (id: number) => {
     const now = read();
     return { now, activity: now.rows.find((row) => row.id === id) };
@@ -92,7 +127,9 @@ export function cellWriter(read: () => CellSource & { rows: readonly PlanActivit
       if (!activity) return false;
       // Against the value the plan loaded with: a step applied while the one before it is still being saved
       // must not take the value it just changed as the plan's.
+      const before = validCellValue(activity, key, now);
       now.sync.edit(activity.id, key, value, loadedCellValue(activity, key, now));
+      watchStep(history, now.sync, activity.id, key, value, before, refused);
       return true;
     },
     holds(id: number, key: string, expected: string): StepResult {
