@@ -177,6 +177,12 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
 .v3 .tc-fo[data-font='favor'] { font-family: var(--f-ui); }
 .v3 .tc-fo[aria-pressed='true'] { background: var(--ink); color: var(--surface); }
 .v3 .tc-fo:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+/* issue 302: the Look row on top of the sheet, in the Font row's button style with a two-tone dot; one row taller, so the reveal reaches further */
+.v3 .tc-sheet { --tc-reach-docked: 200%; --tc-reach-card: 225%; }
+.v3 .tc-lk { gap: var(--tc-gap); }
+.v3 .tc-lk-sw { flex: none; width: var(--tc-lk-sw); height: var(--tc-lk-sw); border-radius: var(--r-round); border: 1px solid currentColor; }
+.v3 .tc-lk[data-look-opt='green'] .tc-lk-sw { background: linear-gradient(90deg, var(--look-green-a) 50%, var(--look-green-b) 50%); }
+.v3 .tc-lk[data-look-opt='classic'] .tc-lk-sw { background: linear-gradient(90deg, var(--look-classic-a) 50%, var(--look-classic-b) 50%); }
 /* phone: the Size row ends before the button's lane, so nothing sits under the close spot */
 .v3 .tc-size { display: flex; align-items: center; gap: var(--s2); padding-right: calc(var(--touch) + var(--s3)); }
 .v3 .tc-size button {

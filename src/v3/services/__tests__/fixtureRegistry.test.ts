@@ -13,6 +13,7 @@ import { servicesFixtures } from '@/v3/services/fixtures';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
+import { lookFixtures } from '@/v3/fixtures/look';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
@@ -44,6 +45,7 @@ describe('fixture registry', () => {
     globalServicesFixtures,
     batchFixtures,
     homeRosterFixtures,
+    lookFixtures,
     rev5Fixtures,
     recoveryFixtures,
     motionFixtures,
