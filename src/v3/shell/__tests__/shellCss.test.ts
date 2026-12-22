@@ -26,6 +26,18 @@ function rule(css: string, selector: string): string {
   throw new Error(`no rule for ${selector}`);
 }
 
+describe('profile photo over initials (SPEC section 5)', () => {
+  const v3Plain = v3Css.replace(/\/\*[\s\S]*?\*\//g, '');
+
+  it('fills the avatar circle inside its border, out of the layout, and hides until it loads', () => {
+    expect(rule(v3Plain, '.v3-photo')).toMatch(/position: absolute/);
+    expect(rule(v3Plain, '.v3-photo')).toMatch(/object-fit: cover/);
+    expect(rule(v3Plain, '.v3-photo')).toMatch(/border-radius: 50%/);
+    expect(rule(v3Plain, '.v3-photo[data-state=\'pending\']')).toMatch(/opacity: 0/);
+    expect(rule(v3Plain, '.v3-photo-host')).toMatch(/position: relative/);
+  });
+});
+
 describe('shell CSS (SPEC sections 4 and 5)', () => {
   const narrow = media(shellCss, 'max-width: 899px');
   const wide = media(shellCss, 'min-width: 900px');

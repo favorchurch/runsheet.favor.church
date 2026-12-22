@@ -8,6 +8,7 @@ const signin = () => import('@/v3/signin/fixtures');
 const rail = () => import('./N');
 const transition = () => import('./TabTransition');
 const services = () => import('@/v3/services/fixtures/ServicesFixtures');
+const avatarPhoto = () => import('./AvatarPhoto');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
@@ -38,4 +39,11 @@ export const shellFixtures: Record<string, ComponentType> = {
   // Navigation stills (SPEC 14.3 C2, C3): the real fade through and mark slide, held part way.
   'MG-35': dynamic(() => transition().then((m) => m.TabTransitionMid)),
   'MG-36': dynamic(() => transition().then((m) => m.OpenServiceMid)),
+  // The signed-in person's photo over the initials in the shell (a data: image), and an address that fails (initials stay).
+  'shell-avatar-photo': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhoto)),
+  'shell-avatar-broken': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBroken)),
+  'shell-avatar-photo-collapsed': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhotoCollapsed)),
+  'shell-avatar-broken-collapsed': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBrokenCollapsed)),
+  'shell-avatar-photo-account': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhotoAccount)),
+  'shell-avatar-broken-account': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBrokenAccount)),
 };
