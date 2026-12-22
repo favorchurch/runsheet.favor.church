@@ -50,9 +50,14 @@ const config: Config = {
   watchman: false,
   testEnvironment: 'jest-environment-node',
   setupFiles: ['<rootDir>/tests/setup.ts'],
+  // tests/bulk-r7 holds the Playwright specs of the Bulk edit design acceptance (pnpm exec playwright test -c
+  // tests/bulk-r7/playwright.config.ts). Jest's default match would collect them. The negated pattern also holds when a
+  // command line gives its own --testPathIgnorePatterns, as `pnpm test:unit` does, which replaces the list below.
+  testMatch: ['**/__tests__/**/*.[jt]s?(x)', '**/?(*.)+(spec|test).[jt]s?(x)', '!**/tests/bulk-r7/**'],
   testPathIgnorePatterns: [
     '<rootDir>/.claude/',
     '<rootDir>/.worktrees/',
+    '<rootDir>/tests/bulk-r7/',
     ...slowSuites.map((suite) => `<rootDir>/${suite}`),
   ],
   transform: {

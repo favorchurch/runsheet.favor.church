@@ -23,6 +23,8 @@ export interface RichTextEditorProps {
    */
   toolbar?: 'always' | 'focus' | 'none';
   autoFocus?: boolean;
+  /** False: the content takes commands (the cell menu's format tools) but no typing, and raises no keyboard. */
+  editable?: boolean;
   /** Keys the host handles first (grid movement). Return true when handled. */
   onKeyDown?: (event: KeyboardEvent, editor: Editor) => boolean;
   /** The live editor, for hosts and tests. */
@@ -44,6 +46,7 @@ export function RichTextEditor({
   invalid,
   toolbar = 'always',
   autoFocus = false,
+  editable = true,
   onKeyDown,
   onEditor,
   className,
@@ -63,6 +66,7 @@ export function RichTextEditor({
   const editor = useEditor({
     extensions: RICH_TEXT_EXTENSIONS,
     content: legacyValueToHtml(initial.current.contentHtml),
+    editable,
     immediatelyRender: false,
     editorProps: {
       attributes: {
@@ -94,10 +98,14 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || value === shownRef.current) return;
+    const prev = extractCellUrl(shownRef.current);
     const parsed = extractCellUrl(value);
     urlRef.current = parsed.url;
     shownRef.current = value;
-    editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+    // Updating only the attached cell link keeps the editor's selection and typing history intact.
+    if (parsed.contentHtml !== prev.contentHtml) {
+      editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+    }
   }, [editor, value]);
 
   useEffect(() => {
