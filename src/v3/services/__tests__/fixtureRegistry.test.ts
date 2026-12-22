@@ -13,6 +13,7 @@ import { servicesFixtures } from '@/v3/services/fixtures';
 import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
+import { lookFixtures } from '@/v3/fixtures/look';
 import { rev5Fixtures } from '@/v3/fixtures/gallery/rev5';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
 import { motionFixtures } from '@/v3/motion/fixtures';
@@ -24,7 +25,6 @@ import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
 import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 import { u318Fixtures } from '@/v3/offline/fixtures';
-import { lookFixtures } from '@/v3/fixtures/look';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -43,6 +43,7 @@ describe('fixture registry', () => {
     globalServicesFixtures,
     batchFixtures,
     homeRosterFixtures,
+    lookFixtures,
     rev5Fixtures,
     recoveryFixtures,
     motionFixtures,
@@ -56,7 +57,6 @@ describe('fixture registry', () => {
     rosterViewerFixtures,
     n267Fixtures,
     u318Fixtures,
-    lookFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
