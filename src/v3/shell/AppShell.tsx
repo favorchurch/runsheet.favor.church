@@ -206,7 +206,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             aria-label={`Account: ${user.name}`}
             onClick={() => setAccountOpen(true)}
           >
-            <Avatar initials={user.initials} name={user.name} />
+            <Avatar initials={user.initials} name={user.name} photo={user.photo} />
             <span className="v3-lbl" aria-hidden="true">
               <span className="v3-me-n">{user.name}</span>
               {user.campus ? <span className="v3-me-c">{user.campus}</span> : null}

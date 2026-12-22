@@ -36,7 +36,7 @@
   color: var(--off-bad);
 }
 .v3 .v3-off-strip-t {
-  flex: 1 1 16rem;
+  flex: 1 1 calc(var(--s4) * 16);
   min-width: 0;
 }
 .v3 .v3-off-strip-act {

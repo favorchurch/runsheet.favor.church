@@ -1,7 +1,7 @@
 'use client';
 
 import type { ReactNode } from 'react';
-import { PageTitle, RunsheetIcon } from '@/v3/ui';
+import { AvatarPhoto, cx, PageTitle, RunsheetIcon } from '@/v3/ui';
 import { useShell } from './ShellContext';
 
 /**
@@ -23,12 +23,13 @@ export function PageHeader({ title, sub, actions }: { title: ReactNode; sub?: Re
           {shell ? (
             <button
               type="button"
-              className="v3-top-av"
+              className={cx('v3-top-av', shell.user.photo && 'v3-photo-host')}
               aria-haspopup="dialog"
               aria-label={`Account: ${shell.user.name}`}
               onClick={shell.openAccount}
             >
               <span aria-hidden="true">{shell.user.initials}</span>
+              {shell.user.photo ? <AvatarPhoto src={shell.user.photo} /> : null}
             </button>
           ) : null}
         </div>

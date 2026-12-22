@@ -42,6 +42,19 @@ function clockMinutes(time: string): number {
   return ((Number(match[1]) % 12) + (match[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(match[2]);
 }
 
+/**
+ * `prev` with each of `services` that is not in it yet added as loading, up to COMPARE_MAX. Every add goes
+ * through this inside its state updater, so one id is never held twice, however stale the caller's view.
+ */
+function joined(prev: CompareSlot[], services: readonly CompareService[]): CompareSlot[] {
+  const next = [...prev];
+  for (const service of services) {
+    if (next.length >= COMPARE_MAX) break;
+    if (!next.some((slot) => slot.service.channelId === service.channelId)) next.push({ service, status: 'loading' });
+  }
+  return next.length === prev.length ? prev : next;
+}
+
 /** One quick toggle: another service of the same day, or one added from another day or campus. */
 export interface CompareToggle {
   service: CompareService;
@@ -192,7 +205,7 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     (option: ServiceOption) => {
       if (offline || slots.length >= COMPARE_MAX || slots.some((slot) => slot.service.channelId === option.channelId)) return;
       const service = compareService(option, now);
-      setSlots((prev) => [...prev, { service, status: 'loading' }]);
+      setSlots((prev) => joined(prev, [service]));
       read(service);
     },
     [offline, slots, now, read],
@@ -209,9 +222,10 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
   }, [plan.channelId]);
   const restore = useCallback(
     (others: readonly CompareService[]) => {
-      const made = others.filter((service, index) => service.channelId !== plan.channelId && others.findIndex((s) => s.channelId === service.channelId) === index).slice(0, COMPARE_MAX - 1);
-      setSlots([{ service: self, status: 'ready', plan }, ...made.map((service): CompareSlot => ({ service, status: 'loading' }))]);
-      for (const service of made) read(service);
+      // This replaces what compare holds: this service first, so its id (or a repeated one) is dropped.
+      const next = joined([{ service: self, status: 'ready', plan }], others);
+      setSlots(next);
+      for (const slot of next.slice(1)) read(slot.service);
     },
     [plan, self, read],
   );
@@ -225,8 +239,8 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
 
   const apply = useCallback(
     (ids: readonly number[]) => {
-      const keep = new Set(ids.slice(0, COMPARE_MAX - 1));
-      keep.delete(plan.channelId);
+      // Repeats and this service go before the cap, so neither takes another service's place.
+      const keep = new Set([...new Set(ids)].filter((id) => id !== plan.channelId).slice(0, COMPARE_MAX - 1));
       setSlots((prev) => (prev.every((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId)) ? prev : prev.filter((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId))));
       setWanted(keep.size > 0 ? [...keep] : null);
     },
@@ -242,7 +256,7 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
       .filter((s): s is ServiceOption => Boolean(s))
       .map((option) => compareService(option, now));
     if (missing.length === 0) return;
-    setSlots((prev) => [...prev, ...missing.map((service): CompareSlot => ({ service, status: 'loading' }))].slice(0, COMPARE_MAX));
+    setSlots((prev) => joined(prev, missing));
     for (const service of missing) read(service);
   }, [wanted, listing.state.status, offline, slots, services, now, read]);
 
@@ -252,7 +266,7 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
     started.current = true;
     const picked = initial.map((id) => services.find((s) => s.channelId === id)).filter((s): s is ServiceOption => Boolean(s));
     const made = picked.slice(0, COMPARE_MAX - 1).map((option) => compareService(option, now));
-    setSlots((prev) => [...prev, ...made.map((service): CompareSlot => ({ service, status: 'loading' }))]);
+    setSlots((prev) => joined(prev, made));
     for (const service of made) read(service);
   }, [initial, services, now, read]);
 

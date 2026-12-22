@@ -10,7 +10,7 @@ export function AccountDialog({ open, onClose, user }: { open: boolean; onClose:
   return (
     <Dialog open={open} onClose={onClose} title="Account">
       <div className="v3-acct">
-        <Avatar initials={user.initials} name={user.name} />
+        <Avatar initials={user.initials} name={user.name} photo={user.photo} />
         <div className="v3-acct-who">
           <p className="v3-acct-n">{user.name}</p>
           {user.campus ? <p className="v3-small v3-muted">{user.campus}</p> : null}
