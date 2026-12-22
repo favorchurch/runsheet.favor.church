@@ -1229,7 +1229,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // T21: key roles are plain text while reading a running service.
     canEdit: plan.canEdit && !readFirst,
     offline,
-    // A Global runsheet has no campus of its own: its campus is the viewer's clock.
+    // A Global runsheet serves every campus, so its notes name none. Its clock is the viewer's.
     campus: globalTime ? undefined : campusName,
     rosterUrl: plan.rosterUrl,
     onChangeRole: props.onChangeRole,
