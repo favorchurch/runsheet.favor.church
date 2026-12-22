@@ -5,7 +5,7 @@ import React from 'react';
 import { render, screen } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import CreateRunsheetPage from '@/app/create/page';
-import DirectRunsheetPage from '@/app/[channelId]/page';
+import DirectRunsheetPage from '@/app/legacy-link/[channelId]/page';
 import { requireServerSession } from '@/auth0-hooks/server/getServerSession';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { notFound, redirect } from 'next/navigation';

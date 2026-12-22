@@ -1,3 +1,4 @@
+import { isChannelId } from '@/app/legacy-link/channelId';
 import {
   APP_MAJOR_VERSION_COOKIE,
   CURRENT_APP_MAJOR_VERSION,
@@ -48,6 +49,34 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
   return NextResponse.redirect(redirectUrl, 307);
 }
 
+const LEGACY_LINK = '/legacy-link';
+
+/** The request, rewritten to another path with its query kept. */
+function rewriteTo(req: NextRequest, pathname: string): URL {
+  const url = req.nextUrl.clone();
+  url.pathname = pathname;
+  return url;
+}
+
+/**
+ * The rewrite for a request, or null when it is not rewritten. Every address under /legacy-link/ goes to
+ * /legacy-link, which has no page, so Next answers 404 with the finished Not Found page. A one-part channel
+ * id (/248) goes to the legacy page. The path is decoded once, so encoded forms are caught too.
+ */
+function legacyLinkUrl(req: NextRequest): URL | null {
+  const { pathname } = req.nextUrl;
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    // Malformed encoding is no channel id. A raw /legacy-link/ address still goes to /legacy-link.
+    return pathname.startsWith(`${LEGACY_LINK}/`) ? rewriteTo(req, LEGACY_LINK) : null;
+  }
+  if (path.startsWith(`${LEGACY_LINK}/`)) return rewriteTo(req, LEGACY_LINK);
+  if (isChannelId(path.slice(1))) return rewriteTo(req, `${LEGACY_LINK}/${path.slice(1)}`);
+  return null;
+}
+
 export function middleware(req: NextRequest) {
   // This middleware performs no authentication or authorization; authentication
   // and route access gates are enforced by page components and server actions via
@@ -76,7 +105,13 @@ export function middleware(req: NextRequest) {
   const requestHeaders = new Headers(req.headers);
   requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
-  const response = NextResponse.next({ request: { headers: requestHeaders } });
+  // Legacy runsheet links are rewritten, not redirected, so the address in the browser stays the one the
+  // person typed: a one-part channel id goes to the page that sends it on to /services/[channelId], and any
+  // other /legacy-link/ address goes to /legacy-link, which has no page.
+  const legacyUrl = legacyLinkUrl(req);
+  const response = legacyUrl
+    ? NextResponse.rewrite(legacyUrl, { request: { headers: requestHeaders } })
+    : NextResponse.next({ request: { headers: requestHeaders } });
   // Only when the browser lacks the current value. A Set-Cookie on every response made Next treat each
   // server action as one that changed cookies: its answer carried a fresh render of the page and the
   // client dropped its router cache, so Home re-ran its mount effects and looped.

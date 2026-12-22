@@ -111,3 +111,91 @@ describe('middleware', () => {
     expect(matcher.test('/dev/v3/M01')).toBe(true);
   });
 });
+
+describe('middleware legacy channel links', () => {
+  const BASE = 'https://runsheet.example.test';
+
+  beforeEach(() => {
+    process.env.AUTH0_BASE_URL = BASE;
+  });
+
+  it.each([
+    ['/248', '/legacy-link/248'],
+    ['/248?view=bulk', '/legacy-link/248?view=bulk'],
+    ['/2147483647', '/legacy-link/2147483647'],
+    ['/%32%34%38', '/legacy-link/248'],
+  ])('rewrites the channel id address %s to %s', (path, rewritten) => {
+    const res = middleware(req(`${BASE}${path}`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get('location')).toBeNull();
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}${rewritten}`);
+  });
+
+  it.each([
+    '/legacy-link/abc',
+    '/legacy-link/0123',
+    '/legacy-link/2147483648',
+    '/legacy-link/248',
+    '/legacy-link/%32%34%38',
+    '/legacy-link/248/extra',
+    '/legacy-link/a/b',
+    '/legacy-link/%E0%A4%A',
+    '/legacy%2Dlink/abc',
+  ])('sends %s to /legacy-link, which answers 404 with the Not Found page', (path) => {
+    const res = middleware(req(`${BASE}${path}`));
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}/legacy-link`);
+    expect(forwarded(res, REQUEST_PATH_HEADER)).toBe(path);
+  });
+
+  it('forwards the address the person typed, query included, not the legacy page path', () => {
+    const res = middleware(req(`${BASE}/248?view=bulk`));
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}/legacy-link/248?view=bulk`);
+    expect(forwarded(res, REQUEST_PATH_HEADER)).toBe('/248?view=bulk');
+  });
+
+  it('sets the version cookie on a rewrite when the browser lacks the current value', () => {
+    const res = middleware(req(`${BASE}/248`));
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}/legacy-link/248`);
+    expect(res.headers.get('set-cookie')).toContain(`${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}`);
+  });
+
+  it('does not set the version cookie again on a rewrite once the browser has it', () => {
+    const res = middleware(
+      req(`${BASE}/248`, { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=${CURRENT_APP_MAJOR_VERSION}` } }),
+    );
+    expect(res.headers.get('x-middleware-rewrite')).toBe(`${BASE}/legacy-link/248`);
+    expect(res.headers.get('set-cookie')).toBeNull();
+  });
+
+  it('keeps the canonical host redirect ahead of the rewrite', () => {
+    const res = middleware(req('https://other.example.test/248'));
+    expect(res.status).toBe(307);
+    expect(res.headers.get('location')).toBe(`${BASE}/248`);
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+  });
+
+  it('keeps the logout redirect ahead of the rewrite on a major version mismatch', () => {
+    const res = middleware(req(`${BASE}/248`, { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=0` } }));
+    expect(res.status).toBe(307);
+    expect(new URL(res.headers.get('location')!).pathname).toBe('/api/auth/logout');
+    expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+  });
+
+  it.each([
+    '/2147483648',
+    '/0123',
+    '/abc',
+    '/services/248',
+    '/services/248/unknown',
+    '/%E0%A4%A',
+    '/legacy%2Dlink/%E0%A4%A',
+  ])(
+    'does not rewrite %s, which passes on as before',
+    (path) => {
+      const res = middleware(req(`${BASE}${path}`));
+      expect(res.headers.get('x-middleware-rewrite')).toBeNull();
+      expect(res.headers.get('x-middleware-next')).toBe('1');
+      expect(forwarded(res, REQUEST_PATH_HEADER)).toBe(path);
+    },
+  );
+});
