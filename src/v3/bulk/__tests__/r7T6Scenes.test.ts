@@ -97,9 +97,9 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
       /\.v3 \.v3-bk :is\(input,\s*textarea\)::placeholder,\s*\.v3 \.v3-bk-people :is\(input,\s*textarea\)::placeholder\s*\{\s*color:\s*revert;\s*opacity:\s*1;\s*\}/,
     );
 
-    // 201572 / 201713 whole-pixel 96.00px song rows and 14px normal-tracked link input
+    // Song line height matches the design; 201572 also pins the 14px normal-tracked link input
     const songBlock = bulk.match(/\.v3 \.v3-bk-song\s*\{[^}]*\}/)?.[0] ?? '';
-    expect(songBlock).toMatch(/var\(--t-s\) \/ 1\.2985\b/);
+    expect(songBlock).toMatch(/var\(--t-s\) \/ 1\.3\b/);
     const urlBlock = bulk.match(/\.v3 \.v3-bk-grid \.v3-bk-link \.v3-bk-url\s*\{[^}]*\}/)?.[0] ?? '';
     expect(urlBlock).toMatch(/font-size:\s*calc\(var\(--t-s\) \+ var\(--v3-bk-hair\)\);/);
     expect(urlBlock).toMatch(/letter-spacing:\s*normal;/);
@@ -109,7 +109,7 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
     expect(fadeBlock).toMatch(/width:\s*var\(--s5\);/);
   });
 
-  it('keeps song rows at exactly 96.00px at mobile (390) and tablet (820) (A24, defect 201713)', () => {
+  it('calculates the design’s wrapped song row height under the compact breakpoint', () => {
     const bulk = readFileSync(join(__dirname, '..', 'bulk.css'), 'utf8');
     const tokens = readFileSync(join(__dirname, '..', '..', 'styles', 'tokens.css'), 'utf8');
 
@@ -127,19 +127,19 @@ describe('R7 T6 scenes (songs, links, viewer and save states)', () => {
     expect(lhMatch).not.toBeNull();
     const songLineHeight = Number(lhMatch![1]);
 
-    // Both mobile (390px) and tablet (820px) match the <900px bulk grid breakpoint where song rows wrap to 2 lines.
+    // Both mobile (390px) and tablet (820px) use the compact breakpoint; this calculates a two-line song row.
     const bpMatch = bulk.match(/@media \(max-width:\s*(\d+)px\),\s*\(pointer:\s*coarse\)/);
     expect(bpMatch).not.toBeNull();
     const compactMaxWidth = Number(bpMatch![1]);
     for (const viewportWidth of [390, 820]) {
       expect(viewportWidth).toBeLessThanOrEqual(compactMaxWidth);
-      // Blink LayoutUnit quantization (1/64px): 13 * 1.2985 = 16.8805 -> 1080/64 = 16.875px per line.
-      // 2 song lines (33.75px) + 8px bottom padding = 41.75px, plus 54.25px title cell + border = 96.00px.
+      // Blink LayoutUnit quantization (1/64px): 13 * 1.3 = 16.9 -> 1081/64 = 16.890625px per line.
+      // Two lines plus 8px padding and a 54.25px title cell and border give the design’s 96.03125px row.
       const quantizedLinePx = Math.floor(tS * songLineHeight * 64) / 64;
       const songBlockHeightPx = 2 * quantizedLinePx + s2;
       const rowHeightPx = 54.25 + songBlockHeightPx;
-      expect(songBlockHeightPx).toBe(41.75);
-      expect(rowHeightPx).toBe(96);
+      expect(songBlockHeightPx).toBe(41.78125);
+      expect(rowHeightPx).toBe(96.03125);
     }
   });
 });

@@ -57,10 +57,10 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
   it('states a measured cause, with a source and a defect, for every scene that differs beyond the Grid scene at its size (no unexplained difference, A20)', () => {
     const ids = R7_CAUSES.map((c) => c.id);
     expect(new Set(ids).size).toBe(ids.length);
-    // One defect is left: the Fit zoom scale (201804, owner T5, re-filed from 201714 once the song rows were exactly 96px).
-    expect([...new Set(R7_CAUSES.flatMap((c) => (c.defect ? [c.defect] : [])))].sort()).toEqual(['201804']);
+    // The Fit row drift was fixed by matching the design's song line height (#396).
+    expect(R7_CAUSES.flatMap((c) => (c.defect ? [c.defect] : []))).toEqual([]);
     // The scene causes of the first R7 run were fixed by T6 R16 (201562-201572) and the song row height by T6 R19 (201713): none is stated any more.
-    for (const defect of ['201562', '201563', '201564', '201565', '201566', '201567', '201568', '201569', '201570', '201571', '201572', '201713', '201714']) expect(R7_CAUSES.map((c) => c.defect)).not.toContain(defect);
+    for (const defect of ['201562', '201563', '201564', '201565', '201566', '201567', '201568', '201569', '201570', '201571', '201572', '201713', '201714', '201804']) expect(R7_CAUSES.map((c) => c.defect)).not.toContain(defect);
     expect(R7_CAUSES.map((c) => c.id)).not.toContain('song-row-fraction');
     expect(R7_CAUSES.map((c) => c.id)).not.toContain('song-row-link-chip');
     for (const cause of R7_CAUSES) {
@@ -79,16 +79,12 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
     }
   });
 
-  it('puts a scene cause on the scene and size it names and no other', () => {
-    const reasons = (size: 'mobile' | 'tablet' | 'desktop', scene: string) => r7ToleranceFor({ size, scene }).notes.map((n) => n.reason).join(' ');
-    expect(reasons('desktop', 'fit-whole-table')).toContain('Fit zoom');
-    expect(reasons('tablet', 'fit-whole-table')).toContain('Fit zoom');
-    expect(reasons('tablet', 'grid')).not.toContain('Fit zoom');
-    expect(reasons('desktop', 'fit-whole-table')).toContain('#396');
-    // The phone's Fit scene matches the design (0.15% measured), so it carries no Fit zoom cause.
-    expect(reasons('mobile', 'fit-whole-table')).not.toContain('Fit zoom');
-    expect(reasons('tablet', 'link-chip')).not.toContain('Song rows');
-    expect(r7SceneCauses({ size: 'desktop', scene: 'grid' })).toEqual([]);
+  it('removes the fixed Fit row drift and holds both scenes to their measured ratios', () => {
+    expect(R7_CAUSES.map((cause) => cause.id)).not.toContain('fit-row-drift');
+    for (const size of ['desktop', 'tablet'] as const) {
+      expect(r7SceneCauses({ size, scene: 'fit-whole-table' })).toEqual([]);
+      expect(R7_RATIOS[size + '-fit-whole-table']).toBe(0.003);
+    }
   });
 });
 
@@ -366,8 +362,8 @@ describe('R7 report', () => {
     // Each scene of its own difference names its cause and defect, and one with none says so.
     expect(md).toContain('| drag-reorder | desktop | 2.10% | 0.20% | 1.90% | **none stated** |');
     expect(md).toContain('| conflict | desktop | 3.00% | 0.20% | 2.80% | **none stated** |');
-    expect(md).toContain('- **fit-row-drift** (fit-whole-table at desktop, tablet).');
-    expect(md).toContain('Raised as defect:201804.');
+    expect(md).not.toContain('fit-row-drift');
+    expect(md).not.toContain('defect:201804');
     expect(buildReportMarkdown({ ...input, facts: { ...input.facts, manifestMatchesStamp: false, referencesMismatched: ['a.png'] } })).toContain('**not the stamped revision');
   });
 });
@@ -501,7 +497,7 @@ describe('compareR7Capture masks', () => {
     for (const size of ['mobile', 'tablet', 'desktop'] as const) {
       expect(r7ToleranceFor({ size, scene: 'grid' }).notes.map((n) => n.reason).join(' ')).not.toContain('Steadfast / Key D');
     }
-    // Before the fix every tablet scene carried the wrap's 5% of the frame. With the song rows at 96.00px (T6 R19) no tablet scene has a
+    // Before the fix every tablet scene carried the wrap's 5% of the frame. With the song line height matching the design (#396) no tablet scene has a
     // difference of its own, so none goes past 1% (the report lists any that does under "Differences the shared causes do not account for").
     for (const [key, ratio] of Object.entries(R7_RATIOS)) if (key.startsWith('tablet-')) expect(ratio).toBeLessThan(0.01);
     expect(R7_RATIOS['tablet-grid']).toBeLessThan(0.005);

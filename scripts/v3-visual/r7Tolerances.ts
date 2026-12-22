@@ -9,10 +9,10 @@ import { SONG_WRAP_LINE_PX } from './r7Footprint';
  * so a reviewer can go and look. None of these is a decision: each is a difference to fix, or for Rico to accept with a new
  * stamp, and the report lists them as open. A scene above the strict ratio with no cause is a bug in this file (r7.test.ts).
  *
- * Every cause was measured in the browser on the fixture gallery, and each is in another task's files, so each is raised as an
- * out-of-scope defect. The scene causes of the first R7 run (defects 201562-201572) were fixed by T6 R16 (b94c476b) and the song
- * row height (201713) by T6 R19 (e107dfd5), and they are gone: their scenes fell to the size's Grid scene or below. One cause with a
- * defect is left, the Fit zoom scale (201804, owner T5, follow-up issue #396), and it is not isolated to a line.
+ * The scene causes of the first R7 run (201562-201572) and the later Fit drift (201804) are fixed.
+ * The former 1.2985 song line height made each row 1/32px shorter when wrapped at 820px and 1/64px shorter
+ * on one line at 1440px. Fit scales (0.542328 and 0.7109) and MC2 row height match the design; two shorter
+ * song rows above MC2 made subsequent rows round a pixel higher at Fit. The design uses 1.3 (#396).
  */
 export type R7Size = R7Target['size'];
 
@@ -53,20 +53,13 @@ export const R7_CAUSES: readonly R7Cause[] = [
     reason: 'Issue 360 made the footer band under the table taller than the one the design was drawn on. It is left out of both images (maskFor in r7.ts).',
     source: 'issue 360, 745f7d1e',
   },
-  {
-    id: 'fit-row-drift',
-    sizes: ['desktop', 'tablet'],
-    scenes: ['fit-whole-table'],
-    reason: 'The Fit zoom scales the table a fraction less than the design\'s: rows above the MC2 row match to the pixel, and from it down the build is 1px higher (tablet last row border at y 750, the design 751; desktop MC2 row text 1px higher, row borders equal). It stayed the same when the song rows became exactly 96px (T6 R19), so it is the zoom scale and not the row height. Tracked in #396.',
-    source: 'the Fit zoom scale (T5), src/v3/bulk/layout.ts or the zoom controller; follow-up issue #396',
-    defect: '201804',
-  },
 ];
 
 /**
  * Where each scene's difference is allowed to reach: the share of the frame, by "<size>-<scene>".
  *
  * Measured on the fixture gallery with the T6 fixes (201055 song space, 201057 phone reveal, 201058 list margin, 201388 normal tracking on the song button so the tablet song line wraps as the design's does, T6 R16 b94c476b for 201562-201572 and T6 R19 e107dfd5 for the 96.00px song rows, 201713),
+ * With #396 fixed, desktop Fit measured 0.137% and tablet Fit 0.076%; these ratios were recalculated,
  * then rounded up to the next 0.1% with 0.15% of headroom. After merging main (9dcf8546), the scenes the empty marker pushed over were measured again and raised the same way, except mobile-200-zoom-unpinned (measured 1.355%), held to its measured value plus 0.035% (1.39%). At 200% the marker is drawn twice as large, so this scene is 0.66% over the phone Grid scene's measured 0.70%, past R7_OWN_DIFFERENCE: the report lists it under "Differences the shared causes do not account for", and that open item is the empty marker at 200%, for Rico to accept with a new stamp. The captures are deterministic (a repeat run gives the same numbers), so a ratio is a
  * guard against the difference growing, not a margin for noise.
  */
@@ -81,7 +74,7 @@ export const R7_RATIOS: Readonly<Record<string, number>> = {
   'desktop-duration': 0.003,
   'desktop-empty-table': 0.002,
   'desktop-failed-save': 0.004,
-  'desktop-fit-whole-table': 0.007,
+  'desktop-fit-whole-table': 0.003,
   'desktop-grid': 0.003,
   'desktop-highlight': 0.003,
   'desktop-link-chip': 0.003,
@@ -141,7 +134,7 @@ export const R7_RATIOS: Readonly<Record<string, number>> = {
   'tablet-duration': 0.004,
   'tablet-empty-table': 0.002,
   'tablet-failed-save': 0.005,
-  'tablet-fit-whole-table': 0.007,
+  'tablet-fit-whole-table': 0.003,
   'tablet-grid': 0.004,
   'tablet-highlight': 0.005,
   'tablet-link-chip': 0.004,
@@ -175,7 +168,7 @@ export const R7_KNOWN_ROW_DELTAS: Readonly<Record<R7Size, Readonly<Record<number
 
 /**
  * What a song line that wraps adds to its row beyond the one line DESIGN W1 gives, by size. The design wraps "Steadfast / Key D" at 820px
- * (its Slow Songs row is 96px) and not at 390px or 1440px, so only tablet allows it (defect 201388, fixed by T6 A18).
+ * (its Slow Songs row is 96.03125px) and not at 390px or 1440px, so only tablet allows it (defect 201388, fixed by T6 A18).
  */
 export const R7_SONG_WRAP_PX: Readonly<Record<R7Size, number>> = { mobile: 0, tablet: SONG_WRAP_LINE_PX, desktop: 0 };
 
