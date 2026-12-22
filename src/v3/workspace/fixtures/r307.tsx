@@ -37,6 +37,9 @@ function fourServices(): ServiceActionsApi {
   };
 }
 
+/** Short enough that the whole edit is over within a second of load, before a capture of the render. */
+const STEP_MS = 50;
+
 /** One change to a team note, made as a person would: a collapsed row does not show the note's text. */
 function useOneEdit(on: boolean) {
   useEffect(() => {
@@ -74,8 +77,9 @@ function useOneEdit(on: boolean) {
         toggle()?.click();
         return true;
       },
-      // The sheet hands focus back to the row once it has closed: let it go for a while, so the render has no focus ring.
+      // The editor hands focus back to the row once it has closed: wait for that, then drop it for a few ticks, so the render has no focus ring.
       () => {
+        if (document.querySelector('[role="textbox"][aria-label="Lighting"]')) return false;
         (document.activeElement as HTMLElement | null)?.blur();
         window.scrollTo(0, 0);
         quiet += 1;
@@ -87,7 +91,7 @@ function useOneEdit(on: boolean) {
     const timer = window.setInterval(() => {
       if (next < steps.length && steps[next]()) next += 1;
       if (next === steps.length) window.clearInterval(timer);
-    }, 300);
+    }, STEP_MS);
     return () => window.clearInterval(timer);
   }, [on]);
 }
