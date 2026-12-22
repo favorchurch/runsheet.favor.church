@@ -8,6 +8,12 @@ type AxisValue = { value: string; conditional: boolean };
 /** The scroll box's own selector: its class ends the selector, with any attribute, pseudo-class or class after it. */
 const SCROLL_BOX = /\.v3-cmp-xs(?![\w-])[^\s>+~]*$/;
 
+/** True when a selector list names the scroll box. Quoted strings are blanked first, so a space, comma or combinator inside an attribute value does not split it. */
+function isScrollBox(selectorList: string): boolean {
+  const unquoted = selectorList.replace(/"[^"]*"|'[^']*'/g, '""');
+  return unquoted.split(',').some((s) => SCROLL_BOX.test(s.trim()));
+}
+
 function declarations(body: string): Decl[] {
   return body.split(';').flatMap((decl): Decl[] => {
     const colon = decl.indexOf(':');
@@ -36,7 +42,7 @@ function rules(css: string): Rule[] {
 /** The value each rule for the scroll box gives one axis, from its longhand or its overflow shorthand. Last declaration in a rule wins. */
 function axisValues(css: string, axis: 'x' | 'y'): AxisValue[] {
   return rules(css)
-    .filter((rule) => rule.selector.split(',').some((s) => SCROLL_BOX.test(s.trim())))
+    .filter((rule) => isScrollBox(rule.selector))
     .flatMap(({ decls, conditional }): AxisValue[] => {
       const values = decls.flatMap(([prop, value]): string[] => {
         if (prop === `overflow-${axis}`) return [value];
@@ -74,6 +80,8 @@ describe('compare scroll box (.v3-cmp-xs) scrolls sideways only', () => {
     ['an attribute rule re-opening y', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs[data-on] { overflow-y: auto; }'],
     ['a pseudo-class rule re-opening y', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs:focus-within { overflow: auto; }'],
     ['a shorthand that sets y after a hidden longhand in the same rule', '.v3 .v3-cmp-xs { overflow-y: hidden; overflow: auto; }'],
+    ['an attribute value with a space re-opening y', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs[data-label="two words"] { overflow-y: auto; }'],
+    ['an attribute value with a comma and a combinator re-opening y', `.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs[data-label='a, > b'] { overflow-y: scroll; }`],
     ['hidden only inside @media, phones unset', '.v3 .v3-cmp-xs { overflow-x: auto; }\n@media (min-width: 900px) { .v3 .v3-cmp-xs { overflow-y: hidden; } }'],
   ])('fails when %s', (_name, sheet) => {
     expect(lockedVertically(sheet)).toBe(false);
@@ -85,6 +93,7 @@ describe('compare scroll box (.v3-cmp-xs) scrolls sideways only', () => {
     ['hidden in @media on top of the unconditional rule', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n@media (min-width: 900px) { .v3 .v3-cmp-xs { overflow-y: hidden; } }'],
     ['a descendant of the box scrolling', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs table { overflow-y: auto; }'],
     ['a different class with a longer name', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs-other { overflow-y: auto; }'],
+    ['an attribute value with a space that keeps y hidden', '.v3 .v3-cmp-xs { overflow-x: auto; overflow-y: hidden; }\n.v3 .v3-cmp-xs[data-label="two words"] { overflow-y: hidden; }'],
   ])('passes with %s', (_name, sheet) => {
     expect(lockedVertically(sheet)).toBe(true);
   });
