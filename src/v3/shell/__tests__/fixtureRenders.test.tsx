@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { configure, render, screen } from '@testing-library/react';
+import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { shellFixtures } from '../fixtures';
 
 // Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
@@ -15,6 +15,32 @@ jest.mock('@/v3/signin/signin.css', () => ({}));
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 
 const LOAD = { timeout: 15000 };
+
+describe('shell avatar photo renders', () => {
+  it('shell-avatar-photo draws the photo over the initials in the account button once it loads', async () => {
+    const Fixture = shellFixtures['shell-avatar-photo'];
+    const { container } = render(<Fixture />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' }, LOAD)).toBeInTheDocument();
+    const pictures = () => Array.from(container.querySelectorAll<HTMLImageElement>('img.v3-photo'));
+    // The rail and the top bar each draw the picture.
+    await waitFor(() => expect(pictures()).toHaveLength(2), LOAD);
+    for (const picture of pictures()) expect(picture).toHaveAttribute('data-state', 'pending');
+    pictures().forEach((picture) => fireEvent.load(picture));
+    for (const picture of pictures()) expect(picture).toHaveAttribute('data-state', 'loaded');
+    expect(within(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]).getByText('BV')).toBeInTheDocument();
+  });
+
+  it('shell-avatar-broken takes the picture out when its address fails, and keeps the initials', async () => {
+    const Fixture = shellFixtures['shell-avatar-broken'];
+    const { container } = render(<Fixture />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' }, LOAD)).toBeInTheDocument();
+    const pictures = () => Array.from(container.querySelectorAll<HTMLImageElement>('img.v3-photo'));
+    await waitFor(() => expect(pictures()).toHaveLength(2), LOAD);
+    pictures().forEach((picture) => fireEvent.error(picture));
+    expect(container.querySelector('img.v3-photo')).toBeNull();
+    expect(within(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]).getByText('BV')).toBeInTheDocument();
+  });
+});
 
 describe('gallery renders N01-N07 (SPEC section 13)', () => {
   it.each([
