@@ -7,8 +7,8 @@ const shell = () => import('./M01');
 const signin = () => import('@/v3/signin/fixtures');
 const rail = () => import('./N');
 const transition = () => import('./TabTransition');
-const avatarPhoto = () => import('./AvatarPhoto');
 const services = () => import('@/v3/services/fixtures/ServicesFixtures');
+const avatarPhoto = () => import('./AvatarPhoto');
 
 /** Shell and sign-in renders (SPEC section 9) for /dev/v3/[render]. */
 export const shellFixtures: Record<string, ComponentType> = {
