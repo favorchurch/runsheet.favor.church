@@ -70,6 +70,8 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
   const { view } = current;
   const withKey = current.with.join(',');
   const first = useRef(true);
+  // Development StrictMode runs each effect's setup twice. This cleanup re-arms the arrival check, so the second run is still the arrival.
+  useEffect(() => () => { first.current = true; }, []);
   useEffect(() => {
     // On arrival the address and the screen are one thing; `open` above brings the screen to it.
     if (first.current) {

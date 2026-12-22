@@ -242,7 +242,8 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
       // Repeats and this service go before the cap, so neither takes another service's place.
       const keep = new Set([...new Set(ids)].filter((id) => id !== plan.channelId).slice(0, COMPARE_MAX - 1));
       setSlots((prev) => (prev.every((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId)) ? prev : prev.filter((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId))));
-      setWanted(keep.size > 0 ? [...keep] : null);
+      // Even an address that names nothing else settles, so the address is rewritten to what is on screen.
+      setWanted([...keep]);
     },
     [plan.channelId],
   );

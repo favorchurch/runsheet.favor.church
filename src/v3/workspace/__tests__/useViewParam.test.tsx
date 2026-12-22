@@ -3,7 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useState } from 'react';
+import { StrictMode, useState } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, SERVICES, sourcePlan } from '@/v3/actions/fixtures/data';
 import { compareLabel, compareService, useCompareSet } from '@/v3/actions/useCompareSet';
 import { fixtureActions } from '../fixtures/data';
@@ -100,20 +100,52 @@ describe('the view is in the address (issue 336)', () => {
   it('opens a compare that names this service first and three others after it, with all three in compare', async () => {
     window.history.replaceState(null, '', '/services/1?view=compare&with=2291,2292,2293,2290');
     const push = jest.spyOn(window.history, 'pushState');
-    render(<Workspace />);
-    const group = await screen.findByRole('group', { name: 'Services on the same day' });
-    const chip = (channelId: number) => {
-      const option = SERVICES.find((s) => s.channelId === channelId)!;
-      return 'Remove ' + compareLabel(compareService(option, FIXTURE_NOW)) + ' from compare';
-    };
-    for (const channelId of [2292, 2293, 2290]) {
-      await waitFor(() => expect(within(group).getByRole('button', { name: chip(channelId) })).toHaveAttribute('aria-pressed', 'true'));
+    try {
+      render(<Workspace />);
+      const group = await screen.findByRole('group', { name: 'Services on the same day' });
+      const chip = (channelId: number) => {
+        const option = SERVICES.find((s) => s.channelId === channelId)!;
+        return 'Remove ' + compareLabel(compareService(option, FIXTURE_NOW)) + ' from compare';
+      };
+      for (const channelId of [2292, 2293, 2290]) {
+        await waitFor(() => expect(within(group).getByRole('button', { name: chip(channelId) })).toHaveAttribute('aria-pressed', 'true'));
+      }
+      expect(screen.getByRole('table')).toBeInTheDocument();
+      // The address settles on what is on screen by replacing its entry: this service is left out, nothing is pushed.
+      await waitFor(() => expect(new URLSearchParams(here()).get('with')).toBe('2292,2293,2290'));
+      expect(new URLSearchParams(here()).get('view')).toBe('compare');
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      push.mockRestore();
     }
-    expect(screen.getByRole('table')).toBeInTheDocument();
-    // The address settles on what is on screen by replacing its entry: this service is left out, nothing is pushed.
-    await waitFor(() => expect(new URLSearchParams(here()).get('with')).toBe('2292,2293,2290'));
-    expect(push).not.toHaveBeenCalled();
-    push.mockRestore();
+  });
+
+  it('an address that names only this service reads Timeline, and the address says so', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2291');
+    const push = jest.spyOn(window.history, 'pushState');
+    try {
+      render(<Workspace />);
+      await screen.findByRole('group', { name: 'Services on the same day' });
+      await waitFor(() => expect(here()).toBe(''));
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      push.mockRestore();
+    }
+  });
+
+  it('under StrictMode, an address that names a compare opens it with no extra history step', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292,2293');
+    const push = jest.spyOn(window.history, 'pushState');
+    try {
+      render(<StrictMode><Workspace /></StrictMode>);
+      await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+      await waitFor(() => expect(new URLSearchParams(here()).get('with')).toBe('2292,2293'));
+      expect(new URLSearchParams(here()).get('view')).toBe('compare');
+      expect(push).not.toHaveBeenCalled();
+    } finally {
+      push.mockRestore();
+    }
   });
 
   it('compare goes in the address with its services; Back leaves it and Forward returns', async () => {
