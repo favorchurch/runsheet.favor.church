@@ -73,13 +73,15 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
     }
 
     // Rock's read-back is the truth: a change it does not show did not happen.
-    const applied = result.people.some((p) => p.personId === personId) === (op === 'add');
+    // One person can hold two of a role's slots: they are listed once, as the team read lists them.
+    const people = [...new Map(result.people.map((p) => [p.personId, p])).values()];
+    const applied = people.some((p) => p.personId === personId) === (op === 'add');
     if (!applied) {
       console.warn('[v3-key-roles] roster read-back does not show the change');
       return failed('rock-error', KEY_ROLE_REFUSAL);
     }
     // The write reads the role again: another editor may have made this change since the read above.
-    return { status: 'saved', people: result.people, ...(result.unchanged ? { unchanged: true } : {}) };
+    return { status: 'saved', people, ...(result.unchanged ? { unchanged: true } : {}) };
   } catch (error) {
     console.error('[v3-key-roles] change failed:', error instanceof Error ? error.message : error);
     return failed('rock-error', KEY_ROLE_REFUSAL);

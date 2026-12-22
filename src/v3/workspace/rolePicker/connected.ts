@@ -34,23 +34,34 @@ async function saveTypedRole(
   const title = rosterTitle(role);
   const row = details.data.items.find((item) => item.title === title);
   const read = row?.attributeValues?.[key] ?? '';
-  // Rock's readable text of a person cell can lag the value just written. A read that still shows what
-  // this picker replaced is that lag; were it not, the save below would be refused as a conflict.
-  const mine = written.get(role);
-  const before = mine && mine.from === read ? mine.to : read;
-  const now = splitNames(before);
-  // Another editor made this change already: nothing to write, and nothing of ours to undo.
-  if (now.includes(name) === (op === 'add')) return { status: 'saved', names: now, unchanged: true };
-  const names = applyTypedName(now, op, name);
-  const value = names.join(', ');
+  const change = (before: string) => {
+    const now = splitNames(before);
+    return { names: applyTypedName(now, op, name), done: now.includes(name) === (op === 'add') };
+  };
 
   if (row && typeof row.id === 'number') {
     const { saveField } = await import('@/server-actions/v3/plan/saveField');
-    const result = await saveField({ channelId, itemId: row.id, field: key, baseValue: before, value });
-    if (result.status !== 'saved') return failed;
-    written.set(role, { from: read, to: value });
-    return { status: 'saved', names };
+    // Rock's readable text of a person cell can lag the value just written, so a read that still shows what
+    // this picker replaced is tried as that lag first. A conflict says another editor put the old value back.
+    const mine = written.get(role);
+    for (const before of mine?.from === read ? [mine.to, read] : [read]) {
+      const { names, done } = change(before);
+      // Another editor made this change already: nothing to write, and nothing of ours to undo.
+      if (done && before === read) return { status: 'saved', names, unchanged: true };
+      const value = names.join(', ');
+      const result = await saveField({ channelId, itemId: row.id, field: key, baseValue: before, value });
+      if (result.status === 'saved') {
+        written.set(role, { from: read, to: value });
+        return { status: 'saved', names, ...(done ? { unchanged: true } : {}) };
+      }
+      if (result.status !== 'conflict') return failed;
+      written.delete(role);
+    }
+    return failed;
   }
+
+  const { names, done } = change(read);
+  if (done) return { status: 'saved', names, unchanged: true };
   const { rockBulkSaveRunsheetItems } = await import('@/server-actions/rockBulkSaveRunsheetItems');
   const result = await rockBulkSaveRunsheetItems(
     channelId,
@@ -62,7 +73,7 @@ async function saveTypedRole(
         // Before every activity, in role order, as the classic runsheet creates these rows.
         order: -100 + VITAL_ROLES.findIndex((vital) => vital === role),
         duration: 0,
-        attributeValues: { [key]: value },
+        attributeValues: { [key]: names.join(', ') },
       },
     ],
     [],

@@ -275,6 +275,13 @@ describe('changeKeyRole', () => {
     expect(rosteredIds().sort()).toEqual([10, 20, 30]);
   });
 
+  it('lists someone who holds two of the slots once', async () => {
+    attendances.push({ ...attendances[0], Id: 56 });
+    const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
+    expect(res).toMatchObject({ status: 'saved' });
+    expect(res.status === 'saved' && res.people.map((p) => p.personId).sort()).toEqual([10, 20]);
+  });
+
   it('removes one person and leaves the others on the role', async () => {
     attendances.push({ Id: 56, OccurrenceId: OCCURRENCE, RSVP: 1, PersonAliasId: 20 * 500, RequestedToAttend: true });
 

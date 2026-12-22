@@ -31,12 +31,12 @@ export const KeyRoleSourceContext = createContext<KeyRoleSource | null>(null);
 
 /** The names in a stored role value. */
 export function splitNames(value: string): string[] {
-  return value.split(/[,;\n]/).map((name) => name.trim()).filter(Boolean);
+  return value.split(/[,;\n]/).map((name) => name.replace(/\s+/g, ' ').trim()).filter(Boolean);
 }
 
 /** A name as a role value can hold it: "Juan Cruz, Jr." would read back as two people. */
 export function storableName(name: string): string {
-  return splitNames(name).join(' ').replace(/\s+/g, ' ');
+  return splitNames(name).join(' ');
 }
 
 export function applyTypedName(names: readonly string[], op: KeyRoleChangeOp, name: string): string[] {

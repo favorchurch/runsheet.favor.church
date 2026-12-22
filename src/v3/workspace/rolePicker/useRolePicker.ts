@@ -189,7 +189,9 @@ export function useRolePicker({
       : typed && search.length >= SEARCH_FROM && found.query === search
         ? typedPeople(found.names)
         : [];
-  const matches = pool.filter((p) => !isOn(p));
+  const free = pool.filter((p) => !isOn(p));
+  // A name typed in full comes first, so Enter adds that person and not a longer name that contains it.
+  const matches = [...free.filter((p) => sameName(p.name, search)), ...free.filter((p) => !sameName(p.name, search))];
   const canType = typed && typedName.length >= SEARCH_FROM && ![...pool, ...shown].some((p) => sameName(p.name, typedName));
 
   return {

@@ -16,12 +16,13 @@ const mockChange = jest.fn();
 const mockDetails = jest.fn();
 const mockSaveField = jest.fn();
 const mockBulkSave = jest.fn();
+const mockSearch = jest.fn();
 jest.mock('@/server-actions/v3/keyRoles/getKeyRoleTeam', () => ({ getKeyRoleTeam: (...a: unknown[]) => mockGetTeam(...a) }));
 jest.mock('@/server-actions/v3/keyRoles/changeKeyRole', () => ({ changeKeyRole: (...a: unknown[]) => mockChange(...a) }));
 jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDetails: (...a: unknown[]) => mockDetails(...a) }));
 jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: (...a: unknown[]) => mockSaveField(...a) }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: (...a: unknown[]) => mockBulkSave(...a) }));
-jest.mock('@/server-actions/searchRockPeople', () => ({ searchRockPeople: jest.fn() }));
+jest.mock('@/server-actions/searchRockPeople', () => ({ searchRockPeople: (...a: unknown[]) => mockSearch(...a) }));
 // The real route, without the parts that need a server.
 const mockRouter = { refresh: jest.fn(), push: jest.fn(), replace: jest.fn() };
 jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => '/services/2291' }));
@@ -176,6 +177,26 @@ describe('role picker on a Rock-linked role', () => {
     // A second Enter on the empty field adds nobody.
     await enter(field);
     expect(source.change).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts a name typed in full above a longer name that contains it', async () => {
+    const members = [{ personId: 4, name: 'Anna Rose Tan' }, { personId: 5, name: 'Rose Tan' }];
+    const source = rock({ readTeam: jest.fn(async (role: string) => ({ status: 'ok' as const, roleTitle: role, onRole: [], members })) });
+    const { field } = await openPicker(source);
+    await type(field, 'rose tan');
+    await enter(field);
+    expect(source.change).toHaveBeenCalledWith('Worship Leaders', 'add', members[1]);
+  });
+
+  it('keeps Tab inside the picker at both ends', async () => {
+    const { dialog } = await openPicker(rock());
+    const first = within(dialog).getByRole('button', { name: /^Remove Ana Lopez/ });
+    const last = within(dialog).getByRole('link', { name: /Rock/ });
+    act(() => last.focus());
+    fireEvent.keyDown(last, { key: 'Tab' });
+    expect(first).toHaveFocus();
+    fireEvent.keyDown(first, { key: 'Tab', shiftKey: true });
+    expect(last).toHaveFocus();
   });
 
   it('says saving, then saved and announces it, and Undo takes the change back', async () => {
@@ -429,6 +450,23 @@ describe('role picker on a role Rock does not roster', () => {
     expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Dan Whitaker');
   });
 
+  it.each([
+    ['add', ['Dan Whitaker', 'Dana'], 'Dan Whitaker, Dana', 'Dana is on Worship Leaders.'],
+    ['remove', [], '', 'Dan Whitaker is not on Worship Leaders.'],
+  ] as const)('offers no Undo for a typed %s another editor already made', async (op, names, value, said) => {
+    const source = rock();
+    source.saveTyped.mockResolvedValueOnce({ status: 'saved', names: [...names], unchanged: true });
+    const { dialog, field, onChange } = await openPicker(source, TYPED);
+    if (op === 'add') {
+      await type(field, 'Dana');
+      await enter(field);
+    } else await press(within(dialog).getByRole('button', { name: /^Remove Dan Whitaker/ }));
+    expect(source.saveTyped).toHaveBeenCalledWith('Worship Leaders', op, op === 'add' ? 'Dana' : 'Dan Whitaker');
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', value);
+    expect(within(dialog).getByRole('status')).toHaveTextContent(said);
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
   it('stores a name with a comma as one person, so Undo finds it', async () => {
     const source = rock({ searchPeople: jest.fn(async () => ['Juan Cruz, Jr.']) });
     const { dialog, field, onChange } = await openPicker(source, TYPED);
@@ -543,6 +581,60 @@ describe('the connected source', () => {
     await source.saveTyped('Security Lead', 'add', 'Dana Cole');
     await expect(source.saveTyped('Security Lead', 'add', 'Eli Tan')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole', 'Eli Tan'] });
     expect(mockSaveField).toHaveBeenLastCalledWith(expect.objectContaining({ baseValue: 'Bea Cruz, Dana Cole', value: 'Bea Cruz, Dana Cole, Eli Tan' }));
+  });
+
+  /** Rock's stored value, as saveField checks it: a save on another base is a conflict. */
+  const stored = (value: string) => {
+    const cell = { value };
+    mockSaveField.mockImplementation(async ({ baseValue, value: next }: { baseValue: string; value: string }) => {
+      if (baseValue !== cell.value) return { status: 'conflict' };
+      cell.value = next;
+      return { status: 'saved' };
+    });
+    return cell;
+  };
+
+  it.each([
+    ['add', 'Bea Cruz', 'Bea Cruz, Dana Cole'],
+    ['remove', 'Bea Cruz, Dana Cole', 'Bea Cruz'],
+  ] as const)('makes an %s again after another editor took it back', async (op, before, after) => {
+    const cell = stored(before);
+    sheet([lead(before)]);
+    await source.saveTyped('Security Lead', op, 'Dana Cole');
+    expect(cell.value).toBe(after);
+    cell.value = before;
+    await expect(source.saveTyped('Security Lead', op, 'Dana Cole')).resolves.toEqual({ status: 'saved', names: after.split(', ') });
+    expect(cell.value).toBe(after);
+  });
+
+  it('saves another name after another editor took the last one back', async () => {
+    const cell = stored('Bea Cruz');
+    sheet([lead('Bea Cruz')]);
+    await source.saveTyped('Security Lead', 'add', 'Dana Cole');
+    cell.value = 'Bea Cruz';
+    await expect(source.saveTyped('Security Lead', 'add', 'Eli Tan')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Eli Tan'] });
+    expect(cell.value).toBe('Bea Cruz, Eli Tan');
+  });
+
+  it('says a name is already on when only the read of it lags', async () => {
+    const cell = stored('Bea Cruz');
+    sheet([lead('Bea Cruz')]);
+    await source.saveTyped('Security Lead', 'add', 'Dana Cole');
+    await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole'], unchanged: true });
+    expect(cell.value).toBe('Bea Cruz, Dana Cole');
+  });
+
+  it('removes a name stored with extra spaces', async () => {
+    const cell = stored('Juan  Cruz, Bea Cruz');
+    sheet([lead('Juan  Cruz, Bea Cruz')]);
+    await expect(source.saveTyped('Security Lead', 'remove', 'Juan Cruz')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz'] });
+    expect(cell.value).toBe('Bea Cruz');
+  });
+
+  it('suggests each name Rock finds once', async () => {
+    mockSearch.mockResolvedValue([{ name: 'Dana Cole' }, { name: 'Dana Cole' }, { name: 'Dana Reyes' }]);
+    await expect(source.searchPeople('Dana')).resolves.toEqual(['Dana Cole', 'Dana Reyes']);
+    expect(mockSearch).toHaveBeenCalledWith('Dana');
   });
 
   it('creates the role row the first time, in role order', async () => {
