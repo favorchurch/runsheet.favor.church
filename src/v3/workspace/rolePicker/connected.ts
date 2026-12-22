@@ -52,7 +52,9 @@ async function saveTypedRole(
       const result = await saveField({ channelId, itemId: row.id, field: key, baseValue: before, value });
       if (result.status === 'saved') {
         written.set(role, { from: read, to: value });
-        return { status: 'saved', names, ...(done ? { unchanged: true } : {}) };
+        // Rock held the new value before this save: another editor got there after the read above.
+        const already = done || result.history.reason === 'unchanged';
+        return { status: 'saved', names, ...(already ? { unchanged: true } : {}) };
       }
       if (result.status !== 'conflict') return failed;
       written.delete(role);

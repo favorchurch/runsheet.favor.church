@@ -90,7 +90,13 @@ async function openPicker(source: KeyRoleSource, role?: PlanKeyRole) {
 }
 /** A closing picker steps back over its history entry a moment later; jsdom drops that step if a new entry comes first. */
 const settle = () => waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined(), { timeout: 10_000 });
-const press = (el: HTMLElement) => act(async () => void fireEvent.click(el));
+/** A whole mouse press: the picker closes on a press outside it, so one inside must not count. */
+const press = (el: HTMLElement) =>
+  act(async () => {
+    fireEvent.mouseDown(el);
+    fireEvent.mouseUp(el);
+    fireEvent.click(el);
+  });
 const type = (field: HTMLElement, value: string) => act(async () => void fireEvent.change(field, { target: { value } }));
 const enter = (field: HTMLElement) => act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
 
@@ -143,6 +149,25 @@ describe('role picker placement', () => {
       expect(dialog.style.top).toBe(top);
     } finally {
       restore();
+    }
+  });
+
+  it('keeps the phone sheet above the on-screen keyboard', async () => {
+    width(390);
+    const view = Object.assign(new EventTarget(), { width: 390, height: 500, offsetTop: 0, offsetLeft: 0 });
+    const real = Object.getOwnPropertyDescriptor(window, 'visualViewport');
+    Object.defineProperty(window, 'visualViewport', { configurable: true, value: view });
+    try {
+      const { dialog } = await openPicker(rock());
+      expect(dialog.style.bottom).toBe(`${window.innerHeight - 500}px`);
+      view.height = 300;
+      act(() => void view.dispatchEvent(new Event('resize')));
+      expect(dialog.style.bottom).toBe(`${window.innerHeight - 300}px`);
+      expect(parseFloat(dialog.style.maxHeight)).toBeLessThan(300);
+      cleanup();
+    } finally {
+      if (real) Object.defineProperty(window, 'visualViewport', real);
+      else delete (window as { visualViewport?: unknown }).visualViewport;
     }
   });
 });
@@ -234,6 +259,34 @@ describe('role picker on a Rock-linked role', () => {
     await press(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(source.change).toHaveBeenLastCalledWith('Worship Leaders', 'add', expect.objectContaining(ANA));
     expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Ana Lopez');
+  });
+
+  it('offers no Undo for removing someone Rock would refuse to put back', async () => {
+    const source = rock({ readTeam: jest.fn(async (role: string) => ({ status: 'ok' as const, roleTitle: role, onRole: [ANA], members: [PAOLO] })) });
+    const { dialog } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name: /^Remove Ana Lopez/ }));
+    expect(dialog).toHaveTextContent('Saved to the Rock roster.');
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
+    expect(within(dialog).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+  });
+
+  it('offers a second person with the same name as someone on the role', async () => {
+    const other = { personId: 9, name: 'Ana Lopez' };
+    const source = rock({ readTeam: jest.fn(async (role: string) => ({ status: 'ok' as const, roleTitle: role, onRole: [ANA], members: [ANA, other] })) });
+    const { dialog } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name: 'Ana Lopez' }));
+    expect(source.change).toHaveBeenCalledWith('Worship Leaders', 'add', other);
+  });
+
+  it('does not add anyone on the Enter that ends an input method composition', async () => {
+    const source = rock();
+    const { field } = await openPicker(source);
+    await type(field, 'paolo');
+    await act(async () => void fireEvent.keyDown(field, { key: 'Enter', isComposing: true }));
+    expect(source.change).not.toHaveBeenCalled();
+    await enter(field);
+    expect(source.change).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the value and says so when Rock refuses', async () => {
@@ -421,7 +474,7 @@ describe('closing the role picker', () => {
     expect(dialog).toHaveClass('v3-sheet');
     expect(within(dialog).getByText('Worship Leaders')).toBeInTheDocument();
     expect(parseFloat(dialog.style.maxHeight)).toBeLessThan(window.innerHeight * 0.6);
-    fireEvent.click(document.querySelector('.v3-scrim')!);
+    await press(document.querySelector<HTMLElement>('.v3-scrim')!);
     closed();
     expect(cell).toHaveFocus();
   });
@@ -467,12 +520,47 @@ describe('role picker on a role Rock does not roster', () => {
     expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
+  it('drops the suggestions for an earlier search, so Enter adds the name in the field', async () => {
+    const source = rock();
+    const { dialog, field } = await openPicker(source, TYPED);
+    await type(field, 'Dana');
+    await within(dialog).findByRole('button', { name: 'Dana Cole' });
+    await type(field, 'Zed');
+    expect(within(dialog).queryByRole('button', { name: 'Dana Cole' })).not.toBeInTheDocument();
+    await enter(field);
+    expect(source.saveTyped).toHaveBeenCalledWith('Worship Leaders', 'add', 'Zed');
+  });
+
+  it('shows the names the plan holds when it is opened again', async () => {
+    const source = rock();
+    const picker = (role: PlanKeyRole) => (
+      <KeyRoleSourceContext.Provider value={source}>
+        <RolePicker role={role} variant="cell" onChange={jest.fn()} />
+      </KeyRoleSourceContext.Provider>
+    );
+    const { rerender } = render(picker(TYPED));
+    const cell = screen.getByRole('button', { name: /^Worship Leaders: / });
+    await press(cell);
+    await type(screen.getByRole('textbox'), 'Dana');
+    await enter(screen.getByRole('textbox'));
+    await press(cell);
+    await settle();
+    rerender(picker({ ...TYPED, value: 'Eli Tan' }));
+    await press(cell);
+    expect(within(screen.getByRole('dialog')).getAllByRole('button', { name: /^Remove / }).map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Remove Eli Tan from Worship Leaders',
+    ]);
+  });
+
   it('stores a name with a comma as one person, so Undo finds it', async () => {
     const source = rock({ searchPeople: jest.fn(async () => ['Juan Cruz, Jr.']) });
     const { dialog, field, onChange } = await openPicker(source, TYPED);
     await type(field, 'Juan');
     await press(await within(dialog).findByRole('button', { name: 'Juan Cruz, Jr.' }));
     expect(source.saveTyped).toHaveBeenLastCalledWith('Worship Leaders', 'add', 'Juan Cruz Jr.');
+    // Already on, so not suggested again.
+    await type(field, 'Juan');
+    expect(within(dialog).queryByRole('button', { name: 'Juan Cruz, Jr.' })).not.toBeInTheDocument();
     await press(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Dan Whitaker');
   });
@@ -536,10 +624,13 @@ describe('the connected source', () => {
     source = connectKeyRoleSource(2291);
   });
   const COLUMNS = [
+    // Restricted, so the plan never reads a role from it.
+    { id: 5, key: 'PREACHERNOTES', name: 'Preacher Notes', fieldTypeId: 18 },
     { id: 6, key: 'LIGHTING', name: 'Lighting', fieldTypeId: 1 },
     { id: 7, key: 'PLATFORM', name: 'Platform', fieldTypeId: 18 },
   ];
   const sheet = (items: unknown[]) => mockDetails.mockResolvedValue({ success: true, data: { columns: COLUMNS, items } });
+  const SAVED = { status: 'saved', history: { recorded: true, revision: 1 } };
   const lead = (value: string) => ({ id: 55, title: 'Roster: Security Lead', attributeValues: { PLATFORM: value } });
 
   it('reads and changes a role by its runsheet title', async () => {
@@ -551,14 +642,14 @@ describe('the connected source', () => {
 
   it('adds a typed name to what the runsheet holds now', async () => {
     sheet([{ id: 55, title: 'Roster: Security Lead', attributeValues: { PLATFORM: 'Bea Cruz' } }]);
-    mockSaveField.mockResolvedValue({ status: 'saved' });
+    mockSaveField.mockResolvedValue(SAVED);
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole'] });
     expect(mockSaveField).toHaveBeenCalledWith({ channelId: 2291, itemId: 55, field: 'PLATFORM', baseValue: 'Bea Cruz', value: 'Bea Cruz, Dana Cole' });
     expect(mockBulkSave).not.toHaveBeenCalled();
   });
 
   it('removes a typed name, and writes nothing when there is no row to remove it from', async () => {
-    mockSaveField.mockResolvedValue({ status: 'saved' });
+    mockSaveField.mockResolvedValue(SAVED);
     sheet([lead('Bea Cruz, Dana Cole')]);
     await expect(source.saveTyped('Security Lead', 'remove', 'Bea Cruz')).resolves.toEqual({ status: 'saved', names: ['Dana Cole'] });
     expect(mockSaveField).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'PLATFORM', value: 'Dana Cole' }));
@@ -576,7 +667,7 @@ describe('the connected source', () => {
   });
 
   it('keeps the name just added when Rock still reads back the old value', async () => {
-    mockSaveField.mockResolvedValue({ status: 'saved' });
+    mockSaveField.mockResolvedValue(SAVED);
     sheet([lead('Bea Cruz')]);
     await source.saveTyped('Security Lead', 'add', 'Dana Cole');
     await expect(source.saveTyped('Security Lead', 'add', 'Eli Tan')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole', 'Eli Tan'] });
@@ -587,9 +678,11 @@ describe('the connected source', () => {
   const stored = (value: string) => {
     const cell = { value };
     mockSaveField.mockImplementation(async ({ baseValue, value: next }: { baseValue: string; value: string }) => {
-      if (baseValue !== cell.value) return { status: 'conflict' };
+      if (baseValue !== cell.value) {
+        return cell.value === next ? { status: 'saved', history: { recorded: false, reason: 'unchanged' } } : { status: 'conflict' };
+      }
       cell.value = next;
-      return { status: 'saved' };
+      return SAVED;
     });
     return cell;
   };
@@ -604,6 +697,16 @@ describe('the connected source', () => {
     expect(cell.value).toBe(after);
     cell.value = before;
     await expect(source.saveTyped('Security Lead', op, 'Dana Cole')).resolves.toEqual({ status: 'saved', names: after.split(', ') });
+    expect(cell.value).toBe(after);
+  });
+
+  it.each([
+    ['add', 'Bea Cruz', 'Bea Cruz, Dana Cole'],
+    ['remove', 'Bea Cruz, Dana Cole', 'Bea Cruz'],
+  ] as const)('says an %s was already made when the other editor got there after the read', async (op, before, after) => {
+    const cell = stored(after);
+    sheet([lead(before)]);
+    await expect(source.saveTyped('Security Lead', op, 'Dana Cole')).resolves.toEqual({ status: 'saved', names: after.split(', '), unchanged: true });
     expect(cell.value).toBe(after);
   });
 
