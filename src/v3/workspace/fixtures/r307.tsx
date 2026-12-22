@@ -11,6 +11,7 @@ import '@/v3/editor/editor.css';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
+import { SyncChip } from '@/v3/sync/SyncChip';
 import '@/v3/sync/sync.css';
 import '../workspace.css';
 import { ServiceWorkspace } from '../ServiceWorkspace';
@@ -128,6 +129,8 @@ function Workspace({ toggles }: { toggles: boolean }) {
           actions={rock.actions}
           offline={false}
           {...editing}
+          // The stamped pictures' time: the opening edit would otherwise stamp the chip with the real clock.
+          sync={<SyncChip summary={{ kind: 'saved', at: null }} savedAt="9:46 AM" />}
           entry="link"
           compare={toggles ? compare : undefined}
           changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
