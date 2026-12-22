@@ -15,7 +15,7 @@ import {
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatShift } from '@/lib/v3/plan/duration';
 import {
   DURATION_FIELD_KEY,
@@ -422,7 +422,30 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const { onLayoutChange } = props;
   const bulkAvailable = (editorAllowed || viewer) && props.renderBulk !== undefined && onLayoutChange !== undefined;
   const others = comparing && compare ? compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service.channelId) : [];
+  // Issue 330: the compare being put back, until its columns are read (see the effect on them below).
+  const pendingReturn = useRef<CompareReturn | null>(null);
+  function restoreCompare(entry: CompareReturn) {
+    if (!compare || entry.with.length === 0) return;
+    pendingReturn.current = entry;
+    compare.restore(entry.with);
+  }
+  const channelId = plan.channelId;
+  // Back and Forward, seen before the view param moves the view, so compare still reads as it was when
+  // the step was taken. A listener of its own would run after that update in a browser (issue 423).
+  function onHistoryStep() {
+    // Back that only closed an editor or a sheet leaves compare as it is.
+    if (isOverlayStep()) return;
+    const entry = compareToRestore(channelId);
+    if (entry) {
+      if (!compare?.active) restoreCompare(entry);
+      return;
+    }
+    // Forward again to the timeline step this service's own column made: compare closes, as it did then.
+    const step = compareToReturnTo(channelId);
+    if (step && step.from === channelId && compare?.active) compare.clear();
+  }
   useViewParam({
+    onStep: onHistoryStep,
     current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
     bulkAvailable,
     // The service list is read once the page is idle, so toggles may not exist yet: compare waits for it.
@@ -655,41 +678,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // entry; arriving at that entry (a Back from the service it opened, or the browser's Back) puts it back:
   // the same services toggled on, then, once they are read, the same scroll, focus on the control that left
   // it, an announcement and, when a time was pressed, "You were here" on that band for 4 seconds.
-  const compareRef = useRef(compare);
-  compareRef.current = compare;
-  const pendingReturn = useRef<CompareReturn | null>(null);
   const [here, setHere] = useState<{ channelId: number; activityId: number } | null>(null);
   const [returnSay, setReturnSay] = useState('');
-  const restoreCompare = useCallback((entry: CompareReturn) => {
-    const set = compareRef.current;
-    if (!set || entry.with.length === 0) return;
-    pendingReturn.current = entry;
-    set.restore(entry.with);
-  }, []);
-  const channelId = plan.channelId;
   useLayoutEffect(() => {
     if (readFirst) return;
     const entry = compareToRestore(channelId);
     if (entry) restoreCompare(entry);
-    // On arrival only; a Back within this service is the popstate below.
+    // On arrival only; a Back within this service is onHistoryStep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  useEffect(() => {
-    const onPop = () => {
-      // Back that only closed an editor or a sheet leaves compare as it is.
-      if (isOverlayStep()) return;
-      const entry = compareToRestore(channelId);
-      if (entry) {
-        if (!compareRef.current?.active) restoreCompare(entry);
-        return;
-      }
-      // Forward again to the timeline step this service's own column made: compare closes, as it did then.
-      const step = compareToReturnTo(channelId);
-      if (step && step.from === channelId && compareRef.current?.active) compareRef.current.clear();
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
-  }, [channelId, restoreCompare]);
   const compareSlots = compare?.slots;
   const stopScroll = useRef<(() => void) | null>(null);
   useEffect(() => () => stopScroll.current?.(), []);

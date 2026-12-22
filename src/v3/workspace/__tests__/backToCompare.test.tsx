@@ -24,12 +24,14 @@ const OTHER = (time: string) => 'MNL Sunday Service · ' + time + ' · today';
 const FOUR_PM = 3303;
 const SCROLLED = 640;
 
-function Workspace({ plan, ...props }: Partial<ServiceWorkspaceProps> & { plan: ServicePlan }) {
-  const compare = useCompareSet({ plan, api: diffServiceApi(''), now: FIXTURE_NOW, offline: false });
+type WorkspaceProps = Partial<ServiceWorkspaceProps> & { plan: ServicePlan; api?: ReturnType<typeof diffServiceApi> };
+
+function Workspace({ plan, api = diffServiceApi(''), ...props }: WorkspaceProps) {
+  const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false });
   return <ServiceWorkspace {...HEADING} offline={false} {...props} plan={plan} compare={compare} />;
 }
 
-function renderService(plan: ServicePlan, over: Partial<ServiceWorkspaceProps> = {}) {
+function renderService(plan: ServicePlan, over: Omit<Partial<WorkspaceProps>, 'plan'> = {}) {
   const navigate = jest.fn();
   const utils = render(
     <Workspace
@@ -214,6 +216,63 @@ describe('Back to compare (issue 330)', () => {
     fireEvent.click(four);
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(window.location.search).toBe('');
+  });
+});
+
+describe("Back after this service's own column, as a browser runs it (issue 423)", () => {
+  /**
+   * A browser applies one popstate listener's update before it runs the next. A scripted popstate in
+   * jsdom does not, so every listener added from here on is followed by a flush.
+   */
+  function renderBetweenListeners() {
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    const flushed = new Map<EventListenerOrEventListenerObject, EventListener>();
+    jest.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (type !== 'popstate' || typeof listener !== 'function') return add(type, listener, options);
+      const run: EventListener = (event) => act(() => listener(event));
+      flushed.set(listener, run);
+      add(type, run, options);
+    });
+    jest.spyOn(window, 'removeEventListener').mockImplementation((type, listener, options) => remove(type, flushed.get(listener) ?? listener, options));
+  }
+
+  it.each([
+    ['its activity time', false, /, open Sermon in 9AM$/, 'Back in compare, 9AM with 4PM, at Sermon.', true],
+    ['its Edit icon', true, /^Edit 9AM service$/, 'Back in compare, 9AM with 4PM.', false],
+  ])('left by %s: Back restores the focus, the scroll and the mark, announced once, each service read once', async (_by, canEdit, name, said, marked) => {
+    renderBetweenListeners();
+    const api = diffServiceApi('');
+    const loadPlan = jest.spyOn(api, 'loadPlan');
+    renderService({ ...diffSourcePlan(), canEdit }, { api });
+    await compareWithFour();
+    fireEvent.click(screen.getAllByRole('link', { name })[0]);
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+
+    loadPlan.mockClear();
+    jest.mocked(window.scrollTo).mockClear();
+    const focus = jest.spyOn(HTMLElement.prototype, 'focus');
+    let announced = 0;
+    const heard = new WeakMap<Element, string>();
+    const observer = new MutationObserver(() => {
+      for (const el of screen.queryAllByRole('status')) {
+        const text = el.textContent ?? '';
+        if (text === said && heard.get(el) !== text) announced += 1;
+        heard.set(el, text);
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    act(() => window.history.back());
+
+    await waitFor(() => expect(screen.getAllByRole('link', { name })[0]).toHaveFocus());
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, SCROLLED));
+    await waitFor(() => expect(announced).toBe(1));
+    const band = document.querySelector('tr.v3-cmp-band[data-here]');
+    if (marked) expect(band).toHaveTextContent(/^Sermon\s*You were here/);
+    else expect(band).toBeNull();
+    expect(loadPlan.mock.calls).toEqual([[FOUR_PM]]);
+    observer.disconnect();
   });
 });
 

@@ -15,6 +15,8 @@ export interface UseViewParamOptions {
   apply: (state: ViewState) => void;
   /** Compare is still reading the services an address named. */
   settling: boolean;
+  /** Runs first on Back and Forward, while the screen still shows the view the step was taken from. */
+  onStep: () => void;
 }
 
 function here(): ViewState {
@@ -34,11 +36,13 @@ function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
  * Forward, which move the address first, put the view back without adding any. An address that names a
  * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
  */
-export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling }: UseViewParamOptions): void {
+export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep }: UseViewParamOptions): void {
   /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
   const restoring = useRef<ViewState | null>(null);
   const applyRef = useRef(apply);
   applyRef.current = apply;
+  const onStepRef = useRef(onStep);
+  onStepRef.current = onStep;
   const latest = useRef({ bulkAvailable, compareAvailable, current });
   latest.current = { bulkAvailable, compareAvailable, current };
 
@@ -63,8 +67,13 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     if (here().view !== 'timeline') open();
     // A page that opens in a view of its own (its layout was set before the address was read) names it.
     else if (latest.current.current.view !== 'timeline') rewrite('replaceState', latest.current.current);
-    window.addEventListener('popstate', open);
-    return () => window.removeEventListener('popstate', open);
+    // One listener for both: a browser applies one listener's update before it runs the next.
+    const onPop = () => {
+      onStepRef.current();
+      open();
+    };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
   }, [open]);
 
   const { view } = current;
