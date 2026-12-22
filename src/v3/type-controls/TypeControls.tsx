@@ -2,7 +2,9 @@
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
+import { LOOKS, LOOK_NAMES, type Look } from './look';
 import { FONT_NAMES, fontInEffect, sizeStep, stepSize, MAX_SIZE, MIN_SIZE, type TypeFont, type TypeSurface } from './prefs';
+import { setLook, useLook } from './useLook';
 import { applyStoredTypePrefs, setTypePrefs, useTypePrefs } from './useTypePrefs';
 
 const SAY_MS = 1500;
@@ -18,9 +20,9 @@ export function sizePercent(size: number): number {
 
 /**
  * One round "Aa" button, bottom right (issue 322; Rico's mobile prototype, Dec 2026). It opens a small
- * Text sheet with Font (Inter or Favorvetica) and Size (A-, the size as a percentage, A+). They change
- * only the Runsheet content (Timeline rows, the grid body and the compare table), on this device, for
- * every role. Each change is also announced for screen readers. Render it right after the View button.
+ * Text sheet with Look (Green or Classic, issue 302), Font (Inter or Favorvetica) and Size (A-, the size as a
+ * percentage, A+). Font and Size change only the Runsheet content (Timeline rows, the grid body and the compare
+ * table); Look changes the colours of the whole app. All are kept on this device, for every role. Each change is also announced for screen readers. Render it right after the View button.
  * `surface` says what is on screen, so with no font picked the pressed Font button is the font that
  * surface shows by default (Favorvetica on the Timeline, Inter in the grid and compare table).
  *
@@ -30,6 +32,7 @@ export function sizePercent(size: number): number {
  */
 export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }) {
   const prefs = useTypePrefs();
+  const look = useLook();
   const shown = fontInEffect(prefs, surface);
   const startOpen = useContext(TypeControlsStartOpen);
   const [open, setOpen] = useState(startOpen);
@@ -54,7 +57,7 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
   useEffect(() => {
     if (!open) return;
     if (skipFocus.current) skipFocus.current = false;
-    else sheetRef.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    else sheetRef.current?.querySelector<HTMLButtonElement>('[data-font][aria-pressed="true"]')?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
       if (event.key === 'Escape') {
@@ -64,7 +67,7 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
         return;
       }
       if (event.key !== 'Tab') return;
-      // Focus order while open: Inter, Favorvetica, A-, A+, the X, then round again.
+      // Focus order while open: Green, Classic, Inter, Favorvetica, A-, A+, the X, then round again.
       const stops = [...(sheetRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []), ...(buttonRef.current ? [buttonRef.current] : [])];
       const at = stops.indexOf(document.activeElement as HTMLButtonElement);
       event.preventDefault();
@@ -111,6 +114,13 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
     announce(`Font: ${FONT_NAMES[font]}`);
   };
 
+  // Applies at once to the whole app and saves on this device; the sheet stays open.
+  const pickLook = (next: Look) => {
+    if (next === look) return;
+    setLook(next);
+    announce(`Look: ${LOOK_NAMES[next]}`);
+  };
+
   const atMin = prefs.size <= MIN_SIZE;
   const atMax = prefs.size >= MAX_SIZE;
 
@@ -118,6 +128,14 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
     <div className="tc-float" ref={rootRef} data-open={open ? '' : undefined}>
       {/* Always mounted so it can grow and shrink; closed it is hidden, inert and aria-hidden (not focusable or read, and not found as a second dialog). */}
       <div ref={sheetRef} id={sheetId} className="tc-sheet" role="dialog" aria-label="Text" aria-hidden={!open} inert={!open}>
+        <div className="tc-fonts tc-looks" role="group" aria-label="Look">
+          {LOOKS.map((option) => (
+            <button key={option} type="button" className="tc-fo tc-lk" data-look-opt={option} aria-pressed={look === option} onClick={() => pickLook(option)}>
+              <span className="tc-lk-sw" aria-hidden="true" />
+              {LOOK_NAMES[option]}
+            </button>
+          ))}
+        </div>
         <div className="tc-fonts" role="group" aria-label="Font">
           {FONTS.map((font) => (
             <button key={font} type="button" className="tc-fo" data-font={font} aria-pressed={shown === font} onClick={() => pickFont(font)}>

@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { AppToaster } from '@/components/providers/AppToaster';
 import { THEME_COLOR } from '@/lib/theme-color';
+import { lookBoot } from '@/v3/type-controls/look';
 import './globals.css';
 
 // Favicon and app icon come from the file conventions src/app/icon.svg and src/app/apple-icon.png.
@@ -20,17 +21,22 @@ export const metadata: Metadata = {
  */
 export const viewport: Viewport = { themeColor: THEME_COLOR };
 
+/** The browser bar colour of the Classic look; must equal --nav-bg under html[data-look='classic'] in tokens.css (tested). */
+const CLASSIC_THEME_COLOR = '#141414';
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    // The V3 root sets data-tc-size and data-tc-font here before hydration (issue 322).
+    // The V3 root sets data-tc-size and data-tc-font here before hydration (issue 322); the look boot below sets data-look (issue 302).
     <html lang="en" suppressHydrationWarning>
       <head>
         {/* Stays mounted across tab switches, so the browser bar never loses its colour. */}
-        <meta name="theme-color" content={THEME_COLOR} />
+        <meta name="theme-color" content={THEME_COLOR} suppressHydrationWarning />
+        {/* Issue 302: the saved look applies before paint, and both theme-color tags follow it. */}
+        <script dangerouslySetInnerHTML={{ __html: lookBoot({ green: THEME_COLOR, classic: CLASSIC_THEME_COLOR }) }} />
       </head>
       <body>
         {children}

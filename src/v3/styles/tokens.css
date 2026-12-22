@@ -342,3 +342,51 @@ html[data-tc-size='3'] .v3 { --row-pad: var(--row-pad-p3); }
   --m-exit: linear;
   --m-exit-d: 100ms;
 }
+
+/*
+ * Issue 302, Classic look (Gold Stamp R2, DESIGN.md B2): the plain black and white option, picked in the Aa
+ * sheet and set as data-look on <html> before paint (src/v3/type-controls/look.ts). Only colour tokens
+ * change. Kept as in Green: the orange accent, the status colours, the compare highlight, the focus ring.
+ */
+html[data-look='classic'] {
+  --bg: #fcfcfb;
+  --sunk: #eeeeec;
+  --surface: #ffffff;
+  --ink: #111111;
+  --muted: #4a4a48;
+  --rule: #d8d8d5;
+  --rule-2: #8c8c88;
+  --link: #111111;
+  --nav-bg: #141414;
+  --nav-ink: #f4f4f2;
+  --nav-muted: #b2b2ae;
+  --nav-cur: #2c2c2b;
+  --nav-rule: #141414;
+  --p-hover: #303030;
+  --scrim: rgba(17, 17, 17, 0.45);
+  --shadow: 0 6px 24px rgba(17, 17, 17, 0.14), 0 1px 2px rgba(17, 17, 17, 0.1);
+  --cmp-len-ink: #5e5e5b;
+  --cmp-lab-bg: #f4f4f2;
+  --home-card-shadow: 0 1px 1px rgba(17, 17, 17, 0.06);
+  --home-card-shadow-hover: 0 7px 21px rgba(17, 17, 17, 0.09);
+  --home-card-rule-hover: #8c8c88;
+  --home-tint: #eeeeec;
+  --home-go-bg: #f4f4f2;
+  --home-go-bg-hover: #e4e4e1;
+  --home-go-ink: #111111;
+  --home-cue-time: #4a4a48;
+}
+
+/* Look row in the Aa sheet: each look's two-tone dot keeps its own colours whichever look is on. */
+:root {
+  --look-green-a: #18291f;
+  --look-green-b: #e8eee5;
+  --look-classic-a: #141414;
+  --look-classic-b: #ffffff;
+  --tc-lk-sw: 14px;
+  /* Classic links are ink; one with no underline keeps Green's teal so colour still marks it as a link */
+  --link-bare: #005f79;
+}
+html[data-look='classic'] .v3 :is(.v3-lr-past, .v3-lr-fill, .pv-today) {
+  --link: var(--link-bare);
+}
