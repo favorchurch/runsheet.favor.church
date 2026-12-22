@@ -3,10 +3,17 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useMemo, useState } from 'react';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
+import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
+import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { Editor } from '@tiptap/react';
-import { clearMedia, Harness, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
+import { clearMedia, DURING, Harness, MANILA, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
-import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /* Issue 307: one undo history for the Timeline and Bulk edit, through the rendered workspace. */
@@ -17,6 +24,8 @@ configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 
 beforeEach(() => {
+  // The workspace keeps its view in the address (issue 336): each test starts at the plain one.
+  window.history.replaceState(null, '', '/');
   mockMedia();
   jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
   // jsdom has no layout: ProseMirror asks a Range where the caret is when it scrolls to it.
@@ -29,9 +38,14 @@ const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M (?:\\d+ min|\\d+:\\d{2}) ${title}`) });
 const editor = () => screen.getByRole('region', { name: 'Edit activity' });
 const field = (name: string) => within(editor()).getByRole('textbox', { name });
+const rowItem = (title: string) => row(title).closest('li') as HTMLElement;
+/** Opens the row, leaving an open one open. */
+const expand = (title: string) => {
+  if (row(title).getAttribute('aria-expanded') !== 'true') fireEvent.click(row(title));
+};
 const openEditor = (title: string) => {
-  fireEvent.click(row(title));
-  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+  expand(title);
+  fireEvent.click(within(rowItem(title)).getByRole('button', { name: 'Edit' }));
 };
 const barButton = (name: 'Undo' | 'Redo') => within(document.querySelector('.v3-wsbar') as HTMLElement).getByRole('button', { name });
 const press = async (name: 'Undo' | 'Redo') => {
@@ -51,6 +65,7 @@ function timeline(props: Partial<HarnessProps> = {}) {
 
 const OCEANS = { id: 77, title: 'Oceans' } as unknown as WorkspaceSong;
 const menuDelete = (title: string) => {
+  expand(title);
   fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
   fireEvent.click(within(screen.getByRole('menu', { name: `More actions for ${title}` })).getByRole('menuitem', { name: 'Delete' }));
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
@@ -141,5 +156,428 @@ describe('the activity editor and the steps of Undo', () => {
     act(() => field(name).focus());
     fireEvent.keyDown(field(name), { key: 'z', code: 'KeyZ', ctrlKey: true });
     expect(field(name).textContent).toBe(before);
+  });
+});
+
+const titles = () => Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent);
+const layoutButton = (name: 'Timeline' | 'Bulk edit') => within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name });
+const toBulk = () => fireEvent.click(layoutButton('Bulk edit'));
+const toTimeline = () => fireEvent.click(layoutButton('Timeline'));
+const gridBox = (name: string) => within(screen.getByRole('table', { name: 'Bulk edit grid' })).getByRole('textbox', { name });
+const setCell = async (name: string, value: string) => {
+  act(() => gridBox(name).focus());
+  await act(async () => {
+    fireEvent.change(gridBox(name), { target: { value } });
+  });
+  await act(async () => (document.activeElement as HTMLElement).blur());
+};
+const retype = (name: string, value: string) => {
+  act(() => field(name).focus());
+  fireEvent.change(field(name), { target: { value } });
+};
+/** A press of Ctrl+Z (or what `init` says) at `target`. False when the browser's own undo was prevented. */
+const key = async (target: Element = document.body, init: KeyboardEventInit = {}) => {
+  let left = true;
+  await act(async () => {
+    left = fireEvent.keyDown(target, { key: 'z', code: 'KeyZ', ctrlKey: true, ...init });
+  });
+  return left;
+};
+const spyActions = (plan: ServicePlan = fixturePlan({ canEdit: true })): WorkspaceActions => {
+  const base = fixtureActions(plan);
+  return {
+    addActivity: jest.fn(base.addActivity),
+    moveActivity: jest.fn(base.moveActivity),
+    duplicateActivity: jest.fn(base.duplicateActivity),
+    deleteActivity: jest.fn(base.deleteActivity),
+    restoreActivity: jest.fn(base.restoreActivity),
+    refresh: jest.fn(),
+  };
+};
+const menu = (title: string, item: string) => {
+  expand(title);
+  fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
+};
+const wide = () => {
+  const narrow = window.matchMedia;
+  window.matchMedia = ((query: string) =>
+    query.includes('min-width: 1180px') ? { ...narrow(query), matches: true } : narrow(query)) as typeof window.matchMedia;
+};
+
+describe('one history across Timeline and Bulk edit', () => {
+  it('walks changes from both views back in the order they were made, from either view', async () => {
+    const { sent } = timeline();
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(sent()).toEqual(['Message']));
+    toBulk();
+    const minutes = (gridBox('Duration, MC1') as HTMLInputElement).value;
+    await setCell('Duration, MC1', '9');
+    await waitFor(() => expect(sent()).toEqual(['Message', '9']));
+
+    // The Bulk edit change is taken back from the Timeline, though the grid is not on screen.
+    toTimeline();
+    await press('Undo');
+    await waitFor(() => expect(sent()).toEqual(['Message', '9', minutes]));
+    // And the Timeline change from Bulk edit.
+    toBulk();
+    await press('Undo');
+    await waitFor(() => expect(sent()).toEqual(['Message', '9', minutes, 'Sermon']));
+    toTimeline();
+    expect(row('Sermon')).toBeInTheDocument();
+    await press('Redo');
+    expect(row('Message')).toBeInTheDocument();
+  });
+
+  it('keeps the newest 50 steps, counted across both views', async () => {
+    const { sent } = timeline();
+    openEditor('Sermon');
+    for (let i = 0; i <= 50; i += 1) {
+      retype('Title', `S${i}`);
+      act(() => field('Duration').focus());
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    toBulk();
+    await setCell('Duration, MC1', '9');
+    toTimeline();
+    for (let i = 0; i < 50; i += 1) await press('Undo');
+    expect(barButton('Undo')).toBeDisabled();
+    // 52 steps were made: the two oldest titles are out of reach.
+    expect(row('S1')).toBeInTheDocument();
+    await waitFor(() => expect(sent().at(-1)).toBe('S1'));
+  }, 30_000);
+});
+
+describe('every field of the activity editor', () => {
+  it('records each field as one step per visit, and shows each undone value at once in the open editor', async () => {
+    wide();
+    const { sent } = timeline({ services: { searchPeople: async () => [], searchSongs: async () => [OCEANS] } });
+    openEditor('Sermon');
+    const detail = field('Detail').textContent;
+    const note = field('Lighting').textContent;
+
+    retype('Title', 'Mess');
+    retype('Title', 'Message');
+    retype('Duration', '50');
+    // The stepper is part of the Duration field: no second step.
+    fireEvent.pointerDown(within(editor()).getByRole('button', { name: 'One minute longer' }));
+    fireEvent.click(within(editor()).getByRole('button', { name: 'One minute longer' }));
+    fireEvent.pointerDown(within(editor()).getByRole('button', { name: 'Remove Ptr. Noel Aquino' }));
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Remove Ptr. Noel Aquino' }));
+    act(() => field('Detail').focus());
+    act(() => {
+      rich('Detail').chain().focus('end').insertContent({ type: 'text', text: ' detail-x' }).run();
+    });
+    fireEvent.pointerDown(within(editor()).getByRole('button', { name: 'Add song' }));
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Add song' }));
+    fireEvent.change(within(editor()).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Oce' } });
+    fireEvent.click(await within(editor()).findByRole('button', { name: /^Oceans/ }));
+    act(() => field('Lighting').focus());
+    act(() => {
+      rich('Lighting').chain().focus('end').insertContent({ type: 'text', text: ' note-x' }).run();
+    });
+
+    await press('Undo');
+    expect(field('Lighting').textContent).toBe(note);
+    await press('Undo');
+    expect(within(editor()).queryByText('Oceans')).toBeNull();
+    await press('Undo');
+    expect(field('Detail').textContent).toBe(detail);
+    await press('Undo');
+    expect(within(editor()).getByText('Ptr. Noel Aquino')).toBeInTheDocument();
+    await press('Undo');
+    expect(field('Duration')).toHaveValue('45');
+    await press('Undo');
+    expect(field('Title')).toHaveValue('Sermon');
+    expect(barButton('Undo')).toBeDisabled();
+    // Each is saved through the field save: the person goes back exactly as they were.
+    await waitFor(() => expect(sent()).toContain('Ptr. Noel Aquino'));
+
+    await press('Redo');
+    expect(field('Title')).toHaveValue('Message');
+    await press('Redo');
+    expect(field('Duration')).toHaveValue('51');
+  });
+
+  it('records nothing for the rich text tidying what it opened, or a duration box restoring its value', async () => {
+    const { save } = timeline();
+    openEditor('Sermon');
+    await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+    retype('Duration', 'abc');
+    fireEvent.blur(field('Duration'));
+    expect(field('Duration')).toHaveValue('45');
+    expect(barButton('Undo')).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('Timeline row changes', () => {
+  it.each([
+    ['Add activity at the end', () => fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))],
+    ['Add below', () => {
+      expand('Sermon');
+      fireEvent.click(within(rowItem('Sermon')).getByRole('button', { name: 'Add below' }));
+    }],
+    ['Add above', () => menu('Sermon', 'Add above')],
+    ['Duplicate', () => menu('Sermon', 'Duplicate')],
+    ['Duplicate by the swipe action', () => fireEvent.click(document.querySelector('[aria-label="Duplicate Sermon"]') as HTMLElement)],
+    ['Delete', () => menuDelete('Sermon')],
+    ['Move up', () => menu('Sermon', 'Move up')],
+    ['Move down', () => menu('Sermon', 'Move down')],
+  ])('takes back and puts back %s', async (_name, change) => {
+    timeline();
+    const before = titles();
+    change();
+    await waitFor(() => expect(titles()).not.toEqual(before));
+    const after = titles();
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    await press('Redo');
+    await waitFor(() => expect(titles()).toEqual(after));
+  });
+
+  it('takes back the first activity of an empty runsheet', async () => {
+    const plan = { ...fixturePlan({ canEdit: true }), activities: [] };
+    timeline({ plan });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    });
+    expect(titles()).toHaveLength(1);
+    await press('Undo');
+    await waitFor(() => expect(screen.getByText('No activities yet')).toBeInTheDocument());
+  });
+});
+
+describe('the delete toast and the bar share one history', () => {
+  it('does not remove or restore the activity again after the toast has brought it back', async () => {
+    const actions = spyActions();
+    timeline({ actions });
+    const before = titles();
+    menuDelete('MC2');
+    await toastUndo('MC2');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(barButton('Undo')).toBeDisabled();
+    await key();
+    expect(titles()).toEqual(before);
+    expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
+    expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
+  });
+
+  it('runs that delete\'s own step when another change was made in between', async () => {
+    const actions = spyActions();
+    timeline({ actions });
+    const before = titles();
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await toastUndo('MC2');
+    await waitFor(() => expect(titles()).toContain('MC2'));
+    expect(row('Message')).toBeInTheDocument();
+    await press('Undo');
+    expect(titles()).toEqual(before);
+    expect(barButton('Undo')).toBeDisabled();
+    expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
+    expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * A running service being read, then edited again, as the workspace's `live` says it. The route's hook no
+ * longer locks editing (Rico, 2026-12-20), so the test says it itself.
+ */
+function Running() {
+  const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
+  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  const editing = useActivityEditing({ plan, save: ok, debounceMs: 10 });
+  const [reading, setReading] = useState(false);
+  const live: ServiceWorkspaceProps['live'] = { phase: 'running', schedule: MANILA, clock: DURING, readFirst: reading, editing: !reading, setEditing: () => undefined };
+  return (
+    <>
+      <button type="button" onClick={() => setReading(!reading)}>
+        {reading ? 'resume' : 'finish'}
+      </button>
+      <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" offline={false} actions={actions} {...editing} live={live} />
+    </>
+  );
+}
+
+describe('the keys in the Timeline', () => {
+  const retitled = async () => {
+    const harness = timeline();
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(harness.sent()).toEqual(['Message']));
+    return harness;
+  };
+
+  it('walk the history from the page, a row and a button, on any layout', async () => {
+    await retitled();
+    expect(await key(document.body)).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(await key(row('Sermon'), { shiftKey: true })).toBe(false);
+    expect(row('Message')).toBeInTheDocument();
+    expect(await key(barButton('Undo'), { key: 'я' })).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(await key(document.body, { key: 'y', code: 'KeyY' })).toBe(false);
+    expect(row('Message')).toBeInTheDocument();
+  });
+
+  it('stay with a text field, a dialog, a menu and the editor shown as a sheet', async () => {
+    await retitled();
+    openEditor('MC1');
+    // Under 1180 the editor is a sheet over the page.
+    expect(await key(document.body)).toBe(true);
+    expect(await key(field('Title'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expand('MC1');
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
+    expect(await key(screen.getByRole('menu'))).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(await key(screen.getByRole('dialog'))).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+  });
+
+  it('work beside the editor from 1180, outside its text fields', async () => {
+    wide();
+    await retitled();
+    openEditor('MC1');
+    expect(await key(field('Title'))).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+    expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+  });
+
+  it('take one step per press while Bulk edit is open', async () => {
+    const { sent } = await retitled();
+    toBulk();
+    await setCell('Duration, MC1', '9');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await key(document.body);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(sent()).toHaveLength(3);
+    expect(sent()).not.toContain('Sermon');
+  });
+
+  it('are off, with the buttons gone, while reading; editing again keeps the history', async () => {
+    render(<Running />);
+    await screen.findByRole('list', { name: 'Service flow' });
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(await key()).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'resume' }));
+    await press('Undo');
+    expect(row('Sermon')).toBeInTheDocument();
+  });
+
+  it('are off, with no buttons, for a view-only person', async () => {
+    render(<Harness initial={{ layout: 'timeline' }} plan={fixturePlan({ canEdit: false })} />);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(await key()).toBe(true);
+  });
+});
+
+/** The real editing engine with the compare set the real route hands the workspace. */
+function Compared({ save }: { save: typeof ok }) {
+  const plan = useMemo(() => sourcePlan(true), []);
+  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  const compare = useCompareSet({ plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+  const editing = useActivityEditing({ plan, save, debounceMs: 10 });
+  return <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" offline={false} actions={actions} compare={compare} {...editing} />;
+}
+
+describe('Compare', () => {
+  it('has no Undo or Redo and leaves the keys alone, while an editor opened over it still records', async () => {
+    const save = jest.fn(ok);
+    render(<Compared save={save} />);
+    const group = await screen.findByRole('group', { name: 'Services on the same day' });
+    fireEvent.click(await within(group).findByRole('button', { name: /^Compare with .*11:00 AM/ }));
+    await screen.findByRole('table');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    fireEvent.click((await screen.findAllByRole('link', { name: /, open Sermon in 9AM$/ }))[0]);
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    expect(await key()).toBe(true);
+
+    fireEvent.click(within(group).getByRole('button', { name: /^Remove .*11:00 AM.* from compare$/ }));
+    await press('Undo');
+    await waitFor(() => expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ value: 'Sermon' })));
+  });
+});
+
+describe('a step that no longer matches', () => {
+  const planWith = (title: string, minutes?: number) => {
+    const plan = fixturePlan({ canEdit: true });
+    return {
+      ...plan,
+      activities: plan.activities.map((a) =>
+        a.id === ACT.sermon ? { ...a, title, titleText: title } : a.id === ACT.mc1 && minutes !== undefined ? { ...a, durationMinutes: minutes } : a,
+      ),
+    };
+  };
+
+  it('is skipped, never forced, and named; the older step behind it is applied', async () => {
+    const save = jest.fn(ok);
+    const view = render(<Harness initial={{ layout: 'timeline' }} save={save} plan={planWith('Sermon')} />);
+    openEditor('MC1');
+    retype('Duration', '9');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    openEditor('Sermon');
+    retype('Title', 'Mine');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    // Another editor's title arrives with a reload, which also holds the duration saved here.
+    view.rerender(<Harness initial={{ layout: 'timeline' }} save={save} plan={planWith('Theirs', 9)} />);
+    await waitFor(() => expect(row('Theirs')).toBeInTheDocument());
+
+    await press('Undo');
+    expect(await screen.findByText('Skipped "Theirs" (Title): it was changed since.')).toBeInTheDocument();
+    expect(row('Theirs')).toBeInTheDocument();
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(3));
+    expect(save).toHaveBeenLastCalledWith(expect.objectContaining({ itemId: ACT.mc1, field: expect.stringMatching(/DURATION/i) }));
+  });
+
+  it('waits, and says so, while a write is in flight', async () => {
+    const actions = spyActions();
+    timeline({ actions });
+    menu('Sermon', 'Duplicate');
+    await screen.findByText('"Sermon" duplicated.');
+    (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise(() => undefined));
+    menu('MC1', 'Move up');
+    await press('Undo');
+    expect(await screen.findByText('Waiting for the last change to finish. Try again.')).toBeInTheDocument();
+    expect(barButton('Undo')).toBeEnabled();
+    expect(actions.deleteActivity).not.toHaveBeenCalled();
+  });
+});
+
+describe('after Undo or Redo', () => {
+  const announced = () => Array.from(document.querySelectorAll('[role="status"].v3-vh')).map((el) => el.textContent?.trim());
+
+  it('says what happened in both views and brings a row outside the visible area under the header', async () => {
+    timeline();
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    const rect = jest
+      .spyOn(Element.prototype, 'getBoundingClientRect')
+      .mockReturnValue({ top: -300, bottom: -250, left: 0, right: 0, width: 0, height: 50, x: 0, y: -300, toJSON: () => ({}) });
+    jest.mocked(window.scrollTo).mockClear();
+    await press('Undo');
+    expect(announced()).toContain('Undone: Sermon');
+    expect(window.scrollTo).toHaveBeenCalled();
+    rect.mockRestore();
+    toBulk();
+    await press('Redo');
+    expect(announced()).toContain('Redone: Message');
   });
 });
