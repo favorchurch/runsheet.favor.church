@@ -207,6 +207,8 @@ describe('role picker on a Rock-linked role', () => {
     const { dialog, onChange } = await openPicker(source);
     await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
     expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes');
+    // Rock shows Paolo on the role, not who put them there.
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
 
     source.change.mockRejectedValueOnce(new Error('network'));
     await press(within(dialog).getByRole('button', { name: 'Tess Navarro-Villaseñor' }));
@@ -256,6 +258,31 @@ describe('role picker on a Rock-linked role', () => {
     await act(async () => answer());
     expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes');
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Remove Paolo Reyes/ })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['add', 'Paolo Reyes', [ANA, PAOLO], 'Ana Lopez, Paolo Reyes', 'Paolo Reyes is on Worship Leaders.'],
+    ['remove', /^Remove Ana Lopez/, [], '', 'Ana Lopez is not on Worship Leaders.'],
+  ] as const)('offers no Undo for an %s another editor already made', async (op, name, now, value, said) => {
+    const source = rock();
+    source.change.mockResolvedValueOnce({ status: 'saved', people: [...now], unchanged: true });
+    const { dialog, onChange } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name }));
+    expect(source.change).toHaveBeenCalledWith('Worship Leaders', op, expect.anything());
+    // The other editor's change shows, and stays theirs.
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', value);
+    expect(within(dialog).getByRole('status')).toHaveTextContent(said);
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+  });
+
+  it('forgets an earlier change once one turns out to be another editor\'s', async () => {
+    const source = rock();
+    const { dialog } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
+    expect(within(dialog).getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    source.change.mockResolvedValueOnce({ status: 'saved', people: TEAM, unchanged: true });
+    await press(within(dialog).getByRole('button', { name: 'Tess Navarro-Villaseñor' }));
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
 
   it('saves nothing and says so when the route gives no source', async () => {
@@ -469,9 +496,15 @@ describe('the connected source', () => {
     expect(mockSaveField).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'PLATFORM', value: 'Dana Cole' }));
     mockSaveField.mockClear();
     sheet([]);
-    await expect(source.saveTyped('Security Lead', 'remove', 'Bea Cruz')).resolves.toEqual({ status: 'saved', names: [] });
+    await expect(source.saveTyped('Security Lead', 'remove', 'Bea Cruz')).resolves.toEqual({ status: 'saved', names: [], unchanged: true });
     expect(mockSaveField).not.toHaveBeenCalled();
     expect(mockBulkSave).not.toHaveBeenCalled();
+  });
+
+  it('says so when another editor already typed the name', async () => {
+    sheet([lead('Bea Cruz, Dana Cole')]);
+    await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole'], unchanged: true });
+    expect(mockSaveField).not.toHaveBeenCalled();
   });
 
   it('keeps the name just added when Rock still reads back the old value', async () => {

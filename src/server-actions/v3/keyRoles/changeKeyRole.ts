@@ -57,7 +57,7 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
       op,
       personId,
     );
-    if (unchanged) return { status: 'saved', people: current };
+    if (unchanged) return { status: 'saved', people: current, unchanged };
 
     if (op === 'add') {
       const members = await readTeamMembers(role);
@@ -78,7 +78,8 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
       console.warn('[v3-key-roles] roster read-back does not show the change');
       return failed('rock-error', KEY_ROLE_REFUSAL);
     }
-    return { status: 'saved', people: result.people };
+    // The write reads the role again: another editor may have made this change since the read above.
+    return { status: 'saved', people: result.people, ...(result.unchanged ? { unchanged: true } : {}) };
   } catch (error) {
     console.error('[v3-key-roles] change failed:', error instanceof Error ? error.message : error);
     return failed('rock-error', KEY_ROLE_REFUSAL);

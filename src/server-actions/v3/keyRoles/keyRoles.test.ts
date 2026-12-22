@@ -295,11 +295,47 @@ describe('changeKeyRole', () => {
 
   it('writes nothing when the change is already true in Rock', async () => {
     const again = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 10 });
-    expect(again).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }] });
+    expect(again).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }], unchanged: true });
 
     const gone = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'remove', personId: 20 });
-    expect(gone).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }] });
+    expect(gone).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }], unchanged: true });
     expect(mockPut).not.toHaveBeenCalled();
+  });
+
+  describe('two editors making the same change', () => {
+    /** The second editor's change lands right after this action's own look at the role, before the write reads it again. */
+    const otherEditorAfterFirstRead = (change: () => void) => {
+      let reads = 0;
+      mockGet.mockImplementation(async (path: string, params?: any) => {
+        const rows = fakeRockGet(path, params);
+        if (path === '/Attendances' && ++reads === 1) change();
+        return rows;
+      });
+    };
+
+    it('says an add was already made when the other editor got there between the two reads', async () => {
+      otherEditorAfterFirstRead(() =>
+        attendances.push({ Id: 57, OccurrenceId: OCCURRENCE, RSVP: 1, PersonAliasId: 20 * 500, RequestedToAttend: true }),
+      );
+      const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
+      expect(res).toMatchObject({ status: 'saved', unchanged: true });
+      expect(mockPut).not.toHaveBeenCalled();
+      expect(rosteredIds()).toEqual([10, 20]);
+    });
+
+    it('says a removal was already made when the other editor got there between the two reads', async () => {
+      otherEditorAfterFirstRead(() => {
+        attendances = attendances.map((a) => ({ ...a, RequestedToAttend: false, RSVP: 3 }));
+      });
+      const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'remove', personId: 10 });
+      expect(res).toEqual({ status: 'saved', people: [], unchanged: true });
+      expect(mockPut).not.toHaveBeenCalled();
+    });
+
+    it('does not call its own change unchanged', async () => {
+      const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
+      expect(res).not.toHaveProperty('unchanged');
+    });
   });
 
   it('refuses to add someone who is not on the role\'s own Rock team', async () => {

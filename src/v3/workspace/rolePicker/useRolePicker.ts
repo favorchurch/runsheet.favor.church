@@ -27,7 +27,8 @@ type Team =
 
 type Save = { status: 'idle' | 'saving' | 'saved' } | { status: 'failed'; error: string };
 
-type Outcome = { people: RolePerson[] } | { error: string };
+/** `mine` is false when this picker is not known to have made the change: Undo could take back someone else's. */
+type Outcome = { people: RolePerson[]; mine: boolean } | { error: string };
 
 const SEARCH_FROM = 2;
 const SEARCH_PAUSE_MS = 250;
@@ -124,7 +125,7 @@ export function useRolePicker({
     async (op: KeyRoleChangeOp, name: string): Promise<Outcome> => {
       try {
         const result = await latest.current.source.saveTyped(roleName, op, storableName(name));
-        return result.status === 'saved' ? { people: typedPeople(result.names) } : { error: result.error };
+        return result.status === 'saved' ? { people: typedPeople(result.names), mine: !result.unchanged } : { error: result.error };
       } catch {
         return { error: ROLE_UNCONFIRMED };
       }
@@ -137,7 +138,7 @@ export function useRolePicker({
       const { source: rock } = latest.current;
       try {
         const result = await rock.change(roleName, op, person);
-        if (result.status === 'saved') return { people: result.people };
+        if (result.status === 'saved') return { people: result.people, mine: !result.unchanged };
         if (result.status === 'failed') return { error: result.error };
         setTeam({ status: 'typed' });
         return saveTyped(op, person.name);
@@ -146,7 +147,7 @@ export function useRolePicker({
         const now = await rock.readTeam(roleName).catch(() => null);
         if (now?.status !== 'ok') return { error: ROLE_UNCONFIRMED };
         const applied = now.onRole.some((p) => p.personId === person.personId) === (op === 'add');
-        return applied ? { people: now.onRole } : { error: KEY_ROLE_REFUSAL };
+        return applied ? { people: now.onRole, mine: false } : { error: KEY_ROLE_REFUSAL };
       }
     },
     [roleName, saveTyped],
@@ -169,9 +170,11 @@ export function useRolePicker({
     }
     changes.current += 1;
     setPeople(outcome.people);
-    setLast(undoing ? null : { op, person });
+    setLast(undoing || !outcome.mine ? null : { op, person });
     setSave({ status: undoing ? 'idle' : 'saved' });
-    setSay(undoing ? 'Change undone.' : `${name} ${op === 'add' ? 'added to' : 'removed from'} ${roleName}. Saved.`);
+    const done = op === 'add' ? 'added to' : 'removed from';
+    const already = op === 'add' ? 'is on' : 'is not on';
+    setSay(undoing ? 'Change undone.' : `${name} ${outcome.mine ? done : already} ${roleName}. Saved.`);
     latest.current.onSaved(roleName, outcome.people.map((p) => p.name).join(', '));
   };
 

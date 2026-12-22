@@ -38,7 +38,10 @@ async function saveTypedRole(
   // this picker replaced is that lag; were it not, the save below would be refused as a conflict.
   const mine = written.get(role);
   const before = mine && mine.from === read ? mine.to : read;
-  const names = applyTypedName(splitNames(before), op, name);
+  const now = splitNames(before);
+  // Another editor made this change already: nothing to write, and nothing of ours to undo.
+  if (now.includes(name) === (op === 'add')) return { status: 'saved', names: now, unchanged: true };
+  const names = applyTypedName(now, op, name);
   const value = names.join(', ');
 
   if (row && typeof row.id === 'number') {
@@ -48,7 +51,6 @@ async function saveTypedRole(
     written.set(role, { from: read, to: value });
     return { status: 'saved', names };
   }
-  if (names.length === 0) return { status: 'saved', names };
   const { rockBulkSaveRunsheetItems } = await import('@/server-actions/rockBulkSaveRunsheetItems');
   const result = await rockBulkSaveRunsheetItems(
     channelId,

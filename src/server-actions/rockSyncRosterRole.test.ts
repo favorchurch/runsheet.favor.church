@@ -360,6 +360,25 @@ describe('rockSyncRosterRole', () => {
       expect(res.people.map((p) => p.personId)).toEqual([10, 30]);
     });
 
+    it.each<{ op: 'add' | 'remove'; held: number[] }>([
+      { op: 'add', held: [10, 20] },
+      { op: 'remove', held: [10] },
+    ])('writes nothing and says so when the $op is already true in Rock', async ({ op, held }) => {
+      groupReads();
+      occupantsRead(held);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op, personId: 20 },
+      });
+
+      expect(res).toMatchObject({ success: true, unchanged: true });
+      expect(res.people.map((p) => p.personId)).toEqual(held);
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
+
     it('rejects an invalid change before reading or writing Rock', async () => {
       const res = await rockSyncRosterRole({
         channelName: FUTURE,

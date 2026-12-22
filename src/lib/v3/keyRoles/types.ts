@@ -64,6 +64,11 @@ export interface KeyRoleSaved {
   status: 'saved';
   /** Who Rock holds on the role after the change, read back from Rock. */
   people: KeyRolePerson[];
+  /**
+   * The change was already true in Rock, so nothing was written: another editor made it. Undoing it
+   * would take back their change, so it is not offered.
+   */
+  unchanged?: true;
 }
 
 export type KeyRoleChangeResult = KeyRoleSaved | KeyRoleUnlinked | KeyRoleFailure;

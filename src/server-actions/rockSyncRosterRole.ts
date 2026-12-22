@@ -22,6 +22,8 @@ export interface RockSyncRosterRoleResult {
   /** 403 when the save was refused because the person is signed out. */
   status?: number;
   people: { personId: number; name: string }[];
+  /** A `change` that was already true when the role was read here, so nothing was written for it. */
+  unchanged?: true;
   error?: string;
 }
 
@@ -142,6 +144,11 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
     const personIds = change
       ? rosterAfterChange(occupants, change)
       : (input.personIds as number[]);
+    const unchanged = change !== undefined && occupants.some((o) => o.personId === change.personId) === (change.op === 'add');
+    // Already true, so there is nothing to write, and no slot rule to apply to people left as they are.
+    if (unchanged) {
+      return { success: true, people: occupants.map((o) => ({ personId: o.personId, name: o.name })), unchanged };
+    }
     const plan = planRosterSlots(occupants, personIds, usableLocationIds);
     if (plan.error) return fail(plan.error);
 
