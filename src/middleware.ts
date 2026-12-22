@@ -49,40 +49,32 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
   return NextResponse.redirect(redirectUrl, 307);
 }
 
-const LEGACY_LINK_PREFIX = '/legacy-link/';
-/** Next's own Not Found page. Rewriting to it renders the finished page, where a notFound() from a dynamic route can leave the page blank. */
-const NOT_FOUND_PATH = '/_not-found';
+const LEGACY_LINK = '/legacy-link';
 
-/** The decoded channel id in one path segment, or null when it is not one. */
-function channelIdOf(segment: string): string | null {
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(segment);
-  } catch {
-    return null; // malformed percent-encoding is never a channel id
-  }
-  return isChannelId(decoded) ? decoded : null;
+/** The request, rewritten to another path with its query kept. */
+function rewriteTo(req: NextRequest, pathname: string): URL {
+  const url = req.nextUrl.clone();
+  url.pathname = pathname;
+  return url;
 }
 
 /**
- * Where a request is rewritten, or null when it is not rewritten. A one-part channel id (/248) goes to the
- * legacy page. An unknown /legacy-link/ address goes to the Not Found page instead of the dynamic route.
+ * The rewrite for a request, or null when it is not rewritten. Every address under /legacy-link/ goes to
+ * /legacy-link, which has no page, so Next answers 404 with the finished Not Found page. A one-part channel
+ * id (/248) goes to the legacy page. The path is decoded once, so encoded forms are caught too.
  */
 function legacyLinkUrl(req: NextRequest): URL | null {
   const { pathname } = req.nextUrl;
-  let target: string;
-  if (pathname.startsWith(LEGACY_LINK_PREFIX)) {
-    if (channelIdOf(pathname.slice(LEGACY_LINK_PREFIX.length)) !== null) return null;
-    target = NOT_FOUND_PATH;
-  } else {
-    const channelId = channelIdOf(pathname.slice(1));
-    if (channelId === null) return null;
-    target = `/legacy-link/${channelId}`;
+  let path: string;
+  try {
+    path = decodeURIComponent(pathname);
+  } catch {
+    // Malformed encoding is no channel id. A raw /legacy-link/ address still goes to /legacy-link.
+    return pathname.startsWith(`${LEGACY_LINK}/`) ? rewriteTo(req, LEGACY_LINK) : null;
   }
-
-  const url = req.nextUrl.clone();
-  url.pathname = target;
-  return url;
+  if (path.startsWith(`${LEGACY_LINK}/`)) return rewriteTo(req, LEGACY_LINK);
+  if (isChannelId(path.slice(1))) return rewriteTo(req, `${LEGACY_LINK}/${path.slice(1)}`);
+  return null;
 }
 
 export function middleware(req: NextRequest) {
@@ -114,8 +106,8 @@ export function middleware(req: NextRequest) {
   requestHeaders.set(REQUEST_PATH_HEADER, `${req.nextUrl.pathname}${req.nextUrl.search}`);
 
   // Legacy runsheet links are rewritten, not redirected, so the address in the browser stays the one the
-  // person typed: a one-part channel id goes to the page that sends it on to /services/[channelId], and an
-  // unknown /legacy-link/ address goes to the Not Found page.
+  // person typed: a one-part channel id goes to the page that sends it on to /services/[channelId], and any
+  // other /legacy-link/ address goes to /legacy-link, which has no page.
   const legacyUrl = legacyLinkUrl(req);
   const response = legacyUrl
     ? NextResponse.rewrite(legacyUrl, { request: { headers: requestHeaders } })
