@@ -258,7 +258,9 @@ export function useReorder(params: UseReorderParams) {
         } else {
           // Each place taken back leaves the move it undoes, so one only half taken back keeps the rest.
           const at = standing.current.map((move) => move.id).lastIndexOf(step.id);
-          if (at >= 0 && (standing.current[at].passed.pop(), standing.current[at].passed.length === 0)) standing.current.splice(at, 1);
+          if (at < 0) continue;
+          standing.current[at].passed.pop();
+          if (standing.current[at].passed.length === 0) standing.current.splice(at, 1);
         }
         // The plan follows one confirmed step, so the next step starts from the order it expects.
         flushSync(() => {

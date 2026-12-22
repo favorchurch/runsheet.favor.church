@@ -994,7 +994,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
     const made = blankActivity(plan, id);
-    putIn(id, made);
+    noteAdded(id, made);
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
     commands?.added(id);
     setExpanded((prev) => new Set(prev).add(id));
@@ -1018,7 +1018,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   /** Notes how an activity this visit puts in reads, so a step never takes out one someone else has worked on since. */
-  const putIn = (id: number, ...versions: PlanActivity[]) => visit.added.set(id, { versions, reloaded: false });
+  const noteAdded = (id: number, ...versions: PlanActivity[]) => visit.added.set(id, { versions, reloaded: false });
   const untouched = (id: number) => {
     const made = visit.added.get(id);
     const activity = rowsRef.current.find((row) => row.id === id);
@@ -1066,7 +1066,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const id = result.itemId as number;
     const restored = { ...removed.activity, id };
     // It reads as it was, with or without the values still to be saved.
-    putIn(id, restored, { ...restored, fields: { ...restored.fields, ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) } });
+    noteAdded(id, restored, { ...restored, fields: { ...restored.fields, ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) } });
     apply((prev) => {
       if (has(prev, id)) return prev;
       const after = snapshot.afterItemId;
@@ -1086,7 +1086,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (!result || !('itemId' in result)) return null;
     const id = result.itemId as number;
     const made = blankActivity(plan, id, title, durationMinutes);
-    putIn(id, made);
+    noteAdded(id, made);
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
     // Open on the Timeline, as an activity added there is.
     setExpanded((prev) => new Set(prev).add(id));
@@ -1157,7 +1157,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
     const copy = { ...activity, id };
-    putIn(id, copy);
+    noteAdded(id, copy);
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, copy)), { copy: { id, of: activity.id } });
     commands?.added(id);
     pendingFocus.current = id;
