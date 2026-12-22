@@ -226,6 +226,7 @@ describe('in the workspace', () => {
         plan={{ ...plan, name: MNL }}
         title="Sunday Service"
         time="9:00 AM"
+        sub="Manila"
         offline={false}
         onChangeRole={() => undefined}
         renderBulk={() => <p>grid</p>}
