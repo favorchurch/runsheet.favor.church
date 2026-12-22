@@ -239,8 +239,8 @@ export function useCompareSet({ plan, api, now, offline, initial }: UseCompareSe
 
   const apply = useCallback(
     (ids: readonly number[]) => {
-      const keep = new Set(ids.slice(0, COMPARE_MAX - 1));
-      keep.delete(plan.channelId);
+      // Repeats and this service go before the cap, so neither takes another service's place.
+      const keep = new Set([...new Set(ids)].filter((id) => id !== plan.channelId).slice(0, COMPARE_MAX - 1));
       setSlots((prev) => (prev.every((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId)) ? prev : prev.filter((slot) => slot.service.channelId === plan.channelId || keep.has(slot.service.channelId))));
       setWanted(keep.size > 0 ? [...keep] : null);
     },

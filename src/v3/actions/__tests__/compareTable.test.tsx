@@ -162,6 +162,12 @@ describe('CompareTable with three other services (Rico: more than two services a
     expect(detail.map((td) => td.textContent)).toEqual(['Keys and vocals only.', 'Keys and vocals only.', expect.stringContaining('cello'), 'Keys and vocals only.']);
   });
 
+  it('wraps what spans the columns, so a phone can keep it in view', async () => {
+    await setup();
+    expect(fieldRow('Runsheet Huddle', 'People').querySelector('td.v3-cmp-one > .v3-cmp-wide')).toHaveTextContent('Mara Santos');
+    expect(document.querySelector('td.v3-cmp-pairnote > .v3-cmp-wide')).toHaveTextContent('Paired by its place in the order.');
+  });
+
   it('repeats the service names for a phone, hidden from screen readers and with nothing to focus', async () => {
     await setup();
     const pin = document.querySelector<HTMLElement>('.v3-cmp-pin')!;
@@ -173,59 +179,90 @@ describe('CompareTable with three other services (Rico: more than two services a
   });
 
   it('shows the repeated names under the header once the headings have passed it, and follows a sideways scroll', async () => {
+    let headerHeight = 128;
+    const heights = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('v3-ws-top')) return headerHeight;
+      return this.classList.contains('v3-cmp-pin-t') ? 40 : 0;
+    });
     render(
       <div className="v3-ws">
         <header className="v3-ws-top" />
         <CompareTable slots={[{ service: NINE, status: 'ready', plan: diffSourcePlan() }]} self={NINE} viewId="all" songTitle={() => ''} onOpen={jest.fn()} onRetry={() => undefined} />
       </div>,
     );
-    const header = document.querySelector<HTMLElement>('.v3-ws-top')!;
     const pin = document.querySelector<HTMLElement>('.v3-cmp-pin')!;
     const thead = document.querySelector('thead')!;
     const box = document.querySelector<HTMLElement>('.v3-cmp-xs')!;
-    Object.defineProperty(header, 'offsetHeight', { configurable: true, value: 128 });
+    // Placed on mount, before any scroll.
+    expect(pin.style.top).toBe('128px');
     const headingsEndAt = (bottom: number) => {
       jest.spyOn(thead, 'getBoundingClientRect').mockReturnValue({ bottom } as DOMRect);
       fireEvent.scroll(window);
     };
-    headingsEndAt(400);
+    headingsEndAt(169);
     expect(pin).not.toHaveAttribute('data-on');
-    expect(pin.style.top).toBe('128px');
-    headingsEndAt(90);
+    // Header 128 plus the row's own 40.
+    headingsEndAt(168);
     expect(pin).toHaveAttribute('data-on');
     headingsEndAt(400);
     expect(pin).not.toHaveAttribute('data-on');
+    headerHeight = 61;
+    fireEvent.resize(window);
+    expect(pin.style.top).toBe('61px');
 
     Object.defineProperty(box, 'scrollLeft', { configurable: true, value: 107 });
     fireEvent.scroll(box);
     expect(document.querySelector<HTMLElement>('.v3-cmp-pin-t')!.style.transform).toBe('translateX(-107px)');
+    heights.mockRestore();
   });
 });
 
 describe('compare on a phone (actions.css)', () => {
   const css = readFileSync(join(__dirname, '../actions.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const phoneAt = css.lastIndexOf('@media (max-width: 599px)');
-  const phone = css.slice(phoneAt);
+  /** The last under-600 block, brace for brace, and everything outside it. */
+  const at = css.lastIndexOf('@media (max-width: 599px)');
+  let end = css.indexOf('{', at);
+  for (let depth = 0; end < css.length; end++) {
+    if (css[end] === '{') depth++;
+    else if (css[end] === '}' && --depth === 0) break;
+  }
+  const phone = css.slice(at, end + 1);
+  const rest = css.slice(0, at) + css.slice(end + 1);
   const rule = (scope: string, selector: string) => {
     const match = new RegExp(`(?:^|[},{])\\s*${selector.replace(/[.[\]()*+?]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(scope);
     if (!match) throw new Error('no rule ' + selector);
     return match[1];
   };
+  const columns = 'grid-template-columns: repeat(var(--n), minmax(0, 1fr));';
+  const width = 'width: max(100%, calc(var(--n) * var(--cmp-col-min)));';
 
   it('gives each service one equal column, the field label on a row of its own, and no label before a value', () => {
     expect(css).not.toContain('data-svc');
-    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-tb tr')).toContain('grid-template-columns: repeat(var(--n), minmax(0, 1fr));');
-    expect(phone).toMatch(/\.v3-cmp-tb tr\.v3-cmp-fr th,[^{]*\.v3-cmp-tb td\.v3-cmp-one,[^{]*\{\s*grid-column: 1 \/ -1;/);
-    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-t')).toContain('grid-template-columns: repeat(var(--n), minmax(0, 1fr));');
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-tb tr')).toContain(columns);
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-t')).toContain(columns);
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-tb')).toContain(width);
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-t')).toContain(width);
+    const spanning = /([^{}]*)\{\s*grid-column: 1 \/ -1;/.exec(phone)?.[1] ?? '';
+    for (const part of ['tr.v3-cmp-band th', 'tr.v3-cmp-fr th', 'td.v3-cmp-one', 'td.v3-cmp-len', 'td.v3-cmp-pairnote']) expect(spanning).toContain(part);
   });
 
-  it('keeps the band compare was left from in view while the table scrolls sideways', () => {
+  it('leaves the table as it was from 600 up', () => {
+    expect(rest).not.toContain('repeat(var(--n)');
+    expect(rest).not.toMatch(/\.v3-cmp-tb colgroup/);
+  });
+
+  it('keeps the band compare was left from, and what spans the columns, in view while the table scrolls sideways', () => {
     expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band[data-here] div')).toContain('position: sticky;');
+    const wide = rule(phone, '.v3 .v3-cmp-t .v3-cmp-wide');
+    for (const declaration of ['display: block;', 'position: sticky;', 'left: var(--s2);']) expect(wide).toContain(declaration);
   });
 
-  it('shows the repeated names on phones only', () => {
-    expect(rule(css.slice(0, phoneAt), '.v3 .v3-cmp-pin')).toContain('display: none;');
-    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin')).toContain('position: sticky;');
-    expect(rule(css.slice(0, phoneAt), '.v3 .v3-cmp-wide')).toContain('display: contents;');
+  it('shows the repeated names on phones only, and only once the headings have gone', () => {
+    expect(rule(rest, '.v3 .v3-cmp-pin')).toContain('display: none;');
+    expect(rule(rest, '.v3 .v3-cmp-wide')).toContain('display: contents;');
+    const pin = rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin');
+    for (const declaration of ['position: sticky;', 'height: 0;', 'visibility: hidden;']) expect(pin).toContain(declaration);
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin[data-on]')).toContain('visibility: visible;');
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-r')).toContain('overflow: hidden;');
   });
 });
