@@ -3,12 +3,12 @@ export type WorkspaceViewName = 'timeline' | 'bulk' | 'compare';
 
 export interface ViewState {
   view: WorkspaceViewName;
-  /** The other services in compare (`&with=12,13`); empty outside compare. */
+  /** The services in compare (`&with=12,13`); empty outside compare. Parsed from an address, it may include this service, which the page leaves out. */
   with: number[];
 }
 
-/** Compare holds this service and at most three more. */
-const MAX_WITH = 3;
+/** Compare holds four services: this one and three more. An address may name this one too, so it names up to four. */
+const MAX_NAMED = 4;
 
 export const TIMELINE: ViewState = { view: 'timeline', with: [] };
 
@@ -23,7 +23,7 @@ export function parseView(search: string): ViewState {
     const id = Number(part);
     if (/^\d+$/.test(part) && Number.isSafeInteger(id) && id > 0 && !ids.includes(id)) ids.push(id);
   }
-  return ids.length > 0 ? { view: 'compare', with: ids.slice(0, MAX_WITH) } : TIMELINE;
+  return ids.length > 0 ? { view: 'compare', with: ids.slice(0, MAX_NAMED) } : TIMELINE;
 }
 
 /** The address's query with this view in it, every other param left as it was. Timeline carries no param. */
