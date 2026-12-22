@@ -329,7 +329,9 @@ describe('role picker on a Rock-linked role', () => {
     source.change.mockRejectedValueOnce(new Error('network'));
     await press(within(dialog).getByRole('button', { name: 'Tess Navarro-Villaseñor' }));
     expect(onChange).toHaveBeenCalledTimes(1);
-    expect(dialog).toHaveTextContent('Rock did not save this. Nothing changed.');
+    // Rock does not show it yet, but the server may still be writing it.
+    expect(dialog).toHaveTextContent(ROLE_UNCONFIRMED);
+    expect(dialog).not.toHaveTextContent('Nothing changed');
 
     // A removal that reached Rock is a removal, not a refusal.
     source.change.mockImplementationOnce(async (...args) => {

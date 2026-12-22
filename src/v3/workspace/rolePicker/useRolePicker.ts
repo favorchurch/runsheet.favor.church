@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE, ROLE_UNCONFIRMED, type KeyRoleChangeOp, type KeyRolePerson } from '@/lib/v3/keyRoles';
+import { KEY_ROLE_TEAM_UNREADABLE, ROLE_UNCONFIRMED, type KeyRoleChangeOp, type KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
 import {
   matchesName,
@@ -142,11 +142,11 @@ export function useRolePicker({
         setTeam({ status: 'typed' });
         return saveTyped(op, person.name);
       } catch {
-        // The answer was lost, not necessarily the change: Rock says which.
+        // The answer was lost, not necessarily the change. Rock can show that it was made, but not that it
+        // was refused: the server may still be writing it, or have taken the person off one slot of two.
         const now = await rock.readTeam(roleName).catch(() => null);
-        if (now?.status !== 'ok') return { error: ROLE_UNCONFIRMED };
-        const applied = now.onRole.some((p) => p.personId === person.personId) === (op === 'add');
-        return applied ? { people: now.onRole, mine: false } : { error: KEY_ROLE_REFUSAL };
+        const applied = now?.status === 'ok' && now.onRole.some((p) => p.personId === person.personId) === (op === 'add');
+        return applied ? { people: now.onRole, mine: false } : { error: ROLE_UNCONFIRMED };
       }
     },
     [roleName, saveTyped],

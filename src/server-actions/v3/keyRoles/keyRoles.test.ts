@@ -405,6 +405,17 @@ describe('changeKeyRole', () => {
       expect(rosteredIds()).toEqual([10]);
     });
 
+    it.each([
+      ['one slot', () => undefined, [10]],
+      ['two slots', holdTwoSlots, [10, 10]],
+    ])('is the refusal when the removal of someone on %s fails and Rock shows them as they were', async (_slots, hold, held) => {
+      hold();
+      failWrite(1);
+      expect(await change('remove', 10)).toEqual(REFUSED);
+      expect(mockPut).toHaveBeenCalledTimes(1);
+      expect(rosteredIds()).toEqual(held);
+    });
+
     it('is saved, but not known to be its own, when Rock shows both slots removed', async () => {
       holdTwoSlots();
       failWrite(2, true);
@@ -469,6 +480,10 @@ describe('changeKeyRole', () => {
       failReadsAfterWrite(Infinity);
       expect(await change('add', 20)).toEqual(UNCONFIRMED);
       expect(mockPut).toHaveBeenCalledTimes(1);
+      // The read-back and one more read, then the editor gets an answer.
+      const [written] = mockPut.mock.invocationCallOrder;
+      const reads = mockGet.mock.calls.filter(([path], i) => path === '/Attendances' && mockGet.mock.invocationCallOrder[i] > written);
+      expect(reads).toHaveLength(2);
     });
   });
 
