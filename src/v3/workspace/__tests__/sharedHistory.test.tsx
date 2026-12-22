@@ -581,3 +581,180 @@ describe('after Undo or Redo', () => {
     expect(announced()).toContain('Redone: Message');
   });
 });
+
+const reorderBar = () => document.querySelector('.v3-wsbar[data-state="reorder"]') as HTMLElement;
+const reorderPress = async (name: 'Move up' | 'Move down' | 'Done') => {
+  await act(async () => {
+    fireEvent.click(within(reorderBar()).getByRole('button', { name }));
+  });
+  await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+};
+const place = (title: string) => titles().indexOf(title);
+
+describe('the reordering state', () => {
+  it('takes back the last move on the keys, then records the moves still standing, one step each', async () => {
+    const actions = spyActions();
+    timeline({ actions });
+    const before = titles();
+    menu('MC2', 'Reorder activities');
+    await reorderPress('Move up');
+    await reorderPress('Move up');
+    await reorderPress('Move up');
+    const three = place('MC2');
+    expect(await key()).toBe(false);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(place('MC2')).toBe(three + 1);
+    await reorderPress('Done');
+    await press('Undo');
+    await waitFor(() => expect(place('MC2')).toBe(three + 2));
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(barButton('Undo')).toBeDisabled();
+  });
+
+  it('does not record a move whose save failed', async () => {
+    const actions = spyActions();
+    (actions.moveActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    timeline({ actions });
+    menu('MC2', 'Reorder activities');
+    await reorderPress('Move up');
+    await reorderPress('Done');
+    expect(barButton('Undo')).toBeDisabled();
+  });
+
+  it('records the moves when editing is turned off', async () => {
+    render(<Running />);
+    await screen.findByRole('list', { name: 'Service flow' });
+    const before = titles();
+    menu('MC2', 'Reorder activities');
+    await reorderPress('Move up');
+    const moved = titles();
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    fireEvent.click(screen.getByRole('button', { name: 'resume' }));
+    expect(titles()).toEqual(moved);
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+  });
+});
+
+describe('one history per service', () => {
+  it('starts another service empty and never writes a step to it, one in flight included', async () => {
+    const plan = fixturePlan({ canEdit: true });
+    const actions = spyActions(plan);
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(barButton('Undo')).toBeEnabled());
+    let answer!: (value: unknown) => void;
+    (actions.deleteActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await press('Undo');
+    expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
+
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, channelId: plan.channelId + 1, activities: [...plan.activities] }} actions={actions} />);
+    const other = titles();
+    expect(barButton('Undo')).toBeDisabled();
+    await act(async () => answer({ status: 'saved', itemId: 1000, restore: { afterItemId: null, position: 0 }, history: { recorded: false, reason: 'unconfigured' } }));
+    expect(titles()).toEqual(other);
+    expect(barButton('Undo')).toBeDisabled();
+    expect(barButton('Redo')).toBeDisabled();
+    await key();
+    await key(document.body, { shiftKey: true });
+    expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
+    expect(actions.addActivity).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('undoing a delete', () => {
+  it('brings back the whole activity, a value still being saved included, through field saves and activity actions only', async () => {
+    const actions = spyActions();
+    // The first save is still out when the activity is deleted.
+    const save = jest.fn(ok).mockImplementationOnce(() => new Promise(() => undefined));
+    render(<Harness initial={{ layout: 'timeline' }} actions={actions} save={save} songs={{ [ACT.sermon]: [OCEANS] }} />);
+    const before = titles();
+    openEditor('Sermon');
+    const people = within(editor()).getAllByRole('button', { name: /^Remove / }).map((b) => b.getAttribute('aria-label'));
+    const detail = field('Detail').textContent;
+    const note = field('Lighting').textContent;
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    menuDelete('Message');
+    await toastUndo('Message');
+
+    await waitFor(() => expect(titles()).toEqual(before.map((title) => (title === 'Sermon' ? 'Message' : title))));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+    const restoredId = save.mock.calls[1][0].itemId;
+    expect(restoredId).not.toBe(ACT.sermon);
+    expect(save.mock.calls[1][0]).toEqual(expect.objectContaining({ value: 'Message', baseValue: 'Sermon' }));
+    openEditor('Message');
+    expect(field('Duration')).toHaveValue('45');
+    expect(within(editor()).getAllByRole('button', { name: /^Remove / }).map((b) => b.getAttribute('aria-label'))).toEqual(people);
+    expect(field('Detail').textContent).toBe(detail);
+    expect(field('Lighting').textContent).toBe(note);
+    // Nothing else was called: no roster change and no message to anyone.
+    expect(actions.deleteActivity).toHaveBeenCalledTimes(1);
+    expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
+    for (const other of [actions.addActivity, actions.moveActivity, actions.duplicateActivity]) expect(other).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['had written', true],
+    ['had not written', false],
+  ])('asks again with the same key after a restore that got no answer and %s', async (_name, wrote) => {
+    const actions = spyActions();
+    const restore = actions.restoreActivity as jest.Mock;
+    const real = restore.getMockImplementation()!;
+    const made = new Map<string, unknown>();
+    // Rock: one activity per request key.
+    const rock = async (input: { requestKey: string }) => {
+      if (!made.has(input.requestKey)) made.set(input.requestKey, await real(input));
+      return made.get(input.requestKey);
+    };
+    restore.mockImplementation(rock);
+    restore.mockImplementationOnce(async (input) => {
+      if (wrote) await rock(input);
+      throw new Error('network');
+    });
+    timeline({ actions });
+    const before = titles();
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+
+    await press('Undo');
+    expect(await screen.findByText('Could not bring back "MC2". It could not be confirmed. Reloading from Rock.')).toBeInTheDocument();
+    expect(barButton('Undo')).toBeEnabled();
+    clock.mockReturnValue(now + 9_000);
+    await press('Undo');
+    expect(await screen.findByText('Still checking whether "MC2" came back. Try Undo again in a few seconds.')).toBeInTheDocument();
+    expect(restore).toHaveBeenCalledTimes(1);
+
+    clock.mockReturnValue(now + 11_000);
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(restore.mock.calls[1][0].requestKey).toBe(restore.mock.calls[0][0].requestKey);
+    expect(made.size).toBe(1);
+
+    // Confirmed: deleting it again and bringing it back is a new request.
+    await press('Redo');
+    await waitFor(() => expect(place('MC2')).toBe(-1));
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(restore.mock.calls[2][0].requestKey).not.toBe(restore.mock.calls[0][0].requestKey);
+  });
+
+  it('keeps the step when Rock refuses to bring the activity back, and says why', async () => {
+    const actions = spyActions();
+    (actions.restoreActivity as jest.Mock).mockResolvedValueOnce({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' });
+    timeline({ actions });
+    const before = titles();
+    menuDelete('MC2');
+    await screen.findByText('"MC2" deleted.');
+    await press('Undo');
+    expect(await screen.findByText('Could not bring back "MC2". Failed to save changes to Rock.')).toBeInTheDocument();
+    expect(barButton('Undo')).toBeEnabled();
+    expect(barButton('Redo')).toBeDisabled();
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
+  });
+});
