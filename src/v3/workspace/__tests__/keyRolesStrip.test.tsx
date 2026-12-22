@@ -380,6 +380,31 @@ describe('in the workspace', () => {
   });
 });
 
+describe('the Aa text size', () => {
+  const sheet = (file: string) => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = (file: string) =>
+    Array.from(sheet(file).matchAll(/([^{}]+)\{([^{}]*)\}/g), ([, selectors, body]) => ({
+      selectors: selectors.split(',').map((selector) => selector.trim()),
+      body,
+    }));
+
+  it('scales the strip header, cells and footer with the table', () => {
+    const scaled = rules('../../type-controls/type-controls.css').find((rule) => /--t-s:\s*calc\(.*var\(--tc,/.test(rule.body));
+    expect(scaled?.selectors).toContain('.v3 .v3-ws-bulk > .v3-kr');
+
+    const styles = rules('../workspace.css');
+    for (const [selector, token] of [
+      ['.v3 .v3-kr .v3-ws-disc-h', '--t-s'],
+      ['.v3 .v3-rp-cell-r', '--t-xs'],
+      ['.v3 .v3-rp-cell-v', '--t-s'],
+      ['.v3 .v3-kr-foot', '--t-xs'],
+    ]) {
+      const body = styles.filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join('');
+      expect([selector, body.match(/font-size:[^;]+/)?.[0]]).toEqual([selector, `font-size: var(${token})`]);
+    }
+  });
+});
+
 describe('on a short screen', () => {
   const css = fs.readFileSync(path.join(__dirname, '../workspace.css'), 'utf8');
   const short = css
