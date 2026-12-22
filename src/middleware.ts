@@ -51,7 +51,12 @@ function maybeRedirectFacebookApp(req: NextRequest, expectedUrl: URL | null): Ne
 
 /** The legacy runsheet page for a one-part channel-id address (/248), or null for any other path. */
 function legacyLinkUrl(req: NextRequest): URL | null {
-  const channelId = req.nextUrl.pathname.slice(1);
+  let channelId: string;
+  try {
+    channelId = decodeURIComponent(req.nextUrl.pathname.slice(1));
+  } catch {
+    return null; // malformed percent-encoding is never a channel id
+  }
   if (!isChannelId(channelId)) return null;
 
   const url = req.nextUrl.clone();

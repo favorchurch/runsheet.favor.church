@@ -123,6 +123,7 @@ describe('middleware legacy channel links', () => {
     ['/248', '/legacy-link/248'],
     ['/248?view=bulk', '/legacy-link/248?view=bulk'],
     ['/2147483647', '/legacy-link/2147483647'],
+    ['/%32%34%38', '/legacy-link/248'],
   ])('rewrites the channel id address %s to %s', (path, rewritten) => {
     const res = middleware(req(`${BASE}${path}`));
     expect(res.status).toBe(200);
@@ -164,7 +165,7 @@ describe('middleware legacy channel links', () => {
     expect(res.headers.get('x-middleware-rewrite')).toBeNull();
   });
 
-  it.each(['/2147483648', '/0123', '/abc', '/services/248', '/services/248/unknown'])(
+  it.each(['/2147483648', '/0123', '/abc', '/services/248', '/services/248/unknown', '/%E0%A4%A'])(
     'does not rewrite %s, which passes on as before',
     (path) => {
       const res = middleware(req(`${BASE}${path}`));
