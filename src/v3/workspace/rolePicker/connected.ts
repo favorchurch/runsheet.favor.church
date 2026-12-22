@@ -1,6 +1,6 @@
 'use client';
 
-import type { KeyRoleChangeOp } from '@/lib/v3/keyRoles';
+import { ROLE_UNCONFIRMED, type KeyRoleChangeOp } from '@/lib/v3/keyRoles';
 import { TYPED_ROLE_REFUSAL, applyTypedName, splitNames, type KeyRoleSource, type TypedRoleResult } from './source';
 
 const rosterTitle = (role: string) => `Roster: ${role}`;
@@ -17,6 +17,8 @@ async function saveTypedRole(
   name: string,
 ): Promise<TypedRoleResult> {
   const failed: TypedRoleResult = { status: 'failed', error: TYPED_ROLE_REFUSAL };
+  // For a failure that can follow a write: the runsheet may hold the name.
+  const unconfirmed: TypedRoleResult = { status: 'failed', error: ROLE_UNCONFIRMED };
   const [{ rockGetRunsheetDetails }, { isPersonColumn }, { VITAL_ROLES }, { isRestrictedColumn }] = await Promise.all([
     import('@/server-actions/rockGetRunsheetDetails'),
     import('@/constants/runsheetColumns'),
@@ -56,7 +58,7 @@ async function saveTypedRole(
         const already = done || result.history.reason === 'unchanged';
         return { status: 'saved', names, ...(already ? { unchanged: true } : {}) };
       }
-      if (result.status !== 'conflict') return failed;
+      if (result.status !== 'conflict') return result.reason === 'rock-error' ? unconfirmed : failed;
       written.delete(role);
     }
     return failed;
@@ -80,7 +82,9 @@ async function saveTypedRole(
     ],
     [],
   );
-  return result.success ? { status: 'saved', names } : failed;
+  if (result.success) return { status: 'saved', names };
+  // Only a signed-out refusal carries a status, and it comes before any write.
+  return result.status === undefined ? unconfirmed : failed;
 }
 
 /** The picker on a real runsheet. Every action authorizes the caller on the server and loads on first use. */
