@@ -161,12 +161,15 @@ describe('browser bar colour follows the look (B8)', () => {
 });
 
 describe('Classic fixtures (R2 captures)', () => {
-  it('registers the five stamped renders for /dev/v3/[render]', () => {
+  it('registers the eight R302 renders for /dev/v3/[render]', () => {
     for (const id of [
       'R302-green-aa-sheet',
       'R302-classic-aa-sheet-with-the-look-row-timeline',
       'R302-classic-home',
       'R302-classic-services-list',
+      'R302-classic-roster',
+      'R302-classic-roster-leader-team-grid',
+      'R302-classic-sign-in',
       'R302-classic-timeline',
     ]) {
       expect(fixtureRegistry[id]).toBeDefined();

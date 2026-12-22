@@ -18,6 +18,9 @@ const screens: Record<string, { look: Look; screen: keyof Screens }> = {
   'R302-classic-aa-sheet-with-the-look-row-timeline': { look: 'classic', screen: 'AaSheetTimeline' },
   'R302-classic-home': { look: 'classic', screen: 'Home' },
   'R302-classic-services-list': { look: 'classic', screen: 'Services' },
+  'R302-classic-roster': { look: 'classic', screen: 'Roster' },
+  'R302-classic-roster-leader-team-grid': { look: 'classic', screen: 'RosterLeaderTeamGrid' },
+  'R302-classic-sign-in': { look: 'classic', screen: 'SignIn' },
   'R302-classic-timeline': { look: 'classic', screen: 'PlainTimeline' },
 };
 

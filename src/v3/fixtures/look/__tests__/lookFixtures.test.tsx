@@ -21,6 +21,9 @@ describe('R302 look fixtures end in the look they name (issue 302)', () => {
       'R302-classic-aa-sheet-with-the-look-row-timeline': 'classic',
       'R302-classic-home': 'classic',
       'R302-classic-services-list': 'classic',
+      'R302-classic-roster': 'classic',
+      'R302-classic-roster-leader-team-grid': 'classic',
+      'R302-classic-sign-in': 'classic',
       'R302-classic-timeline': 'classic',
     });
     expect(Object.keys(lookFixtures)).toEqual(Object.keys(lookFixtureLooks));

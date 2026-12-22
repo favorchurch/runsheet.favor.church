@@ -3,6 +3,9 @@
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import { HomeDayLive } from '@/v3/home/homeDayFixtures';
 import { ServicesList } from '@/v3/services/fixtures/ServicesFixtures';
+import { RosterDefault } from '@/v3/roster/fixtures';
+import { LeaderTeamGrid } from '@/v3/roster/leader/fixtures';
+import { SignInSignedOut } from '@/v3/signin/fixtures';
 import { TypeControlsStartOpen } from '@/v3/type-controls/TypeControls';
 
 /** The Sunday timeline, editing on, as in the stamped Classic captures. */
@@ -19,3 +22,6 @@ export const AaSheetTimeline = () => <Timeline aa />;
 export const PlainTimeline = () => <Timeline aa={false} />;
 export const Home = HomeDayLive;
 export const Services = ServicesList;
+export const Roster = RosterDefault;
+export const RosterLeaderTeamGrid = LeaderTeamGrid;
+export const SignIn = SignInSignedOut;
