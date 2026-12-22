@@ -1,6 +1,6 @@
 'use client';
 
-import { useSyncExternalStore } from 'react';
+import { useLayoutEffect, useSyncExternalStore } from 'react';
 import { DEFAULT_LOOK, LOOK_KEY, LOOK_STATE_KEY, parseLook, type Look } from './look';
 
 /**
@@ -18,7 +18,6 @@ function subscribe(listener: () => void): () => void {
   return () => observer.disconnect();
 }
 
-/** Puts the look on <html> and records it as the look in effect, which the boot script keeps on <html> through a hydration failure. */
 /** The look saved on this device; Green when nothing is saved or storage is blocked. */
 export function savedLook(): Look {
   try {
@@ -28,6 +27,7 @@ export function savedLook(): Look {
   }
 }
 
+/** Puts the look on <html> and records it as the look in effect, which the boot script keeps on <html> through a hydration failure. */
 export function applyLook(look: Look, root: HTMLElement = document.documentElement): void {
   if (root === document.documentElement) (window as unknown as Record<string, Look>)[LOOK_STATE_KEY] = look;
   if (look === 'classic') root.setAttribute('data-look', 'classic');
@@ -42,6 +42,25 @@ export function setLook(look: Look): void {
     // Storage blocked: the choice still applies for this page.
   }
   applyLook(look);
+}
+
+/**
+ * Puts the look in effect on <html> and on every theme-color tag: the one a boot script already recorded
+ * on window, else the one saved on this device (Green when storage is blocked).
+ */
+export function restoreLook(themeColors: Record<Look, string>): void {
+  const inEffect = (window as unknown as Record<string, Look | undefined>)[LOOK_STATE_KEY];
+  const look = inEffect ?? savedLook();
+  applyLook(look);
+  document.querySelectorAll('meta[name="theme-color"]').forEach((tag) => tag.setAttribute('content', themeColors[look]));
+}
+
+/**
+ * For a document React creates in the browser, where an inline boot script is inserted but never runs (a
+ * route that fails on the server gives global-error this way). It restores the look before the first paint.
+ */
+export function useRestoredLook(themeColors: Record<Look, string>): void {
+  useLayoutEffect(() => restoreLook(themeColors), [themeColors]);
 }
 
 export function useLook(): Look {

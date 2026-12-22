@@ -155,7 +155,8 @@ describe('browser bar colour follows the look (B8)', () => {
     // global-error renders its own document, so it carries the same boot and the same colour.
     const globalError = read('src/app/global-error.tsx');
     expect(globalError).toContain("const CLASSIC_THEME_COLOR = '" + classic['--nav-bg'] + "';");
-    expect(globalError).toContain('lookBoot({ green: THEME_COLOR, classic: CLASSIC_THEME_COLOR })');
+    expect(globalError).toContain('lookBoot(THEME_COLORS)');
+    expect(globalError).toContain('const THEME_COLORS = { green: THEME_COLOR, classic: CLASSIC_THEME_COLOR };');
   });
 });
 
