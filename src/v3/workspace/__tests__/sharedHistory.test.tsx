@@ -6,6 +6,8 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import type { Editor } from '@tiptap/react';
 import { clearMedia, Harness, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /* Issue 307: one undo history for the Timeline and Bulk edit, through the rendered workspace. */
 
@@ -45,6 +47,52 @@ function timeline(props: Partial<HarnessProps> = {}) {
   const sent = () => save.mock.calls.map(([request]: [FieldSaveRequest]) => request.value);
   return { save, sent };
 }
+
+const OCEANS = { id: 77, title: 'Oceans' } as unknown as WorkspaceSong;
+const menuDelete = (title: string) => {
+  fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
+  fireEvent.click(within(screen.getByRole('menu', { name: `More actions for ${title}` })).getByRole('menuitem', { name: 'Delete' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
+};
+/** The delete toast's own Undo, not the bar's. */
+const toastUndo = async (title: string) => {
+  const toast = (await screen.findByText(`"${title}" deleted.`)).closest('.v3-toast') as HTMLElement;
+  await act(async () => {
+    fireEvent.click(within(toast).getByRole('button', { name: 'Undo' }));
+  });
+};
+
+describe('song titles across the steps of Undo', () => {
+  it('names a song that is put back after the plan stopped listing it', async () => {
+    const save = jest.fn(ok);
+    const fixture = fixturePlan({ canEdit: true });
+    const planWith = (songItemId: number | null) => ({ ...fixture, activities: fixture.activities.map((a) => (a.id === ACT.sermon ? { ...a, songItemId } : a)) });
+    const view = render(<Harness initial={{ layout: 'timeline' }} save={save} plan={planWith(77)} songs={{ [ACT.sermon]: [OCEANS] }} />);
+    openEditor('Sermon');
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Remove Oceans' }));
+    await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
+    view.rerender(<Harness initial={{ layout: 'timeline' }} save={save} plan={planWith(null)} songs={{}} />);
+
+    await press('Undo');
+    expect(within(editor()).getByText('Oceans')).toBeInTheDocument();
+    expect(within(editor()).queryByText('Song from the library')).toBeNull();
+  });
+
+  it('names the song of an activity brought back under a new id', async () => {
+    timeline({ services: { searchPeople: async () => [], searchSongs: async () => [OCEANS] } });
+    openEditor('Sermon');
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Add song' }));
+    fireEvent.change(within(editor()).getByRole('searchbox', { name: 'Search the song library' }), { target: { value: 'Oce' } });
+    fireEvent.click(await within(editor()).findByRole('button', { name: /^Oceans/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+
+    menuDelete('Sermon');
+    await toastUndo('Sermon');
+    await waitFor(() => expect(row('Sermon')).toBeInTheDocument());
+    openEditor('Sermon');
+    expect(within(editor()).getByText('Oceans')).toBeInTheDocument();
+  });
+});
 
 describe('the activity editor and the steps of Undo', () => {
   it('cannot have an undone rich text change typed back by Cmd+Z in that field', async () => {

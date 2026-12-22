@@ -4,11 +4,11 @@ import { ExclamationTriangleIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type MutableRefObject, type ReactNode } from 'react';
 import type { PendingWork } from '@/v3/live-edit/finishMessage';
 import { createPortal } from 'react-dom';
-import { SONG_FIELD_KEY, type PlanActionFailure, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { type PlanActionFailure, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { BulkGrid } from '@/v3/bulk/BulkGrid';
 import { ActivityEditor } from '@/v3/editor/ActivityEditor';
 import type { EditorServices } from '@/v3/editor/types';
-import { pendingWork } from '@/v3/editor/useActivityEditing';
+import { pendingWork, useShownSongs } from '@/v3/editor/useActivityEditing';
 import { rowMarks, summarize, type FieldEntry, type FieldSaveTransport, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, isLocalValueCurrent, storedValue } from '@/v3/sync/overlay';
 import { SyncChip } from '@/v3/sync/SyncChip';
@@ -147,35 +147,6 @@ function confirmedPlan(plan: CachedServicePlan, snapshot: FieldSyncSnapshot): Ca
     return { ...activity, fields };
   });
   return { ...plan, activities };
-}
-
-/** Songs as shown: a song picked here is named before the plan reloads. */
-function shownSongs(
-  plan: Pick<CachedServicePlan, 'activities' | 'columns'>,
-  base: Readonly<Record<number, readonly WorkspaceSong[]>>,
-  snapshot: FieldSyncSnapshot,
-  picked: Readonly<Record<string, WorkspaceSong>>,
-): Record<number, WorkspaceSong[]> {
-  const detailKey = detailColumnKey(plan.columns);
-  const songs: Record<number, WorkspaceSong[]> = {};
-  for (const [id, list] of Object.entries(base)) songs[Number(id)] = [...list];
-  for (const entry of snapshot.entries.values()) {
-    if (entry.field !== SONG_FIELD_KEY) continue;
-    const activity = plan.activities.find((a) => a.id === entry.itemId);
-    const baseSong = base[entry.itemId]?.[0];
-    const current =
-      !activity ||
-      isLocalValueCurrent(entry, activity, detailKey) ||
-      (activity.songItemId === null && baseSong !== undefined && String(baseSong.id) === entry.loaded);
-    if (!current) continue;
-    if (!entry.value) {
-      songs[entry.itemId] = [];
-      continue;
-    }
-    const known = picked[entry.value] ?? base[entry.itemId]?.find((song) => String(song.id) === entry.value);
-    songs[entry.itemId] = [known ?? { id: entry.value, title: 'Song from the library' }];
-  }
-  return songs;
 }
 
 function needsConnection(what: string): Promise<PlanActionFailure> {
@@ -533,12 +504,14 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     },
     [snapshot, serviceStartMinutes, columns],
   );
+  const { songs, onSongPicked, onRows } = useShownSongs(shownPlan, baseSongs, snapshot);
   const onRowsChange = useCallback(
     (rows: readonly PlanActivity[]) => {
       rowsRef.current = rows;
+      onRows(rows);
       if (mode === 'live') liveSync.retain(new Set(rows.map((row) => row.id)));
     },
-    [mode, liveSync],
+    [mode, liveSync, onRows],
   );
 
   const rowSync = useMemo(() => {
@@ -548,8 +521,6 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
     return marks;
   }, [snapshot, draft]);
 
-  const [picked, setPicked] = useState<Record<string, WorkspaceSong>>({});
-  const songs = useMemo(() => shownSongs(shownPlan, baseSongs ?? {}, snapshot, picked), [shownPlan, baseSongs, snapshot, picked]);
 
   const offlineActions = useMemo<WorkspaceActions>(
     () => ({
@@ -737,7 +708,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             online={mode === 'live'}
             songs={songs[activity.id] ?? []}
             services={props.services}
-            onSongPicked={(song) => setPicked((prev) => ({ ...prev, [String(song.id)]: song }))}
+            onSongPicked={onSongPicked}
             onClose={close}
           />
         ),
@@ -752,7 +723,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
             readOnly={controls.readOnly}
             searchPeople={props.services?.searchPeople}
             searchSongs={props.services?.searchSongs}
-            onSongPicked={(song) => setPicked((prev) => ({ ...prev, [String(song.id)]: song }))}
+            onSongPicked={onSongPicked}
             rowOps={controls.readOnly ? undefined : controls.rows}
             songs={songs}
           />
