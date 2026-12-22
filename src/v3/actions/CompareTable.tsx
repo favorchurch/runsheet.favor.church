@@ -1,7 +1,7 @@
 'use client';
 
 import { ArrowPathIcon, ArrowTopRightOnSquareIcon, ArrowsRightLeftIcon, PencilSquareIcon } from '@heroicons/react/24/outline';
-import { Fragment, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useRef, type CSSProperties, type FocusEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { Button, EmptyValue, VisuallyHidden, cx } from '@/v3/ui';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { formatServiceTime } from './services';
@@ -211,6 +211,11 @@ function withStartTime(slot: CompareSlot): CompareSlot {
   return time ? { ...slot, service: { ...slot.service, time } } : slot;
 }
 
+/** What a service's column is headed with: "4PM", "BNE 9AM". */
+function headName(service: CompareService, reference: CompareService): string {
+  return compactName(service, reference) || service.title || 'Service';
+}
+
 /**
  * A service's column heading (issue 330): its time as a plain heading with a quiet Edit icon beside it,
  * a link to that service (a viewer who cannot edit gets the open-in icon instead, never a pencil), and its
@@ -232,7 +237,7 @@ export function Head({
   onRetry: () => void;
 }) {
   const { service } = slot;
-  const name = compactName(service, reference) || service.title || 'Service';
+  const name = headName(service, reference);
   const Icon = editable ? PencilSquareIcon : ArrowTopRightOnSquareIcon;
   const verb = editable ? 'Edit' : 'Open';
   return (
@@ -274,6 +279,103 @@ export function Head({
       </div>
     </div>
   );
+}
+
+/**
+ * Phones only (under 600, actions.css): the service names again, stuck under the workspace header once the
+ * column headings have scrolled past it. The table's sideways scroll box keeps its own headings from
+ * following the page, so this repeats them outside it and follows that box sideways. It is hidden from
+ * screen readers (the column headings name the cells) and holds no control.
+ */
+function PinnedNames({ slots, reference, scroller }: { slots: readonly CompareSlot[]; reference: CompareService; scroller: RefObject<HTMLDivElement | null> }) {
+  const pin = useRef<HTMLDivElement>(null);
+  const track = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const box = scroller.current;
+    const outer = pin.current;
+    const row = track.current;
+    if (!box || !outer || !row) return;
+    const header = outer.closest('.v3-ws')?.querySelector<HTMLElement>('.v3-ws-top') ?? null;
+    const place = () => {
+      const top = header?.offsetHeight ?? 0;
+      outer.style.top = top + 'px';
+      const head = box.querySelector('thead');
+      outer.toggleAttribute('data-on', head !== null && head.getBoundingClientRect().bottom <= top + row.offsetHeight);
+    };
+    const follow = () => {
+      row.style.transform = 'translateX(' + -box.scrollLeft + 'px)';
+    };
+    const sizes = typeof ResizeObserver === 'function' ? new ResizeObserver(place) : null;
+    if (header) sizes?.observe(header);
+    sizes?.observe(box);
+    window.addEventListener('scroll', place, { passive: true });
+    window.addEventListener('resize', place);
+    box.addEventListener('scroll', follow, { passive: true });
+    place();
+    follow();
+    return () => {
+      sizes?.disconnect();
+      window.removeEventListener('scroll', place);
+      window.removeEventListener('resize', place);
+      box.removeEventListener('scroll', follow);
+    };
+  }, [scroller]);
+  return (
+    <div className="v3-cmp-pin" aria-hidden="true" ref={pin}>
+      <div className="v3-cmp-pin-r">
+        <div className="v3-cmp-pin-t" ref={track}>
+          {slots.map((slot) => (
+            <span key={slot.service.channelId} className="v3-cmp-time">
+              {headName(slot.service, reference)}
+            </span>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** The under-600 layout (actions.css), where three or four services scroll the table sideways. */
+const PHONE_MAX_WIDTH = 599;
+const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
+
+/**
+ * Phones only: a control compare was left from can take focus in a column scrolled out of sight (Back to
+ * compare focuses it without scrolling, on a table that starts again at its first column). Its column is
+ * brought into view sideways only; the page does not move. Focus from a press is left alone, so the table
+ * never slides from under a finger before the click lands. The props go on the scroll box.
+ */
+function useColumnInView() {
+  const pressed = useRef(false);
+  // The control that still had focus when the window itself lost it.
+  const kept = useRef<EventTarget | null>(null);
+  const release = () => {
+    pressed.current = false;
+  };
+  return {
+    onPointerDown: () => {
+      pressed.current = true;
+    },
+    onPointerCancel: release,
+    onClick: release,
+    onKeyDown: release,
+    onBlur: (event: FocusEvent<HTMLDivElement>) => {
+      kept.current = document.activeElement === event.target ? event.target : null;
+    },
+    onFocus: (event: FocusEvent<HTMLDivElement>) => {
+      // Coming back to the window focuses that control again, wherever the reader has scrolled since.
+      const returned = kept.current === event.target;
+      kept.current = null;
+      if (returned || pressed.current || !window.matchMedia?.(PHONE).matches) return;
+      const column = event.target.closest('[data-cmp-return]')?.closest('th, td');
+      if (!column) return;
+      const box = event.currentTarget;
+      const view = box.getBoundingClientRect();
+      const { left, right } = column.getBoundingClientRect();
+      if (left < view.left) box.scrollLeft += left - view.left;
+      else if (right > view.right) box.scrollLeft += right - view.right;
+    },
+  };
 }
 
 /** "Not in 10AM": a service that does not have the activity, named as its toggle is. */
@@ -324,7 +426,7 @@ function ActivityRows({
       {row.uncertain ? (
         <tr role="row" className="v3-cmp-when">
           <td role="cell" colSpan={n + 1} className="v3-cmp-pairnote">
-            Paired by its place in the order. The titles are only partly the same.
+            <div className="v3-cmp-wide">Paired by its place in the order. The titles are only partly the same.</div>
           </td>
         </tr>
       ) : null}
@@ -338,7 +440,7 @@ function ActivityRows({
           ) : null}
         </td>
         {row.cells.map((cell) => (
-          <td role="cell" key={cell.service.channelId} className="v3-cmp-at" data-svc={compactName(cell.service, reference) || cell.service.title}>
+          <td role="cell" key={cell.service.channelId} className="v3-cmp-at">
             {cell.status === 'ok' ? (
               <>
                 <a
@@ -371,7 +473,9 @@ function ActivityRows({
             </th>
             {shared ? (
               <td role="cell" className="v3-cmp-rt v3-cmp-one" colSpan={row.cells.length}>
-                <Val cell={row.present[0]} field={line.key} />
+                <div className="v3-cmp-wide">
+                  <Val cell={row.present[0]} field={line.key} />
+                </div>
               </td>
             ) : (
               row.cells.map((cell) => {
@@ -386,7 +490,7 @@ function ActivityRows({
                 if (cell.status === 'failed') return <td role="cell" key={key} className="v3-cmp-tfail" />;
                 if (cell.status === 'missing') {
                   return (
-                    <td role="cell" key={key} className="v3-cmp-none" data-svc={compactName(cell.service, reference) || cell.service.title}>
+                    <td role="cell" key={key} className="v3-cmp-none">
                       <span aria-hidden="true">—</span>
                       <VisuallyHidden>{notIn(cell, reference)}</VisuallyHidden>
                     </td>
@@ -395,14 +499,14 @@ function ActivityRows({
                 if (line.key === 'title') {
                   const changed = Boolean(cell.titleDiff?.changed);
                   return (
-                    <td role="cell" key={key} className={changed ? 'v3-cmp-d' : undefined} data-svc={compactName(cell.service, reference) || cell.service.title}>
+                    <td role="cell" key={key} className={changed ? 'v3-cmp-d' : undefined}>
                       <b>{changed && cell.titleDiff ? <Diff d={cell.titleDiff} /> : cell.title}</b>
                     </td>
                   );
                 }
                 const changed = cell.differs[line.key];
                 return (
-                  <td role="cell" key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')} data-svc={compactName(cell.service, reference) || cell.service.title}>
+                  <td role="cell" key={key} className={cx('v3-cmp-rt', changed && 'v3-cmp-d')}>
                     {filled(cell, line.key) ? <Val cell={cell} field={line.key} /> : <EmptyValue />}
                   </td>
                 );
@@ -451,6 +555,8 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
   const baseName = compactTime(base.time);
   const loadingSlot = slots.find((slot) => slot.status === 'loading');
   const others = comparison.ready.slice(1);
+  const scroller = useRef<HTMLDivElement>(null);
+  const columnInView = useColumnInView();
 
   let strip: ReactNode;
   if (comparison.ready.length < 2) {
@@ -483,7 +589,8 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
       <div className="v3-cmp-strip" role="status">
         {strip}
       </div>
-      <div className="v3-cmp-xs">
+      <PinnedNames slots={slots} reference={self} scroller={scroller} />
+      <div className="v3-cmp-xs" ref={scroller} {...columnInView}>
         <table role="table" className="v3-cmp-tb">
           <colgroup>
             <col className="v3-cmp-f" />

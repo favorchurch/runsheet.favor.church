@@ -258,3 +258,56 @@ describe("Back keeps today's target when the service was not opened from compare
     expect(back()).toHaveAccessibleName('Back to Services');
   });
 });
+
+describe('Back to compare on a phone, from a column the table has to scroll to', () => {
+  const scrolls = new WeakMap<Element, number>();
+  beforeEach(() => {
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query === '(max-width: 599px)',
+      addEventListener: () => undefined,
+      removeEventListener: () => undefined,
+    })) as unknown as typeof window.matchMedia;
+    Object.defineProperty(HTMLElement.prototype, 'scrollLeft', {
+      configurable: true,
+      get(this: Element) {
+        return scrolls.get(this) ?? 0;
+      },
+      set(this: Element, value: number) {
+        scrolls.set(this, value);
+      },
+    });
+    // A 390px box over four 120px columns, the last one out of sight.
+    jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const box = this.closest<HTMLElement>('.v3-cmp-xs');
+      if (!box || box === this) return { left: 0, right: 390, top: 0, bottom: 0 } as DOMRect;
+      const cell = this as HTMLTableCellElement;
+      const column = cell.tagName === 'TH' ? cell.cellIndex - 1 : [...(cell.parentElement?.querySelectorAll('td.v3-cmp-at') ?? [])].indexOf(cell);
+      const left = column * 120 - box.scrollLeft;
+      return { left, right: left + 120, top: 0, bottom: 0 } as DOMRect;
+    });
+  });
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+    delete (HTMLElement.prototype as { scrollLeft?: number }).scrollLeft;
+  });
+
+  it.each([
+    ['an activity time', /, open Sermon in 6:30PM$/, true],
+    ['the heading pencil', /^Edit 6:30PM service$/, false],
+  ])('left by %s in the last column: Back shows that column, with focus on the control', async (_by, name, marked) => {
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    const group = await toggles();
+    for (const time of ['11:00 AM', '4:00 PM', '6:30 PM']) fireEvent.click(await within(group).findByRole('button', { name: 'Compare with ' + OTHER(time) }));
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(4));
+    await waitFor(() => expect(screen.getAllByRole('link', { name }).length).toBeGreaterThan(0));
+    fireEvent.click(screen.getAllByRole('link', { name })[0]);
+    const to = first.navigate.mock.calls[0][0] as string;
+    const entry = readCompareReturn(new URLSearchParams(to.split('?')[1]).get('back'))!;
+
+    arriveAt(entry.href, () => renderService(nine));
+    await waitFor(() => expect(screen.getAllByRole('link', { name })[0]).toHaveFocus());
+    expect(document.querySelector('.v3-cmp-xs')!.scrollLeft).toBe(90);
+    expect(document.querySelector('tr.v3-cmp-band[data-here]') !== null).toBe(marked);
+  });
+});
