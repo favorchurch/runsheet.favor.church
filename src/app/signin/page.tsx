@@ -43,7 +43,6 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         returnTo={target}
         autoStart={shouldAutoStart(arrival)}
         problem={signInProblem(arrival)}
-        hideReason={arrival.signedOut}
       />
     </V3Root>
   );

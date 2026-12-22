@@ -3,6 +3,8 @@
  * that stop an automatic start, and the rules that read them.
  */
 
+import type { SignInState } from './SignInScreen';
+
 /** Set by every GET /api/auth/login; holds the return path. Not cleared on success: it stops a loop when the session cookie is lost. */
 export const ATTEMPT_COOKIE = 'runsheet_signin_attempt';
 export const ATTEMPT_COOKIE_SECONDS = 5 * 60;
@@ -15,7 +17,7 @@ export const FRESH_SIGNIN_PARAM = 'fresh';
 export type SignInProblem = 'denied' | 'failed';
 
 export interface SignInArrival {
-  state: 'signedOut' | 'failed' | 'ineligible';
+  state: SignInState;
   /** The `problem` query value, as it arrived. */
   problem: string | undefined;
   signedOut: boolean;
@@ -27,8 +29,11 @@ export function shouldAutoStart({ state, problem, signedOut, attempted }: SignIn
   return state === 'signedOut' && problem === undefined && !signedOut && !attempted;
 }
 
-/** Why the last sign-in did not get in, if it did not. Any unknown `problem` value counts as failed. */
-export function signInProblem({ problem, attempted }: SignInArrival): SignInProblem | undefined {
+/**
+ * Why the last sign-in did not get in, if it did not. An explicit `problem` always shows (any unknown
+ * value counts as failed). Sign out hides only the reason read from the attempt cookie.
+ */
+export function signInProblem({ problem, signedOut, attempted }: SignInArrival): SignInProblem | undefined {
   if (problem !== undefined) return problem === 'denied' ? 'denied' : 'failed';
-  return attempted ? 'failed' : undefined;
+  return attempted && !signedOut ? 'failed' : undefined;
 }

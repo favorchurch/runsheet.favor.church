@@ -35,8 +35,6 @@ export interface SignInScreenProps {
   autoStart?: boolean;
   /** Signed out: why the last sign-in did not get in. */
   problem?: SignInProblem;
-  /** After Sign out: show no reason text. A refused sign-in still asks Auth0 for a fresh one. */
-  hideReason?: boolean;
   /** Fixtures only: show the busy, checking or offline state without a click or a real network change. */
   initialOpening?: boolean;
   initialChecking?: boolean;
@@ -82,7 +80,6 @@ export function SignInScreen({
   returnTo = '/',
   autoStart = false,
   problem,
-  hideReason = false,
   initialOpening = false,
   initialChecking = false,
   forceOffline = false,
@@ -141,7 +138,7 @@ export function SignInScreen({
     window.location.reload();
   };
 
-  const reason = state === 'signedOut' && problem && !hideReason ? PROBLEM_TEXT[problem] : undefined;
+  const reason = state === 'signedOut' && problem ? PROBLEM_TEXT[problem] : undefined;
 
   let body;
   if (state === 'failed') {

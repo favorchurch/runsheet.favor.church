@@ -261,14 +261,6 @@ describe('SignInScreen problem', () => {
     const html = renderToString(<SignInScreen state="signedOut" problem="failed" />);
     expect(html).toContain('<div role="status" aria-live="polite" class="v3-vh"></div>');
   });
-
-  it('after Sign out: shows no reason, and a refused sign-in still asks for a fresh one', () => {
-    const { container } = render(<SignInScreen state="signedOut" problem="denied" hideReason />);
-    expect(container.querySelector('.v3-note')).toBeNull();
-    expect(liveRegion(container)).toBeEmptyDOMElement();
-    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Rock' }));
-    expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2F&fresh=1');
-  });
 });
 
 describe('SignInScreen access check failed', () => {

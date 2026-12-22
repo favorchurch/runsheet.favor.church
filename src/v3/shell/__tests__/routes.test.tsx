@@ -138,6 +138,8 @@ describe('/signin page', () => {
     ['after Sign out with an attempt cookie too', [SIGNED_OUT_COOKIE, ATTEMPT_COOKIE], {}, null],
     ['with an attempt cookie', [ATTEMPT_COOKIE], {}, /^Sign-in did not finish\./],
     ['after a refusal', [], { problem: 'denied' }, /^Your sign-in was refused\./],
+    ['after Sign out, then a refusal', [SIGNED_OUT_COOKIE, ATTEMPT_COOKIE], { problem: 'denied' }, /^Your sign-in was refused\./],
+    ['after Sign out, then a failure', [SIGNED_OUT_COOKIE, ATTEMPT_COOKIE], { problem: 'failed' }, /^Sign-in did not finish\./],
     ['after a refusal, repeated parameter', [], { problem: ['denied', 'failed'] }, /^Your sign-in was refused\./],
     ['after a failure', [], { problem: 'failed' }, /^Sign-in did not finish\./],
     ['with an unknown problem', [], { problem: '<script>' }, /^Sign-in did not finish\./],

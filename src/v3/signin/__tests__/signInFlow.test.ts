@@ -30,6 +30,9 @@ describe('signInProblem', () => {
     [{ attempted: true }, 'failed'],
     [{ attempted: true, problem: 'denied' }, 'denied'],
     [{ signedOut: true }, undefined],
+    [{ signedOut: true, attempted: true }, undefined],
+    [{ signedOut: true, problem: 'denied' }, 'denied'],
+    [{ signedOut: true, problem: 'failed' }, 'failed'],
   ])('reads %j as %s', (change, problem) => {
     expect(signInProblem({ ...LANDING, ...change })).toBe(problem);
   });

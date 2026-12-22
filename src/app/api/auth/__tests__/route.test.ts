@@ -78,7 +78,7 @@ afterEach(() => jest.restoreAllMocks());
 
 /** A fresh handler, so the SDK has no cached tenant from another test. */
 async function get(path: string, cookies: Record<string, string> = {}): Promise<NextResponse> {
-  const { GET } = require('../[auth0]/route') as typeof import('../[auth0]/route');
+  const { GET } = await import('../[auth0]/route');
   const cookie = Object.entries(cookies)
     .map(([name, value]) => `${name}=${encodeURIComponent(value)}`)
     .join('; ');
