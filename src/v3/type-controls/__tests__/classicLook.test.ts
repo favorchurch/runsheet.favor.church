@@ -3,7 +3,7 @@ import path from 'path';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import RootLayout from '@/app/layout';
-import { THEME_COLOR } from '@/lib/theme-color';
+import { THEME_COLOR, THEME_COLORS } from '@/lib/theme-color';
 import { fixtureRegistry } from '@/v3/fixtures/registry';
 
 jest.mock('../../../app/globals.css', () => ({}), { virtual: true });
@@ -154,9 +154,9 @@ describe('browser bar colour follows the look (B8)', () => {
     expect(head).toContain(`"classic":"${classic['--nav-bg']}"`);
     // global-error renders its own document, so it carries the same boot and the same colour.
     const globalError = read('src/app/global-error.tsx');
-    expect(globalError).toContain("const CLASSIC_THEME_COLOR = '" + classic['--nav-bg'] + "';");
+    expect(THEME_COLORS.classic).toBe(classic['--nav-bg']);
+    expect(THEME_COLORS.green).toBe(THEME_COLOR);
     expect(globalError).toContain('lookBoot(THEME_COLORS)');
-    expect(globalError).toContain('const THEME_COLORS = { green: THEME_COLOR, classic: CLASSIC_THEME_COLOR };');
   });
 });
 

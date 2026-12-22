@@ -1,9 +1,10 @@
 /**
  * @jest-environment jsdom
  */
-import { act } from 'react';
+import { act, useLayoutEffect } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import GlobalError from '@/app/global-error';
+import NotFound from '@/app/not-found';
 import { LOOK_KEY, LOOK_STATE_KEY } from '../look';
 
 jest.mock('@/app/globals.css', () => ({}), { virtual: true });
@@ -64,5 +65,42 @@ describe('global-error keeps the look when React creates it in the browser (issu
     await crash();
     expect(html().getAttribute('data-look')).toBe('classic');
     expect(new Set(bars())).toEqual(new Set([CLASSIC]));
+  });
+});
+
+describe('not-found restores the look when React creates the page in the browser', () => {
+  async function notFound(onLayout?: () => void) {
+    document.head.innerHTML = `<meta name="theme-color" content="${GREEN}"><meta name="theme-color" content="${GREEN}">`;
+    root = createRoot(document.body);
+    function Probe() {
+      useLayoutEffect(() => { onLayout?.(); }, []);
+      return null;
+    }
+    await act(async () => root!.render(<><NotFound /><Probe /></>));
+  }
+
+  it('restores Classic on the root and every browser bar before layout effects finish', async () => {
+    window.localStorage.setItem(LOOK_KEY, 'classic');
+    let observed: { look: string | null; bars: (string | null)[] } | undefined;
+    await notFound(() => { observed = { look: html().getAttribute('data-look'), bars: bars() }; });
+    expect(observed).toEqual({ look: 'classic', bars: [CLASSIC, CLASSIC] });
+    expect(html().getAttribute('data-look')).toBe('classic');
+    expect(bars()).toEqual([CLASSIC, CLASSIC]);
+    expect(document.body.textContent).toContain('Page not found');
+    expect(document.querySelector('a[href="/"]')?.textContent).toBe('Go to Home');
+  });
+
+  it.each([null, 'green'])('uses Green for saved value %s', async (saved) => {
+    if (saved) window.localStorage.setItem(LOOK_KEY, saved);
+    await notFound();
+    expect(html().hasAttribute('data-look')).toBe(false);
+    expect(bars()).toEqual([GREEN, GREEN]);
+  });
+
+  it('uses Green when storage is blocked', async () => {
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    await notFound();
+    expect(html().hasAttribute('data-look')).toBe(false);
+    expect(bars()).toEqual([GREEN, GREEN]);
   });
 });
