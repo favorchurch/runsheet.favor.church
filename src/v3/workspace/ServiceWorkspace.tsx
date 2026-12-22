@@ -44,6 +44,7 @@ import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
+import { KeyRolesStrip } from './KeyRolesStrip';
 import {
   collapsedLine,
   formatClock,
@@ -1249,6 +1250,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
+        <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} />
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
         <BulkGridContext.Provider value={gridContext}>
