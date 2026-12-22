@@ -1,12 +1,9 @@
 'use client';
 
-import { ArrowTopRightOnSquareIcon, LinkIcon, UsersIcon } from '@heroicons/react/24/outline';
 import { useEffect, useMemo, useState } from 'react';
 import { KEY_ROLE_REFUSAL } from '@/lib/v3/keyRoles';
-import { computePlanPlatformRoles } from '@/lib/v3/plan/platformRoles';
-import type { PlanActivity, PlanKeyRole, SaveFieldResult } from '@/lib/v3/plan/types';
+import type { PlanKeyRole, SaveFieldResult } from '@/lib/v3/plan/types';
 import '@/v3/actions/actions.css';
-import { plainText } from '@/v3/actions/fieldModel';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import '@/v3/bulk/bulk.css';
@@ -18,14 +15,10 @@ import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/sync/sync.css';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
-import { Disclosure } from '../../Disclosure';
-import { isRoleFilled } from '../../model';
-import { RolePicker } from '../../RolePicker';
 import { KeyRoleSourceContext, localKeyRoleSource, type KeyRoleSource } from '../../rolePicker/source';
 import { ServiceWorkspace } from '../../ServiceWorkspace';
 import '../../workspace.css';
-import { FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, fixturePlan } from '../data';
-import './keyRoles.css';
+import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixturePlan } from '../data';
 
 /**
  * Issue 301 role picker renders: Sunday 20 December, 9:00 AM Manila, in Bulk edit with the Key roles
@@ -55,57 +48,6 @@ function rockSource(rock: Rock, roles: readonly PlanKeyRole[]): KeyRoleSource {
     searchPeople: (query) => of('').searchPeople(query),
     saveTyped: (role, op, name) => of(role).saveTyped(role, op, name),
   };
-}
-
-/** The strip the table shows its key roles in, enough of it to open the picker from a role cell. */
-function Strip({ roles, rows, onChange }: { roles: readonly PlanKeyRole[]; rows: PlanActivity[]; onChange: (role: string, value: string) => void }) {
-  const [open, setOpen] = useState(true);
-  const unfilled = roles.filter((role) => !isRoleFilled(role)).map((role) => role.role);
-  const platform = computePlanPlatformRoles(rows, plainText).filter((entry) => entry.label !== 'Wrap/Up Announcements');
-  return (
-    <div className="kr-strip">
-      <Disclosure
-        icon={<UsersIcon aria-hidden="true" className="v3-ic" />}
-        title="Key roles"
-        summary={
-          <>
-            {roles.length - unfilled.length} of {roles.length} filled
-            {unfilled.length > 0 ? <span className="kr-unfilled"> · Unfilled: {unfilled.join(', ')}</span> : null}
-          </>
-        }
-        open={open}
-        onToggle={() => setOpen((was) => !was)}
-      >
-        <ul className="kr-grid">
-          {roles.map((role) => (
-            <li key={role.role}>
-              <RolePicker role={role} variant="cell" onChange={onChange} />
-            </li>
-          ))}
-        </ul>
-        <ul className="kr-grid kr-plat" aria-label="Platform roles, from their rows">
-          {platform.map((entry) => (
-            <li key={entry.label}>
-              <div className="v3-rp-cell">
-                <span className="v3-rp-cell-r">{entry.label}</span>
-                <span className="v3-rp-cell-v">{entry.value || '–'}</span>
-              </div>
-            </li>
-          ))}
-        </ul>
-        <p className="kr-foot">
-          <LinkIcon aria-hidden="true" className="v3-ic-s" />
-          <a className="v3-ws-rock" href={SERVICE_ROSTER_URL} target="_blank" rel="noopener noreferrer">
-            From Rock roster <ArrowTopRightOnSquareIcon aria-hidden="true" className="v3-ic-s" />
-          </a>
-          <span className="kr-foot-sep" aria-hidden="true">
-            ·
-          </span>
-          <span>Huddle, MC and Preacher come from their rows.</span>
-        </p>
-      </Disclosure>
-    </div>
-  );
 }
 
 /** Opens a role's picker once the page is laid out, then presses one of its rows. */
@@ -150,7 +92,6 @@ function Workspace({ layout, role, rock = 'answers', press }: Scene) {
   const onChangeRole = (name: string, value: string) => setRoles((was) => was.map((r) => (r.role === name ? { ...r, value } : r)));
   useOpenPicker(role, press);
 
-  const { renderBulk } = editing;
   return (
     <KeyRoleSourceContext.Provider value={source}>
       <ServiceActionsHost
@@ -176,16 +117,6 @@ function Workspace({ layout, role, rock = 'answers', press }: Scene) {
             offline={false}
             onChangeRole={onChangeRole}
             {...editing}
-            renderBulk={
-              renderBulk
-                ? (rows, controls) => (
-                    <>
-                      <Strip roles={roles} rows={rows} onChange={onChangeRole} />
-                      {renderBulk(rows, controls)}
-                    </>
-                  )
-                : undefined
-            }
             live={live}
             headerTools={parts.headerTools}
             moreItems={parts.moreItems}

@@ -2071,3 +2071,132 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     width: var(--rp-chip-touch);
   }
 }
+
+/* Issue 301: the Key roles strip above the table (Bulk edit and the view-only Table). */
+.v3 .v3-kr {
+  background: var(--bg);
+}
+/* the open strip gives way, down to its own line, before the table loses its rows: 46% of a short
+   screen, or large text in a mid-height window, would leave it nothing */
+.v3 .v3-ws-bulk > .v3-kr,
+.v3 .v3-kr > .v3-ws-disc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.v3 .v3-ws-bulk > .v3-kr {
+  flex: 0 1 auto;
+  min-height: var(--touch);
+}
+/* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
+.v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
+  min-height: calc(var(--touch) * 3);
+}
+.v3 .v3-kr .v3-ws-disc-h {
+  flex: none;
+  min-height: var(--touch);
+  gap: var(--s2);
+  padding: var(--s1) var(--s3);
+  font-size: var(--t-s);
+}
+.v3 .v3-kr .v3-ws-disc-h > .v3-muted {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v3 .v3-kr .v3-ws-disc-h .v3-chev {
+  margin-left: 0;
+}
+.v3 .v3-kr-un {
+  color: var(--warn);
+}
+.v3 .v3-kr .v3-ws-disc-b {
+  min-height: 0;
+  padding: 0 var(--s3) var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-kr-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: var(--hair) solid var(--rule);
+  border-left: var(--hair) solid var(--rule);
+  background: var(--surface);
+}
+/* as the grid: Inter unless Favor Sans was picked */
+html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
+  font-family: var(--font-inter), Arial, sans-serif;
+  letter-spacing: var(--tc-track);
+}
+.v3 .v3-kr-grid > li {
+  display: flex;
+  border-right: var(--hair) solid var(--rule);
+  border-bottom: var(--hair) solid var(--rule);
+}
+/* the stamped captures set clickable cells without the grid's tracking; plain ones keep it */
+.v3 .v3-kr button.v3-rp-cell {
+  letter-spacing: normal;
+}
+/* platform roles are read from their rows, so they sit on the ground, not on white */
+.v3 .v3-kr-plat {
+  margin-top: var(--s2);
+  background: transparent;
+}
+.v3 .v3-kr-none {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-kr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+  margin-top: var(--s1);
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+.v3 .v3-kr-foot .v3-ws-rock {
+  min-height: 0;
+  padding-block: var(--s2);
+  font-weight: 700;
+}
+.v3 .v3-kr-sep {
+  padding: 0 var(--nudge);
+}
+.v3 .v3-ws-bulk tr[data-kr-jump] > * {
+  box-shadow:
+    inset 0 var(--rp-mark) 0 var(--focus),
+    inset 0 calc(var(--rp-mark) * -1) 0 var(--focus);
+}
+/* while a cell is typed in on a touch keyboard the table keeps the room */
+.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) > .v3-kr {
+  display: none;
+}
+@media (hover: hover) {
+  .v3 .v3-kr div.v3-rp-cell:hover {
+    background: transparent;
+  }
+}
+@media (max-width: 819px) {
+  .v3 .v3-kr-un {
+    display: none;
+  }
+}
+@media (max-width: 759px) {
+  .v3 .v3-kr-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 599px) {
+  .v3 .v3-kr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* a phone, upright or on its side: the open strip scrolls inside itself */
+@media (max-width: 599px), (max-height: 560px) {
+  .v3 .v3-kr .v3-ws-disc-b {
+    max-height: 46dvh;
+  }
+}
