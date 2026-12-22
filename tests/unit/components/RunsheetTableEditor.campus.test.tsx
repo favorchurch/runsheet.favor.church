@@ -210,4 +210,49 @@ describe('RunsheetTableEditor duplicate hint for a schedule list with no single 
     expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
     expect(scheduleSelect()).not.toHaveAttribute('aria-describedby');
   });
+
+  it('hides the hint while the next category loads', async () => {
+    let finishLoad: (value: unknown) => void = () => undefined;
+    (rockGetScheduleOptions as jest.Mock).mockImplementation((categoryId: number) =>
+      categoryId === 10
+        ? Promise.resolve(EMPTY_FOR_CAMPUS)
+        : new Promise((resolve) => {
+            finishLoad = resolve;
+          }),
+    );
+    await openWithSchedulesLoaded();
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(categorySelect(), { target: { value: '20' } });
+
+    await waitFor(() => expect(scheduleSelect().textContent).toContain('Loading existing service times'));
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+
+    await act(async () => finishLoad({ success: true, schedules: [SCHEDULE] }));
+    await waitFor(() => expect(scheduleSelect().textContent).toContain('MNL Crowne 9AM'));
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+  });
+
+  it('hides the hint while the next date loads', async () => {
+    let finishLoad: (value: unknown) => void = () => undefined;
+    (rockGetScheduleOptions as jest.Mock).mockImplementation((_categoryId: number, date: string) =>
+      date === CHANNEL_DATE
+        ? Promise.resolve(EMPTY_FOR_CAMPUS)
+        : new Promise((resolve) => {
+            finishLoad = resolve;
+          }),
+    );
+    await openWithSchedulesLoaded();
+    expect(dateInput().value).toBe(CHANNEL_DATE);
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(dateInput(), { target: { value: '2026-08-16' } });
+
+    await waitFor(() => expect(scheduleSelect().textContent).toContain('Loading existing service times'));
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+
+    await act(async () => finishLoad({ success: true, schedules: [SCHEDULE] }));
+    await waitFor(() => expect(scheduleSelect().textContent).toContain('MNL Crowne 9AM'));
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+  });
 });

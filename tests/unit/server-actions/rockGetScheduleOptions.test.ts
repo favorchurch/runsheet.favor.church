@@ -540,7 +540,7 @@ describe('rockGetScheduleOptions - campus scope', () => {
 
     const res = await rockGetScheduleOptions(700, '2026-10-04');
 
-    expect(res.schedules).toEqual([]);
+    expect(res).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
   });
 
   it('does not expose Manila Grow schedules to a BNE editor holding a Grow role', async () => {
@@ -658,7 +658,7 @@ describe('rockGetScheduleOptions - campus scope', () => {
     expect(scheduleQueries).toEqual([]);
   });
 
-  it('gives no emptyReason to a single-campus caller, marked or unmarked', async () => {
+  it('gives no emptyReason to a single-campus caller, marked or with no campus in view', async () => {
     mockGetRockSession.mockResolvedValue(PERSONAS.BNE);
     expect(await rockGetScheduleOptions(336, '2026-10-04')).toEqual({ success: true, schedules: [] });
 
@@ -679,6 +679,12 @@ describe('rockGetScheduleOptions - campus scope', () => {
       return [] as any;
     });
 
+    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [] });
+
+    mockGetRockSession.mockResolvedValue({
+      rolesMap: { editor: ['true'] },
+      access: { runsheetCampuses: ['ALL', 'MNL', 'BNE'], runsheetEditCampuses: ['ALL'] },
+    } as any);
     expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [] });
   });
 
