@@ -24,6 +24,7 @@ import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
 import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 import { u318Fixtures } from '@/v3/offline/fixtures';
+import { lookFixtures } from '@/v3/fixtures/look';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -55,6 +56,7 @@ describe('fixture registry', () => {
     rosterViewerFixtures,
     n267Fixtures,
     u318Fixtures,
+    lookFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
