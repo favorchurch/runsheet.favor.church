@@ -130,7 +130,7 @@ function Workspace({ toggles }: { toggles: boolean }) {
           offline={false}
           {...editing}
           // The stamped pictures' time: the opening edit would otherwise stamp the chip with the real clock.
-          sync={<SyncChip summary={{ kind: 'saved', at: null }} savedAt="9:46 AM" />}
+          sync={<SyncChip summary={{ kind: 'saved', at: null }} savedAt="9:46 AM" onRetry={() => undefined} />}
           entry="link"
           compare={toggles ? compare : undefined}
           changes={seen ? undefined : fixtureChanges(() => setSeen(true))}
