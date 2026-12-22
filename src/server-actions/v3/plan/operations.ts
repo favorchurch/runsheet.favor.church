@@ -172,6 +172,11 @@ function rawValue(item: RockItem, key: string): string {
   return entry?.PersistedTextValue || entry?.ValueFormatted || '';
 }
 
+/** The plain item Title for an activity title, with the fallback rockBulkSaveRunsheetItems writes. */
+function plainItemTitle(title: string): string {
+  return htmlToPlainText(title) || 'New Segment';
+}
+
 function looksLikePersonKey(value: string): boolean {
   return /^\d+$/.test(value) || /^[0-9a-fA-F-]{32,36}$/.test(value);
 }
@@ -366,7 +371,7 @@ async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string
   const stored = kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value;
   const steps: FieldWriteStep[] = [];
   if (kind === 'title') {
-    const plain = htmlToPlainText(value) || 'New Segment';
+    const plain = plainItemTitle(value);
     steps.push({ value: plain, send: () => rockPatch(`/ContentChannelItems/${itemId}`, { Title: plain }) });
   }
   if (attributeId) {
@@ -1023,7 +1028,7 @@ async function createPendingRow(
   const row = {
     ContentChannelId: ctx.channelId,
     ContentChannelTypeId: channel.ContentChannelTypeId,
-    Title: htmlToPlainText(snapshot.title) || 'New Segment',
+    Title: plainItemTitle(snapshot.title),
     Order: order,
     ForeignKey: pending,
   };
@@ -1046,7 +1051,7 @@ async function finishRestoredRow(ctx: PlanWriteContext, row: RockItem, snapshot:
     [SONG_FIELD_KEY]: String(snapshot.songItemId ?? ''),
   };
   // Saving the activity title also writes the item Title, which someone may have changed on its own.
-  const renamed = Boolean(row.Title) && row.Title !== (htmlToPlainText(snapshot.title) || 'New Segment');
+  const renamed = Boolean(row.Title) && row.Title !== plainItemTitle(snapshot.title);
   const changedKeys = Object.keys(wanted).filter(
     (key) => wanted[key] && !rawValue(row, key) && !(renamed && key === TITLE_FIELD_KEY),
   );
