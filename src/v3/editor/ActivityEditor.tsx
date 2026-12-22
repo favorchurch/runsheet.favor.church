@@ -1,7 +1,7 @@
 'use client';
 
 import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
 import {
@@ -11,6 +11,8 @@ import {
   type PlanActivity,
   type ServicePlan,
 } from '@/lib/v3/plan/types';
+import { HistoryContext } from '@/v3/bulk/history/historyContext';
+import { recordCellChange } from '@/v3/sync/fieldCells';
 import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
 import { FieldStatus } from '@/v3/sync/SyncChip';
@@ -60,11 +62,16 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
   const detailKey = detailColumnKey(plan.columns);
 
   useEffect(() => headingRef.current?.focus(), [activity.id]);
+  const history = useContext(HistoryContext);
+  useFieldVisits(history, sectionRef, activity.id);
 
   const entryOf = (key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   /** The stored value now on screen: the local one while it applies, else the plan's. */
   const valueOf = (key: string): string => shownValue(entryOf(key), activity, key, detailKey);
-  const edit = (key: string, value: string) => sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+  const edit = (key: string, value: string) => {
+    if (history) recordCellChange(history, activity, key, value, { snapshot, columns: plan.columns, songs: { [activity.id]: songs } });
+    sync.edit(activity.id, key, value, storedValue(activity, key, detailKey));
+  };
   const status = (key: string) => <FieldStatus mark={fieldMark(entryOf(key))} />;
   const conflict = (key: string, label: string) => {
     const entry = entryOf(key);

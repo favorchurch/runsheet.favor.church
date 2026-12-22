@@ -3,8 +3,8 @@
 import type { Editor } from '@tiptap/react';
 import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
 import { editorHistory } from './editorHistory';
-import { historyShortcut, isTableTarget } from './keys';
-import type { HistoryOutcome, TableHistory } from './tableHistory';
+import { historyShortcut, isPageTarget, isTableTarget } from './keys';
+import type { HistoryWalk, TableHistory } from './tableHistory';
 import type { BulkTools } from './tools';
 
 /** Re-renders when an open editor's own undo or redo stack changes (typing, undo, redo). */
@@ -33,19 +33,34 @@ export interface BulkUndo {
   redo: () => void;
 }
 
+export interface UndoKeys {
+  /** Timeline: the keys work anywhere outside a text field, not only in the table and the bar. */
+  page?: boolean;
+  /** Something is open over the page that the page cannot show as a dialog (the editor as a sheet). */
+  blocked?: () => boolean;
+}
+
 /**
- * The one Undo and Redo of Bulk edit (B3): with a text cell open they take back typing in that cell first, then
- * table changes (text, durations, row changes). Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and Ctrl/Cmd+Y do the same
- * (B4) while `enabled` and while focus is in the table or the workspace bar. A step that did nothing is
- * told to `onMiss`, so the person is not left wondering why nothing happened.
+ * The one Undo and Redo of a service, for Bulk edit (B3) and Timeline (issue 307): with a text cell open they take
+ * back typing in that cell first, then the history (text, durations, row changes). Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z and
+ * Ctrl/Cmd+Y do the same (B4) while `enabled`. Each step of the history is told to `report`, so the person knows
+ * what was undone, or why nothing was.
  */
-export function useBulkUndo(history: TableHistory, tools: BulkTools | null, enabled: boolean, onMiss?: (outcome: 'gone' | 'later') => void): BulkUndo {
+export function useBulkUndo(
+  history: TableHistory,
+  tools: BulkTools | null,
+  enabled: boolean,
+  report?: (walk: HistoryWalk, way: 'undo' | 'redo') => void,
+  keys?: UndoKeys,
+): BulkUndo {
   useSyncExternalStore(history.subscribe, history.snapshot, history.snapshot);
   const editorState = useEditorHistory(tools?.editor);
   const toolsRef = useRef(tools);
   toolsRef.current = tools;
-  const missRef = useRef(onMiss);
-  missRef.current = onMiss;
+  const reportRef = useRef(report);
+  reportRef.current = report;
+  const keysRef = useRef(keys);
+  keysRef.current = keys;
 
   const step = useCallback(
     (way: 'undo' | 'redo') => {
@@ -61,9 +76,7 @@ export function useBulkUndo(history: TableHistory, tools: BulkTools | null, enab
       if (!(way === 'undo' ? history.canUndo : history.canRedo)) return;
       // The table step may change the cell that is open: it closes first, its text kept.
       if (open && !open.closeCell()) return;
-      void (way === 'undo' ? history.undo() : history.redo()).then((outcome: HistoryOutcome) => {
-        if (outcome === 'gone' || outcome === 'later') missRef.current?.(outcome);
-      });
+      void history.step(way).then((walk) => reportRef.current?.(walk, way));
     },
     [history],
   );
@@ -74,7 +87,8 @@ export function useBulkUndo(history: TableHistory, tools: BulkTools | null, enab
     if (!enabled) return;
     const onKey = (event: KeyboardEvent) => {
       const shortcut = historyShortcut(event);
-      if (!shortcut || event.isComposing || !isTableTarget(event.target)) return;
+      const forHistory = keysRef.current?.page ? isPageTarget : isTableTarget;
+      if (!shortcut || event.isComposing || keysRef.current?.blocked?.() || !forHistory(event.target)) return;
       event.preventDefault();
       event.stopPropagation();
       step(shortcut);

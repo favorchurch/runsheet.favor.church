@@ -69,6 +69,8 @@ export interface BulkRowOperations {
   refresh(): void;
   /** Whether the plan holds this activity now: a step on one that is gone can no longer be applied. */
   hasRow(itemId: number): boolean;
+  /** The activity directly above or below this one now: a move is taken back only while it has not moved again. */
+  neighbour(itemId: number, direction: MoveDirection): number | undefined;
 }
 
 /** What the workspace hands the bulk grid it renders. */

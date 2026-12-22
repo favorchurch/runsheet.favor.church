@@ -2,22 +2,43 @@
 export const HISTORY_LIMIT = 50;
 
 /**
- * What a step did to the table. `true`: applied. `false`: it can no longer be applied (the row is gone),
- * so the step is dropped. `'later'`: something else is in the way for now (a write still in flight): the
- * step stays where it was and the person tries again.
+ * What a step did. `true`: applied. `'changed'` (or `false`): the value or order was changed since, so it is
+ * not written over. `'gone'`: its activity is gone. Both drop the step. `'later'`: it cannot be applied right
+ * now (a write in flight, a refusal, no connection): the step stays where it was and the person tries again.
  */
-export type StepResult = boolean | 'later';
+export type StepResult = boolean | 'changed' | 'gone' | 'later';
 
 /**
  * How a press of Undo or Redo ended. `done`: a step was applied. `empty`: nothing to take back or put back.
- * `gone`: the steps that were left could not be applied any more (their rows are gone) and were dropped.
+ * `gone`: the steps that were left could not be applied any more and were dropped.
  * `later`: the next step must wait for something, and is still there.
  */
 export type HistoryOutcome = 'done' | 'empty' | 'gone' | 'later';
 
+/** What a step is about, for the words said after it: the activity, and the field when it is one field's. */
+export interface StepAbout {
+  id: number;
+  field?: string;
+}
+
 export interface HistoryStep {
   undo: () => StepResult | Promise<StepResult>;
   redo: () => StepResult | Promise<StepResult>;
+  about?: StepAbout;
+}
+
+/** A step that was dropped because it no longer matches. */
+export interface SkippedStep {
+  about?: StepAbout;
+  reason: 'changed' | 'gone';
+}
+
+export interface HistoryWalk {
+  outcome: HistoryOutcome;
+  /** The step that was applied. */
+  applied?: StepAbout;
+  /** The steps dropped on the way, newest first. */
+  skipped: SkippedStep[];
 }
 
 interface Entry extends HistoryStep {
@@ -41,14 +62,16 @@ export class TableHistory {
   private listeners = new Set<() => void>();
   private aliases = new Map<number, number>();
   private writer: ((id: number, key: string, value: string) => boolean) | null = null;
-  private holder: ((id: number, key: string, expected: string) => boolean) | null = null;
+  private holder: ((id: number, key: string, expected: string) => StepResult) | null = null;
   private tail: Promise<unknown> = Promise.resolve();
 
   constructor(private readonly limit: number = HISTORY_LIMIT) {}
 
-  /** Records a step. It clears whatever could have been redone. */
-  record(step: HistoryStep): void {
-    this.push({ ...step });
+  /** Records a step. It clears whatever could have been redone. The answer names the step for `holds` and `undoStep`. */
+  record(step: HistoryStep): HistoryStep {
+    const entry = { ...step };
+    this.push(entry);
+    return entry;
   }
 
   /**
@@ -62,6 +85,7 @@ export class TableHistory {
     after: T,
     apply: (value: T, expected: T) => StepResult | Promise<StepResult>,
     same: (a: T, b: T) => boolean = Object.is,
+    about?: StepAbout,
   ): void {
     const top = this.past[this.past.length - 1];
     if (top && this.open === group && top.group === group && top.value) {
@@ -76,7 +100,7 @@ export class TableHistory {
     // Undo puts `before` back only over `after`, and redo `after` only over `before`: a value changed since
     // (in Timeline, or by someone else) is not written over (`apply` answers false and the step is dropped).
     const value = { before: before as unknown, after: after as unknown };
-    this.push({ group, value, undo: () => apply(value.before as T, value.after as T), redo: () => apply(value.after as T, value.before as T) });
+    this.push({ group, value, about, undo: () => apply(value.before as T, value.after as T), redo: () => apply(value.after as T, value.before as T) });
     this.open = group;
   }
 
@@ -98,11 +122,44 @@ export class TableHistory {
   }
 
   undo(): Promise<HistoryOutcome> {
-    return this.queue(() => this.walk('undo'));
+    return this.step('undo').then((walk) => walk.outcome);
   }
 
   redo(): Promise<HistoryOutcome> {
-    return this.queue(() => this.walk('redo'));
+    return this.step('redo').then((walk) => walk.outcome);
+  }
+
+  /** Undo or Redo, with what was applied and what was skipped. */
+  step(way: 'undo' | 'redo'): Promise<HistoryWalk> {
+    return this.queue(() => this.walk(way));
+  }
+
+  /** Whether this step can still be undone. */
+  holds(step: HistoryStep): boolean {
+    return this.past.includes(step as Entry);
+  }
+
+  /**
+   * Undoes one step wherever it stands (a delete's own toast). Taken back as the newest step it can be redone;
+   * from further down it leaves the history. Null when it is no longer there.
+   */
+  undoStep(step: HistoryStep): Promise<HistoryWalk | null> {
+    return this.queue(async () => {
+      const entry = step as Entry;
+      if (!this.past.includes(entry)) return null;
+      this.open = null;
+      const newest = this.past[this.past.length - 1] === entry;
+      const marker = this.recorded;
+      const result = await this.apply(entry, 'undo');
+      if (result === 'later') return { outcome: 'later', skipped: [] } as HistoryWalk;
+      const at = this.past.indexOf(entry);
+      if (at >= 0) this.past.splice(at, 1);
+      if (result === true && newest && marker === this.recorded) this.future.push(entry);
+      this.changed();
+      return result === true
+        ? { outcome: 'done', applied: entry.about, skipped: [] }
+        : { outcome: 'gone', skipped: [{ about: entry.about, reason: reasonOf(result) }] };
+    });
   }
 
   /** A row restored under a new id: steps made against the old one find it by the new one. */
@@ -117,12 +174,12 @@ export class TableHistory {
   }
 
   /**
-   * The grid that is showing the table says how a cell takes a value. Steps write cells through it, so a step made in
-   * an earlier visit to Bulk edit still finds the grid there is now; with none showing the step waits.
+   * The workspace says how a cell takes a value, for the whole visit, so a step made in Bulk edit is applied in
+   * Timeline and the other way round; with no writer the step waits.
    */
   setCellWriter(
     writer: ((id: number, key: string, value: string) => boolean) | null,
-    holds: ((id: number, key: string, expected: string) => boolean) | null = null,
+    holds: ((id: number, key: string, expected: string) => StepResult) | null = null,
   ): void {
     this.writer = writer;
     this.holder = writer ? holds : null;
@@ -141,7 +198,7 @@ export class TableHistory {
       const holds = this.cellHolds(id, key, expected);
       if (holds !== true) return holds;
     }
-    return this.writer(this.resolve(id), key, value);
+    return this.writer(this.resolve(id), key, value) || 'gone';
   }
 
   subscribe = (listener: () => void): (() => void) => {
@@ -166,31 +223,37 @@ export class TableHistory {
     this.listeners.forEach((listener) => listener());
   }
 
-  private queue(run: () => Promise<HistoryOutcome>): Promise<HistoryOutcome> {
+  private queue<T>(run: () => Promise<T>): Promise<T> {
     const next = this.tail.then(run);
     this.tail = next.catch(() => undefined);
     return next;
   }
 
+  private async apply(entry: Entry, way: 'undo' | 'redo'): Promise<StepResult> {
+    try {
+      return await entry[way]();
+    } catch {
+      // Unknown how far it got: the step is kept, and its own checks decide when it is tried again.
+      return 'later';
+    }
+  }
+
   /** Applies the next step; one that can no longer be applied is dropped and the one behind it is tried. */
-  private async walk(way: 'undo' | 'redo'): Promise<HistoryOutcome> {
-    let dropped = false;
+  private async walk(way: 'undo' | 'redo'): Promise<HistoryWalk> {
+    const skipped: SkippedStep[] = [];
     this.open = null;
     for (;;) {
       const from = way === 'undo' ? this.past : this.future;
-      const entry = from.pop();
-      if (!entry) return dropped ? 'gone' : 'empty';
+      const entry = from[from.length - 1];
+      if (!entry) return { outcome: skipped.length ? 'gone' : 'empty', skipped };
+      // Taken out while it is applied, so a change recorded meanwhile cannot be mistaken for it.
+      from.pop();
       const marker = this.recorded;
-      let result: StepResult = false;
-      try {
-        result = await entry[way]();
-      } catch {
-        result = false;
-      }
+      const result = await this.apply(entry, way);
       if (result === 'later') {
         (way === 'undo' ? this.past : this.future).push(entry);
         this.changed();
-        return 'later';
+        return { outcome: 'later', skipped };
       }
       if (result === true) {
         // A change made while the step was being applied ended what could be redone: this step is not one of those.
@@ -200,12 +263,14 @@ export class TableHistory {
           if (to.length > this.limit) to.shift();
         }
         this.changed();
-        return 'done';
+        return { outcome: 'done', applied: entry.about, skipped };
       }
-      dropped = true;
+      skipped.push({ about: entry.about, reason: reasonOf(result) });
       this.changed();
     }
   }
 }
+
+const reasonOf = (result: StepResult): SkippedStep['reason'] => (result === 'gone' ? 'gone' : 'changed');
 
 export const createTableHistory = (limit?: number): TableHistory => new TableHistory(limit);

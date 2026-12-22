@@ -24,6 +24,7 @@ import { ConflictNote } from '@/v3/editor/ConflictNote';
 import { SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import type { EditorServices } from '@/v3/editor/types';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
+import { cellValue, fieldName, loadedCellValue, recordCellChange, type CellSource } from '@/v3/sync/fieldCells';
 import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { useTitleDraft } from '@/v3/sync/useDrafts';
@@ -32,7 +33,7 @@ import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
 import { useBulkGridContext } from './context';
-import { markEditorOpened, sameContent } from './history';
+import { markEditorOpened } from './history';
 import type { StepResult } from './history/tableHistory';
 import { DURATION_HINT, moveCell, parseDuration, pendingText, selectionMove, typedCharacter, type CellAt, type CellMove } from './cells';
 import { useCellHistory } from './useCellHistory';
@@ -486,60 +487,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
   const detailKey = detailColumnKey(plan.columns);
-  const baseOf = (activity: PlanActivity, key: string) => {
-    const base = storedValue(activity, key, detailKey);
-    if (key === SONG_FIELD_KEY && !base && songs?.[activity.id]?.[0]) return String(songs[activity.id][0].id);
-    return base;
-  };
-  const loadedOf = (activity: PlanActivity, key: string) => {
-    const existing = entryOf(activity, key);
-    if (existing) return existing.loaded;
-    return baseOf(activity, key);
-  };
-  const valueOf = (activity: PlanActivity, key: string) => {
-    const entry = entryOf(activity, key);
-    if (entry && (entry.state !== 'saved' || baseOf(activity, key) === entry.loaded)) return entry.value;
-    return baseOf(activity, key);
-  };
-  /** What a table step needs when it is applied, long after the render that recorded it: the rows and the sync as they are now. */
-  /** How two values of a column are the same one: rich cells compare what they show, the rest compare exactly. */
-  const sameFor = (key: string): ((a: string, b: string) => boolean) => (table.find((column) => column.key === key)?.kind === 'rich' ? sameRichValue : Object.is);
-  const latest = useRef({ rows, sync, snapshot, detailKey, songs, valueOf, sameFor });
-  latest.current = { rows, sync, snapshot, detailKey, songs, valueOf, sameFor };
-  const writeCell = (id: number, key: string, value: string): boolean => {
-    const now = latest.current;
-    const activity = now.rows.find((row) => row.id === id);
-    if (!activity) return false;
-    // Against the value the plan loaded with, as the field's own entry holds it: the rows show local values, and a
-    // step applied while the one before it is still being saved must not take the value it just changed as the plan's.
-    const base = storedValue(activity, key, now.detailKey) || (key === SONG_FIELD_KEY && now.songs?.[activity.id]?.[0] ? String(now.songs[activity.id][0].id) : '');
-    const loaded = now.snapshot.entries.get(fieldKey(activity.id, key))?.loaded ?? base;
-    now.sync.edit(activity.id, key, value, loaded);
-    return true;
-  };
-  /** Whether a cell still shows the value a step left in it (review of #399: undo must not write over a newer value). */
-  const cellHolds = (id: number, key: string, expected: string): boolean => {
-    const now = latest.current;
-    const activity = now.rows.find((row) => row.id === id);
-    if (!activity) return false;
-    return now.sameFor(key)(now.valueOf(activity, key), expected);
-  };
-  useEffect(() => {
-    history.setCellWriter(writeCell, cellHolds);
-    return () => history.setCellWriter(null);
-    // The writer reads the latest rows from a ref: it is attached once for as long as the grid is.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [history]);
+  const source: CellSource = { snapshot, columns: plan.columns, songs };
+  /** The rows as they are after a wait (the clipboard read of a paste). */
+  const rowsNow = useRef(rows);
+  rowsNow.current = rows;
+  const valueOf = (activity: PlanActivity, key: string) => cellValue(activity, key, source);
   /** An edit is a table step too (B4): the edits of one cell while it is open are one step. */
-  function sameRichValue(a: string, b: string): boolean {
-    const pa = extractCellUrl(a);
-    const pb = extractCellUrl(b);
-    return pa.url === pb.url && sameContent(pa.contentHtml, pb.contentHtml);
-  }
   const edit = (activity: PlanActivity, key: string, value: string) => {
-    // The editor tidying a cell as it opens is saved like an edit, but it is not one of the person's: the same content is no change.
-    if (!readOnly) history.change(activity.id + ':' + key, valueOf(activity, key), value, (next, expected) => history.writeCell(activity.id, key, next, expected), sameFor(key));
-    sync.edit(activity.id, key, value, loadedOf(activity, key));
+    if (!readOnly) recordCellChange(history, activity, key, value, source);
+    sync.edit(activity.id, key, value, loadedCellValue(activity, key, source));
   };
 
   /** An open Duration that is not a duration cannot be left by committing: it says so and stays open (A5). */
@@ -587,13 +543,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     // Each cell must still hold what the step left there; one changed since makes the whole step stale.
     const apply = (values: string[], expected: string[]): StepResult => {
       const holds = keys.map((key, i) => history.cellHolds(activity.id, key, expected[i]));
-      if (holds.includes('later')) return 'later';
-      if (holds.includes(false)) return false;
+      const stale = (['later', 'gone'] as const).find((result) => holds.includes(result)) ?? holds.find((result) => result !== true);
+      if (stale !== undefined) return stale;
       const results = keys.map((key, i) => history.writeCell(activity.id, key, values[i]));
-      return results.includes('later') ? 'later' : results.some(Boolean);
+      return results.find((result) => result !== true) ?? true;
     };
     history.seal();
-    history.record({ undo: () => apply(before, after), redo: () => apply(after, before) });
+    // One field names the step only when it is the only one written.
+    const about = { id: activity.id, field: keys.length === 1 ? fieldName(plan.columns, keys[0]) : 'People' };
+    history.record({ about, undo: () => apply(before, after), redo: () => apply(after, before) });
     keys.forEach((key, i) => sync.edit(activity.id, key, after[i], storedValue(activity, key, detailKey)));
   };
 
@@ -668,8 +626,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     // Text copied in another app since, when the browser lets it be read (HANDOFF L4), wins over the last copy here.
     const text = await navigator.clipboard?.readText?.().catch(() => '');
     if (text && text !== clipText.current) taken = { kind: 'text', text };
-    const row = latest.current.rows.findIndex((activity) => activity.id === id);
-    const activity = latest.current.rows[row];
+    const activity = rowsNow.current.find((current) => current.id === id);
     if (!activity) return;
     if (!taken) {
       setNotice({ id: activity.id, col: at.col, text: NOTHING_TO_PASTE });

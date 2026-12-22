@@ -26,15 +26,19 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
-import { createTableHistory, useBulkUndo, type BulkTools } from '@/v3/bulk/history';
+import { HistoryContext, useBulkUndo, type BulkTools, type HistoryStep, type HistoryWalk } from '@/v3/bulk/history';
 import { gridTimeLine } from '@/v3/bulk/layout';
+import { createRowCommands } from '@/v3/bulk/rows/rowCommands';
 import { ZoomPills, createZoomStore } from '@/v3/bulk/zoom';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { cellWriter } from '@/v3/sync/fieldCells';
+import type { FieldSync } from '@/v3/sync/fieldSync';
 import { detailColumnKey } from '@/v3/sync/overlay';
+import { newOpId } from '@/v3/offline/draft';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
@@ -76,6 +80,7 @@ import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from '
 import type { BulkControls, BulkRowOperations, WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
 import { rowFlipKey, useRowMotion, type MarkOptions } from './useRowMotion';
+import { createVisit, keptValues, skippedMessage, RESTORE_HOLD_MS, type Visit } from './historyVisit';
 import { useActivitiesHint } from './useActivitiesHint';
 import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
@@ -225,6 +230,11 @@ export interface ServiceWorkspaceProps {
   renderBulk?: (rows: PlanActivity[], controls: BulkControls) => ReactNode;
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
   overlay?: (rows: PlanActivity[]) => PlanActivity[];
+  /**
+   * Issue 307: the field save engine of the editor and the grid. A step of Undo writes a cell through it, in
+   * Timeline or Bulk edit. Without it only row changes can be taken back.
+   */
+  fieldSync?: Pick<FieldSync, 'edit' | 'getSnapshot'>;
   /** Told which activities the plan holds after every structural change or reload. */
   onRowsChange?: (rows: readonly PlanActivity[]) => void;
   /** Opens the editor on this activity at first render (fixtures and deep links). */
@@ -238,11 +248,6 @@ export interface ServiceWorkspaceProps {
   navigate?: (href: string) => void;
   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
   personId?: number;
-}
-
-interface UndoState {
-  snapshot: ActivitySnapshot;
-  activity: PlanActivity;
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
@@ -482,15 +487,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  // Issue 351: the table's undo steps for this visit, and the text cell open in the grid (for the bar's format tools).
-  const [history] = useState(() => createTableHistory());
+  // Issue 351: the text cell open in the grid (for the bar's format tools).
   const [tools, setTools] = useState<BulkTools | null>(null);
   // Issue 351 Z6: the table's zoom and Activity's pin last for this visit and are gone when the runsheet is left.
   const [zoom] = useState(createZoomStore);
   const rowsRef = useRef(rows);
   rowsRef.current = rows;
-  const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
+  const [toast, setToast] = useState<{ message: string; undo?: HistoryStep } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  // Issue 307: the undo history belongs to one service. Another service in place starts an empty one, and
+  // nothing recorded or still in flight for the last one can write to it.
+  const [visit, setVisit] = useState<Visit>(() => createVisit(channelId));
+  if (visit.channelId !== channelId) {
+    setVisit(createVisit(channelId));
+    setToast(null);
+  }
+  const { history } = visit;
+  const channelRef = useRef(channelId);
+  channelRef.current = channelId;
+  /** An activity an Undo or Redo touched: scrolled into view once its row is rendered. */
+  const [reveal, setReveal] = useState<{ id: number } | null>(null);
   const viewport = useViewportFlags();
   // Issue 330: the right column's collapse, kept on this device.
   const sideCollapsed = useSideCollapsed();
@@ -566,12 +582,29 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
   }, [plan.activities]);
 
+  // Issue 307: a step writes cells through this for the whole visit, whether the grid is on screen or not.
+  const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
+  cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
+  const writesFields = props.fieldSync !== undefined;
+  useEffect(() => {
+    if (!writesFields) return;
+    const writer = cellWriter(() => {
+      const { fieldSync, columns, songs: named } = cells.current;
+      return { rows: rowsRef.current, sync: fieldSync!, snapshot: fieldSync!.getSnapshot(), columns, songs: named };
+    });
+    history.setCellWriter(writer.write, writer.holds);
+    return () => history.setCellWriter(null);
+  }, [history, writesFields]);
+
   // SPEC 14.5: reordering. The hooks it needs from the row motion and the incoming-plan rule come later in the
   // render, so they are handed over by ref.
   const markRowsRef = useRef<(options?: MarkOptions) => void>(() => undefined);
   const applyIncomingRef = useRef<(activities: PlanActivity[]) => void>(() => undefined);
   const freezeTimes = useRef(false);
+  const movedRef = useRef<NonNullable<UseReorderParams['onMoved']>>(() => undefined);
   const reorder = useReorder({
+    serviceKey: channelId,
+    onMoved: (moves) => movedRef.current(moves),
     enabled: canEdit && !bulk && Boolean(actions),
     rows,
     setRows,
@@ -607,6 +640,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const { overlay, onRowsChange } = props;
   const shownRows = useMemo(() => (overlay ? overlay(ordered) : ordered), [overlay, ordered]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
+  // Titles seen this visit, so a skipped step can name an activity that is gone.
+  for (const row of shownRows) visit.titles.set(row.id, activityLabel(row));
 
   // T21: the Earlier band and the campus time line of a running service (13.2), by planned times.
   const clock = live?.clock ?? null;
@@ -644,6 +679,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     appliedPlan.current = plan.activities;
     if (verdict === 'apply') applyIncomingRef.current(plan.activities);
   }, [plan.activities, swipe.holding, admit, reorder.dragging]);
+
+  useEffect(() => {
+    const row = reveal && rowRefs.current.get(reveal.id)?.closest('li');
+    if (!reveal || !row) return;
+    const box = row.getBoundingClientRect();
+    if (box.top < (headerRef.current?.getBoundingClientRect().bottom ?? 0) || box.bottom > window.innerHeight) scrollToRow(reveal.id);
+    // Only when an Undo or Redo asks; the rows it changed are rendered by then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
 
   /** Scrolls an activity's row to just under the sticky header. False when the row is not on the page. */
   const scrollToRow = (id: number): boolean => {
@@ -777,13 +821,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools, zoom }),
     [viewId, gridNow, elapsed, offline, history, zoom],
   );
-  // Compare hides the grid: the table's Undo and Redo (bar and keys) are not live then (review of #399), as the zoom pills are not.
-  const tableTools = bulk && !viewer && !comparing;
-  const tableUndo = useBulkUndo(history, tools, tableTools, (outcome) => {
+  // Undo and Redo, in the bar and on the keys, for Timeline and Bulk edit (issue 307). Compare has neither
+  // (review of #399), and nor does reordering, which keeps its own Undo.
+  const historyShown = !comparing && !reorder.active && (bulk ? !viewer : canEdit);
+  const announce = (text: string) => setAnnouncement((current) => (current === text ? text + String.fromCharCode(160) : text));
+  const titleOf = (id: number) => visit.titles.get(history.resolve(id)) ?? visit.titles.get(id);
+  /** Says how a press of Undo or Redo ended: what was applied, what was skipped, or what it waits for. */
+  const report = (walk: HistoryWalk, way: 'undo' | 'redo') => {
+    const skipped = walk.skipped.map((step) => skippedMessage(step, step.about && titleOf(step.about.id)));
     // A row change Rock refused has said why already.
-    if (outcome === 'later' && rowFailed.current) return;
-    setToast({ message: outcome === 'gone' ? 'That change cannot be taken back: its activity is gone.' : 'Waiting for the last change to finish. Try again.' });
-  });
+    if (walk.outcome === 'later' && !rowFailed.current) skipped.push('Waiting for the last change to finish. Try again.');
+    if (skipped.length > 0) setToast((current) => ({ message: skipped.join(' '), undo: current?.undo }));
+    if (walk.outcome !== 'done') return;
+    const done = way === 'undo' ? 'Undone' : 'Redone';
+    const title = walk.applied && titleOf(walk.applied.id);
+    announce(title ? `${done}: ${title}` : done);
+    if (walk.applied) setReveal({ id: history.resolve(walk.applied.id) });
+  };
+  const editorIsSheet = () =>
+    editingId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);
+  const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: editorIsSheet });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -856,14 +913,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
   };
 
-  /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
-  const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
-    setToast((current) => {
-      const undoState = current?.undo ?? opts?.keepUndo;
-      return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
-    });
+  /** Says a write failed. A pending Undo stays offered. */
+  const fail = (message: string) => setToast((current) => ({ message, undo: current?.undo }));
 
-  /** A row change of Bulk edit failed and said so, for the moment its table step reports it. */
+  /** A row change failed and said so, for the moment its undo step reports it. */
   const rowFailed = useRef(false);
   const rowFailure = () => {
     rowFailed.current = true;
@@ -875,16 +928,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /**
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
    * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
-   * (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
+   * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
+   * `unconfirmed` is a restore's: it can be sent again safely, so its Undo stays. An answer for a service
+   * that is no longer open is dropped.
    */
-  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState, row = false) => {
+  const write = async (
+    work: () => Promise<{ status: string; error?: string }>,
+    failText: string,
+    { row = false, unconfirmed }: { row?: boolean; unconfirmed?: () => void } = {},
+  ) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
+    const channel = channelRef.current;
     try {
       const result = await work();
+      if (channelRef.current !== channel) return null;
       if (result.status !== 'saved') {
-        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
         if (row) {
           rowFailure();
           actions.refresh?.();
@@ -893,8 +954,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       }
       return result;
     } catch {
-      fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
-      if (row) rowFailure();
+      if (channelRef.current !== channel) return null;
+      unconfirmed?.();
+      fail(`${failText} ${unconfirmed ? 'It could not be confirmed.' : 'It may not have saved.'} Reloading from Rock.`);
+      if (row || unconfirmed) rowFailure();
       actions.refresh?.();
       return null;
     } finally {
@@ -913,6 +976,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
+    commands?.added(id);
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
     // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
@@ -920,45 +984,66 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     actions?.refresh?.();
   };
 
+  /**
+   * Keeps what an activity shows as it is taken out, values still on this device included, so bringing it back
+   * shows and saves all of them.
+   */
+  const keepRemoved = (snapshot: ActivitySnapshot, activity: PlanActivity) =>
+    visit.removed.set(snapshot, keptValues(activity, props.fieldSync?.getSnapshot(), plan));
+
   /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
-  const dropRow = async (id: number): Promise<UndoState | null> => {
+  const dropRow = async (id: number): Promise<ActivitySnapshot | null> => {
     const activity = rowsRef.current.find((row) => row.id === id);
     if (!activity) return null;
-    const result = await write(() => actions!.deleteActivity({ itemId: id }), `Could not take out "${label(activity)}".`, undefined, true);
+    const result = await write(() => actions!.deleteActivity({ itemId: id }), `Could not take out "${label(activity)}".`, { row: true });
     if (!result || !('restore' in result)) return null;
+    const snapshot = result.restore as ActivitySnapshot;
+    keepRemoved(snapshot, activity);
     apply((prev) => prev.filter((row) => row.id !== id));
     setEditingId((current) => (current === id ? null : current));
     actions?.refresh?.();
-    return { snapshot: result.restore as ActivitySnapshot, activity };
+    return snapshot;
   };
 
   /** Puts a deleted activity back where it was. Its new id, or null when it did not go. */
-  const bringBack = async (state: UndoState, row = false): Promise<number | null> => {
+  const bringBack = async (snapshot: ActivitySnapshot): Promise<number | null> => {
+    const removed = visit.removed.get(snapshot);
+    if (!removed) return null;
+    const name = label(removed.activity);
+    // One key until Rock has answered: sent again, it finds the activity the first call made. A call with no
+    // answer may still be writing, so nothing more is sent for a while.
+    const attempt = visit.restores.get(snapshot) ?? { key: newOpId(), heldUntil: 0 };
+    visit.restores.set(snapshot, attempt);
+    if (Date.now() < attempt.heldUntil) {
+      rowFailure();
+      fail(`Still checking whether "${name}" came back. Try Undo again in a few seconds.`);
+      return null;
+    }
     const result = await write(
-      () => actions!.restoreActivity({ snapshot: state.snapshot }),
-      `Could not bring back "${label(state.activity)}".`,
-      state,
-      row,
+      () => actions!.restoreActivity({ snapshot, requestKey: attempt.key }),
+      `Could not bring back "${name}".`,
+      { row: bulkRef.current, unconfirmed: () => (attempt.heldUntil = Date.now() + RESTORE_HOLD_MS) },
     );
     if (!result || !('itemId' in result)) return null;
+    visit.restores.delete(snapshot);
     const id = result.itemId as number;
-    // Steps made against the activity under its old id find it under the new one.
-    history.alias(state.activity.id, id);
-    const restored = { ...state.activity, id };
+    const restored = { ...removed.activity, id };
     apply((prev) => {
       if (has(prev, id)) return prev;
-      const after = state.snapshot.afterItemId;
+      const after = snapshot.afterItemId;
       if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
-      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
+      const at = Math.min(Math.max(snapshot.position, 0), prev.length);
       return [...prev.slice(0, at), restored, ...prev.slice(at)];
     });
-    pendingFocus.current = id;
+    // What Rock did not hold yet is saved on the restored activity, by the field save.
+    for (const { field, value, base } of removed.unsaved) props.fieldSync?.edit(id, field, value, base);
+    if (focusRestored.current) pendingFocus.current = id;
     actions?.refresh?.();
     return id;
   };
   /** Adds an activity for Bulk edit: shown at once, with no side editor (B4, M2). Its id. */
   const insertRow = async ({ afterItemId, title = NEW_ACTIVITY_TITLE, durationMinutes = NEW_ACTIVITY_MINUTES }: Parameters<BulkRowOperations['insertRow']>[0]) => {
-    const result = await write(() => actions!.addActivity({ afterItemId, title, durationMinutes }), 'Could not add an activity.', undefined, true);
+    const result = await write(() => actions!.addActivity({ afterItemId, title, durationMinutes }), 'Could not add an activity.', { row: true });
     if (!result || !('itemId' in result)) return null;
     const id = result.itemId as number;
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id, title, durationMinutes))));
@@ -973,48 +1058,34 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const activity = rowsRef.current.find((row) => row.id === itemId);
     const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
     if (!activity || expectedNeighbour === undefined) return false;
-    const result = await write(() => actions!.moveActivity({ itemId, direction }), `Could not move "${label(activity)}".`, undefined, true);
+    const result = await write(() => actions!.moveActivity({ itemId, direction }), `Could not move "${label(activity)}".`, { row: true });
     if (!result) return false;
     apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
     actions?.refresh?.();
     return true;
   };
 
-  /** What each activity taken out in Bulk edit showed, so bringing it back shows it at once. */
-  const takenOut = useRef(new WeakMap<ActivitySnapshot, PlanActivity>());
   // Row changes are applied long after the render that asked for them (a step of Undo): they use the latest render's functions.
   const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack });
   rowWork.current = { insertRow, moveRow, dropRow, bringBack };
-  /** The typed row operations Bulk edit runs (issue 351): each wraps one structural action. */
-  const bulkRows = useMemo<BulkRowOperations | undefined>(
-    () =>
-      actions
-        ? {
-            insertRow: (input) => rowWork.current.insertRow(input),
-            moveRow: (input) => rowWork.current.moveRow(input),
-            deleteRow: async ({ itemId }) => {
-              const state = await rowWork.current.dropRow(itemId);
-              if (!state) return null;
-              takenOut.current.set(state.snapshot, state.activity);
-              return state.snapshot;
-            },
-            restoreRow: async ({ snapshot }) => {
-              const activity = takenOut.current.get(snapshot);
-              if (activity) return rowWork.current.bringBack({ snapshot, activity }, true);
-              // Taken out elsewhere: the reload shows it.
-              const result = await write(() => actions.restoreActivity({ snapshot }), 'Could not bring back the activity.', undefined, true);
-              if (!result || !('itemId' in result)) return null;
-              actions.refresh?.();
-              return result.itemId as number;
-            },
-            refresh: () => actions.refresh?.(),
-            hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
-          }
-        : undefined,
-    // write reads busyRef and actions, which are the same for a visit; the rest goes through rowWork.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [actions],
-  );
+  /** The typed row operations (issue 351): each wraps one structural action, on this visit's service only. */
+  const bulkRows = useMemo<BulkRowOperations | undefined>(() => {
+    if (!actions) return undefined;
+    const here = () => channelRef.current === visit.channelId;
+    return {
+      insertRow: async (input) => (here() ? rowWork.current.insertRow(input) : null),
+      moveRow: async (input) => here() && rowWork.current.moveRow(input),
+      deleteRow: async ({ itemId }) => (here() ? rowWork.current.dropRow(itemId) : null),
+      restoreRow: async ({ snapshot }) => (here() ? rowWork.current.bringBack(snapshot) : null),
+      refresh: () => actions.refresh?.(),
+      hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
+      neighbour: (itemId, direction) => neighbourId(rowsRef.current, itemId, direction),
+    };
+  }, [actions, visit]);
+  const commands = useMemo(() => (bulkRows ? createRowCommands(bulkRows, history) : null), [bulkRows, history]);
+  movedRef.current = (moves) => {
+    for (const move of moves) commands?.moved(move.id, move.direction, move.passed);
+  };
 
   /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
   const addAtEnd = () => void addAfter(lastActivityId(rows));
@@ -1031,6 +1102,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         ? moveLocal(prev, activity.id, direction)
         : prev,
     );
+    if (expectedNeighbour !== undefined) commands?.moved(activity.id, direction, [expectedNeighbour]);
     pendingFocus.current = activity.id;
     actions?.refresh?.();
   };
@@ -1043,6 +1115,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
     apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })), { copy: { id, of: activity.id } });
+    commands?.added(id);
     pendingFocus.current = id;
     setToast({ message: `"${label(activity)}" duplicated.` });
     actions?.refresh?.();
@@ -1057,21 +1130,27 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('restore' in result)) return;
     const neighbour = index < 0 ? undefined : (rows[index + 1] ?? rows[index - 1]);
+    const snapshot = result.restore as ActivitySnapshot;
+    keepRemoved(snapshot, rowsRef.current.find((row) => row.id === activity.id) ?? activity);
     apply((prev) => prev.filter((row) => row.id !== activity.id));
     if (editingId === activity.id) setEditingId(null);
     pendingFocus.current = neighbour ? neighbour.id : null;
     focusEmpty.current = !neighbour;
-    setToast({
-      message: `"${label(activity)}" deleted.`,
-      undo: { snapshot: result.restore as ActivitySnapshot, activity },
-    });
+    setToast({ message: `"${label(activity)}" deleted.`, undo: commands?.removed(activity.id, snapshot) });
     actions?.refresh?.();
   };
 
-  const undo = async (state: UndoState) => {
+  /** Set while the delete toast's own Undo runs: its button goes, so focus lands on the activity it brings back. */
+  const focusRestored = useRef(false);
+  /** The delete toast's Undo runs that delete's own step of the history. */
+  const undo = async (step: HistoryStep) => {
     if (busyRef.current) return;
-    const id = await bringBack(state);
-    if (id !== null) setToast((current) => (current?.undo === state ? null : current));
+    focusRestored.current = true;
+    const walk = await history.undoStep(step);
+    focusRestored.current = false;
+    if (!walk) return;
+    report(walk, 'undo');
+    if (walk.outcome === 'done') setToast((current) => (current?.undo === step ? null : current));
   };
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
@@ -1121,7 +1200,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const toastEl = toast ? (
     <Toast
       action={
-        toast.undo ? (
+        toast.undo && history.holds(toast.undo) ? (
           <button
             type="button"
             className="v3-ws-toast-act"
@@ -1211,14 +1290,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || tableTools) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
-        tools={tableTools ? <BulkBarTools undo={tableUndo} tools={tools} /> : undefined}
-        formatting={tableTools && tools?.formatting === true}
+        tools={historyShown ? <BulkBarTools undo={tableUndo} tools={bulk ? tools : null} label={bulk ? 'Table tools' : 'Undo and redo'} /> : undefined}
+        formatting={bulk && historyShown && tools?.formatting === true}
         zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
         onLayoutChange={layoutSwitch}
         compare={compare}
@@ -1284,7 +1363,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           {reorder.overCancel ? RELEASE_TO_CANCEL : DROP_TO_CANCEL}
         </div>
       ) : null}
-      {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
+      {planner || historyShown ? <LiveRegion>{announcement}</LiveRegion> : null}
     </header>
   );
 
@@ -1345,12 +1424,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {toastEl}
         {editing && renderEditor ? (
           <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
-            {renderEditor(editing, () => {
-              setEditingId(null);
-              const opener = editorOpener.current;
-              editorOpener.current = null;
-              if (opener?.isConnected) opener.focus({ preventScroll: true });
-            })}
+            <HistoryContext.Provider value={history}>
+              {renderEditor(editing, () => {
+                setEditingId(null);
+                const opener = editorOpener.current;
+                editorOpener.current = null;
+                if (opener?.isConnected) opener.focus({ preventScroll: true });
+              })}
+            </HistoryContext.Provider>
           </aside>
         ) : null}
       </div>
@@ -1628,10 +1709,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
         {editing && renderEditor ? (
           <aside className="v3-svc-side v3-ws-editor" aria-label="Edit activity">
-            {renderEditor(editing, () => {
-              setEditingId(null);
-              rowRefs.current.get(editing.id)?.focus();
-            })}
+            <HistoryContext.Provider value={history}>
+              {renderEditor(editing, () => {
+                setEditingId(null);
+                rowRefs.current.get(editing.id)?.focus();
+              })}
+            </HistoryContext.Provider>
           </aside>
         ) : (
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">

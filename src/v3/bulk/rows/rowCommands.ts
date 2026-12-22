@@ -1,11 +1,12 @@
 import type { ActivitySnapshot, MoveDirection } from '@/lib/v3/plan/types';
 import type { BulkRowOperations } from '@/v3/workspace/types';
-import type { StepResult, TableHistory } from '../history';
+import type { HistoryStep, StepResult, TableHistory } from '../history';
 
 /**
- * The row changes of Bulk edit as table steps (issue 351 B4, M2, M6, R1). Each runs the workspace's typed row
- * operation and records one step whose undo and redo run those operations again: undo of an insert takes the
- * activity out, its redo brings it back where it was under a new id, and every later step finds it by that id.
+ * The row changes of a runsheet as undo steps (issue 351 B4, M2, M6, R1; issue 307), for Bulk edit and Timeline
+ * alike. Each records one step whose undo and redo run the workspace's typed row operations: undo of an insert
+ * takes the activity out, its redo brings it back where it was under a new id, and every later step finds it by
+ * that id.
  */
 export interface RowCommands {
   /** Adds an activity after another (null: first). Its id, or null when none was added. */
@@ -14,6 +15,12 @@ export interface RowCommands {
   move(itemId: number, direction: MoveDirection, places?: number): Promise<boolean>;
   /** Takes an activity out (asked first by the grid). Whether it went. */
   remove(itemId: number): Promise<boolean>;
+  /** Records an add or a duplicate the workspace already made. */
+  added(itemId: number): void;
+  /** Records a delete the workspace already made. The step is what the delete's own Undo runs. */
+  removed(itemId: number, snapshot: ActivitySnapshot): HistoryStep;
+  /** Records a move already made: the activities it passed, in order. */
+  moved(itemId: number, direction: MoveDirection, passed: readonly number[]): void;
 }
 
 const opposite = (direction: MoveDirection): MoveDirection => (direction === 'up' ? 'down' : 'up');
@@ -23,80 +30,91 @@ const opposite = (direction: MoveDirection): MoveDirection => (direction === 'up
  * ('later') stays to be tried again. The workspace answers, so a step recorded in an earlier visit to Bulk edit still knows.
  */
 export function createRowCommands(ops: BulkRowOperations, history: TableHistory): RowCommands {
-  const exists = (id: number) => ops.hasRow(id);
-  /** Moves an activity up to `places` places, one write a place, stopping at the first that does not go. How many went. */
-  const walk = async (itemId: number, direction: MoveDirection, places: number) => {
-    let moved = 0;
-    while (moved < places && (await ops.moveRow({ itemId, direction }))) moved += 1;
-    return moved;
-  };
-
-  /** An activity that is out and comes back (undo of a delete, redo of an insert). */
-  const bringBack = async (held: ActivitySnapshot | null): Promise<number | 'gone' | 'later'> => {
-    if (!held) return 'gone';
-    const id = await ops.restoreRow({ snapshot: held });
-    return id === null ? 'later' : id;
-  };
-
-  /** An activity that is in and goes (undo of an insert, redo of a delete). */
-  const takeOut = async (id: number): Promise<ActivitySnapshot | 'gone' | 'later'> => {
-    const at = history.resolve(id);
-    if (!exists(at)) return 'gone';
-    return (await ops.deleteRow({ itemId: at })) ?? 'later';
-  };
+  const exists = (id: number) => ops.hasRow(history.resolve(id));
 
   /** One step that toggles an activity between in (`id`) and out (`held`). */
   const inOut = (state: { id: number; held: ActivitySnapshot | null }) => {
     const putIn = async (): Promise<StepResult> => {
-      const back = await bringBack(state.held);
-      if (back === 'gone' || back === 'later') return back === 'gone' ? false : 'later';
-      state.id = back;
+      if (!state.held) return 'gone';
+      // Already back (someone else put it back): bringing it back again would make a second copy.
+      if (exists(state.id)) return 'changed';
+      const id = await ops.restoreRow({ snapshot: state.held });
+      if (id === null) return 'later';
+      history.alias(history.resolve(state.id), id);
+      state.id = id;
       state.held = null;
       return true;
     };
     const putOut = async (): Promise<StepResult> => {
-      const taken = await takeOut(state.id);
-      if (taken === 'gone' || taken === 'later') return taken === 'gone' ? false : 'later';
+      if (!exists(state.id)) return 'gone';
+      const taken = await ops.deleteRow({ itemId: history.resolve(state.id) });
+      if (!taken) return 'later';
       state.held = taken;
       return true;
     };
     return { putIn, putOut };
   };
 
+  /** A move applies only while the activity still sits beside the one it passed. */
+  const moveStep = (itemId: number, direction: MoveDirection, passed: readonly number[]) => {
+    // How many of the places the activity stands moved now: undo walks them back, redo walks them again.
+    let applied = passed.length;
+    const toward = async (target: number): Promise<StepResult> => {
+      if (!exists(itemId)) return 'gone';
+      while (applied !== target) {
+        const forward = target > applied;
+        const way = forward ? direction : opposite(direction);
+        const id = history.resolve(itemId);
+        if (ops.neighbour(id, way) !== history.resolve(passed[forward ? applied : applied - 1])) return 'changed';
+        if (!(await ops.moveRow({ itemId: id, direction: way }))) return 'later';
+        applied += forward ? 1 : -1;
+      }
+      return true;
+    };
+    history.seal();
+    history.record({ about: { id: itemId }, undo: () => toward(0), redo: () => toward(passed.length) });
+  };
+
+  const added = (id: number) => {
+    const { putIn, putOut } = inOut({ id, held: null });
+    history.seal();
+    history.record({ about: { id }, undo: putOut, redo: putIn });
+  };
+
+  const removed = (id: number, held: ActivitySnapshot) => {
+    const { putIn, putOut } = inOut({ id, held });
+    history.seal();
+    return history.record({ about: { id }, undo: putIn, redo: putOut });
+  };
+
   return {
+    added,
+    removed,
+    moved: moveStep,
+
     async insert(afterItemId) {
       const id = await ops.insertRow({ afterItemId });
       if (id === null) return null;
-      const { putIn, putOut } = inOut({ id, held: null });
-      history.seal();
-      history.record({ undo: putOut, redo: putIn });
+      added(id);
       return id;
     },
 
     async move(itemId, direction, places = 1) {
-      const moved = await walk(itemId, direction, places);
-      if (moved === 0) return false;
-      // How many of the places the activity stands moved now: undo walks them back, redo walks them again.
-      let applied = moved;
-      const toward = async (target: number): Promise<StepResult> => {
-        const id = history.resolve(itemId);
-        if (!exists(id)) return false;
-        const way = target > applied ? direction : opposite(direction);
-        const went = await walk(id, way, Math.abs(target - applied));
-        applied += target > applied ? went : -went;
-        return applied === target ? true : 'later';
-      };
-      history.seal();
-      history.record({ undo: () => toward(0), redo: () => toward(moved) });
+      const passed: number[] = [];
+      while (passed.length < places) {
+        const beside = ops.neighbour(itemId, direction);
+        if (beside === undefined || !(await ops.moveRow({ itemId, direction }))) break;
+        passed.push(beside);
+      }
+      if (passed.length === 0) return false;
+      moveStep(itemId, direction, passed);
       return true;
     },
 
     async remove(itemId) {
       const held = await ops.deleteRow({ itemId });
       if (!held) return false;
-      const { putIn, putOut } = inOut({ id: itemId, held });
-      history.seal();
-      history.record({ undo: putIn, redo: putOut });
+      removed(itemId, held);
       return true;
     },
   };

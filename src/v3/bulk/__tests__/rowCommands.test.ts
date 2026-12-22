@@ -53,6 +53,10 @@ function plan(ids: number[]) {
     }),
     refresh: jest.fn(),
     hasRow: (id: number) => order.includes(id),
+    neighbour: (id: number, direction: MoveDirection) => {
+      const at = order.indexOf(id);
+      return at < 0 ? undefined : order[direction === 'up' ? at - 1 : at + 1];
+    },
   };
   return {
     ops,

@@ -15,6 +15,7 @@ import {
 } from 'react';
 import { flushSync } from 'react-dom';
 import type { MoveDirection, PlanActivity } from '@/lib/v3/plan/types';
+import { historyShortcut, isPageTarget } from '@/v3/bulk/history/keys';
 import type { MotionApi } from '@/v3/motion';
 import type { ItemReorder } from './ActivityItem';
 import { moveLocal, retime } from './model';
@@ -48,6 +49,23 @@ export interface MoveRecord {
   id: number;
   from: number;
   to: number;
+}
+
+/** A move whose saves Rock confirmed, with the activities it passed, in order. */
+export interface SavedMove {
+  id: number;
+  direction: MoveDirection;
+  passed: number[];
+  service: number | undefined;
+}
+
+/** One place of a move waiting for its save. `move` is null for the state's own Undo. */
+interface QueuedStep {
+  id: number;
+  direction: MoveDirection;
+  service: number | undefined;
+  move: SavedMove | null;
+  last: boolean;
 }
 
 interface Drag {
@@ -106,6 +124,10 @@ export interface UseReorderParams {
   };
   /** A label for the row in messages and failures. */
   label: (activity: PlanActivity) => string;
+  /** The service on screen: a move queued for another one is never sent. */
+  serviceKey?: number;
+  /** The state ended: the moves still standing, in the order they were made. */
+  onMoved?: (moves: SavedMove[]) => void;
 }
 
 export type PlanVerdict = 'apply' | 'hold' | 'drop' | 'queue';
@@ -140,7 +162,9 @@ export function useReorder(params: UseReorderParams) {
   const request = useRef<PendingDrag | null>(null);
   const settle = useRef<{ id: number; visualTop: number; velocity: number; scale: number } | null>(null);
   const waitingPlan = useRef<PlanActivity[] | null>(null);
-  const queue = useRef<Array<{ id: number; direction: MoveDirection }>>([]);
+  const queue = useRef<QueuedStep[]>([]);
+  /** The moves Rock has confirmed and the state's Undo has not taken back. */
+  const standing = useRef<SavedMove[]>([]);
   const running = useRef(false);
   const flight = useRef(false);
   const focusAfter = useRef<number | null>(null);
@@ -185,7 +209,8 @@ export function useReorder(params: UseReorderParams) {
     let failed = false;
     try {
       while (queue.current.length > 0) {
-        const step = queue.current.shift() as { id: number; direction: MoveDirection };
+        const step = queue.current.shift() as QueuedStep;
+        if (step.service !== p.current.serviceKey) continue;
         const { actions, busyRef } = p.current;
         if (!actions) {
           failed = true;
@@ -221,6 +246,16 @@ export function useReorder(params: UseReorderParams) {
           );
           if (thrown) p.current.actions?.refresh?.();
           break;
+        }
+        if (step.service !== p.current.serviceKey) continue;
+        const order = [...byIdRef.current.keys()];
+        const beside = order[order.indexOf(step.id) + (step.direction === 'up' ? -1 : 1)];
+        if (step.move) {
+          step.move.passed.push(beside);
+          if (step.last) standing.current.push(step.move);
+        } else if (step.last) {
+          const at = standing.current.map((move) => move.id).lastIndexOf(step.id);
+          if (at >= 0) standing.current.splice(at, 1);
         }
         // The plan follows one confirmed step, so the next step starts from the order it expects.
         flushSync(() => {
@@ -262,7 +297,9 @@ export function useReorder(params: UseReorderParams) {
       const total = preview.order.length;
       const title = moved ? current.label(moved) : 'Activity';
       current.announce(kind === 'move' ? movedMessage(title, to + 1, total, moved?.plannedStartMinutes ?? 0) : undoneMessage(title, to + 1, total, moved?.plannedStartMinutes ?? 0));
-      for (const direction of stepsBetween(from, to)) queue.current.push({ id, direction });
+      const directions = stepsBetween(from, to);
+      const move: SavedMove | null = kind === 'move' && directions.length > 0 ? { id, direction: directions[0], passed: [], service: current.serviceKey } : null;
+      directions.forEach((direction, i) => queue.current.push({ id, direction, service: current.serviceKey, move, last: i === directions.length - 1 }));
       void drain();
     },
     [drain],
@@ -307,6 +344,7 @@ export function useReorder(params: UseReorderParams) {
       current.closeSwipe();
       if (animate) current.markRows();
       own.current = new Set([orderKey(idsRef.current)]);
+      standing.current = [];
       setActive(true);
       setSelectedId(select ?? null);
       setMoves([]);
@@ -341,6 +379,10 @@ export function useReorder(params: UseReorderParams) {
       takeNext.current = false;
       setWaiting(0);
       if (announce) current.announce(REORDER_OFF);
+      // Recorded before a held plan lands, so each step is made against the order its moves left.
+      const moved = standing.current;
+      standing.current = [];
+      current.onMoved?.(moved.filter((move) => move.service === current.serviceKey));
       if (held) current.applyPlan(held);
       // The bar's Done goes with the state: focus stays with the row the planner was on.
       if (keep !== null) current.rowRefs.current?.get(keep)?.focus({ preventScroll: true });
@@ -365,6 +407,19 @@ export function useReorder(params: UseReorderParams) {
   useEffect(() => {
     if (selectedId !== null && !byId.has(selectedId)) setSelectedId(null);
   }, [selectedId, byId]);
+
+  // Cmd/Ctrl+Z takes back the last move, as the state's own Undo does; redo has nothing to put back here.
+  useEffect(() => {
+    if (!active) return;
+    const onKey = (event: KeyboardEvent) => {
+      const shortcut = historyShortcut(event);
+      if (!shortcut || event.isComposing || session.current || !isPageTarget(event.target)) return;
+      event.preventDefault();
+      if (shortcut === 'undo') undo();
+    };
+    document.addEventListener('keydown', onKey, true);
+    return () => document.removeEventListener('keydown', onKey, true);
+  }, [active, undo]);
 
   // Escape: deselect, then finish (a drag in progress handles its own Escape first).
   useEffect(() => {
