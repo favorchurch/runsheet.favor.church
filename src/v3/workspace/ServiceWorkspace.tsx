@@ -98,6 +98,7 @@ import { compactName, compactTime } from '@/v3/actions/compareModel';
 import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
 import { useViewParam } from './useViewParam';
+import { parseView } from './viewParam';
 
 /**
  * Pass as `flash` to turn change awareness on. Rows are never tinted for a remote change (SPEC 14.9),
@@ -439,8 +440,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const entry = compareToRestore(channelId);
     if (entry) return !readFirst && !compare?.active && restoreCompare(entry);
     // Forward again to the timeline step this service's own column made: compare closes, as it did then.
+    // A compare made on that step carries the same mark, and moving between its views keeps compare.
     const step = compareToReturnTo(channelId);
-    if (step && step.from === channelId && compare?.active) compare.clear();
+    if (step && step.from === channelId && compare?.active && parseView(window.location.search).view !== 'compare') compare.clear();
     return false;
   }
   useViewParam({

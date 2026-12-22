@@ -285,6 +285,27 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
     expect(loadPlan).toHaveBeenCalledTimes(1);
   });
 
+  it('Back between two compares made on the timeline step keeps compare, reading no service again', async () => {
+    renderBetweenListeners();
+    const api = diffServiceApi('');
+    const loadPlan = jest.spyOn(api, 'loadPlan');
+    renderService(diffSourcePlan(), { api });
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+    await waitFor(() => expect(window.location.search).toMatch(/back=\w+&view=compare&with=3303$/));
+    await screen.findByRole('table');
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') }));
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(3));
+
+    loadPlan.mockClear();
+    act(() => window.history.back());
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(2));
+    expect(window.location.search).toMatch(/back=\w+&view=compare&with=3303$/);
+    expect(loadPlan).not.toHaveBeenCalled();
+  });
+
   it('Back within a compare that was put back changes the services, without restoring it again', async () => {
     renderBetweenListeners();
     const api = diffServiceApi('');
