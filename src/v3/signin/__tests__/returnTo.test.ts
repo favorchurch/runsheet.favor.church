@@ -40,6 +40,13 @@ describe('links', () => {
     expect(signInHref('https://evil.example')).toBe('/signin');
   });
 
+  it('adds the problem and the fresh sign-in flag only when asked', () => {
+    expect(signInHref('/roster', 'denied')).toBe('/signin?returnTo=%2Froster&problem=denied');
+    expect(signInHref('//evil.example', 'failed')).toBe('/signin?problem=failed');
+    expect(loginHref('/', { fresh: true })).toBe('/api/auth/login?returnTo=%2F&fresh=1');
+    expect(loginHref('/', { fresh: false })).toBe('/api/auth/login?returnTo=%2F');
+  });
+
   it('names the request path header in lower case, as Headers stores it', () => {
     expect(REQUEST_PATH_HEADER).toBe(REQUEST_PATH_HEADER.toLowerCase());
   });

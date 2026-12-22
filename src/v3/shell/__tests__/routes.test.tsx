@@ -9,6 +9,7 @@ import V3Layout from '@/app/(v3)/layout';
 import SignInPage from '@/app/signin/page';
 import { metadata as rootMetadata } from '@/app/layout';
 import { resolveV3Gate } from '@/v3/signin/gate';
+import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE } from '@/v3/signin/signInFlow';
 import { RAIL_COOKIE } from '../railPreference';
 
 jest.mock('next/headers', () => ({ headers: jest.fn(), cookies: jest.fn() }));
@@ -30,6 +31,11 @@ const mockGate = jest.mocked(resolveV3Gate);
 const mockHeaders = jest.mocked(headers);
 const mockCookies = jest.mocked(cookies);
 const mockRedirect = jest.mocked(redirect);
+
+/** The cookies /signin reads. */
+function signInCookies(...names: string[]) {
+  mockCookies.mockResolvedValue({ has: (name: string) => names.includes(name) } as any);
+}
 
 function requestTo(path: string | null, rail?: string) {
   mockHeaders.mockResolvedValue(new Headers(path === null ? {} : { 'x-runsheet-path': path }) as any);
@@ -100,6 +106,65 @@ describe('(v3) layout gate', () => {
 });
 
 describe('/signin page', () => {
+  const replace = jest.fn();
+  const assign = jest.fn();
+  const realLocation = window.location;
+
+  beforeAll(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, assign, replace } });
+  });
+  afterAll(() => {
+    Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+  });
+  beforeEach(() => signInCookies());
+
+  async function land(params: { returnTo?: string | string[]; problem?: string | string[] } = {}) {
+    mockGate.mockResolvedValueOnce({ state: 'signedOut' });
+    return render(await SignInPage({ searchParams: Promise.resolve(params) }));
+  }
+
+  it.each([
+    ['a plain landing', {}, '/api/auth/login?returnTo=%2F'],
+    ['a deep link with a query', { returnTo: '/services/42?view=Band&x=1' }, '/api/auth/login?returnTo=%2Fservices%2F42%3Fview%3DBand%26x%3D1'],
+    ['an off-site return path', { returnTo: '//evil.example' }, '/api/auth/login?returnTo=%2F'],
+  ])('starts sign-in by itself for %s', async (_name, params, href) => {
+    await land(params);
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith(href);
+  });
+
+  it.each([
+    ['after Sign out', [SIGNED_OUT_COOKIE], {}, null],
+    ['after Sign out with an attempt cookie too', [SIGNED_OUT_COOKIE, ATTEMPT_COOKIE], {}, null],
+    ['with an attempt cookie', [ATTEMPT_COOKIE], {}, /^Sign-in did not finish\./],
+    ['after a refusal', [], { problem: 'denied' }, /^Your sign-in was refused\./],
+    ['after Sign out, then a refusal', [SIGNED_OUT_COOKIE, ATTEMPT_COOKIE], { problem: 'denied' }, /^Your sign-in was refused\./],
+    ['after Sign out, then a failure', [SIGNED_OUT_COOKIE, ATTEMPT_COOKIE], { problem: 'failed' }, /^Sign-in did not finish\./],
+    ['after a refusal, repeated parameter', [], { problem: ['denied', 'failed'] }, /^Your sign-in was refused\./],
+    ['after a failure', [], { problem: 'failed' }, /^Sign-in did not finish\./],
+    ['with an unknown problem', [], { problem: '<script>' }, /^Sign-in did not finish\./],
+  ])('shows the button and does not start %s', async (_name, jar, params, note) => {
+    signInCookies(...jar);
+    const { container } = await land(params);
+    expect(replace).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).not.toHaveAttribute('aria-busy');
+    if (note) expect(container.querySelector('.v3-note')).toHaveTextContent(note);
+    else expect(container.querySelector('.v3-note')).toBeNull();
+  });
+
+  it.each(['failed', 'ineligible'] as const)('never starts from the %s state', async (state) => {
+    mockGate.mockResolvedValueOnce({ state });
+    render(await SignInPage({ searchParams: Promise.resolve({}) }));
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('sends an allowed person on from a stale callback result', async () => {
+    mockGate.mockResolvedValueOnce(ALLOWED);
+    await expect(
+      SignInPage({ searchParams: Promise.resolve({ returnTo: '/roster', problem: 'failed' }) }),
+    ).rejects.toThrow('NEXT_REDIRECT: /roster');
+  });
+
   it('redirects someone already allowed to the safe return path', async () => {
     mockGate.mockResolvedValueOnce(ALLOWED);
     await expect(SignInPage({ searchParams: Promise.resolve({ returnTo: '/services/42' }) })).rejects.toThrow(
@@ -116,6 +181,7 @@ describe('/signin page', () => {
   });
 
   it('shows the signed-out state with one sign-in action', async () => {
+    signInCookies(SIGNED_OUT_COOKIE);
     mockGate.mockResolvedValueOnce({ state: 'signedOut' });
     render(await SignInPage({ searchParams: Promise.resolve({}) }));
     expect(screen.getByRole('heading', { level: 1, name: 'Sign in' })).toBeInTheDocument();
@@ -126,17 +192,10 @@ describe('/signin page', () => {
     [{ returnTo: '/services/42' }],
     [{ returnTo: ['/services/42', '/roster'] }],
   ])('hands the return path %j to the sign-in action', async (params) => {
-    const assign = jest.fn();
-    const realLocation = window.location;
-    Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, assign } });
-    try {
-      mockGate.mockResolvedValueOnce({ state: 'signedOut' });
-      render(await SignInPage({ searchParams: Promise.resolve(params) }));
-      screen.getByRole('button', { name: 'Sign in with Rock' }).click();
-      expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Fservices%2F42');
-    } finally {
-      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
-    }
+    signInCookies(SIGNED_OUT_COOKIE);
+    await land(params);
+    screen.getByRole('button', { name: 'Sign in with Rock' }).click();
+    expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Fservices%2F42');
   });
 
   it('shows the no-access state with the account email', async () => {
