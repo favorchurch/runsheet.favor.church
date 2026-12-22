@@ -53,7 +53,8 @@ describe('static bars (SPEC 14.20 S1, 14.21 T1)', () => {
     expect(declared('page-bar-h-row')).toBe('var(--touch) + var(--s4) + var(--s4) + 1px');
     // The title row and its padding, plus the 1px rule.
     expect(sum(declared('page-bar-h-row')) + 1).toBe(77);
-    // The padding in the sum is the bar's own.
+    // The row and the padding in the sum are the bar's own.
+    expect(rule(shellCss, '.v3 .v3-top-row')).toMatch(/min-height: var\(--touch\)/);
     expect(narrow).toMatch(/\.v3 \.v3-top \{[^}]*padding: var\(--s4\) max\([^;]*\) var\(--s4\);/);
     const short = [...shellCss.matchAll(/([^{}]+)\{([^{}]*--bar-h: var\(--page-bar-h-row\)[^{}]*)\}/g)];
     expect(short).toHaveLength(1);
