@@ -526,9 +526,9 @@ describe('rockGetScheduleOptions - campus scope', () => {
   it('fails closed when a multi-campus user picks a category with no resolvable campus', async () => {
     mockGetRockSession.mockResolvedValue(campusUser('MNL', 'BNE') as any);
 
-    expect(await rockGetScheduleOptions(700, '2026-10-04')).toEqual({ success: true, schedules: [] });
-    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [] });
-    expect(await rockGetScheduleOptions(undefined, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(await rockGetScheduleOptions(700, '2026-10-04')).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
+    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
+    expect(await rockGetScheduleOptions(undefined, '2026-10-04')).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
     expect(scheduleQueries).toEqual([]);
   });
 
@@ -591,7 +591,7 @@ describe('rockGetScheduleOptions - campus scope', () => {
       access: { runsheetCampuses: ['MNL', 'BNE'], runsheetEditCampuses: ['SEL'] },
     } as any);
 
-    expect(await rockGetScheduleOptions(700, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(await rockGetScheduleOptions(700, '2026-10-04')).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
     expect(scheduleQueries).toEqual([]);
   });
 
@@ -624,8 +624,8 @@ describe('rockGetScheduleOptions - campus scope', () => {
   it('fails closed on the top-level trees for a user holding all three campuses but not Global', async () => {
     mockGetRockSession.mockResolvedValue(campusUser('MNL', 'BNE', 'SEL') as any);
 
-    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [] });
-    expect(await rockGetScheduleOptions(undefined, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
+    expect(await rockGetScheduleOptions(undefined, '2026-10-04')).toEqual({ success: true, schedules: [], emptyReason: 'needs-single-campus' });
     expect(scheduleQueries).toEqual([]);
   });
 
@@ -634,5 +634,76 @@ describe('rockGetScheduleOptions - campus scope', () => {
 
     expect(await rockGetScheduleOptions(336, '2026-10-04')).toEqual({ success: true, schedules: [] });
     expect(scheduleQueries).toEqual([]);
+  });
+
+  it('says why a multi-campus caller gets an empty list, without querying schedules', async () => {
+    mockGetRockSession.mockResolvedValue(campusUser('MNL', 'BNE') as any);
+
+    const res = await rockGetScheduleOptions(700, '2026-10-04');
+
+    expect(JSON.stringify(res)).toBe('{"success":true,"schedules":[],"emptyReason":"needs-single-campus"}');
+    expect(mockRockGet.mock.calls.map((call) => call[0])).toEqual(['/Categories', '/Categories/700']);
+    expect(scheduleQueries).toEqual([]);
+  });
+
+  it('gives no emptyReason to a category marked with a campus outside the caller\'s view', async () => {
+    mockGetRockSession.mockResolvedValue({
+      rolesMap: { editor: ['true'] },
+      access: { runsheetCampuses: ['MNL', 'BNE'], runsheetEditCampuses: ['MNL', 'BNE'] },
+      contact: { campusId: 1 },
+    } as any);
+
+    expect(await rockGetScheduleOptions(436, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(await rockGetScheduleOptions(536, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(scheduleQueries).toEqual([]);
+  });
+
+  it('gives no emptyReason to a single-campus caller, marked or unmarked', async () => {
+    mockGetRockSession.mockResolvedValue(PERSONAS.BNE);
+    expect(await rockGetScheduleOptions(336, '2026-10-04')).toEqual({ success: true, schedules: [] });
+
+    mockGetRockSession.mockResolvedValue({
+      rolesMap: { editor: ['true'] },
+      access: { runsheetCampuses: ['BNE'], runsheetEditCampuses: ['BNE'] },
+      contact: { campusId: 3 },
+    } as any);
+    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(scheduleQueries).toEqual([]);
+  });
+
+  it('gives no emptyReason to a Global caller with an empty list', async () => {
+    mockGetRockSession.mockResolvedValue(PERSONAS.Global);
+    mockRockGet.mockImplementation(async (url: string) => {
+      if (url === '/Categories') return SCHEDULE_CATEGORIES as any;
+      if (url === '/Categories/50') return { Id: 50, Name: 'SUNDAY SERVICES' } as any;
+      return [] as any;
+    });
+
+    expect(await rockGetScheduleOptions(50, '2026-10-04')).toEqual({ success: true, schedules: [] });
+  });
+
+  it('gives no emptyReason on the Grow path for a multi-campus caller', async () => {
+    mockGetRockSession.mockResolvedValue({
+      rolesMap: { viewer: ['true'] },
+      access: { runsheetCampuses: ['BNE', 'SEL'], runsheetEditCampuses: [] },
+    } as any);
+
+    expect(await rockGetScheduleOptions(590, '2026-10-04')).toEqual({ success: true, schedules: [] });
+    expect(scheduleQueries).toEqual([]);
+  });
+
+  it('gives no emptyReason to an empty list when the category resolves to the caller\'s home campus', async () => {
+    mockGetRockSession.mockResolvedValue({
+      rolesMap: { editor: ['true'] },
+      access: { runsheetCampuses: ['MNL', 'BNE'], runsheetEditCampuses: ['MNL', 'BNE'] },
+      contact: { campusId: 1 },
+    } as any);
+    mockRockGet.mockImplementation(async (url: string) => {
+      if (url === '/Categories') return SCHEDULE_CATEGORIES as any;
+      if (url === '/Categories/336') return { Id: 336, Name: 'MNL | Sunday Service' } as any;
+      return [] as any;
+    });
+
+    expect(await rockGetScheduleOptions(336, '2026-10-04')).toEqual({ success: true, schedules: [] });
   });
 });

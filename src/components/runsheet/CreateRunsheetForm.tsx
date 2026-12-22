@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/server-actions/getRockContentChannelOptions';
-import { rockGetScheduleOptions, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
+import { rockGetScheduleOptions, ScheduleEmptyReason, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { buildGrowRunsheetTitle, GROW_CONTENT_CHANNEL_CATEGORY_ID, GROW_SCHEDULE_CATEGORY_ID } from '@/lib/growRunsheets';
@@ -123,6 +123,10 @@ export function titleCampusError(
     : 'You are not authorized to create runsheets for any campus.';
 }
 
+/** Shown under the schedule picker when the category is not tied to one campus. */
+export const SINGLE_CAMPUS_SCHEDULE_HINT =
+  "No schedules to show. This category isn't tied to one campus, and you have access to more than one. Pick a category for a single campus.";
+
 interface CreateRunsheetFormProps {
   runsheetCampuses?: string[];
   growOnly?: boolean;
@@ -140,6 +144,7 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
   const [schedules, setSchedules] = useState<ScheduleOption[]>([]);
   const [loadingOptions, setLoadingOptions] = useState(true);
   const [loadingSchedules, setLoadingSchedules] = useState(false);
+  const [scheduleEmptyReason, setScheduleEmptyReason] = useState<ScheduleEmptyReason | null>(null);
 
   const [selectedTypeId, setSelectedTypeId] = useState<number>(13);
   const [selectedCategoryId, setSelectedCategoryId] = useState<number | ''>('');
@@ -218,11 +223,13 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
 
     async function loadSchedules() {
       setLoadingSchedules(true);
+      setScheduleEmptyReason(null);
       try {
         const res = await rockGetScheduleOptions(Number(selectedCategoryId), date);
         if (cancelled) return;
         if (res.success && res.schedules) {
           setSchedules(res.schedules);
+          setScheduleEmptyReason(res.emptyReason ?? null);
           setSession((prevSession) => {
             const exists = res.schedules.some((s) => s.name === prevSession);
             if (exists) return prevSession;
@@ -566,6 +573,7 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
               className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-slate-900 focus:border-blue-600 focus:outline-none disabled:bg-slate-100"
               value={session}
               disabled={loadingSchedules}
+              aria-describedby={scheduleEmptyReason ? 'session-select-hint' : undefined}
               onChange={(e) => setSession(e.target.value)}
             >
               {loadingSchedules ? (
@@ -584,6 +592,11 @@ export function CreateRunsheetForm({ runsheetCampuses, growOnly, onCreated, onCa
                 </>
               )}
             </select>
+            {scheduleEmptyReason && (
+              <p id="session-select-hint" className="mt-1 text-xs text-slate-500">
+                {SINGLE_CAMPUS_SCHEDULE_HINT}
+              </p>
+            )}
           </div>
 
           {/* Date-wide batch creation */}

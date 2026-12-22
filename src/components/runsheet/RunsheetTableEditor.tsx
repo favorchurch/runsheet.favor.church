@@ -35,7 +35,7 @@ import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { rockSaveRunsheetItemsFromTable } from '@/server-actions/rockSaveRunsheetItemsFromTable';
 import { rockDeleteServiceRunsheet } from '@/server-actions/rockDeleteServiceRunsheet';
 import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/server-actions/getRockContentChannelOptions';
-import { rockGetScheduleOptions, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
+import { rockGetScheduleOptions, ScheduleEmptyReason, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
 import { rockDuplicateServiceRunsheet } from '@/server-actions/rockDuplicateServiceRunsheet';
 import type { RockRosterAssignmentsResult } from '@/server-actions/rockGetRosterAssignments';
 import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetDetails, RunsheetColumnMetadata } from '@/types/Runsheet';
@@ -54,7 +54,12 @@ function extractChannelDateLabel(name: string): string {
   const parts = name.split('//');
   return parts.length >= 2 ? parts[1].trim() : '';
 }
-import { filterCategoriesForCampuses, generateRunsheetTitle, titleCampusError } from './CreateRunsheetForm';
+import {
+  filterCategoriesForCampuses,
+  generateRunsheetTitle,
+  SINGLE_CAMPUS_SCHEDULE_HINT,
+  titleCampusError,
+} from './CreateRunsheetForm';
 import { CELL_ATTRIBUTE, RichTextCell } from './RichTextCell';
 import { RichTextContent } from './RichTextContent';
 import { RichTextToolbar } from './RichTextToolbar';
@@ -772,6 +777,7 @@ export function RunsheetTableEditor({
   const [duplicateError, setDuplicateError] = useState('');
   const [loadingDuplicateOptions, setLoadingDuplicateOptions] = useState(false);
   const [loadingDuplicateSchedules, setLoadingDuplicateSchedules] = useState(false);
+  const [duplicateEmptyReason, setDuplicateEmptyReason] = useState<ScheduleEmptyReason | null>(null);
 
   useEffect(() => {
     if (!showDuplicateModal) return;
@@ -815,11 +821,13 @@ export function RunsheetTableEditor({
 
     async function loadSchedules() {
       setLoadingDuplicateSchedules(true);
+      setDuplicateEmptyReason(null);
       try {
         const res = await rockGetScheduleOptions(Number(duplicateCategoryId), duplicateDate);
         if (cancelled) return;
         if (res.success && res.schedules) {
           setDuplicateSchedules(res.schedules);
+          setDuplicateEmptyReason(res.emptyReason ?? null);
           setDuplicateSession((prevSession) => {
             const exists = res.schedules.some((s) => s.name === prevSession);
             if (exists) return prevSession;
@@ -2866,6 +2874,7 @@ export function RunsheetTableEditor({
                     className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-slate-900 focus:border-slate-900 focus:outline-none disabled:bg-slate-100"
                     value={duplicateSession}
                     disabled={loadingDuplicateSchedules}
+                    aria-describedby={duplicateEmptyReason ? 'duplicate-session-hint' : undefined}
                     onChange={(e) => setDuplicateSession(e.target.value)}
                   >
                     {loadingDuplicateSchedules ? (
@@ -2884,6 +2893,11 @@ export function RunsheetTableEditor({
                       </>
                     )}
                   </select>
+                  {duplicateEmptyReason && (
+                    <p id="duplicate-session-hint" className="mt-1 text-[11px] text-slate-500">
+                      {SINGLE_CAMPUS_SCHEDULE_HINT}
+                    </p>
+                  )}
                 </div>
 
                 <div>

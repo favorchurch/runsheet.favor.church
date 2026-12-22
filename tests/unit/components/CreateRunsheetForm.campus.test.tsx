@@ -17,11 +17,13 @@ jest.mock('@/server-actions/rockCreateServiceRunsheet');
 jest.mock('react-hot-toast', () => ({ success: jest.fn(), error: jest.fn() }));
 
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import {
   CreateRunsheetForm,
   filterCategoriesForCampuses,
+  getNextSunday,
+  SINGLE_CAMPUS_SCHEDULE_HINT,
   titleCampusError,
 } from '@/components/runsheet/CreateRunsheetForm';
 import { getRockContentChannelOptions } from '@/server-actions/getRockContentChannelOptions';
@@ -162,5 +164,97 @@ describe('CreateRunsheetForm campus options', () => {
     render(<CreateRunsheetForm runsheetCampuses={['BNE']} />);
     await waitFor(() => expect(screen.getByRole('option', { name: 'BNE | SUNDAY SERVICES' })).toBeInTheDocument());
     expect(screen.queryByRole('option', { name: 'MNL | SUNDAY SERVICES' })).not.toBeInTheDocument();
+  });
+});
+
+describe('CreateRunsheetForm hint for a schedule list with no single campus', () => {
+  const SCHEDULE = { id: 564, name: 'MNL Crowne 9AM', categoryId: 417, timeLabel: '9AM' };
+  const EMPTY_FOR_CAMPUS = { success: true, schedules: [], emptyReason: 'needs-single-campus' };
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    (getRockContentChannelOptions as jest.Mock).mockResolvedValue({
+      success: true,
+      types: [{ id: 13, name: 'Service Runsheet' }],
+      categories,
+    });
+  });
+
+  async function renderForm() {
+    render(<CreateRunsheetForm runsheetCampuses={['MNL', 'BNE']} />);
+    await waitFor(() => expect(rockGetScheduleOptions).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it('shows the hint directly under the schedule select, linked with aria-describedby', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockResolvedValue(EMPTY_FOR_CAMPUS);
+    await renderForm();
+
+    const hint = await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+    const select = document.getElementById('session-select') as HTMLSelectElement;
+    expect(select.nextElementSibling).toBe(hint);
+    expect(select.getAttribute('aria-describedby')).toBe(hint.id);
+  });
+
+  it('clears the hint when the category changes to one that returns schedules', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (categoryId: number) =>
+      categoryId === 10 ? EMPTY_FOR_CAMPUS : { success: true, schedules: [SCHEDULE] },
+    );
+    await renderForm();
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(document.getElementById('category-select')!, { target: { value: '20' } });
+
+    expect(await screen.findByRole('option', { name: /MNL Crowne 9AM/ })).toBeInTheDocument();
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+    expect(document.getElementById('session-select')).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('clears the hint when the date changes to one that returns schedules', async () => {
+    const initialDate = getNextSunday();
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (_categoryId: number, date: string) =>
+      date === initialDate ? EMPTY_FOR_CAMPUS : { success: true, schedules: [SCHEDULE] },
+    );
+    await renderForm();
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(document.getElementById('date-input')!, { target: { value: '2099-01-04' } });
+
+    expect(await screen.findByRole('option', { name: /MNL Crowne 9AM/ })).toBeInTheDocument();
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+  });
+
+  it('hides the hint while the next category loads', async () => {
+    let finishLoad: (value: unknown) => void = () => undefined;
+    (rockGetScheduleOptions as jest.Mock).mockImplementation((categoryId: number) =>
+      categoryId === 10
+        ? Promise.resolve(EMPTY_FOR_CAMPUS)
+        : new Promise((resolve) => {
+            finishLoad = resolve;
+          }),
+    );
+    await renderForm();
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(document.getElementById('category-select')!, { target: { value: '20' } });
+
+    expect(await screen.findByRole('option', { name: 'Loading schedules...' })).toBeInTheDocument();
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+
+    await act(async () => finishLoad({ success: true, schedules: [SCHEDULE] }));
+    expect(await screen.findByRole('option', { name: /MNL Crowne 9AM/ })).toBeInTheDocument();
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+  });
+
+  it('shows no hint for an empty list without an emptyReason', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockResolvedValue({ success: true, schedules: [] });
+    await renderForm();
+
+    const select = document.getElementById('session-select') as HTMLSelectElement;
+    expect(Array.from(select.options).map((o) => o.value)).toEqual(['AM', 'PM', 'All Day']);
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+    expect(select).not.toHaveAttribute('aria-describedby');
   });
 });

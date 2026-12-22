@@ -32,6 +32,9 @@ export interface ScheduleOccurrenceOption {
   time: string;
 }
 
+/** Why an empty list needs an action from the caller, when it does. */
+export type ScheduleEmptyReason = 'needs-single-campus';
+
 export interface ScheduleOption {
   id: number;
   name: string;
@@ -103,6 +106,7 @@ export async function rockGetScheduleOptions(
   success: boolean;
   schedules: ScheduleOption[];
   error?: string;
+  emptyReason?: ScheduleEmptyReason;
 }> {
   try {
     const session = await getRockSession();
@@ -185,7 +189,13 @@ export async function rockGetScheduleOptions(
         const owner = scheduleCategoryCampus(id, parentById);
         return owner === null || !scopeCampuses.includes(owner);
       });
-      if (outOfScope) return { success: true, schedules: [] };
+      if (outOfScope) {
+        // A caller holding several campuses, with no campus for this category: say why the list is empty.
+        const needsSingleCampus = campus === null && scopeCampusCodes(session?.access?.runsheetCampuses).length > 1;
+        return needsSingleCampus
+          ? { success: true, schedules: [], emptyReason: 'needs-single-campus' }
+          : { success: true, schedules: [] };
+      }
     }
 
     const rawSchedules = (await rockGet('/Schedules', {

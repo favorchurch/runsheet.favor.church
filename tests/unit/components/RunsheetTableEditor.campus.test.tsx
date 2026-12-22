@@ -44,8 +44,9 @@ jest.mock('@/lib/richText', () => ({
 
 import '@testing-library/jest-dom';
 import React from 'react';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RunsheetTableEditor } from '@/components/runsheet/RunsheetTableEditor';
+import { SINGLE_CAMPUS_SCHEDULE_HINT } from '@/components/runsheet/CreateRunsheetForm';
 import { getRockContentChannelOptions } from '@/server-actions/getRockContentChannelOptions';
 import { rockGetScheduleOptions } from '@/server-actions/rockGetScheduleOptions';
 import { rockDuplicateServiceRunsheet } from '@/server-actions/rockDuplicateServiceRunsheet';
@@ -122,5 +123,91 @@ describe('RunsheetTableEditor duplicate campus scope', () => {
     renderEditor({ runsheetCampuses: [], growOnly: true });
     await openDuplicate();
     expect(categoryNames()).toEqual(['MNL | ALL EVENTS']);
+  });
+});
+
+describe('RunsheetTableEditor duplicate hint for a schedule list with no single campus', () => {
+  const SCHEDULE = { id: 564, name: 'MNL Crowne 9AM', categoryId: 417, timeLabel: '9AM' };
+  const EMPTY_FOR_CAMPUS = { success: true, schedules: [], emptyReason: 'needs-single-campus' };
+  // The channel name in renderEditor's default is August 9, 2026.
+  const CHANNEL_DATE = '2026-08-09';
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    jest.clearAllMocks();
+    (getRockContentChannelOptions as jest.Mock).mockResolvedValue({
+      success: true,
+      types: [{ id: 13, name: 'Service Runsheet' }],
+      categories,
+    });
+    (rockBulkSaveRunsheetItems as jest.Mock).mockResolvedValue({ success: true, results: [] });
+  });
+
+  function dialog() {
+    return screen.getByRole('heading', { name: /duplicate runsheet/i }).parentElement!;
+  }
+  function categorySelect() {
+    return dialog().querySelectorAll('select')[0] as HTMLSelectElement;
+  }
+  function scheduleSelect() {
+    return dialog().querySelectorAll('select')[1] as HTMLSelectElement;
+  }
+  function dateInput() {
+    return dialog().querySelector('input[type="date"]') as HTMLInputElement;
+  }
+
+  async function openWithSchedulesLoaded() {
+    renderEditor({ runsheetCampuses: ['ALL'] });
+    await openDuplicate();
+    await waitFor(() => expect(rockGetScheduleOptions).toHaveBeenCalled());
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  }
+
+  it('shows the hint directly under the target schedule select, linked with aria-describedby', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockResolvedValue(EMPTY_FOR_CAMPUS);
+    await openWithSchedulesLoaded();
+
+    const hint = await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+    expect(scheduleSelect().nextElementSibling).toBe(hint);
+    expect(scheduleSelect().getAttribute('aria-describedby')).toBe(hint.id);
+  });
+
+  it('clears the hint when the category changes to one that returns schedules', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (categoryId: number) =>
+      categoryId === 10 ? EMPTY_FOR_CAMPUS : { success: true, schedules: [SCHEDULE] },
+    );
+    await openWithSchedulesLoaded();
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(categorySelect(), { target: { value: '20' } });
+
+    await waitFor(() => expect(scheduleSelect().textContent).toContain('MNL Crowne 9AM'));
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+    expect(scheduleSelect()).not.toHaveAttribute('aria-describedby');
+  });
+
+  it('clears the hint when the date changes to one that returns schedules', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockImplementation(async (_categoryId: number, date: string) =>
+      date === CHANNEL_DATE ? EMPTY_FOR_CAMPUS : { success: true, schedules: [SCHEDULE] },
+    );
+    await openWithSchedulesLoaded();
+    expect(dateInput().value).toBe(CHANNEL_DATE);
+    await screen.findByText(SINGLE_CAMPUS_SCHEDULE_HINT);
+
+    fireEvent.change(dateInput(), { target: { value: '2026-08-16' } });
+
+    await waitFor(() => expect(scheduleSelect().textContent).toContain('MNL Crowne 9AM'));
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+  });
+
+  it('shows no hint for an empty list without an emptyReason', async () => {
+    (rockGetScheduleOptions as jest.Mock).mockResolvedValue({ success: true, schedules: [] });
+    await openWithSchedulesLoaded();
+
+    expect(Array.from(scheduleSelect().options).map((o) => o.value)).toEqual(['AM', 'PM', 'All Day']);
+    expect(screen.queryByText(SINGLE_CAMPUS_SCHEDULE_HINT)).not.toBeInTheDocument();
+    expect(scheduleSelect()).not.toHaveAttribute('aria-describedby');
   });
 });
