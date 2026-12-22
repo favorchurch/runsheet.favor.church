@@ -786,13 +786,33 @@ describe('the connected source', () => {
     );
   });
 
-  it('reports a conflict, a failed create and an unreadable runsheet as nothing saved', async () => {
+  it('does not say nothing changed, or save again, when a save may have reached the runsheet', async () => {
+    const unconfirmed = { status: 'failed', error: ROLE_UNCONFIRMED };
+    mockSaveField.mockResolvedValue(SAVED);
+    sheet([lead('Bea Cruz')]);
+    await source.saveTyped('Security Lead', 'add', 'Dana Cole');
+    mockSaveField.mockClear();
+    // The read still shows the old value, so a conflict here would be tried again on it.
+    mockSaveField.mockResolvedValue({ status: 'failed', reason: 'rock-error', error: 'x' });
+    await expect(source.saveTyped('Security Lead', 'add', 'Eli Tan')).resolves.toEqual(unconfirmed);
+    expect(mockSaveField).toHaveBeenCalledTimes(1);
+
+    sheet([]);
+    mockBulkSave.mockClear();
+    mockBulkSave.mockResolvedValue({ success: false, error: 'Some items failed to save' });
+    await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(unconfirmed);
+    expect(mockBulkSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a conflict, a refused save, a signed-out create and an unreadable runsheet as nothing saved', async () => {
     const refused = { status: 'failed', error: TYPED_ROLE_REFUSAL };
     sheet([{ id: 55, title: 'Roster: Security Lead', attributeValues: {} }]);
     mockSaveField.mockResolvedValue({ status: 'conflict' });
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(refused);
+    mockSaveField.mockResolvedValue({ status: 'failed', reason: 'unauthorized', error: 'x' });
+    await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(refused);
     sheet([]);
-    mockBulkSave.mockResolvedValue({ success: false });
+    mockBulkSave.mockResolvedValue({ success: false, status: 403 });
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(refused);
     mockDetails.mockResolvedValue({ success: false });
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(refused);

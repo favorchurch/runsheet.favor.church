@@ -12,7 +12,7 @@ import { planRosterSlots, type RosterOccupant } from '@/lib/rockRosterSlots';
 import { matchRockSchedule } from '@/lib/rockServiceSchedule';
 import { extractChannelDate } from '@/lib/runsheetDate';
 import { ROLE_UNCONFIRMED } from '@/lib/v3/keyRoles';
-import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
+import { RockHttpError, rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import {
   fetchRosterOccupants,
   fetchRosterScheduleMap,
@@ -67,21 +67,21 @@ const peopleOf = (occupants: RosterOccupant[]) => occupants.map((o) => ({ person
 
 /**
  * What became of a `change`, from the role as Rock shows it after the writes. `failed` means a request
- * failed on the way, `opening` that an occurrence was asked for. "Nothing was saved" needs the person to
- * hold every slot they held before (someone taken off one of two slots is neither removed nor as they
- * were) and no occurrence asked for, since Rock may now hold an empty one.
+ * failed on the way, `unsettled` that Rock may hold, or still be making, something this read cannot show.
+ * "Nothing was saved" needs Rock to be settled and the person to hold every slot they held before: someone
+ * taken off one of two slots is neither removed nor as they were.
  */
 function changeOutcome(
   change: RockRosterRoleChange,
   before: RosterOccupant[],
   after: RosterOccupant[],
-  { failed, opening }: { failed: boolean; opening: boolean },
+  { failed, unsettled }: { failed: boolean; unsettled: boolean },
 ): RockSyncRosterRoleResult {
   const slots = after.filter((o) => o.personId === change.personId).map((o) => o.attendanceId);
   if (slots.length > 0 === (change.op === 'add')) {
     return { success: true, people: peopleOf(after), ...(failed ? { unchanged: true } : {}) };
   }
-  const asBefore = !opening && before.every((o) => o.personId !== change.personId || slots.includes(o.attendanceId));
+  const asBefore = !unsettled && before.every((o) => o.personId !== change.personId || slots.includes(o.attendanceId));
   return asBefore ? fail(REJECTED) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
 }
 
@@ -97,8 +97,9 @@ function changeOutcome(
  * occupants read here, so a person another editor added a moment ago is never
  * touched. When a request fails after a `change` began writing, Rock is read
  * again and the result is what Rock shows; nothing is written to compensate. An
- * occurrence opened for an add that then failed is left in place, and the result
- * is unconfirmed rather than "nothing was saved".
+ * occurrence opened for an add that then failed is left in place. In that case, or
+ * when Rock had not finished answering the failed request, the result is
+ * unconfirmed rather than "nothing was saved".
  */
 export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promise<RockSyncRosterRoleResult> {
   const { channelName, roleTitle, change } = input;
@@ -225,11 +226,13 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
     try {
       const stopped = await write();
       if (stopped) throw new Error(stopped);
-      return changeOutcome(change, occupants, await readOccupants(), { failed: false, opening });
+      return changeOutcome(change, occupants, await readOccupants(), { failed: false, unsettled: opening });
     } catch (err) {
       console.error('Rock roster change failed after a write was sent:', err);
       const now = await readOccupants().catch(() => null);
-      return now ? changeOutcome(change, occupants, now, { failed: true, opening }) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
+      // A timeout, a lost connection or a gateway error can come back while Rock is still making the change.
+      const answered = err instanceof RockHttpError && err.status <= 500;
+      return now ? changeOutcome(change, occupants, now, { failed: true, unsettled: opening || !answered }) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
     }
   } catch (err) {
     console.error('Error writing Rock roster assignment:', err);

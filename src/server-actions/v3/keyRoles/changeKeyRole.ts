@@ -33,8 +33,9 @@ const NOT_ON_TEAM_MESSAGE = 'Only members of this role\'s Rock team can be added
  * editor changed the role a moment ago. Anything Rock does not apply (a refusal, an error, a read-back
  * that disagrees) is one refusal that says nothing changed. A change that may have reached Rock, and
  * that Rock cannot settle, says it is unconfirmed instead, and so does a failed add that asked Rock to
- * open an occurrence. `unlinked` means Rock does not roster this role here: nothing is written to Rock
- * and the UI saves the typed name on the runsheet through its existing save path.
+ * open an occurrence or that Rock had not finished answering. `unlinked` means Rock does not roster
+ * this role here: nothing is written to Rock and the UI saves the typed name on the runsheet through
+ * its existing save path.
  */
 export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleChangeResult> {
   const parsed = KeyRoleChangeInputSchema.safeParse(input);
