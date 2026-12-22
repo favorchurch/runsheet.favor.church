@@ -57,6 +57,7 @@ export type ActivityEditingProps = Pick<
   | 'renderBulk'
   | 'overlay'
   | 'onRowsChange'
+  | 'fieldSync'
   | 'initialEditingId'
   | 'renderEditor'
   | 'songs'
@@ -217,6 +218,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     rowSync,
     overlay,
     onRowsChange,
+    fieldSync: sync,
     songs,
     // Bulk edit on every width (SPEC 13.5).
     layout: mode,

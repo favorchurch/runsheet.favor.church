@@ -719,6 +719,7 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
         rowSync,
         overlay,
         onRowsChange,
+        fieldSync: engine,
         songs,
         // Bulk edit on every width (SPEC 13.5); the switch is in the workspace bar.
         layout,
