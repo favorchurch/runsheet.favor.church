@@ -1,12 +1,15 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
+import { OVERLAY_KEY } from '@/v3/ui/overlayHistory';
 import { KeyRolesSection } from '../KeyRoles';
 import { RolePicker } from '../RolePicker';
 import { connectKeyRoleSource } from '../rolePicker/connected';
-import { KeyRoleSourceContext, TYPED_ROLE_REFUSAL, type KeyRoleSource } from '../rolePicker/source';
+import { KeyRoleSourceContext, ROLE_UNCONFIRMED, TYPED_ROLE_REFUSAL, type KeyRoleSource } from '../rolePicker/source';
+import { ConnectedWorkspace } from '../ConnectedWorkspace';
+import { fixturePlan } from '../fixtures/data';
 
 const mockGetTeam = jest.fn();
 const mockChange = jest.fn();
@@ -19,6 +22,22 @@ jest.mock('@/server-actions/rockGetRunsheetDetails', () => ({ rockGetRunsheetDet
 jest.mock('@/server-actions/v3/plan/saveField', () => ({ saveField: (...a: unknown[]) => mockSaveField(...a) }));
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems', () => ({ rockBulkSaveRunsheetItems: (...a: unknown[]) => mockBulkSave(...a) }));
 jest.mock('@/server-actions/searchRockPeople', () => ({ searchRockPeople: jest.fn() }));
+// The real route, without the parts that need a server.
+const mockRouter = { refresh: jest.fn(), push: jest.fn(), replace: jest.fn() };
+jest.mock('next/navigation', () => ({ useRouter: () => mockRouter, usePathname: () => '/services/2291' }));
+jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
+jest.mock('@/server-actions/v3/plan/activities', () => ({
+  addActivity: jest.fn(),
+  moveActivity: jest.fn(),
+  duplicateActivity: jest.fn(),
+  deleteActivity: jest.fn(),
+  restoreActivity: jest.fn(),
+}));
+const mockQuiet = { toast: null, others: [], changes: undefined, editing: {} };
+jest.mock('@/v3/awareness', () => ({ PresenceAvatars: () => null, useServiceUpdates: () => mockQuiet }));
+jest.mock('@/v3/awareness/client', () => ({ awarenessClient: {} }));
+jest.mock('@/v3/history', () => ({ VersionHistory: () => null }));
+jest.mock('@/v3/history/client', () => ({ historyClient: {} }));
 
 const ANA = { personId: 1, name: 'Ana Lopez' };
 const PAOLO = { personId: 2, name: 'Paolo Reyes' };
@@ -28,9 +47,12 @@ const TEAM_URL = 'https://rock.example.org/GroupScheduler/19095';
 const LINKED: PlanKeyRole = { role: 'Worship Leaders', state: 'linked', value: 'Ana Lopez', rosterUrl: TEAM_URL };
 const TYPED: PlanKeyRole = { role: 'Worship Leaders', state: 'not-linked', value: 'Dan Whitaker' };
 
-/** Rock with Ana on the role, applying each change. */
-function rock(over: Partial<KeyRoleSource> = {}) {
+type SourceMocks = { [K in keyof KeyRoleSource]: jest.Mock<ReturnType<KeyRoleSource[K]>, Parameters<KeyRoleSource[K]>> };
+
+/** Rock with Ana on the role, applying each change; the runsheet with Dan typed on it. */
+function rock(over: Partial<KeyRoleSource> = {}): SourceMocks {
   let on: KeyRolePerson[] = [ANA];
+  let names = ['Dan Whitaker'];
   return {
     readTeam: jest.fn<ReturnType<KeyRoleSource['readTeam']>, [string]>(async (role) => ({ status: 'ok', roleTitle: role, onRole: on, members: TEAM })),
     change: jest.fn<ReturnType<KeyRoleSource['change']>, Parameters<KeyRoleSource['change']>>(async (_role, op, person) => {
@@ -38,12 +60,12 @@ function rock(over: Partial<KeyRoleSource> = {}) {
       return { status: 'saved', people: on };
     }),
     searchPeople: jest.fn(async () => ['Dana Cole']),
-    saveTyped: jest.fn<ReturnType<KeyRoleSource['saveTyped']>, Parameters<KeyRoleSource['saveTyped']>>(async (_role, op, name) => ({
-      status: 'saved',
-      names: op === 'add' ? ['Dan Whitaker', name] : [],
-    })),
+    saveTyped: jest.fn<ReturnType<KeyRoleSource['saveTyped']>, Parameters<KeyRoleSource['saveTyped']>>(async (_role, op, name) => {
+      names = op === 'add' ? [...names, name] : names.filter((n) => n !== name);
+      return { status: 'saved', names };
+    }),
     ...over,
-  };
+  } as SourceMocks;
 }
 
 function setup(source: KeyRoleSource, role: PlanKeyRole = LINKED) {
@@ -65,6 +87,8 @@ async function openPicker(source: KeyRoleSource, role?: PlanKeyRole) {
   const dialog = screen.getByRole('dialog', { name: 'Worship Leaders' });
   return { ...view, dialog, field: within(dialog).getByRole('textbox') };
 }
+/** A closing picker steps back over its history entry a moment later; jsdom drops that step if a new entry comes first. */
+const settle = () => waitFor(() => expect(window.history.state?.[OVERLAY_KEY]).toBeUndefined(), { timeout: 10_000 });
 const press = (el: HTMLElement) => act(async () => void fireEvent.click(el));
 const type = (field: HTMLElement, value: string) => act(async () => void fireEvent.change(field, { target: { value } }));
 const enter = (field: HTMLElement) => act(async () => void fireEvent.keyDown(field, { key: 'Enter' }));
@@ -82,6 +106,11 @@ const realMatchMedia = window.matchMedia;
 beforeEach(() => {
   jest.clearAllMocks();
   width(1440);
+});
+// A picker still open steps back over its history entry as it unmounts: that ends before the next test.
+afterEach(async () => {
+  cleanup();
+  await settle();
 });
 afterAll(() => {
   window.matchMedia = realMatchMedia;
@@ -183,6 +212,60 @@ describe('role picker on a Rock-linked role', () => {
     await press(within(dialog).getByRole('button', { name: 'Tess Navarro-Villaseñor' }));
     expect(onChange).toHaveBeenCalledTimes(1);
     expect(dialog).toHaveTextContent('Rock did not save this. Nothing changed.');
+
+    // A removal that reached Rock is a removal, not a refusal.
+    source.change.mockImplementationOnce(async (...args) => {
+      await apply(...args);
+      throw new Error('network');
+    });
+    await press(within(dialog).getByRole('button', { name: /^Remove Ana Lopez/ }));
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Paolo Reyes');
+  });
+
+  it('does not claim nothing changed when Rock cannot say what happened', async () => {
+    const source = rock();
+    const { dialog, onChange } = await openPicker(source);
+    source.change.mockRejectedValueOnce(new Error('network'));
+    source.readTeam.mockRejectedValueOnce(new Error('network'));
+    await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
+    expect(dialog).toHaveTextContent(ROLE_UNCONFIRMED);
+    expect(dialog).not.toHaveTextContent('Nothing changed');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('keeps a change saved while the picker was closed and opened again', async () => {
+    let finish = () => undefined as void;
+    let answer = () => undefined as void;
+    const source = rock();
+    const apply = source.change.getMockImplementation()!;
+    source.change.mockImplementationOnce(async (...args) => {
+      await new Promise<void>((resolve) => (finish = resolve));
+      return apply(...args);
+    });
+    const { cell, dialog, onChange } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
+    await press(cell);
+    await settle();
+    // The second read left before the change landed, and answers after it with the old people.
+    source.readTeam.mockImplementationOnce(async (role) => {
+      await new Promise<void>((resolve) => (answer = resolve));
+      return { status: 'ok', roleTitle: role, onRole: [ANA], members: TEAM };
+    });
+    await press(cell);
+    await act(async () => finish());
+    await act(async () => answer());
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes');
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Remove Paolo Reyes/ })).toBeInTheDocument();
+  });
+
+  it('saves nothing and says so when the route gives no source', async () => {
+    render(
+      <div className="v3">
+        <RolePicker role={LINKED} variant="inline" onChange={jest.fn()} />
+      </div>,
+    );
+    await press(screen.getByRole('button', { name: /^Worship Leaders: / }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not read this team from Rock.');
   });
 
   it('waits for the team before anyone can be removed, and shows a read that failed', async () => {
@@ -230,6 +313,7 @@ describe('closing the role picker', () => {
     closed();
     expect(under).not.toHaveBeenCalled();
     expect(cell).toHaveFocus();
+    await settle();
 
     await press(cell);
     await press(cell);
@@ -242,12 +326,13 @@ describe('closing the role picker', () => {
     fireEvent.mouseDown(document.body);
     closed();
     await waitFor(() => expect(cell).toHaveFocus());
+    await settle();
 
     await press(cell);
     const other = screen.getByRole('button', { name: 'Elsewhere' });
     fireEvent.mouseDown(other);
     other.focus();
-    await act(async () => new Promise((resolve) => setTimeout(resolve, 5)));
+    await settle();
     closed();
     expect(other).toHaveFocus();
   });
@@ -273,6 +358,8 @@ describe('role picker on a role Rock does not roster', () => {
     expect(dialog).toHaveTextContent('Saved on the runsheet only.');
     await type(field, 'D');
     expect(within(dialog).queryByRole('button', { name: /^Add/ })).not.toBeInTheDocument();
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 300)));
+    expect(source.searchPeople).not.toHaveBeenCalled();
     await type(field, 'Dana');
     expect(within(dialog).getByRole('button', { name: 'Add “Dana”' })).toBeInTheDocument();
     expect(await within(dialog).findByRole('button', { name: 'Dana Cole' })).toBeInTheDocument();
@@ -282,6 +369,43 @@ describe('role picker on a role Rock does not roster', () => {
     expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Dan Whitaker, Dana');
     await press(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(source.saveTyped).toHaveBeenLastCalledWith('Worship Leaders', 'remove', 'Dana');
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Dan Whitaker');
+  });
+
+  it('stores a name with a comma as one person, so Undo finds it', async () => {
+    const source = rock({ searchPeople: jest.fn(async () => ['Juan Cruz, Jr.']) });
+    const { dialog, field, onChange } = await openPicker(source, TYPED);
+    await type(field, 'Juan');
+    await press(await within(dialog).findByRole('button', { name: 'Juan Cruz, Jr.' }));
+    expect(source.saveTyped).toHaveBeenLastCalledWith('Worship Leaders', 'add', 'Juan Cruz Jr.');
+    await press(within(dialog).getByRole('button', { name: 'Undo' }));
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Dan Whitaker');
+  });
+
+  it('keeps the value when the runsheet refuses or its answer is lost', async () => {
+    const source = rock();
+    const { dialog, field, onChange } = await openPicker(source, TYPED);
+    source.saveTyped.mockResolvedValueOnce({ status: 'failed', error: TYPED_ROLE_REFUSAL });
+    await type(field, 'Dana');
+    await enter(field);
+    expect(dialog).toHaveTextContent(TYPED_ROLE_REFUSAL);
+    source.saveTyped.mockRejectedValueOnce(new Error('network'));
+    await type(field, 'Dana');
+    await enter(field);
+    expect(dialog).toHaveTextContent(ROLE_UNCONFIRMED);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button', { name: /^Remove / })).toHaveLength(1);
+  });
+
+  it('saves on the runsheet when Rock answers a change with "not linked"', async () => {
+    const source = rock();
+    source.change.mockResolvedValueOnce({ status: 'unlinked' });
+    const { dialog, onChange } = await openPicker(source);
+    await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
+    expect(source.saveTyped).toHaveBeenCalledWith('Worship Leaders', 'add', 'Paolo Reyes');
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Dan Whitaker, Paolo Reyes');
+    expect(dialog).toHaveTextContent('Saved on the runsheet only.');
   });
 
   it('turns to typed names when Rock answers that the role is not linked', async () => {
@@ -312,9 +436,16 @@ describe('who gets a picker', () => {
 });
 
 describe('the connected source', () => {
-  const source = connectKeyRoleSource(2291);
-  const PERSON_COLUMN = { id: 7, key: 'PLATFORM', name: 'Platform', fieldTypeId: 18 };
-  const sheet = (items: unknown[]) => mockDetails.mockResolvedValue({ success: true, data: { columns: [PERSON_COLUMN], items } });
+  let source: KeyRoleSource;
+  beforeEach(() => {
+    source = connectKeyRoleSource(2291);
+  });
+  const COLUMNS = [
+    { id: 6, key: 'LIGHTING', name: 'Lighting', fieldTypeId: 1 },
+    { id: 7, key: 'PLATFORM', name: 'Platform', fieldTypeId: 18 },
+  ];
+  const sheet = (items: unknown[]) => mockDetails.mockResolvedValue({ success: true, data: { columns: COLUMNS, items } });
+  const lead = (value: string) => ({ id: 55, title: 'Roster: Security Lead', attributeValues: { PLATFORM: value } });
 
   it('reads and changes a role by its runsheet title', async () => {
     await source.readTeam('Security Lead');
@@ -329,6 +460,26 @@ describe('the connected source', () => {
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole'] });
     expect(mockSaveField).toHaveBeenCalledWith({ channelId: 2291, itemId: 55, field: 'PLATFORM', baseValue: 'Bea Cruz', value: 'Bea Cruz, Dana Cole' });
     expect(mockBulkSave).not.toHaveBeenCalled();
+  });
+
+  it('removes a typed name, and writes nothing when there is no row to remove it from', async () => {
+    mockSaveField.mockResolvedValue({ status: 'saved' });
+    sheet([lead('Bea Cruz, Dana Cole')]);
+    await expect(source.saveTyped('Security Lead', 'remove', 'Bea Cruz')).resolves.toEqual({ status: 'saved', names: ['Dana Cole'] });
+    expect(mockSaveField).toHaveBeenLastCalledWith(expect.objectContaining({ field: 'PLATFORM', value: 'Dana Cole' }));
+    mockSaveField.mockClear();
+    sheet([]);
+    await expect(source.saveTyped('Security Lead', 'remove', 'Bea Cruz')).resolves.toEqual({ status: 'saved', names: [] });
+    expect(mockSaveField).not.toHaveBeenCalled();
+    expect(mockBulkSave).not.toHaveBeenCalled();
+  });
+
+  it('keeps the name just added when Rock still reads back the old value', async () => {
+    mockSaveField.mockResolvedValue({ status: 'saved' });
+    sheet([lead('Bea Cruz')]);
+    await source.saveTyped('Security Lead', 'add', 'Dana Cole');
+    await expect(source.saveTyped('Security Lead', 'add', 'Eli Tan')).resolves.toEqual({ status: 'saved', names: ['Bea Cruz', 'Dana Cole', 'Eli Tan'] });
+    expect(mockSaveField).toHaveBeenLastCalledWith(expect.objectContaining({ baseValue: 'Bea Cruz, Dana Cole', value: 'Bea Cruz, Dana Cole, Eli Tan' }));
   });
 
   it('creates the role row the first time, in role order', async () => {
@@ -352,5 +503,44 @@ describe('the connected source', () => {
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(refused);
     mockDetails.mockResolvedValue({ success: false });
     await expect(source.saveTyped('Security Lead', 'add', 'Dana Cole')).resolves.toEqual(refused);
+  });
+});
+
+describe('on the real route', () => {
+  const PLAN = fixturePlan({ canEdit: true });
+  const route = (plan = PLAN) => (
+    <ConnectedWorkspace
+      plan={plan}
+      title="Sunday Service"
+      sub="Manila"
+      songs={{}}
+      schedule={{ dateKey: '2026-12-20', timeZone: 'Asia/Manila', campusName: 'Manila' }}
+      clock={{ dateKey: '2026-12-13', minutes: 587 }}
+    />
+  );
+  const roles = () => within(screen.getByRole('region', { name: 'Key roles' }));
+
+  it('reads and saves a role through Rock, shows it at once and reloads the plan', async () => {
+    mockGetTeam.mockResolvedValue({ status: 'ok', roleTitle: '', onRole: [], members: TEAM });
+    mockChange.mockImplementation(async ({ personId }: { personId: number }) => ({ status: 'saved', people: TEAM.filter((p) => p.personId === personId) }));
+    const { rerender } = render(route());
+    for (const [role, person] of [['Security Lead', PAOLO], ['Assistant Service Producers', TESS]] as const) {
+      await press(roles().getByRole('button', { name: `${role}: Unfilled. Change` }));
+      await press(await within(screen.getByRole('dialog', { name: role })).findByRole('button', { name: person.name }));
+      await waitFor(() => expect(roles().getByRole('button', { name: `${role}: ${person.name}. Change` })).toBeInTheDocument());
+      expect(mockChange).toHaveBeenLastCalledWith({ channelId: PLAN.channelId, roleTitle: `Roster: ${role}`, op: 'add', personId: person.personId });
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+      await settle();
+    }
+    expect(mockRouter.refresh).toHaveBeenCalledTimes(2);
+    // The first role is still shown after the second save, until a reloaded plan speaks for both.
+    expect(roles().getByRole('button', { name: 'Security Lead: Paolo Reyes. Change' })).toBeInTheDocument();
+    rerender(route({ ...PLAN }));
+    expect(roles().getByRole('button', { name: 'Security Lead: Unfilled. Change' })).toBeInTheDocument();
+  });
+
+  it('gives a viewer no picker', () => {
+    render(route(fixturePlan({ canEdit: false })));
+    expect(roles().queryByRole('button')).not.toBeInTheDocument();
   });
 });

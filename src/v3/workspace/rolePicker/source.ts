@@ -3,6 +3,7 @@
 import { createContext } from 'react';
 import {
   KEY_ROLE_REFUSAL,
+  KEY_ROLE_TEAM_UNREADABLE,
   type KeyRoleChangeOp,
   type KeyRoleChangeResult,
   type KeyRolePerson,
@@ -22,6 +23,8 @@ export interface KeyRoleSource {
 export type TypedRoleResult = { status: 'saved'; names: string[] } | { status: 'failed'; error: string };
 
 export const TYPED_ROLE_REFUSAL = 'The runsheet did not save this. Nothing changed.';
+/** The answer to a change was lost and nothing could say what happened to it. */
+export const ROLE_UNCONFIRMED = 'Could not confirm this change. Open the role again to check.';
 
 /** Given by the route, so the layers between it and the roles do not pass it along. */
 export const KeyRoleSourceContext = createContext<KeyRoleSource | null>(null);
@@ -31,10 +34,23 @@ export function splitNames(value: string): string[] {
   return value.split(/[,;\n]/).map((name) => name.trim()).filter(Boolean);
 }
 
+/** A name as a role value can hold it: "Juan Cruz, Jr." would read back as two people. */
+export function storableName(name: string): string {
+  return splitNames(name).join(' ').replace(/\s+/g, ' ');
+}
+
 export function applyTypedName(names: readonly string[], op: KeyRoleChangeOp, name: string): string[] {
   if (op === 'remove') return names.filter((n) => n !== name);
   return names.includes(name) ? [...names] : [...names, name];
 }
+
+/** With no source given nothing can be read or saved, and the picker says so rather than pretending. */
+export const NO_KEY_ROLE_SOURCE: KeyRoleSource = {
+  readTeam: async () => ({ status: 'failed', reason: 'rock-error', error: KEY_ROLE_TEAM_UNREADABLE }),
+  change: async () => ({ status: 'failed', reason: 'rock-error', error: KEY_ROLE_REFUSAL }),
+  searchPeople: async () => [],
+  saveTyped: async () => ({ status: 'failed', error: TYPED_ROLE_REFUSAL }),
+};
 
 /** A source over a fixed list of names: every change is accepted at once and nothing leaves the browser. */
 export function localKeyRoleSource(members: readonly string[], value: string): KeyRoleSource {
@@ -66,5 +82,3 @@ export function matchesName(name: string, query: string): boolean {
 export function sameName(a: string, b: string): boolean {
   return fold(a) === fold(b);
 }
-
-export { KEY_ROLE_REFUSAL };

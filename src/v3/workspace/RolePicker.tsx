@@ -8,7 +8,7 @@ import { cx, getTabbable, Spinner } from '@/v3/ui';
 import { useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { enterPanel, enterPopover, enterScrim, exitPanel, exitPopover, ghostOut, isWideViewport, uiMotion } from '@/v3/ui/uiMotion';
 import { isRoleFilled } from './model';
-import { KeyRoleSourceContext, localKeyRoleSource, splitNames } from './rolePicker/source';
+import { KeyRoleSourceContext, NO_KEY_ROLE_SOURCE, localKeyRoleSource, splitNames } from './rolePicker/source';
 import { useRolePicker, type RolePerson } from './rolePicker/useRolePicker';
 
 const GAP = 4;
@@ -22,7 +22,7 @@ export interface RolePickerProps {
   variant: 'cell' | 'inline';
   /** The role's names after a change was saved. */
   onChange: (role: string, value: string) => void;
-  /** The team when no KeyRoleSourceContext is given. */
+  /** A fixed team, changed in the browser only, when no KeyRoleSourceContext is given (fixtures). */
   options?: readonly string[];
 }
 
@@ -63,7 +63,7 @@ function placeSheet(sheet: HTMLElement) {
  */
 export function RolePicker({ role, variant, onChange, options }: RolePickerProps) {
   const given = useContext(KeyRoleSourceContext);
-  const local = useMemo(() => localKeyRoleSource(options ?? [], role.value), [options, role.value]);
+  const local = useMemo(() => (options ? localKeyRoleSource(options, role.value) : NO_KEY_ROLE_SOURCE), [options, role.value]);
   const [open, setOpen] = useState(false);
   const [wide, setWide] = useState(true);
   const [layer, setLayer] = useState<Element | null>(null);
@@ -156,6 +156,11 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
     };
     const onMove = () => placeRef.current();
     const onResize = () => {
+      // The Timeline shows a role in its column or in its disclosure by width: the cell may be gone.
+      if (triggerRef.current?.getClientRects().length === 0) {
+        setOpen(false);
+        return;
+      }
       setWide(isWideViewport());
       onMove();
     };

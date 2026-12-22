@@ -9,7 +9,13 @@ const rosterTitle = (role: string) => `Roster: ${role}`;
  * Adds or removes one name in the runsheet's own `Roster: <role>` row, the row the classic runsheet
  * types unlinked roles into. The row is read fresh, so another editor's names are kept.
  */
-async function saveTypedRole(channelId: number, role: string, op: KeyRoleChangeOp, name: string): Promise<TypedRoleResult> {
+async function saveTypedRole(
+  channelId: number,
+  written: Map<string, { from: string; to: string }>,
+  role: string,
+  op: KeyRoleChangeOp,
+  name: string,
+): Promise<TypedRoleResult> {
   const failed: TypedRoleResult = { status: 'failed', error: TYPED_ROLE_REFUSAL };
   const [{ rockGetRunsheetDetails }, { isPersonColumn }, { VITAL_ROLES }, { isRestrictedColumn }] = await Promise.all([
     import('@/server-actions/rockGetRunsheetDetails'),
@@ -27,14 +33,20 @@ async function saveTypedRole(channelId: number, role: string, op: KeyRoleChangeO
 
   const title = rosterTitle(role);
   const row = details.data.items.find((item) => item.title === title);
-  const before = row?.attributeValues?.[key] ?? '';
+  const read = row?.attributeValues?.[key] ?? '';
+  // Rock's readable text of a person cell can lag the value just written. A read that still shows what
+  // this picker replaced is that lag; were it not, the save below would be refused as a conflict.
+  const mine = written.get(role);
+  const before = mine && mine.from === read ? mine.to : read;
   const names = applyTypedName(splitNames(before), op, name);
   const value = names.join(', ');
 
   if (row && typeof row.id === 'number') {
     const { saveField } = await import('@/server-actions/v3/plan/saveField');
     const result = await saveField({ channelId, itemId: row.id, field: key, baseValue: before, value });
-    return result.status === 'saved' ? { status: 'saved', names } : failed;
+    if (result.status !== 'saved') return failed;
+    written.set(role, { from: read, to: value });
+    return { status: 'saved', names };
   }
   if (names.length === 0) return { status: 'saved', names };
   const { rockBulkSaveRunsheetItems } = await import('@/server-actions/rockBulkSaveRunsheetItems');
@@ -58,6 +70,7 @@ async function saveTypedRole(channelId: number, role: string, op: KeyRoleChangeO
 
 /** The picker on a real runsheet. Every action authorizes the caller on the server and loads on first use. */
 export function connectKeyRoleSource(channelId: number): KeyRoleSource {
+  const written = new Map<string, { from: string; to: string }>();
   return {
     readTeam: async (role) => {
       const { getKeyRoleTeam } = await import('@/server-actions/v3/keyRoles/getKeyRoleTeam');
@@ -71,6 +84,6 @@ export function connectKeyRoleSource(channelId: number): KeyRoleSource {
       const { searchRockPeople } = await import('@/server-actions/searchRockPeople');
       return [...new Set((await searchRockPeople(query)).map((person) => person.name))];
     },
-    saveTyped: (role, op, name) => saveTypedRole(channelId, role, op, name),
+    saveTyped: (role, op, name) => saveTypedRole(channelId, written, role, op, name),
   };
 }

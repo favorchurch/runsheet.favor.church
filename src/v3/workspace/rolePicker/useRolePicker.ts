@@ -1,14 +1,14 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyRoleChangeOp, KeyRolePerson } from '@/lib/v3/keyRoles';
+import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE, type KeyRoleChangeOp, type KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
 import {
-  KEY_ROLE_REFUSAL,
-  TYPED_ROLE_REFUSAL,
+  ROLE_UNCONFIRMED,
   matchesName,
   sameName,
   splitNames,
+  storableName,
   type KeyRoleSource,
 } from './source';
 
@@ -92,7 +92,7 @@ export function useRolePicker({
         }
       },
       () => {
-        if (!left) setTeam({ status: 'unreadable', error: 'Could not read this team from Rock.' });
+        if (!left) setTeam({ status: 'unreadable', error: KEY_ROLE_TEAM_UNREADABLE });
       },
     );
     return () => {
@@ -123,10 +123,10 @@ export function useRolePicker({
   const saveTyped = useCallback(
     async (op: KeyRoleChangeOp, name: string): Promise<Outcome> => {
       try {
-        const result = await latest.current.source.saveTyped(roleName, op, name);
+        const result = await latest.current.source.saveTyped(roleName, op, storableName(name));
         return result.status === 'saved' ? { people: typedPeople(result.names) } : { error: result.error };
       } catch {
-        return { error: TYPED_ROLE_REFUSAL };
+        return { error: ROLE_UNCONFIRMED };
       }
     },
     [roleName],
@@ -144,7 +144,8 @@ export function useRolePicker({
       } catch {
         // The answer was lost, not necessarily the change: Rock says which.
         const now = await rock.readTeam(roleName).catch(() => null);
-        const applied = now?.status === 'ok' && now.onRole.some((p) => p.personId === person.personId) === (op === 'add');
+        if (now?.status !== 'ok') return { error: ROLE_UNCONFIRMED };
+        const applied = now.onRole.some((p) => p.personId === person.personId) === (op === 'add');
         return applied ? { people: now.onRole } : { error: KEY_ROLE_REFUSAL };
       }
     },
@@ -178,8 +179,7 @@ export function useRolePicker({
   const isOn = (person: RolePerson) =>
     shown.some((p) => (p.personId !== undefined && person.personId !== undefined ? p.personId === person.personId : p.name === person.name));
 
-  // A typed name keeps clear of the separators the stored value uses.
-  const typedName = search.replace(/[,;\s]+/g, ' ').trim();
+  const typedName = storableName(search);
   const pool: RolePerson[] =
     team.status === 'ready'
       ? team.members.filter((p) => matchesName(p.name, search))
