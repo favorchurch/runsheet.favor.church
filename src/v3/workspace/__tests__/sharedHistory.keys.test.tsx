@@ -13,8 +13,8 @@ jest.mock('@/v3/editor/styles', () => ({}));
 setupHistoryTests();
 
 describe('the keys in the Timeline', () => {
-  const retitled = async () => {
-    const harness = timeline();
+  const retitled = async (props: Parameters<typeof timeline>[0] = {}) => {
+    const harness = timeline(props);
     openEditor('Sermon');
     retype('Title', 'Message');
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -51,10 +51,17 @@ describe('the keys in the Timeline', () => {
 
   it('work beside the editor from 1180, outside its text fields', async () => {
     wide();
-    await retitled();
+    await retitled({ services: { searchPeople: async () => [], searchSongs: async () => [] } });
     openEditor('MC1');
     expect(await key(field('Title'))).toBe(true);
+    expect(await key(field('Detail'))).toBe(true);
+    fireEvent.click(within(editor()).getByRole('button', { name: 'Add song' }));
+    const search = within(editor()).getByRole('searchbox', { name: 'Search the song library' });
+    expect(await key(search)).toBe(true);
+    // While the search popover is open the keys are not for the history, wherever they land.
+    expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(true);
     expect(row('Message')).toBeInTheDocument();
+    fireEvent.keyDown(search, { key: 'Escape' });
     expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(false);
     expect(row('Sermon')).toBeInTheDocument();
   });
