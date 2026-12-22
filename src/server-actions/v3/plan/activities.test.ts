@@ -785,6 +785,32 @@ describe('activity actions', () => {
       },
     );
 
+    it.each(['before', 'after'])(
+      'takes out the row it made when a field save gets no answer %s Rock stored it, and the same key makes one whole activity',
+      async (when) => {
+        const store = configureStore();
+        const { deleted, restore } = await deleteWorship();
+        fakeRock.post = async (url, body) => {
+          if (url !== '/AttributeValues' || body.AttributeId !== 10266) return post(url, body);
+          if (when === 'after') await post(url, body);
+          throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        };
+
+        expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+        expect(worships()).toEqual([]);
+        expect(restoredEntries(store)).toHaveLength(0);
+        fakeRock.post = post;
+        const again = await restore();
+
+        expect(again).toMatchObject({ status: 'saved' });
+        const { itemId } = again as { itemId: number };
+        expect(worships().map((item) => item.Id)).toEqual([itemId]);
+        expect(rowCount()).toBe(3);
+        expect(activity(itemId)).toEqual(deleted);
+        expect(restoredEntries(store)).toHaveLength(1);
+      },
+    );
+
     it.each(['a row it just made', 'a row an earlier call left'])(
       'answers failed, and keeps the row, when the done mark and the read after it both fail on %s',
       async (which) => {
