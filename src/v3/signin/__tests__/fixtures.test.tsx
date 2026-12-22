@@ -5,6 +5,7 @@ import '@testing-library/jest-dom';
 import fs from 'fs';
 import path from 'path';
 import { render, screen } from '@testing-library/react';
+import { shellFixtures } from '@/v3/shell/fixtures';
 import * as fixtures from '../fixtures';
 
 jest.mock('../signin.css', () => ({}));
@@ -36,6 +37,30 @@ describe('sign-in fixtures', () => {
 
     render(<fixtures.SignInNoAccess />);
     expect(screen.getByRole('heading', { level: 1, name: 'No Runsheet Studio access' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['denied', fixtures.SignInDenied, 'signin-denied', /^Your sign-in was refused\./],
+    ['unfinished', fixtures.SignInUnfinished, 'signin-unfinished', /^Sign-in did not finish\./],
+  ])('%s fixture shows its note above an enabled button and is in the gallery', (_name, Fixture, id, text) => {
+    const { container } = render(<Fixture />);
+    expect(container.querySelector('.v3-note')).toHaveTextContent(text);
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeEnabled();
+    expect(shellFixtures[id]).toBeDefined();
+  });
+
+  it('none of them starts a sign-in', () => {
+    const replace = jest.fn();
+    const assign = jest.fn();
+    const realLocation = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...realLocation, replace, assign } });
+    try {
+      for (const Fixture of Object.values(fixtures)) render(<Fixture />).unmount();
+      expect(replace).not.toHaveBeenCalled();
+      expect(assign).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: realLocation });
+    }
   });
 
   it.each([

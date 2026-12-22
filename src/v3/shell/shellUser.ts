@@ -9,6 +9,8 @@ export interface ShellUser {
   /** Home campus name, e.g. "Manila". Empty when it cannot be told. */
   campus: string;
   email?: string;
+  /** The signed-in person's own photo address. Left out when the person is not known. */
+  photo?: string;
 }
 
 const CAMPUS_NAMES: Record<RunsheetCampusCode, string> = { MNL: 'Manila', BNE: 'Brisbane', SEL: 'Seoul' };
@@ -27,6 +29,14 @@ export function toShellUser(user: AuthUser): ShellUser {
   const email = user.email || contact?.email || undefined;
   const name = contact?.fullName || fromParts || user.name || email || 'Signed in';
   const code = runsheetHomeCampus(user);
-  return { name, initials: initialsOf(name), campus: code ? CAMPUS_NAMES[code] : '', email };
+  const personId = Number(contact?.id);
+  return {
+    name,
+    initials: initialsOf(name),
+    campus: code ? CAMPUS_NAMES[code] : '',
+    email,
+    // The v value only keeps browser cache entries apart by person. The route takes the person from the session.
+    ...(Number.isInteger(personId) && personId > 0 ? { photo: `/api/v3/me/photo?v=${personId}` } : {}),
+  };
 }
 

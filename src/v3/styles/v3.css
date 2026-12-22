@@ -450,6 +450,21 @@ textarea.v3-inp {
 .v3-presence .v3-avatar + .v3-avatar {
   margin-left: calc(var(--s1) * -1.5);
 }
+/* A profile photo fills its avatar's circle inside the border, over the initials. Until it loads, the initials show. */
+.v3-photo-host {
+  position: relative;
+}
+.v3-photo {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+}
+.v3-photo[data-state='pending'] {
+  opacity: 0;
+}
 
 /* ---------- menus and popovers ---------- */
 .v3-menu-wrap {

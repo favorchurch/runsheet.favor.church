@@ -27,6 +27,7 @@ import {
 import { getRockContentChannelOptions } from '@/server-actions/getRockContentChannelOptions';
 import { rockGetScheduleOptions } from '@/server-actions/rockGetScheduleOptions';
 import { rockCreateServiceRunsheet } from '@/server-actions/rockCreateServiceRunsheet';
+import { canSeeRunsheetCategory } from '@/lib/runsheetCampus';
 
 const categories = [
   { id: 10, name: 'MNL | SUNDAY SERVICES' },
@@ -37,6 +38,17 @@ const categories = [
 const ids = (cats: { id: number }[]) => cats.map((c) => c.id);
 
 describe('filterCategoriesForCampuses', () => {
+  it('agrees with the server category rule for every scope and name', () => {
+    const scopes: (string[] | undefined)[] = [['ALL'], ['MNL'], ['MNL', 'BNE'], [], undefined, ['UNKNOWN']];
+    const names = ['MNL | Sunday', 'Brisbane Service', 'Special Services', 'MNL / BNE Joint Night', 'Counsel', 'Vessel'];
+    for (const scope of scopes) {
+      for (const name of names) {
+        const category = { id: 1, name };
+        expect(filterCategoriesForCampuses([category], scope).length > 0).toBe(canSeeRunsheetCategory(scope, name));
+      }
+    }
+  });
+
   it('gives a Global scope every category', () => {
     expect(ids(filterCategoriesForCampuses(categories, ['ALL']))).toEqual([10, 20, 30, 590]);
   });
