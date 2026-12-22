@@ -6,6 +6,7 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
+import { globalViewerTime } from '../globalTime';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
 
@@ -696,6 +697,38 @@ describe('key roles', () => {
     fireEvent.click(disclosure);
     expect(disclosure).toHaveAttribute('aria-expanded', 'true');
     expect(disclosure.closest('.v3-ws-disc')).toHaveTextContent('Service Director');
+  });
+});
+
+describe('key roles on a Global runsheet', () => {
+  const side = () => screen.getByRole('complementary', { name: 'Service context' });
+  const unlinked = () => fixturePlan({ canEdit: false, roles: 'not-linked' });
+
+  /** The Timeline note starts with its sentence and names no campus. */
+  function expectNoCampusNote(scope: HTMLElement) {
+    const note = within(scope).getByText(/not linked to the Rock roster yet/);
+    expect(note.textContent).toMatch(/^These roles are not linked to the Rock roster yet\. Names here are typed on the runsheet/);
+  }
+
+  /** Opens the Key roles disclosure (under 1180) and returns it. */
+  function openDisclosure() {
+    fireEvent.click(screen.getByRole('button', { name: /^Key roles/ }));
+    return screen.getByRole('button', { name: /^Key roles/ }).closest('.v3-ws-disc') as HTMLElement;
+  }
+
+  it.each([
+    ['Brisbane', 'BNE'],
+    ['Manila', 'MNL'],
+  ] as const)('names no campus in the Timeline note for a %s viewer, in the section and the disclosure', (_name, viewer) => {
+    setup({ plan: unlinked(), globalTime: globalViewerTime('2026-12-13', 9 * 60, viewer) });
+    expectNoCampusNote(within(side()).getByRole('region', { name: 'Key roles' }));
+    expectNoCampusNote(openDisclosure());
+  });
+
+  it('keeps the campus in the Timeline note on a Brisbane runsheet, in the section and the disclosure', () => {
+    setup({ plan: unlinked(), campus: 'Brisbane' });
+    expect(within(side()).getByRole('region', { name: 'Key roles' })).toHaveTextContent('Brisbane roles are not linked to the Rock roster yet.');
+    expect(openDisclosure()).toHaveTextContent('Brisbane roles are not linked to the Rock roster yet.');
   });
 });
 

@@ -141,6 +141,11 @@ describe('fixture registry', () => {
     for (const [id, screen] of Object.entries(servicesFixtures)) expect(fixtureRegistry[id]).toBe(screen);
   });
 
+  it('serves the Global Timeline with unlinked key roles as R422-global-timeline', () => {
+    expect(workspaceFixtures['R422-global-timeline']).toBeDefined();
+    expect(fixtureRegistry['R422-global-timeline']).toBe(workspaceFixtures['R422-global-timeline']);
+  });
+
   it('serves the unsaved changes strip fixture', () => {
     expect(u318Fixtures['U318-unsaved-strip']).toBeDefined();
     expect(fixtureRegistry['U318-unsaved-strip']).toBe(u318Fixtures['U318-unsaved-strip']);

@@ -1097,7 +1097,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // T21: key roles are plain text while reading a running service.
     canEdit: plan.canEdit && !readFirst,
     offline,
-    campus: campusName,
+    // A Global runsheet has no campus of its own: its campus is the viewer's clock.
+    campus: globalTime ? undefined : campusName,
     rosterUrl: plan.rosterUrl,
     onChangeRole: props.onChangeRole,
     roleOptions: props.roleOptions,
@@ -1368,7 +1369,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
-        <KeyRolesStrip {...roleProps} campus={globalTime ? undefined : campusName} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} />
+        <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} />
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
         <BulkGridContext.Provider value={gridContext}>
