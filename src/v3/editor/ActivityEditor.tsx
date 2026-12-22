@@ -1,7 +1,7 @@
 'use client';
 
 import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
-import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { durationInputText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
 import {
@@ -12,6 +12,7 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { HistoryContext } from '@/v3/bulk/history/historyContext';
+import type { TableHistory } from '@/v3/bulk/history/tableHistory';
 import { recordCellChange } from '@/v3/sync/fieldCells';
 import { fieldKey, fieldMark, type FieldEntry, type FieldSync, type FieldSyncSnapshot } from '@/v3/sync/fieldSync';
 import { detailColumnKey, shownValue, storedValue } from '@/v3/sync/overlay';
@@ -44,6 +45,31 @@ export interface ActivityEditorProps {
   onClose: () => void;
   /** Gallery only: draw one frozen frame of the open or close transition instead of playing it. */
   pose?: MorphPose;
+}
+
+/**
+ * Issue 307: one visit to one field is one step of Undo. The step ends when the focus or a press moves to
+ * another field or out of the fields, and when the editor closes or shows another activity.
+ */
+function useFieldVisits(history: TableHistory | null, sectionRef: RefObject<HTMLElement | null>, activityId: number) {
+  useEffect(() => {
+    if (!history) return;
+    let current: string | null = null;
+    const visit = (event: Event) => {
+      const target = event.target instanceof Element ? event.target.closest('[data-ed-field]') : null;
+      const field = target && sectionRef.current?.contains(target) ? target.getAttribute('data-ed-field') : null;
+      if (field === current) return;
+      current = field;
+      history.seal();
+    };
+    document.addEventListener('focusin', visit, true);
+    document.addEventListener('pointerdown', visit, true);
+    return () => {
+      document.removeEventListener('focusin', visit, true);
+      document.removeEventListener('pointerdown', visit, true);
+      history.seal();
+    };
+  }, [history, sectionRef, activityId]);
 }
 
 /**
@@ -136,7 +162,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
           {conflict(DURATION_FIELD_KEY, 'Duration')}
 
           {people.map((cell) => (
-            <div key={cell.key} className="v3-field">
+            <div key={cell.key} className="v3-field" data-ed-field={cell.key}>
               <PeopleField
                 label={people.length > 1 ? cell.label : 'People'}
                 value={valueOf(cell.key)}
@@ -150,7 +176,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
           ))}
 
           {detailKey ? (
-            <div className="v3-field">
+            <div className="v3-field" data-ed-field={detailKey}>
               <div className="v3-lab">
                 <span id={`${ids}-detail`}>{detailLabel}</span>
                 {status(detailKey)}
@@ -160,7 +186,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
             </div>
           ) : null}
 
-          <div className="v3-field">
+          <div className="v3-field" data-ed-field={SONG_FIELD_KEY}>
             <SongField
               songs={songs}
               songItemId={activity.songItemId}
@@ -180,7 +206,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
             <>
               <h3 className="v3-ed-sub">Team notes</h3>
               {notes.map((note) => (
-                <div key={note.key} className="v3-field">
+                <div key={note.key} className="v3-field" data-ed-field={note.key}>
                   <div className="v3-lab">
                     <span>{note.label}</span>
                     {status(note.key)}
@@ -218,7 +244,7 @@ function TitleField({
   const [draft, setDraft] = useTitleDraft(titleText);
   const errorId = `${id}-err`;
   return (
-    <div className="v3-field">
+    <div className="v3-field" data-ed-field={TITLE_FIELD_KEY}>
       <div className="v3-lab">
         <label htmlFor={id}>Title</label>
         {status}
@@ -267,7 +293,7 @@ function DurationField({
   const rippleId = `${id}-ripple`;
   const errorId = `${id}-err`;
   return (
-    <div className="v3-field">
+    <div className="v3-field" data-ed-field={DURATION_FIELD_KEY}>
       <div className="v3-lab">
         <label htmlFor={id}>Duration</label>
         {status}
