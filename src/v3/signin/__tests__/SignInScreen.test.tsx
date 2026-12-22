@@ -257,6 +257,12 @@ describe('SignInScreen problem', () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
+  it.each(['failed', 'ineligible'] as const)('the %s state says nothing about a sign-in problem', (state) => {
+    const { container } = render(<SignInScreen state={state} problem="failed" />);
+    expect(screen.queryByText(FAILED)).toBeNull();
+    expect(liveRegion(container)).toBeEmptyDOMElement();
+  });
+
   it('leaves the live region empty in the first paint, so the reason is announced when it is filled', () => {
     const html = renderToString(<SignInScreen state="signedOut" problem="failed" />);
     expect(html).toContain('<div role="status" aria-live="polite" class="v3-vh"></div>');

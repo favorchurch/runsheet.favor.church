@@ -223,6 +223,17 @@ describe('GET /api/auth/logout', () => {
     expect(res.cookies.get(SIGNED_OUT_COOKIE)?.value).toBe('1');
   });
 
+  it('answers a failed logout with an error status, not with the sign-in page', async () => {
+    const cookies = await session();
+    jest.resetModules(); // drop the SDK's cached tenant, or logout never asks it
+    tenantDown = true;
+    const res = await get('/api/auth/logout', cookies);
+    expect(res.status).toBeGreaterThanOrEqual(500);
+    expect(res.headers.get('location')).toBeNull();
+    expect(setCookie(res, SIGNED_OUT_COOKIE)).toBeUndefined();
+    expect(logs).toEqual(['[auth] LogoutHandlerError']);
+  });
+
   it('does not set it for the version-change logout the middleware sends', async () => {
     const redirect = middleware(
       new NextRequest(`${APP}/roster`, { headers: { cookie: `${APP_MAJOR_VERSION_COOKIE}=0` } }),
