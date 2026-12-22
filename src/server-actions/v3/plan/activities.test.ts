@@ -36,6 +36,7 @@ afterEach(() => {
 
 import { addActivity, deleteActivity, duplicateActivity, moveActivity, restoreActivity } from './activities';
 import { appendCopiedActivity, gateEdit } from './operations';
+import { planCacheTag } from '@/server-actions/v3/internal/planCache';
 import { applyCopyRows, previewCopyRows } from '@/v3/actions/server/copyRows';
 
 const titles = () => fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title);
@@ -868,6 +869,78 @@ describe('activity actions', () => {
       expect(await first).toMatchObject({ status: 'failed' });
       expect(worships().map((item) => item.Id)).toEqual([row.Id]);
       expect(activity(row.Id)).toEqual(deleted);
+    });
+
+    it('does not answer saved for a row the first call took out before the retry could mark it done', async () => {
+      const { deleted, restore } = await deleteWorship();
+      /** Holds the first request `picks` matches until `release`, then lets `settle` answer it. */
+      const hold = (method: 'post' | 'patch', picks: (url: string, body: any) => boolean, settle: (url: string, body: any) => Promise<unknown>) => {
+        const send = fakeRock[method];
+        let release = () => {};
+        let held = () => {};
+        const holding = new Promise<void>((resolve) => {
+          held = resolve;
+        });
+        fakeRock[method] = async (url, body) => {
+          if (!picks(url, body)) return send(url, body);
+          fakeRock[method] = send;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+            held();
+          });
+          return settle(url, body);
+        };
+        return { holding, release: () => release() };
+      };
+      const field = hold('post', (url, body) => url === '/AttributeValues' && body.AttributeId === 10266, async () => down());
+      const first = restore();
+      await field.holding;
+      const mark = hold('patch', isDoneMark, (url, body) => patch(url, body));
+      const second = restore();
+      await mark.holding;
+      field.release();
+      expect(await first).toMatchObject({ status: 'failed' });
+      expect(worships()).toEqual([]);
+      mark.release();
+
+      expect(await second).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      const again = await restore();
+      expect(again).toMatchObject({ status: 'saved' });
+      const { itemId } = again as { itemId: number };
+      expect(worships().map((item) => item.Id)).toEqual([itemId]);
+      expect(activity(itemId)).toEqual(deleted);
+    });
+
+    it('creates the row approved, pending, and after moving the rows below it, which a refusal stops', async () => {
+      const { restore } = await deleteWorship();
+      // Another activity took the freed place, so the rows from there down have to move.
+      await addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Prayer</p>' });
+      fakeRock.channels.get(MNL_CHANNEL)!.ItemsManuallyOrdered = false;
+      const creates = () => fakeRock.writes.filter((write) => write.method === 'POST' && write.url === '/ContentChannelItems');
+      const made = creates().length;
+      fakeRock.patch = async (url, body) => ('Order' in body && url.startsWith('/ContentChannelItems/') ? down() : patch(url, body));
+
+      expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(creates()).toHaveLength(made);
+      fakeRock.patch = patch;
+      expect(await restore()).toMatchObject({ status: 'saved' });
+
+      expect(titles()).toEqual(['Welcome', 'Worship', 'Prayer', 'Sermon']);
+      expect(fakeRock.writes).toContainEqual({ method: 'PATCH', url: `/ContentChannels/${MNL_CHANNEL}`, body: { ItemsManuallyOrdered: true } });
+      expect(creates().at(-1)!.body).toMatchObject({ Status: 2, ForeignKey: 'v3pend:restore-half' });
+    });
+
+    it('drops the cached plan when the create went through and its answer was lost', async () => {
+      const { restore } = await deleteWorship();
+      fakeRock.post = async (url, body) => {
+        const result = await post(url, body);
+        if (url !== '/ContentChannelItems') return result;
+        fakeDataCache.invalidatedTags.length = 0;
+        return down();
+      };
+
+      expect(await restore()).toMatchObject({ status: 'failed' });
+      expect(fakeDataCache.invalidatedTags).toContain(planCacheTag(MNL_CHANNEL));
     });
 
     it('restores onto a runsheet left empty, and answers the same row again', async () => {

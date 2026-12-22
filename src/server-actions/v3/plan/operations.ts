@@ -1041,7 +1041,7 @@ async function createPendingRow(
 /**
  * Saves the snapshot values the pending row does not hold yet, leaving any value already there, then
  * marks it done. A refused done mark still counts as saved: the row stays pending, and a retry finds
- * it. False when Rock refused a field.
+ * it. False when Rock refused a field, or the row has gone.
  */
 async function finishRestoredRow(ctx: PlanWriteContext, row: RockItem, snapshot: ActivitySnapshot, marker: string): Promise<boolean> {
   const wanted: Record<string, string> = {
@@ -1073,9 +1073,13 @@ async function finishRestoredRow(ctx: PlanWriteContext, row: RockItem, snapshot:
   );
   if (!write.ok) return false;
 
-  await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker }).catch((error: unknown) => {
+  try {
+    await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker });
+  } catch (error) {
     log.warn('Could not mark a restored row as done:', error instanceof Error ? error.message : error);
-  });
+    // A first call that was still running may have taken the row out meanwhile: then nothing is saved.
+    return readItem(row.Id).then(Boolean, () => true);
+  }
   return true;
 }
 

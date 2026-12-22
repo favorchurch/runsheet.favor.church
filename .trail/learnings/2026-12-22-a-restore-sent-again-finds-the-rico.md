@@ -24,5 +24,7 @@ What can still remain:
 - An incomplete activity, when Rock refuses a field and also refuses to take the row out, or the server stops, or the answer to the create was lost, and nobody sends the restore again.
 - Two copies, when two calls both reach Rock before either has created the row. The client waits about 10 s and sends one at a time.
 - A value someone cleared on the unfinished activity is filled in again by the retry.
+- A first call still running can remove the row in the instant between reading it as unfinished and the retry marking it done. Rock has no conditional delete.
+- If someone deletes an unfinished activity by hand, brings it back with Undo and then undoes the first delete too, there are two rows.
 
 In the code: src/server-actions/v3/plan/operations.ts (restoreOnce, createPendingRow, finishRestoredRow; markers are the item ForeignKey, v3pend: then v3op:), src/server-actions/v3/plan/activities.test.ts ("sent again with the same request key"). The shared fake Rock does not store ForeignKey from a create, so that test file wraps its post.
