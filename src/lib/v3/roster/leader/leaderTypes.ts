@@ -143,6 +143,8 @@ export interface PickerCandidate {
   name: string;
   campus: RunsheetCampusCode | null;
   source: PickerSource;
+  /** A team member's role names in this team, in Rock's role order. Empty for a guest or when no name is known. */
+  roles: string[];
   blackout: PickerBlackout | null;
   /** True when the person cannot be assigned: a blackout, or already in this position at this service. */
   unassignable: boolean;
