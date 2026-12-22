@@ -446,7 +446,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (step && step.from === channelId && compare?.active && parseView(window.location.search).view !== 'compare') compare.clear();
     return false;
   }
-  useViewParam({
+  const { cancelRestore } = useViewParam({
     onStep: onHistoryStep,
     current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
     bulkAvailable,
@@ -806,6 +806,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const changeLayout = (next: WorkspaceLayout) => {
     if (next === 'bulk' && !bulk) timelineY.current = window.scrollY;
     // A compare an address named is still waiting for the service list: choosing a layout cancels it (issue 336).
+    cancelRestore();
     if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
@@ -826,6 +827,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     focusToggle.current = true;
     live?.setEditing(false);
     setEditingId(null);
+    // Finishing drops a compare an address named that still waits for its service list, as a layout choice does (issue 336).
+    cancelRestore();
     compare?.clear();
     if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
     setToast({ message: finishEditingMessage(props.pending) });
