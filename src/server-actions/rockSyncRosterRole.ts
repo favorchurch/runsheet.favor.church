@@ -16,6 +16,7 @@ import {
   fetchRosterOccupants,
   fetchRosterScheduleMap,
 } from '@/server-actions/internal/rockRosterQueries';
+import { readTeamMembers } from '@/server-actions/v3/keyRoles/roleRock';
 
 export interface RockSyncRosterRoleResult {
   success: boolean;
@@ -37,19 +38,42 @@ function isPastChannel(channelName: string): boolean {
   return date.getTime() < today.getTime();
 }
 
+/** One person added to or removed from a role, leaving everyone else on it as Rock has them. */
+export interface RockRosterRoleChange {
+  op: 'add' | 'remove';
+  personId: number;
+}
+
+export type RockSyncRosterRoleInput = { channelName: string; roleTitle: string } & (
+  | { personIds: number[]; change?: never }
+  | { change: RockRosterRoleChange; personIds?: never }
+);
+
+/** Everyone now in the role, once each, plus or minus the one person. */
+function rosterAfterChange(occupants: { personId: number }[], change: RockRosterRoleChange): number[] {
+  const current = [...new Set(occupants.map((o) => o.personId))];
+  return change.op === 'add'
+    ? [...new Set([...current, change.personId])]
+    : current.filter((id) => id !== change.personId);
+}
+
 /**
  * Writes one roster role back to Rock Group Scheduler.
  *
  * Only the named role is touched. Removals unschedule; additions are created
  * confirmed; anyone who stays keeps their existing assignment untouched. A
  * rejected plan applies nothing at all.
+ *
+ * Give `personIds` to set the whole role (anyone missing from it is
+ * unscheduled), or `change` to add or remove exactly one person against the
+ * occupants read here, so a person another editor added a moment ago is never
+ * touched.
  */
-export async function rockSyncRosterRole(input: {
-  channelName: string;
-  roleTitle: string;
-  personIds: number[];
-}): Promise<RockSyncRosterRoleResult> {
-  const { channelName, roleTitle, personIds } = input;
+export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promise<RockSyncRosterRoleResult> {
+  const { channelName, roleTitle, change } = input;
+  if (change && (!Number.isSafeInteger(change.personId) || change.personId <= 0 || (change.op !== 'add' && change.op !== 'remove'))) {
+    return fail('This roster change is not valid.');
+  }
 
   const session = await sessionOrSignedOut(getRockSession);
   if (!session) return { ...fail(SIGNED_OUT_SAVE_MESSAGE), status: SIGNED_OUT_STATUS };
@@ -116,8 +140,15 @@ export async function rockSyncRosterRole(input: {
       ).map((o) => [o.LocationId, o.Id]),
     );
 
+    const personIds = change
+      ? rosterAfterChange(occupants, change)
+      : (input.personIds as number[]);
     const plan = planRosterSlots(occupants, personIds, usableLocationIds);
     if (plan.error) return fail(plan.error);
+    // This action can be called directly, so the team rule holds here and not only in changeKeyRole.
+    if (change?.op === 'add' && !(await readTeamMembers(role)).some((m) => m.personId === change.personId)) {
+      return fail("Only members of this role's Rock team can be added to it.");
+    }
 
     // Removals first, so a swap frees the slot before it is refilled.
     for (const attendanceId of plan.removes) {
