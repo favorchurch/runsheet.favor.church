@@ -665,10 +665,20 @@ describe('one history per service', () => {
 
 describe('undoing a delete', () => {
   it('brings back the whole activity, a value still being saved included, through field saves and activity actions only', async () => {
-    const actions = spyActions();
+    // A real plan names a song on the activity itself: the songs list is loaded from those ids.
+    const fixture = fixturePlan({ canEdit: true });
+    const plan = { ...fixture, activities: fixture.activities.map((a) => (a.id === ACT.sermon ? { ...a, songItemId: 77 } : a)) };
+    const actions = spyActions(plan);
+    // Rock's delete answers with the song it holds on the row; the fixture's snapshot is blank.
+    const remove = actions.deleteActivity as jest.Mock;
+    const blank = remove.getMockImplementation()!;
+    remove.mockImplementation(async (input) => {
+      const result = await blank(input);
+      return { ...result, restore: { ...result.restore, songItemId: 77 } };
+    });
     // The first save is still out when the activity is deleted.
     const save = jest.fn(ok).mockImplementationOnce(() => new Promise(() => undefined));
-    render(<Harness initial={{ layout: 'timeline' }} actions={actions} save={save} songs={{ [ACT.sermon]: [OCEANS] }} />);
+    render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} save={save} songs={{ [ACT.sermon]: [OCEANS] }} />);
     const before = titles();
     openEditor('Sermon');
     const people = within(editor()).getAllByRole('button', { name: /^Remove / }).map((b) => b.getAttribute('aria-label'));
@@ -685,7 +695,9 @@ describe('undoing a delete', () => {
     const restoredId = save.mock.calls[1][0].itemId;
     expect(restoredId).not.toBe(ACT.sermon);
     expect(save.mock.calls[1][0]).toEqual(expect.objectContaining({ value: 'Message', baseValue: 'Sermon' }));
+    expect((actions.restoreActivity as jest.Mock).mock.calls[0][0].snapshot).toEqual(expect.objectContaining({ songItemId: 77 }));
     openEditor('Message');
+    expect(within(editor()).getByText('Oceans')).toBeInTheDocument();
     expect(field('Duration')).toHaveValue('45');
     expect(within(editor()).getAllByRole('button', { name: /^Remove / }).map((b) => b.getAttribute('aria-label'))).toEqual(people);
     expect(field('Detail').textContent).toBe(detail);
