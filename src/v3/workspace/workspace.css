@@ -2106,3 +2106,25 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
     overscroll-behavior: contain;
   }
 }
+/* on a short screen 46% would leave the table nothing: the strip gives way, down to its own line */
+@media (max-height: 560px) {
+  .v3 .v3-ws-bulk > .v3-kr,
+  .v3 .v3-kr > .v3-ws-disc {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+  .v3 .v3-ws-bulk > .v3-kr {
+    flex: 0 1 auto;
+    min-height: var(--touch);
+  }
+  .v3 .v3-kr .v3-ws-disc-h {
+    flex: none;
+  }
+  .v3 .v3-kr .v3-ws-disc-b {
+    min-height: 0;
+  }
+  .v3 .v3-ws-bulk > .v3-kr ~ .v3-bk {
+    min-height: calc(var(--touch) * 3);
+  }
+}

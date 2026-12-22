@@ -1,9 +1,13 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import fs from 'fs';
+import path from 'path';
 import type { ComponentProps } from 'react';
-import { fixturePlan, fixtureRoles } from '../fixtures/data';
-import { KeyRolesStrip } from '../KeyRolesStrip';
+import type { ServicePlan } from '@/lib/v3/plan/types';
+import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { FIXTURE_SONGS, fixturePlan, fixtureRoles } from '../fixtures/data';
+import type { KeyRolesStripProps } from '../KeyRolesStrip';
 import { ServiceWorkspace } from '../ServiceWorkspace';
 
 const STORE = 'runsheet.rosterStrip.v1';
@@ -11,11 +15,18 @@ const MNL = 'MNL // December 20, 2026 // 9AM';
 const BNE = 'BNE // December 13, 2026 // 930AM';
 const PLAN = fixturePlan({ canEdit: true });
 
-type Props = ComponentProps<typeof KeyRolesStrip>;
+type Props = KeyRolesStripProps;
+
+// Loaded on use, so the workspace tests below still run, and fail, without the strip's own file.
+function Strip(props: Props) {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { KeyRolesStrip } = require('../KeyRolesStrip') as typeof import('../KeyRolesStrip');
+  return <KeyRolesStrip {...props} />;
+}
 
 function strip(over: Partial<Props> = {}) {
   return (
-    <KeyRolesStrip
+    <Strip
       roles={PLAN.keyRoles}
       canEdit
       offline={false}
@@ -113,6 +124,17 @@ describe('when there is no Rock roster for the service', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Roles can be changed again when Rock responds.');
     expect(pickers()).toHaveLength(0);
     expect(within(platform()).getAllByRole('button')).toHaveLength(5);
+    expect(screen.queryByText(/From Rock roster/)).not.toBeInTheDocument();
+  });
+
+  it('does not promise a view-only person that roles can be changed again', () => {
+    render(strip({ roles: fixtureRoles('unavailable'), canEdit: false, initialOpen: true }));
+    expect(screen.getByRole('status')).not.toHaveTextContent('Roles can be changed again');
+  });
+
+  it('shows nothing when the plan has no key roles', () => {
+    const { container } = render(strip({ roles: [], service: BNE }));
+    expect(container).toBeEmptyDOMElement();
   });
 });
 
@@ -152,6 +174,12 @@ describe('the open roster', () => {
       'MC 2Migs Fernandez',
       'PreacherPtr. Noel Aquino',
     ]);
+  });
+
+  it('can still be jumped to when its row has nobody on it', () => {
+    const activities = PLAN.activities.map((a) => (a.titleText === 'Sermon' ? { ...a, people: [] } : a));
+    render(strip({ initialOpen: true, activities }));
+    expect(screen.getByRole('button', { name: 'Preacher: nobody. Show in the table' })).toHaveTextContent('Preacher–');
   });
 
   it('shows a dash, not a button, for a platform role with no row', () => {
@@ -207,6 +235,15 @@ describe('a platform role', () => {
     expect(screen.getByTestId('Sermon')).not.toHaveAttribute('data-kr-jump');
   });
 
+  it('jumps without animation when the device asks for less motion', () => {
+    const original = window.matchMedia;
+    window.matchMedia = jest.fn(() => ({ matches: true })) as unknown as typeof window.matchMedia;
+    const { scrollTo } = inTable();
+    fireEvent.click(screen.getByRole('button', { name: /^Preacher:/ }));
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'auto' }));
+    window.matchMedia = original;
+  });
+
   it('moves the mark to the next role pressed, with a full 1.8s of its own', () => {
     jest.useFakeTimers();
     inTable();
@@ -220,23 +257,33 @@ describe('a platform role', () => {
 });
 
 describe('in the workspace', () => {
-  const workspace = (over: Partial<ComponentProps<typeof ServiceWorkspace>> = {}, plan = PLAN) =>
-    render(
-      <ServiceWorkspace
-        plan={{ ...plan, name: MNL }}
-        title="Sunday Service"
-        time="9:00 AM"
-        sub="Manila"
-        offline={false}
-        onChangeRole={() => undefined}
-        renderBulk={() => <p>grid</p>}
-        onLayoutChange={() => undefined}
-        layout="bulk"
-        initial={{ disclosures: ['roles'] }}
-        actions={{} as ComponentProps<typeof ServiceWorkspace>['actions']}
-        {...over}
-      />,
-    );
+  const RUNSHEET: ServicePlan = { ...PLAN, name: MNL };
+  const save = jest.fn();
+
+  type Over = Partial<ComponentProps<typeof ServiceWorkspace>>;
+
+  const props = (plan: ServicePlan, over: Over) => ({
+    plan,
+    title: 'Sunday Service',
+    time: '9:00 AM',
+    sub: 'Manila',
+    offline: false,
+    onChangeRole: () => undefined,
+    renderBulk: () => <p>grid</p>,
+    onLayoutChange: () => undefined,
+    layout: 'bulk' as const,
+    initial: { disclosures: ['roles' as const] },
+    actions: {} as ComponentProps<typeof ServiceWorkspace>['actions'],
+    ...over,
+  });
+
+  const workspace = (over: Over = {}, plan = RUNSHEET) => render(<ServiceWorkspace {...props(plan, over)} />);
+
+  /** The workspace with the real grid, as the route gives it. */
+  function WithGrid({ plan }: { plan: ServicePlan }) {
+    const editing = useActivityEditing({ plan, save, songs: FIXTURE_SONGS, initial: { layout: 'bulk' } });
+    return <ServiceWorkspace {...props(plan, {})} actions={plan.canEdit ? props(plan, {}).actions : undefined} {...editing} />;
+  }
 
   it('sits between the header and the grid in Bulk edit, open roster and all', () => {
     const { container } = workspace();
@@ -247,7 +294,7 @@ describe('in the workspace', () => {
   });
 
   it('shows a view-only person the same line above the Table, as plain text', () => {
-    const { container } = workspace({ actions: undefined }, fixturePlan({ canEdit: false }));
+    const { container } = workspace({ actions: undefined }, { ...fixturePlan({ canEdit: false }), name: MNL });
     expect(container.querySelector('.v3-kr')).toBeInTheDocument();
     expect(pickers()).toHaveLength(0);
   });
@@ -257,9 +304,58 @@ describe('in the workspace', () => {
     expect(container.querySelector('.v3-kr')).not.toBeInTheDocument();
   });
 
-  it('opens the role picker from a cell', async () => {
-    workspace();
+  it.each([
+    ['open', 'true'],
+    ['closed', 'false'],
+    [null, 'false'],
+  ])('opens as the device remembers it (stored: %s) on the real route', (stored, expanded) => {
+    if (stored) window.localStorage.setItem(STORE, stored);
+    workspace({ initial: undefined });
+    expect(header()).toHaveAttribute('aria-expanded', expanded);
+  });
+
+  it('follows the runsheet campus: hidden for Manila with no Rock roster, shown for Brisbane', () => {
+    const roles = fixtureRoles('not-linked');
+    const manila = workspace({}, { ...RUNSHEET, keyRoles: roles });
+    expect(manila.container.querySelector('.v3-kr')).not.toBeInTheDocument();
+    manila.unmount();
+    const brisbane = workspace({}, { ...RUNSHEET, name: BNE, keyRoles: roles });
+    expect(brisbane.container.querySelector('.v3-kr')).toBeInTheDocument();
+  });
+
+  it('adds a person from the role team through a cell and tells the workspace', async () => {
+    const onChangeRole = jest.fn();
+    workspace({ onChangeRole, roleOptions: { 'Worship Leaders': ['Ana Lopez', 'Mara Santos'] } });
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Worship Leaders: Ana Lopez. Change' })));
-    expect(screen.getByRole('dialog', { name: 'Worship Leaders' })).toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Worship Leaders' });
+    await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Mara Santos' })));
+    expect(onChangeRole).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Mara Santos');
+  });
+
+  it.each([
+    ['a planner', true],
+    ['a view-only person', false],
+  ])('brings the real table row of a platform role into view for %s', (_who, canEdit) => {
+    const { container } = render(<WithGrid plan={{ ...fixturePlan({ canEdit }), name: MNL }} />);
+    const scrollTo = jest.fn();
+    container.querySelector<HTMLElement>('.v3-bk-wrap')!.scrollTo = scrollTo;
+    fireEvent.click(screen.getByRole('button', { name: 'Preacher: Ptr. Noel Aquino. Show in the table' }));
+    expect(scrollTo).toHaveBeenCalledTimes(1);
+    const marked = container.querySelectorAll('tr[data-kr-jump]');
+    expect(marked).toHaveLength(1);
+    expect(marked[0]).toHaveTextContent('Sermon');
+  });
+});
+
+describe('on a short screen', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../workspace.css'), 'utf8');
+  const short = css
+    .split(/(?=@media)/)
+    .filter((block) => block.startsWith('@media (max-height: 560px) {'))
+    .join('');
+
+  it('lets the open strip give way so the table keeps room for rows', () => {
+    expect(short).toMatch(/\.v3-ws-bulk > \.v3-kr \{\s*flex: 0 1 auto;\s*min-height: var\(--touch\);/);
+    expect(short).toMatch(/\.v3-ws-bulk > \.v3-kr ~ \.v3-bk \{\s*min-height: calc\(var\(--touch\) \* 3\);/);
   });
 });
