@@ -42,4 +42,8 @@ export const shellFixtures: Record<string, ComponentType> = {
   // The signed-in person's photo over the initials in the shell (a data: image), and an address that fails (initials stay).
   'shell-avatar-photo': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhoto)),
   'shell-avatar-broken': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBroken)),
+  'shell-avatar-photo-collapsed': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhotoCollapsed)),
+  'shell-avatar-broken-collapsed': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBrokenCollapsed)),
+  'shell-avatar-photo-account': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarPhotoAccount)),
+  'shell-avatar-broken-account': dynamic(() => avatarPhoto().then((m) => m.ShellAvatarBrokenAccount)),
 };

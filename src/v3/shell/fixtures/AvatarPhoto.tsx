@@ -1,7 +1,9 @@
 'use client';
 
+import { useEffect } from 'react';
 import { AppShell } from '../AppShell';
 import { PageHeader } from '../PageHeader';
+import { useShell } from '../ShellContext';
 import type { ShellUser } from '../shellUser';
 import '../shell.css';
 
@@ -23,13 +25,49 @@ export function ShellAvatarBroken() {
   return <AvatarFixture user={{ ...USER, photo: BROKEN }} />;
 }
 
-function AvatarFixture({ user }: { user: ShellUser }) {
+/** The photo with the rail collapsed to 72: the icon-only account button shows the picture. */
+export function ShellAvatarPhotoCollapsed() {
+  return <AvatarFixture user={{ ...USER, photo: PHOTO }} collapsed />;
+}
+
+/** The collapsed rail with an address that fails: the icon-only account button keeps the initials. */
+export function ShellAvatarBrokenCollapsed() {
+  return <AvatarFixture user={{ ...USER, photo: BROKEN }} collapsed />;
+}
+
+/** The Account sheet already open on load, with the picture in it. */
+export function ShellAvatarPhotoAccount() {
+  return <AvatarFixture user={{ ...USER, photo: PHOTO }} account />;
+}
+
+/** The Account sheet already open on load, with an address that fails: the sheet keeps the initials. */
+export function ShellAvatarBrokenAccount() {
+  return <AvatarFixture user={{ ...USER, photo: BROKEN }} account />;
+}
+
+// The Next.js development badge sits over the rail's account button and hid the initials in the review captures. Fixtures only.
+const HIDE_DEV_BADGE = 'nextjs-portal { display: none !important; }';
+
+function AvatarFixture({ user, collapsed = false, account = false }: { user: ShellUser; collapsed?: boolean; account?: boolean }) {
   return (
-    <AppShell user={user} current="home">
-      <PageHeader title="Home" sub="Sunday 13 December · Manila" />
-      <div className="v3-page">
-        <p>Fixture body.</p>
-      </div>
-    </AppShell>
+    <>
+      <style>{HIDE_DEV_BADGE}</style>
+      <AppShell user={user} current="home" initialCollapsed={collapsed}>
+        {account ? <OpenAccountOnLoad /> : null}
+        <PageHeader title="Home" sub="Sunday 13 December · Manila" />
+        <div className="v3-page">
+          <p>Fixture body.</p>
+        </div>
+      </AppShell>
+    </>
   );
+}
+
+/** Opens the Account sheet through the shell's own control, once the shell has mounted. */
+function OpenAccountOnLoad() {
+  const openAccount = useShell()?.openAccount;
+  useEffect(() => {
+    openAccount?.();
+  }, [openAccount]);
+  return null;
 }

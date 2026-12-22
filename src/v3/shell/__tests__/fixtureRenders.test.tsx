@@ -42,6 +42,52 @@ describe('shell avatar photo renders', () => {
   });
 });
 
+describe('shell avatar photo in the collapsed rail and the Account sheet', () => {
+  it('shell-avatar-photo-collapsed keeps the rail collapsed and draws the picture in its account button', async () => {
+    const Fixture = shellFixtures['shell-avatar-photo-collapsed'];
+    const { container } = render(<Fixture />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' }, LOAD)).toBeInTheDocument();
+    expect(container.querySelector('.v3-shell')).toHaveClass('v3-rail-min');
+    const rail = screen.getByRole('complementary', { name: 'Sidebar' });
+    const picture = rail.querySelector<HTMLImageElement>('img.v3-photo');
+    expect(picture).toHaveAttribute('data-state', 'pending');
+    fireEvent.load(picture!);
+    expect(picture).toHaveAttribute('data-state', 'loaded');
+    expect(within(within(rail).getByRole('button', { name: 'Account: Bea Villanueva' })).getByText('BV')).toBeInTheDocument();
+  });
+
+  it('shell-avatar-broken-collapsed takes a failed picture out of the collapsed rail and keeps the initials', async () => {
+    const Fixture = shellFixtures['shell-avatar-broken-collapsed'];
+    const { container } = render(<Fixture />);
+    expect(await screen.findByRole('heading', { level: 1, name: 'Home' }, LOAD)).toBeInTheDocument();
+    expect(container.querySelector('.v3-shell')).toHaveClass('v3-rail-min');
+    const rail = screen.getByRole('complementary', { name: 'Sidebar' });
+    fireEvent.error(rail.querySelector('img.v3-photo')!);
+    expect(rail.querySelector('img.v3-photo')).toBeNull();
+    expect(within(within(rail).getByRole('button', { name: 'Account: Bea Villanueva' })).getByText('BV')).toBeInTheDocument();
+  });
+
+  it('shell-avatar-photo-account opens the Account sheet on load, with the picture in it', async () => {
+    const Fixture = shellFixtures['shell-avatar-photo-account'];
+    render(<Fixture />);
+    const sheet = await screen.findByRole('dialog', { name: 'Account' }, LOAD);
+    const picture = sheet.querySelector<HTMLImageElement>('img.v3-photo');
+    expect(picture).toHaveAttribute('data-state', 'pending');
+    fireEvent.load(picture!);
+    expect(picture).toHaveAttribute('data-state', 'loaded');
+    expect(within(sheet).getByText('BV')).toBeInTheDocument();
+  });
+
+  it('shell-avatar-broken-account takes a failed picture out of the open sheet and keeps the initials', async () => {
+    const Fixture = shellFixtures['shell-avatar-broken-account'];
+    render(<Fixture />);
+    const sheet = await screen.findByRole('dialog', { name: 'Account' }, LOAD);
+    fireEvent.error(sheet.querySelector('img.v3-photo')!);
+    expect(sheet.querySelector('img.v3-photo')).toBeNull();
+    expect(within(sheet).getByText('BV')).toBeInTheDocument();
+  });
+});
+
 describe('gallery renders N01-N07 (SPEC section 13)', () => {
   it.each([
     ['N01', 'Home'],
