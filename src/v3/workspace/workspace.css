@@ -1906,12 +1906,12 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   text-align: left;
 }
 .v3 .v3-rp-cell-r {
-  font-size: calc(var(--tc-xs) * var(--tc, 1));
+  font-size: var(--t-xs);
   line-height: 1.25;
   color: var(--muted);
 }
 .v3 .v3-rp-cell-v {
-  font-size: calc(var(--tc-s) * var(--tc, 1));
+  font-size: var(--t-s);
   line-height: 1.3;
   font-weight: 700;
   overflow-wrap: anywhere;
@@ -2074,10 +2074,26 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 
 /* Issue 301: the Key roles strip above the table (Bulk edit and the view-only Table). */
 .v3 .v3-kr {
-  flex: none;
   background: var(--bg);
 }
+/* the open strip gives way, down to its own line, before the table loses its rows: 46% of a short
+   screen, or large text in a mid-height window, would leave it nothing */
+.v3 .v3-ws-bulk > .v3-kr,
+.v3 .v3-kr > .v3-ws-disc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.v3 .v3-ws-bulk > .v3-kr {
+  flex: 0 1 auto;
+  min-height: var(--touch);
+}
+/* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
+.v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
+  min-height: calc(var(--touch) * 3);
+}
 .v3 .v3-kr .v3-ws-disc-h {
+  flex: none;
   min-height: var(--touch);
   gap: var(--s2);
   padding: var(--s1) var(--s3);
@@ -2097,7 +2113,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   color: var(--warn);
 }
 .v3 .v3-kr .v3-ws-disc-b {
+  min-height: 0;
   padding: 0 var(--s3) var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
 }
 .v3 .v3-kr-grid {
   display: grid;
@@ -2179,30 +2198,5 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
 @media (max-width: 599px), (max-height: 560px) {
   .v3 .v3-kr .v3-ws-disc-b {
     max-height: 46dvh;
-    overflow: auto;
-    overscroll-behavior: contain;
-  }
-}
-/* on a short screen 46% would leave the table nothing: the strip gives way, down to its own line */
-@media (max-height: 560px) {
-  .v3 .v3-ws-bulk > .v3-kr,
-  .v3 .v3-kr > .v3-ws-disc {
-    display: flex;
-    flex-direction: column;
-    min-height: 0;
-  }
-  .v3 .v3-ws-bulk > .v3-kr {
-    flex: 0 1 auto;
-    min-height: var(--touch);
-  }
-  .v3 .v3-kr .v3-ws-disc-h {
-    flex: none;
-  }
-  .v3 .v3-kr .v3-ws-disc-b {
-    min-height: 0;
-  }
-  /* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
-  .v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
-    min-height: calc(var(--touch) * 3);
   }
 }

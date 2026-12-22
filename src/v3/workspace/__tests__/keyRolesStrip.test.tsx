@@ -352,8 +352,8 @@ describe('in the workspace', () => {
     const manila = workspace({}, { ...RUNSHEET, keyRoles: roles });
     expect(manila.container.querySelector('.v3-kr')).not.toBeInTheDocument();
     manila.unmount();
-    const brisbane = workspace({}, { ...RUNSHEET, name: BNE, keyRoles: roles });
-    expect(brisbane.container.querySelector('.v3-kr')).toBeInTheDocument();
+    workspace({ campus: 'Brisbane' }, { ...RUNSHEET, name: BNE, keyRoles: roles });
+    expect(screen.getByText('Brisbane roles are not linked to Rock. Names are typed here.')).toBeInTheDocument();
   });
 
   it('adds a person from the role team through a cell and tells the workspace', async () => {
@@ -380,26 +380,53 @@ describe('in the workspace', () => {
   });
 });
 
-describe('on a short screen', () => {
-  const css = fs.readFileSync(path.join(__dirname, '../workspace.css'), 'utf8');
-  const short = css
-    .split(/(?=@media)/)
-    .filter((block) => block.startsWith('@media (max-height: 560px) {'))
-    // only what is inside the block: the text after its closing brace is not under the query
-    .map((block) => block.slice(0, block.indexOf('\n}')))
-    .join('');
+describe('the Aa text size', () => {
+  const sheet = (file: string) => fs.readFileSync(path.join(__dirname, file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules = (file: string) =>
+    Array.from(sheet(file).matchAll(/([^{}]+)\{([^{}]*)\}/g), ([, selectors, body]) => ({
+      selectors: selectors.split(',').map((selector) => selector.trim()),
+      body,
+    }));
 
-  it('lets the open strip give way so the table keeps room for rows', () => {
-    expect(short).toMatch(/\.v3-ws-bulk > \.v3-kr \{\s*flex: 0 1 auto;\s*min-height: var\(--touch\);/);
-    expect(short).toMatch(/\.v3 \.v3-kr > \.v3-ws-disc \{\s*display: flex;\s*flex-direction: column;\s*min-height: 0;/);
-    expect(short).toMatch(/\.v3-kr \.v3-ws-disc-b \{\s*min-height: 0;/);
+  it('scales the strip header, cells and footer with the table', () => {
+    const scaled = rules('../../type-controls/type-controls.css').find((rule) => /--t-s:\s*calc\(.*var\(--tc,/.test(rule.body));
+    expect(scaled?.selectors).toContain('.v3 .v3-ws-bulk > .v3-kr');
+    expect(scaled?.body).toMatch(/--t-xs:\s*calc\(.*var\(--tc,/);
+
+    const styles = rules('../workspace.css');
+    for (const [selector, token] of [
+      ['.v3 .v3-kr .v3-ws-disc-h', '--t-s'],
+      ['.v3 .v3-rp-cell-r', '--t-xs'],
+      ['.v3 .v3-rp-cell-v', '--t-s'],
+      ['.v3 .v3-kr-foot', '--t-xs'],
+    ]) {
+      const body = styles.filter((rule) => rule.selectors.includes(selector)).map((rule) => rule.body).join('');
+      expect([selector, body.match(/font-size:[^;]+/)?.[0]]).toEqual([selector, `font-size: var(${token})`]);
+    }
+  });
+});
+
+describe('when the screen is short of height', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../workspace.css'), 'utf8');
+  // rules under no media query, so they hold at every height and text size
+  const always = css.replace(/@media[^{]*\{[\s\S]*?\n\}/g, '');
+  const phone = css.split('@media (max-width: 599px), (max-height: 560px) {')[1]?.split('\n}')[0] ?? '';
+
+  it('caps the open strip on a phone at 46% of the screen', () => {
+    expect(phone).toMatch(/\.v3-kr \.v3-ws-disc-b \{\s*max-height: 46dvh;/);
+  });
+
+  it('lets the open strip give way and scroll so the table keeps room for rows', () => {
+    expect(always).toMatch(/\.v3-ws-bulk > \.v3-kr \{\s*flex: 0 1 auto;\s*min-height: var\(--touch\);/);
+    expect(always).toMatch(/\.v3 \.v3-kr > \.v3-ws-disc \{\s*display: flex;\s*flex-direction: column;\s*min-height: 0;/);
+    expect(always).toMatch(/\.v3-kr \.v3-ws-disc-b \{\s*min-height: 0;[^}]*overflow: auto;/);
   });
 
   it('keeps the table floor off while a keyboard is up, when the strip is hidden', () => {
-    expect(short).toMatch(
+    expect(always).toMatch(
       /\.v3-ws-bulk:not\(:has\(\.v3-bk\[data-kb\]\)\) > \.v3-kr ~ \.v3-bk \{\s*min-height: calc\(var\(--touch\) \* 3\);/,
     );
-    expect(css).toMatch(/\.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) > \.v3-kr \{\s*display: none;/);
+    expect(always).toMatch(/\.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) > \.v3-kr \{\s*display: none;/);
   });
 
   it('draws the mark on a row a platform role jumped to', () => {
