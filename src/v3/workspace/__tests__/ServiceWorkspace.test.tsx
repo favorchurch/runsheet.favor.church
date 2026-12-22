@@ -339,6 +339,10 @@ describe('planner controls', () => {
     fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('MC1'));
     expect(actions.restoreActivity).toHaveBeenCalledTimes(2);
+    // The same key again, so Rock finishes whatever the refused call left behind.
+    const [first, second] = (actions.restoreActivity as jest.Mock).mock.calls.map(([input]) => input.requestKey);
+    expect(first).toEqual(expect.any(String));
+    expect(second).toBe(first);
   });
 
   it('keeps Undo when another change fails while it is offered', async () => {

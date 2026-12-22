@@ -182,10 +182,6 @@ describe('undoing a delete', () => {
     expect(barButton('Redo')).toBeDisabled();
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
-    // The same key again, so Rock finishes whatever the refused call left behind.
-    const restore = actions.restoreActivity as jest.Mock;
-    expect(restore.mock.calls[1][0].requestKey).toBe(restore.mock.calls[0][0].requestKey);
-    expect(restore.mock.calls[0][0].requestKey).toEqual(expect.any(String));
   });
 });
 
