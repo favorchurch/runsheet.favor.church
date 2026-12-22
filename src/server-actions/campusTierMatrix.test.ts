@@ -247,7 +247,7 @@ describe.each(TIERS)('$label', (tier) => {
       expect(roster.error).toBe(titleDenial);
       expect(notes.error).toBe(idDenial);
       expect(unlink.error).toBe(idDenial);
-      expect(upload.status).toBe(403);
+      expect(upload.status).toBe(isEditor && !canView ? 404 : 403);
       expect((await upload.json()).error).toBe(idDenial);
       expectNoRockWrites();
 

@@ -167,6 +167,8 @@ describe('the open roster', () => {
     expect(screen.getByText(/Roles cannot be changed offline/)).toBeInTheDocument();
     view.rerender(strip({ initialOpen: true, offline: true, canEdit: false }));
     expect(screen.queryByText(/Roles cannot be changed offline/)).not.toBeInTheDocument();
+    view.rerender(strip({ initialOpen: true, offline: false }));
+    expect(screen.queryByText(/Roles cannot be changed offline/)).not.toBeInTheDocument();
   });
 
   it('reads the five platform roles from their rows and leaves Wrap/Up out', () => {

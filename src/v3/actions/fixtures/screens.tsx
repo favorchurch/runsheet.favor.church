@@ -9,7 +9,7 @@ import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges } from
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
 import { useCompareSet } from '../useCompareSet';
-import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from './compareDiff';
+import { diffServiceApi, diffSourcePlan, DIFF_SERVICES, type DiffColumns } from './compareDiff';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
@@ -75,20 +75,28 @@ export function M41CopyChanges() {
 /**
  * D11 workspace (Rico: more than two services a day): the workspace's own compare on the design
  * fixture, 9AM with 11AM, 4PM and 6:30PM toggled on. Query with=b,c,d (b 11AM, c 4PM, d 6:30PM, e last week, f BNE); view=1 for a
- * view-only person.
+ * view-only person. loading=b and failed=c (the same letters) leave those columns reading or failed;
+ * notes=long gives long made-up notes.
  */
 export function D11WorkspaceCompare() {
   const [query, setQuery] = useState<URLSearchParams | null>(null);
   useEffect(() => setQuery(new URLSearchParams(window.location.search)), []);
   if (!query) return null;
   const letters = (query.get('with') ?? 'b,c,d').split(',').filter(Boolean);
-  const ids = letters.map((x) => DIFF_SERVICES['abcdef'.indexOf(x)]?.channelId).filter((id): id is number => Boolean(id));
-  return <WorkspaceCompareScreen ids={ids} canEdit={query.get('view') !== '1'} />;
+  const idsOf = (list: string[]) => list.map((x) => DIFF_SERVICES['abcdef'.indexOf(x)]?.channelId).filter((id): id is number => Boolean(id));
+  const columns = {
+    loading: idsOf((query.get('loading') ?? '').split(',')),
+    failed: idsOf((query.get('failed') ?? '').split(',')),
+    long: query.get('notes') === 'long',
+  };
+  return <WorkspaceCompareScreen ids={idsOf(letters)} columns={columns} canEdit={query.get('view') !== '1'} />;
 }
 
-function WorkspaceCompareScreen({ ids, canEdit }: { ids: number[]; canEdit: boolean }) {
-  const plan = useMemo(() => ({ ...diffSourcePlan(), canEdit }), [canEdit]);
-  const api = useMemo(() => diffServiceApi(''), []);
+function WorkspaceCompareScreen({ ids, columns, canEdit }: { ids: number[]; columns: DiffColumns; canEdit: boolean }) {
+  const plan = useMemo(() => ({ ...diffSourcePlan(columns.long), canEdit }), [columns.long, canEdit]);
+  // The query is read once, so the columns never change under the api.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const api = useMemo(() => diffServiceApi('', undefined, columns), []);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false, initial: ids });
   return (

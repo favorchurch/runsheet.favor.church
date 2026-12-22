@@ -1,12 +1,15 @@
 import dynamic from 'next/dynamic';
 import type { ComponentType } from 'react';
 import type { R6Options } from '@/v3/live-edit/fixtures/screens';
+import type { R7Scene } from './r7Screens';
 
 // Loaded on demand: the screens import stylesheets, which Jest cannot parse.
 const screens = () => import('@/v3/live-edit/fixtures/screens');
 
 const screen = (options: R6Options): ComponentType =>
   dynamic(() => screens().then((m) => ({ default: () => <m.R6Screen {...options} /> })));
+
+const r7 = (scene: R7Scene): ComponentType => dynamic(() => import('./r7Screens').then((m) => ({ default: () => <m.R7Screen scene={scene} /> })));
 
 /** The running Sunday 9:00 AM service on the Runsheet tab, editing on, in Bulk edit. */
 const live = (options: R6Options = {}): R6Options => ({ entry: 'tab', editing: true, bulk: true, ...options });
@@ -54,4 +57,41 @@ export const bulkFixtures: Record<string, ComponentType> = {
   'R6-D07': screen({ service: 'sun9b', bulk: true }),
   'R6-D10': screen({ service: 't1', bulk: true }),
   'R6-D12': screen(live({ saveFail: true, grid: { focus: { itemId: 3, field: 'DESCRIPTION' }, type: 'Final checks. Hosts to stations. Ushers at doors.' } })),
+  // Issue 351 (R7): selecting and editing a cell, and the bar's tools. /dev/v3/R7-<scene>.
+  'R7-grid': r7('grid'),
+  'R7-selected-cell': r7('selected-cell'),
+  'R7-text-editor': r7('text-editor'),
+  'R7-duration': r7('duration'),
+  'R7-baseline': r7('baseline'),
+  // Issue 351 (R7): the workspace bar's tools and the table's undo and redo.
+  'R7-table-undo-redo': r7('table-undo-redo'),
+  'R7-text-colour': r7('text-colour'),
+  'R7-highlight': r7('highlight'),
+  'R7-live-service': r7('live-service'),
+  // Issue 351 (R7): People editing in a cell (P1 to P5).
+  'R7-people-editor': r7('people-editor'),
+  'R7-people-loading': r7('people-loading'),
+  'R7-people-no-results': r7('people-no-results'),
+  'R7-people-error': r7('people-error'),
+  'R7-people-offline': r7('people-offline'),
+  // Issue 351 (R7): the cell menu, the clipboard and the row actions (M1 to M7, R1).
+  'R7-cell-menu': r7('cell-menu'),
+  'R7-row-actions': r7('row-actions'),
+  'R7-delete-confirm': r7('delete-confirm'),
+  'R7-drag-reorder': r7('drag-reorder'),
+  // Issue 351 (R7): zoom and the Activity pin (Z1 to Z6).
+  'R7-200-zoom': r7('200-zoom'),
+  'R7-200-zoom-unpinned': r7('200-zoom-unpinned'),
+  'R7-fit-whole-table': r7('fit-whole-table'),
+  'R7-zoomed-out': r7('zoomed-out'),
+  // Issue 351 (R7): songs, links, viewer and save states (R2, R3, S1 to S3).
+  'R7-song-search': r7('song-search'),
+  'R7-attach-link': r7('attach-link'),
+  'R7-link-chip': r7('link-chip'),
+  'R7-viewer': r7('viewer'),
+  'R7-empty-table': r7('empty-table'),
+  'R7-long-content': r7('long-content'),
+  'R7-saving': r7('saving'),
+  'R7-failed-save': r7('failed-save'),
+  'R7-conflict': r7('conflict'),
 };

@@ -140,7 +140,7 @@ describe('C9 the cell bar in the grid', () => {
     expect(frame()).not.toHaveAttribute('data-kb');
   });
 
-  it('lets Return add a line in a text cell on a touch keyboard, where Enter moves down on a hardware one', async () => {
+  it('lets Return add a line in a text cell on a touch keyboard, where Enter commits and selects the cell below on a hardware one', async () => {
     for (const touch of [true, false]) {
       mockMedia({ touch });
       const { unmount } = render(<Harness schedule={MANILA} editing />);
@@ -152,7 +152,10 @@ describe('C9 the cell bar in the grid', () => {
         expect(screen.queryByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable');
         expect(screen.getByRole('textbox', { name: 'Detail, MC1' })).toHaveAttribute('contenteditable', 'true');
       } else {
-        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Detail, Slow Songs' })).toHaveAttribute('contenteditable', 'true'));
+        // R7 A3: Enter commits the open cell and only selects the one below, as in a spreadsheet.
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Detail, MC1' })).not.toHaveAttribute('contenteditable', 'true'));
+        expect(screen.getByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable', 'true');
+        expect(grid().querySelector('[data-selected]')).toContainElement(screen.getByRole('textbox', { name: 'Detail, Slow Songs' }));
       }
       unmount();
     }

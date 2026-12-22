@@ -26,7 +26,9 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
+import { createTableHistory, useBulkUndo, type BulkTools } from '@/v3/bulk/history';
 import { gridTimeLine } from '@/v3/bulk/layout';
+import { ZoomPills, createZoomStore } from '@/v3/bulk/zoom';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
@@ -40,6 +42,7 @@ import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, Visu
 import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
+import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
 import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
@@ -70,7 +73,7 @@ import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from 
 import { DROP_TO_CANCEL, RELEASE_TO_CANCEL } from './reorder';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
-import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
+import type { BulkControls, BulkRowOperations, WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
 import { rowFlipKey, useRowMotion, type MarkOptions } from './useRowMotion';
 import { useActivitiesHint } from './useActivitiesHint';
@@ -218,7 +221,7 @@ export interface ServiceWorkspaceProps {
   /** `bulk` renders renderBulk in place of the timeline and context column. */
   layout?: WorkspaceLayout;
   /** `readOnly` is set for view-only people (#305): the grid must render with editing off. */
-  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean; readOnly: boolean }) => ReactNode;
+  renderBulk?: (rows: PlanActivity[], controls: BulkControls) => ReactNode;
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
   overlay?: (rows: PlanActivity[]) => PlanActivity[];
   /** Told which activities the plan holds after every structural change or reload. */
@@ -345,10 +348,10 @@ function changeLine(change: WorkspaceChange): string {
   return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
 }
 
-function blankActivity(plan: ServicePlan, id: number): PlanActivity {
+function blankActivity(plan: ServicePlan, id: number, title = NEW_ACTIVITY_TITLE, minutes = NEW_ACTIVITY_MINUTES): PlanActivity {
   const fields: Record<string, string> = {
-    [TITLE_FIELD_KEY]: NEW_ACTIVITY_TITLE,
-    [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES),
+    [TITLE_FIELD_KEY]: title,
+    [DURATION_FIELD_KEY]: String(minutes),
     [SONG_FIELD_KEY]: '',
   };
   for (const col of plan.columns) fields[col.key] = '';
@@ -356,9 +359,9 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
   return {
     id,
     order: 0,
-    title: NEW_ACTIVITY_TITLE,
-    titleText: NEW_ACTIVITY_TITLE,
-    durationMinutes: NEW_ACTIVITY_MINUTES,
+    title,
+    titleText: title,
+    durationMinutes: minutes,
     plannedStartMinutes: 0,
     plannedEndMinutes: 0,
     songItemId: null,
@@ -455,6 +458,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  // Issue 351: the table's undo steps for this visit, and the text cell open in the grid (for the bar's format tools).
+  const [history] = useState(() => createTableHistory());
+  const [tools, setTools] = useState<BulkTools | null>(null);
+  // Issue 351 Z6: the table's zoom and Activity's pin last for this visit and are gone when the runsheet is left.
+  const [zoom] = useState(createZoomStore);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
   const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const viewport = useViewportFlags();
@@ -766,9 +776,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // A running service shows the time row from its start, before the first row while none is past (C12).
   const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', elapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
-    [viewId, gridNow, elapsed, offline],
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools, zoom }),
+    [viewId, gridNow, elapsed, offline, history, zoom],
   );
+  // Compare hides the grid: the table's Undo and Redo (bar and keys) are not live then (review of #399), as the zoom pills are not.
+  const tableTools = bulk && !viewer && !comparing;
+  const tableUndo = useBulkUndo(history, tools, tableTools, (outcome) => {
+    // A row change Rock refused has said why already.
+    if (outcome === 'later' && rowFailed.current) return;
+    setToast({ message: outcome === 'gone' ? 'That change cannot be taken back: its activity is gone.' : 'Waiting for the last change to finish. Try again.' });
+  });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -836,6 +853,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** An action of yours changes the rows: they move, appear or leave with springs (C12). */
   const apply = (update: (prev: PlanActivity[]) => PlanActivity[], options?: MarkOptions) => {
     markRows(options);
+    // Writes that follow at once (the moves of one drag) read the rows as this one left them.
+    rowsRef.current = retime(update(rowsRef.current), plan.serviceStartMinutes);
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
   };
 
@@ -846,11 +865,21 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
     });
 
+  /** A row change of Bulk edit failed and said so, for the moment its table step reports it. */
+  const rowFailed = useRef(false);
+  const rowFailure = () => {
+    rowFailed.current = true;
+    window.setTimeout(() => {
+      rowFailed.current = false;
+    }, 0);
+  };
+
   /**
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
-   * have reached Rock, so the plan reloads before the planner tries again.
+   * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
+   * (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
    */
-  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState) => {
+  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState, row = false) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
@@ -858,11 +887,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const result = await work();
       if (result.status !== 'saved') {
         fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
+        if (row) {
+          rowFailure();
+          actions.refresh?.();
+        }
         return null;
       }
       return result;
     } catch {
       fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
+      if (row) rowFailure();
       actions.refresh?.();
       return null;
     } finally {
@@ -887,6 +921,102 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (renderEditor && !bulkRef.current) setEditingId(id);
     actions?.refresh?.();
   };
+
+  /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
+  const dropRow = async (id: number): Promise<UndoState | null> => {
+    const activity = rowsRef.current.find((row) => row.id === id);
+    if (!activity) return null;
+    const result = await write(() => actions!.deleteActivity({ itemId: id }), `Could not take out "${label(activity)}".`, undefined, true);
+    if (!result || !('restore' in result)) return null;
+    apply((prev) => prev.filter((row) => row.id !== id));
+    setEditingId((current) => (current === id ? null : current));
+    actions?.refresh?.();
+    return { snapshot: result.restore as ActivitySnapshot, activity };
+  };
+
+  /** Puts a deleted activity back where it was. Its new id, or null when it did not go. */
+  const bringBack = async (state: UndoState, row = false): Promise<number | null> => {
+    const result = await write(
+      () => actions!.restoreActivity({ snapshot: state.snapshot }),
+      `Could not bring back "${label(state.activity)}".`,
+      state,
+      row,
+    );
+    if (!result || !('itemId' in result)) return null;
+    const id = result.itemId as number;
+    // Steps made against the activity under its old id find it under the new one.
+    history.alias(state.activity.id, id);
+    const restored = { ...state.activity, id };
+    apply((prev) => {
+      if (has(prev, id)) return prev;
+      const after = state.snapshot.afterItemId;
+      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
+      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
+      return [...prev.slice(0, at), restored, ...prev.slice(at)];
+    });
+    pendingFocus.current = id;
+    actions?.refresh?.();
+    return id;
+  };
+  /** Adds an activity for Bulk edit: shown at once, with no side editor (B4, M2). Its id. */
+  const insertRow = async ({ afterItemId, title = NEW_ACTIVITY_TITLE, durationMinutes = NEW_ACTIVITY_MINUTES }: Parameters<BulkRowOperations['insertRow']>[0]) => {
+    const result = await write(() => actions!.addActivity({ afterItemId, title, durationMinutes }), 'Could not add an activity.', undefined, true);
+    if (!result || !('itemId' in result)) return null;
+    const id = result.itemId as number;
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id, title, durationMinutes))));
+    // Open on the Timeline, as an activity added there is.
+    setExpanded((prev) => new Set(prev).add(id));
+    actions?.refresh?.();
+    return id;
+  };
+
+  /** Moves an activity one place for Bulk edit (the menu's Move up and Move down, and each place of a drag). */
+  const moveRow = async ({ itemId, direction }: Parameters<BulkRowOperations['moveRow']>[0]) => {
+    const activity = rowsRef.current.find((row) => row.id === itemId);
+    const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
+    if (!activity || expectedNeighbour === undefined) return false;
+    const result = await write(() => actions!.moveActivity({ itemId, direction }), `Could not move "${label(activity)}".`, undefined, true);
+    if (!result) return false;
+    apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
+    actions?.refresh?.();
+    return true;
+  };
+
+  /** What each activity taken out in Bulk edit showed, so bringing it back shows it at once. */
+  const takenOut = useRef(new WeakMap<ActivitySnapshot, PlanActivity>());
+  // Row changes are applied long after the render that asked for them (a step of Undo): they use the latest render's functions.
+  const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack });
+  rowWork.current = { insertRow, moveRow, dropRow, bringBack };
+  /** The typed row operations Bulk edit runs (issue 351): each wraps one structural action. */
+  const bulkRows = useMemo<BulkRowOperations | undefined>(
+    () =>
+      actions
+        ? {
+            insertRow: (input) => rowWork.current.insertRow(input),
+            moveRow: (input) => rowWork.current.moveRow(input),
+            deleteRow: async ({ itemId }) => {
+              const state = await rowWork.current.dropRow(itemId);
+              if (!state) return null;
+              takenOut.current.set(state.snapshot, state.activity);
+              return state.snapshot;
+            },
+            restoreRow: async ({ snapshot }) => {
+              const activity = takenOut.current.get(snapshot);
+              if (activity) return rowWork.current.bringBack({ snapshot, activity }, true);
+              // Taken out elsewhere: the reload shows it.
+              const result = await write(() => actions.restoreActivity({ snapshot }), 'Could not bring back the activity.', undefined, true);
+              if (!result || !('itemId' in result)) return null;
+              actions.refresh?.();
+              return result.itemId as number;
+            },
+            refresh: () => actions.refresh?.(),
+            hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
+          }
+        : undefined,
+    // write reads busyRef and actions, which are the same for a visit; the rest goes through rowWork.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [actions],
+  );
 
   /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
   const addAtEnd = () => void addAfter(lastActivityId(rows));
@@ -942,24 +1072,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const undo = async (state: UndoState) => {
     if (busyRef.current) return;
-    const result = await write(
-      () => actions!.restoreActivity({ snapshot: state.snapshot }),
-      `Could not bring back "${label(state.activity)}".`,
-      state,
-    );
-    if (!result || !('itemId' in result)) return;
-    setToast((current) => (current?.undo === state ? null : current));
-    const id = result.itemId as number;
-    const restored = { ...state.activity, id };
-    apply((prev) => {
-      if (has(prev, id)) return prev;
-      const after = state.snapshot.afterItemId;
-      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
-      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
-      return [...prev.slice(0, at), restored, ...prev.slice(at)];
-    });
-    pendingFocus.current = id;
-    actions?.refresh?.();
+    const id = await bringBack(state);
+    if (id !== null) setToast((current) => (current?.undo === state ? null : current));
   };
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
@@ -1099,12 +1213,15 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || tableTools) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
+        tools={tableTools ? <BulkBarTools undo={tableUndo} tools={tools} /> : undefined}
+        formatting={tableTools && tools?.formatting === true}
+        zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
         onLayoutChange={layoutSwitch}
         compare={compare}
         onEdit={startEditing}
@@ -1254,7 +1371,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
         <BulkGridContext.Provider value={gridContext}>
-          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer })}
+          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
         <TypeControls surface="grid" />
