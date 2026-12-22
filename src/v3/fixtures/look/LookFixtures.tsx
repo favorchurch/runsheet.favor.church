@@ -7,6 +7,7 @@ import { RosterDefault } from '@/v3/roster/fixtures';
 import { LeaderTeamGrid } from '@/v3/roster/leader/fixtures';
 import { SignInSignedOut } from '@/v3/signin/fixtures';
 import { TypeControlsStartOpen } from '@/v3/type-controls/TypeControls';
+import { R307Screen } from '@/v3/workspace/fixtures/r307';
 
 /** The Sunday timeline, editing on, as in the stamped Classic captures. */
 function Timeline({ aa }: { aa: boolean }) {
@@ -25,3 +26,5 @@ export const Services = ServicesList;
 export const Roster = RosterDefault;
 export const RosterLeaderTeamGrid = LeaderTeamGrid;
 export const SignIn = SignInSignedOut;
+/** Issue 307: Undo and Redo beside three compare toggles. */
+export const UndoToggles = () => <R307Screen toggles />;
