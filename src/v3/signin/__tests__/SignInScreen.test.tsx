@@ -3,17 +3,21 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+// The node build: the browser one needs MessageChannel, which jsdom does not have.
+import { renderToString } from 'react-dom/server.node';
 import { getTabbable } from '@/v3/ui';
 import { SignInScreen } from '../SignInScreen';
 
 const assign = jest.fn();
 const reload = jest.fn();
+const replace = jest.fn();
 const realLocation = window.location;
 
 beforeAll(() => {
   Object.defineProperty(window, 'location', {
     configurable: true,
-    value: { ...realLocation, assign, reload },
+    value: { ...realLocation, assign, reload, replace },
   });
 });
 afterAll(() => {
@@ -27,6 +31,7 @@ function setOnline(online: boolean) {
 beforeEach(() => {
   assign.mockReset();
   reload.mockReset();
+  replace.mockReset();
   setOnline(true);
 });
 
@@ -146,6 +151,123 @@ describe('SignInScreen signed out', () => {
       window.dispatchEvent(new Event('offline'));
     });
     expect(screen.getByRole('button', { name: 'Sign in with Rock' })).toBeDisabled();
+  });
+});
+
+describe('SignInScreen automatic start', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('is busy from the first paint, before anything has run', () => {
+    const html = renderToString(<SignInScreen state="signedOut" autoStart />);
+    expect(html).toContain('aria-busy="true"');
+    expect(html).toContain('Opening sign-in');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('replaces the page with the login route exactly once, also under Strict Mode', () => {
+    const { rerender } = render(
+      <StrictMode>
+        <SignInScreen state="signedOut" returnTo="/services/42?view=Band" autoStart />
+      </StrictMode>,
+    );
+    rerender(
+      <StrictMode>
+        <SignInScreen state="signedOut" returnTo="/services/42?view=Band" autoStart />
+      </StrictMode>,
+    );
+    expect(replace).toHaveBeenCalledTimes(1);
+    expect(replace).toHaveBeenCalledWith('/api/auth/login?returnTo=%2Fservices%2F42%3Fview%3DBand');
+    expect(assign).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Opening sign-in' })).toHaveAttribute('aria-busy', 'true');
+  });
+
+  it('offline: does not start, shows the offline state, and stays put when the connection returns', () => {
+    setOnline(false);
+    render(<SignInScreen state="signedOut" autoStart />);
+    const button = screen.getByRole('button', { name: 'Sign in with Rock' });
+    expect(button).toBeDisabled();
+    expect(button).not.toHaveAttribute('aria-busy');
+    expect(screen.getByText('You are offline. Sign in when you are back online.')).toBeInTheDocument();
+
+    setOnline(true);
+    act(() => {
+      window.dispatchEvent(new Event('online'));
+    });
+    expect(replace).not.toHaveBeenCalled();
+    expect(button).toBeEnabled();
+  });
+
+  it('gives the button back after 10 seconds, under Strict Mode too', () => {
+    jest.useFakeTimers();
+    render(
+      <StrictMode>
+        <SignInScreen state="signedOut" autoStart />
+      </StrictMode>,
+    );
+    act(() => {
+      jest.advanceTimersByTime(9_999);
+    });
+    expect(screen.getByRole('button', { name: 'Opening sign-in' })).toHaveAttribute('aria-busy', 'true');
+    act(() => {
+      jest.advanceTimersByTime(1);
+    });
+    const button = screen.getByRole('button', { name: 'Sign in with Rock' });
+    expect(button).not.toHaveAttribute('aria-busy');
+    fireEvent.click(button);
+    expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2F');
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the button back when Back restores the page, without starting again', () => {
+    render(<SignInScreen state="signedOut" autoStart />);
+    act(() => {
+      window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+    });
+    expect(screen.getByRole('button', { name: 'Sign in with Rock' })).not.toHaveAttribute('aria-busy');
+    expect(replace).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not start without autoStart', () => {
+    render(<SignInScreen state="signedOut" />);
+    expect(replace).not.toHaveBeenCalled();
+  });
+});
+
+describe('SignInScreen problem', () => {
+  const DENIED =
+    'Your sign-in was refused. Try a different email, or ask your team leader to check the email on your Rock profile.';
+  const FAILED = 'Sign-in did not finish. Try again.';
+
+  it.each([
+    ['denied', DENIED, '/api/auth/login?returnTo=%2Froster&fresh=1'],
+    ['failed', FAILED, '/api/auth/login?returnTo=%2Froster'],
+  ] as const)('%s: warns in a note above the button, announces it and signs in again', (problem, text, href) => {
+    const { container } = render(<SignInScreen state="signedOut" returnTo="/roster" problem={problem} />);
+    const note = container.querySelector('.v3-note') as HTMLElement;
+    expect(note).toHaveTextContent(text);
+    expect(note).toHaveClass('v3-note-warn');
+    expect(note.querySelector('svg')).toHaveAttribute('aria-hidden', 'true');
+    const button = screen.getByRole('button', { name: 'Sign in with Rock' });
+    expect(note.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(liveRegion(container)).toHaveTextContent(text);
+
+    fireEvent.click(button);
+    expect(assign).toHaveBeenCalledWith(href);
+    expect(liveRegion(container)).toHaveTextContent('Opening sign-in');
+    expect(replace).not.toHaveBeenCalled();
+  });
+
+  it('leaves the live region empty in the first paint, so the reason is announced when it is filled', () => {
+    const html = renderToString(<SignInScreen state="signedOut" problem="failed" />);
+    expect(html).toContain('<div role="status" aria-live="polite" class="v3-vh"></div>');
+  });
+
+  it('after Sign out: shows no reason, and a refused sign-in still asks for a fresh one', () => {
+    const { container } = render(<SignInScreen state="signedOut" problem="denied" hideReason />);
+    expect(container.querySelector('.v3-note')).toBeNull();
+    expect(liveRegion(container)).toBeEmptyDOMElement();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in with Rock' }));
+    expect(assign).toHaveBeenCalledWith('/api/auth/login?returnTo=%2F&fresh=1');
   });
 });
 

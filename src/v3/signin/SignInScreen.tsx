@@ -4,6 +4,7 @@
 import {
   ArrowPathIcon,
   EnvelopeIcon,
+  ExclamationTriangleIcon,
   InformationCircleIcon,
   SignalSlashIcon,
 } from '@heroicons/react/24/outline';
@@ -11,8 +12,18 @@ import Image from 'next/image';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { Button, LiveRegion, Note, PageTitle, RunsheetIcon, RunsheetLockup, SkipLink } from '@/v3/ui';
 import { loginHref } from './returnTo';
+import type { SignInProblem } from './signInFlow';
 
 export type SignInState = 'signedOut' | 'failed' | 'ineligible';
+
+/** How long an automatic start may stay busy before the button is usable again. */
+const AUTO_START_WAIT_MS = 10_000;
+
+const PROBLEM_TEXT: Record<SignInProblem, string> = {
+  denied:
+    'Your sign-in was refused. Try a different email, or ask your team leader to check the email on your Rock profile.',
+  failed: 'Sign-in did not finish. Try again.',
+};
 
 export interface SignInScreenProps {
   state: SignInState;
@@ -20,6 +31,12 @@ export interface SignInScreenProps {
   email?: string;
   /** Same-site path to come back to after sign-in. */
   returnTo?: string;
+  /** Signed out: open Auth0 once mounted, with no click. */
+  autoStart?: boolean;
+  /** Signed out: why the last sign-in did not get in. */
+  problem?: SignInProblem;
+  /** After Sign out: show no reason text. A refused sign-in still asks Auth0 for a fresh one. */
+  hideReason?: boolean;
   /** Fixtures only: show the busy, checking or offline state without a click or a real network change. */
   initialOpening?: boolean;
   initialChecking?: boolean;
@@ -55,22 +72,45 @@ function SignedInAs({ email }: { email?: string }) {
 
 /**
  * Sign-in and access gate (runsheet-login-design-1215 SPEC): one centered column, a white card from 600px,
- * the Favor Church footer alone at the page bottom. States: signed out, opening sign-in, offline,
- * access check failed (retry, checking again) and no access.
+ * the Favor Church footer alone at the page bottom. States: signed out, opening sign-in (clicked or
+ * automatic), sign-in refused or unfinished, offline, access check failed (retry, checking again) and no
+ * access.
  */
 export function SignInScreen({
   state,
   email,
   returnTo = '/',
+  autoStart = false,
+  problem,
+  hideReason = false,
   initialOpening = false,
   initialChecking = false,
   forceOffline = false,
 }: SignInScreenProps) {
   const online = useOnline() && !forceOffline;
-  const [opening, setOpening] = useState(initialOpening);
+  const [opening, setOpening] = useState(initialOpening || autoStart);
   const [checking, setChecking] = useState(initialChecking);
   const cardRef = useRef<HTMLDivElement>(null);
   const shownState = useRef(state);
+  const autoStarted = useRef(false);
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => setMounted(true), []);
+
+  // Replace, not assign: Back must not land on a page that starts again. The ref keeps it to one start
+  // when effects run twice (Strict Mode). Offline does not start, and does not start later either.
+  useEffect(() => {
+    if (!autoStart) return;
+    if (!autoStarted.current) {
+      autoStarted.current = true;
+      if (!navigator.onLine) {
+        setOpening(false);
+        return;
+      }
+      window.location.replace(loginHref(returnTo));
+    }
+    const timer = window.setTimeout(() => setOpening(false), AUTO_START_WAIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [autoStart, returnTo]);
 
   // Coming back with the browser's Back button restores this page from the cache: unlock it.
   useEffect(() => {
@@ -93,13 +133,15 @@ export function SignInScreen({
 
   const signIn = () => {
     setOpening(true);
-    window.location.assign(loginHref(returnTo));
+    window.location.assign(loginHref(returnTo, { fresh: problem === 'denied' }));
   };
 
   const retry = () => {
     setChecking(true);
     window.location.reload();
   };
+
+  const reason = state === 'signedOut' && problem && !hideReason ? PROBLEM_TEXT[problem] : undefined;
 
   let body;
   if (state === 'failed') {
@@ -155,6 +197,11 @@ export function SignInScreen({
             </Note>
           </div>
         )}
+        {reason ? (
+          <Note tone="warn" icon={<ExclamationTriangleIcon aria-hidden="true" className="v3-ic" />}>
+            {reason}
+          </Note>
+        ) : null}
         <div className="v3-signin-actions">
           <Button variant="primary" wide busy={opening} busyLabel="Opening sign-in" disabled={!online} onClick={signIn}>
             Sign in with Rock
@@ -172,6 +219,8 @@ export function SignInScreen({
   if (state === 'signedOut' && opening) announcement = 'Opening sign-in';
   else if (state === 'failed' && checking) announcement = 'Checking your access again';
   else if (state === 'signedOut' && !online) announcement = 'You are offline';
+  // Filled after mount: a live region announces changes, not what the page arrived with.
+  else if (mounted && reason) announcement = reason;
 
   return (
     <>

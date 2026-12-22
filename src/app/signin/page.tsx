@@ -1,8 +1,10 @@
 import type { Metadata } from 'next';
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { V3Root } from '@/v3/shell/V3Root';
 import { resolveV3Gate } from '@/v3/signin/gate';
 import { safeReturnTo } from '@/v3/signin/returnTo';
+import { ATTEMPT_COOKIE, SIGNED_OUT_COOKIE, shouldAutoStart, signInProblem } from '@/v3/signin/signInFlow';
 import { SignInScreen } from '@/v3/signin/SignInScreen';
 
 export const dynamic = 'force-dynamic';
@@ -10,16 +12,28 @@ export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'Sign in' };
 
 interface SignInPageProps {
-  searchParams: Promise<{ returnTo?: string | string[] }>;
+  searchParams: Promise<{ returnTo?: string | string[]; problem?: string | string[] }>;
+}
+
+function first(value: string | string[] | undefined): string | undefined {
+  return Array.isArray(value) ? value[0] : value;
 }
 
 /** Sign-in (SPEC section 5). Someone already let in goes straight to where they were heading. */
 export default async function SignInPage({ searchParams }: SignInPageProps) {
-  const { returnTo } = await searchParams;
-  const target = safeReturnTo(Array.isArray(returnTo) ? returnTo[0] : returnTo);
+  const query = await searchParams;
+  const target = safeReturnTo(first(query.returnTo));
   const gate = await resolveV3Gate();
 
   if (gate.state === 'allowed') redirect(target);
+
+  const jar = await cookies();
+  const arrival = {
+    state: gate.state,
+    problem: first(query.problem),
+    signedOut: jar.has(SIGNED_OUT_COOKIE),
+    attempted: jar.has(ATTEMPT_COOKIE),
+  };
 
   return (
     <V3Root>
@@ -27,6 +41,9 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
         state={gate.state}
         email={gate.state === 'signedOut' ? undefined : gate.email}
         returnTo={target}
+        autoStart={shouldAutoStart(arrival)}
+        problem={signInProblem(arrival)}
+        hideReason={arrival.signedOut}
       />
     </V3Root>
   );

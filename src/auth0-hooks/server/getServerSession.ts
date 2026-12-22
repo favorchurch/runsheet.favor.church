@@ -5,6 +5,7 @@ import { cache } from 'react';
 import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { NextRequest, NextResponse } from 'next/server';
+import { REQUEST_PATH_HEADER, signInHref } from '@/v3/signin/returnTo';
 
 function getRequestPath(requestHeaders: Headers): string {
   const pathname = requestHeaders.get('x-invoke-path') || '/';
@@ -45,7 +46,6 @@ export async function requireServerSession(): Promise<Session> {
     return session;
   }
 
-  const requestPath = getRequestPath(new Headers(await headers()));
-  const loginPath = process.env.NEXT_PUBLIC_AUTH0_LOGIN || '/api/auth/login';
-  redirect(`${loginPath}?returnTo=${encodeURIComponent(requestPath)}`);
+  // /signin, not the login route: the same rules then apply to an old link after Sign out.
+  redirect(signInHref((await headers()).get(REQUEST_PATH_HEADER) ?? '/'));
 }
