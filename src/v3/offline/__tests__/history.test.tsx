@@ -3,6 +3,7 @@
  */
 import '@testing-library/jest-dom';
 import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { barButton, menu, menuDelete, titles } from '@/v3/workspace/__fixtures__/sharedHistory';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { OfflineWorkspace, type OfflineServer } from '../OfflineWorkspace';
 import { OfflineStore, createMemoryArea } from '../store';
@@ -30,10 +31,13 @@ function setup(offline: boolean) {
     loadPlan: jest.fn(async () => plan),
   };
   const store = new OfflineStore(createMemoryArea());
-  render(
-    <OfflineWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec · Manila" identity={MARA} server={server} store={store} debounceMs={5} offline={offline} />,
+  const host = (shown: typeof plan, away: boolean) => (
+    <OfflineWorkspace plan={shown} title="Sunday Service" sub="Sun 13 Dec · Manila" identity={MARA} server={server} store={store} debounceMs={5} offline={away} />
   );
-  return { server, store };
+  const view = render(host(plan, offline));
+  /** The connection changes, with the plan as last loaded. */
+  const connect = (online: boolean, activities = plan.activities) => view.rerender(host({ ...plan, activities }, !online));
+  return { server, store, plan, connect };
 }
 
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
@@ -50,7 +54,7 @@ function retitleSermon(title: string) {
 
 const press = async (name: 'Undo' | 'Redo') => {
   await act(async () => {
-    fireEvent.click(screen.getByRole('button', { name }));
+    fireEvent.click(barButton(name));
   });
 };
 
@@ -87,4 +91,66 @@ it('takes a field edit back and puts it back on the device while offline, sendin
   await waitFor(async () => expect(await drafted()).toEqual(['Sermon part 3']));
   expect(row('Sermon part 3')).toBeInTheDocument();
   expect(server.saveField).not.toHaveBeenCalled();
+});
+
+it('takes a move back and puts it back on the device while offline, sending nothing', async () => {
+  const { server, store } = setup(true);
+  const move = jest.spyOn(server.actions, 'moveActivity');
+  const before = titles();
+  menu('MC2', 'Move up');
+  await waitFor(() => expect(titles()).not.toEqual(before));
+  const after = titles();
+  const moves = async () => (await store.loadDraft(MARA, 2291))?.moves.map((made) => made.direction) ?? [];
+  await waitFor(async () => expect(await moves()).toEqual(['up']));
+
+  await press('Undo');
+  await waitFor(() => expect(titles()).toEqual(before));
+  await waitFor(async () => expect(await moves()).not.toEqual(['up']));
+  expect(barButton('Redo')).toBeEnabled();
+
+  await press('Redo');
+  await waitFor(() => expect(titles()).toEqual(after));
+  expect(move).not.toHaveBeenCalled();
+});
+
+type Activities = ReturnType<typeof fixturePlan>['activities'];
+/** The plan as reloaded once an activity was made: a copy of the last one, under the id the save answered. */
+const withNew = (activities: Activities): Activities => [
+  ...activities,
+  // Its own objects, as a reload gives: the device copy drops one it has already seen.
+  { ...(JSON.parse(JSON.stringify(activities[activities.length - 1])) as Activities[number]), id: 1000, title: 'New activity', titleText: 'New activity' },
+];
+
+it.each([
+  ['an added activity', () => fireEvent.click(screen.getByRole('button', { name: 'Add activity' })), withNew, 'Could not take out "New activity". Deleting activities needs a connection.'],
+  ['a duplicate', () => menu('MC2', 'Duplicate'), withNew, 'Could not take out "New activity". Deleting activities needs a connection.'],
+  [
+    'a delete',
+    () => menuDelete('MC2'),
+    (activities: Activities) => activities.filter((a) => a.titleText !== 'MC2'),
+    'Could not bring back "MC2". Undo needs a connection.',
+  ],
+] as const)('keeps the step of %s while offline, says why, and takes it back once connected', async (_name, change, reloaded, message) => {
+  const { server, plan, connect } = setup(false);
+  const spies = (['deleteActivity', 'restoreActivity'] as const).map((name) => jest.spyOn(server.actions, name));
+  const before = titles();
+  change();
+  await waitFor(() => expect(titles()).not.toEqual(before));
+  const after = reloaded(plan.activities);
+  const calls = () => spies.map((spy) => spy.mock.calls.length);
+  const made = calls();
+
+  connect(false, after);
+  const offline = titles();
+  await press('Undo');
+  expect(await screen.findByText(message)).toBeInTheDocument();
+  expect(titles()).toEqual(offline);
+  expect(barButton('Undo')).toBeEnabled();
+  expect(barButton('Redo')).toBeDisabled();
+  expect(calls()).toEqual(made);
+
+  connect(true, after);
+  await press('Undo');
+  await waitFor(() => expect(barButton('Redo')).toBeEnabled());
+  expect(calls()).not.toEqual(made);
 });
