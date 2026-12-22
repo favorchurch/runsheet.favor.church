@@ -1,0 +1,69 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { Editor } from '@tiptap/react';
+import { clearMedia, Harness, mockMedia, ok, type HarnessProps } from '@/v3/bulk/__fixtures__/harness';
+import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
+
+/* Issue 307: one undo history for the Timeline and Bulk edit, through the rendered workspace. */
+
+// A loaded runner can take past the 1 s default for debounced saves to settle.
+configure({ asyncUtilTimeout: 4000 });
+
+jest.mock('@/v3/editor/styles', () => ({}));
+
+beforeEach(() => {
+  mockMedia();
+  jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
+  // jsdom has no layout: ProseMirror asks a Range where the caret is when it scrolls to it.
+  Range.prototype.getClientRects = () => [] as unknown as DOMRectList;
+  Range.prototype.getBoundingClientRect = () => ({ top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0, x: 0, y: 0, toJSON: () => ({}) });
+});
+afterEach(() => clearMedia());
+
+const flow = () => screen.getByRole('list', { name: 'Service flow' });
+const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M (?:\\d+ min|\\d+:\\d{2}) ${title}`) });
+const editor = () => screen.getByRole('region', { name: 'Edit activity' });
+const field = (name: string) => within(editor()).getByRole('textbox', { name });
+const openEditor = (title: string) => {
+  fireEvent.click(row(title));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+};
+const press = async (name: 'Undo' | 'Redo') => {
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name }));
+  });
+};
+const rich = (name: string) => (field(name) as unknown as { editor: Editor }).editor;
+
+/** The Timeline with the real editing engine; `sent` lists what reached the save, newest last. */
+function timeline(props: Partial<HarnessProps> = {}) {
+  const save = jest.fn(ok);
+  render(<Harness initial={{ layout: 'timeline' }} save={save} {...props} />);
+  const sent = () => save.mock.calls.map(([request]: [FieldSaveRequest]) => request.value);
+  return { save, sent };
+}
+
+describe('the activity editor and the steps of Undo', () => {
+  it('cannot have an undone rich text change typed back by Cmd+Z in that field', async () => {
+    const { sent } = timeline();
+    openEditor('Sermon');
+    const name = 'Detail';
+    const before = field(name).textContent;
+    act(() => field(name).focus());
+    act(() => {
+      rich(name).chain().focus('end').insertContent({ type: 'text', text: ' extra' }).run();
+    });
+    await waitFor(() => expect(sent()).toHaveLength(1));
+    // The editor's own history joins changes under 500 ms apart into one.
+    await act(() => new Promise((resolve) => setTimeout(resolve, 600)));
+
+    await press('Undo');
+    expect(field(name).textContent).toBe(before);
+    act(() => field(name).focus());
+    fireEvent.keyDown(field(name), { key: 'z', code: 'KeyZ', ctrlKey: true });
+    expect(field(name).textContent).toBe(before);
+  });
+});
