@@ -405,6 +405,15 @@ describe('changeKeyRole', () => {
       expect(rosteredIds()).toEqual([10]);
     });
 
+    it('does not say nothing changed when Rock accepts both removals and makes only one', async () => {
+      holdTwoSlots();
+      const real = mockPut.getMockImplementation()!;
+      mockPut.mockImplementation(async (path: string, body: any) => (mockPut.mock.calls.length === 1 ? real(path, body) : ({} as any)));
+      expect(await change('remove', 10)).toEqual(UNCONFIRMED);
+      expect(mockPut).toHaveBeenCalledTimes(2);
+      expect(rosteredIds()).toEqual([10]);
+    });
+
     it.each([
       ['one slot', () => undefined, [10]],
       ['two slots', holdTwoSlots, [10, 10]],
@@ -452,6 +461,16 @@ describe('changeKeyRole', () => {
         // Rock was read again after the failed add, not assumed.
         const lastRead = Math.max(...mockGet.mock.invocationCallOrder.slice(before));
         expect(lastRead).toBeGreaterThan(mockPut.mock.invocationCallOrder[0]);
+      });
+
+      it('is its own saved change when the occurrence is created and the add is made', async () => {
+        expect(await change('add', 20)).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer' }] });
+        expect(mockPost.mock.calls).toEqual([
+          ['/AttendanceOccurrences', { GroupId: DIRECTOR_GROUP, LocationId: 475, ScheduleId: 565, OccurrenceDate: '2099-12-27T00:00:00' }],
+        ]);
+        expect(writes()).toEqual([
+          { path: '/Attendances/ScheduledPersonAddConfirmed', body: { personId: 20, attendanceOccurrenceId: OCCURRENCE } },
+        ]);
       });
 
       it('could not be confirmed when the occurrence is created and the read-back does not list the person', async () => {
