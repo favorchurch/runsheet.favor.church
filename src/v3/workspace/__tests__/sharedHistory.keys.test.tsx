@@ -1,0 +1,93 @@
+/**
+ * @jest-environment jsdom
+ */
+import '@testing-library/jest-dom';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Harness } from '@/v3/bulk/__fixtures__/harness';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { setupHistoryTests, row, editor, field, expand, openEditor, barButton, press, timeline, toBulk, setCell, retype, key, wide, Running } from '../__fixtures__/sharedHistory';
+
+/* Issue 307, through the rendered workspace: the undo and redo keys in the Timeline. */
+
+jest.mock('@/v3/editor/styles', () => ({}));
+setupHistoryTests();
+
+describe('the keys in the Timeline', () => {
+  const retitled = async () => {
+    const harness = timeline();
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    await waitFor(() => expect(harness.sent()).toEqual(['Message']));
+    return harness;
+  };
+
+  it('walk the history from the page, a row and a button, on any layout', async () => {
+    await retitled();
+    expect(await key(document.body)).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(await key(row('Sermon'), { shiftKey: true })).toBe(false);
+    expect(row('Message')).toBeInTheDocument();
+    expect(await key(barButton('Undo'), { key: 'я' })).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+    expect(await key(document.body, { key: 'y', code: 'KeyY' })).toBe(false);
+    expect(row('Message')).toBeInTheDocument();
+  });
+
+  it('stay with a text field, a dialog, a menu and the editor shown as a sheet', async () => {
+    await retitled();
+    openEditor('MC1');
+    // Under 1180 the editor is a sheet over the page.
+    expect(await key(document.body)).toBe(true);
+    expect(await key(field('Title'))).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    expand('MC1');
+    fireEvent.click(screen.getByRole('button', { name: 'More actions for MC1' }));
+    expect(await key(screen.getByRole('menu'))).toBe(true);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    expect(await key(screen.getByRole('dialog'))).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+  });
+
+  it('work beside the editor from 1180, outside its text fields', async () => {
+    wide();
+    await retitled();
+    openEditor('MC1');
+    expect(await key(field('Title'))).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+    expect(await key(within(editor()).getByRole('heading', { name: 'Edit activity' }))).toBe(false);
+    expect(row('Sermon')).toBeInTheDocument();
+  });
+
+  it('take one step per press while Bulk edit is open', async () => {
+    const { sent } = await retitled();
+    toBulk();
+    await setCell('Duration, MC1', '9');
+    await waitFor(() => expect(sent()).toHaveLength(2));
+    await key(document.body);
+    await act(() => new Promise((resolve) => setTimeout(resolve, 40)));
+    expect(sent()).toHaveLength(3);
+    expect(sent()).not.toContain('Sermon');
+  });
+
+  it('are off, with the buttons gone, while reading; editing again keeps the history', async () => {
+    render(<Running />);
+    await screen.findByRole('list', { name: 'Service flow' });
+    openEditor('Sermon');
+    retype('Title', 'Message');
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
+    fireEvent.click(screen.getByRole('button', { name: 'finish' }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(await key()).toBe(true);
+    expect(row('Message')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'resume' }));
+    await press('Undo');
+    expect(row('Sermon')).toBeInTheDocument();
+  });
+
+  it('are off, with no buttons, for a view-only person', async () => {
+    render(<Harness initial={{ layout: 'timeline' }} plan={fixturePlan({ canEdit: false })} />);
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(await key()).toBe(true);
+  });
+});
