@@ -916,7 +916,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** Says a write failed. A pending Undo stays offered. */
   const fail = (message: string) => setToast((current) => ({ message, undo: current?.undo }));
 
-  /** A row change failed and said so, for the moment its undo step reports it. */
+  /** A write failed and said why, for the moment the step of Undo that asked for it reports. */
   const rowFailed = useRef(false);
   const rowFailure = () => {
     rowFailed.current = true;
@@ -946,10 +946,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       if (channelRef.current !== channel) return null;
       if (result.status !== 'saved') {
         fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
-        if (row) {
-          rowFailure();
-          actions.refresh?.();
-        }
+        rowFailure();
+        if (row) actions.refresh?.();
         return null;
       }
       return result;
@@ -957,7 +955,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       if (channelRef.current !== channel) return null;
       unconfirmed?.();
       fail(`${failText} ${unconfirmed ? 'It could not be confirmed.' : 'It may not have saved.'} Reloading from Rock.`);
-      if (row || unconfirmed) rowFailure();
+      rowFailure();
       actions.refresh?.();
       return null;
     } finally {
