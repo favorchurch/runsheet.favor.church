@@ -94,6 +94,11 @@ describe('own photo route: allowed', () => {
 });
 
 describe('own photo route: refused', () => {
+  it('answers the same empty 404 when Rock sends something other than a picture', async () => {
+    mockFetch.mockImplementation(async () => new Response('<html>not a picture</html>', { status: 200, headers: { 'content-type': 'text/html' } }));
+    await expectEmpty(await request(), 404);
+  });
+
   it('is 401 when signed out, without reading Rock', async () => {
     mockSession.mockRejectedValue(new Error('FORBIDDEN'));
     await expectEmpty(await request(), 401);
