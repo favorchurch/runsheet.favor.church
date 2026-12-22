@@ -40,19 +40,23 @@ function platformRoles(activities: readonly PlanActivity[]) {
     .filter((role) => role.label !== 'Wrap/Up Announcements');
 }
 
+/** The choice made since the page loaded, for a device that blocks storage. */
+let lastChoice = false;
+
 function readOpen(): boolean {
   try {
     return window.localStorage.getItem(STORE_KEY) === 'open';
   } catch {
-    return false;
+    return lastChoice;
   }
 }
 
 function storeOpen(open: boolean) {
+  lastChoice = open;
   try {
     window.localStorage.setItem(STORE_KEY, open ? 'open' : 'closed');
   } catch {
-    // Storage blocked: the choice lasts until the page is left.
+    // Storage blocked: lastChoice keeps it until the page is left.
   }
 }
 

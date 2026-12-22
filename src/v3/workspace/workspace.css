@@ -2124,7 +2124,8 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
   .v3 .v3-kr .v3-ws-disc-b {
     min-height: 0;
   }
-  .v3 .v3-ws-bulk > .v3-kr ~ .v3-bk {
+  /* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
+  .v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
     min-height: calc(var(--touch) * 3);
   }
 }

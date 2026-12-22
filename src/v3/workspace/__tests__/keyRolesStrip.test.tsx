@@ -14,6 +14,7 @@ const STORE = 'runsheet.rosterStrip.v1';
 const MNL = 'MNL // December 20, 2026 // 9AM';
 const BNE = 'BNE // December 13, 2026 // 930AM';
 const PLAN = fixturePlan({ canEdit: true });
+const SCHEDULE = { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' };
 
 type Props = KeyRolesStripProps;
 
@@ -89,8 +90,12 @@ describe('the line above the table', () => {
     const set = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
       throw new Error('blocked');
     });
-    render(strip());
+    const first = render(strip());
     fireEvent.click(header());
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+    // The choice outlives a switch to the Timeline and back.
+    first.unmount();
+    render(strip());
     expect(header()).toHaveAttribute('aria-expanded', 'true');
     get.mockRestore();
     set.mockRestore();
@@ -244,6 +249,17 @@ describe('a platform role', () => {
     window.matchMedia = original;
   });
 
+  it('animates when the device does not ask for less motion', () => {
+    const original = window.matchMedia;
+    const matchMedia = jest.fn(() => ({ matches: false }));
+    window.matchMedia = matchMedia as unknown as typeof window.matchMedia;
+    const { scrollTo } = inTable();
+    fireEvent.click(screen.getByRole('button', { name: /^Preacher:/ }));
+    expect(matchMedia).toHaveBeenCalledWith('(prefers-reduced-motion: reduce)');
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ behavior: 'smooth' }));
+    window.matchMedia = original;
+  });
+
   it('moves the mark to the next role pressed, with a full 1.8s of its own', () => {
     jest.useFakeTimers();
     inTable();
@@ -299,6 +315,32 @@ describe('in the workspace', () => {
     expect(pickers()).toHaveLength(0);
   });
 
+  it('reads the platform roles from the rows the table shows, edits and all', () => {
+    workspace({
+      overlay: (rows) =>
+        rows.map((row) => (row.titleText === 'Sermon' ? { ...row, people: [{ key: 'p', label: 'Preacher', names: ['Ben Cruz'] }] } : row)),
+    });
+    expect(screen.getByRole('button', { name: 'Preacher: Ben Cruz. Show in the table' })).toBeInTheDocument();
+  });
+
+  it.each([
+    ['reading', true, 0],
+    ['editing', false, 10],
+  ])('has pickers on a running service only for a planner who is %s it', (_how, readFirst, count) => {
+    const live = { phase: 'running', readFirst, clock: null, schedule: SCHEDULE } as unknown as ComponentProps<typeof ServiceWorkspace>['live'];
+    workspace({ live });
+    expect(header()).toHaveAttribute('aria-expanded', 'true');
+    expect(pickers()).toHaveLength(count);
+  });
+
+  it('names no campus on a Global runsheet, whose campus time is only the viewer clock', () => {
+    workspace(
+      { globalTime: { campusName: 'Manila', shiftMinutes: 0 } as ComponentProps<typeof ServiceWorkspace>['globalTime'] },
+      { ...RUNSHEET, name: 'Global // December 20, 2026 // 9AM', keyRoles: fixtureRoles('not-linked') },
+    );
+    expect(screen.getByText('These roles are not linked to Rock. Names are typed here.')).toBeInTheDocument();
+  });
+
   it('is not on the Timeline', () => {
     const { container } = workspace({ layout: 'timeline' });
     expect(container.querySelector('.v3-kr')).not.toBeInTheDocument();
@@ -352,10 +394,24 @@ describe('on a short screen', () => {
   const short = css
     .split(/(?=@media)/)
     .filter((block) => block.startsWith('@media (max-height: 560px) {'))
+    // only what is inside the block: the text after its closing brace is not under the query
+    .map((block) => block.slice(0, block.indexOf('\n}')))
     .join('');
 
   it('lets the open strip give way so the table keeps room for rows', () => {
     expect(short).toMatch(/\.v3-ws-bulk > \.v3-kr \{\s*flex: 0 1 auto;\s*min-height: var\(--touch\);/);
-    expect(short).toMatch(/\.v3-ws-bulk > \.v3-kr ~ \.v3-bk \{\s*min-height: calc\(var\(--touch\) \* 3\);/);
+    expect(short).toMatch(/\.v3 \.v3-kr > \.v3-ws-disc \{\s*display: flex;\s*flex-direction: column;\s*min-height: 0;/);
+    expect(short).toMatch(/\.v3-kr \.v3-ws-disc-b \{\s*min-height: 0;/);
+  });
+
+  it('keeps the table floor off while a keyboard is up, when the strip is hidden', () => {
+    expect(short).toMatch(
+      /\.v3-ws-bulk:not\(:has\(\.v3-bk\[data-kb\]\)\) > \.v3-kr ~ \.v3-bk \{\s*min-height: calc\(var\(--touch\) \* 3\);/,
+    );
+    expect(css).toMatch(/\.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) > \.v3-kr \{\s*display: none;/);
+  });
+
+  it('draws the mark on a row a platform role jumped to', () => {
+    expect(css).toMatch(/\.v3-ws-bulk tr\[data-kr-jump\] > \* \{\s*box-shadow:/);
   });
 });
