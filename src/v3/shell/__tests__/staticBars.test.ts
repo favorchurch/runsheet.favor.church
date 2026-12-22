@@ -49,6 +49,23 @@ describe('static bars (SPEC 14.20 S1, 14.21 T1)', () => {
     expect(rule(shellCss, '.v3 .v3-top')).toMatch(/height: var\(--bar-h\)/);
   });
 
+  it('makes the bar one row, 77, under 900 when the page has no sub line, for the bar and the offline strip alike', () => {
+    expect(declared('page-bar-h-row')).toBe('var(--touch) + var(--s4) + var(--s4) + 1px');
+    // The title row and its padding, plus the 1px rule.
+    expect(sum(declared('page-bar-h-row')) + 1).toBe(77);
+    // The padding in the sum is the bar's own.
+    expect(narrow).toMatch(/\.v3 \.v3-top \{[^}]*padding: var\(--s4\) max\([^;]*\) var\(--s4\);/);
+    const short = [...shellCss.matchAll(/([^{}]+)\{([^{}]*--bar-h: var\(--page-bar-h-row\)[^{}]*)\}/g)];
+    expect(short).toHaveLength(1);
+    expect(short[0][1].split(',\n').map((s) => s.trim())).toEqual([
+      '.v3 .v3-top:not(:has(> .v3-top-sub))',
+      '.v3 .v3-main:has(> .v3-top):not(:has(> .v3-top > .v3-top-sub))',
+    ]);
+    expect(short[0][2].trim()).toBe('--bar-h: var(--page-bar-h-row);');
+    expect(narrow).toContain('--page-bar-h-row');
+    expect(wide).not.toContain('--page-bar-h-row');
+  });
+
   it('keeps the page bar at the top at every width, with its text on one line', () => {
     const bar = rule(shellCss, '.v3 .v3-top');
     expect(bar).toMatch(/position: sticky/);
