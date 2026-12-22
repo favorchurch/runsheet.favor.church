@@ -616,6 +616,49 @@ describe('activity actions', () => {
     expect(fakeRock.value(newId, 'SONGITEMID')).toBe('555');
   });
 
+  it('gives a repeated restore with the same request key the activity the first one made', async () => {
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const snapshot = (deleted as any).restore;
+    const store = configureStore();
+
+    const first = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-a' });
+    const writes = fakeRock.dataWrites().length;
+    const again = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-a' });
+
+    expect(first).toMatchObject({ status: 'saved' });
+    expect(again).toMatchObject({ status: 'saved', itemId: (first as { itemId: number }).itemId });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
+    expect(fakeRock.dataWrites()).toHaveLength(writes);
+    expect(store.appended).toHaveLength(1);
+  });
+
+  it('makes the activity on a repeated restore when the first one wrote nothing', async () => {
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const snapshot = (deleted as any).restore;
+    const originalPost = fakeRock.post;
+    fakeRock.post = async () => {
+      throw new Error('Rock API error: 500');
+    };
+    const first = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-b' });
+    fakeRock.post = originalPost;
+
+    const again = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-b' });
+
+    expect(first).toMatchObject({ status: 'failed' });
+    expect(again).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
+  });
+
+  it('rejects a request key too long for the marker, and writes nothing', async () => {
+    const result = await restoreActivity({
+      channelId: MNL_CHANNEL,
+      snapshot: { title: '<p>Back</p>', durationMinutes: 2, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 },
+      requestKey: 'k'.repeat(65),
+    });
+    expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
   it('restores at the old position when the preceding row is gone', async () => {
     const result = await restoreActivity({
       channelId: MNL_CHANNEL,

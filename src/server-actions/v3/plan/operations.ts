@@ -976,7 +976,7 @@ export async function runDeleteActivity(ctx: PlanWriteContext, input: { itemId: 
   return { status: 'saved', itemId: owned.Id, restore, history };
 }
 
-export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: ActivitySnapshot): Promise<ActivityActionResult> {
+export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: ActivitySnapshot, marker?: string): Promise<ActivityActionResult> {
   const invalid = validateNewActivity(snapshot.title, snapshot.durationMinutes);
   if (invalid) return invalid;
   for (const [key, value] of Object.entries(snapshot.attributeValues)) {
@@ -985,6 +985,12 @@ export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: Activi
   }
 
   const rows = await readChannelRows(ctx.channelId);
+  const replayed = replayedRow(rows, marker);
+  if (replayed) {
+    // The call that made the row may have ended before it dropped the cached plan.
+    invalidatePlanCache(ctx.channelId);
+    return replayed;
+  }
   let index = Math.min(snapshot.position, rows.length);
   if (snapshot.afterItemId === null) index = 0;
   else {
@@ -992,7 +998,7 @@ export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: Activi
     if (anchor >= 0) index = anchor + 1;
   }
 
-  const inserted = await insertRow(ctx, rows, index, snapshot);
+  const inserted = await insertRow(ctx, rows, index, snapshot, marker);
   if (!inserted.ok) return inserted.failure;
 
   const label = htmlToPlainText(snapshot.title);

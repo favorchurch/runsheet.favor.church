@@ -44,7 +44,8 @@ export interface WorkspaceActions {
   moveActivity(input: { itemId: number; direction: MoveDirection }): Promise<ActivityActionResult>;
   duplicateActivity(input: { itemId: number }): Promise<ActivityActionResult>;
   deleteActivity(input: { itemId: number }): Promise<DeleteActivityResult>;
-  restoreActivity(input: { snapshot: ActivitySnapshot }): Promise<ActivityActionResult>;
+  /** A repeated `requestKey` answers with the activity the first call made, so a call with no answer can be sent again. */
+  restoreActivity(input: { snapshot: ActivitySnapshot; requestKey?: string }): Promise<ActivityActionResult>;
   /** Reloads the plan from Rock after a structural change landed. */
   refresh?(): void;
 }
