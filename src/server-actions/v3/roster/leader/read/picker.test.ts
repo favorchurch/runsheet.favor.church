@@ -4,7 +4,7 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fakeRock, type FakeDb } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
 import { ANA, BEN, CARA, DEV, GUS, ME, aliasOf, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
-import { searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import { getLeaderScope, searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { GUEST_LIMIT, MEMBER_LIMIT } from '@/server-actions/v3/roster/leader/read/picker';
 import type { PickerCandidate, PickerResult } from '@/lib/v3/roster/leader/leaderTypes';
 
@@ -501,6 +501,9 @@ describe('picker: team roles', () => {
     hold(ANA, 69);
     hold(ANA, 75);
     hold(ANA, 30);
+    // A second role id under a name already held is still shown once.
+    db.GroupTypeRoles.push({ Id: 97, Name: ' Captain ', GroupTypeId: 23, IsLeader: false, Order: 3 });
+    hold(ANA, 97);
     expect(named(await pick(), 'Ana Reyes').roles).toEqual(['Team Leader', 'Captain', 'Apprentice', 'Member']);
   });
 
@@ -539,7 +542,13 @@ describe('picker: team roles', () => {
     [403, 403],
     [500, null],
   ])('lists the same people with no labels when the role names answer %i', async (status, noticeStatus) => {
-    const reads = [{}, { locationId: 1002 }, { query: 'rey' }, { query: 'guest' }, { query: 'dev' }, { date: '2026-12-20' }];
+    for (let i = 0; i < MEMBER_LIMIT + 5; i++) {
+      const personId = 3000 + i;
+      db.People.push({ Id: personId, NickName: `Mem${i}`, FirstName: 'Mem', LastName: 'Memberson', PrimaryCampusId: 1, RecordStatusValueId: 3, IsDeceased: false });
+      db.PersonAlias.push({ Id: aliasOf(personId), PersonId: personId });
+      hold(personId, 30);
+    }
+    const reads = [{}, { locationId: 1002 }, { query: 'rey' }, { query: 'guest' }, { query: 'dev' }, { query: 'memberson' }, { date: '2026-12-20' }];
     const withoutRoles = ({ candidates, degraded, ...rest }: PickerResult) => ({
       ...rest,
       candidates: candidates.map(({ roles, ...c }) => c),
@@ -547,6 +556,7 @@ describe('picker: team roles', () => {
     const labelled: PickerResult[] = [];
     for (const read of reads) labelled.push(await pick(read));
     expect(labelled.some((r) => r.candidates.some((c) => c.roles.length > 0))).toBe(true);
+    expect(labelled.some((r) => r.truncated)).toBe(true);
 
     installRock({}, nameRead(status));
     for (const [i, read] of reads.entries()) {
@@ -556,20 +566,34 @@ describe('picker: team roles', () => {
       expect(withoutRoles(bare)).toEqual(withoutRoles(labelled[i]));
       if (bare.candidates.some((c) => c.source === 'team-member')) {
         expect(bare.degraded).toEqual([{ call: 'GET /GroupTypeRoles', status: noticeStatus }]);
+      } else {
+        expect(bare.degraded).toEqual(labelled[i].degraded);
       }
     }
   });
 
-  it('still refuses a team the person does not lead when the role names are refused', async () => {
+  it('leaves the team-lead check alone after the role names are refused', async () => {
+    // A leader role only Rock knows about: ME leads MNL Lights only while Rock's leader-role read is made.
+    db.GroupTypeRoles.push({ Id: 88, Name: 'Coordinator', GroupTypeId: 23, IsLeader: true, Order: 5 });
+    db.GroupMembers.find((m) => m.GroupId === 5003 && m.PersonId === ME)!.GroupRoleId = 88;
     installRock({}, nameRead(403));
-    expect(await searchLeaderPicker({ ...TARGET, groupId: 5003, locationId: 1005 })).toMatchObject({ ok: false, kind: 'not-found' });
+    const nameReads = () => rock.callsTo('/GroupTypeRoles').filter((c) => c.params.$select === 'Id,Name,Order');
+
+    expect((await pick()).degraded).toEqual([{ call: 'GET /GroupTypeRoles', status: 403 }]);
+
+    // Without clearing what was remembered: the lead check still asks Rock, the refused name read does not.
+    expect(await getLeaderScope()).toMatchObject({ ok: true, data: { usedLeaderRoleFallback: false, degraded: [] } });
+    expect((await pick({ groupId: 5003, locationId: 1005 })).degraded).toEqual([{ call: 'GET /GroupTypeRoles', status: 403 }]);
+    expect(nameReads()).toHaveLength(1);
   });
 
   it('reads only the role id from memberships, and only the listed roles by name', async () => {
-    await pick();
+    // Ben is not listed for this search, so Ben's role is not looked up.
+    db.GroupMembers.find((m) => m.GroupId === 5001 && m.PersonId === BEN)!.GroupRoleId = 69;
+    await pick({ query: 'ana' });
     const teamRead = rock.callsTo('/GroupMembers').find((c) => String(c.params.$filter).startsWith('GroupId eq 5001'));
     expect(teamRead?.params.$select).toBe('Id,PersonId,GroupRoleId');
     const roleRead = rock.callsTo('/GroupTypeRoles').filter((c) => c.params.$select === 'Id,Name,Order');
-    expect(roleRead.map((c) => c.params.$filter)).toEqual(['Id eq 30 or Id eq 20']);
+    expect(roleRead.map((c) => c.params.$filter)).toEqual(['Id eq 30']);
   });
 });

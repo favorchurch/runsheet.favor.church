@@ -81,7 +81,8 @@ async function readRoleNames(
   notices: LookupNotice[],
 ): Promise<Map<number, string[]>> {
   const ids = members.flatMap((m) => [...(roleIds.get(m.personId) ?? [])]);
-  const rows = await readSoft('/GroupTypeRoles', notices, () => readByIds('/GroupTypeRoles', ids, 'Id,Name,Order'), [] as any[]);
+  // Its own memory key: a refused name lookup must not push the team-lead check onto its fallback role ids.
+  const rows = await readSoft('/GroupTypeRoles', notices, () => readByIds('/GroupTypeRoles', ids, 'Id,Name,Order'), [] as any[], 'picker-role-names');
   const roles = rows
     .map((row) => ({ id: Number(row.Id), name: String(row.Name || '').trim(), order: Number(row.Order) || 0 }))
     .filter((role) => role.name)
