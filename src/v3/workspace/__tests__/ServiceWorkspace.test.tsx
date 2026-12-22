@@ -615,17 +615,17 @@ describe('team views', () => {
 describe('key roles', () => {
   const side = () => screen.getByRole('complementary', { name: 'Service context' });
 
-  it('shows Rock-linked roles with pickers for editors online', () => {
+  it('shows Rock-linked roles with pickers for editors online', async () => {
     const onChangeRole = jest.fn();
     setup({ roleOptions: ROLE_OPTIONS, onChangeRole });
     const roles = within(side()).getByRole('region', { name: 'Key roles' });
     expect(roles).toHaveTextContent('Key roles 8 of 10 filled');
     expect(roles).toHaveTextContent('From Rock roster');
     fireEvent.click(within(roles).getByRole('button', { name: 'Security Lead: Unfilled. Change' }));
-    const menu = screen.getByRole('menu', { name: 'Security Lead: Unfilled. Change' });
-    expect(menu).toHaveTextContent('Members of this role in Rock. Saved to the Rock roster.');
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Liza Ramos' }));
-    expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos');
+    const picker = screen.getByRole('dialog', { name: 'Security Lead' });
+    expect(picker).toHaveTextContent('Each change saves to the Rock roster.');
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Liza Ramos' }));
+    await waitFor(() => expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos'));
   });
 
   it('links "From Rock roster" and each role to Rock in a new tab', () => {
