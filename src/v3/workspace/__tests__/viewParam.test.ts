@@ -8,9 +8,13 @@ describe('view param (issue 336)', () => {
     expect(parseView('?view=compare&with=abc').view).toBe('timeline');
   });
 
-  it('reads bulk, and compare with its services (valid, unique, at most three)', () => {
+  it('reads bulk, and compare with its services (valid, unique, at most four)', () => {
     expect(parseView('?view=bulk')).toEqual({ view: 'bulk', with: [] });
-    expect(parseView('?view=compare&with=12,13,12,x,0,14,15')).toEqual({ view: 'compare', with: [12, 13, 14] });
+    expect(parseView('?view=compare&with=12,13,12,x,0,14,15')).toEqual({ view: 'compare', with: [12, 13, 14, 15] });
+  });
+
+  it('keeps this service among the four an address names, so the page can leave it out and still keep three', () => {
+    expect(parseView('?view=compare&with=2291,2292,2293,2290,2288')).toEqual({ view: 'compare', with: [2291, 2292, 2293, 2290] });
   });
 
   it('writes the view and keeps every other param; Timeline carries none', () => {

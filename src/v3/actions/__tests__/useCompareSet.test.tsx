@@ -58,6 +58,14 @@ describe('useCompareSet never holds one service twice', () => {
     expect(ids(result.current.slots)).toEqual([3301, ELEVEN.channelId, FOUR.channelId, SIX.channelId]);
   });
 
+  it('an address naming this service first and four others keeps the first three others', async () => {
+    const { result } = setup();
+    await waitFor(() => expect(result.current.listing).toBe('ready'));
+    act(() => result.current.apply([3301, ELEVEN.channelId, FOUR.channelId, SIX.channelId, EARLIER.channelId]));
+    await waitFor(() => expect(result.current.settling).toBe(false));
+    expect(ids(result.current.slots)).toEqual([3301, ELEVEN.channelId, FOUR.channelId, SIX.channelId]);
+  });
+
   it('restoring drops this service and repeats, holds four and reads each one', async () => {
     const { result } = setup();
     const [eleven, four, six, earlier] = [ELEVEN, FOUR, SIX, EARLIER].map((option) => compareService(option, NOW));
