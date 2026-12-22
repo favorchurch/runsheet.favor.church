@@ -422,6 +422,14 @@ describe('changeKeyRole', () => {
       expect(await change('remove', 10)).toEqual({ status: 'saved', people: [], unchanged: true });
     });
 
+    it('is the refusal when the occurrence was already open, the add fails and Rock shows the role as it was', async () => {
+      failWrite(1);
+      expect(await change('add', 20)).toEqual(REFUSED);
+      expect(mockPost).not.toHaveBeenCalled();
+      expect(mockPut).toHaveBeenCalledTimes(1);
+      expect(rosteredIds()).toEqual([10]);
+    });
+
     describe('with no occurrence open for the role yet', () => {
       let opened: boolean;
       beforeEach(() => {
@@ -436,14 +444,30 @@ describe('changeKeyRole', () => {
         });
       });
 
-      it('is the refusal when the occurrence is created, the add fails and Rock shows the role as it was', async () => {
+      it('could not be confirmed when the occurrence is created, the add fails and Rock shows the role as it was', async () => {
         failWrite(1);
         const before = mockGet.mock.calls.length;
-        expect(await change('add', 20)).toEqual(REFUSED);
+        expect(await change('add', 20)).toEqual(UNCONFIRMED);
         expect(mockPost).toHaveBeenCalledTimes(1);
         // Rock was read again after the failed add, not assumed.
         const lastRead = Math.max(...mockGet.mock.invocationCallOrder.slice(before));
         expect(lastRead).toBeGreaterThan(mockPut.mock.invocationCallOrder[0]);
+      });
+
+      it('could not be confirmed when the occurrence is created and the read-back does not list the person', async () => {
+        mockPut.mockResolvedValue({} as any);
+        expect(await change('add', 20)).toEqual(UNCONFIRMED);
+        expect(mockPut).toHaveBeenCalledTimes(1);
+      });
+
+      it.each([
+        ['fails', async () => { throw new Error('Rock API error: 500'); }],
+        ['answers with no id', async () => null],
+      ])('could not be confirmed when opening the occurrence %s and Rock shows the role as it was', async (_how, answer) => {
+        mockPost.mockImplementation(answer as any);
+        expect(await change('add', 20)).toEqual(UNCONFIRMED);
+        expect(mockPost).toHaveBeenCalledTimes(1);
+        expect(mockPut).not.toHaveBeenCalled();
       });
 
       it('is saved when the add reached Rock and only its answer was lost', async () => {
