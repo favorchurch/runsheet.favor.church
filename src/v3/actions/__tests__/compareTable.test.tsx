@@ -2,6 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/outline';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ServicePlan } from '@/lib/v3/plan/types';
@@ -153,10 +155,73 @@ describe('CompareTable with three other services (Rico: more than two services a
     expect([...document.querySelectorAll('thead .v3-cmp-time')].map((el) => el.textContent)).toEqual(['10AM', '4PM']);
   });
 
-  it('names every value cell by its service, so a phone can stack them without the headings (#303)', async () => {
+  it('keeps the table on a phone: no cell carries its own service label', async () => {
     await setup();
-    const cells = [...fieldRow('Sermon', 'Detail')?.querySelectorAll('td') ?? []];
-    expect(cells.length).toBeGreaterThan(0);
-    for (const cell of cells) if (!cell.classList.contains('v3-cmp-one')) expect(cell.getAttribute('data-svc')).toMatch(/AM|PM/);
+    expect(document.querySelector('.v3-cmp-tb [data-svc]')).toBeNull();
+    const detail = [...fieldRow('Silent Night (A)', 'Band').querySelectorAll('td')];
+    expect(detail.map((td) => td.textContent)).toEqual(['Keys and vocals only.', 'Keys and vocals only.', expect.stringContaining('cello'), 'Keys and vocals only.']);
+  });
+
+  it('repeats the service names for a phone, hidden from screen readers and with nothing to focus', async () => {
+    await setup();
+    const pin = document.querySelector<HTMLElement>('.v3-cmp-pin')!;
+    expect(pin).toHaveAttribute('aria-hidden', 'true');
+    expect([...pin.querySelectorAll('.v3-cmp-time')].map((el) => el.textContent)).toEqual(['9AM', '11AM', '4PM', '6:30PM']);
+    expect(pin.querySelector('a, button, input, select, textarea, [tabindex]')).toBeNull();
+    // Outside the sideways scroll box, which would keep it from following the page.
+    expect(pin.closest('.v3-cmp-xs')).toBeNull();
+  });
+
+  it('shows the repeated names under the header once the headings have passed it, and follows a sideways scroll', async () => {
+    render(
+      <div className="v3-ws">
+        <header className="v3-ws-top" />
+        <CompareTable slots={[{ service: NINE, status: 'ready', plan: diffSourcePlan() }]} self={NINE} viewId="all" songTitle={() => ''} onOpen={jest.fn()} onRetry={() => undefined} />
+      </div>,
+    );
+    const header = document.querySelector<HTMLElement>('.v3-ws-top')!;
+    const pin = document.querySelector<HTMLElement>('.v3-cmp-pin')!;
+    const thead = document.querySelector('thead')!;
+    const box = document.querySelector<HTMLElement>('.v3-cmp-xs')!;
+    Object.defineProperty(header, 'offsetHeight', { configurable: true, value: 128 });
+    const headingsEndAt = (bottom: number) => {
+      jest.spyOn(thead, 'getBoundingClientRect').mockReturnValue({ bottom } as DOMRect);
+      fireEvent.scroll(window);
+    };
+    headingsEndAt(400);
+    expect(pin).not.toHaveAttribute('data-on');
+    expect(pin.style.top).toBe('128px');
+    headingsEndAt(90);
+    expect(pin).toHaveAttribute('data-on');
+    headingsEndAt(400);
+    expect(pin).not.toHaveAttribute('data-on');
+
+    Object.defineProperty(box, 'scrollLeft', { configurable: true, value: 107 });
+    fireEvent.scroll(box);
+    expect(document.querySelector<HTMLElement>('.v3-cmp-pin-t')!.style.transform).toBe('translateX(-107px)');
+  });
+});
+
+describe('compare on a phone (actions.css)', () => {
+  const css = readFileSync(join(__dirname, '../actions.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const phoneAt = css.lastIndexOf('@media (max-width: 599px)');
+  const phone = css.slice(phoneAt);
+  const rule = (scope: string, selector: string) => {
+    const match = new RegExp(`(?:^|[},{])\\s*${selector.replace(/[.[\]()*+?]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(scope);
+    if (!match) throw new Error('no rule ' + selector);
+    return match[1];
+  };
+
+  it('gives each service one equal column, the field label on a row of its own, and no label before a value', () => {
+    expect(css).not.toContain('data-svc');
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-tb tr')).toContain('grid-template-columns: repeat(var(--n), minmax(0, 1fr));');
+    expect(phone).toMatch(/\.v3-cmp-tb tr\.v3-cmp-fr th,[^{]*\.v3-cmp-tb td\.v3-cmp-one,[^{]*\{\s*grid-column: 1 \/ -1;/);
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-t')).toContain('grid-template-columns: repeat(var(--n), minmax(0, 1fr));');
+  });
+
+  it('shows the repeated names on phones only', () => {
+    expect(rule(css.slice(0, phoneAt), '.v3 .v3-cmp-pin')).toContain('display: none;');
+    expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin')).toContain('position: sticky;');
+    expect(rule(css.slice(0, phoneAt), '.v3 .v3-cmp-wide')).toContain('display: contents;');
   });
 });

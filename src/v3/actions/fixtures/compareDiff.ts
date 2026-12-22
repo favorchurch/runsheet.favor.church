@@ -86,6 +86,31 @@ interface Variant {
 
 export const DIFF_SOURCE_ID = 3301;
 
+/** `notes=long`: notes long enough to show how a narrow column wraps. Made-up text. */
+const LONG: Record<string, Partial<Act>> = {
+  // The same in every service, so it reads once across the columns.
+  huddle: {
+    detail:
+      'Service Producer walks the full flow with all team heads at the tech booth, then confirms every cue with the livestream, lighting and host team leads before anyone leaves for their stations.',
+  },
+  manger: {
+    band: '<p><b>Keys, tracks and drums lead the song</b></p><ul><li>Pads under the intro, building through chorus two</li><li>Electric guitar on the intro lines only</li><li>Acoustic rhythm all the way through</li><li>Punchy drums balanced with bass</li></ul>',
+    light: 'Blue wash with a slow sweep across the backdrop, holding at half brightness until the bridge builds, then opening up fully for the last chorus.',
+  },
+};
+
+/** Added to a long note in every service but the first, so long values also show differences. */
+const LONG_EXTRA: Record<string, Partial<Act>> = {
+  manger: { band: '<ul><li>Backing vocals join before and after the bridge</li></ul>' },
+};
+
+function longNotes(act: Act, first: boolean): Act {
+  const long = LONG[act.k];
+  if (!long) return act;
+  const extra = first ? {} : (LONG_EXTRA[act.k] ?? {});
+  return { ...act, ...long, ...(extra.band ? { band: long.band + extra.band } : {}) };
+}
+
 const VARIANTS: Variant[] = [
   { id: DIFF_SOURCE_ID, name: 'MNL Sunday Service // December 13, 2026 // 9AM', time: '9AM', start: 480 },
   {
@@ -138,8 +163,10 @@ function activityOf(act: Act, index: number, startMinutes: number): PlanActivity
   } as unknown as PlanActivity;
 }
 
-function planOf(variant: Variant, same = false): ServicePlan {
-  const list = BASE.filter((a) => same || !(variant.remove ?? []).includes(a.k)).map((a) => ({ ...a, ...(same ? {} : (variant.patch?.[a.k] ?? {})) }));
+function planOf(variant: Variant, same = false, long = false): ServicePlan {
+  const list = BASE.filter((a) => same || !(variant.remove ?? []).includes(a.k))
+    .map((a) => ({ ...a, ...(same ? {} : (variant.patch?.[a.k] ?? {})) }))
+    .map((a) => (long ? longNotes(a, same || variant.id === DIFF_SOURCE_ID) : a));
   if (!same) {
     for (const { after, act } of variant.add ?? []) list.splice(list.findIndex((a) => a.k === after) + 1, 0, { ...act });
     for (const [k, before] of Object.entries(variant.order ?? {})) {
@@ -166,24 +193,34 @@ function planOf(variant: Variant, same = false): ServicePlan {
 export const DIFF_SERVICES: ServiceOption[] = VARIANTS.map((v) => ({ channelId: v.id, name: v.name, time: v.time }));
 
 /** The 9AM plan the design compares from. */
-export function diffSourcePlan(): ServicePlan {
-  return planOf(VARIANTS[0]);
+export function diffSourcePlan(long = false): ServicePlan {
+  return planOf(VARIANTS[0], false, long);
+}
+
+export interface DiffColumns {
+  /** Services whose read never settles. */
+  loading?: readonly number[];
+  /** Services whose first read fails. */
+  failed?: readonly number[];
+  long?: boolean;
 }
 
 /** Reads for the design states: s=loading holds reads open, s=failed fails the first added service once, s=same copies 9AM. */
-export function diffServiceApi(state: '' | 'loading' | 'failed' | 'same', firstWith?: number): Pick<ServiceActionsApi, 'listServices' | 'loadPlan' | 'loadSong'> {
-  let failedOnce = false;
+export function diffServiceApi(
+  state: '' | 'loading' | 'failed' | 'same',
+  firstWith?: number,
+  columns: DiffColumns = {},
+): Pick<ServiceActionsApi, 'listServices' | 'loadPlan' | 'loadSong'> {
+  const failing = new Set(columns.failed);
+  if (state === 'failed' && firstWith !== undefined) failing.add(firstWith);
   return {
     listServices: async () => ({ success: true, services: DIFF_SERVICES }),
     loadPlan: async (channelId) => {
       const variant = VARIANTS.find((v) => v.id === channelId);
       if (!variant) return { success: false, error: 'Not found', notFound: true };
-      if (state === 'loading' && channelId !== DIFF_SOURCE_ID) return new Promise(() => undefined);
-      if (state === 'failed' && channelId === firstWith && !failedOnce) {
-        failedOnce = true;
-        return { success: false, error: 'No access' };
-      }
-      return { success: true, plan: planOf(variant, state === 'same' && channelId !== DIFF_SOURCE_ID) };
+      if ((state === 'loading' && channelId !== DIFF_SOURCE_ID) || columns.loading?.includes(channelId)) return new Promise(() => undefined);
+      if (failing.delete(channelId)) return { success: false, error: 'No access' };
+      return { success: true, plan: planOf(variant, state === 'same' && channelId !== DIFF_SOURCE_ID, columns.long) };
     },
     loadSong: async () => ({ success: true, song: STEADFAST }),
   };

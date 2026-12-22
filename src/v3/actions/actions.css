@@ -965,63 +965,150 @@
   }
 }
 
-/* Issue 303 (U3b, Rico: "on timeline, stacked"): on a phone each activity reads top to bottom, one line per
-   service, each line named by its own service so no column heading has to stay in view. */
+/* A value or note spanning the columns: on a phone it stays in the visible width while the table scrolls
+   sideways. Everywhere else it is no box at all. */
+.v3 .v3-cmp-wide {
+  display: contents;
+}
+/* the service names repeated under the workspace header: phones only */
+.v3 .v3-cmp-pin {
+  display: none;
+}
+
+/* Phones (under 600): the desktop table, tighter and edge to edge. Each field's label is a thin row of its own
+   above the values, so the services share the whole width in equal columns. Labels and anything spanning the
+   columns stay put while three or four services scroll sideways, and the service names stay under the header
+   while the page scrolls. Rows are grids, so the cells keep their roles from the markup. */
 @media (max-width: 599px) {
+  /* positioned, so visually hidden text in a far column cannot widen the page */
   .v3 .v3-cmp-t .v3-cmp-xs {
-    overflow-x: visible;
+    position: relative;
   }
   .v3 .v3-cmp-t .v3-cmp-tb,
   .v3 .v3-cmp-t .v3-cmp-tb thead,
-  .v3 .v3-cmp-t .v3-cmp-tb tbody,
-  .v3 .v3-cmp-t .v3-cmp-tb tr,
-  .v3 .v3-cmp-t .v3-cmp-tb th,
-  .v3 .v3-cmp-t .v3-cmp-tb td {
+  .v3 .v3-cmp-t .v3-cmp-tb tbody {
     display: block;
-    width: 100%;
   }
-  .v3 .v3-cmp-t .v3-cmp-tb colgroup,
-  .v3 .v3-cmp-t .v3-cmp-tb thead th.v3-cmp-f {
+  .v3 .v3-cmp-t .v3-cmp-tb {
+    width: max(100%, calc(var(--n) * var(--cmp-col-min)));
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb colgroup {
     display: none;
   }
-  .v3 .v3-cmp-t .v3-cmp-tb thead th {
-    border-left: 0;
-    border-bottom: 1px solid var(--rule);
+  .v3 .v3-cmp-t .v3-cmp-tb tr {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
   }
-  .v3 .v3-cmp-t .v3-cmp-tb td[data-svc]:not(.v3-cmp-tfail)::before {
-    content: attr(data-svc);
-    display: inline-block;
-    min-width: calc(var(--t-s) * 4.5);
-    margin-right: var(--s2);
-    font-size: var(--t-s);
-    font-weight: 600;
-    color: var(--muted);
+  /* no label column: its heading and an empty length stay in the table for screen readers only */
+  .v3 .v3-cmp-t .v3-cmp-tb thead th.v3-cmp-f,
+  .v3 .v3-cmp-t .v3-cmp-tb tbody td.v3-cmp-len:empty {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    border: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
-  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-when td.v3-cmp-len:empty,
-  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-tfail {
-    display: none;
-  }
-  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-when td {
-    padding-top: var(--s1);
-  }
-  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-at {
-    white-space: normal;
-  }
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band th,
   .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th,
-  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td {
-    border-left: 0;
-    padding-left: var(--s4);
-    padding-right: var(--s4);
+  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-one,
+  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-len,
+  .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-pairnote {
+    grid-column: 1 / -1;
   }
-  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr td + td {
+  .v3 .v3-cmp-t .v3-cmp-strip,
+  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band div {
+    padding-left: var(--s2);
+    padding-right: var(--s2);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb thead th,
+  .v3 .v3-cmp-t .v3-cmp-tb thead th:last-child,
+  .v3 .v3-cmp-t .v3-cmp-tb tbody td,
+  .v3 .v3-cmp-t .v3-cmp-tb tbody td:last-child,
+  .v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-fr th.v3-cmp-f {
+    padding-left: var(--s2);
+    padding-right: var(--s2);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-fr {
+    background: var(--cmp-lab-bg);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-fr th.v3-cmp-f {
+    justify-self: start;
+    width: min(100%, 100vw);
+    padding-top: var(--nudge);
+    padding-bottom: var(--nudge);
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-fr th.v3-cmp-f ~ td {
     border-top: 0;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-fr th.v3-cmp-f + td {
+    border-left: 0;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-when {
+    background: var(--bg);
+  }
+  /* as narrow as its text, so it can stay in view like a label */
+  .v3 .v3-cmp-t .v3-cmp-tb tbody td.v3-cmp-len {
+    justify-self: start;
+    padding-top: var(--s1);
+    padding-bottom: 0;
+  }
+  .v3 .v3-cmp-t .v3-cmp-tb tbody td.v3-cmp-len:not(:empty) ~ td.v3-cmp-at {
     padding-top: 0;
   }
-  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th.v3-cmp-f {
-    padding-bottom: 0;
-    border-top: 1px solid var(--rule);
+  /* the time link's box is one line, so its 44px target is exact at every text size */
+  .v3 .v3-cmp-t a.v3-cmp-at-a {
+    display: inline-block;
+    line-height: var(--cmp-at-line);
   }
-  .v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-fr th.v3-cmp-f + td {
-    border-top: 0;
+  .v3 .v3-cmp-t td.v3-cmp-at .v3-cmp-none {
+    white-space: normal;
+  }
+  /* the pencil's box has its own side space; a long time ("6:30PM" in a 120 column) puts it on the next line */
+  .v3 .v3-cmp-t .v3-cmp-hn {
+    flex-wrap: wrap;
+    column-gap: 0;
+  }
+  /* the hidden tooltip opens leftwards, so it never adds sideways scroll past the last column */
+  .v3 .v3-cmp-t .v3-cmp-tip {
+    right: 0;
+    left: auto;
+    transform: none;
+  }
+  .v3 .v3-cmp-t .v3-cmp-wide {
+    display: block;
+    position: sticky;
+    left: var(--s2);
+    width: fit-content;
+    max-width: calc(100vw - var(--s4));
+  }
+  .v3 .v3-cmp-t .v3-cmp-pin {
+    display: block;
+    position: sticky;
+    z-index: 4;
+    height: 0;
+    visibility: hidden;
+  }
+  .v3 .v3-cmp-t .v3-cmp-pin[data-on] {
+    visibility: visible;
+  }
+  .v3 .v3-cmp-t .v3-cmp-pin-r {
+    overflow: hidden;
+    border-bottom: 1px solid var(--ink);
+    background: var(--bg);
+  }
+  /* the same columns as the table's */
+  .v3 .v3-cmp-t .v3-cmp-pin-t {
+    display: grid;
+    grid-template-columns: repeat(var(--n), minmax(0, 1fr));
+    width: max(100%, calc(var(--n) * var(--cmp-col-min)));
+  }
+  .v3 .v3-cmp-t .v3-cmp-pin-t .v3-cmp-time {
+    padding: var(--s1) var(--s2);
+    border-left: 1px solid var(--rule);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 }
