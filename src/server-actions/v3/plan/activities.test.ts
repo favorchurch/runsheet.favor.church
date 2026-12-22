@@ -649,6 +649,123 @@ describe('activity actions', () => {
     expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
   });
 
+  describe('a restore that only half finished, sent again with the same request key', () => {
+    const extraAttributes = [
+      { Id: 7878, Key: 'MAININSTRUMENT', Name: 'Main Instrument', FieldTypeId: 1 },
+      { Id: 7616, Key: 'LED WALL', Name: 'LED / Live Screens', FieldTypeId: 1 },
+      { Id: 7617, Key: 'OVERLAYBROADCAST', Name: 'Overlay / Broadcast', FieldTypeId: 1 },
+      { Id: 7618, Key: 'LIGHTING', Name: 'Lighting', FieldTypeId: 1 },
+      { Id: 7700, Key: 'HOST', Name: 'Host', FieldTypeId: 18 },
+    ];
+    const { post, del } = fakeRock;
+
+    beforeEach(() => {
+      ATTRIBUTES.push(...extraAttributes);
+      const notes = {
+        PLATFORM: '0b6f1c1e-1111-4222-8333-944445555666',
+        HOST: '7c9d2e4f-aaaa-4bbb-8ccc-9dddeeeefff0',
+        DESCRIPTION: '<p>Two songs</p>',
+        MAININSTRUMENT: '<p>Keys</p>',
+        'LED WALL': '<p>Lyrics</p>',
+        OVERLAYBROADCAST: '<p>Lower third</p>',
+        LIGHTING: '<p>Blue wash</p>',
+        AUDIO: '<p>Band up</p>',
+        SIBLINGKEY: 'sib-2',
+      };
+      for (const [key, value] of Object.entries(notes)) fakeRock.setValue(2, key, value);
+    });
+
+    afterEach(() => {
+      ATTRIBUTES.splice(-extraAttributes.length);
+      Object.assign(fakeRock, { post, del });
+    });
+
+    /** Everything a person would miss: its place (the row above), title and every stored value. */
+    const activity = (itemId: number) => {
+      const rows = fakeRock.channelItems(MNL_CHANNEL);
+      return {
+        after: rows[rows.findIndex((row) => row.Id === itemId) - 1]?.Id ?? null,
+        title: fakeRock.items.get(itemId)!.Title,
+        values: Object.fromEntries(ATTRIBUTES.map(({ Key }) => [Key, fakeRock.value(itemId, Key)])),
+      };
+    };
+    const worships = () => fakeRock.channelItems(MNL_CHANNEL).filter((item) => item.Title === 'Worship');
+
+    async function deleteWorship() {
+      const deleted = activity(2);
+      const result = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+      const snapshot = (result as any).restore;
+      return { deleted, restore: () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-half' }) };
+    }
+
+    const refuseTheDetail = () => {
+      fakeRock.post = async (url, body) => {
+        if (url === '/AttributeValues' && body.AttributeId === 10266) throw new Error('Rock API error: 500');
+        return post(url, body);
+      };
+    };
+
+    it('takes the incomplete row out when Rock refuses a field, so the retry leaves one whole activity', async () => {
+      const { deleted, restore } = await deleteWorship();
+      refuseTheDetail();
+
+      expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(worships()).toEqual([]);
+      fakeRock.post = post;
+      const again = await restore();
+
+      expect(again).toMatchObject({ status: 'saved' });
+      expect(worships()).toHaveLength(1);
+      expect(activity((again as { itemId: number }).itemId)).toEqual(deleted);
+    });
+
+    it('answers the retry with a whole activity when the incomplete row could not be taken out', async () => {
+      const { deleted, restore } = await deleteWorship();
+      refuseTheDetail();
+      fakeRock.del = async () => {
+        throw new Error('Rock API error: 500');
+      };
+
+      expect(await restore()).toMatchObject({ status: 'failed', error: expect.stringContaining('incomplete row may remain') });
+      const [incomplete] = worships();
+      expect(fakeRock.value(incomplete.Id, 'DESCRIPTION')).toBeUndefined();
+      Object.assign(fakeRock, { post, del });
+      const again = await restore();
+
+      expect(again).toMatchObject({ status: 'saved' });
+      const { itemId } = again as { itemId: number };
+      expect(itemId).not.toBe(incomplete.Id);
+      expect(activity(itemId)).toEqual(deleted);
+      expect(worships().map((item) => item.Id)).toEqual([itemId, incomplete.Id]);
+    });
+
+    it('answers the retry with a whole activity when the first call stopped right after creating the row', async () => {
+      const { deleted, restore } = await deleteWorship();
+      let stop = () => {};
+      const stopped = new Promise<void>((resolve) => {
+        stop = resolve;
+      });
+      // Every field save is sent and never comes back, so the first call gets no further.
+      fakeRock.post = async (url, body) => {
+        if (url !== '/AttributeValues') return post(url, body);
+        stop();
+        return new Promise(() => {});
+      };
+
+      void restore();
+      await stopped;
+      const [incomplete] = worships();
+      fakeRock.post = post;
+      const again = await restore();
+
+      expect(again).toMatchObject({ status: 'saved' });
+      const { itemId } = again as { itemId: number };
+      expect(itemId).not.toBe(incomplete.Id);
+      expect(activity(itemId)).toEqual(deleted);
+      expect(worships().map((item) => item.Id)).toEqual([itemId, incomplete.Id]);
+    });
+  });
+
   it('rejects a request key too long for the marker, and writes nothing', async () => {
     const result = await restoreActivity({
       channelId: MNL_CHANNEL,
