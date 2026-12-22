@@ -24,12 +24,14 @@ const OTHER = (time: string) => 'MNL Sunday Service · ' + time + ' · today';
 const FOUR_PM = 3303;
 const SCROLLED = 640;
 
-function Workspace({ plan, ...props }: Partial<ServiceWorkspaceProps> & { plan: ServicePlan }) {
-  const compare = useCompareSet({ plan, api: diffServiceApi(''), now: FIXTURE_NOW, offline: false });
+type WorkspaceProps = Partial<ServiceWorkspaceProps> & { plan: ServicePlan; api?: ReturnType<typeof diffServiceApi> };
+
+function Workspace({ plan, api = diffServiceApi(''), ...props }: WorkspaceProps) {
+  const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false });
   return <ServiceWorkspace {...HEADING} offline={false} {...props} plan={plan} compare={compare} />;
 }
 
-function renderService(plan: ServicePlan, over: Partial<ServiceWorkspaceProps> = {}) {
+function renderService(plan: ServicePlan, over: Omit<Partial<WorkspaceProps>, 'plan'> = {}) {
   const navigate = jest.fn();
   const utils = render(
     <Workspace
@@ -214,6 +216,159 @@ describe('Back to compare (issue 330)', () => {
     fireEvent.click(four);
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
     expect(window.location.search).toBe('');
+  });
+});
+
+describe("Back after this service's own column, as a browser runs it (issue 423)", () => {
+  /**
+   * A browser applies one popstate listener's update before it runs the next. A scripted popstate in
+   * jsdom does not, so every listener added from here on is followed by a flush.
+   */
+  function renderBetweenListeners() {
+    const add = window.addEventListener.bind(window);
+    const remove = window.removeEventListener.bind(window);
+    const flushed = new Map<EventListenerOrEventListenerObject, EventListener>();
+    jest.spyOn(window, 'addEventListener').mockImplementation((type, listener, options) => {
+      if (type !== 'popstate' || typeof listener !== 'function') return add(type, listener, options);
+      const run: EventListener = (event) => act(() => listener(event));
+      flushed.set(listener, run);
+      add(type, run, options);
+    });
+    // One function can listen to popstate and to another event: only its popstate listener was wrapped.
+    jest
+      .spyOn(window, 'removeEventListener')
+      .mockImplementation((type, listener, options) => remove(type, (type === 'popstate' && flushed.get(listener)) || listener, options));
+  }
+
+  it.each([
+    ['its activity time', false, /, open Sermon in 9AM$/, 'Back in compare, 9AM with 4PM, at Sermon.', true],
+    ['its Edit icon', true, /^Edit 9AM service$/, 'Back in compare, 9AM with 4PM.', false],
+  ])('left by %s: Back restores the focus, the scroll and the mark, announced once, each service read once', async (_by, canEdit, name, said, marked) => {
+    renderBetweenListeners();
+    const api = diffServiceApi('');
+    const loadPlan = jest.spyOn(api, 'loadPlan');
+    renderService({ ...diffSourcePlan(), canEdit }, { api });
+    await compareWithFour();
+    fireEvent.click(screen.getAllByRole('link', { name })[0]);
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+
+    loadPlan.mockClear();
+    jest.mocked(window.scrollTo).mockClear();
+    const focus = jest.spyOn(HTMLElement.prototype, 'focus');
+    let announced = 0;
+    const heard = new WeakMap<Element, string>();
+    const observer = new MutationObserver(() => {
+      for (const el of screen.queryAllByRole('status')) {
+        const text = el.textContent ?? '';
+        if (text === said && heard.get(el) !== text) announced += 1;
+        heard.set(el, text);
+      }
+    });
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+    act(() => window.history.back());
+
+    await waitFor(() => expect(screen.getAllByRole('link', { name })[0]).toHaveFocus());
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true });
+    await waitFor(() => expect(window.scrollTo).toHaveBeenLastCalledWith(0, SCROLLED));
+    await waitFor(() => expect(announced).toBe(1));
+    const band = document.querySelector('tr.v3-cmp-band[data-here]');
+    if (marked) expect(band).toHaveTextContent(/^Sermon\s*You were here/);
+    else expect(band).toBeNull();
+    expect(loadPlan.mock.calls).toEqual([[FOUR_PM]]);
+    observer.disconnect();
+
+    // Forward again is the timeline step: compare closes.
+    act(() => window.history.forward());
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(window.location.search).toMatch(/^\?back=\w+$/);
+    expect(loadPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it('Back between two compares made on the timeline step keeps compare, reading no service again', async () => {
+    renderBetweenListeners();
+    const api = diffServiceApi('');
+    const loadPlan = jest.spyOn(api, 'loadPlan');
+    renderService(diffSourcePlan(), { api });
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+    await waitFor(() => expect(window.location.search).toMatch(/back=\w+&view=compare&with=3303$/));
+    await screen.findByRole('table');
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') }));
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(3));
+
+    loadPlan.mockClear();
+    act(() => window.history.back());
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(2));
+    expect(window.location.search).toMatch(/back=\w+&view=compare&with=3303$/);
+    expect(loadPlan).not.toHaveBeenCalled();
+  });
+
+  it('Back within a compare that was put back changes the services, without restoring it again', async () => {
+    renderBetweenListeners();
+    const api = diffServiceApi('');
+    const loadPlan = jest.spyOn(api, 'loadPlan');
+    renderService(diffSourcePlan(), { api });
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Edit 9AM service' })).toHaveFocus());
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') }));
+    await waitFor(() => expect(window.location.search).toContain('with=3303%2C'));
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(3));
+
+    loadPlan.mockClear();
+    jest.mocked(window.scrollTo).mockClear();
+    act(() => window.history.back());
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(2));
+    expect(loadPlan).not.toHaveBeenCalled();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('Back that only closes the editor over compare leaves compare on, on a step this service made', async () => {
+    renderBetweenListeners();
+    renderService(diffSourcePlan());
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+    // Compare again from the timeline step, then the editor over it: its entry is at an address with ?back=.
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+    await waitFor(() => expect(window.location.search).toMatch(/back=\w+.*view=compare/));
+    fireEvent.click((await screen.findAllByRole('link', { name: /, open Sermon in 9AM$/ }))[0]);
+    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
+
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument());
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(within(await toggles()).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('with a service list that cannot be read, Back still puts compare back and adds no history step', async () => {
+    renderBetweenListeners();
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+    const entry = readCompareReturn(new URLSearchParams((first.navigate.mock.calls[0][0] as string).split('?')[1]).get('back'))!;
+
+    const api = diffServiceApi('');
+    const listServices = jest.spyOn(api, 'listServices').mockRejectedValue(new Error('Rock is away'));
+    arriveAt(entry.href, () => renderService(nine, { api }));
+    await screen.findByRole('table');
+    await waitFor(() => expect(listServices).toHaveBeenCalled());
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+
+    const push = jest.spyOn(window.history, 'pushState');
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Edit 9AM service' })).toHaveFocus());
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(window.location.search).toMatch(/^\?view=compare&with=3303&compare=\w+$/);
+    expect(push).not.toHaveBeenCalled();
   });
 });
 
