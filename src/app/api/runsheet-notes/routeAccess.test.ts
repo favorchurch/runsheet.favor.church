@@ -65,6 +65,7 @@ function session(campus: 'MNL' | 'BNE', editor: boolean) {
 function expectNoRockStorageOrAttributeCalls() {
   expect(mockUploadRockBinaryFile).not.toHaveBeenCalled();
   expect(mockFetchRockContent).not.toHaveBeenCalled();
+  expect(mockFetchRockBinaryFile).not.toHaveBeenCalled();
   expect(mockGetAttributeValue).not.toHaveBeenCalled();
   expect(mockSetAttributeValue).not.toHaveBeenCalled();
   expect(mockMutateAttribute).not.toHaveBeenCalled();
@@ -106,7 +107,7 @@ describe('runsheet-notes route handlers access and validation', () => {
       });
 
       const response = await postUpload(request);
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(_label === 'cross-campus editor' ? 404 : 403);
       expectNoRockStorageOrAttributeCalls();
     });
 
@@ -119,7 +120,7 @@ describe('runsheet-notes route handlers access and validation', () => {
       const request = new Request(`http://localhost:8000/api/runsheet-notes/file?channelId=42&path=${encodeURIComponent(validPath)}`);
       const response = await getFile(request);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(_label === 'cross-campus editor' ? 404 : 403);
       expectNoRockStorageOrAttributeCalls();
     });
 
@@ -132,9 +133,51 @@ describe('runsheet-notes route handlers access and validation', () => {
       const request = new Request('http://localhost:8000/api/runsheet-notes?channelId=42');
       const response = await getList(request);
 
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(_label === 'cross-campus editor' ? 404 : 403);
       expect(mockGetAttributeValue).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ['list', (id: number) => getList(new Request(`http://localhost/api/runsheet-notes?channelId=${id}`))],
+    ['delete', (id: number) => deleteNote(new Request(`http://localhost/api/runsheet-notes?channelId=${id}&path=BinaryFile%2Fabc`, { method: 'DELETE' }))],
+    ['upload', (id: number) => postUpload(new Request(`http://localhost/api/runsheet-notes/upload?channelId=${id}`, { method: 'POST' }))],
+    ['file', (id: number) => getFile(new Request(`http://localhost/api/runsheet-notes/file?channelId=${id}&path=BinaryFile%2Fabc`))],
+  ])('%s gives identical missing and cross-campus responses', async (_name, handler) => {
+    mockGetRockSession.mockResolvedValue(session('BNE', true));
+    mockRockGet.mockImplementation(async (url: string) => {
+      if (url === '/ContentChannels/41') throw new Error('Rock API error: 404 Not Found');
+      return { Name: 'MNL Service // August 16, 2026 // 10AM', ContentChannelTypeId: 13 };
+    });
+    const missing = await handler(41);
+    const crossCampus = await handler(42);
+    expect(missing.status).toBe(404);
+    expect(crossCampus.status).toBe(missing.status);
+    expect(await crossCampus.text()).toBe(await missing.text());
+    expect(Array.from(crossCampus.headers.entries())).toEqual(Array.from(missing.headers.entries()));
+    expectNoRockStorageOrAttributeCalls();
+  });
+
+  it.each([
+    ['list', (r: Request) => getList(r), 'GET', '/api/runsheet-notes'],
+    ['delete', (r: Request) => deleteNote(r), 'DELETE', '/api/runsheet-notes'],
+    ['upload', (r: Request) => postUpload(r), 'POST', '/api/runsheet-notes/upload'],
+    ['file', (r: Request) => getFile(r), 'GET', '/api/runsheet-notes/file'],
+  ])('%s denies view-only campus and lookup failures with 403', async (_name, handler, method, path) => {
+    const viewOnly = { ...session('MNL', true), access: { runsheetCampuses: ['MNL'], runsheetEditCampuses: ['BNE'] } };
+    for (const lookupFails of [false, true]) {
+      mockGetRockSession.mockResolvedValue(lookupFails ? session('MNL', true) : viewOnly);
+      mockRockGet.mockImplementation(async () => {
+        if (lookupFails) throw new Error('network failure');
+        return { Name: 'MNL Service // August 16, 2026 // 10AM', ContentChannelTypeId: 13 };
+      });
+      const request = new Request(`http://localhost${path}?channelId=42&path=BinaryFile%2Fabc`, { method });
+      const formData = jest.spyOn(request, 'formData');
+      const response = await handler(request);
+      expect(response.status).toBe(403);
+      expect(formData).not.toHaveBeenCalled();
+      expectNoRockStorageOrAttributeCalls();
+    }
   });
 
   describe('remove route', () => {
@@ -148,7 +191,7 @@ describe('runsheet-notes route handlers access and validation', () => {
     ])('denies %s before touching the note list', async (_label, s) => {
       mockGetRockSession.mockResolvedValue(s);
       const response = await del(`channelId=42&path=${encodeURIComponent(path)}`);
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(_label === 'cross-campus editor' ? 404 : 403);
       expectNoRockStorageOrAttributeCalls();
     });
 

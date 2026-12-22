@@ -31,7 +31,7 @@ export async function GET(request: Request) {
 
     const access = await assertRunsheetEditAccess(session, channelId);
     if (!access.allowed) {
-      return NextResponse.json({ error: access.error }, { status: 403 });
+      return NextResponse.json({ error: access.error }, { status: access.notFound ? 404 : 403 });
     }
 
     const notes = await getPreacherNotesAttributeValue(channelId);
@@ -72,7 +72,7 @@ export async function DELETE(request: Request) {
 
     const access = await assertRunsheetEditAccess(session, channelId);
     if (!access.allowed) {
-      return NextResponse.json({ error: access.error }, { status: 403 });
+      return NextResponse.json({ error: access.error }, { status: access.notFound ? 404 : 403 });
     }
 
     const notes = await mutatePreacherNotesAttribute(channelId, (current) => current.filter((note) => note.path !== path));

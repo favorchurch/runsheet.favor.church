@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     }
     const access = await assertRunsheetEditAccess(session, channelId);
     if (!access.allowed) {
-      return NextResponse.json({ error: access.error }, { status: 403 });
+      return NextResponse.json({ error: access.error }, { status: access.notFound ? 404 : 403 });
     }
 
     const formData = await request.formData();
