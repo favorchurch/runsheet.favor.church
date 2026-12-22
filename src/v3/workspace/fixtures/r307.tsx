@@ -47,7 +47,11 @@ function useOneEdit(on: boolean) {
     const toggle = () => row()?.querySelector<HTMLElement>('button[aria-expanded]');
     // Each step is tried until what it needs is on screen.
     const steps: Array<() => boolean> = [
-      () => Boolean(toggle()?.click() ?? toggle()),
+      () => {
+        const open = toggle();
+        open?.click();
+        return Boolean(open);
+      },
       () => {
         const edit = button('Edit', row());
         edit?.click();

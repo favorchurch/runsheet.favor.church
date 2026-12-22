@@ -20,7 +20,7 @@ export interface CellSource {
 }
 
 /** The plan's value of a cell. A plan that names the song only in its song list still holds that song. */
-export function baseCellValue(activity: PlanActivity, key: string, source: CellSource): string {
+function baseCellValue(activity: PlanActivity, key: string, source: CellSource): string {
   const base = storedValue(activity, key, detailColumnKey(source.columns));
   const song = key === SONG_FIELD_KEY && !base ? source.songs?.[activity.id]?.[0] : undefined;
   return song ? String(song.id) : base;
@@ -51,7 +51,7 @@ function sameRichValue(a: string, b: string): boolean {
   return pa.url === pb.url && sameContent(pa.contentHtml, pb.contentHtml);
 }
 
-export function sameFor(source: CellSource, key: string): (a: string, b: string) => boolean {
+function sameFor(source: CellSource, key: string): (a: string, b: string) => boolean {
   return key !== TITLE_FIELD_KEY && source.columns.some((column) => column.key === key && column.kind === 'richText') ? sameRichValue : Object.is;
 }
 

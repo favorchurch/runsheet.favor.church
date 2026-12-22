@@ -8,9 +8,8 @@ import { IconButton } from '@/v3/ui';
 
 /**
  * What leads the workspace bar (issue 351, B1 to B3; issue 307): Undo and Redo in Timeline and Bulk edit, then,
- * in Bulk edit, the format tools
- * while a text cell is open and only then. Opening a cell moves nothing else on screen. Under 900 the row
- * scrolls sideways. Focus in these buttons keeps the cell being edited open.
+ * in Bulk edit, the format tools while a text cell is open and only then. Opening a cell moves nothing else on
+ * screen. Under 900 the row scrolls sideways. Focus in these buttons keeps the cell being edited open.
  */
 export function BulkBarTools({ undo, tools, label = 'Table tools' }: { undo: BulkUndo; tools: BulkTools | null; label?: string }) {
   const rowRef = useRef<HTMLDivElement>(null);
