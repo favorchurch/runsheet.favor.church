@@ -677,7 +677,10 @@
   box-decoration-break: clone;
 }
 .v3 .v3-cmp-xs {
+  /* sideways only: with overflow-x alone the browser makes overflow-y auto, and the extra pixel it scrolls
+     swallows the first swipe in iPhone Safari */
   overflow-x: auto;
+  overflow-y: hidden;
 }
 .v3 .v3-cmp-t .v3-cmp-tb {
   width: max(100%, calc(var(--cmp-lab-w) + var(--n) * var(--cmp-col-min)));
