@@ -6,18 +6,34 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { StrictMode, useState } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, SERVICES, sourcePlan } from '@/v3/actions/fixtures/data';
 import { compareLabel, compareService, useCompareSet } from '@/v3/actions/useCompareSet';
+import type { ServiceActionsApi } from '@/v3/actions/types';
 import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type WorkspaceLayout } from '../ServiceWorkspace';
+
+/**
+ * The bar shows Finish editing only in its live-edit state, which the workspace does not ask for, so a test
+ * presses it through this stub. The stub hands the workspace's own finish to the button; otherwise the bar is real.
+ */
+const mockBar = { finish: false };
+jest.mock('@/v3/live-edit/WorkspaceBar', () => {
+  const actual = jest.requireActual<typeof import('@/v3/live-edit/WorkspaceBar')>('@/v3/live-edit/WorkspaceBar');
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  return {
+    ...actual,
+    WorkspaceBar: (props: Parameters<typeof actual.WorkspaceBar>[0]) =>
+      mockBar.finish ? createElement('button', { type: 'button', onClick: props.onFinish }, 'Finish editing and return to reading') : actual.WorkspaceBar(props),
+  };
+});
 
 configure({ asyncUtilTimeout: 5000 });
 
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
 
-function Workspace({ canEdit = true, initialLayout = 'timeline' }: { canEdit?: boolean; initialLayout?: WorkspaceLayout }) {
+function Workspace({ canEdit = true, initialLayout = 'timeline', api = fixtureServiceApi() }: { canEdit?: boolean; initialLayout?: WorkspaceLayout; api?: ServiceActionsApi }) {
   // One plan for the life of the component: a new object each render would reload compare's column forever.
   const [plan] = useState(() => sourcePlan(canEdit));
   const [layout, setLayout] = useState<WorkspaceLayout>(initialLayout);
-  const compare = useCompareSet({ plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+  const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false });
   return (
     <ServiceWorkspace
       {...HEADING}
@@ -43,6 +59,32 @@ function goTo(url: string) {
     window.dispatchEvent(new PopStateEvent('popstate'));
   });
 }
+
+/** A service list that answers only when `release` is called, as a slow Rock does: an address's compare waits for it. */
+function holdListing(): { api: ServiceActionsApi; release: () => void } {
+  const api = fixtureServiceApi();
+  let open: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => {
+    open = () => resolve();
+  });
+  return {
+    api: {
+      ...api,
+      listServices: async (input) => {
+        await gate;
+        return api.listServices(input);
+      },
+    },
+    release: () => open(),
+  };
+}
+
+/** Lets a released list answer and the workspace settle, inside act. */
+const letListAnswer = (release: () => void) =>
+  act(async () => {
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  });
 
 describe('the view is in the address (issue 336)', () => {
   beforeEach(() => window.history.replaceState(null, '', '/services/1?from=home'));
@@ -192,6 +234,77 @@ describe('the view is in the address (issue 336)', () => {
     expect(screen.queryByRole('table', { name: /compare/i })).not.toBeInTheDocument();
     expect(screen.getByText('grid')).toBeInTheDocument();
     expect(here()).toBe('?view=bulk');
+  });
+
+  it('choosing Bulk edit while the service list has not answered adds one entry; Back names the compare again, and it opens once the list answers', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    const { api, release } = holdListing();
+    const push = jest.spyOn(window.history, 'pushState');
+    const replace = jest.spyOn(window.history, 'replaceState');
+    try {
+      render(<Workspace api={api} />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Bulk edit' }));
+      await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
+      expect(here()).toBe('?view=bulk');
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(replace).not.toHaveBeenCalled();
+
+      goTo('/services/1?view=compare&with=2292');
+      expect(push).toHaveBeenCalledTimes(1);
+      await letListAnswer(release);
+      await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+      expect(here()).toBe('?view=compare&with=2292');
+      expect(push).toHaveBeenCalledTimes(1);
+    } finally {
+      push.mockRestore();
+      replace.mockRestore();
+    }
+  });
+
+  it('choosing Timeline while the service list has not answered adds one entry, and that list answering later does not bring Compare back', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    const { api, release } = holdListing();
+    const push = jest.spyOn(window.history, 'pushState');
+    const replace = jest.spyOn(window.history, 'replaceState');
+    try {
+      render(<Workspace api={api} />);
+      await screen.findByRole('group', { name: 'Workspace layout' });
+      fireEvent.click(icon('Timeline'));
+      await waitFor(() => expect(here()).toBe(''));
+      expect(push).toHaveBeenCalledTimes(1);
+      expect(replace).not.toHaveBeenCalled();
+      await letListAnswer(release);
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      expect(here()).toBe('');
+      expect(push).toHaveBeenCalledTimes(1);
+
+      goTo('/services/1?view=compare&with=2292');
+      await waitFor(() => expect(screen.getByRole('table')).toBeInTheDocument());
+      expect(here()).toBe('?view=compare&with=2292');
+      expect(push).toHaveBeenCalledTimes(1);
+    } finally {
+      push.mockRestore();
+      replace.mockRestore();
+    }
+  });
+
+  it('Finish editing while the service list has not answered adds one entry, and that list answering later does not bring Compare back', async () => {
+    window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
+    const { api, release } = holdListing();
+    const push = jest.spyOn(window.history, 'pushState');
+    mockBar.finish = true;
+    try {
+      render(<Workspace api={api} initialLayout="bulk" />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Finish editing and return to reading' }));
+      await waitFor(() => expect(here()).toBe(''));
+      expect(push).toHaveBeenCalledTimes(1);
+      await letListAnswer(release);
+      expect(screen.queryByRole('table')).not.toBeInTheDocument();
+      expect(push).toHaveBeenCalledTimes(1);
+    } finally {
+      mockBar.finish = false;
+      push.mockRestore();
+    }
   });
 
   it('a view-only person can open the table from an address', async () => {
