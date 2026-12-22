@@ -17,6 +17,8 @@ import { splitNames } from './rolePicker/source';
 const STORE_KEY = 'runsheet.rosterStrip.v1';
 const MARK_MS = 1800;
 const MARK = 'data-kr-jump';
+/** Set on the footer while its two parts wrap onto different lines: the separator dot is then hidden. */
+const WRAPPED = 'data-kr-wrapped';
 
 export interface KeyRolesStripProps extends KeyRolesProps {
   /** The runsheet's channel name, which says whether Rock rosters its campus. */
@@ -69,14 +71,49 @@ function CellText({ label, value, warn }: { label: string; value: string; warn?:
   );
 }
 
+/**
+ * CSS cannot see where a footer wraps. When its two parts fall on different lines the dot would hang alone at a
+ * line's end or start, so it is hidden. Measured with the dot shown, so the answer does not depend on the dot's space.
+ */
+function fitSeparator(foot: HTMLElement) {
+  const separator = foot.querySelector('.v3-kr-sep');
+  const before = separator?.previousElementSibling;
+  const after = separator?.nextElementSibling;
+  if (!before || !after) return;
+  foot.removeAttribute(WRAPPED);
+  const a = before.getBoundingClientRect();
+  const b = after.getBoundingClientRect();
+  const laidOut = a.height > 0 && b.height > 0;
+  const shared = b.top < a.bottom && a.top < b.bottom;
+  foot.toggleAttribute(WRAPPED, laidOut && !shared);
+}
+
 function Foot({ link, campus, rosterUrl }: { link: RosterLink; campus?: string; rosterUrl?: string }) {
+  const footRef = useRef<HTMLParagraphElement>(null);
+  useLayoutEffect(() => {
+    const foot = footRef.current;
+    if (!foot) return;
+    const fit = () => fitSeparator(foot);
+    fit();
+    if (typeof ResizeObserver === 'undefined') return;
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      window.cancelAnimationFrame(frame);
+      frame = window.requestAnimationFrame(fit);
+    });
+    observer.observe(foot);
+    return () => {
+      observer.disconnect();
+      window.cancelAnimationFrame(frame);
+    };
+  }, [link, campus, rosterUrl]);
   const separator = (
     <span className="v3-kr-sep" aria-hidden="true">
       ·
     </span>
   );
   return (
-    <p className="v3-kr-foot">
+    <p className="v3-kr-foot" ref={footRef}>
       {link === 'linked' ? (
         <>
           <LinkIcon aria-hidden="true" className="v3-ic-s" />
