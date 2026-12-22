@@ -991,9 +991,9 @@
   .v3 .v3-cmp-t .v3-cmp-tb td[data-svc]:not(.v3-cmp-tfail)::before {
     content: attr(data-svc);
     display: inline-block;
-    min-width: 4.5em;
+    min-width: calc(var(--t-s) * 4.5);
     margin-right: var(--s2);
-    font-size: var(--tc-s);
+    font-size: var(--t-s);
     font-weight: 600;
     color: var(--muted);
   }
