@@ -1822,7 +1822,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 1px;
+  gap: var(--hair);
   width: 100%;
   min-height: var(--touch);
   padding: var(--s1) var(--s3);
@@ -1848,8 +1848,8 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 }
 /* the open cell carries the mark Bulk edit gives a selected cell */
 .v3 .v3-rp-cell[aria-expanded='true'] {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline: var(--rp-mark) solid var(--focus);
+  outline-offset: calc(var(--rp-mark) * -1);
 }
 .v3 .v3-rp-pop,
 .v3 .v3-rp-sheet {
@@ -1860,7 +1860,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 }
 .v3 .v3-rp-pop {
   position: fixed;
-  width: 296px;
+  width: var(--rp-w);
   max-width: calc(100vw - var(--s4));
   padding: var(--s2);
   overflow: auto;
@@ -1890,10 +1890,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-rp-chip {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
-  min-height: 32px;
+  gap: var(--nudge);
+  min-height: var(--s6);
   padding-left: var(--s2);
-  border: 1px solid var(--rule-2);
+  border: var(--hair) solid var(--rule-2);
   border-radius: var(--r1);
   background: var(--surface);
   font-size: var(--t-s);
@@ -1902,8 +1902,8 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-rp-chip button {
   display: grid;
   place-items: center;
-  width: 32px;
-  height: 32px;
+  width: var(--s6);
+  height: var(--s6);
   border-radius: var(--r1);
 }
 .v3 .v3-rp-inp {
@@ -1922,13 +1922,13 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   font-size: var(--t-b);
 }
 .v3 .v3-rp-opts {
-  max-height: 216px;
+  max-height: var(--rp-list-h);
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
 }
 .v3 .v3-rp-opts .v3-opt {
-  min-height: 36px;
+  min-height: var(--rp-row-h);
   font-size: var(--t-m);
 }
 /* a save takes a moment: the rows wait without flashing */
@@ -1949,7 +1949,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   display: flex;
   align-items: center;
   gap: var(--s1);
-  min-height: 28px;
+  min-height: var(--rp-cap-h);
   padding: var(--s1) var(--s1) 0;
   border-top: var(--hair) solid var(--rule);
   font-size: var(--t-xs);
@@ -1969,7 +1969,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-rp-rock {
   display: inline-flex;
   align-items: center;
-  gap: 2px;
+  gap: var(--nudge);
   margin-left: auto;
   color: var(--link);
   text-decoration: underline;
@@ -1987,10 +1987,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   }
   .v3 .v3-rp-chip,
   .v3 .v3-rp-chip button {
-    min-height: 36px;
-    height: 36px;
+    min-height: var(--rp-chip-touch);
+    height: var(--rp-chip-touch);
   }
   .v3 .v3-rp-chip button {
-    width: 36px;
+    width: var(--rp-chip-touch);
   }
 }

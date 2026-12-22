@@ -59,7 +59,7 @@ html:not([data-tc-font='favor']) .v3 .kr-grid {
   font-weight: 700;
 }
 .v3 .kr-foot-sep {
-  padding: 0 2px;
+  padding: 0 var(--nudge);
 }
 @media (max-width: 819px) {
   .v3 .kr-unfilled {
