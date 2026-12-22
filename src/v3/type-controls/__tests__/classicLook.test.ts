@@ -158,6 +158,16 @@ describe('browser bar colour follows the look (B8)', () => {
     expect(THEME_COLORS.green).toBe(THEME_COLOR);
     expect(globalError).toContain('lookBoot(THEME_COLORS)');
   });
+
+  it('reads both browser bar colours from the shared mapping, with no colour literal or local constant of its own', () => {
+    for (const rel of ['src/app/layout.tsx', 'src/app/global-error.tsx']) {
+      const source = read(rel);
+      expect(source).toMatch(/from '@\/lib\/theme-color'/);
+      expect(source).toMatch(/lookBoot\(THEME_COLORS\)/);
+      expect(source).not.toMatch(/#[0-9a-f]{6}\b/i);
+      expect(source).not.toMatch(/CLASSIC_THEME_COLOR\s*=/);
+    }
+  });
 });
 
 describe('Classic fixtures (R2 captures)', () => {
