@@ -27,8 +27,9 @@ const NOT_ON_TEAM_MESSAGE = 'Only members of this role\'s Rock team can be added
  * opposite change through this same action.
  *
  * The write is `rockSyncRosterRole`, the roster write the classic runsheet uses, with its own
- * authorization, past-date and linked-campus guards: this action hands it the role's current people
- * plus or minus the one person, so it touches only that role and only that person. Anything Rock
+ * authorization, past-date and linked-campus guards: this action gives it a single-person `change`
+ * rather than the whole list, so it touches only that role and only that person, even when another
+ * editor changed the role a moment ago. Anything Rock
  * does not apply (a refusal, an error, a read-back that disagrees) is one refusal that says nothing
  * changed. `unlinked` means Rock does not roster this role here: nothing is written to Rock and the
  * UI saves the typed name on the runsheet through its existing save path.
@@ -51,19 +52,19 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
     if (!linkage) return { status: 'unlinked' };
 
     const current = await readRolePeople(linkage);
-    const change = applyKeyRoleChange(
+    const { unchanged } = applyKeyRoleChange(
       current.map((p) => p.personId),
       op,
       personId,
     );
-    if (change.unchanged) return { status: 'saved', people: current };
+    if (unchanged) return { status: 'saved', people: current };
 
     if (op === 'add') {
       const members = await readTeamMembers(role);
       if (!members.some((m) => m.personId === personId)) return failed('not-on-team', NOT_ON_TEAM_MESSAGE);
     }
 
-    const result = await rockSyncRosterRole({ channelName, roleTitle: role.roleTitle, personIds: change.personIds });
+    const result = await rockSyncRosterRole({ channelName, roleTitle: role.roleTitle, change: { op, personId } });
     if (!result.success) {
       console.warn('[v3-key-roles] roster write refused:', result.error);
       return result.status === SIGNED_OUT_STATUS

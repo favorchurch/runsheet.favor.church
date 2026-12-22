@@ -254,6 +254,27 @@ describe('changeKeyRole', () => {
     expect(rosteredIds()).toEqual([10, 20]);
   });
 
+  it('does not unschedule someone another editor added after the role was read', async () => {
+    // The first Attendances read is this action's own look at the role. Right after it, a second
+    // editor schedules person 30. A write that sent the whole list would drop them.
+    let reads = 0;
+    mockGet.mockImplementation(async (path: string, params?: any) => {
+      const rows = fakeRockGet(path, params);
+      if (path === '/Attendances' && ++reads === 1) {
+        attendances.push({ Id: 57, OccurrenceId: OCCURRENCE, RSVP: 1, PersonAliasId: 30 * 500, RequestedToAttend: true });
+      }
+      return rows;
+    });
+
+    const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
+
+    expect(res).toMatchObject({ status: 'saved' });
+    expect(writes()).toEqual([
+      { path: '/Attendances/ScheduledPersonAddConfirmed', body: { personId: 20, attendanceOccurrenceId: OCCURRENCE } },
+    ]);
+    expect(rosteredIds().sort()).toEqual([10, 20, 30]);
+  });
+
   it('removes one person and leaves the others on the role', async () => {
     attendances.push({ Id: 56, OccurrenceId: OCCURRENCE, RSVP: 1, PersonAliasId: 20 * 500, RequestedToAttend: true });
 
