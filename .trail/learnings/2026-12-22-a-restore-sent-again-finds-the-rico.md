@@ -1,5 +1,5 @@
 ---
-title: A restore sent again finds the first copy only if that activity got its marker
+title: A restore sent again finishes the activity the first call made
 author: Rico
 date: 2026-12-22
 branch: office/694c3ae4/T1
@@ -14,14 +14,15 @@ touches:
 ---
 
 ## Decided
-Undo of a delete sends the same request key again when a restore got no answer, and Rock answers with the activity the first call made. The key is stored on the new activity only after it is created, so this protects the common case (the answer was lost) and not every case.
+Undo of a delete sends the same request key again when it cannot tell how the first try ended. The recreated activity carries a "still being filled" form of that key from the moment it is created, and the plain form once every field is saved. A retry that finds the first form fills only the values still empty, so a value someone else saved meanwhile is kept, and then answers with that same activity.
 
 ## Tried and ruled out
-A new table or column for request keys was not added: the existing free-text marker that offline replay already uses is enough for a lost answer. Dropping the step after a call with no answer was ruled out, because the activity would then be impossible to bring back.
+Writing the key only after the fields was ruled out: a complete activity whose key was refused looked like no activity at all, and the retry made a second copy. Writing the finished key in the create call was ruled out too, because a retry would then answer with a half-filled activity. Taking the incomplete row out when a retry fails was ruled out, because by then others may have typed into it. A new table or column for request keys was not needed.
 
 ## Watch out
-An incomplete row can stay on the runsheet beside the whole activity until someone removes it. This happens when Rock refuses a field of the recreated activity and then also refuses to remove that row, and when the server stops right after creating the row. The retry still answers with a whole activity, never the incomplete one, because the incomplete row never got the key. That holds only while the key is written after the fields: writing it first would hand the retry the incomplete row.
+What can still remain:
+- An incomplete activity, when Rock refuses a field and also refuses to take the row out, or the server stops, or the answer to the create was lost, and nobody sends the restore again.
+- Two copies, when two calls both reach Rock before either has created the row. The client waits about 10 s and sends one at a time.
+- A value someone cleared on the unfinished activity is filled in again by the retry.
 
-A second whole copy is also possible if the first call saved everything but the key (the server stopped, or Rock refused the key write, which is only logged) and its answer was lost. Closing this needs the key written in the create call itself, together with a way to tell a finished row from a half-written one.
-
-In the code: src/server-actions/v3/plan/operations.ts (insertRow writes ForeignKey after the fields; replayedRow reads it; bulkWrite removes a row left by a failed save), src/server-actions/v3/plan/activities.ts restoreActivity requestKey, src/server-actions/v3/plan/activities.test.ts (the three half-finished restore cases).
+In the code: src/server-actions/v3/plan/operations.ts (restoreOnce, createPendingRow, finishRestoredRow; markers are the item ForeignKey, v3pend: then v3op:), src/server-actions/v3/plan/activities.test.ts ("sent again with the same request key"). The shared fake Rock does not store ForeignKey from a create, so that test file wraps its post.
