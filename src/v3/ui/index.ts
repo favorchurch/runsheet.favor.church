@@ -22,5 +22,6 @@ export { Streamed, useSettled, type Streamable } from './Streamed';
 export { Dot, LiveRegion, Note, Tag, type Tone } from './Status';
 export { Toast } from './Toast';
 export { Avatar, DateTile, PageTitle, SkipLink } from './Typography';
+export { AvatarPhoto } from './AvatarPhoto';
 export { EmptyValue } from './EmptyValue';
 export { VisuallyHidden } from './VisuallyHidden';
