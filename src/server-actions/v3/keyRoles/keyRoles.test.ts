@@ -51,11 +51,14 @@ let people: Record<number, { NickName: string; LastName: string; RecordStatusVal
 let failPut: boolean;
 let failMemberRead: boolean;
 let nextId: number;
+/** Occurrences held by other teams in the same location, to prove role reads are scoped by group. */
+let otherTeamOccurrences: any[];
 
 function seed() {
   nextId = 900;
   failPut = false;
   failMemberRead = false;
+  otherTeamOccurrences = [];
   people = {
     10: { NickName: 'Old', LastName: 'Director', RecordStatusValueId: 3 },
     20: { NickName: 'New', LastName: 'Volunteer', RecordStatusValueId: 3 },
@@ -98,7 +101,7 @@ function fakeRockGet(path: string, params?: Record<string, any>): any {
     case '/AttendanceOccurrences': {
       const locations = ids(filter, 'LocationId');
       const group = ids(filter, 'GroupId')[0];
-      return [{ Id: OCCURRENCE, GroupId: DIRECTOR_GROUP, LocationId: 475 }].filter(
+      return [{ Id: OCCURRENCE, GroupId: DIRECTOR_GROUP, LocationId: 475 }, ...otherTeamOccurrences].filter(
         (o) => locations.includes(o.LocationId) && (group === undefined || group === o.GroupId),
       );
     }
@@ -178,6 +181,15 @@ describe('getKeyRoleTeam', () => {
     expect(memberReads.length).toBeGreaterThan(0);
     for (const [, params] of memberReads) expect((params as any).$filter).toContain(`GroupId eq ${DIRECTOR_GROUP}`);
     expect(mockGet.mock.calls.some(([path]) => path === '/People/Search')).toBe(false);
+  });
+
+  it('lists only people on this role\'s own team even when another team holds the same location', async () => {
+    otherTeamOccurrences = [{ Id: 101, GroupId: 19999, LocationId: 475 }];
+    attendances.push({ Id: 70, OccurrenceId: 101, RSVP: 1, PersonAliasId: 77 * 500, RequestedToAttend: true });
+
+    const res = await getKeyRoleTeam({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR });
+
+    expect(res).toMatchObject({ status: 'ok', onRole: [{ personId: 10, name: 'Old Director' }] });
   });
 
   it('refuses a viewer without reading Rock for the team', async () => {
