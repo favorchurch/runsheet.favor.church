@@ -225,10 +225,11 @@ describe('a control focused in a column out of sight (Back to compare)', () => {
     const box = document.querySelector<HTMLElement>('.v3-cmp-xs')!;
     Object.defineProperty(box, 'scrollLeft', { configurable: true, writable: true, value: scrollLeft });
     jest.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
-      if (this === box) return { left: 0, right: 390 } as DOMRect;
+      // Inset from the window's edge, so the math has to use the box's own sides.
+      if (this === box) return { left: 10, right: 400 } as DOMRect;
       const cell = this as HTMLTableCellElement;
       const column = cell.tagName === 'TH' ? cell.cellIndex - 1 : [...cell.parentElement!.querySelectorAll('td.v3-cmp-at')].indexOf(cell);
-      const left = column * 120 - box.scrollLeft;
+      const left = 10 + column * 120 - box.scrollLeft;
       return { left, right: left + 120 } as DOMRect;
     });
     return box;
@@ -265,6 +266,32 @@ describe('a control focused in a column out of sight (Back to compare)', () => {
     expect(box.scrollLeft).toBe(0);
     // Once that press is over, focus moved by the page is followed again.
     fireEvent.click(link, { metaKey: true });
+    link.blur();
+    link.focus();
+    expect(box.scrollLeft).toBe(90);
+  });
+
+  it.each([
+    ['a swipe that the browser took over', (box: HTMLElement) => fireEvent.pointerCancel(box)],
+    ['a key', (box: HTMLElement) => fireEvent.keyDown(box, { key: 'Tab' })],
+  ])('follows focus again after %s ends a press with no click', async (_by, end) => {
+    const box = await phoneTable(0);
+    fireEvent.pointerDown(box);
+    end(box);
+    timeIn('6:30PM').focus();
+    expect(box.scrollLeft).toBe(90);
+  });
+
+  it('stays where the reader scrolled it when the window gets focus back', async () => {
+    const box = await phoneTable(0);
+    const link = timeIn('6:30PM');
+    link.focus();
+    box.scrollLeft = 0;
+    // Another tab or app: the control loses and regains focus while it stays the active element.
+    fireEvent.focusOut(link);
+    fireEvent.focusIn(link);
+    expect(box.scrollLeft).toBe(0);
+    // Leaving the control itself and coming back to it is followed as before.
     link.blur();
     link.focus();
     expect(box.scrollLeft).toBe(90);

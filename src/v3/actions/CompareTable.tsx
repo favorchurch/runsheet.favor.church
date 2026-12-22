@@ -347,6 +347,8 @@ const PHONE = `(max-width: ${PHONE_MAX_WIDTH}px)`;
  */
 function useColumnInView() {
   const pressed = useRef(false);
+  // The control that still had focus when the window itself lost it.
+  const kept = useRef<EventTarget | null>(null);
   const release = () => {
     pressed.current = false;
   };
@@ -357,8 +359,14 @@ function useColumnInView() {
     onPointerCancel: release,
     onClick: release,
     onKeyDown: release,
+    onBlur: (event: FocusEvent<HTMLDivElement>) => {
+      kept.current = document.activeElement === event.target ? event.target : null;
+    },
     onFocus: (event: FocusEvent<HTMLDivElement>) => {
-      if (pressed.current || !window.matchMedia?.(PHONE).matches) return;
+      // Coming back to the window focuses that control again, wherever the reader has scrolled since.
+      const returned = kept.current === event.target;
+      kept.current = null;
+      if (returned || pressed.current || !window.matchMedia?.(PHONE).matches) return;
       const column = event.target.closest('[data-cmp-return]')?.closest('th, td');
       if (!column) return;
       const box = event.currentTarget;
