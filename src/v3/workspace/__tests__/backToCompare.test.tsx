@@ -234,7 +234,10 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
       flushed.set(listener, run);
       add(type, run, options);
     });
-    jest.spyOn(window, 'removeEventListener').mockImplementation((type, listener, options) => remove(type, flushed.get(listener) ?? listener, options));
+    // One function can listen to popstate and to another event: only its popstate listener was wrapped.
+    jest
+      .spyOn(window, 'removeEventListener')
+      .mockImplementation((type, listener, options) => remove(type, (type === 'popstate' && flushed.get(listener)) || listener, options));
   }
 
   it.each([
@@ -273,6 +276,78 @@ describe("Back after this service's own column, as a browser runs it (issue 423)
     else expect(band).toBeNull();
     expect(loadPlan.mock.calls).toEqual([[FOUR_PM]]);
     observer.disconnect();
+
+    // Forward again is the timeline step: compare closes.
+    act(() => window.history.forward());
+    expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
+    expect(screen.queryByRole('table')).not.toBeInTheDocument();
+    expect(window.location.search).toMatch(/^\?back=\w+$/);
+    expect(loadPlan).toHaveBeenCalledTimes(1);
+  });
+
+  it('Back within a compare that was put back changes the services, without restoring it again', async () => {
+    renderBetweenListeners();
+    const api = diffServiceApi('');
+    const loadPlan = jest.spyOn(api, 'loadPlan');
+    renderService(diffSourcePlan(), { api });
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Edit 9AM service' })).toHaveFocus());
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('11:00 AM') }));
+    await waitFor(() => expect(window.location.search).toContain('with=3303%2C'));
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(3));
+
+    loadPlan.mockClear();
+    jest.mocked(window.scrollTo).mockClear();
+    act(() => window.history.back());
+    await waitFor(() => expect(document.querySelectorAll('thead .v3-cmp-time')).toHaveLength(2));
+    expect(loadPlan).not.toHaveBeenCalled();
+    expect(window.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it('Back that only closes the editor over compare leaves compare on, on a step this service made', async () => {
+    renderBetweenListeners();
+    renderService(diffSourcePlan());
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+    // Compare again from the timeline step, then the editor over it: its entry is at an address with ?back=.
+    fireEvent.click(within(await toggles()).getByRole('button', { name: 'Compare with ' + OTHER('4:00 PM') }));
+    await waitFor(() => expect(window.location.search).toMatch(/back=\w+.*view=compare/));
+    fireEvent.click((await screen.findAllByRole('link', { name: /, open Sermon in 9AM$/ }))[0]);
+    expect(screen.getByText('Editing Sermon')).toBeInTheDocument();
+
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByText('Editing Sermon')).not.toBeInTheDocument());
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(within(await toggles()).getByRole('button', { name: 'Remove ' + OTHER('4:00 PM') + ' from compare' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('with a service list that cannot be read, Back still puts compare back and adds no history step', async () => {
+    renderBetweenListeners();
+    const nine = diffSourcePlan();
+    const first = renderService(nine);
+    await compareWithFour();
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 4PM service' }));
+    const entry = readCompareReturn(new URLSearchParams((first.navigate.mock.calls[0][0] as string).split('?')[1]).get('back'))!;
+
+    const api = diffServiceApi('');
+    const listServices = jest.spyOn(api, 'listServices').mockRejectedValue(new Error('Rock is away'));
+    arriveAt(entry.href, () => renderService(nine, { api }));
+    await screen.findByRole('table');
+    await waitFor(() => expect(listServices).toHaveBeenCalled());
+    await act(async () => undefined);
+    fireEvent.click(screen.getByRole('link', { name: 'Edit 9AM service' }));
+    await screen.findByRole('list', { name: 'Service flow' });
+
+    const push = jest.spyOn(window.history, 'pushState');
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Edit 9AM service' })).toHaveFocus());
+    expect(screen.getByRole('table')).toBeInTheDocument();
+    expect(window.location.search).toMatch(/^\?view=compare&with=3303&compare=\w+$/);
+    expect(push).not.toHaveBeenCalled();
   });
 });
 

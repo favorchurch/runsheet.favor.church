@@ -15,8 +15,11 @@ export interface UseViewParamOptions {
   apply: (state: ViewState) => void;
   /** Compare is still reading the services an address named. */
   settling: boolean;
-  /** Runs first on Back and Forward, while the screen still shows the view the step was taken from. */
-  onStep: () => void;
+  /**
+   * Runs first on Back and Forward, while the screen still shows the view the step was taken from. True
+   * when it puts compare back itself: compare is then shown even without a service list to offer it.
+   */
+  onStep: () => boolean;
 }
 
 function here(): ViewState {
@@ -46,10 +49,10 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
   const latest = useRef({ bulkAvailable, compareAvailable, current });
   latest.current = { bulkAvailable, compareAvailable, current };
 
-  const open = useCallback(() => {
+  const open = useCallback((restored = false) => {
     const wanted = here();
     const can = latest.current;
-    const target = (wanted.view === 'bulk' && !can.bulkAvailable) || (wanted.view === 'compare' && !can.compareAvailable) ? TIMELINE : wanted;
+    const target = (wanted.view === 'bulk' && !can.bulkAvailable) || (wanted.view === 'compare' && !can.compareAvailable && !restored) ? TIMELINE : wanted;
     // The address names a view this person cannot have: it says Timeline instead, without a new entry.
     if (target !== wanted) rewrite('replaceState', target);
     if (sameView(target, can.current)) {
@@ -68,10 +71,7 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     // A page that opens in a view of its own (its layout was set before the address was read) names it.
     else if (latest.current.current.view !== 'timeline') rewrite('replaceState', latest.current.current);
     // One listener for both: a browser applies one listener's update before it runs the next.
-    const onPop = () => {
-      onStepRef.current();
-      open();
-    };
+    const onPop = () => open(onStepRef.current());
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, [open]);

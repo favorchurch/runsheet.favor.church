@@ -424,25 +424,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const others = comparing && compare ? compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service.channelId) : [];
   // Issue 330: the compare being put back, until its columns are read (see the effect on them below).
   const pendingReturn = useRef<CompareReturn | null>(null);
-  function restoreCompare(entry: CompareReturn) {
-    if (!compare || entry.with.length === 0) return;
+  function restoreCompare(entry: CompareReturn): boolean {
+    if (!compare || entry.with.length === 0) return false;
     pendingReturn.current = entry;
     compare.restore(entry.with);
+    return true;
   }
   const channelId = plan.channelId;
   // Back and Forward, seen before the view param moves the view, so compare still reads as it was when
   // the step was taken. A listener of its own would run after that update in a browser (issue 423).
-  function onHistoryStep() {
+  function onHistoryStep(): boolean {
     // Back that only closed an editor or a sheet leaves compare as it is.
-    if (isOverlayStep()) return;
+    if (isOverlayStep()) return false;
     const entry = compareToRestore(channelId);
-    if (entry) {
-      if (!compare?.active) restoreCompare(entry);
-      return;
-    }
+    if (entry) return !readFirst && !compare?.active && restoreCompare(entry);
     // Forward again to the timeline step this service's own column made: compare closes, as it did then.
     const step = compareToReturnTo(channelId);
     if (step && step.from === channelId && compare?.active) compare.clear();
+    return false;
   }
   useViewParam({
     onStep: onHistoryStep,
