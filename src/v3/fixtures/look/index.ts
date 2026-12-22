@@ -12,6 +12,7 @@ type Screens = Awaited<ReturnType<typeof load>>;
  * Issue 302 (Green / Classic look, Gold Stamp R2) for /dev/v3/[render]. Each id is R302- plus the stamped
  * capture's name; the capture sets the viewport: phone 390x844, tablet 820x1180, desktop 1440x900.
  * Each render shows its own look from the first paint, whatever look the device saved, and saves nothing.
+ * Issue 307's Classic render with the compare toggles (R307-classic-) is here too.
  */
 const screens: Record<string, { look: Look; screen: keyof Screens }> = {
   'R302-green-aa-sheet': { look: 'green', screen: 'AaSheetTimeline' },
@@ -22,6 +23,7 @@ const screens: Record<string, { look: Look; screen: keyof Screens }> = {
   'R302-classic-roster-leader-team-grid': { look: 'classic', screen: 'RosterLeaderTeamGrid' },
   'R302-classic-sign-in': { look: 'classic', screen: 'SignIn' },
   'R302-classic-timeline': { look: 'classic', screen: 'PlainTimeline' },
+  'R307-classic-timeline-toggles': { look: 'classic', screen: 'UndoToggles' },
 };
 
 /** The look each fixture ends in. */

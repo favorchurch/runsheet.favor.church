@@ -146,6 +146,15 @@ describe('fixture registry', () => {
     expect(fixtureRegistry['R422-global-timeline']).toBe(workspaceFixtures['R422-global-timeline']);
   });
 
+  it('serves the Undo and Redo renders R307-timeline, -timeline-toggles and the Classic one', () => {
+    for (const id of ['R307-timeline', 'R307-timeline-toggles']) {
+      expect(workspaceFixtures[id]).toBeDefined();
+      expect(fixtureRegistry[id]).toBe(workspaceFixtures[id]);
+    }
+    expect(lookFixtures['R307-classic-timeline-toggles']).toBeDefined();
+    expect(fixtureRegistry['R307-classic-timeline-toggles']).toBe(lookFixtures['R307-classic-timeline-toggles']);
+  });
+
   it('serves the unsaved changes strip fixture', () => {
     expect(u318Fixtures['U318-unsaved-strip']).toBeDefined();
     expect(fixtureRegistry['U318-unsaved-strip']).toBe(u318Fixtures['U318-unsaved-strip']);

@@ -32,6 +32,22 @@ function setup(online = true) {
 const KEY = fieldKey(11, 'DURATION');
 
 describe('createFieldSync', () => {
+  it('sends a resend of a save that got no answer while offline once the connection is back', async () => {
+    const { sync, save, calls } = setup();
+    sync.edit(11, 'DURATION', '47', '45');
+    jest.advanceTimersByTime(500);
+    sync.setOnline(false);
+    calls[0].reject(new Error('network'));
+    await flushPromises();
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'local', unreachable: true });
+
+    sync.resend!(KEY, '45', '47');
+    expect(sync.getSnapshot().entries.get(KEY)).toMatchObject({ state: 'local', value: '45' });
+    sync.setOnline(true);
+    jest.advanceTimersByTime(500);
+    expect(save).toHaveBeenLastCalledWith({ itemId: 11, field: 'DURATION', baseValue: '47', value: '45' });
+  });
+
   it('sends a restored edit against the base it was typed from, while loaded stays the current plan value', async () => {
     const { sync, save } = setup();
     sync.edit(11, 'ACTIVITYTITLE', 'Mine', 'Theirs now', 'Before');

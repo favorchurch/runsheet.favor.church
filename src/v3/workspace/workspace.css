@@ -1088,6 +1088,10 @@
   overscroll-behavior-x: contain;
   scrollbar-width: none;
 }
+/* Undo and Redo alone are never shrunk or cut: with many compare toggles the whole row scrolls instead (issue 307) */
+.v3 .v3-wsbar-tools:not([data-formatting]) {
+  flex: none;
+}
 .v3 .v3-wsbar-tools::-webkit-scrollbar {
   display: none;
 }

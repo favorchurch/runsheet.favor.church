@@ -10,6 +10,7 @@ import type {
 import {
   failure,
   gateEdit,
+  opMarker,
   runAddActivity,
   runDeleteActivity,
   runDuplicateActivity,
@@ -72,7 +73,17 @@ export async function deleteActivity(input: { channelId: number; itemId: number 
   return guarded(ItemActionInputSchema, input, runDeleteActivity);
 }
 
-/** Undo for deleteActivity: recreates the activity where it was (it gets a new id). */
-export async function restoreActivity(input: { channelId: number; snapshot: ActivitySnapshot }): Promise<ActivityActionResult> {
-  return guarded(RestoreActivityInputSchema, input, (ctx, data) => runRestoreActivity(ctx, data.snapshot));
+/**
+ * Undo for deleteActivity: recreates the activity where it was (it gets a new id). A caller that
+ * sends the same `requestKey` again, because it never heard how the first call ended, gets the
+ * activity that call made instead of a second one.
+ */
+export async function restoreActivity(input: {
+  channelId: number;
+  snapshot: ActivitySnapshot;
+  requestKey?: string;
+}): Promise<ActivityActionResult> {
+  return guarded(RestoreActivityInputSchema, input, (ctx, data) =>
+    runRestoreActivity(ctx, data.snapshot, data.requestKey === undefined ? undefined : opMarker(data.requestKey)),
+  );
 }

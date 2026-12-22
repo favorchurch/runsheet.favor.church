@@ -1,5 +1,5 @@
 import dynamic from 'next/dynamic';
-import type { ComponentType } from 'react';
+import { createElement, type ComponentType } from 'react';
 import { a346Fixtures } from './a346Index';
 import { globalRundownFixtures } from './globalIndex';
 
@@ -7,6 +7,8 @@ import { globalRundownFixtures } from './globalIndex';
 // is imported by tests that never render them.
 const screens = () => import('./screens');
 const globalScreens = () => import('./global');
+
+const r307 = (toggles: boolean): ComponentType => dynamic(() => import('./r307').then((m) => ({ default: () => createElement(m.R307Screen, { toggles }) })));
 
 /** Service workspace renders (SPEC section 9) for /dev/v3/[render]. */
 export const workspaceFixtures: Record<string, ComponentType> = {
@@ -32,4 +34,7 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   ...a346Fixtures,
   // Issue 286 Global rundown renders, G286-<id>.
   ...globalRundownFixtures,
+  // Issue 307: Undo and Redo in the Timeline, alone and with the compare toggles.
+  'R307-timeline': r307(false),
+  'R307-timeline-toggles': r307(true),
 };

@@ -35,7 +35,7 @@ export interface RichTextEditorProps {
 /**
  * A rich text field on the shared runsheet schema (see extensions.ts) with the V3 formatting bar.
  * Every edit is reported in the stored form, so it can be saved as typed. A value that changes from
- * outside (Use theirs, a reload) replaces the content without reporting it back as an edit.
+ * outside (Use theirs, a reload, Undo) replaces the content without reporting it back as an edit.
  */
 export function RichTextEditor({
   value,
@@ -105,6 +105,11 @@ export function RichTextEditor({
     // Updating only the attached cell link keeps the editor's selection and typing history intact.
     if (parsed.contentHtml !== prev.contentHtml) {
       editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+      // The typing history starts again: Cmd+Z must not bring the replaced text back as new typing.
+      const { doc, plugins, selection } = editor.state;
+      // @tiptap/pm is not a dependency of this app: the state's own class is EditorState.
+      const EditorState = editor.state.constructor as unknown as { create: (config: Pick<Editor['state'], 'doc' | 'plugins' | 'selection'>) => Editor['state'] };
+      editor.view.updateState(EditorState.create({ doc, plugins, selection }));
     }
   }, [editor, value]);
 

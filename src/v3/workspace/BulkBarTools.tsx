@@ -7,11 +7,11 @@ import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { IconButton } from '@/v3/ui';
 
 /**
- * What Bulk edit puts in the workspace bar (issue 351, B1 to B3): Undo and Redo always, then the format tools
- * while a text cell is open and only then. Opening a cell moves nothing else on screen. Under 900 the row
- * scrolls sideways. Focus in these buttons keeps the cell being edited open.
+ * What leads the workspace bar (issue 351, B1 to B3; issue 307): Undo and Redo in Timeline and Bulk edit, then,
+ * in Bulk edit, the format tools while a text cell is open and only then. Opening a cell moves nothing else on
+ * screen. Under 900 the row scrolls sideways. Focus in these buttons keeps the cell being edited open.
  */
-export function BulkBarTools({ undo, tools }: { undo: BulkUndo; tools: BulkTools | null }) {
+export function BulkBarTools({ undo, tools, label = 'Table tools' }: { undo: BulkUndo; tools: BulkTools | null; label?: string }) {
   const rowRef = useRef<HTMLDivElement>(null);
   const edge = useCallback(() => {
     const row = rowRef.current;
@@ -28,7 +28,7 @@ export function BulkBarTools({ undo, tools }: { undo: BulkUndo; tools: BulkTools
       ref={rowRef}
       className="v3-wsbar-tools"
       role="group"
-      aria-label="Table tools"
+      aria-label={label}
       data-formatting={tools?.formatting ? '' : undefined}
       {...{ [SHARED_BAR_ATTR]: '' }}
       onScroll={edge}

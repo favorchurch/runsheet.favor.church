@@ -14,8 +14,8 @@ beforeEach(() => {
   window.localStorage.clear();
 });
 
-describe('R302 look fixtures end in the look they name (issue 302)', () => {
-  it('lists every fixture with its look: Classic for R302-classic-*, Green for R302-green-*', () => {
+describe('look fixtures end in the look they name (issues 302 and 307)', () => {
+  it('lists every fixture with its look: Classic for R30x-classic-*, Green for R30x-green-*', () => {
     expect(lookFixtureLooks).toEqual({
       'R302-green-aa-sheet': 'green',
       'R302-classic-aa-sheet-with-the-look-row-timeline': 'classic',
@@ -25,9 +25,10 @@ describe('R302 look fixtures end in the look they name (issue 302)', () => {
       'R302-classic-roster-leader-team-grid': 'classic',
       'R302-classic-sign-in': 'classic',
       'R302-classic-timeline': 'classic',
+      'R307-classic-timeline-toggles': 'classic',
     });
     expect(Object.keys(lookFixtures)).toEqual(Object.keys(lookFixtureLooks));
-    for (const [id, expected] of Object.entries(lookFixtureLooks)) expect(id.startsWith(`R302-${expected}-`)).toBe(true);
+    for (const [id, expected] of Object.entries(lookFixtureLooks)) expect(id).toMatch(new RegExp(`^R30[27]-${expected}-`));
   });
 
   it.each([

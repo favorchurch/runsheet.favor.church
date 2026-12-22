@@ -53,6 +53,10 @@ function plan(ids: number[]) {
     }),
     refresh: jest.fn(),
     hasRow: (id: number) => order.includes(id),
+    neighbour: (id: number, direction: MoveDirection) => {
+      const at = order.indexOf(id);
+      return at < 0 ? undefined : order[direction === 'up' ? at - 1 : at + 1];
+    },
   };
   return {
     ops,
@@ -175,5 +179,22 @@ describe('move', () => {
     expect(order()).toEqual([1, 2, 3, 4, 5]);
     expect(await history.redo()).toBe('done');
     expect(order()).toEqual([1, 2, 5, 3, 4]);
+  });
+});
+
+describe('a move changed since', () => {
+  it('is not taken back, or made again, over someone else\'s order', async () => {
+    const { commands, history, order, ops } = setup();
+    await commands.move(3, 'up');
+    await ops.moveRow({ itemId: 3, direction: 'up' });
+    expect((await history.step('undo')).skipped).toEqual([{ about: { id: 3 }, reason: 'changed' }]);
+    expect(order()).toEqual([3, 1, 2, 4, 5]);
+
+    await commands.move(4, 'up');
+    await history.undo();
+    await ops.moveRow({ itemId: 4, direction: 'down' });
+    const moves = (ops.moveRow as jest.Mock).mock.calls.length;
+    expect((await history.step('redo')).skipped).toEqual([{ about: { id: 4 }, reason: 'changed' }]);
+    expect(ops.moveRow).toHaveBeenCalledTimes(moves);
   });
 });
