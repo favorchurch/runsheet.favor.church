@@ -21,6 +21,16 @@ export function SignInOffline() {
   return <SignInScreen state="signedOut" forceOffline />;
 }
 
+/** Auth0 refused the sign-in. */
+export function SignInDenied() {
+  return <SignInScreen state="signedOut" problem="denied" />;
+}
+
+/** The last sign-in did not finish. */
+export function SignInUnfinished() {
+  return <SignInScreen state="signedOut" problem="failed" />;
+}
+
 /** M44: access check failed, with Try again. */
 export function SignInAccessCheckFailed() {
   return <SignInScreen state="failed" email={EMAIL} />;

@@ -19,6 +19,8 @@ export const shellFixtures: Record<string, ComponentType> = {
   M45: dynamic(() => signin().then((m) => m.SignInNoAccess)),
   'signin-opening': dynamic(() => signin().then((m) => m.SignInOpening)),
   'signin-offline': dynamic(() => signin().then((m) => m.SignInOffline)),
+  'signin-denied': dynamic(() => signin().then((m) => m.SignInDenied)),
+  'signin-unfinished': dynamic(() => signin().then((m) => m.SignInUnfinished)),
   'signin-checking': dynamic(() => signin().then((m) => m.SignInChecking)),
   'signin-failed-long-email': dynamic(() => signin().then((m) => m.SignInAccessCheckFailedLongEmail)),
   'signin-no-access-long-email': dynamic(() => signin().then((m) => m.SignInNoAccessLongEmail)),
