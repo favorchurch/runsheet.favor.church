@@ -23,8 +23,6 @@ export interface KeyRoleSource {
 export type TypedRoleResult = { status: 'saved'; names: string[]; unchanged?: true } | { status: 'failed'; error: string };
 
 export const TYPED_ROLE_REFUSAL = 'The runsheet did not save this. Nothing changed.';
-/** The answer to a change was lost and nothing could say what happened to it. */
-export const ROLE_UNCONFIRMED = 'Could not confirm this change. Open the role again to check.';
 
 /** Given by the route, so the layers between it and the roles do not pass it along. */
 export const KeyRoleSourceContext = createContext<KeyRoleSource | null>(null);

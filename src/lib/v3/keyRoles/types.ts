@@ -9,8 +9,10 @@ export interface KeyRolePerson {
   name: string;
 }
 
-/** Shown, word for word, whenever Rock did not apply a change. */
+/** Shown, word for word, whenever Rock did not apply a change and nothing about the role moved. */
 export const KEY_ROLE_REFUSAL = 'Rock did not save this. Nothing changed.';
+/** Shown when a change may have reached Rock and nothing could say what happened to it. */
+export const ROLE_UNCONFIRMED = 'Could not confirm this change. Open the role again to check.';
 /** Shown when the team list could not be read. Nothing is written by a read. */
 export const KEY_ROLE_TEAM_UNREADABLE = 'Could not read this team from Rock.';
 
@@ -65,8 +67,8 @@ export interface KeyRoleSaved {
   /** Who Rock holds on the role after the change, read back from Rock. */
   people: KeyRolePerson[];
   /**
-   * The change was already true in Rock, so nothing was written: another editor made it. Undoing it
-   * would take back their change, so it is not offered.
+   * Rock holds the change, but not known to be from this save: it was already true, or a request failed
+   * on the way. Undo could take back another editor's change, so it is not offered.
    */
   unchanged?: true;
 }

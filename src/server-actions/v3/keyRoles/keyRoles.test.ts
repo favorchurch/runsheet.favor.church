@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { clearRosterScheduleMapCache } from '@/server-actions/internal/rockRosterQueries';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
-import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE } from '@/lib/v3/keyRoles';
+import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE, ROLE_UNCONFIRMED } from '@/lib/v3/keyRoles';
 import { SIGNED_OUT_MESSAGE, SIGNED_OUT_SAVE_MESSAGE } from '@/lib/signedOut';
 import { changeKeyRole } from './changeKeyRole';
 import { getKeyRoleTeam } from './getKeyRoleTeam';
@@ -368,6 +368,108 @@ describe('changeKeyRole', () => {
     mockPut.mockResolvedValue({} as any);
     const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
     expect(res).toEqual({ status: 'failed', reason: 'rock-error', error: KEY_ROLE_REFUSAL });
+  });
+
+  describe('when a Rock request fails after the change began writing', () => {
+    const UNCONFIRMED = { status: 'failed', reason: 'rock-error', error: ROLE_UNCONFIRMED };
+    const REFUSED = { status: 'failed', reason: 'rock-error', error: KEY_ROLE_REFUSAL };
+    const change = (op: 'add' | 'remove', personId: number) =>
+      changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op, personId });
+
+    /** Rock's next `times` roster reads fail once a write was sent. */
+    const failReadsAfterWrite = (times: number) => {
+      let left = times;
+      mockGet.mockImplementation(async (path: string, params?: any) => {
+        if (path === '/Attendances' && mockPut.mock.calls.length > 0 && left-- > 0) throw new Error('Rock API error: 500');
+        return fakeRockGet(path, params);
+      });
+    };
+    /** Rock fails the nth write; `applied` when it made the change and only its answer was lost. */
+    const failWrite = (nth: number, applied = false) => {
+      const real = mockPut.getMockImplementation()!;
+      mockPut.mockImplementation(async (path: string, body: any) => {
+        const fails = mockPut.mock.calls.length === nth;
+        if (!fails || applied) await real(path, body);
+        if (fails) throw new Error('Rock API error: 500');
+        return {} as any;
+      });
+    };
+    const holdTwoSlots = () => attendances.push({ ...attendances[0], Id: 56 });
+
+    it('does not say nothing changed when only one of a person\'s two slots was removed', async () => {
+      holdTwoSlots();
+      failWrite(2);
+      expect(await change('remove', 10)).toEqual(UNCONFIRMED);
+      // The first removal stands: nothing is written to put it back.
+      expect(writes().map((w) => w.path)).toEqual(Array(2).fill('/Attendances/ScheduledPersonRemove'));
+      expect(rosteredIds()).toEqual([10]);
+    });
+
+    it('is saved, but not known to be its own, when Rock shows both slots removed', async () => {
+      holdTwoSlots();
+      failWrite(2, true);
+      expect(await change('remove', 10)).toEqual({ status: 'saved', people: [], unchanged: true });
+    });
+
+    describe('with no occurrence open for the role yet', () => {
+      let opened: boolean;
+      beforeEach(() => {
+        opened = false;
+        attendances = [];
+        mockGet.mockImplementation(async (path: string, params?: any) =>
+          path === '/AttendanceOccurrences' && !opened ? [] : fakeRockGet(path, params),
+        );
+        mockPost.mockImplementation(async () => {
+          opened = true;
+          return OCCURRENCE as any;
+        });
+      });
+
+      it('is the refusal when the occurrence is created, the add fails and Rock shows the role as it was', async () => {
+        failWrite(1);
+        const before = mockGet.mock.calls.length;
+        expect(await change('add', 20)).toEqual(REFUSED);
+        expect(mockPost).toHaveBeenCalledTimes(1);
+        // Rock was read again after the failed add, not assumed.
+        const lastRead = Math.max(...mockGet.mock.invocationCallOrder.slice(before));
+        expect(lastRead).toBeGreaterThan(mockPut.mock.invocationCallOrder[0]);
+      });
+
+      it('is saved when the add reached Rock and only its answer was lost', async () => {
+        failWrite(1, true);
+        expect(await change('add', 20)).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer' }], unchanged: true });
+      });
+
+      it('is read again when Rock opens no occurrence', async () => {
+        // Another editor opened it and added the same person meanwhile.
+        mockPost.mockImplementation(async () => {
+          opened = true;
+          attendances.push({ Id: 57, OccurrenceId: OCCURRENCE, RSVP: 1, PersonAliasId: 20 * 500, RequestedToAttend: true });
+          return null as any;
+        });
+        expect(await change('add', 20)).toMatchObject({ status: 'saved', unchanged: true });
+        expect(mockPut).not.toHaveBeenCalled();
+      });
+    });
+
+    it('is saved with no claim to it when the read-back fails once, then answers', async () => {
+      failReadsAfterWrite(1);
+      expect(await change('add', 20)).toEqual({
+        status: 'saved',
+        people: [
+          { personId: 10, name: 'Old Director' },
+          { personId: 20, name: 'New Volunteer' },
+        ],
+        unchanged: true,
+      });
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
+
+    it('could not be confirmed when Rock stays unreadable', async () => {
+      failReadsAfterWrite(Infinity);
+      expect(await change('add', 20)).toEqual(UNCONFIRMED);
+      expect(mockPut).toHaveBeenCalledTimes(1);
+    });
   });
 
   it('fails closed when Rock cannot be read before the write', async () => {

@@ -2,6 +2,7 @@
 
 import {
   KEY_ROLE_REFUSAL,
+  ROLE_UNCONFIRMED,
   applyKeyRoleChange,
   isPastService,
   type KeyRoleChangeInput,
@@ -29,10 +30,11 @@ const NOT_ON_TEAM_MESSAGE = 'Only members of this role\'s Rock team can be added
  * The write is `rockSyncRosterRole`, the roster write the classic runsheet uses, with its own
  * authorization, past-date and linked-campus guards: this action gives it a single-person `change`
  * rather than the whole list, so it touches only that role and only that person, even when another
- * editor changed the role a moment ago. Anything Rock
- * does not apply (a refusal, an error, a read-back that disagrees) is one refusal that says nothing
- * changed. `unlinked` means Rock does not roster this role here: nothing is written to Rock and the
- * UI saves the typed name on the runsheet through its existing save path.
+ * editor changed the role a moment ago. Anything Rock does not apply (a refusal, an error, a read-back
+ * that disagrees) is one refusal that says nothing changed. A change that may have reached Rock, and
+ * that Rock cannot settle, says it is unconfirmed instead. `unlinked` means Rock does not roster this
+ * role here: nothing is written to Rock and the UI saves the typed name on the runsheet through its
+ * existing save path.
  */
 export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleChangeResult> {
   const parsed = KeyRoleChangeInputSchema.safeParse(input);
@@ -67,20 +69,15 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
     const result = await rockSyncRosterRole({ channelName, roleTitle: role.roleTitle, change: { op, personId } });
     if (!result.success) {
       console.warn('[v3-key-roles] roster write refused:', result.error);
+      if (result.unconfirmed) return failed('rock-error', ROLE_UNCONFIRMED);
       return result.status === SIGNED_OUT_STATUS
         ? failed('signed-out', SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS)
         : failed('rock-error', KEY_ROLE_REFUSAL);
     }
 
-    // Rock's read-back is the truth: a change it does not show did not happen.
     // One person can hold two of a role's slots: they are listed once, as the team read lists them.
     const people = [...new Map(result.people.map((p) => [p.personId, p])).values()];
-    const applied = people.some((p) => p.personId === personId) === (op === 'add');
-    if (!applied) {
-      console.warn('[v3-key-roles] roster read-back does not show the change');
-      return failed('rock-error', KEY_ROLE_REFUSAL);
-    }
-    // The write reads the role again: another editor may have made this change since the read above.
+    // The write reads the role itself, so it can find the change is not known to be this one's.
     return { status: 'saved', people, ...(result.unchanged ? { unchanged: true } : {}) };
   } catch (error) {
     console.error('[v3-key-roles] change failed:', error instanceof Error ? error.message : error);

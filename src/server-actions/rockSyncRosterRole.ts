@@ -8,9 +8,10 @@ import {
   isRockLinkedCampus,
   usableRoleLocationIds,
 } from '@/lib/rockRosterRoles';
-import { planRosterSlots } from '@/lib/rockRosterSlots';
+import { planRosterSlots, type RosterOccupant } from '@/lib/rockRosterSlots';
 import { matchRockSchedule } from '@/lib/rockServiceSchedule';
 import { extractChannelDate } from '@/lib/runsheetDate';
+import { ROLE_UNCONFIRMED } from '@/lib/v3/keyRoles';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
 import {
   fetchRosterOccupants,
@@ -22,10 +23,14 @@ export interface RockSyncRosterRoleResult {
   /** 403 when the save was refused because the person is signed out. */
   status?: number;
   people: { personId: number; name: string }[];
-  /** A `change` that was already true when the role was read here, so nothing was written for it. */
+  /** A `change` Rock holds that may not be this call's: it was already true, or a request failed after a write. */
   unchanged?: true;
+  /** A `change` that may have reached Rock in part or in full, and Rock could not settle which. */
+  unconfirmed?: true;
   error?: string;
 }
+
+const REJECTED = 'Rock rejected the roster change. Nothing was saved.';
 
 function fail(error: string): RockSyncRosterRoleResult {
   return { success: false, people: [], error };
@@ -58,6 +63,27 @@ function rosterAfterChange(occupants: { personId: number }[], change: RockRoster
     : current.filter((id) => id !== change.personId);
 }
 
+const peopleOf = (occupants: RosterOccupant[]) => occupants.map((o) => ({ personId: o.personId, name: o.name }));
+
+/**
+ * What became of a `change`, from the role as Rock shows it after the writes. `failed` means a request
+ * failed on the way. "Nothing was saved" needs the person to hold every slot they held before: someone
+ * taken off one of two slots is neither removed nor as they were.
+ */
+function changeOutcome(
+  change: RockRosterRoleChange,
+  before: RosterOccupant[],
+  after: RosterOccupant[],
+  failed: boolean,
+): RockSyncRosterRoleResult {
+  const slots = after.filter((o) => o.personId === change.personId).map((o) => o.attendanceId);
+  if (slots.length > 0 === (change.op === 'add')) {
+    return { success: true, people: peopleOf(after), ...(failed ? { unchanged: true } : {}) };
+  }
+  const asBefore = before.every((o) => o.personId !== change.personId || slots.includes(o.attendanceId));
+  return asBefore ? fail(REJECTED) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
+}
+
 /**
  * Writes one roster role back to Rock Group Scheduler.
  *
@@ -68,7 +94,8 @@ function rosterAfterChange(occupants: { personId: number }[], change: RockRoster
  * Give `personIds` to set the whole role (anyone missing from it is
  * unscheduled), or `change` to add or remove exactly one person against the
  * occupants read here, so a person another editor added a moment ago is never
- * touched.
+ * touched. When a request fails after a `change` began writing, Rock is read
+ * again and the result is what Rock shows; nothing is written to compensate.
  */
 export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promise<RockSyncRosterRoleResult> {
   const { channelName, roleTitle, change } = input;
@@ -115,13 +142,15 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
 
     // Same shared reader the card uses, so the two can never disagree about who
     // is currently in the role (or about Rock's RSVP encoding).
-    const occupants = (
-      await fetchRosterOccupants({
-        scheduleId: occurrence.scheduleId,
-        isoDate: occurrence.isoDate,
-        locationIds: usableLocationIds,
-      })
-    ).filter((o) => o.groupId === role.groupId);
+    const readOccupants = async () =>
+      (
+        await fetchRosterOccupants({
+          scheduleId: occurrence.scheduleId,
+          isoDate: occurrence.isoDate,
+          locationIds: usableLocationIds,
+        })
+      ).filter((o) => o.groupId === role.groupId);
+    const occupants = await readOccupants();
 
     const occurrenceIdByLocation = new Map<number, number>(
       (
@@ -147,50 +176,57 @@ export async function rockSyncRosterRole(input: RockSyncRosterRoleInput): Promis
     const unchanged = change !== undefined && occupants.some((o) => o.personId === change.personId) === (change.op === 'add');
     // Already true, so there is nothing to write, and no slot rule to apply to people left as they are.
     if (unchanged) {
-      return { success: true, people: occupants.map((o) => ({ personId: o.personId, name: o.name })), unchanged };
+      return { success: true, people: peopleOf(occupants), unchanged };
     }
     const plan = planRosterSlots(occupants, personIds, usableLocationIds);
     if (plan.error) return fail(plan.error);
 
-    // Removals first, so a swap frees the slot before it is refilled.
-    for (const attendanceId of plan.removes) {
-      await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId });
-    }
-
-    for (const add of plan.adds) {
-      let occurrenceId = occurrenceIdByLocation.get(add.locationId);
-      if (!occurrenceId) {
-        const created = await rockPost('/AttendanceOccurrences', {
-          GroupId: role.groupId,
-          LocationId: add.locationId,
-          ScheduleId: occurrence.scheduleId,
-          OccurrenceDate: `${occurrence.isoDate}T00:00:00`,
-        });
-        occurrenceId = typeof created === 'number' ? created : created?.Id;
-        if (!occurrenceId) return fail('Rock could not open a schedule slot for this role.');
-        occurrenceIdByLocation.set(add.locationId, occurrenceId);
+    /** Applies the plan. Returns why it stopped when Rock gave no slot to put someone in. */
+    const write = async (): Promise<string | null> => {
+      // Removals first, so a swap frees the slot before it is refilled.
+      for (const attendanceId of plan.removes) {
+        await rockPut('/Attendances/ScheduledPersonRemove', { attendanceId });
       }
-      await rockPut('/Attendances/ScheduledPersonAddConfirmed', {
-        personId: add.personId,
-        attendanceOccurrenceId: occurrenceId,
-      });
-    }
+
+      for (const add of plan.adds) {
+        let occurrenceId = occurrenceIdByLocation.get(add.locationId);
+        if (!occurrenceId) {
+          const created = await rockPost('/AttendanceOccurrences', {
+            GroupId: role.groupId,
+            LocationId: add.locationId,
+            ScheduleId: occurrence.scheduleId,
+            OccurrenceDate: `${occurrence.isoDate}T00:00:00`,
+          });
+          occurrenceId = typeof created === 'number' ? created : created?.Id;
+          if (!occurrenceId) return 'Rock could not open a schedule slot for this role.';
+          occurrenceIdByLocation.set(add.locationId, occurrenceId);
+        }
+        await rockPut('/Attendances/ScheduledPersonAddConfirmed', {
+          personId: add.personId,
+          attendanceOccurrenceId: occurrenceId,
+        });
+      }
+      return null;
+    };
 
     // Read back rather than trusting the plan: Rock is the source of truth, and
     // a partially-applied write must surface as what actually happened.
-    const people = (
-      await fetchRosterOccupants({
-        scheduleId: occurrence.scheduleId,
-        isoDate: occurrence.isoDate,
-        locationIds: usableLocationIds,
-      })
-    )
-      .filter((o) => o.groupId === role.groupId)
-      .map((o) => ({ personId: o.personId, name: o.name }));
+    if (!change) {
+      const stopped = await write();
+      return stopped ? fail(stopped) : { success: true, people: peopleOf(await readOccupants()) };
+    }
 
-    return { success: true, people };
+    try {
+      const stopped = await write();
+      if (stopped) throw new Error(stopped);
+      return changeOutcome(change, occupants, await readOccupants(), false);
+    } catch (err) {
+      console.error('Rock roster change failed after a write was sent:', err);
+      const now = await readOccupants().catch(() => null);
+      return now ? changeOutcome(change, occupants, now, true) : { ...fail(ROLE_UNCONFIRMED), unconfirmed: true };
+    }
   } catch (err) {
     console.error('Error writing Rock roster assignment:', err);
-    return fail('Rock rejected the roster change. Nothing was saved.');
+    return fail(REJECTED);
   }
 }

@@ -1,10 +1,9 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE, type KeyRoleChangeOp, type KeyRolePerson } from '@/lib/v3/keyRoles';
+import { KEY_ROLE_REFUSAL, KEY_ROLE_TEAM_UNREADABLE, ROLE_UNCONFIRMED, type KeyRoleChangeOp, type KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
 import {
-  ROLE_UNCONFIRMED,
   matchesName,
   sameName,
   splitNames,
