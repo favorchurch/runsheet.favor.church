@@ -385,6 +385,53 @@ describe('rockSyncRosterRole', () => {
       expect(res.people.map((p) => p.personId)).toEqual([10, 30]);
     });
 
+    it.each<{ op: 'add' | 'remove'; held: number[] }>([
+      { op: 'add', held: [10, 20] },
+      { op: 'remove', held: [10] },
+    ])('writes nothing and says so when the $op is already true in Rock', async ({ op, held }) => {
+      groupReads();
+      occupantsRead(held);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op, personId: 20 },
+      });
+
+      expect(res).toMatchObject({ success: true, unchanged: true });
+      expect(res.people.map((p) => p.personId)).toEqual(held);
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
+
+    it('leaves a full-list write as it was: a failed read-back is one refusal, with no second read', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      jest.mocked(rockGet).mockRejectedValueOnce(new Error('Rock API error: 500'));
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [10, 20] });
+
+      expect(res).toEqual({ success: false, people: [], error: 'Rock rejected the roster change. Nothing was saved.' });
+      const afterWrite = mockRockGet.mock.invocationCallOrder.filter((n) => n > mockRockPut.mock.invocationCallOrder[0]);
+      expect(afterWrite).toHaveLength(1);
+    });
+
+    it('leaves a full-list write as it was: no slot opened is its own failure, with no read after it', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([] as any);
+      jest.mocked(rockPost).mockResolvedValueOnce(null as any);
+
+      const res = await rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [10, 20] });
+
+      expect(res).toEqual({ success: false, people: [], error: 'Rock could not open a schedule slot for this role.' });
+      expect(mockRockPut).not.toHaveBeenCalled();
+      const [opened] = jest.mocked(rockPost).mock.invocationCallOrder;
+      expect(mockRockGet.mock.invocationCallOrder.filter((n) => n > opened)).toEqual([]);
+    });
+
     it('rejects an invalid change before reading or writing Rock', async () => {
       const res = await rockSyncRosterRole({
         channelName: FUTURE,

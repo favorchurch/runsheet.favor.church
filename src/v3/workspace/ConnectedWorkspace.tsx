@@ -27,6 +27,8 @@ import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
 import type { GlobalViewerTime } from './globalTime';
+import { connectKeyRoleSource } from './rolePicker/connected';
+import { KeyRoleSourceContext } from './rolePicker/source';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
@@ -233,6 +235,25 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   );
   // end T12
 
+  // Issue 301: the role picker reads each role's Rock team and saves through the key-role actions. A
+  // saved role shows at once and stays until the reloaded plan brings it.
+  const roleSource = useMemo(() => connectKeyRoleSource(channelId), [channelId]);
+  const [savedRoles, setSavedRoles] = useState<{ plan: ServicePlan; values: Record<string, string> } | null>(null);
+  const shownPlan = useMemo<ServicePlan>(
+    () =>
+      savedRoles?.plan === plan
+        ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, value: savedRoles.values[role.role] ?? role.value })) }
+        : plan,
+    [plan, savedRoles],
+  );
+  const onChangeRole = useCallback(
+    (role: string, value: string) => {
+      setSavedRoles((was) => ({ plan, values: { ...(was?.plan === plan ? was.values : {}), [role]: value } }));
+      router.refresh();
+    },
+    [plan, router],
+  );
+
   // T21: Share, Export PDF and the rest of the service actions (each server action authorizes
   // the caller); while reading a running service the menu keeps only what does not edit.
   const api = useMemo(() => connectServiceActions(), []);
@@ -241,6 +262,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   return (
     <PersonContext.Provider value={identity?.personId}>
     <ReorderingContext.Provider value={setReordering}>
+    <KeyRoleSourceContext.Provider value={roleSource}>
       <ServiceActionsHost
         plan={plan}
         api={api}
@@ -254,7 +276,8 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
       >
         {(parts) => {
           const workspace: ServiceWorkspaceProps = {
-            plan,
+            plan: shownPlan,
+            onChangeRole: plan.canEdit ? onChangeRole : undefined,
             title,
             time,
             date,
@@ -309,6 +332,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
         readFirst={live.readFirst}
       />
       {/* end T12 */}
+    </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
     </PersonContext.Provider>
   );

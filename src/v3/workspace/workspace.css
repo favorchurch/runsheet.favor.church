@@ -1893,3 +1893,181 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     padding-right: var(--s5);
   }
 }
+
+/* Issue 301: the role picker. A role cell opens it; chips, one field, the role's Rock team, one caption line. */
+.v3 .v3-rp-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--hair);
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--s1) var(--s3);
+  text-align: left;
+}
+.v3 .v3-rp-cell-r {
+  font-size: var(--t-xs);
+  line-height: 1.25;
+  color: var(--muted);
+}
+.v3 .v3-rp-cell-v {
+  font-size: var(--t-s);
+  line-height: 1.3;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-rp-cell-v.v3-unfilled {
+  color: var(--warn);
+}
+.v3 .v3-rp-cell:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+/* the open cell carries the mark Bulk edit gives a selected cell */
+.v3 .v3-rp-cell[aria-expanded='true'] {
+  outline: var(--rp-mark) solid var(--focus);
+  outline-offset: calc(var(--rp-mark) * -1);
+}
+.v3 .v3-rp-pop,
+.v3 .v3-rp-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.v3 .v3-rp-pop {
+  position: fixed;
+  width: var(--rp-w);
+  max-width: calc(100vw - var(--s4));
+  padding: var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-rp-pop > * {
+  flex: none;
+}
+.v3 .v3-rp-sheet {
+  max-height: 58dvh;
+  padding: var(--s3) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-rp-sheet > :not(.v3-rp-opts) {
+  flex: none;
+}
+.v3 .v3-rp-t {
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+.v3 .v3-rp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-rp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nudge);
+  min-height: var(--s6);
+  padding-left: var(--s2);
+  border: var(--hair) solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+.v3 .v3-rp-chip button {
+  display: grid;
+  place-items: center;
+  width: var(--s6);
+  height: var(--s6);
+  border-radius: var(--r1);
+}
+.v3 .v3-rp-inp {
+  min-height: var(--cell);
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-m);
+}
+/* the stamped hint is the browser's own grey; the app reset's lighter one is hard to read */
+.v3 .v3-rp-inp::placeholder {
+  color: revert;
+  opacity: revert;
+}
+/* 16px or more, so a phone does not zoom into the field */
+.v3 .v3-rp-sheet .v3-rp-inp {
+  min-height: var(--touch);
+  font-size: var(--t-b);
+}
+.v3 .v3-rp-opts {
+  max-height: var(--rp-list-h);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-rp-opts .v3-opt {
+  min-height: var(--rp-row-h);
+  font-size: var(--t-m);
+}
+/* a save takes a moment: the rows wait without flashing */
+.v3 .v3-rp-opts .v3-opt[aria-disabled='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+.v3 .v3-rp-state {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-s);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.v3 .v3-rp-cap {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--rp-cap-h);
+  padding: var(--s1) var(--s1) 0;
+  border-top: var(--hair) solid var(--rule);
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+.v3 .v3-rp-cap-bad {
+  color: var(--bad);
+  font-weight: 700;
+}
+.v3 .v3-rp-undo {
+  margin: calc(var(--s1) * -1) 0;
+  padding: var(--s1);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 .v3-rp-rock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nudge);
+  margin-left: auto;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+@media (hover: hover) {
+  .v3 .v3-rp-cell:hover,
+  .v3 .v3-rp-chip button:hover {
+    background: var(--sunk);
+  }
+}
+@media (pointer: coarse) {
+  .v3 .v3-rp-opts .v3-opt {
+    min-height: var(--touch);
+  }
+  .v3 .v3-rp-chip,
+  .v3 .v3-rp-chip button {
+    min-height: var(--rp-chip-touch);
+    height: var(--rp-chip-touch);
+  }
+  .v3 .v3-rp-chip button {
+    width: var(--rp-chip-touch);
+  }
+}

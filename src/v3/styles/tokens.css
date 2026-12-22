@@ -132,6 +132,14 @@
   --hair: 1px;
   --swipe-start: 88px;
   --swipe-end: 160px;
+  /* role picker (issue 301, Gold Stamp R2): popover width, team list height and row, caption line,
+     a chip on touch screens, and the open cell's outline */
+  --rp-w: 296px;
+  --rp-list-h: 216px;
+  --rp-row-h: 36px;
+  --rp-cap-h: 28px;
+  --rp-chip-touch: 36px;
+  --rp-mark: 2px;
   /* prose (notes): reading measure, list indent and paragraph gap from the stamped prototype .prose */
   --measure: 62ch;
   --prose-indent: 1.3em;
