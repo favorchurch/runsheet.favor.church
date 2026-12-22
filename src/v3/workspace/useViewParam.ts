@@ -4,6 +4,15 @@ import { useCallback, useEffect, useRef } from 'react';
 import { withoutOverlay } from '@/v3/ui/overlayHistory';
 import { parseView, sameView, TIMELINE, withView, type ViewState } from './viewParam';
 
+export interface UseViewParamResult {
+  /**
+   * Drops a view the address named that is still waiting to be put in place (Compare waiting for its service
+   * list). Call it when the person chooses a view: that choice is a step of its own, so the address must not
+   * settle over it by replacing the entry.
+   */
+  cancelRestore: () => void;
+}
+
 export interface UseViewParamOptions {
   /** The view on screen now. */
   current: ViewState;
@@ -39,7 +48,7 @@ function rewrite(method: 'pushState' | 'replaceState', state: ViewState) {
  * Forward, which move the address first, put the view back without adding any. An address that names a
  * view opens it. Nothing navigates: the page, its scroll position and unsaved edits stay as they are.
  */
-export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep }: UseViewParamOptions): void {
+export function useViewParam({ current, bulkAvailable, compareAvailable, apply, settling, onStep }: UseViewParamOptions): UseViewParamResult {
   /** A view the address named is being put in place: where it ends up replaces the address rather than adding to it. */
   const restoring = useRef<ViewState | null>(null);
   const applyRef = useRef(apply);
@@ -48,6 +57,9 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
   onStepRef.current = onStep;
   const latest = useRef({ bulkAvailable, compareAvailable, current });
   latest.current = { bulkAvailable, compareAvailable, current };
+  const cancelRestore = useCallback(() => {
+    restoring.current = null;
+  }, []);
 
   const open = useCallback((restored = false) => {
     const wanted = here();
@@ -97,4 +109,6 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     // `current` is read through its two parts.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, withKey, settling]);
+
+  return { cancelRestore };
 }

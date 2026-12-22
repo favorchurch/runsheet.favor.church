@@ -57,7 +57,7 @@ function watchPageBody(main: HTMLElement): () => void {
 function opensAnotherPage(event: MouseEvent<HTMLElement>, from: Location = window.location): boolean {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return false;
+  if (!anchor || anchor.hasAttribute('data-stays-on-page') || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return false;
   const url = new URL(anchor.href, from.href);
   return url.origin === from.origin && !url.pathname.startsWith('/api/') && url.pathname !== from.pathname;
 }

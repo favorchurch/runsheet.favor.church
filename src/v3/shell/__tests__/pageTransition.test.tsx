@@ -13,6 +13,8 @@ import { PageHeader } from '../PageHeader';
 import { LEAVE_GIVE_UP_MS } from '../pageTransition';
 import { RESTORE_GIVE_UP_MS } from '../scrollMemory';
 import { ReadingRow } from '../../live-edit/WorkspaceBar';
+import { CompareTable } from '../../actions/CompareTable';
+import { diffServiceApi, diffSourcePlan } from '../../actions/fixtures/compareDiff';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 const mockPathname = jest.mocked(usePathname);
@@ -111,6 +113,38 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
 });
 
 describe('the old body fades out from the tap (SPEC 14.3 C2)', () => {
+  it.each([true, false])('handles Compare links for editable=%s on /runsheet', async (editable) => {
+    goto('/runsheet');
+    const self = { channelId: 3301, title: 'MNL Sunday Service', time: '9:00 AM', day: 'today', campus: 'MNL' };
+    const other = { ...self, channelId: 3302, time: '11:00 AM' };
+    const result = await diffServiceApi('').loadPlan(other.channelId);
+    if (!result.success) throw new Error('fixture');
+    const open = jest.fn();
+    const table = <CompareTable slots={[{ service: self, status: 'ready', plan: diffSourcePlan() }, { service: other, status: 'ready', plan: result.plan }]} self={self} viewId="all" songTitle={() => ''} onOpen={open} onRetry={() => undefined} editable={editable} />;
+    const { unmount } = render(shell(table));
+    const ownTime = screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0];
+    const otherTime = screen.getAllByRole('link', { name: /, open Sermon in 11AM$/ })[0];
+    const ownIcon = screen.getByRole('link', { name: `${editable ? 'Edit' : 'Open'} 9AM service` });
+    const otherIcon = screen.getByRole('link', { name: `${editable ? 'Edit' : 'Open'} 11AM service` });
+    for (const link of [ownTime, ownIcon]) {
+      expect(link).toHaveAttribute('href', expect.stringMatching(/^\/services\/3301/));
+      fireEvent.click(link);
+      expect(main()).not.toHaveAttribute('data-leaving');
+    }
+    for (const link of [otherTime, otherIcon]) {
+      for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+        open.mockClear();
+        fireEvent.click(link, modifier);
+        expect(open).not.toHaveBeenCalled();
+        expect(main()).not.toHaveAttribute('data-leaving');
+      }
+      fireEvent.click(link);
+      expect(open).toHaveBeenCalled();
+      expect(main()).toHaveAttribute('data-leaving');
+      act(() => jest.advanceTimersByTime(LEAVE_GIVE_UP_MS));
+    }
+    unmount();
+  });
   it('marks main as leaving when a tab is tapped, and hands the body back when the path changes', () => {
     const { rerender } = render(shell(<Page title="Home" />));
     expect(main()).not.toHaveAttribute('data-leaving');

@@ -250,6 +250,7 @@ export function Head({
             href={serviceHref(service.channelId)}
             aria-label={`${verb} ${name} service`}
             data-cmp-return={editKey(service.channelId)}
+            data-stays-on-page={service.channelId === reference.channelId ? '' : undefined}
             onClick={(event) => openInApp(event, () => onOpen(editKey(service.channelId)))}
           >
             <Icon aria-hidden="true" />
@@ -448,6 +449,7 @@ function ActivityRows({
                   href={serviceHref(cell.service.channelId, cell.activityId)}
                   aria-label={`${cell.start}, open ${cell.title || 'this activity'} in ${compactName(cell.service, reference)}`}
                   data-cmp-return={timeKey(cell.service.channelId, cell.activityId)}
+                  data-stays-on-page={cell.service.channelId === reference.channelId ? '' : undefined}
                   onClick={(event) =>
                     openInApp(event, () => onOpen(cell.service.channelId, cell.activityId, { control: timeKey(cell.service.channelId, cell.activityId), title: row.title }))
                   }

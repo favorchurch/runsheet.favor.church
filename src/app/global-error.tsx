@@ -2,14 +2,10 @@
 
 import './globals.css';
 import { AppErrorScreen, type RouteErrorProps } from '@/v3/recovery/ErrorScreens';
-import { THEME_COLOR } from '@/lib/theme-color';
+import { THEME_COLOR, THEME_COLORS } from '@/lib/theme-color';
 import { lookBoot } from '@/v3/type-controls/look';
 import { useRestoredLook } from '@/v3/type-controls/useLook';
 import { V3Root } from '@/v3/shell/V3Root';
-
-/** The browser bar colour of the Classic look; must equal --nav-bg under html[data-look='classic'] in tokens.css (tested). */
-const CLASSIC_THEME_COLOR = '#141414';
-const THEME_COLORS = { green: THEME_COLOR, classic: CLASSIC_THEME_COLOR };
 
 /** Replaces the root layout when it, or the V3 layout, fails, so it renders its own document. */
 export default function GlobalError({ error }: RouteErrorProps) {
