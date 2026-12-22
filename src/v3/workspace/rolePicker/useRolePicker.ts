@@ -1,0 +1,214 @@
+'use client';
+
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { KeyRoleChangeOp, KeyRolePerson } from '@/lib/v3/keyRoles';
+import type { PlanKeyRole } from '@/lib/v3/plan/types';
+import {
+  KEY_ROLE_REFUSAL,
+  TYPED_ROLE_REFUSAL,
+  matchesName,
+  sameName,
+  splitNames,
+  type KeyRoleSource,
+} from './source';
+
+/** Someone on the role. A typed name, or a name shown before Rock answered, has no person id. */
+export interface RolePerson {
+  name: string;
+  personId?: number;
+}
+
+type Team =
+  | { status: 'reading' }
+  | { status: 'ready'; members: KeyRolePerson[] }
+  /** Rock does not roster this role here: names are typed and stay on the runsheet. */
+  | { status: 'typed' }
+  | { status: 'unreadable'; error: string };
+
+type Save = { status: 'idle' | 'saving' | 'saved' } | { status: 'failed'; error: string };
+
+type Outcome = { people: RolePerson[] } | { error: string };
+
+const SEARCH_FROM = 2;
+const SEARCH_PAUSE_MS = 250;
+const typedPeople = (names: readonly string[]): RolePerson[] => names.map((name) => ({ name }));
+
+/**
+ * One role's picker: reads the team each time it opens, saves one change at a time, and keeps the last
+ * change of this visit for Undo. `onSaved` gets the role's names once a change is confirmed, never before.
+ */
+export function useRolePicker({
+  role,
+  open,
+  source,
+  onSaved,
+}: {
+  role: PlanKeyRole;
+  open: boolean;
+  source: KeyRoleSource;
+  onSaved: (role: string, value: string) => void;
+}) {
+  const [team, setTeam] = useState<Team>({ status: 'reading' });
+  /** Null until Rock or a save has said who is on the role: the plan's names show until then. */
+  const [people, setPeople] = useState<RolePerson[] | null>(null);
+  const [query, setQuery] = useState('');
+  const [save, setSave] = useState<Save>({ status: 'idle' });
+  const [last, setLast] = useState<{ op: KeyRoleChangeOp; person: RolePerson } | null>(null);
+  const [say, setSay] = useState('');
+  const [found, setFound] = useState<{ query: string; names: string[] }>({ query: '', names: [] });
+  const busy = useRef(false);
+  /** Counts finished changes, so a team read that started before one does not bring the old people back. */
+  const changes = useRef(0);
+  const latest = useRef({ source, onSaved });
+  latest.current = { source, onSaved };
+
+  const roleName = role.role;
+  const linked = role.state === 'linked';
+
+  useEffect(() => {
+    if (!open) return;
+    let left = false;
+    setQuery('');
+    setLast(null);
+    setSay('');
+    if (!busy.current) {
+      setSave({ status: 'idle' });
+      setPeople(null);
+    }
+    if (!linked) {
+      setTeam({ status: 'typed' });
+      return;
+    }
+    setTeam({ status: 'reading' });
+    const before = changes.current;
+    latest.current.source.readTeam(roleName).then(
+      (result) => {
+        if (left) return;
+        if (result.status === 'unlinked') setTeam({ status: 'typed' });
+        else if (result.status === 'failed') setTeam({ status: 'unreadable', error: result.error });
+        else {
+          setTeam({ status: 'ready', members: result.members });
+          if (!busy.current && changes.current === before) setPeople(result.onRole);
+        }
+      },
+      () => {
+        if (!left) setTeam({ status: 'unreadable', error: 'Could not read this team from Rock.' });
+      },
+    );
+    return () => {
+      left = true;
+    };
+  }, [open, linked, roleName]);
+
+  const typed = team.status === 'typed';
+  const search = query.trim();
+  useEffect(() => {
+    if (!open || !typed || search.length < SEARCH_FROM) return;
+    let left = false;
+    const timer = window.setTimeout(() => {
+      latest.current.source.searchPeople(search).then(
+        (names) => {
+          if (!left) setFound({ query: search, names });
+        },
+        // No suggestions: the typed name can still be added.
+        () => undefined,
+      );
+    }, SEARCH_PAUSE_MS);
+    return () => {
+      left = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, typed, search]);
+
+  const saveTyped = useCallback(
+    async (op: KeyRoleChangeOp, name: string): Promise<Outcome> => {
+      try {
+        const result = await latest.current.source.saveTyped(roleName, op, name);
+        return result.status === 'saved' ? { people: typedPeople(result.names) } : { error: result.error };
+      } catch {
+        return { error: TYPED_ROLE_REFUSAL };
+      }
+    },
+    [roleName],
+  );
+
+  const saveToRock = useCallback(
+    async (op: KeyRoleChangeOp, person: KeyRolePerson): Promise<Outcome> => {
+      const { source: rock } = latest.current;
+      try {
+        const result = await rock.change(roleName, op, person);
+        if (result.status === 'saved') return { people: result.people };
+        if (result.status === 'failed') return { error: result.error };
+        setTeam({ status: 'typed' });
+        return saveTyped(op, person.name);
+      } catch {
+        // The answer was lost, not necessarily the change: Rock says which.
+        const now = await rock.readTeam(roleName).catch(() => null);
+        const applied = now?.status === 'ok' && now.onRole.some((p) => p.personId === person.personId) === (op === 'add');
+        return applied ? { people: now.onRole } : { error: KEY_ROLE_REFUSAL };
+      }
+    },
+    [roleName, saveTyped],
+  );
+
+  const run = async (op: KeyRoleChangeOp, person: RolePerson, undoing = false) => {
+    if (busy.current) return;
+    const { personId, name } = person;
+    if (!typed && personId === undefined) return;
+    busy.current = true;
+    setSave({ status: 'saving' });
+    setSay('');
+    const outcome = await (typed || personId === undefined ? saveTyped(op, name) : saveToRock(op, { personId, name }));
+    busy.current = false;
+    if ('error' in outcome) {
+      setLast(null);
+      setSave({ status: 'failed', error: outcome.error });
+      setSay(outcome.error);
+      return;
+    }
+    changes.current += 1;
+    setPeople(outcome.people);
+    setLast(undoing ? null : { op, person });
+    setSave({ status: undoing ? 'idle' : 'saved' });
+    setSay(undoing ? 'Change undone.' : `${name} ${op === 'add' ? 'added to' : 'removed from'} ${roleName}. Saved.`);
+    latest.current.onSaved(roleName, outcome.people.map((p) => p.name).join(', '));
+  };
+
+  const shown = people ?? typedPeople(splitNames(role.value));
+  const isOn = (person: RolePerson) =>
+    shown.some((p) => (p.personId !== undefined && person.personId !== undefined ? p.personId === person.personId : p.name === person.name));
+
+  // A typed name keeps clear of the separators the stored value uses.
+  const typedName = search.replace(/[,;\s]+/g, ' ').trim();
+  const pool: RolePerson[] =
+    team.status === 'ready'
+      ? team.members.filter((p) => matchesName(p.name, search))
+      : typed && search.length >= SEARCH_FROM && found.query === search
+        ? typedPeople(found.names)
+        : [];
+  const matches = pool.filter((p) => !isOn(p));
+  const canType = typed && typedName.length >= SEARCH_FROM && ![...pool, ...shown].some((p) => sameName(p.name, typedName));
+
+  return {
+    team,
+    typed,
+    people: shown,
+    matches,
+    /** The name to offer as typed, when no suggestion is that name. */
+    typedName: canType ? typedName : null,
+    query,
+    setQuery,
+    save,
+    say,
+    canUndo: last !== null && save.status === 'saved',
+    add: (person: RolePerson) => {
+      if (busy.current) return;
+      setQuery('');
+      void run('add', person);
+    },
+    remove: (person: RolePerson) => void run('remove', person),
+    undo: () => {
+      if (last) void run(last.op === 'add' ? 'remove' : 'add', last.person, true);
+    },
+  };
+}

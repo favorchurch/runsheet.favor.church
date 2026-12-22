@@ -2,18 +2,17 @@
 
 import type { ReactNode } from 'react';
 import {
-  ChevronDownIcon,
   ArrowTopRightOnSquareIcon,
   ExclamationTriangleIcon,
   LinkIcon,
   LinkSlashIcon,
   UsersIcon,
-  XMarkIcon,
 } from '@heroicons/react/24/outline';
 import type { PlanKeyRole } from '@/lib/v3/plan/types';
-import { cx, Menu, Note, type MenuItem } from '@/v3/ui';
+import { cx, Note } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
 import { isRoleFilled, rosterLink } from './model';
+import { RolePicker } from './RolePicker';
 
 export interface KeyRolesProps {
   roles: readonly PlanKeyRole[];
@@ -24,11 +23,11 @@ export interface KeyRolesProps {
   /** Rock's Group Scheduler for this service. Shown as the "From Rock roster" link when present. */
   rosterUrl?: string;
   /**
-   * Saves a role. Rendered as a picker only when given, for editors, online, and while Rock can be
-   * read; otherwise names are plain text.
+   * Told a role's names after the picker saved a change. A role is a picker only when this is given,
+   * for editors, online, and while Rock can be read; otherwise names are plain text.
    */
   onChangeRole?: (role: string, value: string) => void;
-  /** Names a role can be set to (Rock members of that role when linked). */
+  /** Each role's team when no KeyRoleSourceContext reads it from Rock (fixtures). */
   roleOptions?: Readonly<Record<string, readonly string[]>>;
 }
 
@@ -79,41 +78,7 @@ function LinkTag({ link, rosterUrl }: { link: ReturnType<typeof rosterLink>; ros
 
 function RolesBody({ roles, canEdit, offline, campus, rosterUrl, onChangeRole, roleOptions }: KeyRolesProps) {
   const link = rosterLink(roles);
-  const editable = Boolean(onChangeRole) && canEdit && !offline && link !== 'unavailable';
-
-  const picker = (role: PlanKeyRole) => {
-    const filled = isRoleFilled(role);
-    const items: MenuItem[] = (roleOptions?.[role.role] ?? []).map((name) => ({
-      id: `set-${name}`,
-      label: name,
-      selected: role.value === name,
-      onSelect: () => onChangeRole?.(role.role, name),
-    }));
-    items.push({
-      id: 'clear',
-      label: 'Clear role',
-      icon: <XMarkIcon aria-hidden="true" className="v3-ic" />,
-      separatorBefore: items.length > 0,
-      disabled: !filled,
-      onSelect: () => onChangeRole?.(role.role, ''),
-    });
-    return (
-      <Menu
-        label={`${role.role}: ${filled ? role.value : 'Unfilled'}. Change`}
-        triggerClassName={cx('v3-role-v', !filled && 'v3-unfilled')}
-        trigger={
-          <>
-            <span>{filled ? role.value : 'Unfilled'}</span>
-            <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
-          </>
-        }
-        caption={
-          role.state === 'linked' ? 'Members of this role in Rock. Saved to the Rock roster.' : 'Saved on the runsheet only.'
-        }
-        items={items}
-      />
-    );
-  };
+  const editable = canEdit && !offline && link !== 'unavailable';
 
   return (
     <>
@@ -146,8 +111,10 @@ function RolesBody({ roles, canEdit, offline, campus, rosterUrl, onChangeRole, r
             ) : (
               <span className="v3-r">{role.role}</span>
             )}
-            {editable ? (
-              <span>{picker(role)}</span>
+            {editable && onChangeRole ? (
+              <span>
+                <RolePicker role={role} variant="inline" onChange={onChangeRole} options={roleOptions?.[role.role]} />
+              </span>
             ) : (
               <span className={cx('v3-ws-role-n', !isRoleFilled(role) && 'v3-unfilled')}>
                 {isRoleFilled(role) ? role.value : 'Unfilled'}

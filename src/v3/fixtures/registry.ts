@@ -26,6 +26,7 @@ import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
 import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 import { u318Fixtures } from '@/v3/offline/fixtures';
+import { keyRoleFixtures } from '@/v3/workspace/fixtures/keyRoles';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -63,4 +64,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...rosterViewerFixtures,
   ...n267Fixtures,
   ...u318Fixtures,
+  ...keyRoleFixtures,
 };
