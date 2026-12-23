@@ -922,6 +922,8 @@ export async function runMoveActivity(
     const movedAbove = input.baseAfterItemId !== undefined && above !== input.baseAfterItemId;
     const movedAhead = input.passing?.some((id, i) => index < 0 || activities[index + step * (i + 1)]?.id !== id);
     if (movedAbove || movedAhead) {
+      // Rock changed outside V3, so nothing purged the cached plan: the reload has to read the order Rock has.
+      invalidatePlanCache(ctx.channelId);
       return failure('conflict', 'The order changed since this move was made, so it was not applied.');
     }
   }

@@ -221,7 +221,8 @@ describe('a move of several places', () => {
 
   it('stops between two writes when an activity further on has changed places since the first', async () => {
     const { commands, history, order, ops } = setup();
-    await commands.move(1, 'down', 3);
+    // Four places, so two activities stay to be passed after the first write, one beyond the other.
+    await commands.move(1, 'down', 4);
     const move = ops.moveRow as jest.Mock;
     const real = move.getMockImplementation()!;
     move.mockClear();
@@ -253,6 +254,17 @@ describe('a move of several places', () => {
     // The insert's own step waits too.
     expect(await history.undo()).toBe('later');
     expect(order()).toContain(100);
+  });
+
+  it('keeps a deleted activity deleted while the rows are out of date', async () => {
+    const { commands, history, order, ops } = setup();
+    await commands.remove(3);
+    ops.outdated = () => true;
+
+    expect(await history.undo()).toBe('later');
+    expect(ops.restoreRow).not.toHaveBeenCalled();
+    expect(order()).toEqual([1, 2, 4, 5]);
+    expect(history.canUndo).toBe(true);
   });
 
   it('drops the step when Rock answers that the order changed', async () => {

@@ -581,9 +581,22 @@ describe('activity actions', () => {
     }
     expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'up', passing: [2] })).toEqual(stale);
     expect(fakeRock.dataWrites()).toEqual([]);
+    // The reload that follows reads Rock, not the plan cached before the change there.
+    expect(fakeDataCache.invalidatedTags).toContain(planCacheTag(MNL_CHANNEL));
 
     expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2, 3] })).toMatchObject({ status: 'saved' });
     expect(titles()).toEqual(['Worship', 'Welcome', 'Sermon']);
+  });
+
+  it('moves for Undo a walk that stops short of the end of the runsheet', async () => {
+    // Sermon stands beyond the one activity to pass.
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Welcome', 'Sermon']);
+
+    // Worship stands beyond the two to pass, going up.
+    fakeRock.addItem(MNL_CHANNEL, 9, 10, { ACTIVITYTITLE: 'Offering', DURATION: '5' }, 'Offering');
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 9, direction: 'up', passing: [3, 1] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Welcome', 'Offering', 'Sermon']);
   });
 
   it('leaves Roster rows and changes elsewhere out of the check of the activities to be passed', async () => {
