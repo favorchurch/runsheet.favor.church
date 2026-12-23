@@ -1293,7 +1293,7 @@ textarea.v3-inp {
     white-space: nowrap;
   }
 }
-@media (max-width: 389px) {
+@media (max-width: 379px) {
   .v3 .v3-door-filled {
     position: absolute;
     width: 1px;
@@ -1316,9 +1316,10 @@ textarea.v3-inp {
   vertical-align: middle;
   /* The header row is 38 px and the matrix clips above it, so the 44 px target reaches 3 px below the row
      instead. The padding keeps the icon and label where the day is. */
+  --short: calc(var(--touch) - var(--s6) - var(--s1) - var(--nudge));
   position: relative;
-  top: 3px;
-  padding-bottom: 6px;
+  top: calc(var(--short) / 2);
+  padding-bottom: var(--short);
 }
 .v3 .v3-lr-group.v3-lr-old .v3-door-band {
   --ink: var(--muted);
@@ -1345,7 +1346,7 @@ textarea.v3-inp {
   position: relative;
   z-index: 1;
   min-width: 0;
-  margin-bottom: calc(var(--s2) + (1.2em - var(--touch)) / 2);
+  margin-bottom: calc(var(--s2) + (var(--ic) - var(--touch)) / 2);
   white-space: normal;
 }
 

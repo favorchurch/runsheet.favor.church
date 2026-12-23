@@ -1,8 +1,7 @@
 'use client';
 
 import type { ComponentType } from 'react';
-import { RSVP_PREVIEW_TEAM_URL } from '@/lib/v3/bridge/rsvpLink';
-import { RsvpLinkProvider } from '@/v3/bridge/RsvpLinkContext';
+import { RSVP_PREVIEW_TEAM_URL, RsvpLinkProvider } from '@/v3/bridge/RsvpLinkContext';
 import { LeaderMine, LeaderTeamGrid, LeaderTeamOneService } from '@/v3/roster/leader/fixtures';
 import { RsvpTable } from '@/v3/workspace/fixtures/keyRolesStrip/screens';
 import { RsvpTimeline } from '@/v3/workspace/fixtures/screens';

@@ -3,6 +3,9 @@
 import { createContext, useContext, type ReactNode } from 'react';
 import type { RsvpLink } from '@/lib/v3/bridge/rsvpLink';
 
+// Fixtures may not import from @/lib (the gallery's isolation test), and they only ever link to preview.
+export { RSVP_PREVIEW_TEAM_URL } from '@/lib/v3/bridge/rsvpLink';
+
 const RsvpLinkContext = createContext<{ teamUrl: string | null; now?: Date }>({ teamUrl: null });
 
 /**
