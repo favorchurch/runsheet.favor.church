@@ -27,7 +27,7 @@ import { n267Fixtures } from '@/v3/fixtures/gallery/n267';
 import { u318Fixtures } from '@/v3/offline/fixtures';
 import { keyRoleFixtures } from '@/v3/workspace/fixtures/keyRoles';
 import { keyRolesStripFixtures } from '@/v3/workspace/fixtures/keyRolesStrip';
-import { photoFixtures } from '@/v3/fixtures/photos';
+import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {

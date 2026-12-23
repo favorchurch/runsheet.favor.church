@@ -29,7 +29,7 @@ import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
 import { u318Fixtures } from '@/v3/offline/fixtures';
 import { keyRoleFixtures } from '@/v3/workspace/fixtures/keyRoles';
 import { keyRolesStripFixtures } from '@/v3/workspace/fixtures/keyRolesStrip';
-import { photoFixtures } from './photos';
+import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
