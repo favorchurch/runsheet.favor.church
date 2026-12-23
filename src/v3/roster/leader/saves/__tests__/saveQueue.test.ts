@@ -213,6 +213,90 @@ describe('leaving', () => {
     ]);
   });
 
+  it('sends at once what follows a save in flight, marked, and what follows that too', async () => {
+    const fake = fakeServices({ away: true });
+    const jun = removeJun();
+    confirm(fake, jun);
+    await flush();
+    tap(fake, add(MIGS, 'Camera 1')); // the cell Jun is leaving
+    tap(fake, add(MIGS, 'Screens')); // follows Migs, who follows Jun
+    tap(fake, add(ANA, 'Camera 2')); // nothing to do with either
+    window.dispatchEvent(new Event('pagehide'));
+    expect(fake.sent.slice(1).map((s) => [s.id, s.follows ?? false])).toEqual([
+      ['id-2', true],
+      ['id-3', true],
+      ['id-4', false],
+    ]);
+  });
+
+  /** Another person in a cell of their own, unless a place is given. */
+  const single = (i: number, locationId = 9000 + i): Change => {
+    const { place } = at('Camera 2');
+    return { action: 'assign', person: { personId: 7000 + i, name: `Person ${i}` }, to: { ...place, locationId }, others: 0 };
+  };
+  const requests = (fake: Fake) => fake.services.sendAway!.mock.calls.map(([changes]) => changes);
+  const idsIn = (fake: Fake) => requests(fake).map((changes) => changes.map((c) => (c.request as { clientRequestId: string }).clientRequestId));
+
+  it('splits 25 waiting changes into requests of at most 8, all started as the page leaves, and writes each once', async () => {
+    const fake = fakeServices({ away: true });
+    for (let i = 0; i < 25; i++) tap(fake, single(i));
+    window.dispatchEvent(new Event('pagehide'));
+    // Before anything is awaited: the page may not be here afterwards.
+    expect(requests(fake).map((r) => r.length)).toEqual([8, 8, 8, 1]);
+    const bytes = requests(fake).reduce((sum, changes) => sum + JSON.stringify({ changes }).length, 0);
+    // The browser holds 64 KB of keepalive bodies at once: this leaves room for some 300 changes.
+    expect(bytes / 25).toBeLessThan((64 * 1024) / 300);
+    // The answers are applied one after another, which takes more than one round.
+    for (let i = 0; i < 25; i++) await flush();
+    await pass(60_000);
+    expect(new Set(fake.sent.map((s) => s.id)).size).toBe(25);
+    expect(fake.sent).toHaveLength(25);
+    expect(queue.getSnapshot().items).toEqual([]);
+    expect(queue.getSnapshot().failures).toEqual([]);
+    expect(queue.seq(team.groupId)).toBe(25);
+  });
+
+  it('keeps changes that share a person or a cell in one request, in order, however long the chain', async () => {
+    const fake = fakeServices({ away: true });
+    for (let i = 0; i < 5; i++) tap(fake, single(i));
+    // Ten changes into one cell, then that cell's last person somewhere else.
+    for (let i = 5; i < 15; i++) tap(fake, single(i, 8000));
+    tap(fake, { ...(single(14, 8001) as Extract<Change, { action: 'assign' }>) });
+    window.dispatchEvent(new Event('pagehide'));
+    const chain = Array.from({ length: 11 }, (_, i) => `id-${i + 6}`);
+    expect(idsIn(fake)).toEqual([['id-1', 'id-2', 'id-3', 'id-4', 'id-5'], chain]);
+  });
+
+  it('cuts a chain longer than the route takes, marking what follows the cut, and drops nothing', async () => {
+    const fake = fakeServices({ away: true });
+    for (let i = 0; i < 60; i++) tap(fake, single(i, 8000));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(requests(fake).map((r) => r.length)).toEqual([50, 10]);
+    expect(requests(fake)[0].some((c) => c.follows)).toBe(false);
+    expect(requests(fake)[1].every((c) => c.follows)).toBe(true);
+  });
+
+  it('settles each change once, one request at a time, when the answers come out of order', async () => {
+    const fake = fakeServices({ away: true });
+    const answers: ((results: unknown[]) => void)[] = [];
+    fake.services.sendAway!.mockImplementation(() => new Promise((resolve) => answers.push(resolve as never)));
+    for (let i = 0; i < 9; i++) tap(fake, single(i));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(answers).toHaveLength(2);
+    answers[1]([saved()]);
+    await flush();
+    expect(queue.getSnapshot().items).toHaveLength(8);
+    // The page is still here: a new change waits for every request to be answered.
+    confirm(fake, add(BEA, 'Camera 1'));
+    await flush();
+    expect(fake.services.assign).not.toHaveBeenCalled();
+    answers[0](Array.from({ length: 8 }, () => saved()));
+    await flush();
+    await flush();
+    expect(fake.services.assign).toHaveBeenCalledTimes(1);
+    expect(queue.seq(team.groupId)).toBe(9);
+  });
+
   it('says a change may have been saved when the leaving request is lost and Rock cannot be read', async () => {
     const fake = fakeServices({ away: true });
     fake.services.sendAway!.mockImplementation(async () => Promise.reject(new Error('gone')));

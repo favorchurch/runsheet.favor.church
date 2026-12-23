@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LEAVING_SEND_MAX } from '@/lib/v3/roster/leader/write/writeRules';
 import {
   assignLeaderPerson,
   markLeaderAssignmentAccepted,
@@ -21,33 +22,56 @@ const WRITES = {
   'mark-accepted': markLeaderAssignmentAccepted,
 } as const;
 
-const schema = z
+const change = z
   .object({
-    changes: z
-      .array(z.object({ action: z.enum(['assign', 'remove', 'move', 'resend', 'mark-accepted']), request: z.record(z.unknown()) }).strict())
-      .min(1)
-      .max(50),
+    action: z.enum(['assign', 'remove', 'move', 'resend', 'mark-accepted']),
+    request: z.record(z.unknown()),
+    /** An earlier change to the same person or cell was still unanswered when this one left. */
+    follows: z.literal(true).optional(),
   })
   .strict();
+const schema = z.object({ changes: z.array(change).min(1).max(LEAVING_SEND_MAX) }).strict();
+
+/** The refusals a change can get only because the one it follows has not landed yet. */
+const NOT_LANDED = new Set(['duplicate', 'stale', 'not-found', 'conflict']);
+/** How long, over the whole request, such a change is asked again, and how often. */
+const RETRY_FOR_MS = 20_000;
+const RETRY_EVERY_MS = 1_000;
+
+/** One write, exactly as it was asked. Null reads as no answer. */
+async function writeChange({ action, request }: z.infer<typeof change>): Promise<{ kind?: string } | null> {
+  const write = WRITES[action] as (input: unknown) => Promise<{ kind?: string }>;
+  try {
+    return await write(request);
+  } catch (error) {
+    // One change failing outright never stops the ones after it.
+    console.error('[v3-roster-leader] leaving send failed', error instanceof Error ? error.message.slice(0, 120) : error);
+    return null;
+  }
+}
 
 /**
- * The changes a leaving page had not sent yet, in one keepalive POST: each is written in the order
- * made, under the request id it was made with. The answer matters only if the page is still there.
+ * Changes a leaving page had not sent yet, in one keepalive POST: each is written under the request
+ * id it was made with. Those that follow an unfinished change are written last, and asked again for
+ * a short time while Rock does not show that change yet. The answer, in the order asked, matters
+ * only if the page is still there.
  */
 export function POST(request: Request) {
   return leaderPost(request, async (body) => {
     const parsed = schema.safeParse(body);
     if (!parsed.success) return { ok: false, kind: 'invalid', error: 'Invalid request.' };
-    const results: unknown[] = [];
-    for (const change of parsed.data.changes) {
-      const write = WRITES[change.action] as (input: unknown) => Promise<unknown>;
-      try {
-        results.push(await write(change.request));
-      } catch (error) {
-        // One change failing outright never stops the ones after it. Null reads as no answer.
-        console.error('[v3-roster-leader] leaving send failed', error instanceof Error ? error.message.slice(0, 120) : error);
-        results.push(null);
+    const { changes } = parsed.data;
+    const results: unknown[] = new Array(changes.length);
+    for (const [i, asked] of changes.entries()) if (!asked.follows) results[i] = await writeChange(asked);
+    const until = Date.now() + RETRY_FOR_MS;
+    for (const [i, asked] of changes.entries()) {
+      if (!asked.follows) continue;
+      let result = await writeChange(asked);
+      while (NOT_LANDED.has(result?.kind ?? '') && Date.now() < until) {
+        await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY_MS));
+        result = await writeChange(asked);
       }
+      results[i] = result;
     }
     return { ok: true, results };
   });

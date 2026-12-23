@@ -42,19 +42,21 @@ export interface Sent {
   id: string;
   personId?: number;
   override?: boolean;
+  follows?: boolean;
 }
 
 /** Writes that record what was sent, by which way, and answer when told to. */
 export function fakeServices({ away = false }: { away?: boolean } = {}) {
   const sent: Sent[] = [];
   const waiting: { resolve: (value: unknown) => void; reject: (error: unknown) => void }[] = [];
-  const note = (way: Sent['way'], action: string, request: any) =>
+  const note = (way: Sent['way'], action: string, request: any, follows?: boolean) =>
     sent.push({
       way,
       action,
       id: request.clientRequestId,
       ...(request.personId === undefined ? {} : { personId: request.personId }),
       ...(request.overrideConflicts ? { override: true } : {}),
+      ...(follows ? { follows: true } : {}),
     });
   const write = (action: string) =>
     jest.fn((request: object) => {
@@ -70,8 +72,8 @@ export function fakeServices({ away = false }: { away?: boolean } = {}) {
     markAccepted: write('mark-accepted'),
     ...(away
       ? {
-          sendAway: jest.fn(async (changes: { action: string; request: object }[]) => {
-            for (const change of changes) note('away', change.action, change.request);
+          sendAway: jest.fn(async (changes: { action: string; request: object; follows?: boolean }[]) => {
+            for (const change of changes) note('away', change.action, change.request, change.follows);
             return changes.map((c) => saved(c.action as LeaderWriteData['action']));
           }),
         }

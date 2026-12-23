@@ -22,16 +22,18 @@ export interface LeaderEditServices {
   resend: typeof resendLeaderConfirmation;
   markAccepted: typeof markLeaderAssignmentAccepted;
   /**
-   * Sends the changes a leaving page had not sent yet in one request that outlives it, and answers
+   * Sends changes a leaving page had not sent yet in one request that outlives it, and answers
    * with one result each. Without it (fixtures) they are sent one at a time like any other.
    */
   sendAway?(changes: AwayChange[]): Promise<(LeaderWriteResult<LeaderWriteData> | null)[]>;
 }
 
-/** One unsent change as it travels in that request. */
+/** One unsent change as it travels in such a request. */
 export interface AwayChange {
   action: LeaderWriteAction;
   request: object;
+  /** An earlier change to the same person or cell is still unanswered. */
+  follows?: true;
 }
 
 /** One position at one service: where an assignment sits or is going. */

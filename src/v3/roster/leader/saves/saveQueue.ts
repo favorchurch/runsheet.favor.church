@@ -5,9 +5,11 @@
  * A tapped add is held for HOLD_MS, during which it can be undone and nothing is sent. Changes then
  * go out one at a time in the order made, each under its own request id. A change never overtakes an
  * earlier unsent one for the same person or the same cell. A page that may be going away sends
- * everything unsent in one keepalive request; a change is only ever sent one of the two ways.
+ * everything unsent at once, in keepalive requests of a few changes each, and marks those that follow
+ * an unfinished change; a change is only ever sent one of the two ways.
  */
 import type { LeaderTeam, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import { LEAVING_SEND_MAX } from '@/lib/v3/roster/leader/write/writeRules';
 import type { LeaderWriteData, LeaderWriteFailure, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
 import type { AwayChange, Change, LeaderEditServices, Place } from '../edit/editTypes';
 import { newRequestId, outcomeOf, placeLine, savedMessage } from '../edit/editModel';
@@ -15,6 +17,8 @@ import type { GridOp, ShownOccupant } from './gridOps';
 import { markPeople, peopleKey, type MarkChange, type PeopleEntry, type PeopleKey } from './peopleCache';
 
 export const HOLD_MS = 5000;
+/** How many changes a leaving request holds, so that it ends well inside the route's time limit. */
+export const LEAVING_BATCH = 8;
 
 export type SaveServices = Pick<LeaderEditServices, 'grid' | 'assign' | 'remove' | 'move' | 'resend' | 'markAccepted' | 'sendAway'>;
 
@@ -233,6 +237,61 @@ const SENDING: Record<Change['action'], (change: Change) => string> = {
 /** `null` result: no answer came back. */
 type Answer = LeaderWriteResult<LeaderWriteData> | null | 'offline';
 
+/** The changes that share a person or a cell with an unfinished one, directly or through one another. */
+function followersOf(away: SaveItem[], unfinished: SaveItem[]): Set<number> {
+  const taken = new Set(unfinished.flatMap((i) => keysOf(i.change)));
+  const followers = new Set<number>();
+  for (const item of away) {
+    const keys = keysOf(item.change);
+    if (!keys.some((k) => taken.has(k))) continue;
+    followers.add(item.key);
+    for (const k of keys) taken.add(k);
+  }
+  return followers;
+}
+
+/**
+ * The requests a leaving page makes. Changes sharing a person or a cell stay in one, in the order
+ * made, even past LEAVING_BATCH. A chain past what the route takes is cut, and `followers` gains its
+ * later parts: the part before them may not have landed.
+ */
+function leavingRequests(away: SaveItem[], followers: Set<number>): SaveItem[][] {
+  let chains: { keys: string[]; items: SaveItem[] }[] = [];
+  for (const item of away) {
+    const keys = keysOf(item.change);
+    const linked = chains.filter((c) => c.keys.some((k) => keys.includes(k)));
+    chains = [
+      ...chains.filter((c) => !linked.includes(c)),
+      {
+        keys: [...linked.flatMap((c) => c.keys), ...keys],
+        items: [...linked.flatMap((c) => c.items), item].sort((a, b) => a.key - b.key),
+      },
+    ];
+  }
+  const requests: SaveItem[][] = [];
+  for (const chain of chains) {
+    for (let from = 0; from < chain.items.length; from += LEAVING_SEND_MAX) {
+      const part = chain.items.slice(from, from + LEAVING_SEND_MAX);
+      if (from > 0) for (const item of part) followers.add(item.key);
+      const room = requests.find((r) => r.length + part.length <= LEAVING_BATCH);
+      if (room) room.push(...part);
+      else requests.push(part);
+    }
+  }
+  return requests;
+}
+
+/** Starts one leaving request at once. A request that fails is no answer for each of its changes. */
+function sendLeaving(send: NonNullable<SaveServices['sendAway']>, batch: SaveItem[], followers: Set<number>): Promise<Answer[]> {
+  const lost = () => batch.map(() => null);
+  try {
+    const changes = batch.map((item) => ({ ...requestOf(item), ...(followers.has(item.key) ? { follows: true as const } : {}) }));
+    return send(changes).then((results) => batch.map((_, i) => results[i] ?? null), lost);
+  } catch {
+    return Promise.resolve(lost());
+  }
+}
+
 export type SaveQueue = ReturnType<typeof createSaveQueue>;
 
 export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now = Date.now, tellAway }: SaveQueueOptions = {}) {
@@ -352,33 +411,32 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     pump();
   }
 
-  /** The page may be going away: everything unsent goes now, in order, in one request that outlives it. */
+  /** The page may be going away: everything unsent goes now, in requests that outlive it. */
   function leave() {
     // Offline nothing can go: end the holds, and each is told as not sent.
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return endHolds();
     const away = items.filter((i) => i.phase !== 'sending' && i.services.sendAway);
     if (away.length) {
       for (const item of away) stopTimer(item.key);
+      const followers = followersOf(away, items.filter((i) => i.phase === 'sending'));
       const keys = new Set(away.map((i) => i.key));
       items = items.map((i) => (keys.has(i.key) ? { ...i, phase: 'sending' } : i));
-      sending += 1;
       const send = away[0].services.sendAway as NonNullable<SaveServices['sendAway']>;
-      let answered: Promise<Answer[]>;
-      try {
-        // Called before anything is awaited, so the request is started while the page is still here.
-        answered = send(away.map(requestOf)).then(
-          (results) => away.map((_, i) => results[i] ?? null),
-          () => away.map(() => null),
-        );
-      } catch {
-        answered = Promise.resolve(away.map(() => null));
-      }
+      // Nothing is awaited here, so every request is started while the page is still here.
+      const requests = leavingRequests(away, followers).map((batch) => ({ batch, answered: sendLeaving(send, batch, followers) }));
+      sending += requests.length;
       emit();
-      void answered.then(async (results) => {
-        for (let i = 0; i < away.length; i++) await settle(away[i], results[i]);
-        sending -= 1;
-        pump();
-      });
+      // Answers are applied one request at a time, so that a date read again is never older than what is already shown.
+      let settling = Promise.resolve();
+      for (const { batch, answered } of requests) {
+        void answered.then((results) => {
+          settling = settling.then(async () => {
+            for (let i = 0; i < batch.length; i++) await settle(batch[i], results[i]);
+            sending -= 1;
+            pump();
+          });
+        });
+      }
     }
     endHolds();
   }

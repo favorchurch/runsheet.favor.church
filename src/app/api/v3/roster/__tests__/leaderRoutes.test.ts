@@ -116,6 +116,72 @@ describe('POST /api/v3/roster/send', () => {
     expect(await response.json()).toMatchObject({ results: [null, { ok: true }] });
   });
 
+  describe('a change marked as following an unfinished one', () => {
+    const behind = [
+      { action: 'assign', request: { clientRequestId: 'a' }, follows: true },
+      { action: 'remove', request: { clientRequestId: 'b' } },
+    ];
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    /** Sends, and lets the retry waits pass. */
+    const sendThrough = async (body: unknown) => {
+      const response = send(post(body));
+      await jest.advanceTimersByTimeAsync(60_000);
+      return (await response).json();
+    };
+
+    it('is written after the unmarked ones, and answered in the order asked', async () => {
+      const order: string[] = [];
+      assign.mockImplementation(async () => {
+        order.push('assign');
+        return { ok: true, data: 'assigned' };
+      });
+      remove.mockImplementation(async () => {
+        order.push('remove');
+        return { ok: true, data: 'removed' };
+      });
+      const answered = await sendThrough({ changes: behind });
+      expect(order).toEqual(['remove', 'assign']);
+      expect(answered.results).toEqual([
+        { ok: true, data: 'assigned' },
+        { ok: true, data: 'removed' },
+      ]);
+    });
+
+    it.each(['duplicate', 'stale', 'not-found', 'conflict'])('is asked again, unchanged, while refused as %s', async (kind) => {
+      assign.mockResolvedValueOnce({ ok: false, kind }).mockResolvedValueOnce({ ok: false, kind });
+      const answered = await sendThrough({ changes: behind });
+      // The same request each time: same id, and no override added.
+      expect(assign.mock.calls).toEqual([[{ clientRequestId: 'a' }], [{ clientRequestId: 'a' }], [{ clientRequestId: 'a' }]]);
+      expect(answered.results[0]).toEqual({ ok: true, data: 'assigned' });
+    });
+
+    it('is given up after a short time, with the last refusal as its answer', async () => {
+      assign.mockResolvedValue({ ok: false, kind: 'duplicate' });
+      const answered = await sendThrough({ changes: behind });
+      expect(answered.results[0]).toEqual({ ok: false, kind: 'duplicate' });
+      expect(assign.mock.calls.length).toBeGreaterThan(5);
+      expect(assign.mock.calls.length).toBeLessThanOrEqual(21);
+    });
+
+    it.each(['past', 'blackout', 'refused', 'unconfirmed'])('is not asked again when refused as %s', async (kind) => {
+      assign.mockResolvedValue({ ok: false, kind });
+      await sendThrough({ changes: behind });
+      expect(assign).toHaveBeenCalledTimes(1);
+    });
+
+    it('is the only kind asked again', async () => {
+      remove.mockResolvedValue({ ok: false, kind: 'stale' });
+      await sendThrough({ changes: behind });
+      expect(remove).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it('refuses another origin without writing anything', async () => {
     expect((await send(post({ changes }, { origin: 'https://evil.example' }))).status).toBe(403);
     expect(assign).not.toHaveBeenCalled();
