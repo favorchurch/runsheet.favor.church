@@ -6,6 +6,8 @@
  * they outrank v3.css whatever the load order.
  */
 
+@import '../ui/person-face.css';
+
 /* ---------- service header ---------- */
 /* The light-ground colours, captured above the header. Under 900 shell.css swaps --ink, --muted,
    --sunk, --bad and --focus for on-dark values on the whole header; menus that open from it sit on

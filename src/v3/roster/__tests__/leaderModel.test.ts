@@ -135,6 +135,14 @@ describe('Member schedule rules', () => {
     expect(rosterPeople(null, [])).toEqual([]);
   });
 
+  it('takes a guest’s picture from an entry already on the grid, not from an earlier one still on its way', () => {
+    const guest = (over: object) => ({ attendanceId: 1, personId: 999, name: 'Gina Guest', status: 'needs-response' as const, declineReasonId: null, ...over });
+    const pending = guest({ attendanceId: -1, hasPhoto: false, photoPlace: 'picker' });
+    const confirmed = guest({ hasPhoto: true });
+    const withBoth = { occurrences: [{ ...grid.occurrences[0], cells: [{ locationId: 100, occupants: [pending], gap: false }, { locationId: 101, occupants: [confirmed], gap: false }] }] };
+    expect(rosterPeople(withBoth, [])).toEqual([{ personId: 999, name: 'Gina Guest', hasPhoto: true }]);
+  });
+
   it('anchors a date’s people read on its first rostered cell', () => {
     expect(anchorFor(grid, '2026-12-20')).toEqual({ scheduleId: 11, locationId: 100 });
     expect(anchorFor(grid, '2026-12-21')).toBeNull();

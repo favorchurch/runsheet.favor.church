@@ -9,6 +9,9 @@ import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 /** A client request id: 8 to 100 URL-safe characters, as a UUID or a timestamped token is. */
 export const CLIENT_REQUEST_ID = /^[A-Za-z0-9_.:-]{8,100}$/;
 
+/** The most changes one request from a leaving page may carry. */
+export const LEAVING_SEND_MAX = 50;
+
 /**
  * The part of a request that decides what it does, as stable text. The client
  * request id is left out: it names the attempt, and the fingerprint tells a

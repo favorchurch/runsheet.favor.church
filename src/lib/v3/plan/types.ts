@@ -1,3 +1,4 @@
+import type { KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PreacherNote } from '@/types/PreacherNotes';
 
 /** How a plan field is stored and validated. */
@@ -58,6 +59,8 @@ export interface PlanKeyRole {
   value: string;
   /** This role's team in Rock's Group Scheduler, for this service. Only on a linked role. */
   rosterUrl?: string;
+  /** Who Rock has on a linked role, for their pictures. Never exported, shared or stored offline. */
+  people?: KeyRolePerson[];
 }
 
 export interface ServicePlan {
@@ -81,7 +84,7 @@ export interface ServicePlan {
 
 /** What may leave the app in an export or share: never preacher notes. */
 export type ServicePlanExport = Omit<ServicePlan, 'preacherNotes' | 'canEdit' | 'rosterUrl' | 'keyRoles'> & {
-  keyRoles: Omit<PlanKeyRole, 'rosterUrl'>[];
+  keyRoles: Omit<PlanKeyRole, 'rosterUrl' | 'people'>[];
 };
 
 export interface RippleResult {

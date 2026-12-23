@@ -18,6 +18,8 @@ export interface KeyRoleSource {
   searchPeople(query: string): Promise<string[]>;
   /** Adds or removes one typed name on the runsheet only. */
   saveTyped(role: string, op: KeyRoleChangeOp, name: string): Promise<TypedRoleResult>;
+  /** Where a person's photo comes from; `role` for the picker's team. Without it everyone shows initials. */
+  photoSrc?(personId: number, role?: string): string;
 }
 
 export type TypedRoleResult = { status: 'saved'; names: string[]; unchanged?: true } | { status: 'failed'; error: string };

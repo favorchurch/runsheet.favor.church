@@ -237,16 +237,13 @@ describe('getViewerTeamGrid', () => {
     expect(JSON.stringify(result)).not.toMatch(/PhotoId|rock\.test|GetImage|\b77\b/);
   });
 
-  it('is the same roster a leader reads, apart from the two fields', async () => {
+  it('is the same roster a leader reads', async () => {
     as(ME);
     const { getLeaderTeamGrid } = await import('@/server-actions/v3/roster/leader/read/leaderReadActions');
     const leader = await getLeaderTeamGrid({ groupId: 5001, ...DECEMBER });
     const viewer = await getViewerTeamGrid({ groupId: 5001, ...DECEMBER });
     if (!leader.ok || !viewer.ok) throw new Error('expected both grids');
-    const strip = (g: typeof viewer.data) =>
-      JSON.parse(JSON.stringify(g, (k, v) => (k === 'initials' || k === 'hasPhoto' ? undefined : v)));
-    expect(strip(viewer.data)).toEqual(strip(leader.data));
-    expect(JSON.stringify(leader.data)).not.toMatch(/initials|hasPhoto/);
+    expect(viewer.data).toEqual(leader.data);
   });
 
   it('gives a staff member the grid of any team at their campus, and nothing outside it', async () => {

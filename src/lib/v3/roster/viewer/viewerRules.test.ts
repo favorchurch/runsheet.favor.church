@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals';
-import { initialsOf, isMinistryTeamRoot, NO_INITIALS, viewerKind, viewerPhotoPath } from '@/lib/v3/roster/viewer/viewerRules';
+import { initialsFromName, initialsOf, isMinistryTeamRoot, NO_INITIALS, viewerKind, viewerPhotoPath } from '@/lib/v3/roster/viewer/viewerRules';
 
 describe('initialsOf', () => {
   it('takes the first letter of the nickname and of the last name, upper case', () => {
@@ -36,8 +36,21 @@ describe('viewerKind', () => {
   });
 });
 
+describe('initialsFromName', () => {
+  it('takes the first and last word, leaving the guest mark of a typed name out', () => {
+    expect(initialsFromName('  mara de los santos ')).toBe('MS');
+    expect(initialsFromName('Sam Tan (guest)')).toBe('ST');
+    expect(initialsFromName('Sam Tan (Guest) ')).toBe('ST');
+    expect(initialsFromName('Cher (guest)')).toBe('C');
+  });
+});
+
 describe('viewerPhotoPath', () => {
   it('is a same-origin path naming only the team and the person', () => {
     expect(viewerPhotoPath(5001, 101)).toBe('/api/v3/roster/photo?groupId=5001&personId=101');
+  });
+
+  it("adds the first day of the read-only grid's window when there is one", () => {
+    expect(viewerPhotoPath(5001, 101, '2026-12-06')).toBe('/api/v3/roster/photo?groupId=5001&personId=101&from=2026-12-06');
   });
 });

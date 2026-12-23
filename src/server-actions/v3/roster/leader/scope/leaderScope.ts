@@ -51,19 +51,20 @@ export async function signedInLeaderCandidate(): Promise<LeaderIdentity> {
  */
 export async function resolveLeaderScope(personId: number): Promise<LeaderScope> {
   const degraded: LookupNotice[] = [];
-  const roles = await readSoft(
-    '/GroupTypeRoles',
-    degraded,
-    () => rockRead('/GroupTypeRoles', { $filter: `GroupTypeId eq ${SERVING_TEAM_GROUP_TYPE_ID}`, $select: 'Id,IsLeader', $top: 100 }),
-    null as any[] | null,
-  );
+  const [roles, memberships] = await Promise.all([
+    readSoft(
+      '/GroupTypeRoles',
+      degraded,
+      () => rockRead('/GroupTypeRoles', { $filter: `GroupTypeId eq ${SERVING_TEAM_GROUP_TYPE_ID}`, $select: 'Id,IsLeader', $top: 100 }),
+      null as any[] | null,
+    ),
+    readAll(
+      '/GroupMembers',
+      { filter: `PersonId eq ${personId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,GroupId,GroupRoleId,GroupTypeId' },
+      true,
+    ),
+  ]);
   const { roleIds, usedFallback } = leaderRoleIds(Array.isArray(roles) ? roles : null);
-
-  const memberships = await readAll(
-    '/GroupMembers',
-    { filter: `PersonId eq ${personId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,GroupId,GroupRoleId,GroupTypeId' },
-    true,
-  );
   const groupIds = ledGroupIds(memberships, roleIds);
 
   const rows = await readByIds('/Groups', groupIds, 'Id,Name,GroupTypeId,CampusId,ParentGroupId,IsActive', { noCache: true });

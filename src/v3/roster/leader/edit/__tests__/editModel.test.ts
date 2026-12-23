@@ -15,6 +15,7 @@ import {
   placeOf,
   savedMessage,
 } from '../editModel';
+import type { ShownOccupant } from '../../saves/gridOps';
 import type { Change } from '../editTypes';
 
 const grid: TeamGrid = fixtureGrid(PRODUCTION);
@@ -189,15 +190,46 @@ describe('conflicts and availability', () => {
   });
 });
 
+describe('someone on the way out of a cell', () => {
+  const director = positionId('Director');
+  const [bea] = nine.cells.find((c) => c.locationId === director)!.occupants;
+  const leaving: ShownOccupant = { ...bea, saving: { key: 1, undo: false, leaving: true } };
+  const shown: TeamGrid = {
+    ...grid,
+    occurrences: [{ ...nine, cells: nine.cells.map((c) => (c.locationId === director ? { ...c, occupants: [leaving] } : c)) }],
+  };
+
+  it('can be put back: the picker still lists them', () => {
+    const result = { candidates: [candidate({ personId: bea.personId as number, name: bea.name })] };
+    expect(pickerRows(result, [bea]).team).toEqual([]);
+    expect(pickerRows(result, [leaving]).team.map((r) => r.candidate.name)).toEqual([bea.name]);
+  });
+
+  it('leaves the cell open to them, and not counted, for Move and Assign', () => {
+    const cellFor = (from: TeamGrid) => destinationsFor(from, DAY, bea.personId).find((d) => d.place.locationId === director);
+    expect(cellFor({ ...grid, occurrences: [nine] })).toBeUndefined();
+    expect(cellFor(shown)).toMatchObject({ assigned: 0 });
+  });
+});
+
 describe('outcomeOf', () => {
   const failure = (f: Partial<LeaderWriteFailure> & { kind: LeaderWriteFailure['kind'] }): LeaderWriteFailure =>
     ({ ok: false, error: 'Words from the server.', ...f }) as LeaderWriteFailure;
 
-  it('lets a refusal or failed write be tried again under the same request', () => {
-    expect(outcomeOf(failure({ kind: 'refused', call: 'POST /Attendances', status: 403 } as never))).toMatchObject({
-      kind: 'retry',
+  it.each([401, 403])('offers no retry for a %s from Rock, and says who can help without naming the call', (status) => {
+    expect(outcomeOf(failure({ kind: 'refused', call: 'POST /Attendances', status } as never))).toEqual({
+      kind: 'blocked',
       title: 'Rock refused this change',
+      message: 'Rock doesn’t allow this change. Message the app’s admin.',
     });
+  });
+
+  it('offers no retry either when a move was refused before anything was added', () => {
+    const move = { added: false, originalRemoved: false, addedAttendanceId: null };
+    expect(outcomeOf(failure({ kind: 'refused', call: 'POST /Attendances', status: 403, move } as never)).kind).toBe('blocked');
+  });
+
+  it('lets a failed write or read be tried again under the same request', () => {
     expect(outcomeOf(failure({ kind: 'write-failed' }))).toMatchObject({ kind: 'retry' });
     expect(outcomeOf(failure({ kind: 'read-failed' }))).toMatchObject({ kind: 'retry', title: 'Couldn’t reach Rock' });
   });
@@ -229,6 +261,9 @@ describe('outcomeOf', () => {
       kind: 'unsent',
       message: 'Words from the server.',
       attendanceId: 42,
+    });
+    expect(outcomeOf(failure({ kind: 'confirmation-not-sent', reason: 'refused', call: 'PUT /x', saved } as never))).toMatchObject({
+      message: 'Rock doesn’t allow the confirmation request to be sent. Message the app’s admin.',
     });
   });
 });

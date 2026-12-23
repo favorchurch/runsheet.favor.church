@@ -10,6 +10,7 @@ import { cx, Note } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
 import { filledSummary, type KeyRolesProps } from './KeyRoles';
 import { isRoleFilled, rosterLink, type RosterLink } from './model';
+import { RoleNames } from './RoleNames';
 import { RolePicker } from './RolePicker';
 import { splitNames } from './rolePicker/source';
 
@@ -64,7 +65,7 @@ function storeOpen(open: boolean) {
   }
 }
 
-function CellText({ label, value, warn }: { label: string; value: string; warn?: boolean }) {
+function CellText({ label, value, warn }: { label: string; value: ReactNode; warn?: boolean }) {
   return (
     <>
       <span className="v3-rp-cell-r">{label}</span>
@@ -212,7 +213,7 @@ export function KeyRolesStrip({
       <div className="v3-rp-cell">
         <CellText
           label={role.role}
-          value={isRoleFilled(role) ? splitNames(role.value).join(', ') : 'Unfilled'}
+          value={!isRoleFilled(role) ? 'Unfilled' : offline ? splitNames(role.value).join(', ') : <RoleNames role={role} />}
           warn={!isRoleFilled(role)}
         />
       </div>

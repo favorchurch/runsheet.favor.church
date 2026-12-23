@@ -24,7 +24,7 @@ export interface RosterRoleAssignment {
   groupId: number;
   /** The role's slots for this service (Rock Location ids), as already read for the occupants. */
   locationIds: number[];
-  people: { personId: number; name: string }[];
+  people: { personId: number; name: string; initials?: string; hasPhoto?: boolean }[];
 }
 
 export interface RockRosterAssignmentsResult {
@@ -106,7 +106,7 @@ export async function rockGetRosterAssignments(
         // once Rock reuses a location across teams.
         occupants.filter((o) => o.groupId === entry.role.groupId && entry.locationIds.includes(o.locationId)),
         entry.locationIds,
-      ).map((o) => ({ personId: o.personId, name: o.name })),
+      ).map((o) => ({ personId: o.personId, name: o.name, initials: o.initials, hasPhoto: o.hasPhoto })),
     }));
 
     return {

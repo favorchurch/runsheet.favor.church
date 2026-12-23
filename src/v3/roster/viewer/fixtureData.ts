@@ -151,7 +151,11 @@ const nameOf = (personId: number) => (personId === BEA_ID ? BEA : personId === K
 
 /** A stand-in for a Rock profile photo: a soft portrait-toned tile, as in the stamped renders. */
 export function fixturePhotoSrc(_groupId: number, personId: number): string {
-  const p = PHOTO[nameOf(personId) ?? ''] ?? 1;
+  return drawnFace(PHOTO[nameOf(personId) ?? ''] ?? 1);
+}
+
+/** A drawn sample face, 1 to 8: nobody's likeness. */
+export function drawnFace(p: number): string {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><rect width="24" height="24" fill="${TILE[p]}"/><circle cx="12" cy="9.5" r="4.6" fill="peru" fill-opacity="0.8"/><path d="M3 24c1-6 5-8.5 9-8.5s8 2.5 9 8.5z" fill="${SHOULDERS[p]}" fill-opacity="0.7"/></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

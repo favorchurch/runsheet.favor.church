@@ -110,6 +110,8 @@ describe('fetchRosterOccupants', () => {
         attendanceId: 1,
         personId: 10,
         name: 'Scheduled Volunteer',
+        initials: 'SV',
+        hasPhoto: false,
         locationId: 475,
         groupId: 19100,
       },

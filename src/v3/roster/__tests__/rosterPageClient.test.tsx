@@ -5,18 +5,14 @@ import '@testing-library/jest-dom';
 import { act, render, screen, within } from '@testing-library/react';
 import type { LeaderReadResult, LeaderScope } from '@/lib/v3/roster/leader/leaderTypes';
 import { AppShell } from '@/v3/shell/AppShell';
-import { getLeaderTeamGrid } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { getViewerTeamGrid } from '@/server-actions/v3/roster/viewer/viewerReadActions';
 import { FIXTURE_TODAY } from '../fixtureData';
+import { LIVE_EDIT_SERVICES } from '../leader/edit/liveServices';
 import { fixtureScope, LEADER_USER, PRODUCTION, WELCOME_BNE } from '../leader/fixtureData';
 import { RosterPageClient } from '../RosterPageClient';
 import { FIXTURE_TEAM_IDS, volunteerScope, viewerAssignments, VOLUNTEER_USER } from '../viewer/fixtureData';
 
 jest.mock('@/v3/shell/shell.css', () => ({}));
-jest.mock('@/server-actions/v3/roster/leader/read/leaderReadActions', () => ({
-  getLeaderTeamGrid: jest.fn(() => new Promise(() => undefined)),
-  searchLeaderPicker: jest.fn(() => new Promise(() => undefined)),
-}));
 jest.mock('@/server-actions/v3/roster/viewer/viewerReadActions', () => ({
   getViewerTeamGrid: jest.fn(() => new Promise(() => undefined)),
 }));
@@ -24,8 +20,8 @@ jest.mock('@/server-actions/v3/roster/rosterActions', () => ({ respondToAssignme
 // The editor's live services import the write server actions (rockFetch, server-only), which Jest cannot load. This test never opens the editor.
 jest.mock('@/v3/roster/leader/edit/liveServices', () => ({
   LIVE_EDIT_SERVICES: {
-    grid: jest.fn(),
-    people: jest.fn(),
+    grid: jest.fn(() => new Promise(() => undefined)),
+    people: jest.fn(() => new Promise(() => undefined)),
     assign: jest.fn(),
     remove: jest.fn(),
     move: jest.fn(),
@@ -87,14 +83,14 @@ describe('/roster page client (the real page, not a fixture)', () => {
     };
     beforeEach(() => {
       jest.mocked(getViewerTeamGrid).mockClear();
-      jest.mocked(getLeaderTeamGrid).mockClear();
+      jest.mocked(LIVE_EDIT_SERVICES.grid).mockClear();
     });
 
     it('opens a viewer on the Team grid and reads it through the viewer action only', async () => {
       await open({ viewer: true, view: 'team' });
       expect(views().getByRole('button', { name: 'Team grid' })).toHaveAttribute('aria-pressed', 'true');
       expect(getViewerTeamGrid).toHaveBeenCalledWith(expect.objectContaining({ groupId: FIXTURE_TEAM_IDS.production }));
-      expect(getLeaderTeamGrid).not.toHaveBeenCalled();
+      expect(LIVE_EDIT_SERVICES.grid).not.toHaveBeenCalled();
     });
 
     it('opens a viewer on My roster without the param and reads no grid', async () => {
@@ -103,10 +99,10 @@ describe('/roster page client (the real page, not a fixture)', () => {
       expect(getViewerTeamGrid).not.toHaveBeenCalled();
     });
 
-    it('opens a leader on the Team grid through the leader action only', async () => {
+    it('opens a leader on the Team grid through the leader read only', async () => {
       await open({ view: 'team' });
       expect(views().getByRole('button', { name: 'Team grid' })).toHaveAttribute('aria-pressed', 'true');
-      expect(getLeaderTeamGrid).toHaveBeenCalled();
+      expect(LIVE_EDIT_SERVICES.grid).toHaveBeenCalled();
       expect(getViewerTeamGrid).not.toHaveBeenCalled();
     });
   });
