@@ -1,0 +1,134 @@
+import { beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { getLeaderTeamGrid, searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import * as writes from '@/server-actions/v3/roster/leader/write/leaderWriteActions';
+import { POST as grid } from '../grid/route';
+import { POST as people } from '../people/route';
+import { POST as send } from '../send/route';
+
+jest.mock('@/server-actions/v3/roster/leader/read/leaderReadActions', () => ({
+  getLeaderTeamGrid: jest.fn(),
+  searchLeaderPicker: jest.fn(),
+}));
+jest.mock('@/server-actions/v3/roster/leader/write/leaderWriteActions', () => ({
+  assignLeaderPerson: jest.fn(),
+  removeLeaderAssignment: jest.fn(),
+  moveLeaderAssignment: jest.fn(),
+  resendLeaderConfirmation: jest.fn(),
+  markLeaderAssignmentAccepted: jest.fn(),
+}));
+
+type Answer = (input: unknown) => Promise<unknown>;
+const mocked = (fn: unknown) => fn as jest.Mock<Answer>;
+const readGrid = mocked(getLeaderTeamGrid);
+const readPeople = mocked(searchLeaderPicker);
+const assign = mocked(writes.assignLeaderPerson);
+const remove = mocked(writes.removeLeaderAssignment);
+
+const post = (body: unknown, headers: Record<string, string> = {}) =>
+  new Request('https://app.example/api/v3/roster/x', {
+    method: 'POST',
+    headers: { host: 'app.example', origin: 'https://app.example', ...headers },
+    body: typeof body === 'string' ? body : JSON.stringify(body),
+  });
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  readGrid.mockResolvedValue({ ok: true, data: 'grid' });
+  readPeople.mockResolvedValue({ ok: true, data: 'people' });
+  assign.mockResolvedValue({ ok: true, data: 'assigned' });
+  remove.mockResolvedValue({ ok: true, data: 'removed' });
+});
+
+describe.each([
+  ['grid', grid, readGrid, { groupId: 1, from: '2026-12-01', to: '2026-12-31' }],
+  ['people', people, readPeople, { groupId: 1, query: 'Secret Name' }],
+] as const)('POST /api/v3/roster/%s', (_name, route, read, body) => {
+  it('passes the body to the same read, and answers private, no-store', async () => {
+    const response = await route(post(body));
+    expect(read).toHaveBeenCalledWith(body);
+    expect(response.status).toBe(200);
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['signed-out', 401],
+    ['refused', 403],
+    ['read-failed', 502],
+  ])('keeps the read’s own %s answer, with status %i', async (kind, status) => {
+    read.mockResolvedValue({ ok: false, kind, error: 'x' });
+    const response = await route(post(body));
+    expect(response.status).toBe(status);
+    expect(await response.json()).toMatchObject({ kind });
+  });
+
+  it('refuses another origin without reading anything', async () => {
+    for (const origin of ['https://evil.example', 'null']) {
+      const response = await route(post(body, { origin }));
+      expect(response.status).toBe(403);
+      expect(response.headers.get('cache-control')).toBe('private, no-store');
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('goes by x-forwarded-host where a proxy sets it, as server actions do', async () => {
+    const proxied = { host: 'internal:8000', 'x-forwarded-host': 'app.example, internal' };
+    expect((await route(post(body, proxied))).status).toBe(200);
+    expect((await route(post(body, { ...proxied, 'x-forwarded-host': 'other.example' }))).status).toBe(403);
+  });
+
+  it('refuses a body that is not JSON', async () => {
+    expect((await route(post('{'))).status).toBe(400);
+    expect(read).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /api/v3/roster/send', () => {
+  const changes = [
+    { action: 'assign', request: { clientRequestId: 'a' } },
+    { action: 'remove', request: { clientRequestId: 'b' } },
+  ];
+
+  it('writes each change in the order made, one at a time, under its own id', async () => {
+    const order: string[] = [];
+    assign.mockImplementation(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      order.push('assign');
+      return { ok: true };
+    });
+    remove.mockImplementation(async () => {
+      order.push('remove');
+      return { ok: false, kind: 'duplicate' };
+    });
+    const response = await send(post({ changes }));
+    expect(order).toEqual(['assign', 'remove']);
+    expect(assign).toHaveBeenCalledWith({ clientRequestId: 'a' });
+    expect(remove).toHaveBeenCalledWith({ clientRequestId: 'b' });
+    expect(response.headers.get('cache-control')).toBe('private, no-store');
+    expect(await response.json()).toEqual({ ok: true, results: [{ ok: true }, { ok: false, kind: 'duplicate' }] });
+  });
+
+  it('goes on after a write that throws', async () => {
+    assign.mockRejectedValue(new Error('boom'));
+    const response = await send(post({ changes }));
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(await response.json()).toMatchObject({ results: [null, { ok: true }] });
+  });
+
+  it('refuses another origin without writing anything', async () => {
+    expect((await send(post({ changes }, { origin: 'https://evil.example' }))).status).toBe(403);
+    expect(assign).not.toHaveBeenCalled();
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['no changes', { changes: [] }],
+    ['an unknown action', { changes: [{ action: 'wipe', request: {} }] }],
+    ['extra fields', { changes, also: 1 }],
+    ['more than fifty', { changes: Array.from({ length: 51 }, () => changes[0]) }],
+  ])('refuses %s', async (_what, body) => {
+    expect((await send(post(body))).status).toBe(400);
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
