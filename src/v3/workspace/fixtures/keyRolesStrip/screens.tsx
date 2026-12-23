@@ -56,6 +56,8 @@ interface Scene {
   linked?: boolean;
   others?: V3PresenceEntry[];
   clock?: typeof CLOCK;
+  /** The runsheet's channel name (runsheet#455 renders). */
+  name?: string;
 }
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
@@ -75,10 +77,10 @@ const SUNDAY: Scene = {
   campus: 'Manila',
 };
 
-function Workspace({ open, canEdit = true, day, time, startMinutes, place, campus, linked = true, others, clock = CLOCK }: Scene) {
+function Workspace({ open, canEdit = true, day, time, startMinutes, place, campus, linked = true, others, clock = CLOCK, name }: Scene) {
   const plan = useMemo(
-    () => fixturePlan({ canEdit, roles: linked ? 'linked' : 'not-linked', startMinutes, channelId: 2300, entitled: false }),
-    [canEdit, linked, startMinutes],
+    () => fixturePlan({ canEdit, roles: linked ? 'linked' : 'not-linked', startMinutes, channelId: 2300, entitled: false, name }),
+    [canEdit, linked, startMinutes, name],
   );
   const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
@@ -138,6 +140,11 @@ function Screen(scene: Scene) {
 /** 301-table-key-roles-closed-default */
 export function TableStripClosed() {
   return <Screen {...SUNDAY} open={false} />;
+}
+
+/** runsheet#455: the closed table on a dated Manila runsheet, for the link to RSVP. */
+export function RsvpTable() {
+  return <Screen {...SUNDAY} open={false} name="MNL Crowne // December 20, 2026 // 9AM" />;
 }
 
 /** 301-table-key-roles-open */

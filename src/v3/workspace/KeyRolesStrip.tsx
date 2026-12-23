@@ -1,14 +1,14 @@
 'use client';
 
 import { ArrowTopRightOnSquareIcon, LinkIcon, LinkSlashIcon, UsersIcon } from '@heroicons/react/24/outline';
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { computePlanPlatformRoles } from '@/lib/v3/plan/platformRoles';
 import type { PlanActivity, PlanKeyRole } from '@/lib/v3/plan/types';
 import { isRockLinkedCampus } from '@/lib/rockRosterRoles';
 import { plainText } from '@/v3/actions/fieldModel';
 import { cx, Note } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
-import type { KeyRolesProps } from './KeyRoles';
+import { filledSummary, type KeyRolesProps } from './KeyRoles';
 import { isRoleFilled, rosterLink, type RosterLink } from './model';
 import { RolePicker } from './RolePicker';
 import { splitNames } from './rolePicker/source';
@@ -27,6 +27,8 @@ export interface KeyRolesStripProps extends KeyRolesProps {
   activities: readonly PlanActivity[];
   /** Fixtures: open or closed whatever the device remembers. */
   initialOpen?: boolean;
+  /** A link on the strip's heading row. */
+  aside?: ReactNode;
 }
 
 /** The platform roles the strip shows, each with the row it was read from (null when no row matches). */
@@ -161,6 +163,7 @@ export function KeyRolesStrip({
   service,
   activities,
   initialOpen,
+  aside,
 }: KeyRolesStripProps) {
   const [open, setOpen] = useState(initialOpen ?? false);
   useLayoutEffect(() => {
@@ -222,12 +225,13 @@ export function KeyRolesStrip({
         title="Key roles"
         summary={
           <>
-            {roles.length - unfilled.length} of {roles.length} filled
+            {filledSummary(roles, Boolean(aside))}
             {unfilled.length > 0 ? <span className="v3-kr-un"> · Unfilled: {unfilled.join(', ')}</span> : null}
           </>
         }
         open={open}
         onToggle={toggle}
+        aside={aside}
       >
         {link === 'unavailable' ? (
           <div className="v3-ws-note" role="status">

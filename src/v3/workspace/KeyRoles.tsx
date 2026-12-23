@@ -35,6 +35,17 @@ function filledLabel(roles: readonly PlanKeyRole[]): string {
   return `${roles.filter(isRoleFilled).length} of ${roles.length} filled`;
 }
 
+/** "8 of 10 filled". Beside a link, "filled" leaves a narrow screen but stays for screen readers. */
+export function filledSummary(roles: readonly PlanKeyRole[], besideLink: boolean): ReactNode {
+  if (!besideLink) return filledLabel(roles);
+  return (
+    <>
+      {filledLabel(roles).replace(/ filled$/, '')}
+      <span className="v3-door-filled"> filled</span>
+    </>
+  );
+}
+
 /** Rock may ask for a login first. The link adds no login handling. */
 function RockLink({ href, className, label, children }: { href: string; className?: string; label?: string; children: ReactNode }) {
   return (
@@ -143,15 +154,16 @@ export function KeyRolesSection(props: KeyRolesProps) {
 }
 
 /** Key roles as a disclosure above the timeline, under 1180. */
-export function KeyRolesDisclosure(props: KeyRolesProps & { open: boolean; onToggle: () => void }) {
-  const { open, onToggle, ...rest } = props;
+export function KeyRolesDisclosure(props: KeyRolesProps & { open: boolean; onToggle: () => void; aside?: ReactNode }) {
+  const { open, onToggle, aside, ...rest } = props;
   return (
     <Disclosure
       icon={<UsersIcon aria-hidden="true" className="v3-ic" />}
       title="Key roles"
-      summary={filledLabel(rest.roles)}
+      summary={filledSummary(rest.roles, Boolean(aside))}
       open={open}
       onToggle={onToggle}
+      aside={aside}
     >
       <RolesBody {...rest} />
     </Disclosure>

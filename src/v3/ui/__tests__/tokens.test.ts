@@ -214,7 +214,7 @@ describe('brand assets', () => {
 
   it('ships only the current logo set, without the superseded logos', () => {
     expect(fs.readdirSync(LOGO_DIR).sort()).toEqual(
-      ['app-icon.svg', 'favicon.svg', 'runsheet-icon-on-dark.svg', 'runsheet-icon.svg', 'runsheet-lockup.svg'].sort(),
+      ['app-icon.svg', 'favicon.svg', 'rsvp-icon.svg', 'runsheet-icon-on-dark.svg', 'runsheet-icon.svg', 'runsheet-lockup.svg'].sort(),
     );
   });
 
