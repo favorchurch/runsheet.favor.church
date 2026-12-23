@@ -242,11 +242,13 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
       };
       // A read that fails leaves the check to the server, which refuses a blackout and asks again for a conflict.
       const asked = { groupId: team.groupId, locationId: to.locationId, scheduleId: to.scheduleId, date: to.date, query: mover.name };
-      services.people({ ...asked }).then(
+      // The read runs alongside the writes: a removal that lands during it may not be in the answer.
+      const leaving = saves.pendingMarks().filter((mark) => mark.type === 'remove');
+      services.people(asked).then(
         (answer) => {
           if (!answer.ok) return settle(FREE);
           // Changes still on their way count as the picker counts them: a place being left does not warn.
-          const result = markPeople({ ...asked, result: answer.data, readAt: 0 }, saves.pendingMarks());
+          const result = markPeople({ ...asked, result: answer.data, readAt: 0 }, [...leaving, ...saves.pendingMarks()]);
           settle(availabilityOf(result, personId, change.action === 'move' ? change.subject.attendanceId : undefined));
         },
         () => settle(FREE),

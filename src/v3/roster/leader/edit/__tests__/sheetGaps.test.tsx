@@ -63,6 +63,27 @@ describe('the conflict check while a removal is still saving', () => {
     expect(view.spies.assign.mock.calls[0][0]).not.toHaveProperty('overrideConflicts');
   });
 
+  it('does not warn when the removal lands after Rock was read and before the answer is back', async () => {
+    const store = createFixtureStore();
+    const read = store.services.people;
+    let answer = () => {};
+    store.services.people = async (input) => {
+      const early = await read(input);
+      return new Promise((resolve) => {
+        answer = () => resolve(early);
+      });
+    };
+    const view = renderEditor(dayTarget(0, 'Bea Villanueva'), { services: store.services });
+    await settle();
+    const removal = await pending(view, firstIn('Director', 'remove'));
+    await assignAtNine('Camera 2');
+    await act(() => removal.answer(saved('remove')));
+    await act(async () => answer());
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(view.spies.assign).toHaveBeenCalledTimes(1);
+    expect(view.spies.assign.mock.calls[0][0]).not.toHaveProperty('overrideConflicts');
+  });
+
   it('still warns about another place the person holds', async () => {
     const store = createFixtureStore();
     const screens = at('Screens').place;
@@ -75,6 +96,18 @@ describe('the conflict check while a removal is still saving', () => {
     expect(warning).toHaveTextContent('Screens');
     expect(warning).not.toHaveTextContent('Director');
     expect(screen.getByRole('button', { name: 'Assign anyway' })).toBeInTheDocument();
+  });
+});
+
+describe('the conflict check while an assign is still saving', () => {
+  it('warns about the place the person is on the way to', async () => {
+    const view = renderEditor(dayTarget(0, 'Bea Villanueva'));
+    await settle();
+    await pending(view, { action: 'assign', person: { personId: at('Director').occupants[0].personId!, name: 'Bea Villanueva' }, to: at('Screens').place, others: 0 });
+    await assignAtNine('Camera 2');
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Screens');
+    expect(screen.getByRole('button', { name: 'Assign anyway' })).toBeInTheDocument();
+    expect(view.spies.assign).not.toHaveBeenCalled();
   });
 });
 

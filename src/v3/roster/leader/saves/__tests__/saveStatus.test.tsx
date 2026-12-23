@@ -8,6 +8,7 @@ import { RosterScreen } from '../../../RosterScreen';
 import { fixtureLoaders, fixtureScope, PRODUCTION } from '../../fixtureData';
 import type { LeaderView } from '../../types';
 import { createSaveQueue, type SaveQueue } from '../saveQueue';
+import { SaveStatus } from '../SaveStatus';
 import { add, ANA, fakeServices, flush, MIGS, saved } from '../__fixtures__/fake';
 
 const DATA = { state: 'ready', assignments: volunteerAssignments() } as const;
@@ -39,8 +40,8 @@ async function open({ view = 'team', online = true }: { view?: LeaderView; onlin
   const save = (position: string, who = MIGS, hold = false) =>
     run(() => saves.add({ team: PRODUCTION, change: add(who, position), services: fake.services, hold }));
   /** Adds someone and has Rock refuse it, so it is listed. */
-  const fail = async (position: string) => {
-    await save(position);
+  const fail = async (position: string, who = MIGS) => {
+    await save(position, who);
     await act(() => fake.answer(FAILED));
   };
   const setOnline = async () => {
@@ -79,6 +80,33 @@ describe('focus after a failure is answered or dismissed', () => {
     const [first, second] = entries();
     await press(second, 'Dismiss');
     expect(first).toHaveFocus();
+  });
+
+  it.each([
+    ['the first is dismissed, not the last', 0, 1],
+    ['a middle one is dismissed, not the one above', 1, 2],
+  ])('takes the one right after it when %s', async (_name, dismissed, focused) => {
+    const r = await open();
+    await r.fail('Camera 2');
+    await r.fail('Stage manager');
+    await r.fail('Camera 2', ANA);
+    const listed = entries();
+    await press(listed[dismissed], 'Dismiss');
+    expect(listed[focused]).toHaveFocus();
+  });
+
+  it('goes to the page itself when the view has nothing to hold it yet', async () => {
+    const saves = createSaveQueue({ holdMs: 0 });
+    const fake = fakeServices();
+    render(
+      <main tabIndex={-1}>
+        <SaveStatus saves={saves} gridShown={false} online />
+      </main>,
+    );
+    await run(() => saves.add({ team: PRODUCTION, change: add(MIGS, 'Camera 2'), services: fake.services }));
+    await act(() => fake.answer(FAILED));
+    await press(entries()[0], 'Dismiss');
+    expect(screen.getByRole('main')).toHaveFocus();
   });
 
   it('goes to the changed cell when none is left', async () => {
