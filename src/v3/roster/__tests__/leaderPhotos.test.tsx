@@ -161,6 +161,25 @@ describe('leader photos (issue 453)', () => {
     expect(guest.querySelector('img')).toBeNull();
   });
 
+  it('keeps the picture of someone leaving in the sheet’s list, striking only the name', async () => {
+    const target = cellTarget('Camera 1');
+    if (target.kind !== 'cell') throw new Error('a cell');
+    const occupants = target.occupants.map((o) => ({ ...o, hasPhoto: true }));
+    const { saves, services } = renderEditor({ ...target, occupants });
+    const carlo = occupants.find((o) => o.name === 'Carlo Mendoza')!;
+    const at = placeOf(target.position, target.occurrence);
+    const never = () => new Promise<never>(() => undefined);
+    await act(async () => void saves.add({ team: PRODUCTION, hold: false, services: { ...services, remove: never }, change: { action: 'remove', subject: subjectOf(carlo), at } }));
+    const there = within(screen.getByRole('region', { name: 'Already assigned' }));
+    const name = there.getByText('Carlo Mendoza');
+    const row = name.closest('button')!;
+    const face = row.querySelector<HTMLElement>('.v3-face')!;
+    expect(row).toBeDisabled();
+    expect(srcOf(face)).toBe(gridUrl(personIdOf(8)));
+    expect(name).toHaveClass('v3-lr-leaving');
+    expect(face.closest('.v3-lr-leaving')).toBeNull();
+  });
+
   it('keeps the picture on an entry while it is saving, by the rule that can answer for it', () => {
     const store = createFixtureStore();
     const never = () => new Promise<never>(() => undefined);
