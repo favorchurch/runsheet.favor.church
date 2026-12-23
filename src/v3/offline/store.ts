@@ -99,10 +99,11 @@ export async function openIndexedDbArea(factory: IDBFactory | undefined = global
   };
 }
 
-/** A plan as it may be kept on the device: preacher notes and any restricted field removed. */
+/** A plan as it may be kept on the device: preacher notes, restricted fields and key role people lists removed. */
 export function toCachedServicePlan(plan: ServicePlan | CachedServicePlan): CachedServicePlan {
   const rest: CachedServicePlan & { preacherNotes?: unknown } = { ...plan };
   delete rest.preacherNotes;
+  rest.keyRoles = (plan.keyRoles ?? []).map(({ people: _people, ...role }) => role);
   return sanitizeSnapshotForStorage(rest);
 }
 

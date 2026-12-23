@@ -12,7 +12,9 @@ import type { PlanKeyRole } from '@/lib/v3/plan/types';
 import { cx, Note } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
 import { isRoleFilled, rosterLink } from './model';
+import { RoleNames } from './RoleNames';
 import { RolePicker } from './RolePicker';
+import type { OnRoleSaved } from './rolePicker/useRolePicker';
 
 export interface KeyRolesProps {
   roles: readonly PlanKeyRole[];
@@ -26,7 +28,7 @@ export interface KeyRolesProps {
    * Told a role's names after the picker saved a change. A role is a picker only when this is given,
    * for editors, online, and while Rock can be read; otherwise names are plain text.
    */
-  onChangeRole?: (role: string, value: string) => void;
+  onChangeRole?: OnRoleSaved;
   /** Each role's team when no KeyRoleSourceContext reads it from Rock (fixtures). */
   roleOptions?: Readonly<Record<string, readonly string[]>>;
 }
@@ -117,7 +119,7 @@ function RolesBody({ roles, canEdit, offline, campus, rosterUrl, onChangeRole, r
               </span>
             ) : (
               <span className={cx('v3-ws-role-n', !isRoleFilled(role) && 'v3-unfilled')}>
-                {isRoleFilled(role) ? role.value : 'Unfilled'}
+                {!isRoleFilled(role) ? 'Unfilled' : offline ? role.value : <RoleNames role={role} />}
               </span>
             )}
           </li>

@@ -9,7 +9,8 @@ import { useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { enterPanel, enterPopover, enterScrim, exitPanel, exitPopover, ghostOut, isWideViewport, uiMotion } from '@/v3/ui/uiMotion';
 import { isRoleFilled } from './model';
 import { KeyRoleSourceContext, NO_KEY_ROLE_SOURCE, localKeyRoleSource, splitNames } from './rolePicker/source';
-import { useRolePicker, type RolePerson } from './rolePicker/useRolePicker';
+import { useRolePicker, type OnRoleSaved, type RolePerson } from './rolePicker/useRolePicker';
+import { RoleFace, RoleNames, rolePeople } from './RoleNames';
 
 const GAP = 4;
 /** The stamped picker sits closer to its cell when it opens above. */
@@ -23,7 +24,7 @@ export interface RolePickerProps {
   /** cell: a whole roster cell opens it. inline: the underlined name in the Timeline's Key roles. */
   variant: 'cell' | 'inline';
   /** The role's names after a change was saved. */
-  onChange: (role: string, value: string) => void;
+  onChange: OnRoleSaved;
   /** A fixed team, changed in the browser only, when no KeyRoleSourceContext is given (fixtures). */
   options?: readonly string[];
 }
@@ -75,6 +76,9 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
   const inputRef = useRef<HTMLInputElement>(null);
   const picker = useRolePicker({ role, open, source: given ?? local, onSaved: onChange });
   const { team, typed, people, matches, typedName, query, save } = picker;
+  /** Until Rock answers the chips are bare names: the plan already says who some of them are. */
+  const known = rolePeople(role);
+  const faceOf = (person: RolePerson) => (person.personId === undefined ? (known.find((p) => p.name === person.name) ?? person) : person);
 
   const close = () => {
     setOpen(false);
@@ -223,6 +227,7 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
           <ul className="v3-rp-chips" aria-label={`On ${role.role}`}>
             {people.map((person, index) => (
               <li key={person.personId ?? `${person.name}-${index}`} className="v3-rp-chip">
+                <RoleFace person={faceOf(person)} teamRole={role.role} />
                 {person.name}
                 <button
                   type="button"
@@ -260,6 +265,7 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
             {matches.map((person, index) => (
               <li key={person.personId ?? `${person.name}-${index}`}>
                 <button type="button" className="v3-opt" aria-disabled={saving || undefined} onClick={then(() => picker.add(person))}>
+                  <RoleFace person={person} teamRole={role.role} />
                   {person.name}
                 </button>
               </li>
@@ -318,11 +324,11 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
       {variant === 'cell' ? (
         <button {...trigger} className="v3-rp-cell">
           <span className="v3-rp-cell-r">{role.role}</span>
-          <span className={cx('v3-rp-cell-v', !filled && 'v3-unfilled')}>{value}</span>
+          <span className={cx('v3-rp-cell-v', !filled && 'v3-unfilled')}>{filled ? <RoleNames role={role} /> : value}</span>
         </button>
       ) : (
         <button {...trigger} className={cx('v3-role-v', !filled && 'v3-unfilled')}>
-          <span>{value}</span>
+          <span>{filled ? <RoleNames role={role} /> : value}</span>
           <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />
         </button>
       )}

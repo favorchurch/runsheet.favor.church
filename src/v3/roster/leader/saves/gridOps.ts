@@ -3,6 +3,7 @@
  * since confirmed. Only the cells a change names are rebuilt; every other cell is the same object.
  */
 import { isGap } from '@/lib/v3/roster/leader/leaderRules';
+import type { PhotoHint } from '../leaderModel';
 import type { GridCell, GridOccupant, GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 
 /** What an occupant carries while its change is on the way to Rock. */
@@ -15,6 +16,8 @@ export interface Saving {
 
 export interface ShownOccupant extends GridOccupant {
   saving?: Saving;
+  /** See PhotoHint: set on an entry added here that the team grid has not been read with. */
+  photoPlace?: PhotoHint['photoPlace'];
 }
 
 /** One position at one service. */

@@ -15,7 +15,7 @@ import type {
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { addIsoDays, type AssignmentStatus, type MyAssignment } from '@/lib/v3/roster/rosterModel';
 import { clockLabel, dateParts } from '../model';
-import { savingOf } from './saves/gridOps';
+import { savingOf, type ShownOccupant } from './saves/gridOps';
 
 /** Past keeps four weeks of history. */
 export const PAST_DAYS = 28;
@@ -157,7 +157,18 @@ export function memberDuties(grid: Pick<TeamGrid, 'occurrences' | 'positions'>, 
   return duties;
 }
 
-export interface RosterPerson {
+/** What the leader screens know about one person's picture. */
+export interface PhotoHint {
+  initials?: string;
+  hasPhoto?: boolean;
+  /** Set for someone not read from the team grid: the picker's route answers for them. */
+  photoPlace?: 'picker';
+}
+
+/** The picture fields of a person, for passing them on without the rest. */
+export const photoHint = ({ initials, hasPhoto, photoPlace }: PhotoHint): PhotoHint => ({ initials, hasPhoto, photoPlace });
+
+export interface RosterPerson extends PhotoHint {
   personId: number;
   name: string;
 }
@@ -167,22 +178,21 @@ export interface RosterPerson {
  * grid (guests) by name. Each person once.
  */
 export function rosterPeople(grid: Pick<TeamGrid, 'occurrences'> | null, members: RosterPerson[]): RosterPerson[] {
+  const scheduled: ShownOccupant[] = (grid?.occurrences ?? []).flatMap((o) => o.cells.flatMap((c) => c.occupants));
+  // Someone on the team grid takes their picture from it.
+  const onGrid = new Set(scheduled.filter((p) => !p.photoPlace).map((p) => p.personId));
   const seen = new Set<number>();
   const out: RosterPerson[] = [];
   for (const m of members) {
     if (seen.has(m.personId)) continue;
     seen.add(m.personId);
-    out.push(m);
+    out.push(onGrid.has(m.personId) ? { ...m, photoPlace: undefined } : m);
   }
   const guests: RosterPerson[] = [];
-  for (const o of grid?.occurrences ?? []) {
-    for (const c of o.cells) {
-      for (const p of c.occupants) {
-        if (p.personId === null || seen.has(p.personId)) continue;
-        seen.add(p.personId);
-        guests.push({ personId: p.personId, name: p.name });
-      }
-    }
+  for (const p of scheduled) {
+    if (p.personId === null || seen.has(p.personId)) continue;
+    seen.add(p.personId);
+    guests.push({ personId: p.personId, name: p.name, ...photoHint(p) });
   }
   return [...out, ...guests.sort((a, b) => a.name.localeCompare(b.name))];
 }
@@ -198,7 +208,9 @@ export function anchorFor(grid: Pick<TeamGrid, 'occurrences'>, date: string): { 
 
 /** Team members from a picker read: its team-member candidates, in its order. */
 export function teamMembers(result: Pick<PickerResult, 'candidates'>): RosterPerson[] {
-  return result.candidates.filter((c) => c.source === 'team-member').map((c) => ({ personId: c.personId, name: c.name }));
+  return result.candidates
+    .filter((c) => c.source === 'team-member')
+    .map((c) => ({ personId: c.personId, name: c.name, initials: c.initials, hasPhoto: c.hasPhoto, photoPlace: 'picker' }));
 }
 
 /** Whether a picker read holds a blackout for this person. */

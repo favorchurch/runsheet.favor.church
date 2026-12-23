@@ -13,7 +13,7 @@ import type {
 import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import { clockLabel } from '../../model';
-import { dayLabel, timeLabel } from '../leaderModel';
+import { dayLabel, photoHint, timeLabel } from '../leaderModel';
 import type { Change, Destination, OccupantAction, Place, PickerRow, Subject } from './editTypes';
 
 export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occurrence: GridOccurrence): Place {
@@ -63,6 +63,7 @@ export const subjectOf = (occupant: GridOccupant): Subject => ({
   attendanceId: occupant.attendanceId,
   personId: occupant.personId,
   name: occupant.name,
+  ...photoHint(occupant),
 });
 
 /**

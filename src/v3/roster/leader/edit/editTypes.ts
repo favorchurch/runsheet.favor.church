@@ -1,5 +1,6 @@
 import type { GridOccurrence, GridPosition, PickerCandidate } from '@/lib/v3/roster/leader/leaderTypes';
 import type { LeaderWriteAction, LeaderWriteData, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
+import type { PhotoHint } from '../leaderModel';
 import type { LeaderLoaders } from '../types';
 import type {
   assignLeaderPerson,
@@ -52,7 +53,7 @@ export interface Place {
   timeZone?: string;
 }
 
-export interface Person {
+export interface Person extends PhotoHint {
   personId: number;
   name: string;
 }

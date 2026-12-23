@@ -63,7 +63,7 @@ export async function getViewerTeamGrid(input: { groupId: number; from: string; 
       const found = await resolveViewerTeam(who.personId, groupId);
       if (!found) return { ok: false, kind: 'not-found', error: VIEWER_NOT_FOUND };
       const notices: LookupNotice[] = [...found.degraded];
-      return { ok: true, data: await loadTeamGrid(plainTeam(found.team), from, to, notices, { photos: true }) };
+      return { ok: true, data: await loadTeamGrid(plainTeam(found.team), from, to, notices) };
     } catch (error) {
       return failureOf(error, 'team grid');
     }

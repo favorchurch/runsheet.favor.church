@@ -4,6 +4,8 @@
  * they outrank v3.css whatever the load order.
  */
 
+@import '../../ui/person-face.css';
+
 /* Header, tabs, calendar and filters scroll with the page; only the matrix pins its headings. */
 .v3:has(.v3-roster-lead) .v3-top {
   position: static;

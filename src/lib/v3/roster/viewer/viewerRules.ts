@@ -36,7 +36,24 @@ export function viewerKind(input: { leads: boolean; staff: boolean; teamCount: n
   return input.teamCount > 0 ? 'member' : 'none';
 }
 
-/** The photo route a viewer's grid loads a person's picture from. Only ever a same-origin path. */
+/** The initials of a name typed or held only as text: its first and last word. */
+export function initialsFromName(name: string): string {
+  const [first, ...rest] = name.trim().split(/\s+/);
+  return initialsOf({ NickName: first, LastName: rest[rest.length - 1] });
+}
+
+/** The photo route a team grid loads a person's picture from. Only ever a same-origin path. */
 export function viewerPhotoPath(groupId: number, personId: number): string {
   return `/api/v3/roster/photo?groupId=${groupId}&personId=${personId}`;
+}
+
+/** The photo route of the leader's picker: an active member of a team the signed-in person leads. */
+export function pickerPhotoPath(groupId: number, personId: number): string {
+  return `/api/v3/roster/photo/picker?groupId=${groupId}&personId=${personId}`;
+}
+
+/** The photo route of a service's Key roles. The role picker also names the role, for its team list. */
+export function keyRolePhotoPath(channelId: number, personId: number, role?: string): string {
+  const path = `/api/v3/keyRoles/photo?channelId=${channelId}&personId=${personId}`;
+  return role ? `${path}&role=${encodeURIComponent(role)}` : path;
 }

@@ -54,16 +54,12 @@ interface GridPerson {
 
 /**
  * Everyone's name, by PersonAlias id. A name Rock cannot give is left out of
- * the map. `withPhotos` also reads whether each person has a profile photo (a
- * flag only, never the photo or its address) for the read-only team view.
+ * the map. Whether each person has a profile photo comes with the same read: a
+ * flag only, never the photo, its id or its address.
  */
-async function readPeopleByAlias(aliasIds: number[], withPhotos: boolean): Promise<Map<number, GridPerson>> {
+async function readPeopleByAlias(aliasIds: number[]): Promise<Map<number, GridPerson>> {
   const aliases = await readByIds('/PersonAlias', aliasIds, 'Id,PersonId', { noCache: true });
-  const people = await readByIds(
-    '/People',
-    aliases.map((a) => Number(a.PersonId)),
-    withPhotos ? 'Id,NickName,FirstName,LastName,PhotoId' : 'Id,NickName,FirstName,LastName',
-  );
+  const people = await readByIds('/People', aliases.map((a) => Number(a.PersonId)), 'Id,NickName,FirstName,LastName,PhotoId');
   const byPerson = new Map<number, GridPerson>(
     people.map((p) => [
       Number(p.Id),
@@ -80,26 +76,19 @@ async function readPeopleByAlias(aliasIds: number[], withPhotos: boolean): Promi
   );
 }
 
-export interface GridOptions {
-  /** Add `initials` and `hasPhoto` to every occupant. The read-only team view sets it. A leader's read never does. */
-  photos?: boolean;
-}
-
 /**
  * The team roster for a date range: its positions, its services, and who is in
  * each position at each service. A person appears in a cell with the state
  * Rock holds for them (pending, accepted or declined). Rows the scheduler
  * removed are not assignments. Only the team's own occurrences on dates it runs
  * are read, so an assignment left on an excluded date or a switched-off
- * schedule never shows. Without `options.photos` the result is exactly what a
- * leader has always received.
+ * schedule never shows. Every occupant carries `initials` and `hasPhoto`.
  */
 export async function loadTeamGrid(
   team: LeaderTeam,
   from: string,
   to: string,
   notices: LookupNotice[],
-  options: GridOptions = {},
 ): Promise<TeamGrid> {
   const structure = await loadTeamStructure(team, notices);
   const planned = plannedOccurrences(team, structure, from, to);
@@ -137,8 +126,7 @@ export async function loadTeamGrid(
     noCache: true,
   });
   const live = attendances.filter((a) => slotByOccurrenceId.has(Number(a.OccurrenceId)) && cellStatus(a) !== null);
-  const withPhotos = options.photos === true;
-  const people = await readPeopleByAlias(live.map((a) => Number(a.PersonAliasId)), withPhotos);
+  const people = await readPeopleByAlias(live.map((a) => Number(a.PersonAliasId)));
 
   const occupantsBySlot = new Map<string, GridOccupant[]>();
   for (const row of live) {
@@ -153,7 +141,8 @@ export async function loadTeamGrid(
       name: person?.name || UNKNOWN_PERSON,
       status,
       declineReasonId: status === 'declined' && row.DeclineReasonValueId != null ? Number(row.DeclineReasonValueId) : null,
-      ...(withPhotos ? { initials: person?.initials ?? NO_INITIALS, hasPhoto: person?.hasPhoto ?? false } : {}),
+      initials: person?.initials ?? NO_INITIALS,
+      hasPhoto: person?.hasPhoto ?? false,
     });
     occupantsBySlot.set(slotKey, list);
   }

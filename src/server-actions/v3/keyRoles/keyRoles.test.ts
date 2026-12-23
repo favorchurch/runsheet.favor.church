@@ -180,12 +180,12 @@ describe('getKeyRoleTeam', () => {
     expect(res).toEqual({
       status: 'ok',
       roleTitle: DIRECTOR,
-      onRole: [{ personId: 10, name: 'Old Director' }],
+      onRole: [{ personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false }],
       // Sorted by name. Person 77 is in another team and 88 is inactive: neither is listed.
       members: [
-        { personId: 20, name: 'New Volunteer' },
-        { personId: 10, name: 'Old Director' },
-        { personId: 30, name: 'Zed Third' },
+        { personId: 20, name: 'New Volunteer', initials: 'NV', hasPhoto: false },
+        { personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false },
+        { personId: 30, name: 'Zed Third', initials: 'ZT', hasPhoto: false },
       ],
     });
     expect(mockPut).not.toHaveBeenCalled();
@@ -202,7 +202,7 @@ describe('getKeyRoleTeam', () => {
 
     const res = await getKeyRoleTeam({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR });
 
-    expect(res).toMatchObject({ status: 'ok', onRole: [{ personId: 10, name: 'Old Director' }] });
+    expect(res).toMatchObject({ status: 'ok', onRole: [{ personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false }] });
   });
 
   it('refuses a viewer without reading Rock for the team', async () => {
@@ -256,8 +256,8 @@ describe('changeKeyRole', () => {
     expect(res).toEqual({
       status: 'saved',
       people: [
-        { personId: 10, name: 'Old Director' },
-        { personId: 20, name: 'New Volunteer' },
+        { personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false },
+        { personId: 20, name: 'New Volunteer', initials: 'NV', hasPhoto: false },
       ],
     });
     // Person 10 stays on, untouched: one write, the add.
@@ -300,7 +300,7 @@ describe('changeKeyRole', () => {
 
     const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'remove', personId: 10 });
 
-    expect(res).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer' }] });
+    expect(res).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer', initials: 'NV', hasPhoto: false }] });
     expect(writes()).toEqual([{ path: '/Attendances/ScheduledPersonRemove', body: { attendanceId: 55 } }]);
     expect(rosteredIds()).toEqual([20]);
   });
@@ -309,16 +309,16 @@ describe('changeKeyRole', () => {
     await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
     const undo = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'remove', personId: 20 });
 
-    expect(undo).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }] });
+    expect(undo).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false }] });
     expect(rosteredIds()).toEqual([10]);
   });
 
   it('writes nothing when the change is already true in Rock', async () => {
     const again = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 10 });
-    expect(again).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }], unchanged: true });
+    expect(again).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false }], unchanged: true });
 
     const gone = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'remove', personId: 20 });
-    expect(gone).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director' }], unchanged: true });
+    expect(gone).toEqual({ status: 'saved', people: [{ personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false }], unchanged: true });
     expect(mockPut).not.toHaveBeenCalled();
   });
 
@@ -496,7 +496,7 @@ describe('changeKeyRole', () => {
       });
 
       it('is its own saved change when the occurrence is created and the add is made', async () => {
-        expect(await change('add', 20)).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer' }] });
+        expect(await change('add', 20)).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer', initials: 'NV', hasPhoto: false }] });
         expect(mockPost.mock.calls).toEqual([
           ['/AttendanceOccurrences', { GroupId: DIRECTOR_GROUP, LocationId: 475, ScheduleId: 565, OccurrenceDate: '2099-12-27T00:00:00' }],
         ]);
@@ -523,7 +523,7 @@ describe('changeKeyRole', () => {
 
       it('is saved when the add reached Rock and only its answer was lost', async () => {
         failWrite(1, true);
-        expect(await change('add', 20)).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer' }], unchanged: true });
+        expect(await change('add', 20)).toEqual({ status: 'saved', people: [{ personId: 20, name: 'New Volunteer', initials: 'NV', hasPhoto: false }], unchanged: true });
       });
 
       it('is read again when Rock opens no occurrence', async () => {
@@ -543,8 +543,8 @@ describe('changeKeyRole', () => {
       expect(await change('add', 20)).toEqual({
         status: 'saved',
         people: [
-          { personId: 10, name: 'Old Director' },
-          { personId: 20, name: 'New Volunteer' },
+          { personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: false },
+          { personId: 20, name: 'New Volunteer', initials: 'NV', hasPhoto: false },
         ],
         unchanged: true,
       });

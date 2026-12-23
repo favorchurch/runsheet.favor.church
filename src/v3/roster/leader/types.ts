@@ -8,6 +8,7 @@ import type {
   PickerResult,
   TeamGrid,
 } from '@/lib/v3/roster/leader/leaderTypes';
+import type { RosterPerson } from './leaderModel';
 
 export type { LeaderScope, LeaderTeam, TeamGrid };
 
@@ -34,7 +35,7 @@ export type LeaderEditTarget =
   /** One of a member's duties in Member schedule. */
   | { kind: 'duty'; team: LeaderTeam; occurrence: GridOccurrence; position: GridPosition; occupant: GridOccupant }
   /** Assign on a date in Member schedule: the picker asks for the time, then the position. */
-  | { kind: 'member-day'; team: LeaderTeam; date: string; person: { personId: number; name: string }; occurrences: GridOccurrence[] };
+  | { kind: 'member-day'; team: LeaderTeam; date: string; person: RosterPerson; occurrences: GridOccurrence[] };
 
 export interface LeaderEditContext {
   /** The control that opened the picker, for focus return. */

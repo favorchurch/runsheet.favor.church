@@ -74,6 +74,7 @@ import {
 } from './model';
 import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
 import { DROP_TO_CANCEL, RELEASE_TO_CANCEL } from './reorder';
+import type { OnRoleSaved } from './rolePicker/useRolePicker';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
 import type { BulkControls, BulkRowOperations, WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
@@ -185,7 +186,7 @@ export interface ServiceWorkspaceProps {
   moreItems?: MenuItem[];
   /** Extra header controls owned by other features (presence, layout switch, share). */
   headerTools?: ReactNode;
-  onChangeRole?: (role: string, value: string) => void;
+  onChangeRole?: OnRoleSaved;
   roleOptions?: Readonly<Record<string, readonly string[]>>;
   /** Forces the connection state (fixtures). Defaults to the browser's. */
   offline?: boolean;

@@ -1,4 +1,5 @@
 import { isPersonColumn, RESERVED_RUNSHEET_COLUMN_KEYS } from '@/constants/runsheetColumns';
+import type { KeyRolePerson } from '@/lib/v3/keyRoles';
 import { getVitalRoleValue, parsePeopleString, VITAL_ROLES } from '@/lib/eventTeamRoster';
 import { htmlToPlainText } from '@/lib/richText';
 import { groupSchedulerUrl } from '@/lib/rockSchedulerLink';
@@ -34,7 +35,12 @@ export interface PlanRosterSource {
   linked: boolean;
   /** The Rock Schedule this service matched; with a role's team it builds the roster link. */
   scheduleId?: number | null;
-  roles: { roleTitle: string; groupId?: number; locationIds?: number[]; people: { name: string }[] }[];
+  roles: {
+    roleTitle: string;
+    groupId?: number;
+    locationIds?: number[];
+    people: { personId?: number; name: string; initials?: string; hasPhoto?: boolean }[];
+  }[];
 }
 
 export interface BuildServicePlanInput {
@@ -67,6 +73,13 @@ function roleRosterUrl(role: string, roster: PlanRosterSource | null, rockOrigin
   );
 }
 
+/** Who Rock has on a linked role, once each, as the role's value names them. */
+function rolePeople(role: string, roster: PlanRosterSource | null): KeyRolePerson[] | undefined {
+  if (keyRoleState(role, roster) !== 'linked') return undefined;
+  const people = roster?.roles.find((r) => r.roleTitle === `Roster: ${role}`)?.people ?? [];
+  return people.flatMap(({ personId, name, initials, hasPhoto }) => (personId ? [{ personId, name, initials, hasPhoto }] : []));
+}
+
 /** One roster page for this service across every team that has a linked key role. */
 function serviceRosterUrl(roster: PlanRosterSource | null, rockOrigin: string | null | undefined): string | undefined {
   if (!roster || !roster.success || !roster.rockManaged || !roster.linked || !roster.scheduleId) return undefined;
@@ -84,11 +97,13 @@ function buildKeyRoles(
     : undefined;
   return VITAL_ROLES.map((role) => {
     const rosterUrl = roleRosterUrl(role, roster, rockOrigin);
+    const people = rolePeople(role, roster);
     return {
       role,
       state: keyRoleState(role, roster),
       value: getVitalRoleValue(role, details.items, details.columns.filter((col) => !isRestrictedColumn(col)), source),
       ...(rosterUrl ? { rosterUrl } : {}),
+      ...(people?.length ? { people } : {}),
     };
   });
 }

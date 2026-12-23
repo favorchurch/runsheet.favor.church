@@ -264,7 +264,7 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
     if (!cell || candidate.blackout) return;
     const change: Change = {
       action: 'assign',
-      person: { personId: candidate.personId, name: candidate.name },
+      person: { personId: candidate.personId, name: candidate.name, initials: candidate.initials, hasPhoto: candidate.hasPhoto, photoPlace: 'picker' },
       to: placeOf(cell.position, cell.occurrence),
       others: cell.occupants.length,
     };
@@ -334,6 +334,7 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
   const { title, context } = useMemo(() => describe(step, target, occupants.length), [step, target, occupants.length]);
 
   return {
+    groupId: team.groupId,
     step,
     title,
     context,

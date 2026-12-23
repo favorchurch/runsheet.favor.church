@@ -28,6 +28,7 @@ import {
   timeLabel,
   type DateGroup,
 } from './leaderModel';
+import { TeamFace } from './photos';
 import { savingOf } from './saves/gridOps';
 import type { LeaderView } from './types';
 import type { LeaderRoster } from './useLeaderRoster';
@@ -169,6 +170,7 @@ export function LeaderWorkspace({ leader }: { leader: LeaderRoster }) {
       </div>
       {loaded && L.view === 'member' ? (
         <div className="v3-lr-options">
+          {L.team && L.person ? <TeamFace groupId={L.team.groupId} person={L.person} /> : null}
           <select
             aria-label="Member schedule"
             className="v3-inp v3-lr-who"
@@ -299,7 +301,10 @@ function GridCellView({
   const body = cell.occupants.length
     ? cell.occupants.map((o) => (
         <span key={o.attendanceId} className="v3-lr-entry">
-          <span>{o.name}</span>
+          <span className="v3-named">
+            <TeamFace groupId={L.team!.groupId} person={o} />
+            <span>{o.name}</span>
+          </span>
           <EntryStatus occupant={o} />
         </span>
       ))

@@ -9,6 +9,7 @@ import {
 } from '@heroicons/react/24/outline';
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { Button, cx } from '@/v3/ui';
+import { TeamFace } from '../photos';
 import { savingOf } from '../saves/gridOps';
 import { timeLabel } from '../leaderModel';
 import { LeaderStatus, SavingTag } from '../LeaderViews';
@@ -36,12 +37,15 @@ export function EditBody({ flow }: { flow: EditFlow }) {
 
 function Choice({
   children,
+  face,
   icon,
   trailing,
   disabled,
   onClick,
 }: {
   children: ReactNode;
+  /** Before the name: the person's picture. */
+  face?: ReactNode;
   icon: ReactNode;
   /** Beside the name, before the icon: a status. */
   trailing?: ReactNode;
@@ -50,6 +54,7 @@ function Choice({
 }) {
   return (
     <button type="button" className="v3-le-choice" disabled={disabled} onClick={onClick}>
+      {face}
       <span className="v3-le-choice-t">{children}</span>
       {trailing}
       {icon}
@@ -64,10 +69,10 @@ const Icon = {
   none: <NoSymbolIcon aria-hidden="true" className="v3-ic" />,
 };
 
-function PeopleRow({ row, onChoose }: { row: PickerRow; onChoose: () => void }) {
+function PeopleRow({ row, groupId, onChoose }: { row: PickerRow; groupId: number; onChoose: () => void }) {
   const { candidate, blocked, note } = row;
   return (
-    <Choice disabled={blocked} onClick={onChoose} icon={blocked ? Icon.none : note ? Icon.warn : Icon.next}>
+    <Choice disabled={blocked} onClick={onChoose} face={<TeamFace groupId={groupId} person={{ ...candidate, photoPlace: 'picker' }} />} icon={blocked ? Icon.none : note ? Icon.warn : Icon.next}>
       <span className={cx(blocked && 'v3-le-away')}>{candidate.name}</span>
       {candidate.roles.length ? <RoleLabel roles={candidate.roles} /> : null}
       {note ? <small className={cx('v3-le-note', `v3-le-note-${note.tone}`)}>{note.text}</small> : null}
@@ -127,13 +132,14 @@ function PickStep({ flow }: { flow: EditFlow }) {
           {occupants.map((o) =>
             // Still saving: nothing to do with it until Rock answers.
             savingOf(o) ? (
-              <Choice key={o.attendanceId} disabled onClick={() => undefined} trailing={<SavingTag />} icon={null}>
+              <Choice key={o.attendanceId} disabled onClick={() => undefined} face={<TeamFace groupId={flow.groupId} person={o} />} trailing={<SavingTag />} icon={null}>
                 {o.name}
               </Choice>
             ) : (
               <Choice
                 key={o.attendanceId}
                 onClick={() => flow.manage(subjectOf(o), o.status)}
+                face={<TeamFace groupId={flow.groupId} person={o} />}
                 trailing={<LeaderStatus status={o.status} />}
                 icon={Icon.more}
               >
@@ -188,7 +194,7 @@ function Section({ title, rows, flow }: { title: string; rows: PickerRow[]; flow
     <section aria-label={title} className="v3-le-sec">
       <h3>{title}</h3>
       {rows.map((row) => (
-        <PeopleRow key={row.candidate.personId} row={row} onChoose={() => flow.choosePerson(row.candidate)} />
+        <PeopleRow key={row.candidate.personId} row={row} groupId={flow.groupId} onChoose={() => flow.choosePerson(row.candidate)} />
       ))}
     </section>
   );

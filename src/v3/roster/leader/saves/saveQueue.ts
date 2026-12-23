@@ -11,6 +11,7 @@
 import type { LeaderTeam, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { LEAVING_SEND_MAX } from '@/lib/v3/roster/leader/write/writeRules';
 import type { LeaderWriteData, LeaderWriteFailure, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
+import { photoHint } from '../leaderModel';
 import type { AwayChange, Change, LeaderEditServices, Place } from '../edit/editTypes';
 import { newRequestId, outcomeOf, placeLine, savedMessage } from '../edit/editModel';
 import type { GridOp, ShownOccupant } from './gridOps';
@@ -137,6 +138,7 @@ const occupantAt = (change: Change, attendanceId: number, status: ShownOccupant[
   name: nameOf(change),
   status,
   declineReasonId: null,
+  ...photoHint(change.action === 'assign' ? change.person : change.subject),
 });
 
 /** How a change still on its way reads on the grid. */
