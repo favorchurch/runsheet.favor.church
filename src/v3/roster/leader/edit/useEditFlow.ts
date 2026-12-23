@@ -241,23 +241,18 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
         } else setStep({ kind: 'review', change, id, availability });
       };
       // A read that fails leaves the check to the server, which refuses a blackout and asks again for a conflict.
-      services
-        .people({
-          groupId: team.groupId,
-          locationId: to.locationId,
-          scheduleId: to.scheduleId,
-          date: to.date,
-          query: mover.name,
-        })
-        .then(
-          (answer) =>
-            settle(
-              answer.ok ? availabilityOf(answer.data, personId, change.action === 'move' ? change.subject.attendanceId : undefined) : FREE,
-            ),
-          () => settle(FREE),
-        );
+      const asked = { groupId: team.groupId, locationId: to.locationId, scheduleId: to.scheduleId, date: to.date, query: mover.name };
+      services.people({ ...asked }).then(
+        (answer) => {
+          if (!answer.ok) return settle(FREE);
+          // Changes still on their way count as the picker counts them: a place being left does not warn.
+          const result = markPeople({ ...asked, result: answer.data, readAt: 0 }, saves.pendingMarks());
+          settle(availabilityOf(result, personId, change.action === 'move' ? change.subject.attendanceId : undefined));
+        },
+        () => settle(FREE),
+      );
     },
-    [makeId, services, team.groupId],
+    [makeId, services, team.groupId, saves],
   );
 
   const choosePerson = (candidate: PickerCandidate) => {
