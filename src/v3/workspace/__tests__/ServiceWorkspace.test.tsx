@@ -646,7 +646,7 @@ describe('key roles', () => {
     const picker = screen.getByRole('dialog', { name: 'Security Lead' });
     expect(picker).toHaveTextContent('Each change saves to the Rock roster.');
     fireEvent.click(await within(picker).findByRole('button', { name: 'Liza Ramos' }));
-    await waitFor(() => expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos'));
+    await waitFor(() => expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos', [expect.objectContaining({ name: 'Liza Ramos' })]));
   });
 
   it('links "From Rock roster" and each role to Rock in a new tab', () => {

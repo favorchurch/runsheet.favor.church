@@ -48,9 +48,12 @@ beforeEach(() => {
   mockFetch.mockImplementation(async () => new Response(new Uint8Array([0xff, 0xd8]), { status: 200, headers: { 'content-type': 'image/jpeg' } }));
   globalThis.fetch = mockFetch as any;
   as(ME);
+  // The team grid's window is read from today, so today is fixed to the month of the sample world.
+  jest.useFakeTimers({ now: new Date('2026-12-14T00:00:00Z'), advanceTimers: true });
 });
 
 afterEach(() => {
+  jest.useRealTimers();
   jest.restoreAllMocks();
 });
 
@@ -149,6 +152,14 @@ describe('the shared place check', () => {
 
   it('checks the team grid once for a screen of pictures', async () => {
     const all = await Promise.all(Array.from({ length: 20 }, (_, i) => gridPhoto(url(5001, i % 2 ? ANA : BEN))));
+    expect(all.every((r) => r.status === 200)).toBe(true);
+    expect(reads('/AttendanceOccurrences')).toBe(1);
+  });
+
+  it('checks an older page of the read-only grid once too, not once per picture', async () => {
+    jest.setSystemTime(new Date('2027-06-14T00:00:00Z'));
+    const older = () => gridPhoto(new Request(`${url(5001, ANA).url}&from=2026-12-06`));
+    const all = await Promise.all(Array.from({ length: 20 }, older));
     expect(all.every((r) => r.status === 200)).toBe(true);
     expect(reads('/AttendanceOccurrences')).toBe(1);
   });

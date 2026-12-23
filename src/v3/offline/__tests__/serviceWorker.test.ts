@@ -416,6 +416,9 @@ describe('v3 service worker', () => {
   it.each([
     ['a server action (POST)', request('/services/2291', { method: 'POST', headers: { 'Next-Action': 'abc' } })],
     ['an API route', request('/api/runsheet-export/2291')],
+    ['a team grid photo', request('/api/v3/roster/photo?groupId=5001&personId=101')],
+    ['a picker photo', request('/api/v3/roster/photo/picker?groupId=5001&personId=101')],
+    ['a key role photo', request('/api/v3/keyRoles/photo?channelId=10&personId=101')],
     ['an RSC payload by header', request('/services/2291', { headers: { RSC: '1' } })],
     ['an RSC payload by query', request('/services/2291?_rsc=xyz')],
     ['a server action GET by header', request('/services/2291', { headers: { 'Next-Action': 'abc' } })],

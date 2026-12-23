@@ -186,6 +186,36 @@ describe('buildServicePlan', () => {
     });
   });
 
+  describe('key role people, for their pictures (issue 453)', () => {
+    const mo = { personId: 7, name: 'Mo Music', initials: 'MM', hasPhoto: true };
+    const roster: PlanRosterSource = {
+      success: true,
+      rockManaged: true,
+      linked: true,
+      roles: [{ roleTitle: 'Roster: Music Director', groupId: 19095, locationIds: [794], people: [mo, mo] }],
+    };
+    const peopleOf = (input: PlanRosterSource | null) => buildServicePlan({ details, canEdit: false, roster: input }).keyRoles.map((r) => [r.role, r.people]);
+
+    it('lists who Rock has on a linked role', () => {
+      expect(Object.fromEntries(peopleOf(roster))['Music Director']).toEqual([mo, mo]);
+    });
+
+    it('lists nobody for a role typed on the runsheet, or when Rock could not be read or does not roster the campus', () => {
+      expect(Object.fromEntries(peopleOf(roster))['Service Director']).toBeUndefined();
+      for (const input of [null, { ...roster, success: false }, { ...roster, rockManaged: false, linked: false }]) {
+        expect(peopleOf(input).every(([, people]) => people === undefined)).toBe(true);
+      }
+    });
+
+    it('keeps people and photo flags out of the export that shares and PDFs use', () => {
+      const built = buildServicePlan({ details, canEdit: true, roster });
+      expect(built.keyRoles.some((r) => r.people)).toBe(true);
+      const exported = toServicePlanExport(built);
+      expect(exported.keyRoles.some((r) => 'people' in r)).toBe(false);
+      expect(JSON.stringify(exported)).not.toMatch(/hasPhoto|initials|personId/);
+    });
+  });
+
   it('attaches preacher notes only when the caller is entitled', () => {
     expect(plan.preacherNotes).toEqual(notes);
     const viewerPlan = buildServicePlan({ details, canEdit: false, preacherNotes: notes, roster: null });

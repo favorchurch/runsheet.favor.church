@@ -123,6 +123,16 @@ describe('offline store', () => {
     expect(cached.activities).toEqual(plan.activities);
     expect(plan.preacherNotes).toBeDefined();
   });
+
+  it('toCachedServicePlan drops key role people and photo flags and keeps the names', () => {
+    const plan = fixturePlan({ canEdit: true });
+    const people = [{ personId: 7, name: 'Mara Santos', initials: 'MS', hasPhoto: true }];
+    plan.keyRoles = plan.keyRoles.map((role) => ({ ...role, people }));
+    const cached = toCachedServicePlan(plan);
+    expect(JSON.stringify(cached)).not.toMatch(/hasPhoto|initials|"people":\[\{"personId"/);
+    expect(cached.keyRoles.map(({ role, value }) => [role, value])).toEqual(plan.keyRoles.map(({ role, value }) => [role, value]));
+    expect(plan.keyRoles[0].people).toEqual(people);
+  });
 });
 
 describe('IndexedDB area', () => {

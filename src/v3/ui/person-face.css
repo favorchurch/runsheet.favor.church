@@ -30,3 +30,8 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+/* The Timeline's role names are underlined to show they open the picker; an inline-flex box stops the button's underline. */
+.v3 .v3-role-v .v3-named > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}

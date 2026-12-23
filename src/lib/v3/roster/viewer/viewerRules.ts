@@ -42,9 +42,13 @@ export function initialsFromName(name: string): string {
   return initialsOf({ NickName: first, LastName: rest[rest.length - 1] });
 }
 
-/** The photo route a team grid loads a person's picture from. Only ever a same-origin path. */
-export function viewerPhotoPath(groupId: number, personId: number): string {
-  return `/api/v3/roster/photo?groupId=${groupId}&personId=${personId}`;
+/**
+ * The photo route a team grid loads a person's picture from. Only ever a same-origin path. `from`
+ * is the first day of the read-only grid's window; the leader grid reads its one window and omits it.
+ */
+export function viewerPhotoPath(groupId: number, personId: number, from?: string): string {
+  const path = `/api/v3/roster/photo?groupId=${groupId}&personId=${personId}`;
+  return from ? `${path}&from=${from}` : path;
 }
 
 /** The photo route of the leader's picker: an active member of a team the signed-in person leads. */

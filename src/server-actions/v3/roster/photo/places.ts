@@ -12,6 +12,7 @@ import { findLedTeam, resolveLeaderScope } from '@/server-actions/v3/roster/lead
 import { isOnTeamGrid, readPhotoId, readPhotoIds } from '@/server-actions/v3/roster/viewer/viewerPhoto';
 import { resolveViewerTeam } from '@/server-actions/v3/roster/viewer/viewerScope';
 import { gridWindow } from '@/v3/roster/leader/leaderModel';
+import { windowEnd } from '@/v3/roster/viewer/viewerModel';
 import { photoIdAtPlace } from './placeCache';
 
 /**
@@ -25,19 +26,19 @@ const withPhoto = (people: readonly { personId: number | null; hasPhoto?: boolea
 
 /**
  * The team grid: a team the signed-in person may read, and a person on its roster grid. One read of
- * the grid answers for everyone in the dates the app draws; anyone else (older history) is asked
- * about alone, by the grid's own rule.
+ * the window on screen (`from`, or the leader grid's window) answers for everyone in it; anyone else
+ * is asked about alone, by the grid's own rule.
  */
-export function teamGridPhotoId(viewerPersonId: number, groupId: number, personId: number): Promise<number | null> {
+export function teamGridPhotoId(viewerPersonId: number, groupId: number, personId: number, from: string | null = null): Promise<number | null> {
   return photoIdAtPlace<{ team: LeaderTeam; photos: ReadonlyMap<number, number> }>(
     viewerPersonId,
-    `grid:${groupId}`,
+    `grid:${groupId}:${from ?? ''}`,
     personId,
     async () => {
       const found = await resolveViewerTeam(viewerPersonId, groupId);
       if (!found) return null;
-      const { from, to } = gridWindow(campusToday(found.team.campus));
-      const grid = await loadTeamGrid(found.team, from, to, [...found.degraded]);
+      const window = from ? { from, to: windowEnd(from) } : gridWindow(campusToday(found.team.campus));
+      const grid = await loadTeamGrid(found.team, window.from, window.to, [...found.degraded]);
       const occupants = grid.occurrences.flatMap((o) => o.cells.flatMap((c) => c.occupants));
       return { team: found.team, photos: await readPhotoIds(withPhoto(occupants)) };
     },

@@ -29,11 +29,10 @@ export function faceOf(name: string): string {
   return typeof face === 'number' ? drawnFace(face) : BROKEN_FACE;
 }
 
+const faceById = (_groupId: number, personId: number) => faceOf(PEOPLE[personId - personIdOf(0)] ?? '');
+
 /** The leader screens' photo addresses, by fixture person id. */
-export const fixtureTeamPhotos = {
-  grid: (_groupId: number, personId: number) => faceOf(PEOPLE[personId - personIdOf(0)] ?? ''),
-  picker: (_groupId: number, personId: number) => faceOf(PEOPLE[personId - personIdOf(0)] ?? ''),
-};
+export const fixtureTeamPhotos = { grid: faceById, picker: faceById };
 
 const flags = (name: string) => ({ initials: initialsFromName(name), hasPhoto: hasPhoto(name) });
 

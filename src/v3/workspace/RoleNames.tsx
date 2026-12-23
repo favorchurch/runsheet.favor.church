@@ -41,7 +41,7 @@ export function RoleNames({ role }: { role: PlanKeyRole }) {
   return (
     <>
       {people.map((person, index) => (
-        <Fragment key={person.personId ?? `${person.name}-${index}`}>
+        <Fragment key={`${person.personId ?? person.name}-${index}`}>
           {index > 0 ? ' ' : null}
           <span className="v3-named">
             <RoleFace person={person} />

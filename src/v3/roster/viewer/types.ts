@@ -21,5 +21,8 @@ export interface ViewerInitial {
   offset?: number;
 }
 
-/** Where a person's picture comes from. The app uses the signed-in photo route. */
-export type PhotoSrc = (groupId: number, personId: number) => string;
+/**
+ * Where a person's picture comes from. The app uses the signed-in photo route. `from` is the first
+ * day of the window on screen, so the server checks the pictures against that window.
+ */
+export type PhotoSrc = (groupId: number, personId: number, from?: string) => string;

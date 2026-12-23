@@ -73,8 +73,8 @@ function roleRosterUrl(role: string, roster: PlanRosterSource | null, rockOrigin
   );
 }
 
-/** Who Rock has on a linked role, once each, as the role's value names them. */
-function rolePeople(role: string, roster: PlanRosterSource | null): KeyRolePerson[] | undefined {
+/** Who Rock has on a linked role, in the order the role's value names them. */
+function peopleOnRole(role: string, roster: PlanRosterSource | null): KeyRolePerson[] | undefined {
   if (keyRoleState(role, roster) !== 'linked') return undefined;
   const people = roster?.roles.find((r) => r.roleTitle === `Roster: ${role}`)?.people ?? [];
   return people.flatMap(({ personId, name, initials, hasPhoto }) => (personId ? [{ personId, name, initials, hasPhoto }] : []));
@@ -97,7 +97,7 @@ function buildKeyRoles(
     : undefined;
   return VITAL_ROLES.map((role) => {
     const rosterUrl = roleRosterUrl(role, roster, rockOrigin);
-    const people = rolePeople(role, roster);
+    const people = peopleOnRole(role, roster);
     return {
       role,
       state: keyRoleState(role, roster),

@@ -180,13 +180,14 @@ export interface RosterPerson extends PhotoHint {
 export function rosterPeople(grid: Pick<TeamGrid, 'occurrences'> | null, members: RosterPerson[]): RosterPerson[] {
   const scheduled: ShownOccupant[] = (grid?.occurrences ?? []).flatMap((o) => o.cells.flatMap((c) => c.occupants));
   // Someone on the team grid takes their picture from it.
-  const onGrid = new Set(scheduled.filter((p) => !p.photoPlace).map((p) => p.personId));
+  const onGrid = new Map(scheduled.filter((p) => !p.photoPlace).map((p) => [p.personId, p]));
   const seen = new Set<number>();
   const out: RosterPerson[] = [];
   for (const m of members) {
     if (seen.has(m.personId)) continue;
     seen.add(m.personId);
-    out.push(onGrid.has(m.personId) ? { ...m, photoPlace: undefined } : m);
+    const there = onGrid.get(m.personId);
+    out.push(there ? { ...m, ...photoHint(there) } : m);
   }
   const guests: RosterPerson[] = [];
   for (const p of scheduled) {

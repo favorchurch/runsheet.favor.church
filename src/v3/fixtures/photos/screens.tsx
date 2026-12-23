@@ -134,7 +134,7 @@ export function PhotosGrid() {
 
 /** The picker: who is already there, team members, and a guest found by search with initials. */
 export function PhotosPicker() {
-  return <Leader view="team" search="la" />;
+  return <Leader view="team" search="es" />;
 }
 
 /** Member schedule: the chosen person with their picture. */

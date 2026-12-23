@@ -113,6 +113,19 @@ describe('photo route: allowed', () => {
     expect((await request(5001, CARA)).status).toBe(200);
   });
 
+  it('answers for a person on the grid outside the window asked for, by the grid rule', async () => {
+    const from = (date: string) => GET(new Request(`https://runsheet.test/api/v3/roster/photo?groupId=5001&personId=${ANA}&from=${date}`));
+    expect((await from('2026-12-06')).status).toBe(200);
+    expect((await from('2027-08-01')).status).toBe(200);  });
+
+  it('is 400 for a window date that is not a real day, before reading anything', async () => {
+    for (const from of ['soon', '2026-13-40', '2026-12-06T00:00', '']) {
+      const res = await GET(new Request(`https://runsheet.test/api/v3/roster/photo?groupId=5001&personId=${ANA}&from=${from}`));
+      expect(res.status).toBe(400);
+    }
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
   it('never puts the Rock key, host or photo id in what the browser gets', async () => {
     const res = await request(5001, ANA);
     const all = [...res.headers.entries()].map(([k, v]) => `${k}: ${v}`).join('\n');
