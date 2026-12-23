@@ -441,6 +441,17 @@ describe('a change that does not land', () => {
     }
   });
 
+  it('sends nothing until what it is told to wait for has settled', async () => {
+    const fake = fakeServices();
+    let go!: () => void;
+    queue.add({ team, change: removeJun(), services: fake.services, after: new Promise<void>((resolve) => (go = resolve)) });
+    await flush();
+    expect(fake.sent).toHaveLength(0);
+    go();
+    await flush();
+    expect(fake.sent).toHaveLength(1);
+  });
+
   it('counts a cell whose only person is leaving as a gap', async () => {
     const whole = grid();
     const occurrence = whole.occurrences.find((o) => o.date === DAY && o.cells.some((c) => c.occupants.length === 1 && !c.gap))!;

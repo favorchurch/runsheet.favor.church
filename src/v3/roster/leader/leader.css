@@ -502,7 +502,8 @@
 /* Changes that did not land: listed above the tab bar, on every roster view, until answered. */
 .v3 .v3-lr-fails {
   position: fixed;
-  z-index: var(--z-toast);
+  /* Over the page and the bottom nav, under the editor's sheet. */
+  z-index: calc(var(--z-scrim) - 1);
   right: var(--s3);
   bottom: var(--s3);
   width: min(calc(var(--s7) * 9), calc(100% - var(--s3) * 2));

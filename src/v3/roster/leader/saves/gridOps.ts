@@ -55,6 +55,12 @@ export function applyToCell(cell: GridCell, slot: Slot, ops: readonly GridOp[]):
       const rest = occupants.filter((o) => !sameEntry(o, op.occupant));
       rest.splice(at < 0 ? rest.length : at, 0, op.occupant);
       occupants = rest;
+    } else if (op.op === 'date' && op.date === slot.date) {
+      // For a cell on its own, as the open sheet holds it. `applyOps` replaces whole occurrences instead.
+      const read = op.occurrences
+        .find((o) => o.date === op.date && o.scheduleId === slot.scheduleId)
+        ?.cells.find((c) => c.locationId === slot.locationId);
+      if (read) occupants = read.occupants;
     }
   }
   return occupants === cell.occupants ? cell : { ...cell, occupants, gap: isGap(staying(occupants)) };

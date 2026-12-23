@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from 'react';
 import type { LeaderEditContext, LeaderEditTarget } from '../types';
+import { clockLabel } from '../../model';
 import { dayLabel, timeLabel } from '../leaderModel';
 import { EditSheet } from './EditSheet';
 import { EditBody } from './EditSteps';
@@ -34,8 +35,11 @@ function controlFor(target: LeaderEditTarget): HTMLElement | null {
   const person = target.kind === 'member-day' ? target.person.name : target.occupant.name;
   const assign = buttons.find((b) => label(b) === `Assign ${person} on ${dayLabel(day)}`) ?? null;
   if (target.kind === 'member-day') return assign;
-  const prefix = `${target.position.name}, ${target.occurrence.service}`;
-  return buttons.find((b) => label(b).startsWith(prefix) && label(b).endsWith(`Manage ${person}`)) ?? assign;
+  // Only that date and time: another week, or another service time, may hold the same duty.
+  const dayGroup = assign?.closest('.v3-lr-day');
+  const time = clockLabel(target.occurrence.startTime);
+  const prefix = `${target.position.name}, ${target.occurrence.service}${time ? ` ${time}` : ''}, `;
+  return buttons.find((b) => dayGroup?.contains(b) && label(b).startsWith(prefix) && label(b).endsWith(`Manage ${person}`)) ?? assign;
 }
 
 /**
