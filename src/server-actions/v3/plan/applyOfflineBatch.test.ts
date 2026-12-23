@@ -352,6 +352,34 @@ describe('an offline add or duplicate that only half finished, sent again', () =
     });
   });
 
+  it('makes its own activity, and leaves another request\'s unfinished one alone', async () => {
+    await stopAfterCreate(batchOf(cases[0].op));
+    const [left] = made('Prayer');
+    const unfinished = activity(left.Id);
+
+    const other = await applyOfflineBatch({
+      channelId: MNL_CHANNEL,
+      ops: [{ opId: 'op-other', kind: 'add', afterItemId: 3, title: '<p>Offering</p>' }],
+    });
+
+    const { itemId } = other.results[0].result as { itemId: number };
+    expect(itemId).not.toBe(left.Id);
+    expect(rowCount()).toBe(5);
+    expect(fakeRock.items.get(itemId)).toMatchObject({ Title: 'Offering', ForeignKey: 'v3op:op-other' });
+    expect(fakeRock.items.get(left.Id)).toMatchObject({ ForeignKey: 'v3pend:op-add' });
+    expect(activity(left.Id)).toEqual(unfinished);
+  });
+
+  it('says the source is deleted, not that a row may remain, when no earlier call made a copy', async () => {
+    await fakeRock.del('/ContentChannelItems/2');
+    fakeRock.writes = [];
+
+    const result = await applyOfflineBatch(batchOf(cases[1].op));
+
+    expect(result.results[0].result).toEqual({ status: 'failed', reason: 'not-found', error: 'This activity was deleted.' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
   it('makes no second copy, and keeps the unfinished one, when the source of an unfinished duplicate is gone', async () => {
     const batch = batchOf(cases[1].op);
     await stopAfterCreate(batch);
