@@ -67,7 +67,7 @@ describe('rockGetRosterAssignments', () => {
     expect(res.scheduleId).toBe(565);
     expect(res.isoDate).toBe('2026-09-27');
     expect(res.roles.find((r) => r.roleTitle === 'Roster: Service Director')?.people).toEqual([
-      { personId: 10, name: 'Juan Dela Cruz' },
+      { personId: 10, name: 'Juan Dela Cruz', initials: 'JD', hasPhoto: false },
     ]);
     // The ids the runsheet's Rock links are built from, with no extra Rock read.
     expect(res.roles.find((r) => r.roleTitle === 'Roster: Service Director')).toMatchObject({

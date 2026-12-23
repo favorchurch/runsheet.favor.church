@@ -3,6 +3,7 @@ import 'server-only';
 import { ROCK_ROSTER_GROUP_IDS } from '@/lib/rockRosterRoles';
 import type { RosterOccupant } from '@/lib/rockRosterSlots';
 import type { RockServiceCandidate } from '@/lib/rockServiceSchedule';
+import { initialsOf } from '@/lib/v3/roster/viewer/viewerRules';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 
 /**
@@ -136,10 +137,13 @@ export async function fetchRosterOccupants(params: {
     '/People',
     [...new Set([...personIdByAliasId.values()])],
     (batch) => orFilter('Id', batch),
-    'Id,NickName,LastName',
+    'Id,NickName,LastName,PhotoId',
   );
-  const nameByPersonId = new Map<number, string>(
-    people.map((p) => [p.Id, `${p.NickName || ''} ${p.LastName || ''}`.trim()]),
+  const personById = new Map<number, Pick<RosterOccupant, 'name' | 'initials' | 'hasPhoto'>>(
+    people.map((p) => [
+      p.Id,
+      { name: `${p.NickName || ''} ${p.LastName || ''}`.trim(), initials: initialsOf(p), hasPhoto: Number(p.PhotoId) > 0 },
+    ]),
   );
 
   const occupants: RosterOccupantWithGroup[] = [];
@@ -150,7 +154,8 @@ export async function fetchRosterOccupants(params: {
     occupants.push({
       attendanceId: a.Id,
       personId,
-      name: nameByPersonId.get(personId) || '',
+      name: '',
+      ...personById.get(personId),
       locationId: slot.locationId,
       groupId: slot.groupId,
     });

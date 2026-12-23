@@ -1,20 +1,25 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import type { GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import { useEffect, useMemo, useState } from 'react';
+import type { GridOccupant, GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import { CONFIRMATION_NOT_SENT_SAVED, WRITE_CONFLICT, WRITE_READ_FAILED, WRITE_UNCONFIRMED } from '@/lib/v3/roster/leader/write/writeMessages';
+import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/ui/campus-menu/campus-menu.css';
 import { assignment, FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond } from '../../fixtureData';
+import { fixtureTeamPhotos, photoFlags, withPhotoReads } from '../../photoFixtures/sample';
 import '../../roster.css';
 import { RosterScreen } from '../../RosterScreen';
 import { fixtureGrid, fixtureScope, LEADER_TODAY, LEADER_USER, personIdOf, PRODUCTION } from '../fixtureData';
 import '../leader.css';
 import { useLeaderEditing } from '../LeaderWorkspace';
+import { TeamPhotosContext } from '../photos';
+import { createSaveQueue, HOLD_MS } from '../saves/saveQueue';
 import type { LeaderEditTarget, LeaderInitial } from '../types';
 import './edit.css';
 import { destinationsFor, placeOf, subjectOf } from './editModel';
-import type { Change } from './editTypes';
+import type { Change, LeaderEditServices } from './editTypes';
 import { createFixtureStore, type FixtureStore } from './fixtureServices';
 import type { Step } from './useEditFlow';
 
@@ -128,6 +133,41 @@ interface Setup {
   place?: Parameters<FixtureStore['place']>[0][];
   refuseFirstWrite?: boolean;
   open?: { target: LeaderEditTarget; step?: Step; query?: string };
+  /** `Infinity` keeps a held add held, for pictures. */
+  holdMs?: number;
+  /** Every write waits for ever: what is sent stays saving. */
+  stall?: boolean;
+  /** The reads carry initials and photo flags, answered by the drawn sample faces (issue 453). */
+  photos?: boolean;
+  /** How long this fake Rock takes to answer. */
+  delayMs?: number;
+  /** Changes made before anything is tapped. `answer`: what Rock says to that one, when it is an add. */
+  preload?: { change: Change; hold?: boolean; answer?: LeaderWriteFailure }[];
+}
+
+/** Services whose Rock gives this answer to an add, and cannot be read back. */
+const answering = (services: LeaderEditServices, answer: LeaderWriteFailure): LeaderEditServices => ({
+  ...services,
+  assign: () => Promise.resolve(answer),
+  grid: () => Promise.resolve({ ok: false, kind: 'read-failed', error: WRITE_READ_FAILED }),
+});
+
+/** The fixture store's reads and writes, slowed or never answering. */
+function slowed(services: LeaderEditServices, { stall, delayMs }: Setup): LeaderEditServices {
+  if (!stall && !delayMs) return services;
+  const later = <A, R>(call: (input: A) => Promise<R>) => {
+    return (input: A) => new Promise<R>((resolve) => setTimeout(() => resolve(call(input)), delayMs));
+  };
+  const write = <A, R>(call: (input: A) => Promise<R>) => (stall ? () => new Promise<R>(() => undefined) : later(call));
+  return {
+    grid: stall ? services.grid : later(services.grid),
+    people: stall ? services.people : later(services.people),
+    assign: write(services.assign),
+    remove: write(services.remove),
+    move: write(services.move),
+    resend: write(services.resend),
+    markAccepted: write(services.markAccepted),
+  };
 }
 
 /** The leader Roster with the editor wired in, on the sample Production team. */
@@ -137,12 +177,21 @@ function EditScreen({ setup }: { setup: Setup }) {
       refuseFirstWrite: setup.refuseFirstWrite,
     });
     for (const placed of setup.place ?? []) created.place(placed);
-    return created;
+    return { ...created, services: slowed(setup.photos ? withPhotoReads(created.services) : created.services, setup) };
   });
+  // Each fixture has its own queue, so nothing carries over from one render to the next.
+  const [saves] = useState(() => createSaveQueue({ holdMs: setup.holdMs ?? HOLD_MS }));
+  useEffect(() => {
+    // The queue ignores a change it already holds, so running twice adds nothing.
+    for (const { change, hold, answer } of setup.preload ?? []) {
+      saves.add({ team: PRODUCTION, change, services: answer ? answering(store.services, answer) : store.services, hold });
+    }
+  }, [saves, store, setup.preload]);
   const editing = useLeaderEditing({
     services: store.services,
     online: setup.online,
     initial: setup.open,
+    saves,
   });
   // Stable across the editor's own renders: a new scope or data object would restart the leader views.
   const stable = useMemo(
@@ -170,6 +219,7 @@ function EditScreen({ setup }: { setup: Setup }) {
           homeCampus: 'MNL',
           today: LEADER_TODAY,
           initial,
+          saves,
         }}
       />
       {editing.sheet}
@@ -178,7 +228,12 @@ function EditScreen({ setup }: { setup: Setup }) {
 }
 
 const screen = (setup: Setup) => {
-  const Fixture = () => <EditScreen setup={setup} />;
+  const Fixture = () => (
+    // Asked only for a person flagged as having a photo, so it does nothing without `photos`.
+    <TeamPhotosContext.Provider value={fixtureTeamPhotos}>
+      <EditScreen setup={setup} />
+    </TeamPhotosContext.Provider>
+  );
   return Fixture;
 };
 
@@ -315,35 +370,112 @@ const addMigs: Change = {
   to: camera1.place,
   others: camera1.occupants.length,
 };
-/** saving: waiting for Rock, the roster behind unchanged. */
+const addTo = (person: { personId: number; name: string }, position: string): Change => {
+  const { place, occupants } = cellOn(position);
+  return { action: 'assign', person, to: place, others: occupants.length };
+};
+
+/** saving: Bea is on the way to Rock; Migs is still held, with Undo. Both are frozen for pictures. */
 export const WriteSaving = screen({
-  open: {
-    target: cellTarget('Camera 1'),
-    step: {
-      kind: 'saving',
-      change: addMigs,
-      id: 'fixture-saving',
-      override: false,
-    },
-  },
+  stall: true,
+  holdMs: Infinity,
+  preload: [
+    { change: addTo({ personId: personIdOf(0), name: 'Bea Villanueva' }, 'Camera 1') },
+    { change: addTo(MIGS, 'Camera 2'), hold: true },
+  ],
 });
-/** refused: context kept, with Try again and Close. */
+/** refused: the name is out again and the message stays, with Try again. */
 export const WriteRefused = screen({
-  open: {
-    target: cellTarget('Camera 1'),
-    step: {
-      kind: 'failed',
-      change: addMigs,
-      id: 'fixture-refused',
-      override: false,
-      outcome: {
-        kind: 'retry',
-        title: 'Rock refused this change',
-        message: 'Rock couldn’t save this change. Nothing changed.',
+  refuseFirstWrite: true,
+  preload: [{ change: addMigs }],
+});
+/* Changes that take someone out of a cell, frozen on their way: they stay there, marked leaving. */
+/** As the sheet takes it from a grid that was read with photo flags. */
+const pictured = (occupant: GridOccupant) => subjectOf({ ...occupant, ...photoFlags(occupant.name) });
+const removeCarlo: Change = { action: 'remove', subject: pictured(carlo.occupant), at: carlo.at };
+const moveJun: Change = { action: 'move', subject: pictured(jun.occupant), from: jun.at, to: cellOn('Camera 2').place };
+const juns11 = dutyOn('Director', 'Jun', '11:30');
+
+/** removing: Carlo is on the way out of Camera 1. */
+export const Removing = screen({ photos: true, stall: true, preload: [{ change: removeCarlo }] });
+/** moving: Jun is leaving Camera 1 and joining Camera 2. */
+export const Moving = screen({ photos: true, stall: true, preload: [{ change: moveJun }] });
+/** Member schedule for Jun: that move, and a removal from Director at 11:30 AM. */
+export const MemberLeaving = screen({
+  view: 'member',
+  personId: jun.occupant.personId as number,
+  photos: true,
+  stall: true,
+  preload: [{ change: moveJun }, { change: { action: 'remove', subject: pictured(juns11.occupant), at: juns11.at } }],
+});
+
+/** saving, Member schedule: Migs has one duty on the way to Rock and one still held, with Undo. */
+export const MemberSaving = screen({
+  view: 'member',
+  personId: MIGS.personId,
+  stall: true,
+  holdMs: Infinity,
+  preload: [
+    { change: addTo(MIGS, 'Camera 2') },
+    { change: { action: 'assign', person: MIGS, to: cellOn('Camera 1', '11:30').place, others: 0 }, hold: true },
+  ],
+});
+
+const person = (index: number, name: string) => ({ personId: personIdOf(index), name });
+
+/** Four changes that did not land, or may not have: each way a failure is answered, listed together. */
+export const WriteFailures = screen({
+  preload: [
+    {
+      change: addTo(MIGS, 'Camera 2'),
+      answer: {
+        ok: false,
+        kind: 'refused',
+        call: 'PUT /Attendances/ScheduledPersonAddPending',
+        status: 403,
+        error: 'Rock refused PUT /Attendances/ScheduledPersonAddPending. Message the app’s admin.',
       },
     },
-  },
+    {
+      change: addTo(person(4, 'Paolo Reyes'), 'Screens'),
+      answer: {
+        ok: false,
+        kind: 'conflict',
+        error: WRITE_CONFLICT,
+        conflicts: [
+          {
+            attendanceId: 990001,
+            sameService: false,
+            sameTeam: false,
+            team: 'Kids check-in',
+            role: '',
+            service: 'Kids Sunday AM',
+            campus: PRODUCTION.campus,
+            date: DAY,
+            startTime: '09:00',
+            endTime: null,
+            status: 'confirmed',
+          },
+        ],
+      },
+    },
+    { change: addTo(person(5, 'Ana Lopez'), 'Camera 1'), answer: { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED } },
+    {
+      change: addTo(person(0, 'Bea Villanueva'), 'Camera 2'),
+      answer: {
+        ok: false,
+        kind: 'confirmation-not-sent',
+        reason: 'failed',
+        call: 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+        error: CONFIRMATION_NOT_SENT_SAVED,
+        saved: { action: 'assign', attendanceId: 990002, personId: personIdOf(0), status: 'needs-response' },
+      },
+    },
+  ],
 });
+
+/** A live grid whose Rock takes two seconds, for adding three people in a row. */
+export const ThreeInARow = screen({ delayMs: 2000 });
 /** offline: nothing can be saved and nothing is queued. */
 export const WriteOffline = screen({
   online: false,

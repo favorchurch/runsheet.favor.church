@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { CampusClock } from '@/lib/runsheetLiveProgress';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
-import type { ServicePlan } from '@/lib/v3/plan/types';
+import type { PlanKeyRole, ServicePlan } from '@/lib/v3/plan/types';
 import {
   addActivity,
   deleteActivity,
@@ -29,6 +29,7 @@ import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type
 import type { GlobalViewerTime } from './globalTime';
 import { connectKeyRoleSource } from './rolePicker/connected';
 import { KeyRoleSourceContext } from './rolePicker/source';
+import type { OnRoleSaved } from './rolePicker/useRolePicker';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
@@ -238,17 +239,15 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   // Issue 301: the role picker reads each role's Rock team and saves through the key-role actions. A
   // saved role shows at once and stays until the reloaded plan brings it.
   const roleSource = useMemo(() => connectKeyRoleSource(channelId), [channelId]);
-  const [savedRoles, setSavedRoles] = useState<{ plan: ServicePlan; values: Record<string, string> } | null>(null);
+  const [savedRoles, setSavedRoles] = useState<{ plan: ServicePlan; roles: Record<string, Pick<PlanKeyRole, 'value' | 'people'>> } | null>(null);
   const shownPlan = useMemo<ServicePlan>(
     () =>
-      savedRoles?.plan === plan
-        ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, value: savedRoles.values[role.role] ?? role.value })) }
-        : plan,
+      savedRoles?.plan === plan ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, ...savedRoles.roles[role.role] })) } : plan,
     [plan, savedRoles],
   );
-  const onChangeRole = useCallback(
-    (role: string, value: string) => {
-      setSavedRoles((was) => ({ plan, values: { ...(was?.plan === plan ? was.values : {}), [role]: value } }));
+  const onChangeRole = useCallback<OnRoleSaved>(
+    (role, value, people) => {
+      setSavedRoles((was) => ({ plan, roles: { ...(was?.plan === plan ? was.roles : {}), [role]: { value, people } } }));
       router.refresh();
     },
     [plan, router],

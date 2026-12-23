@@ -26,14 +26,17 @@ import { refusalFailure, type WriteContext } from '@/server-actions/v3/roster/le
 export async function runAssign(ctx: WriteContext, req: AssignRequest): Promise<LeaderWriteResult<AssignResult>> {
   const { team } = ctx;
   const slot = { locationId: req.locationId, scheduleId: req.scheduleId, date: req.date };
-  const gate = serviceGate(await loadTeamStructure(team, ctx.notices), ctx.today, slot, false);
+  // None of these depends on another, so they are read together and judged in the same order as before.
+  const [structure, person, aliasIds, cell] = await Promise.all([
+    loadTeamStructure(team, ctx.notices),
+    readActivePerson(req.personId),
+    readAliasIds(req.personId),
+    readCell(team.groupId, slot),
+  ]);
+  const gate = serviceGate(structure, ctx.today, slot, false);
   if (!gate.ok) return gate.failure;
-
-  if (!(await readActivePerson(req.personId))) return { ok: false, kind: 'not-found', error: WRITE_PERSON_NOT_FOUND };
-  const aliasIds = await readAliasIds(req.personId);
+  if (!person) return { ok: false, kind: 'not-found', error: WRITE_PERSON_NOT_FOUND };
   const aliasSet = new Set(aliasIds);
-
-  const cell = await readCell(team.groupId, slot);
   const held = standingOf(cell.attendances, aliasSet);
   if (held && held.status !== 'declined') {
     return { ok: false, kind: 'duplicate', error: WRITE_DUPLICATE, attendanceId: held.attendanceId, status: held.status };
@@ -43,7 +46,6 @@ export async function runAssign(ctx: WriteContext, req: AssignRequest): Promise<
   const unavailable = availabilityFailure(availability, req.overrideConflicts);
   if (unavailable) return unavailable;
 
-  ctx.touched();
   let writeFailed = false;
   try {
     const occurrenceId = cell.occurrenceIds[0] ?? (await openOccurrence({ groupId: team.groupId, ...slot }));

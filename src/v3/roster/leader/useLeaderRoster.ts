@@ -18,6 +18,10 @@ import {
   type DateGroup,
   type RosterPerson,
 } from './leaderModel';
+import { appSaves } from './saves/appSaves';
+import { applyOps } from './saves/gridOps';
+import type { SaveQueue } from './saves/saveQueue';
+import { useSaves } from './saves/SaveStatus';
 import type { LeaderInitial, LeaderLoaders, LeaderScope, LeaderTeam, LeaderView, OnLeaderEdit } from './types';
 
 export type GridState =
@@ -38,7 +42,14 @@ export interface UseLeaderRosterInput {
   homeCampus?: RunsheetCampusCode | null;
   onEdit?: OnLeaderEdit;
   initial?: LeaderInitial;
+  /** Changes on their way to Rock, laid over every grid read here. */
+  saves?: SaveQueue;
+  /** When the page was read. A later one means the grid is due again. */
+  version?: string;
 }
+
+/** A grid as read, with how many of the team's changes had finished when the read started. */
+type ReadState = Exclude<GridState, { status: 'ready' }> | { status: 'ready'; grid: TeamGrid; since: number };
 
 const peopleKey = (groupId: number, date: string, query: string) => `${groupId}|${date}|${query}`;
 
@@ -55,7 +66,8 @@ const NO_TEAMS: LeaderTeam[] = [];
  * team grid each view draws from. It lives above the views, so switching between My roster, Team
  * grid and Member schedule keeps the team, date and grid already read.
  */
-export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onEdit, initial = {} }: UseLeaderRosterInput) {
+export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onEdit, initial = {}, saves = appSaves, version }: UseLeaderRosterInput) {
+  const snapshot = useSaves(saves);
   const active = Boolean(scope && loaders && scope.isLeader && scope.teams.length > 0);
   const span = useMemo(() => gridWindow(today), [today]);
   const [view, setView] = useState<LeaderView>(initial.view ?? 'mine');
@@ -70,43 +82,72 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
   const [past, setPast] = useState(initial.past ?? false);
   const [edit, setEdit] = useState(initial.edit ?? false);
   const [chosenPerson, setChosenPerson] = useState<number | null>(initial.personId ?? null);
-  const [grids, setGrids] = useState<Record<number, GridState>>({});
+  const [grids, setGrids] = useState<Record<number, ReadState>>({});
   const [people, setPeople] = useState<Record<string, PeopleState>>({});
   const requests = useRef<Record<number, number>>({});
+  /** The page version each team's grid was last asked for under. */
+  const askedUnder = useRef<Record<number, string | undefined>>({});
   const asked = useRef(new Set<string>());
   const peopleRequests = useRef<Record<string, number>>({});
 
   const team: LeaderTeam | null = teams.find((t) => t.groupId === groupId) ?? null;
 
+  /**
+   * Reads a team's grid. One already on screen stays there while it is read again, and a read that
+   * a save finished after is older than what is shown, so it is dropped.
+   */
   const loadGrid = useCallback(
     (id: number) => {
       const request = (requests.current[id] ?? 0) + 1;
       requests.current[id] = request;
-      setGrids((g) => ({ ...g, [id]: { status: 'loading' } }));
-      const settle = (state: GridState) => {
+      askedUnder.current[id] = version;
+      const since = saves.seq(id);
+      setGrids((g) => (g[id]?.status === 'ready' ? g : { ...g, [id]: { status: 'loading' } }));
+      const settle = (state: ReadState) => {
         // A slower, older read never replaces a newer one.
-        if (requests.current[id] === request) setGrids((g) => ({ ...g, [id]: state }));
+        if (requests.current[id] !== request) return;
+        const finishedSince = saves.seq(id) !== since;
+        setGrids((g) => {
+          if (g[id]?.status !== 'ready') return { ...g, [id]: state };
+          if (state.status === 'ready') return finishedSince ? g : { ...g, [id]: state };
+          // A failed read leaves the roster up; a refusal does not.
+          return state.status === 'error' && state.refused ? { ...g, [id]: state } : g;
+        });
       };
       if (!loaders) return;
       loaders.grid({ groupId: id, ...span }).then(
         (result) =>
           settle(
             result.ok
-              ? { status: 'ready', grid: result.data }
+              ? { status: 'ready', grid: result.data, since }
               : { status: 'error', refused: result.kind === 'refused' ? { call: result.call } : null },
           ),
         () => settle({ status: 'error', refused: null }),
       );
     },
-    [loaders, span],
+    [loaders, span, saves, version],
   );
 
   useEffect(() => {
-    if (active && groupId !== null && view !== 'mine' && !grids[groupId]) loadGrid(groupId);
-  }, [active, groupId, view, grids, loadGrid]);
+    if (!active || groupId === null || view === 'mine') return;
+    if (!grids[groupId] || askedUnder.current[groupId] !== version) loadGrid(groupId);
+  }, [active, groupId, view, grids, version, loadGrid]);
 
-  const gridState: GridState | null = groupId === null ? null : (grids[groupId] ?? { status: 'loading' });
-  const grid = gridState?.status === 'ready' ? gridState.grid : null;
+  // Leaving a team, by its picker, the campus switch or Back, sends what was held for it.
+  const shownGroup = useRef(groupId);
+  useEffect(() => {
+    if (shownGroup.current !== null && shownGroup.current !== groupId) saves.endHolds();
+    shownGroup.current = groupId;
+  }, [groupId, saves]);
+
+  const read = groupId === null ? null : (grids[groupId] ?? { status: 'loading' as const });
+  const grid = useMemo(
+    () => (read?.status === 'ready' ? applyOps(read.grid, saves.opsFor(read.grid.team.groupId, read.since)) : null),
+    // The queue's snapshot moves whenever what it lays over a grid changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [read?.status === 'ready' ? read.grid : null, saves, snapshot],
+  );
+  const gridState: GridState | null = read === null ? null : read.status === 'ready' ? { status: 'ready', grid: grid as TeamGrid } : read;
 
   const dates = useMemo(() => (grid ? serviceDates(grid) : []), [grid]);
   const options = useMemo(() => startOptions(dates, today), [dates, today]);
@@ -231,6 +272,7 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     grid,
     retry: reload,
     reload,
+    undo: (key: number) => saves.undo(key),
     options,
     start,
     setStart: (date: string) => {

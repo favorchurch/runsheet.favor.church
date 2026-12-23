@@ -7,6 +7,9 @@
 export interface KeyRolePerson {
   personId: number;
   name: string;
+  initials?: string;
+  /** Rock holds a profile photo for this person. The picture comes from the signed-in photo route. */
+  hasPhoto?: boolean;
 }
 
 /** Shown, word for word, whenever Rock did not apply a change and nothing about the role moved. */

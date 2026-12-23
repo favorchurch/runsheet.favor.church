@@ -103,7 +103,8 @@ describe('assignLeaderPerson', () => {
     expect((result as any).data.attendanceId).toBe(added.Id);
     // Ana, Ben and Cara are still in the cell, exactly as they were.
     expect(attendancesExcept(db, [added.Id])).toEqual(before);
-    expect(revalidate).toHaveBeenCalledWith('/roster');
+    // A save re-renders no page: the client updates the cells it changed.
+    expect(revalidate).not.toHaveBeenCalled();
   });
 
   it('opens the Group Scheduler slot when the service has none that day, then asks', async () => {
@@ -291,7 +292,8 @@ describe('removeLeaderAssignment', () => {
     expect(rock.writes.calls[0].params).toEqual({ attendanceId: ana.Id });
     expect(assignmentStatus(rowOf(db, 9001, ANA))).toBeNull();
     expect(attendancesExcept(db, [ana.Id])).toEqual(before);
-    expect(revalidate).toHaveBeenCalledWith('/roster');
+    // A save re-renders no page: the client updates the cells it changed.
+    expect(revalidate).not.toHaveBeenCalled();
   });
 
   it('removes a declined entry, which stays until a leader removes it', async () => {

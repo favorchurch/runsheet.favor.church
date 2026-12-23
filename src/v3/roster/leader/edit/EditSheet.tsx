@@ -7,19 +7,16 @@ import { useOverlayHistory } from '@/v3/ui/overlayHistory';
 
 /**
  * The editor's modal: a bottom sheet under 720 (460 wide at most, 90dvh high, title and close pinned),
- * a centred dialog from 720. Focus moves in on every step, Tab stays inside, Escape closes. Closing
- * is refused while a change is being saved.
+ * a centred dialog from 720. Focus moves in on every step, Tab stays inside, Escape closes.
  */
 export function EditSheet({
   title,
   context,
-  busy,
   onClose,
   children,
 }: {
   title: ReactNode;
   context: ReactNode;
-  busy: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -28,10 +25,8 @@ export function EditSheet({
   const heading = useRef<HTMLHeadingElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
-  // Issue 342: the phone's Back closes the sheet, except while a change is being saved.
-  useOverlayHistory(true, () => closeRef.current(), { canClose: () => !busyRef.current });
+  // Issue 342: the phone's Back closes the sheet.
+  useOverlayHistory(true, () => closeRef.current());
 
   // Each step names itself: the title takes focus so a screen reader reads where it is.
   useEffect(() => {
@@ -44,7 +39,7 @@ export function EditSheet({
       if (!el) return;
       if (event.key === 'Escape') {
         event.preventDefault();
-        if (!busyRef.current) closeRef.current();
+        closeRef.current();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -75,15 +70,15 @@ export function EditSheet({
       <div
         className="v3-le-frame"
         onClick={(event) => {
-          if (event.target === event.currentTarget && !busy) onClose();
+          if (event.target === event.currentTarget) onClose();
         }}
       >
-        <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} aria-busy={busy || undefined} className="v3-le-sheet">
+        <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className="v3-le-sheet">
           <div className="v3-le-h">
             <h2 id={titleId} ref={heading} tabIndex={-1}>
               {title}
             </h2>
-            {busy ? null : <IconButton label="Close" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={onClose} />}
+            <IconButton label="Close" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} onClick={onClose} />
           </div>
           <div className="v3-le-b">
             <p className="v3-le-ctx">{context}</p>

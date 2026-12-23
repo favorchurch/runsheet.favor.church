@@ -10,6 +10,7 @@ import {
 import { mergeRosterOccupants } from '@/lib/rockRosterSlots';
 import { matchRockSchedule } from '@/lib/rockServiceSchedule';
 import { personName } from '@/lib/v3/roster/leader/leaderRules';
+import { initialsOf } from '@/lib/v3/roster/viewer/viewerRules';
 import type { KeyRoleFailure, KeyRolePerson } from '@/lib/v3/keyRoles';
 import {
   fetchRosterOccupants,
@@ -91,7 +92,7 @@ export async function readRolePeople(linkage: RoleLinkage): Promise<KeyRolePerso
 
   const people = new Map<number, KeyRolePerson>();
   for (const o of mergeRosterOccupants(occupants, linkage.locationIds)) {
-    if (!people.has(o.personId)) people.set(o.personId, { personId: o.personId, name: o.name });
+    if (!people.has(o.personId)) people.set(o.personId, { personId: o.personId, name: o.name, initials: o.initials, hasPhoto: o.hasPhoto });
   }
   return [...people.values()];
 }
@@ -112,7 +113,7 @@ export async function readTeamMembers(role: RockRosterRole): Promise<KeyRolePers
   const people = await readByIds(
     '/People',
     memberships.map((m) => Number(m.PersonId)),
-    'Id,NickName,FirstName,LastName',
+    'Id,NickName,FirstName,LastName,PhotoId',
     { extraFilter: ACTIVE_PERSON, noCache: true },
   );
   const byId = new Map<number, KeyRolePerson>();
@@ -120,7 +121,7 @@ export async function readTeamMembers(role: RockRosterRole): Promise<KeyRolePers
     const personId = Number(row.Id);
     const name = personName(row);
     if (Number.isInteger(personId) && personId > 0 && name && !byId.has(personId)) {
-      byId.set(personId, { personId, name });
+      byId.set(personId, { personId, name, initials: initialsOf(row), hasPhoto: Number(row.PhotoId) > 0 });
     }
   }
   return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name) || a.personId - b.personId);

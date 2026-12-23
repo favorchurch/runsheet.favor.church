@@ -69,7 +69,7 @@ export function ViewerWorkspace({ viewer: V, photoSrc = viewerPhotoPath }: { vie
         <p>{emptyWindowNote(V.team.name, V.from)}</p>
       </div>
     );
-  } else if (grid) board = <ViewerMatrix viewer={V} grid={grid} groupId={V.team.groupId} photoSrc={photoSrc} />;
+  } else if (grid) board = <ViewerMatrix viewer={V} grid={grid} groupId={V.team.groupId} photoSrc={(groupId, personId) => photoSrc(groupId, personId, V.from)} />;
 
   const offline = !V.online;
   return (

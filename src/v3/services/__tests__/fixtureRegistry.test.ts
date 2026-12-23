@@ -28,6 +28,7 @@ import { u318Fixtures } from '@/v3/offline/fixtures';
 import { keyRoleFixtures } from '@/v3/workspace/fixtures/keyRoles';
 import { keyRolesStripFixtures } from '@/v3/workspace/fixtures/keyRolesStrip';
 import { bridgeFixtures } from '@/v3/fixtures/bridge';
+import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -63,6 +64,7 @@ describe('fixture registry', () => {
     keyRoleFixtures,
     keyRolesStripFixtures,
     bridgeFixtures,
+    photoFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
@@ -110,7 +112,7 @@ describe('fixture registry', () => {
   });
 
   it('serves the leader editor renders the visual gate captures', () => {
-    expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused', 'RL-quick-picker', 'RL-quick-actions', 'RL-team-editing', 'RL-member-editing', 'RL-member-blackout', 'RL-independent']));
+    expect(Object.keys(rosterLeaderEditFixtures)).toEqual(expect.arrayContaining(['RL-picker', 'RL-picker-warning', 'RL-actions', 'RL-move', 'RL-saving', 'RL-write-refused', 'RL-quick-picker', 'RL-quick-actions', 'RL-team-editing', 'RL-member-editing', 'RL-member-blackout', 'RL-independent', 'FR-saving-member', 'FR-failures', 'FR-removing', 'FR-moving', 'FR-leaving-member']));
     for (const [id, screen] of Object.entries(rosterLeaderEditFixtures)) expect(fixtureRegistry[id]).toBe(screen);
   });
 

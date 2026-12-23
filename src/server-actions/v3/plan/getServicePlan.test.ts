@@ -82,6 +82,7 @@ describe('getServicePlan', () => {
       role: 'Service Director',
       state: 'linked',
       value: 'Dee Director',
+      people: [{ personId: 1, name: 'Dee Director' }],
       rosterUrl: 'https://rock-preview.favor.church/GroupScheduler/19100?ScheduleIds=565&LocationIds=475',
     });
     expect(result.plan.rosterUrl).toBe('https://rock-preview.favor.church/GroupScheduler/19100?ScheduleIds=565');

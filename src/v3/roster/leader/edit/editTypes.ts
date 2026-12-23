@@ -1,4 +1,6 @@
 import type { GridOccurrence, GridPosition, PickerCandidate } from '@/lib/v3/roster/leader/leaderTypes';
+import type { LeaderWriteAction, LeaderWriteData, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
+import type { PhotoHint } from '../leaderModel';
 import type { LeaderLoaders } from '../types';
 import type {
   assignLeaderPerson,
@@ -20,6 +22,21 @@ export interface LeaderEditServices {
   move: typeof moveLeaderAssignment;
   resend: typeof resendLeaderConfirmation;
   markAccepted: typeof markLeaderAssignmentAccepted;
+  /**
+   * Sends changes a leaving page had not sent yet in one request that outlives it, and answers
+   * with one result each. Without it (fixtures) they are sent one at a time like any other.
+   */
+  sendAway?(changes: AwayChange[]): Promise<(LeaderWriteResult<LeaderWriteData> | null)[]>;
+}
+
+/** One unsent change as it travels in such a request. */
+export interface AwayChange {
+  action: LeaderWriteAction;
+  request: object;
+  /** An earlier change to the same person or cell is still unanswered. */
+  follows?: true;
+  /** That earlier change is a removal whose row Rock would give to this one: the entry to see gone first. */
+  awaits?: { groupId: number; attendanceId: number; date: string };
 }
 
 /** One position at one service: where an assignment sits or is going. */
@@ -31,9 +48,12 @@ export interface Place {
   startTime: string | null;
   /** Campus-local `YYYY-MM-DD`. */
   date: string;
+  /** With the zone, what the clash rules need to mark a person's other services. */
+  endTime?: string | null;
+  timeZone?: string;
 }
 
-export interface Person {
+export interface Person extends PhotoHint {
   personId: number;
   name: string;
 }

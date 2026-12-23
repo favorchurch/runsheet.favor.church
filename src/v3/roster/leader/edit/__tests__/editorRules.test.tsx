@@ -10,14 +10,20 @@ import { fixtureScope, personIdOf, PRODUCTION } from '../../fixtureData';
 import { useLeaderEditing } from '../../LeaderWorkspace';
 import type { LeaderEditTarget, LeaderInitial } from '../../types';
 import { cellTarget, dayTarget, DAY, dutyTarget, occurrenceAt, renderEditor, sampleGrid } from '../__fixtures__/harness';
+import { appSaves } from '../../saves/appSaves';
 import { destinationsFor, placeOf } from '../editModel';
-import { LeaderEditor } from '../LeaderEditor';
 import { createFixtureStore } from '../fixtureServices';
+
+// The sheet's own history step is covered in historyStep.test.ts.
+jest.mock('../historyStep', () => ({ sheetClosed: () => undefined }));
 
 const settle = () => act(async () => undefined);
 
 // Issue 358: the Roster tab lives in the address, so every test starts on a plain /roster.
-beforeEach(() => window.history.replaceState(null, '', '/roster'));
+beforeEach(() => {
+  window.history.replaceState(null, '', '/roster');
+  appSaves.reset();
+});
 const button = (name: string | RegExp) => screen.getByRole('button', { name });
 const click = async (name: string | RegExp) => {
   fireEvent.click(button(name));
@@ -120,49 +126,38 @@ describe('Move destinations', () => {
 });
 
 describe('retrying', () => {
-  it('after a lost answer asks again under the same id, and tells the leader the change may have been saved', async () => {
+  it('after a lost answer reads that date again, says the change may not be there, and asks again under the same id', async () => {
     const store = createFixtureStore();
     const assign = jest.fn().mockRejectedValueOnce(new Error('network')).mockImplementation(store.services.assign);
-    renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
+    const { spies } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    expect(screen.getByRole('alert')).toHaveTextContent('may have been saved');
+    expect(spies.grid).toHaveBeenCalledWith({ groupId: 1, from: DAY, to: DAY });
+    expect(screen.getByRole('alert')).toHaveTextContent('We did not hear back from Rock. Rock does not show this change.');
     await click('Try again');
     expect(assign).toHaveBeenCalledTimes(2);
     expect(idOf(assign.mock.calls[1])).toBe(idOf(assign.mock.calls[0]));
-  });
-
-  it('after a lost answer reads the roster again when the leader closes instead', async () => {
-    const store = createFixtureStore();
-    const assign = jest.fn().mockRejectedValue(new Error('network'));
-    const { onDone } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
-    await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
-    const [, close] = screen.getAllByRole('button', { name: 'Close' });
-    fireEvent.click(close);
-    expect(onDone).toHaveBeenCalledWith({ reload: true });
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it.each([
     ['write-failed', 'Rock did not accept the change. Nothing changed.'],
     ['read-failed', 'Could not read from Rock, so nothing was changed. Try again.'],
-  ] as const)('after %s asks again under the same id and leaves the roster alone when closed', async (kind, error) => {
+  ] as const)('after %s asks again under the same id', async (kind, error) => {
     const store = createFixtureStore();
     const assign = jest.fn().mockResolvedValueOnce({ ok: false, kind, error }).mockImplementation(store.services.assign);
-    const { onDone } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
+    const { saves } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
+    expect(screen.getByRole('alert')).toHaveTextContent(error);
     await click('Try again');
     expect(idOf(assign.mock.calls[1])).toBe(idOf(assign.mock.calls[0]));
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ reload: true, message: expect.any(String) }));
+    expect(saves.getSnapshot().saved?.text).toBe('Migs Fernandez added. Pending until they respond.');
   });
 
-  it('keeps the override, and the same id, when "Assign anyway" is refused and tried again', async () => {
-    const store = createFixtureStore({ refuseFirstWrite: true });
-    const { spies } = renderEditor(cellTarget('Screens'), { services: store.services });
+  it('keeps the override, and the same id, when "Assign anyway" fails and is tried again', async () => {
+    const { spies } = renderEditor(cellTarget('Screens'));
+    spies.assign.mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
     await settle();
     await click('Paolo Reyes Conflict · Kids check-in at 9AM');
     await click('Assign anyway');
@@ -198,7 +193,6 @@ describe('an unsent confirmation', () => {
     const view = renderEditor(cellTarget('Camera 2'), { services: { ...services, assign } });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
     return { ...view, assign };
   }
 
@@ -210,30 +204,29 @@ describe('an unsent confirmation', () => {
       data: { action: 'resend', attendanceId: 4242, status: 'needs-response', confirmation: 'sent' },
     });
     await click('Resend confirmation');
+    expect(spies.resend.mock.calls[0][0]).toMatchObject({ attendanceId: 4242 });
     expect(idOf(spies.resend.mock.calls[0])).not.toBe(idOf(assign.mock.calls[0]));
   });
 
-  it('reads the roster again on Close and on Escape, because the assignment was saved', async () => {
-    const closed = await toUnsent();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
-    expect(closed.onDone).toHaveBeenLastCalledWith({ reload: true });
-    closed.unmount();
-    const escaped = await toUnsent();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(escaped.onDone).toHaveBeenLastCalledWith({ reload: true });
+  it('keeps the saved person on the grid, and says they were not asked', async () => {
+    const { saves } = await toUnsent();
+    expect(screen.getByRole('alert')).toHaveTextContent('Saved, not confirmed');
+    expect(screen.getByRole('alert')).toHaveTextContent('Use Resend to ask them again.');
+    expect(saves.opsFor(1, 0)).toEqual([
+      expect.objectContaining({ op: 'put', occupant: expect.objectContaining({ attendanceId: 4242, name: 'Migs Fernandez' }) }),
+    ]);
   });
 
-  it('still reads the roster again when the resend then fails and the leader closes', async () => {
-    const { spies, onDone } = await toUnsent();
+  it('lists a resend that then fails, with Try again', async () => {
+    const { spies } = await toUnsent();
     spies.resend.mockResolvedValueOnce({
       ok: false,
       kind: 'read-failed',
       error: 'Could not read from Rock, so nothing was changed. Try again.',
     });
     await click('Resend confirmation');
-    expect(screen.getByRole('dialog', { name: 'Couldn’t reach Rock' })).toBeInTheDocument();
-    fireEvent.click(screen.getAllByRole('button', { name: 'Close' })[1]);
-    expect(onDone).toHaveBeenCalledWith({ reload: true });
+    expect(screen.getByRole('alert')).toHaveTextContent('Confirmation not sent');
+    expect(button('Try again')).toBeEnabled();
   });
 });
 
@@ -271,24 +264,12 @@ describe('availability at the review', () => {
 });
 
 describe('offline', () => {
-  const editor = (props: { online: boolean }, view: ReturnType<typeof renderEditor>, target: LeaderEditTarget) => (
-    <LeaderEditor
-      target={target}
-      context={{ origin: null, reload: view.reload }}
-      services={view.services}
-      onDone={view.onDone}
-      {...props}
-    />
-  );
-
   it('stops Try again once the connection is gone', async () => {
-    const target = cellTarget('Camera 2');
-    const store = createFixtureStore({ refuseFirstWrite: true });
-    const view = renderEditor(target, { services: store.services });
+    const view = renderEditor(cellTarget('Camera 2'));
+    view.spies.assign.mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    view.rerender(editor({ online: false }, view, target));
+    view.setOnline(false);
     expect(button('Try again')).toBeDisabled();
     fireEvent.click(button('Try again'));
     await settle();
@@ -296,14 +277,12 @@ describe('offline', () => {
   });
 
   it('stops Resend confirmation once the connection is gone', async () => {
-    const target = cellTarget('Camera 2');
     const store = createFixtureStore();
     const assign = jest.fn().mockResolvedValue(UNSENT);
-    const view = renderEditor(target, { services: { ...store.services, assign } });
+    const view = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    view.rerender(editor({ online: false }, view, target));
+    view.setOnline(false);
     expect(button('Resend confirmation')).toBeDisabled();
     expect(view.spies.resend).not.toHaveBeenCalled();
   });
@@ -340,34 +319,11 @@ describe('offline', () => {
 });
 
 describe('leaving', () => {
-  it('closes on a click outside the dialog, but not while a change is being saved', async () => {
-    const store = createFixtureStore();
-    const assign = jest.fn().mockImplementation(() => new Promise(() => undefined));
-    const { container, onDone } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
-    await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
-    fireEvent.click(container.querySelector('.v3-le-frame') as Element);
-    expect(onDone).not.toHaveBeenCalled();
-  });
-
-  it('closes on a click outside the dialog when nothing is being saved', async () => {
+  it('closes on a click outside the dialog', async () => {
     const { container, onDone } = renderEditor(cellTarget('Camera 2'));
     await settle();
     fireEvent.click(container.querySelector('.v3-le-frame') as Element);
-    expect(onDone).toHaveBeenCalledWith({ reload: false });
-  });
-
-  it('ignores Escape while saving even when the sheet’s own guard is all that stands', async () => {
-    const store = createFixtureStore();
-    const gate = deferred<never>();
-    const assign = jest.fn().mockReturnValue(gate.promise);
-    const { onDone } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
-    await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onDone).not.toHaveBeenCalled();
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -394,9 +350,7 @@ describe('the people list while a search is still being read', () => {
   it('makes no claim about an empty team or no matches until Rock has answered for what is typed now', async () => {
     const store = createFixtureStore();
     const late = deferred<Awaited<ReturnType<typeof store.services.people>>>();
-    const people = jest
-      .fn()
-      .mockImplementation((input) => (input.query === '' && people.mock.calls.length > 2 ? late.promise : store.services.people(input)));
+    const people = jest.fn().mockImplementation((input) => (input.query === 'zz' ? late.promise : store.services.people(input)));
     renderEditor(cellTarget('Camera 2'), { services: { ...store.services, people } });
     await settle();
     const box = screen.getByRole('searchbox');
@@ -405,39 +359,57 @@ describe('the people list while a search is still being read', () => {
       jest.advanceTimersByTime(300);
     });
     expect(screen.getByText('No matches. Try another name.')).toBeInTheDocument();
-    fireEvent.change(box, { target: { value: '' } });
-    await settle();
+    fireEvent.change(box, { target: { value: 'zz' } });
+    await act(async () => {
+      jest.advanceTimersByTime(300);
+    });
     expect(screen.queryByText('No matches. Try another name.')).not.toBeInTheDocument();
     expect(screen.queryByText('This team has no one else to list.')).not.toBeInTheDocument();
     expect(screen.getByRole('status', { name: 'Loading people' })).toBeInTheDocument();
   });
 });
 
-describe('focus when the opening control is replaced after the editor has gone', () => {
+describe('focus when the opening control is gone as the editor closes', () => {
   const NAME = 'Edit Camera 2, Sun 20 Dec, Sunday AM 9AM';
 
-  it('waits for the new control and focuses it, even though the old one was still on screen when the editor closed', async () => {
+  it('focuses the control that now stands for the same cell', async () => {
     const origin = document.createElement('button');
-    origin.setAttribute('aria-label', `${NAME}, Open`);
-    document.body.append(origin);
-    let unmountEditor = () => {};
-    const view = renderEditor(cellTarget('Camera 2'), { context: { origin, reload: jest.fn() }, onDone: () => unmountEditor() });
-    // The editor goes first; Rock's answer replaces the cell afterwards.
-    unmountEditor = view.unmount;
-    await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
-    expect(origin).toBeInTheDocument();
-    origin.remove();
     const next = document.createElement('button');
     next.setAttribute('aria-label', `${NAME}, Migs Fernandez, Pending`);
     document.body.append(next);
-    await waitFor(() => expect(next).toHaveFocus());
+    renderEditor(cellTarget('Camera 2'), { context: { origin, reload: jest.fn() } });
+    await settle();
+    await click('Migs Fernandez');
+    expect(next).toHaveFocus();
     next.remove();
   });
 });
 
-describe('focus after the roster is read again', () => {
+describe('focus when a duty’s row is gone as the editor closes', () => {
+  it('stays on that date and time, whatever else holds the same position', async () => {
+    const day = (...names: string[]) => {
+      const group = Object.assign(document.createElement('div'), { className: 'v3-lr-day' });
+      const buttons = names.map((name) => {
+        const button = document.createElement('button');
+        button.setAttribute('aria-label', name);
+        return group.appendChild(button);
+      });
+      document.body.append(group);
+      return { group, buttons };
+    };
+    const duty = (time: string) => `Camera 1, Sunday AM ${time}, Pending. Manage Jun Dela Cruz`;
+    const other = day('Assign Jun Dela Cruz on Sun 13 Dec', duty('9AM'));
+    const same = day('Assign Jun Dela Cruz on Sun 20 Dec', duty('11:30AM'));
+    const view = renderEditor(dutyTarget('Camera 1', 'Jun'));
+    await settle();
+    view.unmount();
+    expect(same.buttons[0]).toHaveFocus();
+    other.group.remove();
+    same.group.remove();
+  });
+});
+
+describe('focus after a change from Member schedule', () => {
   const DATA = { state: 'ready', assignments: volunteerAssignments() } as const;
   const SCOPE = { ok: true, data: fixtureScope([PRODUCTION]) } as const;
 
@@ -480,9 +452,11 @@ describe('focus after the roster is read again', () => {
     await click('Sunday AM · 11:30AM');
     fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
     await settle();
-    fireEvent.click(button(/^Assign( anyway)?$/));
+    // With a conflict the override is asked for; without one there is no "Assign?" and the sheet has gone.
+    const anyway = screen.queryByRole('button', { name: 'Assign anyway' });
+    if (anyway) fireEvent.click(anyway);
     await settle();
-    expect(origin).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: 'Assign Migs Fernandez on Sun 20 Dec' })).toHaveFocus());
   });
 

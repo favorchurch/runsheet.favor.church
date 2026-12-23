@@ -18,11 +18,13 @@ import type {
   PickerResult,
   PickerSource,
 } from '@/lib/v3/roster/leader/leaderTypes';
+import { initialsOf } from '@/lib/v3/roster/viewer/viewerRules';
 import { scheduleClock, scheduleFromRow, scheduleRunsOn, type ScheduleRecord } from '@/lib/v3/roster/leader/scheduleDates';
 import { addIsoDays, campusTimeZone, isoDatePart } from '@/lib/v3/roster/rosterModel';
 import { readAll, readByIds, readSoft, rockRead } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { loadTeamStructure } from '@/server-actions/v3/roster/leader/read/teamStructure';
 import { resolveGroupCampuses } from '@/server-actions/v3/roster/leader/scope/groupCampus';
+import { photoIdsFrom } from '@/server-actions/v3/roster/viewer/viewerPhoto';
 
 /** The most team members and guests one search lists. A longer match list asks the leader to narrow the search. */
 export const MEMBER_LIMIT = 60;
@@ -34,6 +36,8 @@ const GUEST_MAX_WORDS = 3;
 const ROCK_RECORD_STATUS_ACTIVE = 3;
 /** Name and campus only. No email, phone or address is ever selected. */
 const PERSON_SELECT = 'Id,NickName,FirstName,LastName,PrimaryCampusId';
+/** Team members only: whether they have a profile photo. A guest is never asked about. */
+const MEMBER_SELECT = `${PERSON_SELECT},PhotoId`;
 const ACTIVE_PERSON = `(RecordStatusValueId eq ${ROCK_RECORD_STATUS_ACTIVE} or RecordStatusValueId eq null) and IsDeceased eq false`;
 
 interface Person {
@@ -43,6 +47,9 @@ interface Person {
   searchText: string;
   campus: PickerCandidate['campus'];
   source: PickerSource;
+  initials: string;
+  /** Always false for a guest: a search never says who has a photo. */
+  hasPhoto: boolean;
 }
 
 const escapeOData = (value: string) => value.replace(/'/g, "''");
@@ -52,17 +59,30 @@ function toPerson(row: any, source: PickerSource): Person | null {
   const name = personName(row);
   if (!Number.isInteger(personId) || personId <= 0 || !name) return null;
   const searchText = [row.NickName, row.FirstName, row.LastName].filter(Boolean).join(' ');
-  return { personId, name, searchText, campus: campusFromRockId(row.PrimaryCampusId), source };
+  const hasPhoto = source === 'team-member' && Number(row.PhotoId) > 0;
+  return { personId, name, searchText, campus: campusFromRockId(row.PrimaryCampusId), source, initials: initialsOf(row), hasPhoto };
+}
+
+/** The team's active memberships, and the Rock rows of the people in them who are active and alive. */
+async function readActiveMembers(team: LeaderTeam): Promise<{ members: any[]; rows: any[] }> {
+  const members = await readAll('/GroupMembers', { filter: `GroupId eq ${team.groupId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,PersonId,GroupRoleId' }, true);
+  const rows = await readByIds('/People', members.map((m) => Number(m.PersonId)), MEMBER_SELECT, { extraFilter: ACTIVE_PERSON });
+  return { members, rows };
+}
+
+/** The photo id of each of the team's listable members who has one, for the picker's photo route. */
+export async function readMemberPhotoIds(team: LeaderTeam): Promise<Map<number, number>> {
+  const { members, rows } = await readActiveMembers(team);
+  return photoIdsFrom(rows, new Set(members.map((m) => Number(m.PersonId))));
 }
 
 async function readTeamMembers(
   team: LeaderTeam,
   query: string,
 ): Promise<{ people: Person[]; matchedIds: Set<number>; roleIds: Map<number, Set<number>>; truncated: boolean }> {
-  const members = await readAll('/GroupMembers', { filter: `GroupId eq ${team.groupId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,PersonId,GroupRoleId' }, true);
+  const { members, rows } = await readActiveMembers(team);
   const roleIds = new Map<number, Set<number>>();
   for (const m of members) roleIds.set(Number(m.PersonId), (roleIds.get(Number(m.PersonId)) ?? new Set()).add(Number(m.GroupRoleId)));
-  const rows = await readByIds('/People', members.map((m) => Number(m.PersonId)), PERSON_SELECT, { extraFilter: ACTIVE_PERSON });
   const people = rows
     .map((row) => toPerson(row, 'team-member'))
     .filter((p): p is Person => p !== null && nameMatches(p.searchText, query))
@@ -217,6 +237,8 @@ export async function loadPicker(
       name: person.name,
       campus: person.campus,
       source: person.source,
+      initials: person.initials,
+      hasPhoto: person.hasPhoto,
       roles: roleNames.get(person.personId) ?? [],
       blackout,
       unassignable: blackout !== null || alreadyAssigned,

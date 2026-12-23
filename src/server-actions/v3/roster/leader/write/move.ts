@@ -36,12 +36,11 @@ const describe = (error: unknown) => (error instanceof Error ? error.message.sli
  */
 export async function runMove(ctx: WriteContext, req: MoveRequest): Promise<LeaderWriteResult<MoveResult>> {
   const { team } = ctx;
-  const from = await loadAssignment(team.groupId, req.attendanceId);
+  const [from, structure] = await Promise.all([loadAssignment(team.groupId, req.attendanceId), loadTeamStructure(team, ctx.notices)]);
   if (!from) return { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND };
   // The move stays on the assignment's own day. A request that names another day is refused whole.
   if (req.date !== from.date) return { ok: false, kind: 'invalid', error: WRITE_CROSS_DAY };
 
-  const structure = await loadTeamStructure(team, ctx.notices);
   const origin = serviceGate(structure, ctx.today, from, true);
   if (!origin.ok) return origin.failure;
   const to = { locationId: req.toLocationId, scheduleId: req.toScheduleId, date: from.date };
@@ -55,9 +54,8 @@ export async function runMove(ctx: WriteContext, req: MoveRequest): Promise<Lead
   if (to.locationId === from.locationId && to.scheduleId === from.scheduleId) return { ok: false, kind: 'invalid', error: WRITE_SAME_CELL };
 
   const personId = from.personId;
-  const aliasIds = await readAliasIds(personId);
+  const [aliasIds, targetCell] = await Promise.all([readAliasIds(personId), readCell(team.groupId, to)]);
   const aliasSet = new Set(aliasIds);
-  const targetCell = await readCell(team.groupId, to);
   const held = standingOf(targetCell.attendances, aliasSet);
   if (held && held.status !== 'declined') {
     return { ok: false, kind: 'duplicate', error: WRITE_DUPLICATE, attendanceId: held.attendanceId, status: held.status };
@@ -73,7 +71,6 @@ export async function runMove(ctx: WriteContext, req: MoveRequest): Promise<Lead
   if (unavailable) return unavailable;
 
   // Half one: add the new assignment.
-  ctx.touched();
   let addError: unknown = null;
   try {
     const occurrenceId = targetCell.occurrenceIds[0] ?? (await openOccurrence({ groupId: team.groupId, ...to }));
