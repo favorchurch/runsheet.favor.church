@@ -50,6 +50,7 @@ const bare = (node: Element) => node.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '
 function flagged(now: Flag, node: ReactElement) {
   if (now === 'no-provider') return node;
   // Loaded on use, so without the feature the tests here fail one by one instead of the file not loading.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { RsvpLinkProvider } = require('../RsvpLinkContext') as typeof import('../RsvpLinkContext');
   return (
     <RsvpLinkProvider teamUrl={now === null ? null : BASE} now={now ?? NOW}>
@@ -144,6 +145,7 @@ describe('the link on the service page', () => {
 
   it('judges today by the clock when no moment is given', () => {
     jest.useFakeTimers({ now: NOW });
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
     const { RsvpLinkProvider } = require('../RsvpLinkContext') as typeof import('../RsvpLinkContext');
     for (const [name, count] of [[MNL, 2], ['MNL Crowne // December 12, 2026 // 9AM', 0]] as const) {
       render(
