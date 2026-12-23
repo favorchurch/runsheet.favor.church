@@ -297,6 +297,43 @@ describe('leaving', () => {
     expect(queue.seq(team.groupId)).toBe(9);
   });
 
+  it('reads a date again for one request only after the request before it is settled', async () => {
+    const fake = fakeServices({ away: true });
+    fake.services.sendAway!.mockImplementation(async (changes) => changes.map(() => null) as never);
+    const reads: (() => void)[] = [];
+    fake.services.grid.mockImplementation(
+      () => new Promise((resolve) => reads.push(() => resolve({ ok: true, data: grid() } as never))),
+    );
+    for (let i = 0; i < 9; i++) tap(fake, single(i));
+    window.dispatchEvent(new Event('pagehide'));
+    await flush();
+    // Both requests are lost, yet only the first change of the first one is being read back.
+    expect(reads).toHaveLength(1);
+    for (let i = 0; i < 9; i++) {
+      reads[i]();
+      await flush();
+      await flush();
+    }
+    expect(reads).toHaveLength(9);
+    expect(queue.getSnapshot().items).toEqual([]);
+  });
+
+  it('names the removal in flight that a change back into the same cell has to wait for', async () => {
+    const fake = fakeServices({ away: true });
+    const jun = removeJun();
+    if (jun.action !== 'remove') throw new Error('not a remove');
+    confirm(fake, jun);
+    await flush();
+    const back = { personId: jun.subject.personId as number, name: jun.subject.name };
+    tap(fake, add(back, 'Camera 1'));
+    tap(fake, add(back, 'Screens'));
+    window.dispatchEvent(new Event('pagehide'));
+    expect(requests(fake)[0].map((c) => c.awaits)).toEqual([
+      { groupId: team.groupId, attendanceId: jun.subject.attendanceId, date: DAY },
+      undefined,
+    ]);
+  });
+
   it('says a change may have been saved when the leaving request is lost and Rock cannot be read', async () => {
     const fake = fakeServices({ away: true });
     fake.services.sendAway!.mockImplementation(async () => Promise.reject(new Error('gone')));

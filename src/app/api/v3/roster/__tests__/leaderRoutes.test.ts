@@ -175,6 +175,53 @@ describe('POST /api/v3/roster/send', () => {
       expect(assign).toHaveBeenCalledTimes(1);
     });
 
+    const two = [behind[0], { action: 'remove', request: { clientRequestId: 'c' }, follows: true }];
+
+    it('is finished, retries and all, before the next marked one is written', async () => {
+      const order: string[] = [];
+      assign.mockImplementation(async () => {
+        order.push('assign');
+        return order.length === 1 ? { ok: false, kind: 'duplicate' } : { ok: true };
+      });
+      remove.mockImplementation(async () => {
+        order.push('remove');
+        return { ok: true };
+      });
+      await sendThrough({ changes: two });
+      expect(order).toEqual(['assign', 'assign', 'remove']);
+    });
+
+    it('shares one short window with the other marked ones, each still written', async () => {
+      assign.mockResolvedValue({ ok: false, kind: 'duplicate' });
+      remove.mockResolvedValue({ ok: false, kind: 'stale' });
+      let done = false;
+      const response = send(post({ changes: two })).then((r) => {
+        done = true;
+        return r;
+      });
+      await jest.advanceTimersByTimeAsync(22_000);
+      expect(done).toBe(true);
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect((await (await response).json()).results).toHaveLength(2);
+    });
+
+    it('is not waited for past the request’s own time, after slow writes before it', async () => {
+      remove.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve({ ok: true }), 45_000)));
+      assign.mockResolvedValue({ ok: false, kind: 'duplicate' });
+      await sendThrough({ changes: behind });
+      expect(assign).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits for the removal it follows to show in the leader’s own grid read', async () => {
+      const grid = (ids: number[]) => ({ ok: true, data: { occurrences: [{ cells: [{ occupants: ids.map((attendanceId) => ({ attendanceId })) }] }] } });
+      readGrid.mockResolvedValueOnce(grid([9])).mockResolvedValueOnce({ ok: false, kind: 'read-failed' }).mockResolvedValue(grid([8]));
+      const awaits = { groupId: 1, attendanceId: 9, date: '2026-12-20' };
+      await sendThrough({ changes: [{ ...behind[0], awaits }] });
+      expect(readGrid.mock.calls).toEqual(Array(3).fill([{ groupId: 1, from: '2026-12-20', to: '2026-12-20' }]));
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign.mock.invocationCallOrder[0]).toBeGreaterThan(readGrid.mock.invocationCallOrder[2]);
+    });
+
     it('is the only kind asked again', async () => {
       remove.mockResolvedValue({ ok: false, kind: 'stale' });
       await sendThrough({ changes: behind });

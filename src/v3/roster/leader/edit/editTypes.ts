@@ -34,6 +34,8 @@ export interface AwayChange {
   request: object;
   /** An earlier change to the same person or cell is still unanswered. */
   follows?: true;
+  /** That earlier change is a removal whose row Rock would give to this one: the entry to see gone first. */
+  awaits?: { groupId: number; attendanceId: number; date: string };
 }
 
 /** One position at one service: where an assignment sits or is going. */

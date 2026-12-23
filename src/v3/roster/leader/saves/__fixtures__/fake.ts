@@ -1,7 +1,7 @@
 import type { LeaderWriteData, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
 import { fixtureGrid, personIdOf, PRODUCTION } from '../../fixtureData';
 import { placeOf, subjectOf } from '../../edit/editModel';
-import type { Change } from '../../edit/editTypes';
+import type { AwayChange, Change } from '../../edit/editTypes';
 import type { SaveServices } from '../saveQueue';
 
 export const DAY = '2026-12-20';
@@ -72,7 +72,7 @@ export function fakeServices({ away = false }: { away?: boolean } = {}) {
     markAccepted: write('mark-accepted'),
     ...(away
       ? {
-          sendAway: jest.fn(async (changes: { action: string; request: object; follows?: boolean }[]) => {
+          sendAway: jest.fn(async (changes: AwayChange[]) => {
             for (const change of changes) note('away', change.action, change.request, change.follows);
             return changes.map((c) => saved(c.action as LeaderWriteData['action']));
           }),

@@ -18,7 +18,7 @@ import { markPeople, peopleKey, type MarkChange, type PeopleEntry, type PeopleKe
 
 export const HOLD_MS = 5000;
 /** How many changes a leaving request holds, so that it ends well inside the route's time limit. */
-export const LEAVING_BATCH = 8;
+const LEAVING_BATCH = 8;
 
 export type SaveServices = Pick<LeaderEditServices, 'grid' | 'assign' | 'remove' | 'move' | 'resend' | 'markAccepted' | 'sendAway'>;
 
@@ -91,12 +91,13 @@ export const nameOf = (change: Change) => (change.action === 'assign' ? change.p
 const placeOfChange = (change: Change): Place => (change.action === 'assign' || change.action === 'move' ? change.to : change.at);
 const placesOf = (change: Change): Place[] => (change.action === 'move' ? [change.from, change.to] : [placeOfChange(change)]);
 
+const cellKey = (p: Place) => `cell:${p.locationId}:${p.scheduleId}:${p.date}`;
 /** What two changes must not share for one to be sent ahead of the other. */
 function keysOf(change: Change): string[] {
   const person = personIdOf(change);
   return [
     ...(person === null ? [] : [`person:${person}`]),
-    ...placesOf(change).map((p) => `cell:${p.locationId}:${p.scheduleId}:${p.date}`),
+    ...placesOf(change).map(cellKey),
   ];
 }
 const sameRequest = (a: Change, b: Change) => a.action === b.action && nameOf(a) === nameOf(b) && keysOf(a).join() === keysOf(b).join();
@@ -251,6 +252,19 @@ function followersOf(away: SaveItem[], unfinished: SaveItem[]): Set<number> {
 }
 
 /**
+ * A removal still unanswered that takes this person out of the cell this change puts them in. Rock
+ * keeps one row for both, so the change is not refused, and the removal landing later would undo it.
+ */
+function removalBefore(change: Change, unfinished: SaveItem[]): AwayChange['awaits'] {
+  if (change.action !== 'assign' && change.action !== 'move') return undefined;
+  for (const { team, change: earlier } of unfinished) {
+    if (earlier.action !== 'remove' || personIdOf(earlier) !== personIdOf(change) || cellKey(earlier.at) !== cellKey(change.to)) continue;
+    return { groupId: team.groupId, attendanceId: earlier.subject.attendanceId, date: earlier.at.date };
+  }
+  return undefined;
+}
+
+/**
  * The requests a leaving page makes. Changes sharing a person or a cell stay in one, in the order
  * made, even past LEAVING_BATCH. A chain past what the route takes is cut, and `followers` gains its
  * later parts: the part before them may not have landed.
@@ -281,11 +295,17 @@ function leavingRequests(away: SaveItem[], followers: Set<number>): SaveItem[][]
   return requests;
 }
 
+/** A change as it travels in a leaving request, saying what it follows. */
+function leavingChange(item: SaveItem, followers: Set<number>, unfinished: SaveItem[]): AwayChange {
+  if (!followers.has(item.key)) return requestOf(item);
+  const awaits = removalBefore(item.change, unfinished);
+  return { ...requestOf(item), follows: true, ...(awaits ? { awaits } : {}) };
+}
+
 /** Starts one leaving request at once. A request that fails is no answer for each of its changes. */
-function sendLeaving(send: NonNullable<SaveServices['sendAway']>, batch: SaveItem[], followers: Set<number>): Promise<Answer[]> {
+function sendLeaving(send: NonNullable<SaveServices['sendAway']>, batch: SaveItem[], changes: AwayChange[]): Promise<Answer[]> {
   const lost = () => batch.map(() => null);
   try {
-    const changes = batch.map((item) => ({ ...requestOf(item), ...(followers.has(item.key) ? { follows: true as const } : {}) }));
     return send(changes).then((results) => batch.map((_, i) => results[i] ?? null), lost);
   } catch {
     return Promise.resolve(lost());
@@ -418,12 +438,16 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     const away = items.filter((i) => i.phase !== 'sending' && i.services.sendAway);
     if (away.length) {
       for (const item of away) stopTimer(item.key);
-      const followers = followersOf(away, items.filter((i) => i.phase === 'sending'));
+      const unfinished = items.filter((i) => i.phase === 'sending');
+      const followers = followersOf(away, unfinished);
       const keys = new Set(away.map((i) => i.key));
       items = items.map((i) => (keys.has(i.key) ? { ...i, phase: 'sending' } : i));
       const send = away[0].services.sendAway as NonNullable<SaveServices['sendAway']>;
       // Nothing is awaited here, so every request is started while the page is still here.
-      const requests = leavingRequests(away, followers).map((batch) => ({ batch, answered: sendLeaving(send, batch, followers) }));
+      const requests = leavingRequests(away, followers).map((batch) => {
+        const changes = batch.map((item) => leavingChange(item, followers, unfinished));
+        return { batch, answered: sendLeaving(send, batch, changes) };
+      });
       sending += requests.length;
       emit();
       // Answers are applied one request at a time, so that a date read again is never older than what is already shown.

@@ -48,12 +48,13 @@ afterEach(() => {
 });
 
 describe('leaving while a save is in flight', () => {
-  it('ends with a person who was being removed, and was tapped back in, rostered once', async () => {
+  // Rock refuses the add while a live entry stands, but not while a declined one does.
+  it.each(['confirmed', 'declined'] as const)('ends with a %s person who was being removed, and was tapped back in, rostered once', async (state) => {
     const db = leaderWorld();
-    const held = seedBobby(db);
+    const held = seedBobby(db, state);
     const occurrence = db.AttendanceOccurrences.find((o) => o.Id === held.OccurrenceId)!;
     const { writes } = installRock(db, mocks);
-    // Rock is slow to take the removal: it lands only after the add has reached Rock and been refused.
+    // Rock is slow to take the removal: it lands only after the add has reached the server.
     let land!: () => void;
     const landed = new Promise<void>((resolve) => (land = resolve));
     mocks.put.mockImplementation(async (path: string, body?: unknown) => {
@@ -74,13 +75,14 @@ describe('leaving while a save is in flight', () => {
     };
 
     const added: unknown[] = [];
+    let response: Promise<Response> | undefined;
     let answered!: Promise<unknown>;
     const services = {
       remove: removeLeaderAssignment,
       assign: assignLeaderPerson,
       grid: async () => ({ ok: false, kind: 'read-failed', error: 'x' }),
       sendAway: (changes: unknown[]) => {
-        const response = send(
+        response = send(
           new Request('https://app.example/api/v3/roster/send', {
             method: 'POST',
             headers: { host: 'app.example', origin: 'https://app.example' },
@@ -95,10 +97,11 @@ describe('leaving while a save is in flight', () => {
         return answered;
       },
     } as unknown as SaveServices;
-    let asksBeforeItLanded = 0;
+    let writtenBeforeItLanded = -1;
+    let sentBeforeItLanded = false;
     setTimeout(() => {
-      // Only the add reads who the person is: these are its asks, all refused so far.
-      asksBeforeItLanded = mocks.get.mock.calls.filter(([path]) => path === '/People').length;
+      sentBeforeItLanded = response !== undefined;
+      writtenBeforeItLanded = mocks.put.mock.calls.filter(([path]) => path === '/Attendances/ScheduledPersonAddPending').length;
       land();
     }, 1_500);
 
@@ -115,7 +118,8 @@ describe('leaving while a save is in flight', () => {
     const live = db.Attendances.filter(
       (a) => a.PersonAliasId === BOBBY * 10 && a.OccurrenceId === held.OccurrenceId && (a.RequestedToAttend || a.ScheduledToAttend),
     );
-    expect(asksBeforeItLanded).toBeGreaterThan(0);
+    expect(sentBeforeItLanded).toBe(true);
+    expect(writtenBeforeItLanded).toBe(0);
     expect(live).toHaveLength(1);
     expect(added).toEqual([expect.objectContaining({ ok: true })]);
     const sentTo = (path: string) => mocks.put.mock.calls.filter(([p]) => p === path).length;
