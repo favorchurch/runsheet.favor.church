@@ -433,3 +433,35 @@ describe('when the screen is short of height', () => {
     expect(css).toMatch(/\.v3-ws-bulk tr\[data-kr-jump\] > \* \{\s*box-shadow:/);
   });
 });
+
+describe('the separator dot in the footer', () => {
+  const css = fs.readFileSync(path.join(__dirname, '../workspace.css'), 'utf8');
+
+  /** Lays the footer out with its second part on the line below the first, or both on one line. */
+  function layOut(secondOnNextLine: boolean) {
+    return jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const second = this.tagName === 'SPAN' && (this.textContent ?? '').startsWith('Huddle');
+      const top = second && secondOnNextLine ? 40 : 0;
+      return { x: 0, y: top, top, bottom: top + 20, left: 0, right: 200, width: 200, height: 20, toJSON: () => ({}) } as DOMRect;
+    });
+  }
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it('hides the dot when the footer wraps, so it is never left alone at a line end or start', () => {
+    layOut(true);
+    const { container } = render(strip({ initialOpen: true }));
+    expect(container.querySelector('.v3-kr-foot')).toHaveAttribute('data-kr-wrapped');
+  });
+
+  it('keeps the dot showing while both parts share a line', () => {
+    layOut(false);
+    const { container } = render(strip({ initialOpen: true }));
+    expect(container.querySelector('.v3-kr-foot')).not.toHaveAttribute('data-kr-wrapped');
+    expect(container.querySelector('.v3-kr-sep')).toBeInTheDocument();
+  });
+
+  it('hides the dot with a rule keyed on the footer attribute', () => {
+    expect(css).toMatch(/\.v3 \.v3-kr-foot\[data-kr-wrapped\] \.v3-kr-sep \{\s*display: none;/);
+  });
+});

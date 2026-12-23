@@ -34,6 +34,17 @@ export const PEOPLE = [
 ];
 export const personIdOf = (index: number) => 101 + index;
 
+/** Team roles by `PEOPLE` index, shown for team members only. Anyone not listed has none. */
+const MEMBER_ROLES: Record<number, string[]> = {
+  0: ['Team Leader'],
+  1: ['Member'],
+  2: ['Captain'],
+  3: ['Unit Head', 'Documentation and Maintenance Team Leader', 'Captain'],
+  5: ['Captain', 'Member'],
+  7: ['Team Leader', 'Member'],
+  8: ['Member'],
+};
+
 /**
  * The leader views' today: Monday 14 December, the day after My roster's Sunday 13 December, so
  * Past opens on Sun 13 Dec as in the stamped past.png while My roster still marks 13 Dec Today.
@@ -143,6 +154,7 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
         name,
         campus: team.campus,
         source: members.includes(i) ? 'team-member' : 'guest',
+        roles: members.includes(i) ? (MEMBER_ROLES[i] ?? []) : [],
         blackout,
         unassignable: blackout !== null,
         unassignableReason: blackout ? 'blackout' : null,

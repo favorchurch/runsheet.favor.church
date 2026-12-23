@@ -758,3 +758,66 @@ describe('request ids', () => {
     expect(ids[0]).toMatch(CLIENT_REQUEST_ID);
   });
 });
+
+describe('team roles under each name', () => {
+  const row = (name: RegExp) => within(results()).getByRole('button', { name });
+  const roleOf = (el: HTMLElement) => el.querySelector('.v3-le-role');
+  const words = (el: HTMLElement) => [...(roleOf(el)?.querySelectorAll('span') ?? [])].map((s) => s.textContent);
+
+  const open = async () => {
+    renderEditor(cellTarget('Camera 2'));
+    await settle();
+  };
+
+  it('shows one role after the name, as part of the row’s accessible name', async () => {
+    await open();
+    const bea = row(/^Bea Villanueva Team Leader/);
+    expect(words(bea)).toEqual(['Team Leader']);
+  });
+
+  it('shows several roles as separate elements joined with commas', async () => {
+    await open();
+    const tess = row(/^Tess Navarro-Villaseñor Unit Head, Documentation and Maintenance Team Leader, Captain/);
+    expect(words(tess)).toEqual(['Unit Head,', 'Documentation and Maintenance Team Leader,', 'Captain']);
+  });
+
+  it('shows no label for a member with no known role', async () => {
+    await open();
+    const migs = row(/^Migs Fernandez$/);
+    expect(roleOf(migs)).toBeNull();
+  });
+
+  it('keeps the role on a blacked-out row, before the note, and strikes only the name', async () => {
+    await open();
+    const hannah = row(/^Hannah Lim Captain/);
+    expect(hannah).toBeDisabled();
+    const role = roleOf(hannah) as Element;
+    expect(role).toHaveTextContent('Captain');
+    expect(role.closest('.v3-le-away')).toBeNull();
+    expect(hannah.querySelector('.v3-le-away')).toHaveTextContent(/^Hannah Lim$/);
+    const note = hannah.querySelector('.v3-le-note') as Element;
+    expect(role.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  describe('in search results', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const search = async (text: string) => {
+      await open();
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: text } });
+      await act(async () => {
+        jest.advanceTimersByTime(300);
+      });
+    };
+
+    it('labels a team member', async () => {
+      await search('ana lopez');
+      expect(words(row(/^Ana Lopez Captain, Member/))).toEqual(['Captain,', 'Member']);
+    });
+
+    it('gives a guest no label', async () => {
+      await search('nico');
+      expect(roleOf(row(/^Nico Solis$/))).toBeNull();
+    });
+  });
+});

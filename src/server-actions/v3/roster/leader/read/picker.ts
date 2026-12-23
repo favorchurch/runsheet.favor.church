@@ -58,15 +58,38 @@ function toPerson(row: any, source: PickerSource): Person | null {
 async function readTeamMembers(
   team: LeaderTeam,
   query: string,
-): Promise<{ people: Person[]; matchedIds: Set<number>; truncated: boolean }> {
-  const members = await readAll('/GroupMembers', { filter: `GroupId eq ${team.groupId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,PersonId' }, true);
+): Promise<{ people: Person[]; matchedIds: Set<number>; roleIds: Map<number, Set<number>>; truncated: boolean }> {
+  const members = await readAll('/GroupMembers', { filter: `GroupId eq ${team.groupId} and GroupMemberStatus eq '1' and IsArchived eq false`, select: 'Id,PersonId,GroupRoleId' }, true);
+  const roleIds = new Map<number, Set<number>>();
+  for (const m of members) roleIds.set(Number(m.PersonId), (roleIds.get(Number(m.PersonId)) ?? new Set()).add(Number(m.GroupRoleId)));
   const rows = await readByIds('/People', members.map((m) => Number(m.PersonId)), PERSON_SELECT, { extraFilter: ACTIVE_PERSON });
   const people = rows
     .map((row) => toPerson(row, 'team-member'))
     .filter((p): p is Person => p !== null && nameMatches(p.searchText, query))
     .sort((a, b) => a.name.localeCompare(b.name) || a.personId - b.personId);
   // Every matching member is kept out of the guest search, including those past the list limit.
-  return { people: people.slice(0, MEMBER_LIMIT), matchedIds: new Set(people.map((m) => m.personId)), truncated: people.length > MEMBER_LIMIT };
+  return { people: people.slice(0, MEMBER_LIMIT), matchedIds: new Set(people.map((m) => m.personId)), roleIds, truncated: people.length > MEMBER_LIMIT };
+}
+
+/**
+ * The names of each listed member's roles in this team, each once, in Rock's role
+ * order and then by name. The lookup only decorates the list, so it fails soft.
+ */
+async function readRoleNames(
+  members: Person[],
+  roleIds: ReadonlyMap<number, ReadonlySet<number>>,
+  notices: LookupNotice[],
+): Promise<Map<number, string[]>> {
+  const ids = members.flatMap((m) => [...(roleIds.get(m.personId) ?? [])]);
+  // Its own memory key: a refused name lookup must not push the team-lead check onto its fallback role ids.
+  const rows = await readSoft('/GroupTypeRoles', notices, () => readByIds('/GroupTypeRoles', ids, 'Id,Name,Order'), [] as any[], 'picker-role-names');
+  const roles = rows
+    .map((row) => ({ id: Number(row.Id), name: String(row.Name || '').trim(), order: Number(row.Order) || 0 }))
+    .filter((role) => role.name)
+    .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name));
+  return new Map(
+    members.map((m) => [m.personId, [...new Set(roles.filter((r) => roleIds.get(m.personId)?.has(r.id)).map((r) => r.name))]]),
+  );
 }
 
 async function readGuests(query: string, exclude: ReadonlySet<number>): Promise<{ people: Person[]; truncated: boolean }> {
@@ -142,8 +165,9 @@ async function readAssignmentsOn(date: string, aliasToPerson: ReadonlyMap<number
  * checked against Rock's scheduler blackouts (unassignable, with the reason)
  * and against their other assignments that overlap the service (a conflict
  * entry, a warning rather than a block). Only the name and campus of anyone is
- * ever read. A refused read, blackouts included, is a refusal and never an
- * empty answer.
+ * read, plus a member's role in this team. A refused read, blackouts included,
+ * is a refusal and never an empty answer; role names are the exception and are
+ * left out instead.
  */
 export async function loadPicker(
   team: LeaderTeam,
@@ -170,7 +194,8 @@ export async function loadPicker(
     aliasRows.filter((a) => personIds.has(Number(a.PersonId))).map((a) => [Number(a.Id), Number(a.PersonId)]),
   );
 
-  const [exclusions, assignments] = await Promise.all([
+  const [roleNames, exclusions, assignments] = await Promise.all([
+    readRoleNames(members.people, members.roleIds, notices),
     readByIds('/PersonScheduleExclusions', [...aliasToPerson.keys()], 'Id,PersonAliasId,StartDate,EndDate,Title,GroupId', {
       property: 'PersonAliasId',
       extraFilter: `StartDate le datetime'${target.date}T00:00:00'`,
@@ -192,6 +217,7 @@ export async function loadPicker(
       name: person.name,
       campus: person.campus,
       source: person.source,
+      roles: roleNames.get(person.personId) ?? [],
       blackout,
       unassignable: blackout !== null || alreadyAssigned,
       unassignableReason: blackout ? 'blackout' : alreadyAssigned ? 'already-assigned' : null,

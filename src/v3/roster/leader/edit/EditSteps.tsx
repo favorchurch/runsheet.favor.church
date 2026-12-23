@@ -7,7 +7,7 @@ import {
   NoSymbolIcon,
   SignalSlashIcon,
 } from '@heroicons/react/24/outline';
-import { useId, useState, type ReactNode } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 import { Button, cx, Spinner } from '@/v3/ui';
 import { timeLabel } from '../leaderModel';
 import { LeaderStatus } from '../LeaderViews';
@@ -72,8 +72,26 @@ function PeopleRow({ row, onChoose }: { row: PickerRow; onChoose: () => void }) 
   return (
     <Choice disabled={blocked} onClick={onChoose} icon={blocked ? Icon.none : note ? Icon.warn : Icon.next}>
       <span className={cx(blocked && 'v3-le-away')}>{candidate.name}</span>
+      {candidate.roles.length ? <RoleLabel roles={candidate.roles} /> : null}
       {note ? <small className={cx('v3-le-note', `v3-le-note-${note.tone}`)}>{note.text}</small> : null}
     </Choice>
+  );
+}
+
+/** The person's roles in this team. The spaces keep the words apart in the row's accessible name. */
+function RoleLabel({ roles }: { roles: string[] }) {
+  return (
+    <>
+      {' '}
+      <small className="v3-le-role">
+        {roles.map((role, i) => (
+          <Fragment key={role}>
+            {i > 0 ? ' ' : null}
+            <span>{i < roles.length - 1 ? `${role},` : role}</span>
+          </Fragment>
+        ))}
+      </small>
+    </>
   );
 }
 

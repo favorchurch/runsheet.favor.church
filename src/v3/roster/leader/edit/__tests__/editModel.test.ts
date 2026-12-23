@@ -25,6 +25,7 @@ const positionId = (name: string) => grid.positions.find((p) => p.name === name)
 const candidate = (over: Partial<PickerCandidate> & { personId: number; name: string }): PickerCandidate => ({
   campus: 'MNL',
   source: 'team-member',
+  roles: [],
   blackout: null,
   unassignable: false,
   unassignableReason: null,
