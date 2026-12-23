@@ -86,6 +86,27 @@ describe('key role photos (issue 453)', () => {
     expect(screen.getByText('Mara Santos, Paolo Reyes')).toBeInTheDocument();
   });
 
+  it('shows names only in the strip offline', () => {
+    render(
+      <KeyRoleSourceContext.Provider value={source}>
+        <KeyRolesStrip roles={[WORSHIP, HOST]} canEdit={false} offline service="MNL // December 20, 2026 // 9AM" activities={[]} initialOpen />
+      </KeyRoleSourceContext.Provider>,
+    );
+    expect(faces()).toEqual([]);
+    expect(screen.getByText('Mara Santos, Paolo Reyes')).toBeInTheDocument();
+  });
+
+  it('keeps the plan\'s pictures on the chips while Rock has not answered', async () => {
+    render(
+      <KeyRoleSourceContext.Provider value={{ ...source, readTeam: () => new Promise<never>(() => undefined) }}>
+        <KeyRolesSection roles={[WORSHIP]} canEdit offline={false} onChangeRole={() => undefined} />
+      </KeyRoleSourceContext.Provider>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /\. Change$/ })));
+    const chips = within(screen.getByRole('dialog', { name: 'Worship Leaders' })).getByRole('list', { name: 'On Worship Leaders' });
+    expect(sources(chips)).toEqual([1, 2].map((id) => `/api/v3/keyRoles/photo?channelId=10&personId=${id}&role=Worship%20Leaders`));
+  });
+
   it('shows the pictures in the strip\'s cells', () => {
     render(
       <KeyRoleSourceContext.Provider value={source}>

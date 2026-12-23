@@ -110,7 +110,29 @@ async function expectNotFound(res: Response) {
   expect(mockFetch).not.toHaveBeenCalled();
 }
 
+/** A refusal after an allowed request in the same test: the picture is not fetched again. */
+async function expectNotFoundAfter(ask: () => Promise<Response>) {
+  mockFetch.mockClear();
+  await expectNotFound(await ask());
+}
+
 describe('key roles photo route', () => {
+  it('still shows a person on the role when the role team cannot be read', async () => {
+    mockGet.mockImplementation(async (path: string, params?: any) => {
+      if (path === '/GroupMembers') throw new RockHttpError(500, 'down');
+      return fakeRockGet(path, params);
+    });
+    expect((await request(MNL_CHANNEL, ON_ROLE, DIRECTOR)).status).toBe(200);
+    await expectNotFoundAfter(() => request(MNL_CHANNEL, TEAM_ONLY, DIRECTOR));
+  });
+
+  it('answers only for the place it checked: a warm check says nothing about another role or service', async () => {
+    expect((await request(MNL_CHANNEL, TEAM_ONLY, DIRECTOR)).status).toBe(200);
+    await expectNotFoundAfter(() => request(MNL_CHANNEL, TEAM_ONLY, 'Security Lead'));
+    expect((await request(MNL_CHANNEL, ON_ROLE)).status).toBe(200);
+    await expectNotFoundAfter(() => request(BNE_CHANNEL, ON_ROLE));
+  });
+
   it('relays the photo of a person on a linked role to anyone who can open the service', async () => {
     mockSession.mockResolvedValue(session('MNL', 'viewer'));
     const res = await request(MNL_CHANNEL, ON_ROLE);

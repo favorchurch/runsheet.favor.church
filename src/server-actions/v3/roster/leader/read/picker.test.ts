@@ -155,10 +155,11 @@ describe('picker: what is read about a person', () => {
 
   it('never asks Rock for contact fields', async () => {
     await pick({ query: 'guest' });
-    const peopleSelects = rock.callsTo('/People').map((c) => String(c.params.$select));
-    expect(peopleSelects.length).toBeGreaterThan(0);
     // Team members also say whether they have a photo. A search for guests never asks.
-    for (const select of peopleSelects) expect(select).toMatch(/^Id,NickName,FirstName,LastName,PrimaryCampusId(,PhotoId)?$/);
+    const selects = (search: boolean) =>
+      new Set(rock.callsTo('/People').filter((c) => String(c.params.$filter).includes('substringof') === search).map((c) => String(c.params.$select)));
+    expect(selects(true)).toEqual(new Set(['Id,NickName,FirstName,LastName,PrimaryCampusId']));
+    expect(selects(false)).toEqual(new Set(['Id,NickName,FirstName,LastName,PrimaryCampusId,PhotoId']));
     expect(rock.calls.map((c) => String(c.params.$select || '')).join(',')).not.toMatch(/Email|Phone|Address|Birth/i);
   });
 });

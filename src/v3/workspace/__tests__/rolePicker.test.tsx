@@ -836,12 +836,20 @@ describe('on the real route', () => {
 
   it('reads and saves a role through Rock, shows it at once and reloads the plan', async () => {
     mockGetTeam.mockResolvedValue({ status: 'ok', roleTitle: '', onRole: [], members: TEAM });
-    mockChange.mockImplementation(async ({ personId }: { personId: number }) => ({ status: 'saved', people: TEAM.filter((p) => p.personId === personId) }));
+    mockChange.mockImplementation(async ({ personId }: { personId: number }) => ({
+      status: 'saved',
+      people: TEAM.filter((p) => p.personId === personId).map((p) => ({ ...p, hasPhoto: true })),
+    }));
     const { rerender } = render(route());
     for (const [role, person] of [['Security Lead', PAOLO], ['Assistant Service Producers', TESS]] as const) {
       await press(roles().getByRole('button', { name: `${role}: Unfilled. Change` }));
       await press(await within(screen.getByRole('dialog', { name: role })).findByRole('button', { name: person.name }));
       await waitFor(() => expect(roles().getByRole('button', { name: `${role}: ${person.name}. Change` })).toBeInTheDocument());
+      // The saved person's picture shows at once, before the plan is reloaded.
+      expect(roles().getByRole('button', { name: `${role}: ${person.name}. Change` }).querySelector('.v3-face img')).toHaveAttribute(
+        'src',
+        `/api/v3/keyRoles/photo?channelId=${PLAN.channelId}&personId=${person.personId}`,
+      );
       expect(mockChange).toHaveBeenLastCalledWith({ channelId: PLAN.channelId, roleTitle: `Roster: ${role}`, op: 'add', personId: person.personId });
       fireEvent.keyDown(document.body, { key: 'Escape' });
       await settle();

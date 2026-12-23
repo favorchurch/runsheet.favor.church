@@ -36,9 +36,9 @@ export function viewerKind(input: { leads: boolean; staff: boolean; teamCount: n
   return input.teamCount > 0 ? 'member' : 'none';
 }
 
-/** The initials of a name typed or held only as text: its first and last word. */
+/** The initials of a name typed or held only as text: its first and last word, without a guest mark. */
 export function initialsFromName(name: string): string {
-  const [first, ...rest] = name.trim().split(/\s+/);
+  const [first, ...rest] = name.replace(/\(guest\)\s*$/i, '').trim().split(/\s+/);
   return initialsOf({ NickName: first, LastName: rest[rest.length - 1] });
 }
 

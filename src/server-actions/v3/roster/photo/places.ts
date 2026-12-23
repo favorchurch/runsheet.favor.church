@@ -84,6 +84,7 @@ export async function keyRolePhotoId(
   roleName: string | null,
 ): Promise<number | null> {
   // The picker's team first, so its list is one team read and not a re-read of the roles per member.
-  const onTeam = roleName ? await keyRoleTeamPhotoId(viewerPersonId, channelId, roleName, personId) : null;
+  // A team that cannot be read still leaves the roles' own rule, which may allow the picture.
+  const onTeam = roleName ? await keyRoleTeamPhotoId(viewerPersonId, channelId, roleName, personId).catch(() => null) : null;
   return onTeam ?? onKeyRolePhotoId(viewerPersonId, channelId, personId);
 }
