@@ -121,11 +121,12 @@ export function leaderWorld(): FakeDb {
 
   return {
     GroupTypeRoles: [
-      { Id: 20, Name: 'Overall Head', GroupTypeId: 23, IsLeader: true },
-      { Id: 55, Name: 'Unit Head', GroupTypeId: 23, IsLeader: true },
-      { Id: 75, Name: 'Team Leader', GroupTypeId: 23, IsLeader: true },
-      { Id: 69, Name: 'Captain', GroupTypeId: 23, IsLeader: true },
-      { Id: 30, Name: 'Member', GroupTypeId: 23, IsLeader: false },
+      // Order disagrees with Id and name order, so only Rock's own role order sorts them right.
+      { Id: 20, Name: 'Overall Head', GroupTypeId: 23, IsLeader: true, Order: 0 },
+      { Id: 55, Name: 'Unit Head', GroupTypeId: 23, IsLeader: true, Order: 1 },
+      { Id: 75, Name: 'Team Leader', GroupTypeId: 23, IsLeader: true, Order: 2 },
+      { Id: 69, Name: 'Captain', GroupTypeId: 23, IsLeader: true, Order: 3 },
+      { Id: 30, Name: 'Member', GroupTypeId: 23, IsLeader: false, Order: 4 },
     ],
     Groups: [
       { Id: 57, Name: 'MNL Ministry Teams', GroupTypeId: 23, CampusId: null, ParentGroupId: null, IsActive: true },

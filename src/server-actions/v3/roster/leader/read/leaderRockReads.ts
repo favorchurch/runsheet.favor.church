@@ -113,20 +113,23 @@ export function clearLeaderRefusedLookupsForTests(): void {
  * A read that only decorates the answer (position names). It fails soft as the
  * personal roster's lookups do: the failure is logged, the fallback used, and a
  * notice recorded so the result says what was left out. A refusal is remembered
- * for a while so each load does not repeat a call Rock will refuse.
+ * for a while so each load does not repeat a call Rock will refuse. It is
+ * remembered under `memoryKey`, so a lookup whose refusal must not switch off
+ * another read of the same controller passes its own.
  */
 export async function readSoft<T>(
   path: string,
   notices: LookupNotice[],
   read: () => Promise<T>,
   fallback: T,
+  memoryKey: string = path,
 ): Promise<T> {
   const call = `GET ${path}`;
   // Two lookups of one controller in a request are one notice.
   const note = (status: number | null) => {
     if (!notices.some((n) => n.call === call && n.status === status)) notices.push({ call, status });
   };
-  const remembered = refusedUntil.get(path);
+  const remembered = refusedUntil.get(memoryKey);
   if (remembered && remembered.until > Date.now()) {
     note(remembered.status);
     return fallback;
@@ -135,7 +138,7 @@ export async function readSoft<T>(
     return await read();
   } catch (error) {
     const status = refusalStatus(error);
-    if (status !== null) refusedUntil.set(path, { until: Date.now() + REFUSED_LOOKUP_TTL_MS, status });
+    if (status !== null) refusedUntil.set(memoryKey, { until: Date.now() + REFUSED_LOOKUP_TTL_MS, status });
     note(status);
     console.warn(`[v3-leader-roster] optional lookup unavailable: ${call}`, error instanceof Error ? error.message.slice(0, 80) : error);
     return fallback;
