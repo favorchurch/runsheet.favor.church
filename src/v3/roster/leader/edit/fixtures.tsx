@@ -1,18 +1,20 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import type { GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import type { GridOccupant, GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { CONFIRMATION_NOT_SENT_SAVED, WRITE_CONFLICT, WRITE_READ_FAILED, WRITE_UNCONFIRMED } from '@/lib/v3/roster/leader/write/writeMessages';
 import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/ui/campus-menu/campus-menu.css';
 import { assignment, FIXTURE_LOADED_AT, FIXTURE_TODAY, fixtureRespond } from '../../fixtureData';
+import { fixtureTeamPhotos, photoFlags, withPhotoReads } from '../../photoFixtures/sample';
 import '../../roster.css';
 import { RosterScreen } from '../../RosterScreen';
 import { fixtureGrid, fixtureScope, LEADER_TODAY, LEADER_USER, personIdOf, PRODUCTION } from '../fixtureData';
 import '../leader.css';
 import { useLeaderEditing } from '../LeaderWorkspace';
+import { TeamPhotosContext } from '../photos';
 import { createSaveQueue, HOLD_MS } from '../saves/saveQueue';
 import type { LeaderEditTarget, LeaderInitial } from '../types';
 import './edit.css';
@@ -135,6 +137,8 @@ interface Setup {
   holdMs?: number;
   /** Every write waits for ever: what is sent stays saving. */
   stall?: boolean;
+  /** The reads carry initials and photo flags, answered by the drawn sample faces (issue 453). */
+  photos?: boolean;
   /** How long this fake Rock takes to answer. */
   delayMs?: number;
   /** Changes made before anything is tapped. `answer`: what Rock says to that one, when it is an add. */
@@ -173,7 +177,7 @@ function EditScreen({ setup }: { setup: Setup }) {
       refuseFirstWrite: setup.refuseFirstWrite,
     });
     for (const placed of setup.place ?? []) created.place(placed);
-    return { ...created, services: slowed(created.services, setup) };
+    return { ...created, services: slowed(setup.photos ? withPhotoReads(created.services) : created.services, setup) };
   });
   // Each fixture has its own queue, so nothing carries over from one render to the next.
   const [saves] = useState(() => createSaveQueue({ holdMs: setup.holdMs ?? HOLD_MS }));
@@ -224,7 +228,12 @@ function EditScreen({ setup }: { setup: Setup }) {
 }
 
 const screen = (setup: Setup) => {
-  const Fixture = () => <EditScreen setup={setup} />;
+  const Fixture = () => (
+    // Asked only for a person flagged as having a photo, so it does nothing without `photos`.
+    <TeamPhotosContext.Provider value={fixtureTeamPhotos}>
+      <EditScreen setup={setup} />
+    </TeamPhotosContext.Provider>
+  );
   return Fixture;
 };
 
@@ -381,20 +390,23 @@ export const WriteRefused = screen({
   preload: [{ change: addMigs }],
 });
 /* Changes that take someone out of a cell, frozen on their way: they stay there, marked leaving. */
-const removeCarlo: Change = { action: 'remove', subject: subjectOf(carlo.occupant), at: carlo.at };
-const moveJun: Change = { action: 'move', subject: subjectOf(jun.occupant), from: jun.at, to: cellOn('Camera 2').place };
+/** As the sheet takes it from a grid that was read with photo flags. */
+const pictured = (occupant: GridOccupant) => subjectOf({ ...occupant, ...photoFlags(occupant.name) });
+const removeCarlo: Change = { action: 'remove', subject: pictured(carlo.occupant), at: carlo.at };
+const moveJun: Change = { action: 'move', subject: pictured(jun.occupant), from: jun.at, to: cellOn('Camera 2').place };
 const juns11 = dutyOn('Director', 'Jun', '11:30');
 
 /** removing: Carlo is on the way out of Camera 1. */
-export const Removing = screen({ stall: true, preload: [{ change: removeCarlo }] });
+export const Removing = screen({ photos: true, stall: true, preload: [{ change: removeCarlo }] });
 /** moving: Jun is leaving Camera 1 and joining Camera 2. */
-export const Moving = screen({ stall: true, preload: [{ change: moveJun }] });
+export const Moving = screen({ photos: true, stall: true, preload: [{ change: moveJun }] });
 /** Member schedule for Jun: that move, and a removal from Director at 11:30 AM. */
 export const MemberLeaving = screen({
   view: 'member',
   personId: jun.occupant.personId as number,
+  photos: true,
   stall: true,
-  preload: [{ change: moveJun }, { change: { action: 'remove', subject: subjectOf(juns11.occupant), at: juns11.at } }],
+  preload: [{ change: moveJun }, { change: { action: 'remove', subject: pictured(juns11.occupant), at: juns11.at } }],
 });
 
 /** saving, Member schedule: Migs has one duty on the way to Rock and one still held, with Undo. */

@@ -34,7 +34,7 @@ import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixturePlan } from '@/v3/w
 import { applyTypedName, KeyRoleSourceContext, matchesName, splitNames, type KeyRoleSource } from '@/v3/workspace/rolePicker/source';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import '@/v3/workspace/workspace.css';
-import { faceOf, fixtureTeamPhotos, hasPhoto, withGridPhotos, withPickerPhotos } from './sample';
+import { faceOf, fixtureTeamPhotos, hasPhoto, withGridPhotos, withPhotoReads } from './sample';
 
 const DAY = '2026-12-20';
 
@@ -42,21 +42,7 @@ const DAY = '2026-12-20';
 function photoServices(): LeaderEditServices {
   const { services } = createFixtureStore();
   const never = () => new Promise<never>(() => undefined);
-  return {
-    grid: async (input) => {
-      const read = await services.grid(input);
-      return read.ok ? { ...read, data: withGridPhotos(read.data) } : read;
-    },
-    people: async (input) => {
-      const read = await services.people(input);
-      return read.ok ? { ...read, data: withPickerPhotos(read.data) } : read;
-    },
-    assign: never,
-    remove: never,
-    move: never,
-    resend: never,
-    markAccepted: never,
-  };
+  return { ...withPhotoReads(services), assign: never, remove: never, move: never, resend: never, markAccepted: never };
 }
 
 /** Camera 1 on 20 December at 9:00: Jun and Carlo are on it. */

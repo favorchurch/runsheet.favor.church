@@ -4,6 +4,7 @@
  */
 import type { TeamGrid, PickerResult } from '@/lib/v3/roster/leader/leaderTypes';
 import { initialsFromName } from '@/lib/v3/roster/viewer/viewerRules';
+import type { LeaderEditServices } from '@/v3/roster/leader/edit/editTypes';
 import { personIdOf, PEOPLE } from '@/v3/roster/leader/fixtureData';
 import { drawnFace } from '@/v3/roster/viewer/fixtureData';
 
@@ -34,14 +35,15 @@ const faceById = (_groupId: number, personId: number) => faceOf(PEOPLE[personId 
 /** The leader screens' photo addresses, by fixture person id. */
 export const fixtureTeamPhotos = { grid: faceById, picker: faceById };
 
-const flags = (name: string) => ({ initials: initialsFromName(name), hasPhoto: hasPhoto(name) });
+/** What a read says about one sample person's picture. */
+export const photoFlags = (name: string) => ({ initials: initialsFromName(name), hasPhoto: hasPhoto(name) });
 
 export function withGridPhotos(grid: TeamGrid): TeamGrid {
   return {
     ...grid,
     occurrences: grid.occurrences.map((o) => ({
       ...o,
-      cells: o.cells.map((c) => ({ ...c, occupants: c.occupants.map((p) => ({ ...p, ...flags(p.name) })) })),
+      cells: o.cells.map((c) => ({ ...c, occupants: c.occupants.map((p) => ({ ...p, ...photoFlags(p.name) })) })),
     })),
   };
 }
@@ -50,6 +52,21 @@ export function withGridPhotos(grid: TeamGrid): TeamGrid {
 export function withPickerPhotos(result: PickerResult): PickerResult {
   return {
     ...result,
-    candidates: result.candidates.map((c) => ({ ...c, ...flags(c.name), hasPhoto: c.source === 'team-member' && hasPhoto(c.name) })),
+    candidates: result.candidates.map((c) => ({ ...c, ...photoFlags(c.name), hasPhoto: c.source === 'team-member' && hasPhoto(c.name) })),
+  };
+}
+
+/** A fixture Rock's reads with initials and photo flags. */
+export function withPhotoReads(services: LeaderEditServices): LeaderEditServices {
+  return {
+    ...services,
+    grid: async (input) => {
+      const read = await services.grid(input);
+      return read.ok ? { ...read, data: withGridPhotos(read.data) } : read;
+    },
+    people: async (input) => {
+      const read = await services.people(input);
+      return read.ok ? { ...read, data: withPickerPhotos(read.data) } : read;
+    },
   };
 }

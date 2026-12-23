@@ -48,8 +48,60 @@ function renderLeader(initial: LeaderInitial) {
 }
 
 const faceBeside = (name: HTMLElement) => name.parentElement!.querySelector<HTMLElement>('.v3-face')!;
+const srcOf = (face: HTMLElement) => face.querySelector('img')?.getAttribute('src') ?? null;
 const gridUrl = (personId: number) => `/api/v3/roster/photo?groupId=1&personId=${personId}`;
 const pickerUrl = (personId: number) => `/api/v3/roster/photo/picker?groupId=1&personId=${personId}`;
+
+/** The Team grid over a save queue the test drives. */
+function renderWithQueue(saves: ReturnType<typeof createSaveQueue>) {
+  render(
+    <RosterScreen
+      today={FIXTURE_TODAY}
+      data={{ state: 'ready', assignments: volunteerAssignments() }}
+      respond={fixtureRespond}
+      online
+      leader={{ scope: { ok: true, data: fixtureScope() }, loaders: loaders(), onEdit: jest.fn(), homeCampus: 'MNL', today: LEADER_TODAY, initial: { view: 'team', edit: true }, saves }}
+    />,
+  );
+  return act(async () => undefined);
+}
+
+/** A position at 9:00 AM on 20 December. */
+function placeNamed(position: string) {
+  const grid = fixtureGrid(PRODUCTION);
+  const occurrence = grid.occurrences.find((o) => o.date === '2026-12-20' && o.startTime === '09:00')!;
+  return placeOf(grid.positions.find((p) => p.name === position)!, occurrence);
+}
+
+const GINA = { personId: 999, name: 'Gina Guest', initials: 'GG', hasPhoto: false, photoPlace: 'picker' as const };
+const added = { ok: true, replayed: false, data: { action: 'assign', attendanceId: 4242, personId: 999, status: 'needs-response', confirmation: 'sent' } };
+
+/**
+ * The guest Gina in both views: each Team grid entry and each Member schedule duty as [picture or
+ * position, struck through], and the picture beside the chosen person. A picture is null while they
+ * are initials with nothing asked for.
+ */
+function guestViews() {
+  const tab = (name: string) => within(screen.getByRole('group', { name: 'Roster views' })).getByRole('button', { name });
+  const entries = within(screen.getByRole('region', { name: 'Team grid' }))
+    .getAllByText('Gina Guest')
+    .map((name) => {
+      const face = faceBeside(name);
+      // The line goes through the name, never the face or its initials.
+      expect(face.closest('.v3-lr-leaving')).toBeNull();
+      return [srcOf(face), name.classList.contains('v3-lr-leaving')];
+    });
+  fireEvent.click(tab('Member schedule'));
+  const select = screen.getByRole('combobox', { name: 'Member schedule' });
+  fireEvent.change(select, { target: { value: '999' } });
+  const face = select.parentElement!.querySelector<HTMLElement>('.v3-face')!;
+  expect(face.dataset.initials).toBe('GG');
+  expect(face.closest('.v3-lr-leaving')).toBeNull();
+  const duties = [...document.querySelectorAll('.v3-lr-duty strong')].map((p) => [p.textContent, p.classList.contains('v3-lr-leaving')]);
+  const chosen = srcOf(face);
+  fireEvent.click(tab('Team grid'));
+  return { entries, chosen, duties };
+}
 
 beforeEach(() => window.history.replaceState(null, '', '/roster'));
 
@@ -136,45 +188,62 @@ describe('leader photos (issue 453)', () => {
     let answer: (result: unknown) => void = () => undefined;
     const services = { ...createFixtureStore().services, assign: () => new Promise<never>((resolve) => (answer = resolve as typeof answer)) };
     const saves = createSaveQueue({ holdMs: 60_000 });
-    render(
-      <RosterScreen
-        today={FIXTURE_TODAY}
-        data={{ state: 'ready', assignments: volunteerAssignments() }}
-        respond={fixtureRespond}
-        online
-        leader={{ scope: { ok: true, data: fixtureScope() }, loaders: loaders(), onEdit: jest.fn(), homeCampus: 'MNL', today: LEADER_TODAY, initial: { view: 'team', edit: true }, saves }}
-      />,
-    );
-    await act(async () => undefined);
-    const grid = fixtureGrid(PRODUCTION);
-    const occurrence = grid.occurrences.find((o) => o.date === '2026-12-20' && o.startTime === '09:00')!;
-    const to = placeOf(grid.positions.find((p) => p.name === 'Camera 2')!, occurrence);
-    const tab = (name: string) => within(screen.getByRole('group', { name: 'Roster views' })).getByRole('button', { name });
-    /** The guest's picture address in each view: null while they are initials with nothing asked for. */
+    await renderWithQueue(saves);
     const pictures = () => {
-      const onGrid = faceBeside(within(screen.getByRole('region', { name: 'Team grid' })).getByText('Gina Guest'));
-      const inGrid = onGrid.querySelector('img')?.getAttribute('src') ?? null;
-      fireEvent.click(tab('Member schedule'));
-      const select = screen.getByRole('combobox', { name: 'Member schedule' });
-      fireEvent.change(select, { target: { value: '999' } });
-      const chosen = select.parentElement!.querySelector<HTMLElement>('.v3-face')!;
-      expect(chosen.dataset.initials).toBe('GG');
-      const inMember = chosen.querySelector('img')?.getAttribute('src') ?? null;
-      fireEvent.click(tab('Team grid'));
-      return [inGrid, inMember];
+      const { entries, chosen } = guestViews();
+      return [entries[0][0], chosen];
     };
 
     act(() => {
-      const person = { personId: 999, name: 'Gina Guest', initials: 'GG', hasPhoto: false, photoPlace: 'picker' as const };
-      saves.add({ team: PRODUCTION, services, hold: true, change: { action: 'assign', person, to, others: 0 } });
+      saves.add({ team: PRODUCTION, services, hold: true, change: { action: 'assign', person: GINA, to: placeNamed('Camera 2'), others: 0 } });
     });
     expect(saves.getSnapshot().items[0].phase).not.toBe('sending');
     expect(pictures()).toEqual([null, null]);
     await act(async () => saves.endHolds());
     expect(saves.getSnapshot().items[0].phase).toBe('sending');
     expect(pictures()).toEqual([null, null]);
-    await act(async () => answer({ ok: true, replayed: false, data: { action: 'assign', attendanceId: 4242, personId: 999, status: 'needs-response', confirmation: 'sent' } }));
+    await act(async () => answer(added));
     expect(saves.getSnapshot().items).toEqual([]);
     expect(pictures()).toEqual([gridUrl(999), gridUrl(999)]);
+  });
+
+  it('keeps the picture of someone leaving a cell, striking only the name, through refused and confirmed changes', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    let answer: (result: unknown) => void = () => undefined;
+    const held = () => new Promise<never>((resolve) => (answer = resolve as typeof answer));
+    const services = { ...createFixtureStore().services, assign: held, remove: held, move: held };
+    const saves = createSaveQueue({ holdMs: 60_000 });
+    await renderWithQueue(saves);
+    const [from, to] = [placeNamed('Camera 2'), placeNamed('Camera 1')];
+    const send = (change: Parameters<typeof saves.add>[0]['change']) => act(() => void saves.add({ team: PRODUCTION, services, hold: false, change }));
+    const reply = (result: object) => act(async () => answer(result));
+    const refuse = () => reply({ ok: false, kind: 'refused', call: 'DELETE /Attendances/4242', status: 403, error: 'Rock refused.' });
+    const url = gridUrl(999);
+    const staying = (position: string) => ({ entries: [[url, false]], chosen: url, duties: [[position, false]] });
+
+    send({ action: 'assign', person: GINA, to: from, others: 0 });
+    await reply(added);
+    expect(guestViews()).toEqual(staying('Camera 2'));
+
+    // As the sheet takes them: from the confirmed entry on the grid.
+    const entry = saves.opsFor(PRODUCTION.groupId, 0).flatMap((op) => (op.op === 'put' ? [op.occupant] : []))[0];
+    const remove = { action: 'remove' as const, subject: subjectOf(entry), at: from };
+    const move = { action: 'move' as const, subject: subjectOf(entry), from, to };
+
+    send(remove);
+    expect(guestViews()).toEqual({ entries: [[url, true]], chosen: url, duties: [['Camera 2', true]] });
+    await refuse();
+    expect(guestViews()).toEqual(staying('Camera 2'));
+
+    const moving = { entries: [[url, false], [url, true]], chosen: url, duties: [['Camera 1', false], ['Camera 2', true]] };
+    send(move);
+    expect(guestViews()).toEqual(moving);
+    await refuse();
+    expect(guestViews()).toEqual(staying('Camera 2'));
+
+    send(move);
+    expect(guestViews()).toEqual(moving);
+    await reply({ ok: true, replayed: false, data: { action: 'move', attendanceId: 5000, personId: 999, status: 'needs-response', confirmation: 'sent' } });
+    expect(guestViews()).toEqual(staying('Camera 1'));
   });
 });
