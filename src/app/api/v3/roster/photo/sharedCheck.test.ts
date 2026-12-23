@@ -22,6 +22,7 @@ const mockGet = jest.mocked(rockGet);
 let db: FakeDb;
 
 // Loaded inside each test, so a missing route fails that test and not the whole file.
+/* eslint-disable @typescript-eslint/no-var-requires */
 function routes() {
   const { clearPhotoPlaces } = require('@/server-actions/v3/roster/photo/placeCache') as typeof import('@/server-actions/v3/roster/photo/placeCache');
   clearPhotoPlaces();
@@ -31,6 +32,7 @@ function routes() {
     route(new Request(`https://runsheet.test/api/v3/roster/${path}?groupId=${groupId}&personId=${personId}`));
   return { grid: ask(grid, 'photo'), picker: ask(picker, 'photo/picker') };
 }
+/* eslint-enable @typescript-eslint/no-var-requires */
 
 beforeEach(() => {
   clearLeaderRefusedLookupsForTests();
