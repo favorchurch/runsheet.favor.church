@@ -382,9 +382,29 @@ describe('a change that does not land', () => {
 
   it('brings the name back when a remove is refused', async () => {
     jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
-    await fail({ ok: false, kind: 'refused', call: 'DELETE /Attendances/1', status: 403, error: 'x' }, removeJun());
+    await fail({ ok: false, kind: 'refused', call: 'DELETE /Attendances/1', status: 403, error: 'Rock refused DELETE /Attendances/1.' }, removeJun());
     expect(names('Camera 1')).toContain('Jun Dela Cruz');
-    expect(failures()[0]).toMatchObject({ title: 'Not removed', action: 'retry' });
+    // Asking again cannot help a refusal, so only Dismiss is offered, and no Rock call is shown.
+    expect(failures()[0]).toMatchObject({
+      title: 'Not removed',
+      action: null,
+      reason: 'Rock doesn’t allow this change, so nothing changed. Message the app’s admin.',
+    });
+  });
+
+  it('keeps Resend when Rock refuses the confirmation request, without naming the call', async () => {
+    await fail({
+      ok: false,
+      kind: 'confirmation-not-sent',
+      reason: 'refused',
+      call: 'PUT /x',
+      error: 'Rock refused PUT /x.',
+      saved: { action: 'assign', attendanceId: 4242, personId: MIGS.personId, status: 'needs-response' },
+    });
+    expect(failures()[0]).toMatchObject({
+      action: 'resend',
+      reason: 'Rock doesn’t allow the confirmation request to be sent. Message the app’s admin.',
+    });
   });
 
   it('lists several failures at once, none hiding another, and none going by itself', async () => {

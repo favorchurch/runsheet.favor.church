@@ -188,13 +188,17 @@ export function savedMessage(change: Change): string {
   }
 }
 
+/** What the leader reads for a 401 or 403 from Rock. The server's own words name the Rock call. */
+const NOT_ALLOWED = 'Rock doesn’t allow this change, so nothing changed. Message the app’s admin.';
+const CONFIRMATION_NOT_ALLOWED = 'Rock doesn’t allow the confirmation request to be sent. Message the app’s admin.';
+
 /** Where a refused or failed write leads. */
 export type Outcome =
   /** Nothing applied: ask again under the same request id. */
   | { kind: 'retry'; title: string; message: string }
   /** Another assignment overlaps: back to the review with the warning, and an explicit override. */
   | { kind: 'conflict'; lines: string[] }
-  /** A blackout: the change cannot go ahead. */
+  /** A blackout or a refusal: asking again would not help. */
   | { kind: 'blocked'; title: string; message: string }
   /** The roster is not where the leader saw it, or may have changed: read it again. */
   | { kind: 'stale'; title: string; message: string }
@@ -210,11 +214,7 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
           title: 'Rock refused part of this move',
           message: 'Rock couldn’t finish this move. Refresh to see where things stand.',
         };
-      return {
-        kind: 'retry',
-        title: 'Rock refused this change',
-        message: 'Rock couldn’t save this change. Nothing changed.',
-      };
+      return { kind: 'blocked', title: 'Rock refused this change', message: NOT_ALLOWED };
     case 'write-failed':
       if (failure.move?.added)
         return {
@@ -262,7 +262,7 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
       // The server words it: an applied change says "use Resend", a resend that did not go says "try again".
       return {
         kind: 'unsent',
-        message: failure.error,
+        message: failure.reason === 'refused' ? CONFIRMATION_NOT_ALLOWED : failure.error,
         attendanceId: failure.saved.attendanceId,
       };
     default:

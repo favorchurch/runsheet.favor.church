@@ -2,6 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import type { GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import { CONFIRMATION_NOT_SENT_SAVED, WRITE_CONFLICT, WRITE_READ_FAILED, WRITE_UNCONFIRMED } from '@/lib/v3/roster/leader/write/writeMessages';
+import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/ui/campus-menu/campus-menu.css';
@@ -135,9 +137,16 @@ interface Setup {
   stall?: boolean;
   /** How long this fake Rock takes to answer. */
   delayMs?: number;
-  /** Changes made before anything is tapped. */
-  preload?: { change: Change; hold?: boolean }[];
+  /** Changes made before anything is tapped. `answer`: what Rock says to that one, when it is an add. */
+  preload?: { change: Change; hold?: boolean; answer?: LeaderWriteFailure }[];
 }
+
+/** Services whose Rock gives this answer to an add, and cannot be read back. */
+const answering = (services: LeaderEditServices, answer: LeaderWriteFailure): LeaderEditServices => ({
+  ...services,
+  assign: () => Promise.resolve(answer),
+  grid: () => Promise.resolve({ ok: false, kind: 'read-failed', error: WRITE_READ_FAILED }),
+});
 
 /** The fixture store's reads and writes, slowed or never answering. */
 function slowed(services: LeaderEditServices, { stall, delayMs }: Setup): LeaderEditServices {
@@ -170,7 +179,9 @@ function EditScreen({ setup }: { setup: Setup }) {
   const [saves] = useState(() => createSaveQueue({ holdMs: setup.holdMs ?? HOLD_MS }));
   useEffect(() => {
     // The queue ignores a change it already holds, so running twice adds nothing.
-    for (const { change, hold } of setup.preload ?? []) saves.add({ team: PRODUCTION, change, services: store.services, hold });
+    for (const { change, hold, answer } of setup.preload ?? []) {
+      saves.add({ team: PRODUCTION, change, services: answer ? answering(store.services, answer) : store.services, hold });
+    }
   }, [saves, store, setup.preload]);
   const editing = useLeaderEditing({
     services: store.services,
@@ -369,6 +380,71 @@ export const WriteRefused = screen({
   refuseFirstWrite: true,
   preload: [{ change: addMigs }],
 });
+/** saving, Member schedule: Migs has one duty on the way to Rock and one still held, with Undo. */
+export const MemberSaving = screen({
+  view: 'member',
+  personId: MIGS.personId,
+  stall: true,
+  holdMs: Infinity,
+  preload: [
+    { change: addTo(MIGS, 'Camera 2') },
+    { change: { action: 'assign', person: MIGS, to: cellOn('Camera 1', '11:30').place, others: 0 }, hold: true },
+  ],
+});
+
+const person = (index: number, name: string) => ({ personId: personIdOf(index), name });
+
+/** Four changes that did not land, or may not have: each way a failure is answered, listed together. */
+export const WriteFailures = screen({
+  preload: [
+    {
+      change: addTo(MIGS, 'Camera 2'),
+      answer: {
+        ok: false,
+        kind: 'refused',
+        call: 'PUT /Attendances/ScheduledPersonAddPending',
+        status: 403,
+        error: 'Rock refused PUT /Attendances/ScheduledPersonAddPending. Message the app’s admin.',
+      },
+    },
+    {
+      change: addTo(person(4, 'Paolo Reyes'), 'Screens'),
+      answer: {
+        ok: false,
+        kind: 'conflict',
+        error: WRITE_CONFLICT,
+        conflicts: [
+          {
+            attendanceId: 990001,
+            sameService: false,
+            sameTeam: false,
+            team: 'Kids check-in',
+            role: '',
+            service: 'Kids Sunday AM',
+            campus: PRODUCTION.campus,
+            date: DAY,
+            startTime: '09:00',
+            endTime: null,
+            status: 'confirmed',
+          },
+        ],
+      },
+    },
+    { change: addTo(person(5, 'Ana Lopez'), 'Camera 1'), answer: { ok: false, kind: 'unconfirmed', error: WRITE_UNCONFIRMED } },
+    {
+      change: addTo(person(0, 'Bea Villanueva'), 'Camera 2'),
+      answer: {
+        ok: false,
+        kind: 'confirmation-not-sent',
+        reason: 'failed',
+        call: 'PUT /Attendances/ScheduledPersonSendConfirmationCommunication',
+        error: CONFIRMATION_NOT_SENT_SAVED,
+        saved: { action: 'assign', attendanceId: 990002, personId: personIdOf(0), status: 'needs-response' },
+      },
+    },
+  ],
+});
+
 /** A live grid whose Rock takes two seconds, for adding three people in a row. */
 export const ThreeInARow = screen({ delayMs: 2000 });
 /** offline: nothing can be saved and nothing is queued. */

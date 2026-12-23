@@ -568,7 +568,8 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
         // The change is saved; only Rock's request to the person did not go out.
         const attendanceId = failure.saved.attendanceId;
         land(item, attendanceId);
-        fail(item, { title: change.action === 'resend' ? notDone : 'Saved, not confirmed', reason: failure.error, action: 'resend', attendanceId });
+        const reason = outcome.kind === 'unsent' ? outcome.message : failure.error;
+        fail(item, { title: change.action === 'resend' ? notDone : 'Saved, not confirmed', reason, action: 'resend', attendanceId });
         return;
       }
       case 'conflict':
