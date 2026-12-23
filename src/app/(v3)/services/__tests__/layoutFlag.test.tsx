@@ -34,7 +34,7 @@ function provider(node: ReactNode): ReactElement<{ teamUrl: string | null; child
 }
 
 const LIVE = 'https://rsvp.favor.church/team';
-const PREVIEW = 'https://rsvp-preview.favor.church/team';
+const PREVIEW = 'https://preview.rsvp.favor.church/team';
 
 describe('the (v3) layout', () => {
   it.each([

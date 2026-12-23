@@ -28,7 +28,7 @@ jest.mock('next/navigation', () => ({
 
 const NAME = 'Check in team. Opens RSVP in a new tab';
 // The preview address, so a screen that built its own would fail.
-const BASE = 'https://rsvp-preview.favor.church/team';
+const BASE = 'https://preview.rsvp.favor.church/team';
 /** 10:00 on Sunday 13 December 2026 in Manila. */
 const NOW = new Date('2026-12-13T02:00:00Z');
 type Flag = Date | null | 'no-provider';

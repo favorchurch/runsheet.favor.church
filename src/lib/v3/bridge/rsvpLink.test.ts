@@ -4,7 +4,7 @@ import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
 import { rsvpLinkEnabled, rsvpTeamUrl } from './flag';
 import { clockTime, myRosterRsvpHref, runsheetRsvpHref, teamDayRsvpLink } from './rsvpLink';
 
-const BASE = 'https://rsvp-preview.favor.church/team';
+const BASE = 'https://preview.rsvp.favor.church/team';
 /** Sunday 13 December 2026, 10:00 in Manila, 12:00 in Brisbane. */
 const NOW = new Date('2026-12-13T02:00:00Z');
 const at = (now: Date) => ({ teamUrl: BASE, now });
@@ -42,10 +42,10 @@ describe('the address the link opens', () => {
 
   it.each([
     ['production', 'https://rsvp.favor.church/team'],
-    ['preview', 'https://rsvp-preview.favor.church/team'],
-    [undefined, 'https://rsvp-preview.favor.church/team'],
-    ['development', 'https://rsvp-preview.favor.church/team'],
-    ['Production', 'https://rsvp-preview.favor.church/team'],
+    ['preview', 'https://preview.rsvp.favor.church/team'],
+    [undefined, 'https://preview.rsvp.favor.church/team'],
+    ['development', 'https://preview.rsvp.favor.church/team'],
+    ['Production', 'https://preview.rsvp.favor.church/team'],
   ])('with VERCEL_ENV=%s is %s', (env, url) => {
     set('RSVP_LINK_ENABLED', 'true');
     set('VERCEL_ENV', env);

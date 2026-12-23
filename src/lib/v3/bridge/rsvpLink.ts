@@ -14,7 +14,7 @@ import { campusToday } from '@/lib/v3/schedule/campusTime';
 
 /** Live check-in. Only the production deployment links here (./flag decides). */
 export const RSVP_LIVE_TEAM_URL = 'https://rsvp.favor.church/team';
-export const RSVP_PREVIEW_TEAM_URL = 'https://rsvp-preview.favor.church/team';
+export const RSVP_PREVIEW_TEAM_URL = 'https://preview.rsvp.favor.church/team';
 
 /** What a screen needs to build a link: RSVP's team address and the moment "today" is judged against. */
 export interface RsvpLink {
