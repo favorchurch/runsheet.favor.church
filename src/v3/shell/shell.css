@@ -440,7 +440,7 @@
 .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
 .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
 .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
-.v3 .v3-main[data-leaving] > .v3-off-page > :not(header, .v3-off-strip, .v3-off-ws),
+.v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
 .v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
@@ -463,7 +463,7 @@
   .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
   .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
   .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
-  .v3 .v3-main[data-leaving] > .v3-off-page > :not(header, .v3-off-strip, .v3-off-ws),
+  .v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
   .v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
     animation: v3-body-out 100ms linear forwards !important;
   }
