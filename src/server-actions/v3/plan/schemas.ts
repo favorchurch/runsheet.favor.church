@@ -27,10 +27,14 @@ export const AddActivityInputSchema = z.object({
   durationMinutes: DurationSchema.optional(),
 });
 
+/** No runsheet is read past this many rows, so no move passes more. */
+export const MAX_MOVE_PASSING = 5000;
+
 export const MoveActivityInputSchema = z.object({
   channelId: ChannelIdSchema,
   itemId: ItemIdSchema,
   direction: DirectionSchema,
+  passing: z.array(ItemIdSchema).min(1).max(MAX_MOVE_PASSING).optional(),
 });
 
 export const ItemActionInputSchema = z.object({

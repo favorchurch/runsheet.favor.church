@@ -41,7 +41,11 @@ export interface WorkspaceChanges {
  */
 export interface WorkspaceActions {
   addActivity(input: { afterItemId: number | null; title: string; durationMinutes?: number }): Promise<ActivityActionResult>;
-  moveActivity(input: { itemId: number; direction: MoveDirection }): Promise<ActivityActionResult>;
+  /**
+   * `passing` is sent by Undo and Redo: the activities still to be passed, nearest first. The move answers
+   * 'conflict' and writes nothing when Rock's order no longer has them there.
+   */
+  moveActivity(input: { itemId: number; direction: MoveDirection; passing?: number[] }): Promise<ActivityActionResult>;
   duplicateActivity(input: { itemId: number }): Promise<ActivityActionResult>;
   deleteActivity(input: { itemId: number }): Promise<DeleteActivityResult>;
   /** A repeated `requestKey` answers with the activity the first call made, so a call with no answer can be sent again. */
@@ -59,8 +63,11 @@ export interface WorkspaceActions {
 export interface BulkRowOperations {
   /** Adds an activity after another, or first (null), with the new activity's title and minutes by default. Its id. */
   insertRow(input: { afterItemId: number | null; title?: string; durationMinutes?: number }): Promise<number | null>;
-  /** Moves an activity one place up or down. Whether it moved. */
-  moveRow(input: { itemId: number; direction: MoveDirection }): Promise<boolean>;
+  /**
+   * Moves an activity one place up or down. Whether it moved. With `passing` (a step of Undo or Redo), 'changed'
+   * when Rock's order no longer matches it: nothing was written, and no failure is said.
+   */
+  moveRow(input: { itemId: number; direction: MoveDirection; passing?: number[] }): Promise<boolean | 'changed'>;
   /** Takes an activity out. What brings it back where it was. */
   deleteRow(input: { itemId: number }): Promise<ActivitySnapshot | null>;
   /** Brings back an activity taken out by deleteRow, under a new id. Its new id. */
@@ -76,6 +83,11 @@ export interface BulkRowOperations {
    * does not take it out.
    */
   untouched?(itemId: number): boolean;
+  /**
+   * True once Rock has answered that its order is not the one on screen, until the plan reloads: a step then
+   * waits, rather than being judged against these rows.
+   */
+  outdated?(): boolean;
 }
 
 /** What the workspace hands the bulk grid it renders. */

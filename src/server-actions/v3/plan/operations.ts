@@ -905,20 +905,25 @@ export async function appendCopiedActivity(
 
 export async function runMoveActivity(
   ctx: PlanWriteContext,
-  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null },
+  input: { itemId: number; direction: MoveDirection; baseAfterItemId?: number | null; passing?: number[] },
 ): Promise<ActivityActionResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
   const rosterIds = new Set(rows.filter((row) => isRosterRow({ title: row.Title })).map((row) => row.Id));
-  if (input.baseAfterItemId !== undefined) {
-    // An offline move applies only to the order it was made against, so a replay (or a reorder by
-    // someone else) is reported instead of moving the activity again.
+  if (input.baseAfterItemId !== undefined || input.passing) {
+    // An offline move, or a step of Undo or Redo, applies only to the order it was made against, so a replay
+    // (or a reorder by someone else) is reported instead of moving the activity again.
     const activities = sortRows(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 }))).filter((row) => !rosterIds.has(row.id));
     const index = activities.findIndex((row) => row.id === input.itemId);
     const above = index > 0 ? activities[index - 1].id : null;
-    if (above !== input.baseAfterItemId) {
+    const step = input.direction === 'up' ? -1 : 1;
+    const movedAbove = input.baseAfterItemId !== undefined && above !== input.baseAfterItemId;
+    const movedAhead = input.passing?.some((id, i) => index < 0 || activities[index + step * (i + 1)]?.id !== id);
+    if (movedAbove || movedAhead) {
+      // Rock changed outside V3, so nothing purged the cached plan: the reload has to read the order Rock has.
+      invalidatePlanCache(ctx.channelId);
       return failure('conflict', 'The order changed since this move was made, so it was not applied.');
     }
   }
