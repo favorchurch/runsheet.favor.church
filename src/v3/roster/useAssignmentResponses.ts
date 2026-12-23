@@ -47,6 +47,12 @@ export function useAssignmentResponses(
   initialToast: string | null = null,
 ): AssignmentResponses {
   const [assignments, setAssignments] = useState(initial);
+  // A page refresh hands in a newer read: it replaces the rows, and what is sending or failed stays.
+  const [from, setFrom] = useState(initial);
+  if (from !== initial) {
+    setFrom(initial);
+    setAssignments(initial);
+  }
   const [ui, setUi] = useState<Record<number, ResponseUi>>(initialUi);
   const [toast, setToast] = useState<string | null>(initialToast);
   const [gate] = useState(createHoldGate);

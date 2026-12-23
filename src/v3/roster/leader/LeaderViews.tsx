@@ -4,6 +4,7 @@ import {
   CheckCircleIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  ArrowPathIcon,
   ClockIcon,
   EllipsisHorizontalIcon,
   NoSymbolIcon,
@@ -11,9 +12,9 @@ import {
   PlusIcon,
   XCircleIcon,
 } from '@heroicons/react/24/outline';
-import { useId, type ReactNode } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
-import type { GridCell, GridOccurrence, GridPosition, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+import type { GridCell, GridOccupant, GridOccurrence, GridPosition, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { Button, cx, Tag, VisuallyHidden, type Tone } from '@/v3/ui';
 import { clockLabel } from '../model';
 import {
@@ -27,6 +28,7 @@ import {
   timeLabel,
   type DateGroup,
 } from './leaderModel';
+import { savingOf } from './saves/gridOps';
 import type { LeaderView } from './types';
 import type { LeaderRoster } from './useLeaderRoster';
 
@@ -59,6 +61,38 @@ export function LeaderStatus({ status }: { status: AssignmentStatus }) {
     <Tag tone={STATUS_TONE[status]} icon={<Icon aria-hidden="true" className="v3-ic-s" />}>
       {LEADER_STATUS[status]}
     </Tag>
+  );
+}
+
+/** In the status tag's place while Rock has not answered. */
+export function SavingTag() {
+  return (
+    <Tag tone="quiet" icon={<ArrowPathIcon aria-hidden="true" className="v3-ic-s v3-lr-spin" />}>
+      Saving
+    </Tag>
+  );
+}
+
+const EntryStatus = ({ occupant }: { occupant: GridOccupant }) =>
+  savingOf(occupant) ? <SavingTag /> : <LeaderStatus status={occupant.status} />;
+
+/**
+ * Takes a held add back before it is sent. When it goes (used, or the hold ends) while focused,
+ * focus moves to the cell's or day's own control rather than being lost.
+ */
+function UndoButton({ label, onUndo }: { label: string; onUndo: () => void }) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = ref.current;
+    return () => {
+      if (!button || document.activeElement !== button) return;
+      button.closest('.v3-lr-slot, .v3-lr-day')?.querySelector<HTMLElement>('button:not(.v3-lr-undo)')?.focus({ preventScroll: true });
+    };
+  }, []);
+  return (
+    <button ref={ref} type="button" className="v3-btn v3-lr-undo" aria-label={label} onClick={onUndo}>
+      Undo
+    </button>
   );
 }
 
@@ -266,15 +300,15 @@ function GridCellView({
     ? cell.occupants.map((o) => (
         <span key={o.attendanceId} className="v3-lr-entry">
           <span>{o.name}</span>
-          <LeaderStatus status={o.status} />
+          <EntryStatus occupant={o} />
         </span>
       ))
     : active && L.edit
       ? '+ Assign'
       : 'Open';
   const className = cx('v3-lr-cell', !past && cell.gap && 'v3-lr-gap');
-  if (!active) return <div className={className}>{body}</div>;
-  return (
+  const held = past ? [] : cell.occupants.filter((o) => savingOf(o)?.undo);
+  const control = active ? (
     <button
       type="button"
       className={className}
@@ -284,6 +318,22 @@ function GridCellView({
       {body}
       <Pencil />
     </button>
+  ) : (
+    <div className={className}>{body}</div>
+  );
+  if (past) return control;
+  // The wrapper stays whether or not anything is held, so the cell keeps its element and its focus.
+  return (
+    <div className="v3-lr-slot">
+      {control}
+      {held.map((o) => (
+        <UndoButton
+          key={o.attendanceId}
+          label={`Undo adding ${o.name} to ${position.name}, ${dayLabel(occurrence.date)}, ${timeLabel(occurrence)}`}
+          onUndo={() => L.undo(savingOf(o)!.key)}
+        />
+      ))}
+    </div>
   );
 }
 
@@ -331,6 +381,7 @@ function MemberBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid
             </div>
             {duties.map(({ occurrence, position, occupant }) => {
               const time = clockLabel(occurrence.startTime);
+              const saving = savingOf(occupant);
               const content = (
                 <>
                   <span className="v3-lr-duty">
@@ -340,11 +391,18 @@ function MemberBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid
                       {time ? ` · ${time}` : ''}
                     </small>
                   </span>
-                  <LeaderStatus status={occupant.status} />
-                  {can ? L.edit ? <EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" /> : <Pencil /> : null}
+                  <EntryStatus occupant={occupant} />
+                  {saving?.undo ? (
+                    <UndoButton
+                      label={`Undo adding ${person.name} to ${position.name}, ${label}, ${timeLabel(occurrence)}`}
+                      onUndo={() => L.undo(saving.key)}
+                    />
+                  ) : null}
+                  {can && !saving ? L.edit ? <EllipsisHorizontalIcon aria-hidden="true" className="v3-ic" /> : <Pencil /> : null}
                 </>
               );
-              return can ? (
+              // Nothing to manage until Rock answers.
+              return can && !saving ? (
                 <button
                   key={occupant.attendanceId}
                   type="button"

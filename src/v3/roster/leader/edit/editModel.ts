@@ -24,6 +24,8 @@ export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occ
     service: occurrence.service,
     startTime: occurrence.startTime,
     date: occurrence.date,
+    endTime: occurrence.endTime,
+    timeZone: occurrence.timeZone,
   };
 }
 

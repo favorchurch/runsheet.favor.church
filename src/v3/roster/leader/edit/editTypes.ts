@@ -1,4 +1,5 @@
 import type { GridOccurrence, GridPosition, PickerCandidate } from '@/lib/v3/roster/leader/leaderTypes';
+import type { LeaderWriteAction, LeaderWriteData, LeaderWriteResult } from '@/lib/v3/roster/leader/write/writeTypes';
 import type { LeaderLoaders } from '../types';
 import type {
   assignLeaderPerson,
@@ -20,6 +21,17 @@ export interface LeaderEditServices {
   move: typeof moveLeaderAssignment;
   resend: typeof resendLeaderConfirmation;
   markAccepted: typeof markLeaderAssignmentAccepted;
+  /**
+   * Sends the changes a leaving page had not sent yet in one request that outlives it, and answers
+   * with one result each. Without it (fixtures) they are sent one at a time like any other.
+   */
+  sendAway?(changes: AwayChange[]): Promise<(LeaderWriteResult<LeaderWriteData> | null)[]>;
+}
+
+/** One unsent change as it travels in that request. */
+export interface AwayChange {
+  action: LeaderWriteAction;
+  request: object;
 }
 
 /** One position at one service: where an assignment sits or is going. */
@@ -31,6 +43,9 @@ export interface Place {
   startTime: string | null;
   /** Campus-local `YYYY-MM-DD`. */
   date: string;
+  /** With the zone, what the clash rules need to mark a person's other services. */
+  endTime?: string | null;
+  timeZone?: string;
 }
 
 export interface Person {

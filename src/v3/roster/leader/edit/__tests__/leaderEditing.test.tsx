@@ -2,21 +2,27 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { useMemo } from 'react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useMemo, useState } from 'react';
 import { FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../../../fixtureData';
 import { RosterScreen } from '../../../RosterScreen';
 import { fixtureScope, personIdOf, PRODUCTION } from '../../fixtureData';
 import { useLeaderEditing } from '../../LeaderWorkspace';
+import { createSaveQueue } from '../../saves/saveQueue';
 import type { LeaderInitial } from '../../types';
 import { createFixtureStore, type FixtureStoreOptions } from '../fixtureServices';
+
+// The sheet's own history step is covered in historyStep.test.ts.
+jest.mock('../historyStep', () => ({ sheetClosed: () => undefined }));
 
 // The screen is given the same objects on every render, as the page gives it the same promises.
 const DATA = { state: 'ready', assignments: volunteerAssignments() } as const;
 const SCOPE = { ok: true, data: fixtureScope([PRODUCTION]) } as const;
 
 function Screen({ store, initial }: { store: ReturnType<typeof createFixtureStore>; initial?: LeaderInitial }) {
-  const editing = useLeaderEditing({ services: store.services });
+  // No hold here: a tap is sent at once. The hold has its own tests.
+  const [saves] = useState(() => createSaveQueue({ holdMs: 0 }));
+  const editing = useLeaderEditing({ services: store.services, saves });
   const loaders = useMemo(() => ({ grid: store.services.grid, people: store.services.people }), [store]);
   const start = useMemo(() => ({ view: 'team' as const, ...initial }), [initial]);
   return (
@@ -25,7 +31,7 @@ function Screen({ store, initial }: { store: ReturnType<typeof createFixtureStor
         today={FIXTURE_TODAY}
         data={DATA}
         respond={fixtureRespond}
-        leader={{ scope: SCOPE, loaders, onEdit: editing.onEdit, homeCampus: 'MNL', initial: start }}
+        leader={{ scope: SCOPE, loaders, onEdit: editing.onEdit, saves, homeCampus: 'MNL', initial: start }}
       />
       {editing.sheet}
     </>
@@ -53,8 +59,6 @@ async function assignMigsToCamera2() {
   await settle();
   fireEvent.click(screen.getByRole('button', { name: 'Migs Fernandez' }));
   await settle();
-  fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
-  await settle();
 }
 
 describe('the editor on the leader views', () => {
@@ -67,15 +71,13 @@ describe('the editor on the leader views', () => {
     expect(screen.getByRole('dialog', { name: 'Assign someone' })).toBeInTheDocument();
   });
 
-  it('shows the confirmed change in the Team grid, and in Member schedule, from the same read', async () => {
+  it('shows the confirmed change in the Team grid, and in Member schedule, without reading the grid again', async () => {
     const { grid } = open();
     await settle();
     expect(grid).toHaveBeenCalledTimes(1);
     await assignMigsToCamera2();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Migs Fernandez added. Pending until they respond.');
-    // One read of Rock, made after the change.
-    await waitFor(() => expect(grid).toHaveBeenCalledTimes(2));
+    expect(screen.getByText('Migs Fernandez added. Pending until they respond.')).toBeInTheDocument();
     const added = await screen.findByRole('button', { name: CAMERA_2_MIGS });
     expect(within(added).getByText('Pending')).toBeInTheDocument();
     // The sibling view reads the same grid: no second read is needed to show it.
@@ -85,7 +87,7 @@ describe('the editor on the leader views', () => {
     await settle();
     const day = screen.getByRole('group', { name: 'Sun 20 Dec' });
     expect(within(day).getByRole('button', { name: /^Camera 2, Sunday AM 9AM, Pending\. Manage Migs Fernandez$/ })).toBeInTheDocument();
-    expect(grid).toHaveBeenCalledTimes(2);
+    expect(grid).toHaveBeenCalledTimes(1);
   });
 
   it('keeps what was there when someone is added to an occupied position', async () => {
@@ -94,8 +96,6 @@ describe('the editor on the leader views', () => {
     fireEvent.click(cell(/^Edit Camera 1, Sun 20 Dec, Sunday AM 9AM, Jun Dela Cruz, Pending; Carlo Mendoza, Accepted$/));
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Migs Fernandez' }));
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
     await settle();
     expect(
       await screen.findByRole('button', {
@@ -130,19 +130,18 @@ describe('the editor on the leader views', () => {
     expect(origin).toHaveFocus();
   });
 
-  it('returns focus to the same position and service once the roster has been read again', async () => {
-    const { grid, read } = open();
+  it('keeps the same cell, and focus on it, through the save', async () => {
+    const { grid } = open();
     await settle();
-    // Rock answers slowly, so the roster is replaced by its loading rows and then by new cells.
-    grid.mockImplementation(async (input) => {
-      await new Promise((resolve) => setTimeout(resolve, 40));
-      return read(input);
-    });
     const origin = cell(CAMERA_2);
+    const table = screen.getByRole('region', { name: 'Team by date and service time' });
     origin.focus();
     await assignMigsToCamera2();
-    expect(origin).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.getByRole('button', { name: CAMERA_2_MIGS })).toHaveFocus());
+    expect(origin).toHaveAccessibleName(CAMERA_2_MIGS);
+    expect(origin).toHaveFocus();
+    expect(table).toBeInTheDocument();
+    expect(screen.queryByRole('status', { name: 'Loading roster' })).not.toBeInTheDocument();
+    expect(grid).toHaveBeenCalledTimes(1);
   });
 
   it('opens only that person’s actions from a Member schedule duty', async () => {
@@ -170,24 +169,27 @@ describe('the editor on the leader views', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await settle();
     // Migs may already hold a position at 11:30: the override gate applies to Member schedule too.
-    fireEvent.click(screen.getByRole('button', { name: /^Assign( anyway)?$/ }));
+    const anyway = screen.queryByRole('button', { name: 'Assign anyway' });
+    if (anyway) fireEvent.click(anyway);
     await settle();
-    await waitFor(() => expect(grid.mock.calls.length).toBeGreaterThan(1));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(grid.mock.calls.length).toBeGreaterThan(0);
     const day = await screen.findByRole('group', { name: 'Sun 20 Dec' });
     expect(
       await within(day).findByRole('button', { name: /^Camera 1, Sunday AM 11:30AM, Pending\. Manage Migs Fernandez$/ }),
     ).toBeInTheDocument();
   });
 
-  it('lets a refused change be tried again without leaving the roster', async () => {
+  it('takes a refused name out again, says why, and tries again without leaving the roster', async () => {
+    jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
     open(undefined, { refuseFirstWrite: true });
     await settle();
     await assignMigsToCamera2();
-    expect(screen.getByRole('dialog', { name: 'Rock refused this change' })).toBeInTheDocument();
-    // Nothing behind the dialog changed.
-    expect(screen.getByRole('button', { name: CAMERA_2, hidden: true })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Migs Fernandez · Camera 2 · Sun 20 Dec');
+    expect(screen.getByRole('button', { name: CAMERA_2 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await settle();
     expect(await screen.findByRole('button', { name: CAMERA_2_MIGS })).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

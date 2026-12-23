@@ -20,13 +20,12 @@ import { refusalFailure, type WriteContext } from '@/server-actions/v3/roster/le
  * already removed is stale, not a second success.
  */
 export async function runRemove(ctx: WriteContext, req: RemoveRequest): Promise<LeaderWriteResult<RemoveResult>> {
-  const entry = await loadAssignment(ctx.team.groupId, req.attendanceId);
+  const [entry, structure] = await Promise.all([loadAssignment(ctx.team.groupId, req.attendanceId), loadTeamStructure(ctx.team, ctx.notices)]);
   if (!entry) return { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND };
-  const gate = serviceGate(await loadTeamStructure(ctx.team, ctx.notices), ctx.today, entry, true);
+  const gate = serviceGate(structure, ctx.today, entry, true);
   if (!gate.ok) return gate.failure;
   if (entry.status === null) return { ok: false, kind: 'stale', error: WRITE_STALE_REMOVED, status: null };
 
-  ctx.touched();
   let writeFailed = false;
   try {
     await removeAttendance(entry.attendanceId);

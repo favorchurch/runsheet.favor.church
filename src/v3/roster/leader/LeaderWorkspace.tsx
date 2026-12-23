@@ -5,7 +5,10 @@ import { Toast } from '@/v3/ui';
 import { useOnline } from '../useOnline';
 import { LeaderEditor } from './edit/LeaderEditor';
 import type { LeaderEditServices } from './edit/editTypes';
-import type { EditDone, Step } from './edit/useEditFlow';
+import type { Step } from './edit/useEditFlow';
+import { appSaves } from './saves/appSaves';
+import type { SaveQueue } from './saves/saveQueue';
+import { useSaves } from './saves/SaveStatus';
 import type { LeaderEditContext, LeaderEditTarget, OnLeaderEdit } from './types';
 
 /** How long the confirmation stays on screen. */
@@ -27,19 +30,22 @@ export interface UseLeaderEditing {
 
 /**
  * Leader editing on top of the Team grid and Member schedule: a tap on a cell, a duty or Assign
- * opens the editor. A confirmed change reads the team grid again through the views' own reload, so
- * both views show what Rock now holds.
+ * opens the editor. A change goes to the save queue, which the views draw from at once; the toast
+ * says so only when Rock has confirmed it.
  */
 export function useLeaderEditing({
   services,
   online: pinned,
   initial,
+  saves = appSaves,
 }: {
   services: LeaderEditServices;
   /** Fixtures: pin online or offline. */
   online?: boolean;
   /** Fixtures: open on a target and step. */
   initial?: { target: LeaderEditTarget; step?: Step; query?: string };
+  /** The same queue the screen's `leader.saves` draws from. */
+  saves?: SaveQueue;
 }): UseLeaderEditing {
   const online = useOnline(pinned);
   const serial = useRef(1);
@@ -53,6 +59,15 @@ export function useLeaderEditing({
       : null,
   );
   const [toast, setToast] = useState<{ text: string; key: number } | null>(null);
+  const { saved } = useSaves(saves);
+  // Only what Rock confirms from here on is news.
+  const told = useRef(saved?.n);
+
+  useEffect(() => {
+    if (!saved || told.current === saved.n) return;
+    told.current = saved.n;
+    setToast({ text: saved.text, key: saved.n });
+  }, [saved]);
 
   useEffect(() => {
     if (!toast) return;
@@ -65,14 +80,7 @@ export function useLeaderEditing({
     setOpen({ target, context, key: serial.current++ });
   }, []);
 
-  const done = useCallback(
-    ({ reload, message }: EditDone) => {
-      if (reload) open?.context.reload();
-      setOpen(null);
-      if (message) setToast({ text: message, key: serial.current++ });
-    },
-    [open],
-  );
+  const done = useCallback(() => setOpen(null), []);
 
   const sheet = (
     <>
@@ -83,6 +91,7 @@ export function useLeaderEditing({
           context={open.context}
           services={services}
           online={online}
+          saves={saves}
           onDone={done}
           initialStep={open.key === 0 ? initial?.step : undefined}
           initialQuery={open.key === 0 ? initial?.query : undefined}

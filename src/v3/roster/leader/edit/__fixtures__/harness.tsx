@@ -1,7 +1,10 @@
 import { render } from '@testing-library/react';
+import { useState } from 'react';
 import type { GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { fixtureGrid, personIdOf, PRODUCTION } from '../../fixtureData';
 import type { LeaderEditTarget } from '../../types';
+import { createSaveQueue, type SaveQueue } from '../../saves/saveQueue';
+import { SaveStatus } from '../../saves/SaveStatus';
 import { LeaderEditor, type LeaderEditorProps } from '../LeaderEditor';
 import { createFixtureStore } from '../fixtureServices';
 
@@ -58,7 +61,25 @@ export function dayTarget(index: number, name: string): LeaderEditTarget {
   };
 }
 
-/** The editor on its own, over the in-memory roster. Writes are spies that still call through. */
+/** The editor and the list of changes that did not land, as the leader views hold them. */
+function Editor({ onDone, ...props }: LeaderEditorProps & { saves: SaveQueue }) {
+  const [open, setOpen] = useState(true);
+  const done = () => {
+    setOpen(false);
+    onDone();
+  };
+  return (
+    <>
+      {open ? <LeaderEditor {...props} onDone={done} /> : null}
+      <SaveStatus saves={props.saves} gridShown={false} online={props.online} />
+    </>
+  );
+}
+
+/**
+ * The editor on its own, over the in-memory roster, with its own save queue and no hold, so a tap is
+ * sent at once. Writes are spies that still call through.
+ */
 export function renderEditor(target: LeaderEditTarget, props: Partial<LeaderEditorProps> = {}) {
   const store = createFixtureStore();
   const services = props.services ?? store.services;
@@ -73,8 +94,11 @@ export function renderEditor(target: LeaderEditTarget, props: Partial<LeaderEdit
   };
   const onDone = jest.fn();
   const reload = jest.fn();
-  const view = render(
-    <LeaderEditor target={target} context={{ origin: null, reload }} services={services} online onDone={onDone} {...props} />,
+  const saves = createSaveQueue({ holdMs: 0 });
+  const element = (online: boolean) => (
+    <Editor target={target} context={{ origin: null, reload }} onDone={onDone} {...props} services={services} saves={saves} online={online} />
   );
-  return { ...view, services, spies, onDone, reload };
+  const view = render(element(props.online ?? true));
+  const setOnline = (online: boolean) => view.rerender(element(online));
+  return { ...view, services, spies, onDone, reload, saves, setOnline };
 }

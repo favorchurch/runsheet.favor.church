@@ -1,0 +1,85 @@
+/**
+ * Changes laid over a team grid that was already read: the ones still saving, and the ones Rock has
+ * since confirmed. Only the cells a change names are rebuilt; every other cell is the same object.
+ */
+import { isGap } from '@/lib/v3/roster/leader/leaderRules';
+import type { GridCell, GridOccupant, GridOccurrence, TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
+
+/** What an occupant carries while its change is on the way to Rock. */
+export interface Saving {
+  /** The queued change. */
+  key: number;
+  /** Not sent yet, and may still be taken back. */
+  undo: boolean;
+}
+
+export interface ShownOccupant extends GridOccupant {
+  saving?: Saving;
+}
+
+/** One position at one service. */
+export interface Slot {
+  scheduleId: number;
+  locationId: number;
+  date: string;
+}
+
+export type GridOp =
+  | { op: 'put'; at: Slot; occupant: ShownOccupant }
+  | { op: 'drop'; attendanceId: number }
+  | { op: 'mark'; attendanceId: number; patch: Partial<ShownOccupant> }
+  /** One date as Rock holds it, read again. */
+  | { op: 'date'; date: string; occurrences: GridOccurrence[] };
+
+export const savingOf = (occupant: GridOccupant): Saving | undefined => (occupant as ShownOccupant).saving;
+
+/** The same person listed once: by attendance, or by who they are. */
+const sameEntry = (a: GridOccupant, b: GridOccupant) => a.attendanceId === b.attendanceId || (a.personId !== null && a.personId === b.personId);
+
+export function applyToCell(cell: GridCell, slot: Slot, ops: readonly GridOp[]): GridCell {
+  let occupants: GridOccupant[] = cell.occupants;
+  for (const op of ops) {
+    if (op.op === 'drop' && occupants.some((o) => o.attendanceId === op.attendanceId)) {
+      occupants = occupants.filter((o) => o.attendanceId !== op.attendanceId);
+    } else if (op.op === 'mark' && occupants.some((o) => o.attendanceId === op.attendanceId)) {
+      occupants = occupants.map((o) => (o.attendanceId === op.attendanceId ? { ...o, ...op.patch } : o));
+    } else if (op.op === 'put' && op.at.locationId === slot.locationId && op.at.scheduleId === slot.scheduleId && op.at.date === slot.date) {
+      const at = occupants.findIndex((o) => sameEntry(o, op.occupant));
+      const rest = occupants.filter((o) => !sameEntry(o, op.occupant));
+      rest.splice(at < 0 ? rest.length : at, 0, op.occupant);
+      occupants = rest;
+    }
+  }
+  return occupants === cell.occupants ? cell : { ...cell, occupants, gap: isGap(occupants) };
+}
+
+function applyToOccurrence(occurrence: GridOccurrence, ops: readonly GridOp[]): GridOccurrence {
+  const cells = occurrence.cells.map((cell) =>
+    applyToCell(cell, { scheduleId: occurrence.scheduleId, locationId: cell.locationId, date: occurrence.date }, ops),
+  );
+  if (cells.every((cell, i) => cell === occurrence.cells[i])) return occurrence;
+  return { ...occurrence, cells, gapCount: cells.filter((c) => c.gap).length };
+}
+
+/** The grid with these changes on it, in order. The same grid when none of them touches it. */
+export function applyOps(grid: TeamGrid, ops: readonly GridOp[]): TeamGrid {
+  let occurrences = grid.occurrences;
+  let run: GridOp[] = [];
+  const flush = () => {
+    if (run.length === 0) return;
+    const next = occurrences.map((o) => applyToOccurrence(o, run));
+    if (next.some((o, i) => o !== occurrences[i])) occurrences = next;
+    run = [];
+  };
+  for (const op of ops) {
+    if (op.op !== 'date') {
+      run.push(op);
+      continue;
+    }
+    flush();
+    const read = new Map(op.occurrences.filter((o) => o.date === op.date).map((o) => [o.key, o]));
+    occurrences = occurrences.map((o) => (o.date === op.date ? (read.get(o.key) ?? o) : o));
+  }
+  flush();
+  return occurrences === grid.occurrences ? grid : { ...grid, occurrences };
+}

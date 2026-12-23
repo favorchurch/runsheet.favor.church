@@ -7,6 +7,7 @@ import { getLeaderTeamGrid, searchLeaderPicker } from '@/server-actions/v3/roste
 import { assignLeaderPerson } from '@/server-actions/v3/roster/leader/write/leaderWriteActions';
 import { FIXTURE_TODAY, volunteerAssignments } from '../../../fixtureData';
 import { RosterPageClient } from '../../../RosterPageClient';
+import { appSaves } from '../../saves/appSaves';
 import { fixtureGrid, fixtureLoaders, fixtureScope, PRODUCTION } from '../../fixtureData';
 
 jest.mock('next/navigation', () => ({ useRouter: () => ({ refresh: jest.fn() }) }));
@@ -37,7 +38,17 @@ function page(scope: Promise<unknown> | undefined) {
   );
 }
 
+/** The two POST routes, answered by the read functions they call. */
+const fetchMock = jest.fn(async (url: string, init: RequestInit) => {
+  const input = JSON.parse(init.body as string);
+  const read = url.endsWith('/grid') ? getLeaderTeamGrid(input) : searchLeaderPicker(input);
+  return { json: () => read };
+});
+
 beforeEach(() => {
+  global.fetch = fetchMock as unknown as typeof fetch;
+  fetchMock.mockClear();
+  appSaves.reset();
   jest
     .mocked(getLeaderTeamGrid)
     .mockReset()
@@ -68,13 +79,18 @@ describe('the Roster page client', () => {
     expect(screen.getByRole('dialog', { name: 'Assign someone' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Migs Fernandez' }));
     await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Assign' }));
-    await settle();
+    // Held for now: nothing has gone to Rock.
+    expect(assignLeaderPerson).not.toHaveBeenCalled();
+    await act(async () => appSaves.endHolds());
     expect(assignLeaderPerson).toHaveBeenCalledWith(
       expect.objectContaining({ groupId: PRODUCTION.groupId, locationId: 102, scheduleId: 11, date: '2026-12-20', personId: 107 }),
     );
-    // The views read Rock again after the confirmed change.
-    expect(getLeaderTeamGrid).toHaveBeenCalledTimes(2);
+    // The reads are POSTs with nothing in the address, and the save read the grid no second time.
+    expect(fetchMock.mock.calls.map(([url, init]) => [url, init.method])).toEqual([
+      ['/api/v3/roster/grid', 'POST'],
+      ['/api/v3/roster/people', 'POST'],
+    ]);
+    expect(getLeaderTeamGrid).toHaveBeenCalledTimes(1);
   });
 
   it('gives a volunteer no leader views, no Edit and no editor', async () => {
