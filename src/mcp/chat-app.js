@@ -1,4 +1,4 @@
-/* favor-chat-app 1.0.0 sha256:a16bdf673c86d75481af92f70b88bf572e76a30478f93120c829133a98db226c. Generated: do not edit. */
+/* favor-chat-app 1.0.1 sha256:dbae7127ec6dfac56bc924fbd2fa0e8449d3e4d0dbada2f4e717ce8fcdabe4c0. Generated: do not edit. */
 var SCREEN_META_KEY = "church.favor/screen";
 
 var ChatAppError = class extends Error {
@@ -104,7 +104,389 @@ function createChatAppHandler(app, viewHtml) {
   };
 }
 
-var view = '<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>Runsheet</title>\n<style>\n:root {\n--app-surface: #ffffff; --app-sunk: #edf2ea; --app-ink: #121411; --app-muted: #485347; --app-rule: #c6d1c1; --app-mark: #ffb27a;\n--app-surface-dark: #18291f; --app-sunk-dark: #284033; --app-ink-dark: #f3f6f1; --app-muted-dark: #b5c5b6; --app-rule-dark: #3b5546; --app-mark-dark: #ffb27a;\n}\n:root {\ncolor-scheme: light dark;\n--surface: var(--color-background-primary, light-dark(var(--app-surface), var(--app-surface-dark)));\n--sunk: var(--color-background-secondary, light-dark(var(--app-sunk), var(--app-sunk-dark)));\n--ink: var(--color-text-primary, light-dark(var(--app-ink), var(--app-ink-dark)));\n--muted: var(--color-text-secondary, light-dark(var(--app-muted), var(--app-muted-dark)));\n--rule: var(--color-border-primary, light-dark(var(--app-rule), var(--app-rule-dark)));\n--focus: var(--color-ring-primary, light-dark(#005eb8, #9cc8ff));\n--mark: light-dark(var(--app-mark), var(--app-mark-dark));\n--warn: light-dark(#7a3b00, #ffc37d);\n--radius: var(--border-radius-md, 8px);\n}\n* { box-sizing: border-box; }\nhtml, body { margin: 0; background: transparent; }\nbody {\npadding: 16px;\nbackground: var(--surface);\ncolor: var(--ink);\nfont: 16px/1.45 var(--font-sans, system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif);\noverflow-wrap: anywhere;\n}\nmain { display: grid; gap: 12px; }\nmain[aria-busy=\'true\'] { opacity: 0.6; }\nmain > *, section { min-width: 0; margin: 0; }\nh1 { font-size: 1.25rem; line-height: 1.25; margin: 0; text-wrap: balance; }\nh2 { font-size: 0.875rem; margin: 0 0 4px; color: var(--muted); font-weight: 600; }\narticle h2 { font-size: 1.0625rem; color: var(--ink); margin: 20px 0 6px; }\narticle > :first-child { margin-top: 0; }\narticle p, article ul, article ol { margin: 0 0 10px; }\narticle { max-width: 68ch; }\n.line, .empty { color: var(--muted); }\n.notice { padding: 10px 12px; background: var(--sunk); border-radius: var(--radius); }\n.notice.warning { color: var(--warn); }\nbutton, select, input {\nfont: inherit;\ncolor: inherit;\nmin-height: 44px;\nborder: 1px solid var(--muted);\nborder-radius: var(--radius);\nbackground: var(--surface);\npadding: 0 12px;\n}\nbutton { cursor: pointer; }\nbutton:hover { background: var(--sunk); }\n:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }\nh1:focus-visible { outline: none; }\na { color: inherit; text-underline-offset: 3px; }\n.back { justify-self: start; border-color: transparent; margin-left: -12px; }\n.form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }\nlabel { display: grid; gap: 4px; font-size: 0.875rem; color: var(--muted); }\nlabel.grow { flex: 1 1 14rem; }\ninput, select { width: 100%; font-size: 1rem; color: var(--ink); }\n.rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }\n.rows li { border-bottom: 1px solid var(--rule); }\n.row { display: flex; gap: 12px; align-items: baseline; width: 100%; min-height: 48px; padding: 11px 8px; border: 0; border-radius: 0; background: none; text-align: start; }\n.lead { flex: 0 0 auto; min-width: 5.25em; font-variant-numeric: tabular-nums; color: var(--muted); }\n.words { flex: 1 1 auto; min-width: 0; display: grid; }\n.title { font-weight: 600; }\n.meta { font-size: 0.875rem; color: var(--muted); white-space: pre-line; }\n.badge { flex: 0 0 auto; font-size: 0.8125rem; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--mark); color: light-dark(#121411, #121411); }\n.row[aria-pressed=\'true\'] { background: var(--sunk); box-shadow: inset 3px 0 0 var(--ink); }\n.note { display: grid; gap: 8px; justify-items: start; padding: 0 8px 12px; background: var(--sunk); box-shadow: inset 3px 0 0 var(--ink); }\n.note p { margin: 0; }\n.scroll { overflow-x: auto; margin-bottom: 10px; }\ntable { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }\nth, td { text-align: start; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }\nth { font-size: 0.875rem; color: var(--muted); }\npre { overflow-x: auto; margin: 0 0 10px; padding: 12px; background: var(--sunk); border-radius: var(--radius); font-size: 0.875rem; }\nfooter { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }\n.out { display: inline-flex; align-items: center; min-height: 44px; }\n[role=\'status\'] { margin: 0; color: var(--muted); font-size: 0.875rem; }\n[role=\'status\']:not(:empty) { margin-top: 12px; }\n[hidden] { display: none !important; }\n@media (max-width: 420px) {\nbody { padding: 12px; }\n.lead { min-width: 4.75em; }\n}\n@media (forced-colors: active) {\n.row[aria-pressed=\'true\'], .note { border-inline-start: 3px solid Highlight; }\n}\n</style>\n</head>\n<body>\n<main></main>\n<p role="status"></p>\n<script>\n(() => {\n  var SCREEN_META_KEY = "church.favor/screen";\n\n  var PROTOCOL = "2026-01-26";\n  var CONTEXT_LIMIT = 6e3;\n  var main = document.querySelector("main");\n  var status = document.querySelector("[role=status]");\n  var nextId = 1;\n  var waiting = /* @__PURE__ */ new Map();\n  var capabilities = {};\n  var post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");\n  var notify = (method, params = {}) => post({ method, params });\n  var request = (method, params) => new Promise((resolve, reject) => {\n    const id = nextId++;\n    waiting.set(id, { resolve, reject });\n    post({ id, method, params });\n  });\n  function applyContext(context) {\n    if (context?.theme === "light" || context?.theme === "dark") document.documentElement.style.colorScheme = context.theme;\n    if (context?.locale) document.documentElement.lang = context.locale;\n    for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {\n      if (value && /^--[a-z0-9-]+$/.test(name)) document.documentElement.style.setProperty(name, value);\n    }\n  }\n  window.addEventListener("message", (event) => {\n    if (event.source !== window.parent) return;\n    const message = event.data;\n    if (!message || message["jsonrpc"] !== "2.0") return;\n    const { id, method } = message;\n    if (typeof method !== "string") {\n      const entry = waiting.get(id);\n      if (!entry) return;\n      waiting.delete(id);\n      if (message["error"]) entry.reject(new Error("refused"));\n      else entry.resolve(message["result"]);\n      return;\n    }\n    const params = message["params"] ?? {};\n    if (id !== void 0) {\n      if (method === "ping" || method === "ui/resource-teardown") post({ id, result: {} });\n      else post({ id, error: { code: -32601, message: "Method not found" } });\n      return;\n    }\n    if (method === "ui/notifications/tool-result") show(params, "told");\n    else if (method === "ui/notifications/tool-cancelled") say("This was stopped before it finished.");\n    else if (method === "ui/notifications/host-context-changed") applyContext(params);\n  });\n  function el(tag, attributes, ...children) {\n    const node = document.createElement(tag);\n    for (const [name, value] of Object.entries(attributes)) {\n      if (value === true) node.setAttribute(name, "");\n      else if (typeof value === "string") node.setAttribute(name, value);\n    }\n    node.append(...children.filter((child) => child !== void 0 && child !== false));\n    return node;\n  }\n  var button = (label, press, attributes = {}) => {\n    const node = el("button", { type: "button", ...attributes }, label);\n    node.addEventListener("click", press);\n    return node;\n  };\n  var say = (text) => {\n    status.textContent = text;\n  };\n  function link(label, href, attributes = {}) {\n    if (!/^https:\\/\\//.test(href)) return document.createTextNode(label);\n    const node = el("a", { href, target: "_blank", rel: "noopener noreferrer", ...attributes }, label);\n    node.addEventListener("click", (event) => {\n      if (!capabilities["openLinks"]) return;\n      event.preventDefault();\n      void request("ui/open-link", { url: href }).catch(() => say("The link could not be opened from here."));\n    });\n    return node;\n  }\n  var runNodes = (runs) => runs.map((run) => {\n    let node = run.href ? link(run.text, run.href) : document.createTextNode(run.text);\n    if (run.code) node = el("code", {}, node);\n    if (run.em) node = el("em", {}, node);\n    if (run.strong) node = el("strong", {}, node);\n    return node;\n  });\n  function blockNode(block) {\n    switch (block.type) {\n      case "heading":\n        return el("h2", {}, block.text);\n      case "text":\n        return el("p", {}, ...runNodes(block.runs));\n      case "list":\n        return el(block.ordered ? "ol" : "ul", {}, ...block.items.map((item) => el("li", {}, ...runNodes(item))));\n      case "code":\n        return el("pre", { tabindex: "0" }, block.text);\n      case "table":\n        return el(\n          "div",\n          { class: "scroll", tabindex: "0", role: "group", "aria-label": "Table" },\n          el(\n            "table",\n            {},\n            el("thead", {}, el("tr", {}, ...block.head.map((cell) => el("th", { scope: "col" }, cell)))),\n            el("tbody", {}, ...block.rows.map((row) => el("tr", {}, ...row.map((cell) => el("td", {}, cell)))))\n          )\n        );\n    }\n  }\n  var askButton = (question) => button(question, () => {\n    void request("ui/message", { role: "user", content: [{ type: "text", text: question }] }).catch(\n      () => say("That could not be sent. Type it in the chat instead.")\n    );\n  });\n  var current;\n  var currentText = "";\n  var picked;\n  var read = 0;\n  function shareContext() {\n    if (!capabilities["updateModelContext"]) return;\n    const text = [currentText.slice(0, CONTEXT_LIMIT), picked?.pick?.says].filter(Boolean).join("\\n\\n");\n    void request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => void 0);\n  }\n  function rowNode(row) {\n    const body = [\n      row.lead !== void 0 && el("span", { class: "lead" }, row.lead),\n      el("span", { class: "words" }, el("span", { class: "title" }, row.title), row.meta ? el("span", { class: "meta" }, row.meta) : void 0),\n      row.badge !== void 0 && el("span", { class: "badge" }, row.badge)\n    ];\n    const item = el("li", { "data-row": row.id });\n    if (row.open) {\n      const open = row.open;\n      const node = el("button", { type: "button", class: "row" }, ...body);\n      node.addEventListener("click", () => void go(open));\n      item.append(node);\n    } else if (row.pick) {\n      const node = el("button", { type: "button", class: "row", "aria-pressed": "false" }, ...body);\n      node.addEventListener("click", () => pick(picked?.id === row.id ? void 0 : row));\n      item.append(node);\n      const { note, ask } = row.pick;\n      const canAsk = ask !== void 0 && Boolean(capabilities["message"]);\n      if (note || canAsk) item.append(el("div", { class: "note", hidden: true }, note && el("p", {}, note), canAsk && askButton(ask)));\n    } else {\n      item.append(el("div", { class: "row" }, ...body));\n    }\n    return item;\n  }\n  function markPicked(row) {\n    picked = row;\n    for (const item of main.querySelectorAll("[data-row]")) {\n      const on = item.dataset["row"] === row?.id;\n      item.querySelector("[aria-pressed]")?.setAttribute("aria-pressed", String(on));\n      const note = item.querySelector(".note");\n      if (note) note.hidden = !on;\n    }\n  }\n  function pick(row) {\n    markPicked(row);\n    say(row ? `${row.title} selected. ${row.pick?.note ?? ""}`.trim() : "Nothing selected.");\n    shareContext();\n  }\n  function fieldNode(field, submit) {\n    if (field.type === "search") {\n      return el(\n        "label",\n        { class: "grow" },\n        el("span", {}, field.label),\n        el("input", { type: "search", name: field.name, value: field.value, autocomplete: "off", maxlength: String(field.maxLength ?? 200) })\n      );\n    }\n    const select = el(\n      "select",\n      { name: field.name },\n      ...field.options.map(({ value, label }) => el("option", { value, selected: value === (field.value ?? "") }, label))\n    );\n    select.addEventListener("change", submit);\n    return el("label", {}, el("span", {}, field.label), select);\n  }\n  function formNode(form) {\n    const searches = form.fields.some((field) => field.type === "search");\n    const node = el("div", { class: "form", role: searches ? "search" : "group", "aria-label": "Filter" });\n    const submit = () => {\n      const args = { ...form.args };\n      for (const input of node.querySelectorAll("[name]")) {\n        if (input.value.trim()) args[input.name] = input.value.trim();\n      }\n      void go({ tool: form.tool, args }, "form");\n    };\n    node.append(...form.fields.map((field) => fieldNode(field, submit)));\n    if (searches) node.append(button(form.submit ?? "Search", submit));\n    node.addEventListener("keydown", (event) => {\n      if (event.key === "Enter" && !event.isComposing && event.target instanceof HTMLInputElement) submit();\n    });\n    return node;\n  }\n  function footer(screen) {\n    const items = [];\n    const { refresh } = screen;\n    if (refresh) items.push(button("Refresh", () => void go(refresh, "refresh"), { "data-refresh": "" }));\n    if (screen.link) items.push(link(screen.link.label, screen.link.href, { class: "out" }));\n    return items.length > 0 ? el("footer", {}, ...items) : void 0;\n  }\n  function draw(screen) {\n    const { back } = screen;\n    const rows = (screen.groups ?? []).flatMap((group) => group.rows);\n    main.replaceChildren(\n      ...[\n        back && button(`‹ ${back.label}`, () => void go(back), { class: "back" }),\n        el("h1", { tabindex: "-1" }, screen.title),\n        screen.line !== void 0 && el("p", { class: "line" }, screen.line),\n        ...(screen.notices ?? []).map(({ tone, text }) => el("p", { class: `notice ${tone}` }, text)),\n        screen.form && formNode(screen.form),\n        screen.blocks && el("article", {}, ...screen.blocks.map(blockNode)),\n        ...(screen.groups ?? []).filter((group) => group.rows.length > 0).map((group) => {\n          const list = el("ul", { class: "rows", "aria-label": group.label ?? screen.title }, ...group.rows.map(rowNode));\n          return el("section", {}, group.label !== void 0 && el("h2", {}, group.label), list);\n        }),\n        rows.length === 0 && screen.empty !== void 0 && el("p", { class: "empty" }, screen.empty),\n        footer(screen)\n      ].filter((node) => node instanceof HTMLElement)\n    );\n    const keep = screen.selected ?? picked?.id;\n    markPicked(rows.find((row) => row.id === keep && row.pick));\n  }\n  var textOf = (answer) => (answer.content ?? []).map((part) => part.type === "text" ? part.text ?? "" : "").filter(Boolean).join("\\n");\n  function show(answer, reason) {\n    const screen = answer._meta?.[SCREEN_META_KEY];\n    if (answer.isError || !screen) {\n      const text = textOf(answer) || "This could not be read just now. Try again in a moment.";\n      if (current) say(text);\n      else main.replaceChildren(el("p", { class: answer.isError ? "notice warning" : "line" }, text));\n      return;\n    }\n    const held = document.activeElement;\n    const field = reason === "form" ? held?.getAttribute("name") : null;\n    if (reason === "open" || reason === "told") picked = void 0;\n    current = screen;\n    currentText = textOf(answer);\n    draw(screen);\n    say(reason === "told" ? "" : reason === "refresh" ? "Up to date." : screen.title);\n    if (reason !== "told") shareContext();\n    if (reason === "open") main.querySelector("h1")?.focus();\n    else if (reason === "refresh") main.querySelector("[data-refresh]")?.focus();\n    else if (reason === "form") (field ? main.querySelector(`.form [name="${field}"]`) : main.querySelector(".form button"))?.focus();\n  }\n  async function go(call, reason = "open") {\n    if (!capabilities["serverTools"]) {\n      say("This assistant cannot open that from here. Ask for it in the chat.");\n      return;\n    }\n    const mine = ++read;\n    main.setAttribute("aria-busy", "true");\n    const slow = setTimeout(() => say("Loading."), 400);\n    try {\n      const answer = await request("tools/call", { name: call.tool, arguments: call.args ?? {} });\n      if (mine === read) show(answer, reason);\n    } catch {\n      if (mine === read) say("This could not be read just now. Try again in a moment.");\n    } finally {\n      clearTimeout(slow);\n      if (mine === read) main.removeAttribute("aria-busy");\n    }\n  }\n  async function start() {\n    const host = await request("ui/initialize", {\n      appInfo: { name: document.title, version: "1" },\n      appCapabilities: { availableDisplayModes: ["inline"] },\n      protocolVersion: PROTOCOL\n    });\n    capabilities = host.hostCapabilities ?? {};\n    applyContext(host.hostContext);\n    notify("ui/notifications/initialized");\n    let height = 0;\n    const measure = () => {\n      const next = Math.ceil(document.body.getBoundingClientRect().height);\n      if (next === height) return;\n      height = next;\n      notify("ui/notifications/size-changed", { height });\n    };\n    new ResizeObserver(measure).observe(document.body);\n    measure();\n  }\n  void start();\n})();\n<\/script>\n</body>\n</html>\n';
+var view = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Runsheet</title>
+<style>
+:root {
+--app-surface: #ffffff; --app-sunk: #edf2ea; --app-ink: #121411; --app-muted: #485347; --app-rule: #c6d1c1; --app-mark: #ffb27a;
+--app-surface-dark: #18291f; --app-sunk-dark: #284033; --app-ink-dark: #f3f6f1; --app-muted-dark: #b5c5b6; --app-rule-dark: #3b5546; --app-mark-dark: #ffb27a;
+}
+:root {
+color-scheme: light dark;
+--surface: var(--color-background-primary, light-dark(var(--app-surface), var(--app-surface-dark)));
+--sunk: var(--color-background-secondary, light-dark(var(--app-sunk), var(--app-sunk-dark)));
+--ink: var(--color-text-primary, light-dark(var(--app-ink), var(--app-ink-dark)));
+--muted: var(--color-text-secondary, light-dark(var(--app-muted), var(--app-muted-dark)));
+--rule: var(--color-border-primary, light-dark(var(--app-rule), var(--app-rule-dark)));
+--focus: var(--color-ring-primary, light-dark(#005eb8, #9cc8ff));
+--mark: light-dark(var(--app-mark), var(--app-mark-dark));
+--warn: light-dark(#7a3b00, #ffc37d);
+--radius: var(--border-radius-md, 8px);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+body {
+padding: 16px;
+background: var(--surface);
+color: var(--ink);
+font: 16px/1.45 var(--font-sans, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif);
+overflow-wrap: anywhere;
+}
+main { display: grid; gap: 12px; }
+main[aria-busy='true'] { opacity: 0.6; }
+main > *, section { min-width: 0; margin: 0; }
+h1 { font-size: 1.25rem; line-height: 1.25; margin: 0; text-wrap: balance; }
+h2 { font-size: 0.875rem; margin: 0 0 4px; color: var(--muted); font-weight: 600; }
+article h2 { font-size: 1.0625rem; color: var(--ink); margin: 20px 0 6px; }
+article > :first-child { margin-top: 0; }
+article p, article ul, article ol { margin: 0 0 10px; }
+article { max-width: 68ch; }
+.line, .empty { color: var(--muted); }
+.notice { padding: 10px 12px; background: var(--sunk); border-radius: var(--radius); }
+.notice.warning { color: var(--warn); }
+button, select, input {
+font: inherit;
+color: inherit;
+min-height: 44px;
+border: 1px solid var(--muted);
+border-radius: var(--radius);
+background: var(--surface);
+padding: 0 12px;
+}
+button { cursor: pointer; }
+button:hover { background: var(--sunk); }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+h1:focus-visible { outline: none; }
+a { color: inherit; text-underline-offset: 3px; }
+.back { justify-self: start; border-color: transparent; margin-left: -12px; }
+.form { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+label { display: grid; gap: 4px; font-size: 0.875rem; color: var(--muted); }
+label.grow { flex: 1 1 14rem; }
+input, select { width: 100%; font-size: 1rem; color: var(--ink); }
+.rows { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.rows li { border-bottom: 1px solid var(--rule); }
+.row { display: flex; gap: 12px; align-items: baseline; width: 100%; min-height: 48px; padding: 11px 8px; border: 0; border-radius: 0; background: none; text-align: start; }
+.lead { flex: 0 0 auto; min-width: var(--app-lead, 5.25em); font-variant-numeric: tabular-nums; color: var(--muted); }
+.words { flex: 1 1 auto; min-width: 0; display: grid; }
+.title { font-weight: 600; }
+.meta { font-size: 0.875rem; color: var(--muted); white-space: pre-line; }
+.badge { flex: 0 0 auto; font-size: 0.8125rem; font-weight: 600; padding: 1px 8px; border-radius: 99px; background: var(--mark); color: light-dark(#121411, #121411); }
+.row[aria-pressed='true'] { background: var(--sunk); box-shadow: inset 3px 0 0 var(--ink); }
+.note { display: grid; gap: 8px; justify-items: start; padding: 0 8px 12px; background: var(--sunk); box-shadow: inset 3px 0 0 var(--ink); }
+.note p { margin: 0; }
+.scroll { overflow-x: auto; margin-bottom: 10px; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: start; padding: 6px 10px 6px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
+th { font-size: 0.875rem; color: var(--muted); }
+pre { overflow-x: auto; margin: 0 0 10px; padding: 12px; background: var(--sunk); border-radius: var(--radius); font-size: 0.875rem; }
+footer { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.out { display: inline-flex; align-items: center; min-height: 44px; }
+[role='status'] { margin: 0; color: var(--muted); font-size: 0.875rem; }
+[role='status']:not(:empty) { margin-top: 12px; }
+[role='status'].heard { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[hidden] { display: none !important; }
+@media (max-width: 420px) {
+body { padding: 12px; }
+.lead { min-width: min(var(--app-lead, 4.75em), 4.75em); }
+}
+@media (forced-colors: active) {
+.row[aria-pressed='true'], .note { border-inline-start: 3px solid Highlight; }
+}
+</style>
+</head>
+<body>
+<main></main>
+<p role="status"></p>
+<script>
+(() => {
+  var SCREEN_META_KEY = "church.favor/screen";
+
+  var PROTOCOL = "2026-01-26";
+  var CONTEXT_LIMIT = 6e3;
+  var main = document.querySelector("main");
+  var status = document.querySelector("[role=status]");
+  var nextId = 1;
+  var waiting = /* @__PURE__ */ new Map();
+  var capabilities = {};
+  var post = (message) => window.parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+  var notify = (method, params = {}) => post({ method, params });
+  var request = (method, params) => new Promise((resolve, reject) => {
+    const id = nextId++;
+    waiting.set(id, { resolve, reject });
+    post({ id, method, params });
+  });
+  function applyContext(context) {
+    if (context?.theme === "light" || context?.theme === "dark") document.documentElement.style.colorScheme = context.theme;
+    if (context?.locale) document.documentElement.lang = context.locale;
+    for (const [name, value] of Object.entries(context?.styles?.variables ?? {})) {
+      if (value && /^--[a-z0-9-]+$/.test(name)) document.documentElement.style.setProperty(name, value);
+    }
+  }
+  window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
+    const message = event.data;
+    if (!message || message["jsonrpc"] !== "2.0") return;
+    const { id, method } = message;
+    if (typeof method !== "string") {
+      const entry = waiting.get(id);
+      if (!entry) return;
+      waiting.delete(id);
+      if (message["error"]) entry.reject(new Error("refused"));
+      else entry.resolve(message["result"]);
+      return;
+    }
+    const params = message["params"] ?? {};
+    if (id !== void 0) {
+      if (method === "ping" || method === "ui/resource-teardown") post({ id, result: {} });
+      else post({ id, error: { code: -32601, message: "Method not found" } });
+      return;
+    }
+    if (method === "ui/notifications/tool-result") show(params, "told");
+    else if (method === "ui/notifications/tool-cancelled") say("This was stopped before it finished.");
+    else if (method === "ui/notifications/host-context-changed") applyContext(params);
+  });
+  function el(tag, attributes, ...children) {
+    const node = document.createElement(tag);
+    for (const [name, value] of Object.entries(attributes)) {
+      if (value === true) node.setAttribute(name, "");
+      else if (typeof value === "string") node.setAttribute(name, value);
+    }
+    node.append(...children.filter((child) => child !== void 0 && child !== false));
+    return node;
+  }
+  var button = (label, press, attributes = {}) => {
+    const node = el("button", { type: "button", ...attributes }, label);
+    node.addEventListener("click", press);
+    return node;
+  };
+  var say = (text, onScreen = true) => {
+    status.classList.toggle("heard", !onScreen);
+    status.textContent = text;
+  };
+  function link(label, href, attributes = {}) {
+    if (!/^https:\\/\\//.test(href)) return document.createTextNode(label);
+    const node = el("a", { href, target: "_blank", rel: "noopener noreferrer", ...attributes }, label);
+    node.addEventListener("click", (event) => {
+      if (!capabilities["openLinks"]) return;
+      event.preventDefault();
+      void request("ui/open-link", { url: href }).catch(() => say("The link could not be opened from here."));
+    });
+    return node;
+  }
+  var runNodes = (runs) => runs.map((run) => {
+    let node = run.href ? link(run.text, run.href) : document.createTextNode(run.text);
+    if (run.code) node = el("code", {}, node);
+    if (run.em) node = el("em", {}, node);
+    if (run.strong) node = el("strong", {}, node);
+    return node;
+  });
+  function blockNode(block) {
+    switch (block.type) {
+      case "heading":
+        return el("h2", {}, block.text);
+      case "text":
+        return el("p", {}, ...runNodes(block.runs));
+      case "list":
+        return el(block.ordered ? "ol" : "ul", {}, ...block.items.map((item) => el("li", {}, ...runNodes(item))));
+      case "code":
+        return el("pre", { tabindex: "0" }, block.text);
+      case "table":
+        return el(
+          "div",
+          { class: "scroll", tabindex: "0", role: "group", "aria-label": "Table" },
+          el(
+            "table",
+            {},
+            el("thead", {}, el("tr", {}, ...block.head.map((cell) => el("th", { scope: "col" }, cell)))),
+            el("tbody", {}, ...block.rows.map((row) => el("tr", {}, ...row.map((cell) => el("td", {}, cell)))))
+          )
+        );
+    }
+  }
+  var askButton = (question) => button(question, () => {
+    void request("ui/message", { role: "user", content: [{ type: "text", text: question }] }).catch(
+      () => say("That could not be sent. Type it in the chat instead.")
+    );
+  });
+  var current;
+  var currentText = "";
+  var picked;
+  var read = 0;
+  function shareContext() {
+    if (!capabilities["updateModelContext"]) return;
+    const text = [currentText.slice(0, CONTEXT_LIMIT), picked?.pick?.says].filter(Boolean).join("\\n\\n");
+    void request("ui/update-model-context", { content: [{ type: "text", text }] }).catch(() => void 0);
+  }
+  function rowNode(row) {
+    const body = [
+      row.lead !== void 0 && el("span", { class: "lead" }, row.lead),
+      el("span", { class: "words" }, el("span", { class: "title" }, row.title), row.meta ? el("span", { class: "meta" }, row.meta) : void 0),
+      row.badge !== void 0 && el("span", { class: "badge" }, row.badge)
+    ];
+    const item = el("li", { "data-row": row.id });
+    if (row.open) {
+      const open = row.open;
+      const node = el("button", { type: "button", class: "row" }, ...body);
+      node.addEventListener("click", () => void go(open));
+      item.append(node);
+    } else if (row.pick) {
+      const node = el("button", { type: "button", class: "row", "aria-pressed": "false" }, ...body);
+      node.addEventListener("click", () => pick(picked?.id === row.id ? void 0 : row));
+      item.append(node);
+      const { note, ask } = row.pick;
+      const canAsk = ask !== void 0 && Boolean(capabilities["message"]);
+      if (note || canAsk) item.append(el("div", { class: "note", hidden: true }, note && el("p", {}, note), canAsk && askButton(ask)));
+    } else {
+      item.append(el("div", { class: "row" }, ...body));
+    }
+    return item;
+  }
+  function markPicked(row) {
+    picked = row;
+    for (const item of main.querySelectorAll("[data-row]")) {
+      const on = item.dataset["row"] === row?.id;
+      item.querySelector("[aria-pressed]")?.setAttribute("aria-pressed", String(on));
+      const note = item.querySelector(".note");
+      if (note) note.hidden = !on;
+    }
+  }
+  function pick(row) {
+    markPicked(row);
+    say(row ? \`\${row.title} selected. \${row.pick?.note ?? ""}\`.trim() : "Nothing selected.");
+    shareContext();
+  }
+  function fieldNode(field, submit) {
+    if (field.type === "search") {
+      return el(
+        "label",
+        { class: "grow" },
+        el("span", {}, field.label),
+        el("input", { type: "search", name: field.name, value: field.value, autocomplete: "off", maxlength: String(field.maxLength ?? 200) })
+      );
+    }
+    const select = el(
+      "select",
+      { name: field.name },
+      ...field.options.map(({ value, label }) => el("option", { value, selected: value === (field.value ?? "") }, label))
+    );
+    select.addEventListener("change", submit);
+    return el("label", {}, el("span", {}, field.label), select);
+  }
+  function formNode(form) {
+    const searches = form.fields.some((field) => field.type === "search");
+    const node = el("div", { class: "form", role: searches ? "search" : "group", "aria-label": "Filter" });
+    const submit = () => {
+      const args = { ...form.args };
+      for (const input of node.querySelectorAll("[name]")) {
+        if (input.value.trim()) args[input.name] = input.value.trim();
+      }
+      void go({ tool: form.tool, args }, "form");
+    };
+    node.append(...form.fields.map((field) => fieldNode(field, submit)));
+    if (searches) node.append(button(form.submit ?? "Search", submit));
+    node.addEventListener("keydown", (event) => {
+      if (event.key === "Enter" && !event.isComposing && event.target instanceof HTMLInputElement) submit();
+    });
+    return node;
+  }
+  function footer(screen) {
+    const items = [];
+    const { refresh } = screen;
+    if (refresh) items.push(button("Refresh", () => void go(refresh, "refresh"), { "data-refresh": "" }));
+    if (screen.link) items.push(link(screen.link.label, screen.link.href, { class: "out" }));
+    return items.length > 0 ? el("footer", {}, ...items) : void 0;
+  }
+  function draw(screen) {
+    const { back } = screen;
+    const rows = (screen.groups ?? []).flatMap((group) => group.rows);
+    main.replaceChildren(
+      ...[
+        back && button(\`‹ \${back.label}\`, () => void go(back), { class: "back" }),
+        el("h1", { tabindex: "-1" }, screen.title),
+        screen.line !== void 0 && el("p", { class: "line" }, screen.line),
+        ...(screen.notices ?? []).map(({ tone, text }) => el("p", { class: \`notice \${tone}\` }, text)),
+        screen.form && formNode(screen.form),
+        screen.blocks && el("article", {}, ...screen.blocks.map(blockNode)),
+        ...(screen.groups ?? []).filter((group) => group.rows.length > 0).map((group) => {
+          const list = el("ul", { class: "rows", "aria-label": group.label ?? screen.title }, ...group.rows.map(rowNode));
+          return el("section", {}, group.label !== void 0 && el("h2", {}, group.label), list);
+        }),
+        rows.length === 0 && screen.empty !== void 0 && el("p", { class: "empty" }, screen.empty),
+        footer(screen)
+      ].filter((node) => node instanceof HTMLElement)
+    );
+    const keep = screen.selected ?? picked?.id;
+    markPicked(rows.find((row) => row.id === keep && row.pick));
+  }
+  var textOf = (answer) => (answer.content ?? []).map((part) => part.type === "text" ? part.text ?? "" : "").filter(Boolean).join("\\n");
+  function show(answer, reason) {
+    const screen = answer._meta?.[SCREEN_META_KEY];
+    if (answer.isError || !screen) {
+      const text = textOf(answer) || "This could not be read just now. Try again in a moment.";
+      if (current) say(text);
+      else main.replaceChildren(el("p", { class: answer.isError ? "notice warning" : "line" }, text));
+      return;
+    }
+    const held = document.activeElement;
+    const field = reason === "form" ? held?.getAttribute("name") : null;
+    if (reason === "open" || reason === "told") picked = void 0;
+    current = screen;
+    currentText = textOf(answer);
+    draw(screen);
+    if (reason === "refresh") say("Up to date.");
+    else say(reason === "told" ? "" : screen.title, false);
+    if (reason !== "told") shareContext();
+    if (reason === "open") main.querySelector("h1")?.focus();
+    else if (reason === "refresh") main.querySelector("[data-refresh]")?.focus();
+    else if (reason === "form") (field ? main.querySelector(\`.form [name="\${field}"]\`) : main.querySelector(".form button"))?.focus();
+  }
+  async function go(call, reason = "open") {
+    if (!capabilities["serverTools"]) {
+      say("This assistant cannot open that from here. Ask for it in the chat.");
+      return;
+    }
+    const mine = ++read;
+    main.setAttribute("aria-busy", "true");
+    const slow = setTimeout(() => say("Loading."), 400);
+    try {
+      const answer = await request("tools/call", { name: call.tool, arguments: call.args ?? {} });
+      if (mine === read) show(answer, reason);
+    } catch {
+      if (mine === read) say("This could not be read just now. Try again in a moment.");
+    } finally {
+      clearTimeout(slow);
+      if (mine === read) main.removeAttribute("aria-busy");
+    }
+  }
+  async function start() {
+    const host = await request("ui/initialize", {
+      appInfo: { name: document.title, version: "1" },
+      appCapabilities: { availableDisplayModes: ["inline"] },
+      protocolVersion: PROTOCOL
+    });
+    capabilities = host.hostCapabilities ?? {};
+    applyContext(host.hostContext);
+    notify("ui/notifications/initialized");
+    let height = 0;
+    const measure = () => {
+      const next = Math.ceil(document.body.getBoundingClientRect().height);
+      if (next === height) return;
+      height = next;
+      notify("ui/notifications/size-changed", { height });
+    };
+    new ResizeObserver(measure).observe(document.body);
+    measure();
+  }
+  void start();
+})();
+<\/script>
+</body>
+</html>
+`;
 var createChatApp = (options) => createChatAppHandler(options, view);
 export {
   ChatAppError,
