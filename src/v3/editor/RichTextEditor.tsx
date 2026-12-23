@@ -17,9 +17,14 @@ export interface RichTextEditorProps {
   id?: string;
   describedBy?: string;
   invalid?: boolean;
-  /** `always`: the bar sits above the text (Detail, an open grid cell). `focus`: only while editing (team notes). */
-  toolbar?: 'always' | 'focus';
+  /**
+   * `always`: the bar sits above the text (Detail). `focus`: only while editing (team notes). `none`:
+   * the host draws a shared bar (Bulk edit) and drives it through onEditor.
+   */
+  toolbar?: 'always' | 'focus' | 'none';
   autoFocus?: boolean;
+  /** False: the content takes commands (the cell menu's format tools) but no typing, and raises no keyboard. */
+  editable?: boolean;
   /** Keys the host handles first (grid movement). Return true when handled. */
   onKeyDown?: (event: KeyboardEvent, editor: Editor) => boolean;
   /** The live editor, for hosts and tests. */
@@ -30,7 +35,7 @@ export interface RichTextEditorProps {
 /**
  * A rich text field on the shared runsheet schema (see extensions.ts) with the V3 formatting bar.
  * Every edit is reported in the stored form, so it can be saved as typed. A value that changes from
- * outside (Use theirs, a reload) replaces the content without reporting it back as an edit.
+ * outside (Use theirs, a reload, Undo) replaces the content without reporting it back as an edit.
  */
 export function RichTextEditor({
   value,
@@ -41,6 +46,7 @@ export function RichTextEditor({
   invalid,
   toolbar = 'always',
   autoFocus = false,
+  editable = true,
   onKeyDown,
   onEditor,
   className,
@@ -60,6 +66,7 @@ export function RichTextEditor({
   const editor = useEditor({
     extensions: RICH_TEXT_EXTENSIONS,
     content: legacyValueToHtml(initial.current.contentHtml),
+    editable,
     immediatelyRender: false,
     editorProps: {
       attributes: {
@@ -91,10 +98,19 @@ export function RichTextEditor({
 
   useEffect(() => {
     if (!editor || editor.isDestroyed || value === shownRef.current) return;
+    const prev = extractCellUrl(shownRef.current);
     const parsed = extractCellUrl(value);
     urlRef.current = parsed.url;
     shownRef.current = value;
-    editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+    // Updating only the attached cell link keeps the editor's selection and typing history intact.
+    if (parsed.contentHtml !== prev.contentHtml) {
+      editor.commands.setContent(legacyValueToHtml(parsed.contentHtml), { emitUpdate: false });
+      // The typing history starts again: Cmd+Z must not bring the replaced text back as new typing.
+      const { doc, plugins, selection } = editor.state;
+      // @tiptap/pm is not a dependency of this app: the state's own class is EditorState.
+      const EditorState = editor.state.constructor as unknown as { create: (config: Pick<Editor['state'], 'doc' | 'plugins' | 'selection'>) => Editor['state'] };
+      editor.view.updateState(EditorState.create({ doc, plugins, selection }));
+    }
   }, [editor, value]);
 
   useEffect(() => {
@@ -106,7 +122,7 @@ export function RichTextEditor({
     if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setFocused(false);
   };
 
-  const showBar = toolbar === 'always' || focused;
+  const showBar = toolbar === 'always' || (toolbar === 'focus' && focused);
   return (
     <div className={cx('v3-rte', invalid && 'v3-rte-bad', className)} onFocus={() => setFocused(true)} onBlur={onBlur}>
       {showBar ? <FormatBar editor={editor} /> : null}

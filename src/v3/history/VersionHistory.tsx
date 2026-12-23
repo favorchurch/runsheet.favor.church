@@ -93,7 +93,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   }, [open, offline, reload]);
 
   const entries = useMemo(() => (load.status === 'ready' ? load.entries : []), [load]);
-  const versions = useMemo(() => groupVersions(entries), [entries]);
+  const versions = useMemo(() => groupVersions(entries, plan), [entries, plan]);
   const clock = now ?? new Date();
   const when = (version: HistoryVersion) => formatVersionTime(version.at, clock, timeZone);
   const pending = useMemo(() => (confirm ? planRestore(entries, confirm.revision, plan) : null), [confirm, entries, plan]);

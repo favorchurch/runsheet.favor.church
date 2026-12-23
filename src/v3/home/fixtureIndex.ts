@@ -23,6 +23,7 @@ export const homeRosterFixtures: Record<string, ComponentType> = {
   'home-error': dynamic(() => home().then((m) => m.HomeError)),
   // Home R1: the next service day
   'home-day': dynamic(() => homeDay().then((m) => m.HomeDayTypical)),
+  'home-day-live': dynamic(() => homeDay().then((m) => m.HomeDayLive)),
   'home-day-long': dynamic(() => homeDay().then((m) => m.HomeDayLong)),
   'home-day-blank': dynamic(() => homeDay().then((m) => m.HomeDayBlank)),
   'home-day-mixed': dynamic(() => homeDay().then((m) => m.HomeDayMixed)),

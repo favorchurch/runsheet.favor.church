@@ -67,6 +67,10 @@ export interface GridOccupant {
   name: string;
   status: AssignmentStatus;
   declineReasonId: number | null;
+  /** Two letters to draw when there is no picture. Set only on the read-only team view's reads, never on a leader's. */
+  initials?: string;
+  /** Rock holds a profile photo for this person. The picture comes from the signed-in photo route. Set only on the read-only team view's reads. */
+  hasPhoto?: boolean;
 }
 
 export interface GridCell {
@@ -139,6 +143,8 @@ export interface PickerCandidate {
   name: string;
   campus: RunsheetCampusCode | null;
   source: PickerSource;
+  /** A team member's role names in this team, in Rock's role order. Empty for a guest or when no name is known. */
+  roles: string[];
   blackout: PickerBlackout | null;
   /** True when the person cannot be assigned: a blackout, or already in this position at this service. */
   unassignable: boolean;

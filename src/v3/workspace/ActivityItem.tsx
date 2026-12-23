@@ -27,6 +27,21 @@ import type { TimeChange } from './reorder';
 import type { DragStart } from './reorderDrag';
 import { useLongPress } from './useLongPress';
 
+/** An activity with no length reads as a dash, its "0 min" kept for screen readers (Dec 2026 prototype). */
+const NO_TIME = '0 min';
+
+/** "10:00 AM" with a smaller, muted AM or PM (Dec 2026 prototype); the text reads the same. */
+function Clock({ time }: { time: string }) {
+  const parts = /^(\d{1,2}:\d{2}) ([AP]M)$/.exec(time);
+  if (!parts) return <>{time}</>;
+  return (
+    <>
+      {parts[1]}
+      <span className="v3-act-ap"> {parts[2]}</span>
+    </>
+  );
+}
+
 /** Which side of the row is open: start = swiped right (Edit), end = swiped left (Duplicate, Delete). */
 export type SwipeSide = 'start' | 'end';
 
@@ -82,7 +97,14 @@ export interface ActivityItemProps {
   duration: string;
   title: ReactNode;
   people?: ReactNode;
+  /** The one line under a stacked row (a team's note, the songs or a detail preview). */
   sub?: ReactNode;
+  /**
+   * Issue 330, the wide row (timeline column 600 and wider, 900 and up): the songs line that replaces `sub`
+   * in the activity column, and the notes column. The stylesheet shows these or `sub`, never both.
+   */
+  wideSub?: ReactNode;
+  notes?: ReactNode;
   change?: ReactNode;
   expanded: boolean;
   onToggle: () => void;
@@ -136,6 +158,8 @@ export function ActivityItem(props: ActivityItemProps) {
     title,
     people,
     sub,
+    wideSub,
+    notes,
     change,
     expanded,
     onToggle,
@@ -196,6 +220,9 @@ export function ActivityItem(props: ActivityItemProps) {
     const slide = slideRef.current;
     if (!slide) return;
     slide.style.translate = signed === 0 ? '' : `${signed}px 0`;
+    // Issue 377: the buttons are hidden at rest (see workspace.css), so a drag shows them from its first pixel.
+    if (signed === 0) liRef.current?.removeAttribute('data-moved');
+    else liRef.current?.setAttribute('data-moved', '');
     slide.style.setProperty('--swipe-reveal-end', signed < 0 ? `${-signed}px` : '0');
     // Past the action width the buttons stretch with the gap.
     if (startActions.current) startActions.current.style.width = signed > SWIPE_WIDTH.start ? `${signed}px` : '';
@@ -462,8 +489,19 @@ export function ActivityItem(props: ActivityItemProps) {
           onKeyDown={reorder?.onKeyDown}
         >
           <span className="v3-act-time">
-            <span className="v3-act-start">{start}</span>
-            <span className="v3-act-dur">{duration}</span>
+            <span className="v3-act-start">
+              <Clock time={start} />
+            </span>
+            <span className="v3-act-dur">
+              {duration === NO_TIME ? (
+                <>
+                  <span aria-hidden="true">–</span>
+                  <VisuallyHidden>{duration}</VisuallyHidden>
+                </>
+              ) : (
+                duration
+              )}
+            </span>
           </span>
           <span>
             <span className="v3-act-title">
@@ -481,6 +519,7 @@ export function ActivityItem(props: ActivityItemProps) {
               <span className="v3-act-ppl">{people}</span>
             ) : null}
             {sub ? <span className="v3-act-sub">{sub}</span> : null}
+            {wideSub && !reorder ? <span className="v3-act-wsub">{wideSub}</span> : null}
             {change ? <span className="v3-act-chg">{change}</span> : null}
             {syncInfo ? (
               <span className="v3-act-state">
@@ -488,6 +527,7 @@ export function ActivityItem(props: ActivityItemProps) {
               </span>
             ) : null}
           </span>
+          {notes !== undefined && !reorder ? <span className="v3-act-notes">{notes}</span> : null}
           <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
         </button>
         {reorder ? (

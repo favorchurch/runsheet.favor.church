@@ -1,4 +1,5 @@
 import { htmlToPlainText } from '@/lib/richText';
+import { durationToStored, isStoredDuration, parseDurationText } from '@/lib/v3/plan/duration';
 import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 
@@ -33,25 +34,25 @@ export function joinPeople(tokens: readonly Pick<PersonToken, 'raw'>[]): string 
 }
 
 export const TITLE_REQUIRED = 'Give the activity a title so others can find it.';
-export const DURATION_INVALID = `Enter a whole number of minutes from 0 to ${MAX_DURATION_MINUTES}.`;
+export const DURATION_INVALID = `Enter minutes, or minutes and seconds like 3:17, up to ${MAX_DURATION_MINUTES} minutes.`;
 
-/** Whole minutes from 0 to a day, as typed into the stepper or a grid cell; null otherwise. */
+/**
+ * Minutes as typed into the stepper or a grid cell: "47", or "3:17" with seconds 00-59, from 0 to a
+ * day; null otherwise.
+ */
 export function parseMinutes(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d{1,4}$/.test(trimmed)) return null;
-  const minutes = Number(trimmed);
-  return minutes <= MAX_DURATION_MINUTES ? minutes : null;
+  return parseDurationText(text);
 }
 
-/** A typed minutes box as stored: whole minutes normalized ("045" is "45"), anything else as typed so it reads invalid. */
+/** A typed duration box as stored: minutes normalized ("045" is "45", "3:17" is "3.283333"), anything else as typed so it reads invalid. */
 export function minutesToStored(text: string): string {
   const minutes = parseMinutes(text);
-  return minutes === null ? text : String(minutes);
+  return minutes === null ? text : durationToStored(minutes);
 }
 
 /** Client checks before a value is sent; the server checks again. */
 export function validateLocalField(field: string, value: string): string | null {
   if (field === TITLE_FIELD_KEY) return htmlToPlainText(value).trim() ? null : TITLE_REQUIRED;
-  if (field === DURATION_FIELD_KEY) return parseMinutes(value) === null ? DURATION_INVALID : null;
+  if (field === DURATION_FIELD_KEY) return isStoredDuration(value) ? null : DURATION_INVALID;
   return null;
 }

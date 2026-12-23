@@ -105,16 +105,16 @@ describe('runsheetNav', () => {
   });
 
   it('always links the selected service, and is live only while that exact service is inside its own window', () => {
-    expect(runsheetNav(10, [manila], now)).toEqual({ href: '/services/10', live: true });
-    expect(runsheetNav(10, [manila], new Date('2026-12-20T01:59:00Z'))).toEqual({ href: '/services/10', live: false });
-    expect(runsheetNav(10, [manila], new Date('2026-12-20T02:59:00Z'))).toEqual({ href: '/services/10', live: true });
-    expect(runsheetNav(10, [manila], new Date('2026-12-20T03:00:00Z'))).toEqual({ href: '/services/10', live: false });
+    expect(runsheetNav(10, [manila], now)).toEqual({ href: '/services/10', live: true, liveIds: [10] });
+    expect(runsheetNav(10, [manila], new Date('2026-12-20T01:59:00Z'))).toEqual({ href: '/services/10', live: false, liveIds: [] });
+    expect(runsheetNav(10, [manila], new Date('2026-12-20T02:59:00Z'))).toEqual({ href: '/services/10', live: true, liveIds: [10] });
+    expect(runsheetNav(10, [manila], new Date('2026-12-20T03:00:00Z'))).toEqual({ href: '/services/10', live: false, liveIds: [] });
   });
 
   it('is not live when another service is the one running, or when the selected one is not in the read', () => {
-    expect(runsheetNav(11, [manila, evening], now)).toEqual({ href: '/services/11', live: false });
-    expect(runsheetNav(12, [manila], now)).toEqual({ href: '/services/12', live: false });
-    expect(runsheetNav(12, [], now)).toEqual({ href: '/services/12', live: false });
+    expect(runsheetNav(11, [manila, evening], now)).toEqual({ href: '/services/11', live: false, liveIds: [] });
+    expect(runsheetNav(12, [manila], now)).toEqual({ href: '/services/12', live: false, liveIds: [] });
+    expect(runsheetNav(12, [], now)).toEqual({ href: '/services/12', live: false, liveIds: [] });
   });
 
   it('reads the window on the selected service\'s own campus clock', () => {
@@ -155,9 +155,9 @@ describe('the open service\'s own Runsheet link', () => {
     jest.spyOn(window, 'scrollTo').mockImplementation(() => undefined);
     mockPath = '/runsheet';
     window.history.replaceState({}, '', '/runsheet?autoService=7');
-    render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
+    render(show(jest.fn().mockResolvedValue([evening]), <Scope path="/runsheet" campus="MNL" />));
     await settle();
-    const link = within(navs()[0]).getByRole('link', { name: 'Runsheet' });
+    const link = within(navs()[0]).getByRole('link', { name: /^Runsheet/ });
     const event = createEvent.click(link, { button: 0 });
     fireEvent(link, event);
     expect(event.defaultPrevented).toBe(true);
@@ -167,26 +167,75 @@ describe('the open service\'s own Runsheet link', () => {
 });
 
 describe('nothing selected', () => {
-  it('shows three destinations and no live cue even while a campus service is running, and reads nothing', async () => {
-    const read = jest.fn().mockResolvedValue([manila]);
+  it('shows three destinations and no live cue while nothing is running', async () => {
+    const read = jest.fn().mockResolvedValue([evening]);
     render(show(read, <Scope path="/services" campus="MNL" />));
     await settle();
-    await advance(120_000);
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'none']);
     expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
-    expect(screen.queryByRole('link', { name: LIVE_NAME })).toBeNull();
     expect(document.querySelector('.v3-live-dot')).toBeNull();
     expect(document.querySelector('[data-runsheet-tab]')).toBeNull();
     expectRailTabLink();
     expectCurrent('Services');
   });
 
-  it('shows three destinations on a page that never set a scope', async () => {
+  it.each([
+    ['Services', '/services', <Scope key="s" path="/services" campus="MNL" />],
+    ['Roster, which sets no scope', '/roster', <p key="r">Current view</p>],
+  ])('shows the live tab on %s while a service is running, without making it current (#356)', async (_name, path, page) => {
+    mockPath = path;
+    render(show(jest.fn().mockResolvedValue([manila]), page));
+    await settle();
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    for (const nav of navs()) expect(within(nav).getByRole('link', { name: LIVE_NAME })).toHaveAttribute('href', '/services/10');
+    expect(document.querySelector('[data-runsheet-tab]')).toBeInTheDocument();
+    expect(currentPerNav()[1]).toEqual([path === '/roster' ? 'Roster' : 'Services']);
+  });
+
+  it('keeps the live tab through a route change instead of hiding it for a round trip (#356)', async () => {
     const read = jest.fn().mockResolvedValue([manila]);
+    mockPath = '/services';
+    const view = render(show(read, <Scope path="/services" campus="MNL" />));
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    mockPath = '/roster';
+    view.rerender(show(read, <p>Current view</p>));
+    // Before anything settles: no gap in which the tab is gone.
+    expect(runsheet()).toEqual(['live', 'live']);
+    await settle();
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+  });
+
+  it('keeps the live tab from a selected service to a page with none, before anything settles (#356)', async () => {
+    const read = jest.fn().mockResolvedValue([manila]);
+    const view = open(read, 10);
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    mockPath = '/roster';
+    view.rerender(show(read, <p>Current view</p>));
+    expect(runsheet()).toEqual(['live', 'live']);
+    await settle();
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    expectCurrent('Roster');
+  });
+
+  it('marks the live tab current on the /runsheet page, in the bar too (#356)', async () => {
+    mockPath = '/runsheet';
+    render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
+    await settle();
+    expect(runsheet()).toEqual(['live', 'live']);
+    expectCurrent('Runsheet');
+  });
+
+  it('shows three destinations on a page that never set a scope while nothing runs, reading the home campus', async () => {
+    const read = jest.fn().mockResolvedValue([evening]);
     render(show(read, <p>Current view</p>));
     await settle();
-    expect(read).not.toHaveBeenCalled();
+    expect(read).toHaveBeenCalledWith('MNL');
     expect(runsheet()).toEqual(['ordinary', 'none']);
   });
 });
@@ -283,11 +332,14 @@ describe('a selected service', () => {
     expect(runsheet()).toEqual(['live', 'live']);
     mockPath = '/services';
     view.rerender(show(read, <Scope path="/services" campus="MNL" />));
-    expect(runsheet()).toEqual(['ordinary', 'none']);
-    expect(labels()).toEqual([['Home', 'Roster', 'Services', 'Runsheet'], ['Home', 'Roster', 'Services']]);
+    await settle();
+    // The service is still running, so the live tab stays, but it is no longer the current page.
+    expect(runsheet()).toEqual(['live', 'live']);
     expectCurrent('Services');
+    jest.setSystemTime(new Date('2026-12-20T03:00:00Z'));
     await advance(120_000);
     expect(runsheet()).toEqual(['ordinary', 'none']);
+    expectCurrent('Services');
   });
 
   it('removes the link when the scope no longer matches the path, even before the page clears it', async () => {
@@ -296,7 +348,8 @@ describe('a selected service', () => {
     await settle();
     mockPath = '/roster';
     view.rerender(show(read, <Open id={10} />));
-    expect(runsheet()).toEqual(['ordinary', 'none']);
+    // The campus read still says service 10 is running, so the live tab stays, on Roster.
+    expect(runsheet()).toEqual(['live', 'live']);
     expectCurrent('Roster');
   });
 
@@ -312,7 +365,7 @@ describe('a selected service', () => {
 
   it('on the /runsheet tab with no selection, marks the rail\'s Runsheet link and keeps Services in the tab bar', async () => {
     mockPath = '/runsheet';
-    render(show(jest.fn().mockResolvedValue([manila]), <Scope path="/runsheet" campus="MNL" />));
+    render(show(jest.fn().mockResolvedValue([evening]), <Scope path="/runsheet" campus="MNL" />));
     await settle();
     expect(runsheet()).toEqual(['ordinary', 'none']);
     expectRailTabLink();
@@ -327,7 +380,8 @@ describe('a selected service', () => {
     mockPath = '/services/11';
     view.rerender(show(read, <Open id={11} />));
     await settle();
-    expect(read).toHaveBeenCalledTimes(2);
+    // The one-tick fallback read (last campus) comes between the two selections' own reads.
+    expect(read).toHaveBeenCalledTimes(3);
     expect(runsheet()).toEqual(['ordinary', 'ordinary']);
     // The first read lands late and says service 10 is running: it must not touch service 11.
     await act(async () => { resolveFirst([manila]); });
@@ -376,14 +430,15 @@ describe('useLiveNavigation renders', () => {
       { initialProps: { id: 10 } },
     );
     await settle();
-    expect(seen.at(-1)).toEqual({ href: '/services/10', live: false });
+    expect(seen.at(-1)).toEqual({ href: '/services/10', live: false, liveIds: [] });
     seen.length = 0;
     rerender({ id: 11 });
-    // Every render for service 11 until its own read arrives says not live, then its own read says live.
+    // The read is the campus's whole list, so it answers service 11 at once, from the window it holds
+    // for 11 itself (running now), never from service 10's.
     expect(seen.length).toBeGreaterThan(0);
-    for (const nav of seen) expect(nav).toEqual({ href: '/services/11', live: false });
+    for (const nav of seen) expect(nav).toEqual({ href: '/services/11', live: true, liveIds: [11] });
     await settle();
-    expect(seen.at(-1)).toEqual({ href: '/services/11', live: true });
+    expect(seen.at(-1)).toEqual({ href: '/services/11', live: true, liveIds: [11] });
   });
 });
 

@@ -32,8 +32,6 @@ import type { RunsheetItemRow } from '@/types/Runsheet';
 import { claimLease, type Lease, type RenewResult } from './createLease';
 import { loadScheduleChoices } from './scheduleChoices';
 
-export type { CreateServiceInput, CreateServiceFieldErrors };
-
 export type CreateServiceResult =
   | {
       ok: true;

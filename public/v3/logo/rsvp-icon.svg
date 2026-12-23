@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Favor RSVP icon">
+  <rect width="64" height="64" rx="14" fill="#111111"/>
+  <path d="M32 4 60 32 32 60 4 32Z" fill="#EE4924"/>
+  <path d="M32 12 52 32 32 52 12 32Z" fill="#ffffff" opacity=".12"/>
+  <path d="M20 26a4 4 0 0 1 4-4h20v6a4 4 0 0 0 0 8v6H24a4 4 0 0 1-4-4v-5a4 4 0 0 0 0-7Z" fill="#ffffff"/>
+  <path d="m29 32 5 5 10-12" fill="none" stroke="#EE4924" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

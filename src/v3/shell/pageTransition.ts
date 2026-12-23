@@ -21,13 +21,19 @@ const isPage = (node: Node): node is Element => node instanceof Element && !SKIP
 
 /** The display: contents wrapper MotionProvider puts around a workspace. It has no box, so the body is what it holds. */
 const MOTION_WRAPPER = '[data-motion]';
+/** The offline workspace's wrapper (see OfflineWorkspace): strips, sheets and toasts sit beside the workspace in it. */
+const OFFLINE_WRAPPER = '.v3-off-ws';
 
 /**
  * The elements of a page that fade through on navigation (SPEC 14.3 C2). The page bar, the workspace
  * bar and the offline strip are bars: they stay put and change in place. A workspace root keeps its
- * bars and fades what is under them. A motion wrapper is looked through to what it holds and never fades.
+ * bars and fades what is under them. A motion wrapper or the offline wrapper is looked through to the
+ * workspace it holds and never fades.
  */
 function pageBodyElements(added: Element): Element[] {
+  if (added.matches(OFFLINE_WRAPPER)) {
+    return Array.from(added.children).filter((child) => child.matches(MOTION_WRAPPER)).flatMap(pageBodyElements).filter(isPage);
+  }
   if (added.matches(MOTION_WRAPPER)) return Array.from(added.children).flatMap(pageBodyElements);
   if (added.classList.contains('v3-ws')) return Array.from(added.children).filter((child) => !isBar(child));
   return [added];
@@ -57,7 +63,7 @@ function watchPageBody(main: HTMLElement): () => void {
 function opensAnotherPage(event: MouseEvent<HTMLElement>, from: Location = window.location): boolean {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return false;
   const anchor = (event.target as Element | null)?.closest?.('a[href]') as HTMLAnchorElement | null;
-  if (!anchor || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return false;
+  if (!anchor || anchor.hasAttribute('data-stays-on-page') || (anchor.target && anchor.target !== '_self') || anchor.hasAttribute('download')) return false;
   const url = new URL(anchor.href, from.href);
   return url.origin === from.origin && !url.pathname.startsWith('/api/') && url.pathname !== from.pathname;
 }

@@ -31,7 +31,8 @@ const EMPTY: FormatState = {
 };
 
 /** Reads the marks at the selection; follows the editor's own events and ignores a destroyed one. */
-function useFormatState(editor: Editor | null): FormatState {
+export function useFormatState(editor: Editor | null, options: { whileBlurred?: boolean } = {}): FormatState {
+  const whileBlurred = options.whileBlurred ?? false;
   const [state, setState] = useState<FormatState>(EMPTY);
   useEffect(() => {
     if (!editor) {
@@ -41,7 +42,7 @@ function useFormatState(editor: Editor | null): FormatState {
     const read = () => {
       if (editor.isDestroyed) return;
       // Pressed states describe the selection being edited; an unfocused field shows none.
-      if (!editor.isFocused) {
+      if (!editor.isFocused && !whileBlurred) {
         setState(EMPTY);
         return;
       }
@@ -69,7 +70,7 @@ function useFormatState(editor: Editor | null): FormatState {
       editor.off('focus', read);
       editor.off('blur', read);
     };
-  }, [editor]);
+  }, [editor, whileBlurred]);
   return state;
 }
 

@@ -4,8 +4,9 @@ import { XMarkIcon } from '@heroicons/react/24/outline';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { LeaderReadResult } from '@/lib/v3/roster/leader/leaderTypes';
+import type { ViewerScope } from '@/lib/v3/roster/viewer/viewerTypes';
 import { PageHeader } from '@/v3/shell/PageHeader';
-import { Button, cx, MiniLoading, Streamed, VisuallyHidden, type Streamable } from '@/v3/ui';
+import { Button, cx, MiniLoading, Streamed, useSettled, VisuallyHidden, type Streamable } from '@/v3/ui';
 import { CampusMenu } from '@/v3/ui/campus-menu';
 import { AssignmentSheets, useAssignmentActions, type SheetState } from './AssignmentSheets';
 import { AssignmentTip, SwipeScope, useAssignmentSwiping } from './AssignmentTip';
@@ -28,11 +29,18 @@ import { MonthGrid } from './MonthGrid';
 import { OfflineStrip } from './OfflineStrip';
 import { campusAssignments } from './leader/leaderModel';
 import { LeaderTabs, LeaderWorkspace } from './leader/LeaderViews';
+import { myRosterRsvpHref } from '@/lib/v3/bridge/rsvpLink';
+import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
+import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
+import { useRosterParam } from './leader/rosterParam';
 import type { LeaderInitial, LeaderLoaders, LeaderScope, OnLeaderEdit } from './leader/types';
-import { useLeaderRoster, type LeaderRoster } from './leader/useLeaderRoster';
+import { useLeaderRoster } from './leader/useLeaderRoster';
 import { AssignmentItem, OfflineReason } from './parts';
 import { useAssignmentResponses, type RespondFn } from './useAssignmentResponses';
 import { useOnline } from './useOnline';
+import type { PhotoSrc, ViewerInitial, ViewerLoaders } from './viewer/types';
+import { useViewerRoster } from './viewer/useViewerRoster';
+import { ViewerOfflineStrip, ViewerTabs, ViewerWorkspace } from './viewer/ViewerViews';
 
 export type RosterData = { state: 'ready'; assignments: MyAssignment[] } | { state: 'error' };
 
@@ -53,6 +61,20 @@ export interface RosterLeaderProps {
   today?: string;
 }
 
+/** The read-only Team grid: who may read which teams (a read that may still be in flight) and the one read it makes. */
+export interface RosterViewerProps {
+  scope: Streamable<LeaderReadResult<ViewerScope> | null>;
+  loaders: ViewerLoaders;
+  /** The person's home campus, shown first to a volunteer whose teams span two campuses. */
+  homeCampus?: RunsheetCampusCode | null;
+  /** Fixtures: start in a given view and state. */
+  initial?: ViewerInitial;
+  /** Fixtures: the Team grid's campus-local today when it differs from My roster's. Defaults to `today`. */
+  today?: string;
+  /** Fixtures: where a person's picture comes from. Defaults to the signed-in photo route. */
+  photoSrc?: PhotoSrc;
+}
+
 export interface RosterScreenProps {
   /** Campus-local today, `YYYY-MM-DD`. */
   today: string;
@@ -66,8 +88,10 @@ export interface RosterScreenProps {
   onReload?: () => void;
   /** Fixtures: pin online or offline. */
   online?: boolean;
-  /** Team leaders get My roster, Team grid and Member schedule. Everyone else sees My roster alone. */
+  /** Team leaders get My roster, Team grid and Member schedule. */
   leader?: RosterLeaderProps;
+  /** Everyone else who reads a team gets My roster and a read-only Team grid. Leaders never use it. */
+  viewer?: RosterViewerProps;
   /** Fixtures: start in a given state. */
   initial?: {
     filter?: RosterFilter;
@@ -107,6 +131,10 @@ function useResolved<T>(value: Streamable<T> | undefined): T | null {
 export function RosterScreen(props: RosterScreenProps) {
   const online = useOnline(props.online);
   const scope = useResolved(props.leader?.scope);
+  const leaderSettled = useSettled(props.leader?.scope ?? null);
+  const viewerScope = useResolved(props.viewer?.scope);
+  const viewerSettled = useSettled(props.viewer?.scope ?? null);
+  const mine = useResolved(props.data);
   const leader = useLeaderRoster({
     scope: scope?.ok ? scope.data : null,
     loaders: props.leader?.loaders,
@@ -117,44 +145,94 @@ export function RosterScreen(props: RosterScreenProps) {
     initial: props.leader?.initial,
   });
   const lead = leader.active;
-  const teamView = lead && leader.view !== 'mine';
+  // A leader keeps the leader views. Anyone else who reads a team gets the read-only Team grid, once the leader read has settled.
+  const viewer = useViewerRoster({
+    scope: !lead && leaderSettled && viewerScope?.ok ? viewerScope.data : null,
+    loaders: props.viewer?.loaders,
+    today: props.viewer?.today ?? props.today,
+    online,
+    homeCampus: props.viewer?.homeCampus,
+    assignments: mine === null ? null : mine.state === 'ready' ? mine.assignments : [],
+    initial: props.viewer?.initial,
+  });
+  // The hook gets no scope while a leader is active, so it is only ever active for someone else.
+  const viewing = viewer.active;
+  // Issue 358: the tab, team, date and person are in the address, so Back returns to the previous tab.
+  useRosterParam(leader);
+  const teamView = lead ? leader.view !== 'mine' : viewing && viewer.view === 'team';
+  // /roster?view=team waits for who the person is, so My roster never flashes before the Team grid.
+  const opensTeam = (props.leader?.initial?.view ?? props.viewer?.initial?.view) === 'team';
+  const holding = opensTeam && !(leaderSettled && (lead || viewerSettled));
   const campusAction =
     // Every leader sees the campus switch next to the avatar, as on every stamped phone render (A10).
     lead && leader.campus ? (
       <CampusMenu campuses={leader.campuses} value={leader.campus} onChange={leader.setCampus} names={CAMPUS_NAMES} />
+    ) : viewing && viewer.campusMenu && viewer.campus ? (
+      <CampusMenu campuses={viewer.campuses} value={viewer.campus} onChange={viewer.setCampus} names={CAMPUS_NAMES} />
     ) : null;
-  const workspace = <LeaderSplit leader={leader} aside={null} />;
+  const board = lead ? (
+    <LeaderWorkspace leader={leader} />
+  ) : (
+    <ViewerWorkspace viewer={viewer} photoSrc={props.viewer?.photoSrc} />
+  );
+  const workspace = <TeamSplit workspace={board} aside={null} />;
+  const team: TeamViews | null = lead
+    ? { views: leader, board, leads: true, calendarNeedsAssignments: false }
+    : viewing
+      ? { views: viewer, board, leads: false, calendarNeedsAssignments: true }
+      : null;
+  const Strip = viewing && viewer.view === 'team' ? ViewerOfflineStrip : OfflineStrip;
   return (
     <>
-      {online ? null : <OfflineStrip loadedAt={props.loadedAt} />}
-      <PageHeader title="Roster" sub={lead ? undefined : ROSTER_SUB} actions={campusAction} />
-      <div className={cx('v3-page', lead && 'v3-roster-lead')}>
-        {lead ? <LeaderTabs view={leader.view} onView={leader.setView} /> : null}
-        <Streamed value={props.data} fallback={teamView ? workspace : <MiniLoading label="Loading your roster" rows={6} />}>
-          {(data) =>
-            data.state === 'error' ? (
-              teamView ? (
-                workspace
+      {online ? null : <Strip loadedAt={props.loadedAt} />}
+      <PageHeader title="Roster" sub={lead || viewing ? undefined : ROSTER_SUB} actions={campusAction} />
+      <div className={cx('v3-page', (lead || viewing) && 'v3-roster-lead')}>
+        {lead ? <LeaderTabs view={leader.view} onView={leader.setView} /> : viewing ? <ViewerTabs view={viewer.view} onView={viewer.setView} /> : null}
+        {holding ? (
+          <MiniLoading label="Loading your roster" rows={6} />
+        ) : (
+          <Streamed value={props.data} fallback={teamView ? workspace : <MiniLoading label="Loading your roster" rows={6} />}>
+            {(data) =>
+              data.state === 'error' ? (
+                teamView ? (
+                  workspace
+                ) : (
+                  <div className="v3-asg-sec">
+                    <LoadError what="Your roster" onRetry={props.onReload} />
+                  </div>
+                )
               ) : (
-                <div className="v3-asg-sec">
-                  <LoadError what="Your roster" onRetry={props.onReload} />
-                </div>
+                <RosterBody {...props} assignments={data.assignments} offline={!online} team={team} />
               )
-            ) : (
-              <RosterBody {...props} assignments={data.assignments} offline={!online} leader={lead ? leader : null} />
-            )
-          }
-        </Streamed>
+            }
+          </Streamed>
+        )}
       </div>
     </>
   );
 }
 
+/** The views the person's own roster sits beside: a leader's three or a viewer's two. */
+interface TeamViews {
+  views: {
+    view: string;
+    campus: RunsheetCampusCode | null;
+    campuses: RunsheetCampusCode[];
+    setView: (view: 'mine') => void;
+  };
+  /** The Team grid (or Member schedule), without the calendar beside it. */
+  board: ReactNode;
+  /** The person leads these teams. */
+  leads: boolean;
+  /** Viewers get the calendar beside the grid only when they have assignments to mark on it. */
+  calendarNeedsAssignments: boolean;
+}
+
 /** At 1180 and up the personal calendar stays beside the team and member views. */
-function LeaderSplit({ leader, aside }: { leader: LeaderRoster; aside: ReactNode }) {
+function TeamSplit({ workspace, aside }: { workspace: ReactNode; aside: ReactNode }) {
   return (
     <div className="v3-lr-layout">
-      <LeaderWorkspace leader={leader} />
+      {workspace}
       {aside ? (
         <aside className="v3-lr-cal" aria-label="My roster">
           <h2>My roster</h2>
@@ -172,20 +250,21 @@ function RosterBody({
   months,
   offline,
   initial: start = {},
-  leader,
-}: Omit<RosterScreenProps, 'leader'> & { assignments: MyAssignment[]; offline: boolean; leader: LeaderRoster | null }) {
+  team,
+}: Omit<RosterScreenProps, 'leader' | 'viewer'> & { assignments: MyAssignment[]; offline: boolean; team: TeamViews | null }) {
   const responses = useAssignmentResponses(initial, respond, start.ui, start.toast);
   const actions = useAssignmentActions(responses, start.sheet ?? null);
   const { ui } = responses;
-  // A leader with teams on several campuses sees the chosen campus's assignments.
-  const assignments = leader ? campusAssignments(responses.assignments, leader.campus, leader.campuses) : responses.assignments;
+  // Someone with teams on several campuses sees the chosen campus's assignments.
+  const views = team?.views ?? null;
+  const assignments = views ? campusAssignments(responses.assignments, views.campus, views.campuses) : responses.assignments;
   const [filter, setFilter] = useState<RosterFilter>(start.filter ?? { status: 'all', day: null });
-  const [campus, setCampus] = useState(leader?.campus ?? null);
-  const leaderCampus = leader?.campus ?? null;
-  if (leaderCampus !== campus) {
-    setCampus(leaderCampus);
+  const [campus, setCampus] = useState(views?.campus ?? null);
+  const teamCampus = views?.campus ?? null;
+  if (teamCampus !== campus) {
+    setCampus(teamCampus);
     // Switching campus clears the personal filters too; the scope landing after the roster does not.
-    if (campus !== null && leaderCampus !== null) setFilter({ status: 'all', day: null });
+    if (campus !== null && teamCampus !== null) setFilter({ status: 'all', day: null });
   }
   const first = months?.first ?? monthOf(today);
   const last = months?.last ?? addMonths(first, 12);
@@ -203,6 +282,9 @@ function RosterBody({
   });
   const needsCount = filterRoster(assignments, { status: 'needs-response', day: null }, today).length;
   const clear = () => setFilter({ status: 'all', day: null });
+  // runsheet#455: team leaders only, beside the first month heading.
+  const rsvpLink = useRsvpLink();
+  const rsvpHref = rsvpLink && !offline && team?.leads && views?.campus ? myRosterRsvpHref(list, views.campus, rsvpLink) : null;
 
   let agenda;
   if (assignments.length === 0) {
@@ -227,27 +309,37 @@ function RosterBody({
       </div>
     );
   } else {
-    agenda = groupByMonth(list).map((group) => (
-      <section key={group.month} aria-label={monthLabel(group.month)}>
-        <h2 className="v3-group-h">{monthLabel(group.month)}</h2>
-        <ul className="v3-rows v3-asg-rows">
-          {group.items.map((a) => (
-            <AssignmentItem
-              key={a.attendanceId}
-              assignment={a}
-              announceFailure={false}
-              today={today}
-              ui={ui[a.attendanceId]}
-              offlineReasonId={offline ? offlineId : undefined}
-              onOpen={actions.openDetail}
-              onAccept={actions.accept}
-              onDecline={(id) => actions.askDecline(id)}
-              onRetry={actions.retry}
-            />
-          ))}
-        </ul>
-      </section>
-    ));
+    agenda = groupByMonth(list).map((group, index) => {
+      const heading = <h2 className="v3-group-h">{monthLabel(group.month)}</h2>;
+      return (
+        <section key={group.month} aria-label={monthLabel(group.month)}>
+          {rsvpHref && index === 0 ? (
+            <div className="v3-group-row">
+              {heading}
+              <RsvpCheckInLink href={rsvpHref} className="v3-door-group" />
+            </div>
+          ) : (
+            heading
+          )}
+          <ul className="v3-rows v3-asg-rows">
+            {group.items.map((a) => (
+              <AssignmentItem
+                key={a.attendanceId}
+                assignment={a}
+                announceFailure={false}
+                today={today}
+                ui={ui[a.attendanceId]}
+                offlineReasonId={offline ? offlineId : undefined}
+                onOpen={actions.openDetail}
+                onAccept={actions.accept}
+                onDecline={(id) => actions.askDecline(id)}
+                onRetry={actions.retry}
+              />
+            ))}
+          </ul>
+        </section>
+      );
+    });
   }
 
   const calendar = (
@@ -260,7 +352,7 @@ function RosterBody({
         onSelect={(day) => {
           setFilter((f) => ({ ...f, day }));
           // A marked day beside the team views opens My roster filtered to it.
-          if (day && leader && leader.view !== 'mine') leader.setView('mine');
+          if (day && views && views.view !== 'mine') views.setView('mine');
         }}
         onMonth={(delta) => {
           const next = addMonths(month, delta);
@@ -274,10 +366,10 @@ function RosterBody({
     </div>
   );
 
-  if (leader && leader.view !== 'mine') {
+  if (team && team.views.view !== 'mine') {
     return (
       <>
-        <LeaderSplit leader={leader} aside={calendar} />
+        <TeamSplit workspace={team.board} aside={team.calendarNeedsAssignments && assignments.length === 0 ? null : calendar} />
         <AssignmentSheets responses={responses} actions={actions} offline={offline} />
       </>
     );

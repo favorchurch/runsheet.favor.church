@@ -7,7 +7,7 @@ import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails'
 import { assertRunsheetViewAccess } from '@/server-actions/runsheetAuthorization';
 import { hasGrowRole } from '@/lib/permissions';
 import { timed } from '@/lib/perfTiming';
-import { RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
+import { isGlobalRunsheetTitle, RUNSHEET_CAMPUS_CODES, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { canEditRunsheetChannel, canViewRunsheetChannel } from '@/lib/runsheetChannelAccess';
 import { RUNSHEET_KIND_ORDER, type RunsheetKind } from '@/lib/runsheetKind';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
@@ -21,8 +21,6 @@ import {
   type ServiceGroup,
   type ServiceRow,
 } from '@/lib/v3/services/serviceList';
-
-export type { ServiceGroup, ServiceRow };
 
 export interface ListServicesInput {
   campus?: string | null;
@@ -72,7 +70,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
     const rows: ServiceRow[] = [];
     for (const channel of channels) {
       const title = channel.Name;
-      if (!title || isMasterTemplateName(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
+      if (!title || isMasterTemplateName(title) || isGlobalRunsheetTitle(title) || !canViewRunsheetChannel(session, title, growSchedules)) continue;
       const canEdit = canEditRunsheetChannel(session, title, growSchedules);
       const row = buildServiceRow({
         id: Number(channel.Id),

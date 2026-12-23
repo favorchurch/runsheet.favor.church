@@ -5,6 +5,7 @@ import { runsheetTabFixtures } from '@/v3/runsheet-tab/fixtures';
 import { actionFixtures } from '@/v3/actions/fixtures';
 import { shellFixtures } from '@/v3/shell/fixtures';
 import { servicesFixtures } from '@/v3/services/fixtures';
+import { globalServicesFixtures } from '@/v3/services/fixtures/global';
 import { batchFixtures } from '@/v3/batch/fixtures';
 import { workspaceFixtures } from '@/v3/workspace/fixtures';
 import { awarenessFixtures } from '@/v3/awareness/fixtures';
@@ -14,6 +15,7 @@ import { liveEditFixtures, workspaceMotionFixtures } from '@/v3/live-edit/fixtur
 import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
+import { lookFixtures } from './look';
 import { rev5Fixtures } from './gallery/rev5';
 import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
@@ -23,6 +25,11 @@ import { uiFixtures } from '@/v3/ui/fixtures';
 import { eventFormFixtures } from '@/v3/events/fixtureIndex';
 import { rosterLeaderFixtures } from '@/v3/roster/leader/fixtureIndex';
 import { rosterLeaderEditFixtures } from '@/v3/roster/leader/edit/fixtureIndex';
+import { rosterViewerFixtures } from '@/v3/roster/viewer/fixtureIndex';
+import { u318Fixtures } from '@/v3/offline/fixtures';
+import { keyRoleFixtures } from '@/v3/workspace/fixtures/keyRoles';
+import { keyRolesStripFixtures } from '@/v3/workspace/fixtures/keyRolesStrip';
+import { bridgeFixtures } from './bridge';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -35,6 +42,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   D16: D16KeyboardFocusRing,
   ...shellFixtures,
   ...servicesFixtures,
+  ...globalServicesFixtures,
   ...batchFixtures,
   ...workspaceFixtures,
   ...actionFixtures,
@@ -46,6 +54,7 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...offlineFixtures,
   ...bulkFixtures,
   ...homeRosterFixtures,
+  ...lookFixtures,
   ...rev5Fixtures,
   ...recoveryFixtures,
   ...motionFixtures,
@@ -56,5 +65,10 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...eventFormFixtures,
   ...rosterLeaderFixtures,
   ...rosterLeaderEditFixtures,
+  ...rosterViewerFixtures,
   ...n267Fixtures,
+  ...u318Fixtures,
+  ...keyRoleFixtures,
+  ...keyRolesStripFixtures,
+  ...bridgeFixtures,
 };

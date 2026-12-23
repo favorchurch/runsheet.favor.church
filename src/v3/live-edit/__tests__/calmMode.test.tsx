@@ -133,9 +133,8 @@ const flow = () => screen.getByRole('list', { name: 'Service flow' });
 const motion = () => document.querySelector('[data-motion]') as HTMLElement;
 const editor = () => document.querySelector('.v3-ed') as HTMLElement;
 
-/** Reading a running service, tap Edit, open the Sermon row and its Edit button: the editor opens. */
-function openEditor(running: boolean) {
-  if (running) fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+/** Open the Sermon row and its Edit button: the editor opens (editing is on from the start, running or not). */
+function openEditor() {
   const sermon = within(flow()).getByRole('button', { name: /^\d{1,2}:\d{2} [AP]M \d+ min Sermon/ });
   fireEvent.click(sermon);
   const row = sermon.closest('[data-flip]') as HTMLElement;
@@ -172,7 +171,7 @@ describe('Calm resolves to the calm springs, not the expressive ones', () => {
     setViewport(width);
     render(<Harness clock={RUNNING} />);
     expect(motion()).toHaveAttribute('data-motion', 'calm');
-    openEditor(true);
+    openEditor();
     const springs = editorSprings();
     expect(springs.length).toBeGreaterThan(0);
     for (const entry of springs) {
@@ -186,7 +185,7 @@ describe('Calm resolves to the calm springs, not the expressive ones', () => {
     setViewport(390);
     render(<Harness clock={UPCOMING} />);
     expect(motion()).toHaveAttribute('data-motion', 'expressive');
-    openEditor(false);
+    openEditor();
     const springs = editorSprings();
     expect(springs.length).toBeGreaterThan(0);
     for (const entry of springs) {
@@ -198,7 +197,7 @@ describe('Calm resolves to the calm springs, not the expressive ones', () => {
   it('closes the editor of a running service without overshoot as well', () => {
     setViewport(390);
     render(<Harness clock={RUNNING} />);
-    openEditor(true);
+    openEditor();
     played = [];
     fireEvent.click(within(editor()).getByRole('button', { name: 'Done' }));
     const clip = played.filter((entry) => entry.el === editor() && 'clipPath' in entry.keyframes[0]);
@@ -229,7 +228,7 @@ describe('no first-use hint plays during a running service', () => {
 
   it('shows no tip, opens no row and keeps the person\'s one showing for later', () => {
     render(<Harness clock={RUNNING} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
     wait(5000);
     expect(tip()).not.toBeInTheDocument();
     expect(document.querySelector('[data-swipe]')).toBeNull();

@@ -32,7 +32,7 @@ describe('batch view model', () => {
   it('marks a row that the Services list already has, by title or by prefix, date and start', () => {
     const r = row({});
     expect(findExisting(r, [{ id: 1, title: r.title.toUpperCase(), date: null, time: '' }])?.id).toBe(1);
-    expect(findExisting(r, [{ id: 2, title: 'MNL Sunday Service // 2026-12-27', date: '2026-12-27', time: '9:00 AM' }])?.id).toBe(2);
+    expect(findExisting(r, [{ id: 2, title: 'MNL Sunday Service // 2026-12-27', date: '2026-12-27', time: '9AM' }])?.id).toBe(2);
     // Same date, other start or other service: not the same runsheet.
     expect(findExisting(r, [{ id: 3, title: 'MNL Sunday Service // x', date: '2026-12-27', time: '11AM' }])).toBeUndefined();
     expect(findExisting(r, [{ id: 4, title: 'MNL Youth Night // x', date: '2026-12-27', time: '9AM' }])).toBeUndefined();
@@ -41,9 +41,9 @@ describe('batch view model', () => {
   it('builds the preview with duplicates marked and counted', () => {
     const p20 = buildPreview(sundayOptions('2026-12-20'), 'sessions', 0, FIXTURE_KNOWN)!;
     expect(p20.rows.map((r) => [rowText(r, 'sessions'), r.existingId])).toEqual([
-      ['9:00 AM · Sun 20 Dec', 106],
-      ['11:00 AM · Sun 20 Dec', 107],
-      ['4:00 PM · Sun 20 Dec', null],
+      ['9AM · Sun 20 Dec', 106],
+      ['11AM · Sun 20 Dec', 107],
+      ['4PM · Sun 20 Dec', null],
     ]);
     expect(previewSummary(p20)).toEqual({
       bold: '1 runsheet will be created.',
@@ -51,10 +51,10 @@ describe('batch view model', () => {
     });
     const up = buildPreview(sundayOptions('2026-12-20'), 'upcoming', 4, FIXTURE_KNOWN)!;
     expect(up.rows.map((r) => rowText(r, 'upcoming'))).toEqual([
-      'Sun 20 Dec · 9:00 AM',
-      'Sun 27 Dec · 9:00 AM',
-      'Sun 3 Jan · 9:00 AM',
-      'Sun 10 Jan · 9:00 AM',
+      'Sun 20 Dec · 9AM',
+      'Sun 27 Dec · 9AM',
+      'Sun 3 Jan · 9AM',
+      'Sun 10 Jan · 9AM',
     ]);
     expect(previewSummary(up).muted).toBe('1 already has a runsheet and is left as it is.');
     const none = buildPreview(sundayOptions('2026-12-13'), 'sessions', 0, FIXTURE_KNOWN)!;
@@ -69,13 +69,13 @@ describe('batch view model', () => {
   });
 
   it('writes the option hints from the SPEC table, and Needs a connection offline', () => {
-    const ctx = { options: sundayOptions('2026-12-27'), schedule: 'Sunday Service · 9:00 AM', scheduleName: 'Sunday Service', date: '2026-12-27', online: true };
-    expect(optionHint('one', ctx)).toBe('Sunday Service · 9:00 AM, Sun 27 Dec');
-    expect(optionHint('sessions', ctx)).toBe('3 Sunday Service sessions on Sun 27 Dec: 9:00 AM, 11:00 AM, 4:00 PM');
-    expect(optionHint('upcoming', ctx)).toBe('This date and the ones after it for Sunday Service · 9:00 AM');
+    const ctx = { options: sundayOptions('2026-12-27'), schedule: 'Sunday Service · 9AM', scheduleName: 'Sunday Service', date: '2026-12-27', online: true };
+    expect(optionHint('one', ctx)).toBe('Sunday Service · 9AM, Sun 27 Dec');
+    expect(optionHint('sessions', ctx)).toBe('3 Sunday Service sessions on Sun 27 Dec: 9AM, 11AM, 4PM');
+    expect(optionHint('upcoming', ctx)).toBe('This date and the ones after it for Sunday Service · 9AM');
     expect(optionHint('course', { ...ctx, options: growOptions() })).toBe('4 sessions, Sat 19 Dec to Sat 23 Jan');
     expect(optionHint('sessions', { ...ctx, online: false })).toBe('Needs a connection.');
-    expect(optionHint('one', { ...ctx, online: false })).toBe('Sunday Service · 9:00 AM, Sun 27 Dec');
+    expect(optionHint('one', { ...ctx, online: false })).toBe('Sunday Service · 9AM, Sun 27 Dec');
     expect(serviceName('Sunday Service 9AM')).toBe('Sunday Service');
   });
 

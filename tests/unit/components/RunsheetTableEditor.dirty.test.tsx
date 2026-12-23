@@ -299,7 +299,9 @@ describe('RunsheetTableEditor dirty state', () => {
       expect.anything(),
       columns,
       'Sunday Service',
-      '09:30:00 AM'
+      '09:30:00 AM',
+      undefined,
+      expect.any(Function)
     );
   });
 

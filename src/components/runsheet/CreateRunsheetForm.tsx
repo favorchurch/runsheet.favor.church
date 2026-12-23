@@ -85,7 +85,7 @@ export function generateRunsheetTitle(
   return `${prefix} // ${formattedDate} // ${slot}`;
 }
 
-import { ALL_CAMPUSES, extractRunsheetCampuses } from '@/lib/runsheetCampus';
+import { ALL_CAMPUSES, canSeeRunsheetCategory, extractRunsheetCampuses } from '@/lib/runsheetCampus';
 import { isGrowRunsheetTitle } from '@/lib/runsheetKind';
 import type { RunsheetDetails } from '@/types/Runsheet';
 
@@ -101,13 +101,7 @@ export function filterCategoriesForCampuses<T extends { id: number; name: string
   growOnly = false,
 ): T[] {
   if (growOnly) return categories.filter((cat) => cat.id === GROW_CONTENT_CHANNEL_CATEGORY_ID);
-  if (runsheetCampuses?.includes(ALL_CAMPUSES)) return categories;
-  if (!runsheetCampuses?.length) return [];
-  return categories.filter((cat) => {
-    // Both marked and unmarked categories match the server's category rules.
-    const campuses = extractRunsheetCampuses(cat.name);
-    return campuses.every((campus) => runsheetCampuses.includes(campus));
-  });
+  return categories.filter((cat) => canSeeRunsheetCategory(runsheetCampuses, cat.name));
 }
 
 /**

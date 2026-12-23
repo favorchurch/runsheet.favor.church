@@ -10,14 +10,15 @@ import { serviceSchedule } from '@/v3/live-edit/lifecycle';
 import { ConnectedOfflineWorkspace } from '@/v3/offline/ConnectedOfflineWorkspace';
 import { requireV3User } from '@/v3/signin/gate';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
-import { planLoadState, workspaceHeading } from '@/v3/workspace/heading';
+import { globalViewerTime } from '@/v3/workspace/globalTime';
+import { planLoadState, titleStartMinutes, workspaceHeading } from '@/v3/workspace/heading';
 import { loadWorkspaceSongs } from '@/v3/workspace/loadSongs';
 import { WorkspaceError, WorkspaceNoAccess } from '@/v3/workspace/states';
 
 // Access, the clock and the plan are read per request, never from a build-time snapshot.
 export const dynamic = 'force-dynamic';
 
-/** Channel ids are written as plain digits with no leading zero; the value is a Rock int4 id (1 to 2147483647). */
+/** Channel and activity ids are written as plain digits with no leading zero; the value is a Rock int4 id (1 to 2147483647). */
 const CHANNEL_ID = /^[1-9]\d{0,9}$/;
 
 function isChannelId(value: string): boolean {
@@ -37,14 +38,21 @@ export default async function ServiceWorkspacePage({
   searchParams,
 }: {
   params: Promise<{ channelId: string }>;
-  searchParams?: Promise<{ from?: string | string[] }>;
+  searchParams?: Promise<{ from?: string | string[]; activity?: string | string[] }>;
 }) {
   const { channelId } = await params;
+  const query = await searchParams;
   // A runsheet opened from a Home card goes Back to Home; from anywhere else, Back is Services.
-  const fromHome = openedFromHome((await searchParams)?.from);
+  const fromHome = openedFromHome(query?.from);
   const backHref = fromHome ? '/' : undefined;
+  // A link from compare opens at one activity (only a plain id; the plan decides whether it exists).
+  const activity = typeof query?.activity === 'string' && CHANNEL_ID.test(query.activity) ? Number(query.activity) : undefined;
   // A sign-in bounce returns to the same address, so Back still goes Home afterwards.
-  const user = await requireV3User(`/services/${encodeURIComponent(channelId)}${fromHome ? '?from=home' : ''}`);
+  const back = new URLSearchParams();
+  if (fromHome) back.set('from', 'home');
+  if (activity !== undefined) back.set('activity', String(activity));
+  const backQuery = back.toString();
+  const user = await requireV3User(`/services/${encodeURIComponent(channelId)}${backQuery ? '?' + backQuery : ''}`);
   if (!isChannelId(channelId)) return <WorkspaceNoAccess fromHome={fromHome} />;
 
   const result = await getServicePlan(Number(channelId));
@@ -54,19 +62,27 @@ export default async function ServiceWorkspacePage({
 
   const { plan } = result;
   const schedule = serviceSchedule(plan.name);
-  const heading = workspaceHeading(plan.name, plan.subtitle, schedule);
+  // A Global runsheet is planned in Manila and read in the viewer's campus zone (#286).
+  const globalTime =
+    schedule.global && schedule.dateKey
+      ? globalViewerTime(schedule.dateKey, titleStartMinutes(plan.name) ?? plan.serviceStartMinutes, runsheetHomeCampus(user))
+      : undefined;
+  const heading = workspaceHeading(plan.name, plan.subtitle, schedule, globalTime);
   const songs = await loadWorkspaceSongs(plan);
   const props = {
     plan,
     ...heading,
+    globalTime,
     songs,
     schedule,
     clock: readCampusClock(new Date(), schedule.timeZone),
     backHref,
+    openActivityId: activity !== undefined && plan.activities.some((a) => a.id === activity) ? activity : undefined,
   };
   const personId = user?.contact?.id;
   const campus = extractRunsheetCampus(plan.name) ?? runsheetHomeCampus(user);
   // The device copy belongs to one person and campus; without both the workspace stays online-only.
-  if (typeof personId !== 'number' || !campus) return <ConnectedWorkspace {...props} />;
-  return <ConnectedOfflineWorkspace {...props} identity={{ personId, campus }} />;
+  // Keyed by service: moving from one service to another in the app (compare's links) starts afresh.
+  if (typeof personId !== 'number' || !campus) return <ConnectedWorkspace key={plan.channelId} {...props} />;
+  return <ConnectedOfflineWorkspace key={plan.channelId} {...props} identity={{ personId, campus }} />;
 }

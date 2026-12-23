@@ -32,7 +32,7 @@ import {
   parseTimeToMinutes,
 } from '@/lib/runsheetTime';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
-import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
+import { rockSaveRunsheetItemsFromTable } from '@/server-actions/rockSaveRunsheetItemsFromTable';
 import { rockDeleteServiceRunsheet } from '@/server-actions/rockDeleteServiceRunsheet';
 import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/server-actions/getRockContentChannelOptions';
 import { rockGetScheduleOptions, ScheduleOption } from '@/server-actions/rockGetScheduleOptions';
@@ -1719,9 +1719,9 @@ export function RunsheetTableEditor({
         ? columnMetadata
         : undefined;
 
-    let result: Awaited<ReturnType<typeof rockBulkSaveRunsheetItems>>;
+    let result: Awaited<ReturnType<typeof rockSaveRunsheetItemsFromTable>>;
     try {
-      result = await rockBulkSaveRunsheetItems(
+      result = await rockSaveRunsheetItemsFromTable(
         channelId,
         itemsToSave,
         deletedIds,

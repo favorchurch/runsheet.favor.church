@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
 import { MotionProvider } from '@/v3/motion';
 import { ActivityItem } from '../ActivityItem';
@@ -162,6 +162,22 @@ describe('the gesture', () => {
     expect(row.style.getPropertyValue('--swipe-reveal-end')).toBe('160px');
     fireEvent.keyDown(document, { key: 'Escape' });
     expect(row.style.getPropertyValue('--swipe-reveal-end')).toBe('0');
+  });
+
+  it('marks a row data-moved from the first dragged pixel until it is back at rest (377 hides buttons otherwise)', () => {
+    setup();
+    const row = slide('Fast Songs');
+    expect(item('Fast Songs')).not.toHaveAttribute('data-moved');
+    pointer(row, 'pointerdown', 300);
+    for (const x of [280, 250, 200]) pointer(row, 'pointermove', x);
+    expect(item('Fast Songs')).toHaveAttribute('data-moved');
+    clock += 900;
+    pointer(row, 'pointerup', 200);
+    expect(item('Fast Songs')).toHaveAttribute('data-swipe', 'end');
+    expect(item('Fast Songs')).toHaveAttribute('data-moved');
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(item('Fast Songs')).not.toHaveAttribute('data-swipe');
+    expect(item('Fast Songs')).not.toHaveAttribute('data-moved');
   });
 
   it('follows the finger exactly up to the action width, then at 22% of it (a left swipe)', () => {
@@ -336,7 +352,8 @@ describe('the open row', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete activity' }));
     });
     expect(actions.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs });
-    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    // The toast's own Undo: the workspace bar has one too (issue 307).
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' }).some((button) => button.closest('.v3-toast'))).toBe(true));
   });
 
   it('runs Edit through the editor', () => {

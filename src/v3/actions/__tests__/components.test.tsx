@@ -2,16 +2,16 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ServiceActionsHost, type ServiceActionParts, type ServiceActionsHostProps } from '../ServiceActions';
-import { CompareView } from '../CompareView';
 import { CopyRowsSheet } from '../CopyRowsSheet';
 import { DeleteServiceSheet } from '../DeleteServiceSheet';
 import { DuplicateSheet } from '../DuplicateSheet';
 import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
-import { SongSheet, safeHref } from '../SongSheet';
-import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, laterPlan, SERVICES, sourcePlan } from '../fixtures/data';
+import { SongSheet } from '../SongSheet';
+import { safeHref } from '@/lib/safeHref';
+import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
 import { TextEncoder } from 'util';
@@ -95,121 +95,6 @@ describe('ExportSheet', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not make the PDF right now.');
     expect(onDone).not.toHaveBeenCalled();
     expect(URL.createObjectURL).not.toHaveBeenCalled();
-  });
-});
-
-describe('CompareView (issue 300)', () => {
-  const setup = (over: Partial<ServiceActionsApi> = {}, plan = sourcePlan()) => {
-    const onClose = jest.fn();
-    const onOpen = jest.fn();
-    const utils = render(<CompareView plan={plan} api={api(over)} now={FIXTURE_NOW} offline={false} onClose={onClose} onOpen={onOpen} />);
-    return { ...utils, onClose, onOpen };
-  };
-  const pick = async (name: string) => fireEvent.click(await screen.findByRole('menuitem', { name }));
-
-  it('opens full screen on this service with the picker, then lines up the picked service and marks what differs', async () => {
-    setup();
-    expect(screen.getByRole('dialog', { name: 'Compare services' })).toHaveTextContent('1 of 4 services · Read only');
-    expect(screen.getByRole('menu', { name: 'Add a service to compare' })).toBeInTheDocument();
-    await pick('Sunday Service · 11:00 AM · today');
-    expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
-    expect(screen.getByText(/Marked values differ from 9:00 AM today, or from the first service that has the activity\./)).toBeInTheDocument();
-    expect(screen.getAllByText('Differs')).toHaveLength(3);
-    expect(document.querySelectorAll('td.v3-cmp-d').length).toBeGreaterThan(0);
-    expect(screen.getAllByRole('link', { name: /Sunday Service/ }).map((a) => a.getAttribute('href'))).toEqual(['/services/2291', '/services/2292']);
-    expect(screen.queryByRole('textbox')).not.toBeInTheDocument();
-  });
-
-  it('is a real modal: the page behind is inert while open, and focus goes back on close', () => {
-    const behind = document.createElement('div');
-    behind.innerHTML = '<button type="button">Edit activity</button>';
-    document.body.appendChild(behind);
-    const opener = behind.querySelector('button')!;
-    opener.focus();
-    const { unmount } = setup();
-    expect(behind.inert).toBe(true);
-    expect(screen.getByRole('dialog', { name: 'Compare services' }).contains(document.activeElement)).toBe(true);
-    unmount();
-    expect(behind.inert).toBe(false);
-    expect(document.activeElement).toBe(opener);
-    behind.remove();
-  });
-
-  it('opens a column service in the app, and closes compare when that service is this one', async () => {
-    const { onOpen, onClose } = setup();
-    await pick('Sunday Service · 11:00 AM · today');
-    await screen.findByText('3 of 13 activities differ.');
-    const [self, other] = screen.getAllByRole('link', { name: /Sunday Service/ });
-    fireEvent.click(other);
-    expect(onOpen).toHaveBeenCalledWith(2292);
-    fireEvent.click(self);
-    expect(onClose).toHaveBeenCalled();
-  });
-
-  it('hides matching activities with Differences only and counts them', async () => {
-    setup();
-    await pick('Sunday Service · 11:00 AM · today');
-    await screen.findByText('3 of 13 activities differ.');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
-    fireEvent.click(screen.getByRole('switch', { name: 'Differences only' }));
-    expect(screen.getAllByRole('heading', { level: 2 })).toHaveLength(3);
-    expect(screen.getByText(/10 matching activities are hidden\./)).toBeInTheDocument();
-  });
-
-  it('opens on the Table layout (the old Runsheet Comparison): a field column and one column per service', async () => {
-    setup();
-    await pick('Sunday Service · 11:00 AM · today');
-    await screen.findByText('3 of 13 activities differ.');
-    expect(screen.getByRole('button', { name: 'Table' })).toHaveAttribute('aria-pressed', 'true');
-    const table = screen.getByRole('table');
-    const heads = within(table.querySelector('thead')!).getAllByRole('columnheader');
-    expect(heads[0]).toHaveTextContent('Field');
-    expect(heads).toHaveLength(3);
-    expect(table.querySelectorAll('td.v3-cmp-d').length).toBeGreaterThan(0);
-  });
-
-  it('keeps the others compared when one service cannot be read, and reads it again on Try again', async () => {
-    const loadPlan = jest.fn().mockResolvedValueOnce({ success: false, error: 'No access' }).mockResolvedValue({ success: true, plan: laterPlan(2292, SERVICES[1].name) });
-    setup({ loadPlan });
-    await pick('Sunday Service · 11:00 AM · today');
-    expect(await screen.findByText('Could not read this service.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
-    expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
-  });
-
-  it('marks services already in compare, stops at 4, and removes any but the last one', async () => {
-    setup();
-    await pick('Sunday Service · 11:00 AM · today');
-    await screen.findByText('3 of 13 activities differ.');
-    fireEvent.click(screen.getByRole('button', { name: 'Add service' }));
-    expect(await screen.findByRole('menuitem', { name: 'Sunday Service · 11:00 AM · today In compare' })).toHaveAttribute('aria-disabled', 'true');
-    await pick('Sunday Service · 4:00 PM · today');
-    fireEvent.click(await screen.findByRole('button', { name: 'Add service' }));
-    await pick('Sunday Service · 9:00 AM · Sun 6 Dec');
-    await waitFor(() => expect(screen.getByRole('dialog')).toHaveTextContent('4 of 4 services · Read only'));
-    expect(screen.getByRole('button', { name: 'Add service' })).toBeDisabled();
-    for (const name of ['Sunday Service · 11:00 AM · today', 'Sunday Service · 4:00 PM · today', 'Sunday Service · 9:00 AM · Sun 6 Dec']) {
-      fireEvent.click(screen.getAllByRole('button', { name: `Remove ${name} from compare` })[0]);
-    }
-    expect(screen.getAllByRole('button', { name: 'Remove Sunday Service · 9:00 AM · today from compare' })[0]).toBeDisabled();
-  });
-
-  it('says when there is no other service, and when listing fails', async () => {
-    const { unmount } = setup({ listServices: async () => ({ success: true, services: [SERVICES[0]] }) });
-    expect(await screen.findByText('There is no other service to compare with.')).toBeInTheDocument();
-    unmount();
-    setup({ listServices: async () => ({ success: false, error: 'x' }) });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Could not list services.');
-  });
-
-  it('goes back on Back and on Escape', async () => {
-    const { onClose } = setup();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).not.toHaveBeenCalled();
-    fireEvent.keyDown(document, { key: 'Escape' });
-    expect(onClose).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Sunday Service · 9:00 AM · today' }));
-    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -445,6 +330,16 @@ describe('ServiceActionsHost', () => {
   const openMenu = () => fireEvent.click(screen.getByRole('button', { name: 'More actions' }));
   const itemNames = () => screen.getAllByRole('menuitem').map((el) => el.textContent);
 
+  it('moves to the duplicate without stepping back over the closing sheet, which would cancel the move (issue 342 review B1)', async () => {
+    const navigate = jest.fn();
+    const back = jest.spyOn(window.history, 'back');
+    renderHost({ navigate, initialSheet: 'duplicate', api: api({ duplicateService: jest.fn().mockResolvedValue({ success: true, channelId: 2300 }) }) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Duplicate' }));
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith('/services/2300'));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 30)));
+    expect(back).not.toHaveBeenCalled();
+  });
+
   it('keeps the service action menu scoped to the open service, without the Classic Grow creator', () => {
     renderHost({ extraItems: [{ id: 'history', label: 'Version history' }] });
     openMenu();
@@ -453,17 +348,23 @@ describe('ServiceActionsHost', () => {
       'Export PDF',
       'Version history',
       'Duplicate',
-      'Compare with another service',
       'Copy rows to another service',
       'Delete service',
     ]);
     expect(screen.queryByRole('menuitem', { name: /grow/i })).not.toBeInTheDocument();
   });
 
+  it('no longer offers compare in More: the same-day toggles are its one way in (issue 330)', () => {
+    renderHost();
+    openMenu();
+    expect(screen.queryByRole('menuitem', { name: /compare/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('dialog', { name: 'Compare services' })).not.toBeInTheDocument();
+  });
+
   it('does not render actions a viewer cannot use', () => {
     renderHost({ plan: sourcePlan(false) });
     openMenu();
-    expect(itemNames()).toEqual(['Share', 'Export PDF', 'Compare with another service']);
+    expect(itemNames()).toEqual(['Share', 'Export PDF']);
     expect(screen.queryByRole('menuitem', { name: /Grow sync/ })).not.toBeInTheDocument();
   });
 
@@ -481,10 +382,10 @@ describe('ServiceActionsHost', () => {
     expect(screen.getByText('runsheet.favor.church/2291')).toBeInTheDocument();
   });
 
-  it('leaves Share out of the menu at 1180 and up', () => {
+  it('leaves Share out of the menu at 900 and up, where it is in the first header bar (issue 330)', () => {
     const listeners: Array<() => void> = [];
-    window.matchMedia = jest.fn().mockImplementation(() => ({
-      matches: true,
+    window.matchMedia = jest.fn().mockImplementation((query: string) => ({
+      matches: query === '(min-width: 900px)',
       addEventListener: (_: string, fn: () => void) => listeners.push(fn),
       removeEventListener: jest.fn(),
     })) as unknown as typeof window.matchMedia;
@@ -501,7 +402,6 @@ describe('ServiceActionsHost', () => {
     expect(disabled).toEqual([
       'Export PDF Needs a connection',
       'Duplicate Needs a connection',
-      'Compare with another service Needs a connection',
       'Copy rows to another service Needs a connection',
       'Delete service Needs a connection',
     ]);
@@ -555,15 +455,5 @@ describe('ServiceActionsHost', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     fireEvent.click(screen.getByRole('button', { name: 'Duplicate' }));
     await waitFor(() => expect(navigate).toHaveBeenCalledWith('/services/2300'));
-  });
-
-  it('opens Compare for a viewer too, read only', async () => {
-    renderHost({ plan: sourcePlan(false) });
-    openMenu();
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Compare with another service' }));
-    expect(await screen.findByRole('dialog', { name: 'Compare services' })).toBeInTheDocument();
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Sunday Service · 11:00 AM · today' }));
-    expect(await screen.findByText('3 of 13 activities differ.')).toBeInTheDocument();
-    expect(screen.getByText('Read only. To change something, open that service.')).toBeInTheDocument();
   });
 });

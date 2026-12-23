@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { cx } from './cx';
+import { AvatarPhoto } from './AvatarPhoto';
 
 /** Page title: the only h1 per screen and one of the two Favorvetica uses. */
 export function PageTitle({ children, className, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
@@ -38,10 +39,11 @@ export function DateTile({
   );
 }
 
-export function Avatar({ initials, name, small = false }: { initials: string; name: string; small?: boolean }) {
+export function Avatar({ initials, name, small = false, photo }: { initials: string; name: string; small?: boolean; photo?: string }) {
   return (
-    <span className={cx('v3-avatar', small && 'v3-avatar-s')} role="img" aria-label={name} title={name}>
+    <span className={cx('v3-avatar', small && 'v3-avatar-s', photo && 'v3-photo-host')} role="img" aria-label={name} title={name}>
       <span aria-hidden="true">{initials}</span>
+      {photo ? <AvatarPhoto src={photo} /> : null}
     </span>
   );
 }

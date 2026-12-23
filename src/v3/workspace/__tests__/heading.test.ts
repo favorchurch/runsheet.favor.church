@@ -1,14 +1,16 @@
-import { planLoadState, serviceHeading } from '../heading';
+import { serviceSchedule } from '@/v3/live-edit/lifecycle';
+import { globalViewerTime } from '../globalTime';
+import { planLoadState, serviceHeading, titleStartMinutes, workspaceHeading } from '../heading';
 import { captureReadingAnchor, restoreReadingAnchor } from '../readingPosition';
 
 describe('serviceHeading', () => {
   it('splits "{prefix} // {date} // {time}" names into title, time and sub line', () => {
     expect(serviceHeading('Sunday Service // Sun 13 Dec // 9AM', 'Main Auditorium')).toEqual({
       title: 'Sunday Service',
-      time: '9:00 AM',
+      time: '9AM',
       sub: 'Sun 13 Dec · Main Auditorium',
     });
-    expect(serviceHeading('Youth Night // 11:30PM')).toEqual({ title: 'Youth Night', time: '11:30 PM', sub: '' });
+    expect(serviceHeading('Youth Night // 11:30PM')).toEqual({ title: 'Youth Night', time: '11:30PM', sub: '' });
   });
 
   it('shows other names as they are', () => {
@@ -17,9 +19,60 @@ describe('serviceHeading', () => {
       sub: 'Main Auditorium',
     });
     expect(serviceHeading('Grow // Session 4')).toEqual({ title: 'Grow // Session 4', sub: '' });
-    expect(serviceHeading('Session // 13:99 PM')).toEqual({ title: 'Session // 13:99 PM', sub: '' });
+    expect(serviceHeading('Session // 13:99PM')).toEqual({ title: 'Session // 13:99PM', sub: '' });
     expect(serviceHeading('Session // 0AM')).toEqual({ title: 'Session // 0AM', sub: '' });
     expect(serviceHeading('  ')).toEqual({ title: 'Runsheet', sub: '' });
+  });
+});
+
+describe('Global runsheet heading (#286)', () => {
+  const NAME = 'Global Prayer Night // January 20, 2027 // 6PM';
+  const schedule = serviceSchedule(NAME);
+
+  it('reads the start from the title', () => {
+    expect(titleStartMinutes(NAME)).toBe(18 * 60);
+    expect(titleStartMinutes('Global Prayer Night')).toBeNull();
+  });
+
+  it('shows "<name> · 6PM" over "<Wed 20 Jan> · Global" in Manila', () => {
+    expect(workspaceHeading(NAME, '', schedule, globalViewerTime('2027-01-20', 18 * 60, 'MNL'))).toEqual({
+      title: 'Global Prayer Night',
+      time: '6PM',
+      date: 'Wed 20 Jan',
+      sub: 'Global',
+    });
+  });
+
+  it('shows the start in the viewer zone, with the strip naming Manila', () => {
+    const bne = globalViewerTime('2027-01-20', 18 * 60, 'BNE');
+    expect(bne.strip).toBe('Times are in BNE time. Starts 6PM MNL.');
+    expect(workspaceHeading(NAME, '', schedule, bne)).toMatchObject({ time: '8PM', date: 'Wed 20 Jan', sub: 'Global' });
+  });
+
+  it('moves the date when the viewer zone crosses midnight', () => {
+    const sel = globalViewerTime('2027-01-20', 23 * 60, 'SEL');
+    expect(sel.dayShift).toBe(1);
+    expect(workspaceHeading('Global Late Night // January 20, 2027 // 11PM', '', serviceSchedule('Global Late Night // January 20, 2027 // 11PM'), sel)).toMatchObject({
+      time: '12AM',
+      date: 'Thu 21 Jan',
+    });
+  });
+
+  it('leaves Manila viewers, and viewers with no campus, without a strip or shift', () => {
+    for (const viewer of [globalViewerTime('2027-01-20', 18 * 60, 'MNL'), globalViewerTime('2027-01-20', 18 * 60, null), globalViewerTime('not-a-date', 18 * 60, 'BNE')]) {
+      expect(viewer).toMatchObject({ code: 'MNL', shiftMinutes: 0, dayShift: 0 });
+      expect(viewer).not.toHaveProperty('strip');
+    }
+  });
+
+  it('keeps a campus runsheet heading exactly as before', () => {
+    const campus = 'BNE Sunday Service // December 13, 2026 // 9:30AM';
+    expect(workspaceHeading(campus, 'Main', serviceSchedule(campus))).toEqual({
+      title: 'BNE Sunday Service',
+      time: '9:30AM',
+      date: 'Sun 13 Dec',
+      sub: 'Brisbane · Main',
+    });
   });
 });
 

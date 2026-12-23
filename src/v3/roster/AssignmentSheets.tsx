@@ -323,6 +323,8 @@ function DeclineSheet({
           <fieldset
             ref={reasonsRef}
             className={cx('v3-field v3-reasons v3-asg-gap', invalid && 'v3-reasons-err')}
+            role="radiogroup"
+            aria-invalid={invalid || undefined}
             aria-describedby={invalid ? errorId : undefined}
           >
             <legend>
@@ -339,7 +341,6 @@ function DeclineSheet({
                   name={reasonName}
                   value={String(r.id)}
                   checked={reason === String(r.id)}
-                  aria-invalid={invalid || undefined}
                   onChange={(event) => {
                     setReason(event.target.value);
                     setShowError(false);

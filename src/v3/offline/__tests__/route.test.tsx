@@ -93,14 +93,15 @@ describe('/services/[channelId] offline (A16)', () => {
     expect(runsheetHomeCampus(MARA)).toBeTruthy();
   });
 
-  it('keeps the read-first edit visit on a running service', async () => {
+  it('keeps editing on for a running service offline, with no read-first', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-13T01:47:00Z') }); // 9:47 AM Manila
     try {
       await open('MNL Sunday Service // December 13, 2026 // 9AM');
       expect(document.querySelector('.v3-off-ws')).toBeInTheDocument();
-      expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Add activity' })).toBeNull();
-      expect(screen.queryByRole('button', { name: 'Bulk edit' })).toBeNull();
+      expect(screen.queryByText('Editing is off during the service')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).toBeNull();
+      expect(screen.getByRole('button', { name: 'Bulk edit' })).toBeInTheDocument();
     } finally {
       jest.useRealTimers();
     }

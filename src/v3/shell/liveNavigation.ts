@@ -7,6 +7,8 @@ export interface LiveNavScope {
   path: string;
   campus: RunsheetCampusCode | null;
   serviceId?: number;
+  /** No service is selected (Home): read the campus's services and surface any that is running. */
+  discover?: boolean;
 }
 
 export type ReadLiveNav = (campus: RunsheetCampusCode) => Promise<TodayService[]>;
@@ -15,6 +17,8 @@ export type ReadLiveNav = (campus: RunsheetCampusCode) => Promise<TodayService[]
 export interface RunsheetNav {
   href: string;
   live: boolean;
+  /** Every service running now, so a page can mark its own cards. */
+  liveIds: readonly number[];
 }
 
 /**
@@ -30,5 +34,18 @@ export function runsheetNav(
   if (selectedId === undefined) return null;
   const service = services.find(({ id }) => id === selectedId);
   const live = service !== undefined && servicePhase(service.dateKey, service.window, readCampusClock(now, service.timeZone)) === 'running';
-  return { href: '/services/' + selectedId, live };
+  return { href: '/services/' + selectedId, live, liveIds: live ? [selectedId] : [] };
+}
+
+/**
+ * With no service selected (Home) the Runsheet link exists only while a service is running, and then
+ * opens it. When two run at once the one whose window starts last wins, as in the Runsheet tab.
+ */
+export function discoverNav(services: readonly TodayService[], now: Date): RunsheetNav | null {
+  const running = services.filter(
+    (service) => servicePhase(service.dateKey, service.window, readCampusClock(now, service.timeZone)) === 'running',
+  );
+  if (running.length === 0) return null;
+  const chosen = running.reduce((kept, service) => (service.window.start > kept.window.start ? service : kept));
+  return { href: '/services/' + chosen.id, live: true, liveIds: running.map(({ id }) => id) };
 }

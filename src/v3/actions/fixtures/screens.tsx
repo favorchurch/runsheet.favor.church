@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
@@ -8,6 +8,8 @@ import '../actions.css';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { ServiceActionsHost, type ActionSheet, type SongRef } from '../ServiceActions';
+import { useCompareSet } from '../useCompareSet';
+import { diffServiceApi, diffSourcePlan, DIFF_SERVICES, type DiffColumns } from './compareDiff';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
@@ -34,8 +36,9 @@ function Screen({ canEdit = true, sheet, song }: { canEdit?: boolean; sheet?: Ac
         initialSheet={sheet}
         initialSong={song}
       >
-        {({ moreItems, headerTools }) => (
+        {({ moreItems, headerTools, compare }) => (
           <ServiceWorkspace
+            compare={compare}
             plan={plan}
             {...HEADING}
             savedAt="9:46 AM"
@@ -69,9 +72,38 @@ export function M41CopyChanges() {
   return <Screen sheet="copy" />;
 }
 
-/** D11 "Compare" (issue 300): the full-screen compare, opened with this service and the picker. */
-export function D11Compare() {
-  return <Screen sheet="compare" />;
+/**
+ * D11 workspace (Rico: more than two services a day): the workspace's own compare on the design
+ * fixture, 9AM with 11AM, 4PM and 6:30PM toggled on. Query with=b,c,d (b 11AM, c 4PM, d 6:30PM, e last week, f BNE); view=1 for a
+ * view-only person. loading=b and failed=c (the same letters) leave those columns reading or failed;
+ * notes=long gives long made-up notes.
+ */
+export function D11WorkspaceCompare() {
+  const [query, setQuery] = useState<URLSearchParams | null>(null);
+  useEffect(() => setQuery(new URLSearchParams(window.location.search)), []);
+  if (!query) return null;
+  const letters = (query.get('with') ?? 'b,c,d').split(',').filter(Boolean);
+  const idsOf = (list: string[]) => list.map((x) => DIFF_SERVICES['abcdef'.indexOf(x)]?.channelId).filter((id): id is number => Boolean(id));
+  const columns = {
+    loading: idsOf((query.get('loading') ?? '').split(',')),
+    failed: idsOf((query.get('failed') ?? '').split(',')),
+    long: query.get('notes') === 'long',
+  };
+  return <WorkspaceCompareScreen ids={idsOf(letters)} columns={columns} canEdit={query.get('view') !== '1'} />;
+}
+
+function WorkspaceCompareScreen({ ids, columns, canEdit }: { ids: number[]; columns: DiffColumns; canEdit: boolean }) {
+  const plan = useMemo(() => ({ ...diffSourcePlan(columns.long), canEdit }), [columns.long, canEdit]);
+  // The query is read once, so the columns never change under the api.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const api = useMemo(() => diffServiceApi('', undefined, columns), []);
+  const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
+  const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false, initial: ids });
+  return (
+    <AppShell user={canEdit ? MARA : JUN} rosterCount={1} current="services">
+      <ServiceWorkspace compare={compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
+    </AppShell>
+  );
 }
 
 /** Export PDF, Duplicate and Delete service sheets, for the gallery. */

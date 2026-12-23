@@ -26,6 +26,9 @@ import { createServerBindings } from '@/v3/offline/serverBindings';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import { CHANGE_AWARENESS_ON, ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from './ServiceWorkspace';
+import type { GlobalViewerTime } from './globalTime';
+import { connectKeyRoleSource } from './rolePicker/connected';
+import { KeyRoleSourceContext } from './rolePicker/source';
 import type { WorkspaceActions, WorkspaceSong } from './types';
 import { PersonContext, ReorderingContext } from './workspaceContext';
 // T12: change awareness, presence and version history on the real route.
@@ -73,6 +76,8 @@ export interface ConnectedWorkspaceProps {
   /** "Sun 13 Dec". */
   date?: string;
   sub: string;
+  /** A Global runsheet read in the viewer's zone (#286). */
+  globalTime?: GlobalViewerTime;
   songs: Record<number, WorkspaceSong[]>;
   /** T21: when and where the service runs, read from its runsheet name. */
   schedule: ServiceSchedule;
@@ -92,6 +97,8 @@ export interface ConnectedWorkspaceProps {
    * same edit visit, awareness and service actions.
    */
   identity?: OfflineIdentity;
+  /** `?activity=`: opens at this activity, its editor open for a planner who may edit now (compare's links). */
+  openActivityId?: number;
 }
 
 /** The live editing engine (one per visit) under the workspace. */
@@ -112,10 +119,10 @@ function LiveEditingWorkspace({
 /**
  * The service workspace on a real runsheet: binds the V3 plan actions (each one authorizes the
  * caller on the server) to this channel and reloads the plan from Rock after a structural change.
- * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner on
- * a running service reads first and turns editing on for this visit only (13.4).
+ * T21: the same workspace serves the Runsheet tab and every service link (SPEC 13.1); a planner edits
+ * a running service directly and may switch to reading with Finish editing (13.4).
  */
-export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity }: ConnectedWorkspaceProps) {
+export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, songs, schedule, clock, entry = 'link', backHref, explicitSelection = false, services, identity, openActivityId }: ConnectedWorkspaceProps) {
   const router = useRouter();
   const shell = useShell();
   const savedAt = useLocalTime(plan.loadedAt);
@@ -184,6 +191,16 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
     window.history.replaceState(window.history.state, '', `${window.location.pathname}?${query}`);
   }, [entry, channelId, explicitSelection]);
 
+  // A link from compare names an activity once; the address drops it so a reload opens the service
+  // as usual, without a navigation.
+  useEffect(() => {
+    if (openActivityId === undefined) return;
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has('activity')) return;
+    url.searchParams.delete('activity');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+  }, [openActivityId]);
+
   // T11: field saves go through saveField with rich text sanitised in the browser first.
   const { columns } = plan;
   const save = useCallback<FieldSaveTransport>(
@@ -218,6 +235,25 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
   );
   // end T12
 
+  // Issue 301: the role picker reads each role's Rock team and saves through the key-role actions. A
+  // saved role shows at once and stays until the reloaded plan brings it.
+  const roleSource = useMemo(() => connectKeyRoleSource(channelId), [channelId]);
+  const [savedRoles, setSavedRoles] = useState<{ plan: ServicePlan; values: Record<string, string> } | null>(null);
+  const shownPlan = useMemo<ServicePlan>(
+    () =>
+      savedRoles?.plan === plan
+        ? { ...plan, keyRoles: plan.keyRoles.map((role) => ({ ...role, value: savedRoles.values[role.role] ?? role.value })) }
+        : plan,
+    [plan, savedRoles],
+  );
+  const onChangeRole = useCallback(
+    (role: string, value: string) => {
+      setSavedRoles((was) => ({ plan, values: { ...(was?.plan === plan ? was.values : {}), [role]: value } }));
+      router.refresh();
+    },
+    [plan, router],
+  );
+
   // T21: Share, Export PDF and the rest of the service actions (each server action authorizes
   // the caller); while reading a running service the menu keeps only what does not edit.
   const api = useMemo(() => connectServiceActions(), []);
@@ -226,6 +262,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
   return (
     <PersonContext.Provider value={identity?.personId}>
     <ReorderingContext.Provider value={setReordering}>
+    <KeyRoleSourceContext.Provider value={roleSource}>
       <ServiceActionsHost
         plan={plan}
         api={api}
@@ -239,11 +276,13 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
       >
         {(parts) => {
           const workspace: ServiceWorkspaceProps = {
-            plan,
+            plan: shownPlan,
+            onChangeRole: plan.canEdit ? onChangeRole : undefined,
             title,
             time,
             date,
             sub,
+            globalTime,
             songs,
             actions,
             savedAt,
@@ -261,8 +300,11 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
             editing: awareness.editing,
             onEditingChange: setEditingItemId,
             moreItems: parts.moreItems,
-            onCompare: parts.openCompare,
+            compare: parts.compare,
             // end T12
+            // Rico (compare R5): compare's links open a service in the app, at an activity.
+            navigate,
+            focusActivityId: openActivityId,
           };
           // T22 (A16): with the person's identity the workspace also works offline.
           return identity && server ? (
@@ -290,6 +332,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, songs, schedu
         readFirst={live.readFirst}
       />
       {/* end T12 */}
+    </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
     </PersonContext.Provider>
   );

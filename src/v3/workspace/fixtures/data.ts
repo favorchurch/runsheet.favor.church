@@ -198,13 +198,15 @@ export interface FixturePlanOptions {
   entitled?: boolean;
   empty?: boolean;
   channelId?: number;
+  /** The runsheet's channel name, for renders that read campus and date from it. */
+  name?: string;
 }
 
-export function fixturePlan({ canEdit, roles = 'linked', startMinutes = 8 * 60, entitled = canEdit, empty = false, channelId = 2291 }: FixturePlanOptions): ServicePlan {
+export function fixturePlan({ canEdit, roles = 'linked', startMinutes = 8 * 60, entitled = canEdit, empty = false, channelId = 2291, name = 'Sunday Service' }: FixturePlanOptions): ServicePlan {
   const activities = empty ? [] : retime(SUNDAY.map(activity), startMinutes);
   return {
     channelId,
-    name: 'Sunday Service',
+    name,
     subtitle: 'Main Auditorium',
     serviceStart: '',
     serviceStartMinutes: startMinutes,

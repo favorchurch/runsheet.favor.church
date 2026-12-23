@@ -4,13 +4,14 @@ import {
   ArrowDownIcon,
   ArrowUpIcon,
   ArrowUturnLeftIcon,
-  ArrowsRightLeftIcon,
   ListBulletIcon,
   PencilSquareIcon,
   TableCellsIcon,
 } from '@heroicons/react/24/outline';
 import type { ReactNode, Ref } from 'react';
-import { Button, IconButton, SegmentedSwitch } from '@/v3/ui';
+import { CompareToggles } from '@/v3/actions/CompareToggles';
+import type { CompareSet } from '@/v3/actions/useCompareSet';
+import { Button, IconButton } from '@/v3/ui';
 
 export type WorkspaceLayoutMode = 'timeline' | 'bulk';
 
@@ -18,7 +19,8 @@ export type WorkspaceLayoutMode = 'timeline' | 'bulk';
  * read: a planner reading a running service. edit: editing outside a running service. live-edit: editing a
  * running service. reorder: the reordering state (SPEC 14.5), in either of the two editing cases.
  */
-export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder';
+/** 'view': a view-only person; only the Timeline / Table switch (#305) and the compare toggles. */
+export type WorkspaceBarState = 'read' | 'edit' | 'live-edit' | 'reorder' | 'view';
 
 export const READ_FIRST_MESSAGE = 'Editing is off during the service';
 
@@ -46,14 +48,30 @@ export interface WorkspaceBarProps {
   /** Other editors' initials. */
   presence?: ReactNode;
   layout: WorkspaceLayoutMode;
+  /**
+   * Issue 351 (B1, B2): Bulk edit's Undo, Redo and, while a text cell is open, its format tools. They lead the bar.
+   * `formatting` is set while the format tools are there: under 900 they take the bar's width and the switch hides.
+   */
+  tools?: ReactNode;
+  formatting?: boolean;
+  /** Issue 351 (Z4, Z5): the table's zoom pill, and "Pin Activity" while Activity is out of view. Each shows only when it applies. */
+  zoom?: ReactNode;
   /** Without it there is no Timeline / Bulk edit switch. */
   onLayoutChange?: (layout: WorkspaceLayoutMode) => void;
-  /** Issue 300 (Rico's amendment): Compare sits in the same row as Timeline / Bulk edit and opens compare. */
-  onCompare?: () => void;
+  /**
+   * Issue 303 (Rico's compare R4): the same-day toggles lead the bar ("10AM with [4PM]"); a pressed one
+   * shows compare in place of the timeline. There is no separate Compare button.
+   */
+  compare?: CompareSet;
   onEdit: () => void;
   onFinish: () => void;
   /** Edit and Finish editing share one position; focus follows it across the swap. */
   toggleRef?: Ref<HTMLButtonElement>;
+  /**
+   * Issue 330: the right column's details toggle, the bar's last item at 1180 and up (after a divider).
+   * Without it, or under 1180, there is none.
+   */
+  details?: ReactNode;
 }
 
 /**
@@ -86,36 +104,77 @@ function ReadControls({ presence, onEdit, toggleRef }: Pick<WorkspaceBarProps, '
 
 /**
  * The workspace bar (SPEC 13.3), the one place for workspace mode. Under 900 it is the second row
- * of the dark header while editing; at 900 and up it sits in the header row between the sync chip and
- * Share, in one fixed height in every state. Reading a running service under 900 moves to ReadingRow
- * (14.21 T4), so the header is not taller for it. Only planners get it: the host does not render it for
- * volunteers or view-only people.
+ * of the dark header while editing; at 900 and up it is the header's second bar (issue 330), 48 high
+ * in every state, with the right column's details toggle at its end from 1180. Reading a running service under 900 moves to ReadingRow
+ * (14.21 T4), so the header is not taller for it. Planners get it in full; view-only people get only the
+ * Timeline / Table switch ('view', #305). Issue 303: the same-day compare toggles lead it, and Timeline
+ * and Bulk edit are two icons at its end; the row scrolls sideways rather than wrap.
  */
-export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange, onCompare, onEdit, onFinish, toggleRef }: WorkspaceBarProps) {
+export function WorkspaceBar({ state, reorder, presence, layout, tools, formatting, zoom, onLayoutChange, compare, onEdit, onFinish, toggleRef, details }: WorkspaceBarProps) {
   if (state === 'reorder' && reorder) return <ReorderBar {...reorder} />;
+  const end = details ? <DetailsSlot>{details}</DetailsSlot> : null;
   if (state === 'read') {
     return (
       <div className="v3-wsbar" data-state="read">
         <ReadControls presence={presence} onEdit={onEdit} toggleRef={toggleRef} />
+        {end}
       </div>
     );
   }
-  return (
-    <div className="v3-wsbar" data-state={state}>
-      {onLayoutChange ? (
-        <SegmentedSwitch<WorkspaceLayoutMode | 'compare'>
-          label="Workspace layout"
-          value={layout}
-          onChange={(next) => (next === 'compare' ? onCompare?.() : onLayoutChange(next))}
-          options={[
-            { value: 'timeline', label: 'Timeline', icon: <ListBulletIcon aria-hidden="true" className="v3-ic" /> },
-            { value: 'bulk', label: 'Bulk edit', icon: <TableCellsIcon aria-hidden="true" className="v3-ic" /> },
-            ...(onCompare ? [{ value: 'compare' as const, label: 'Compare', icon: <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" /> }] : []),
-          ]}
-        />
-      ) : null}
+  const toggles = compare && compare.toggles.length > 0 ? compare : null;
+  const comparing = Boolean(compare?.active);
+  // Only the details toggle: the bar is shown from 1180, where that toggle is (issue 330).
+  const onlyDetails = !toggles && !onLayoutChange && !presence && !tools && (state === 'view' || state === 'edit');
+  // A layout icon also leaves compare: while comparing neither is pressed.
+  const pick = (next: WorkspaceLayoutMode) => {
+    if (comparing) compare?.clear();
+    onLayoutChange?.(next);
+  };
+  const parts = (
+    <>
+      {tools}
+      {toggles ? <CompareToggles set={toggles} className="v3-wsbar-cmp" /> : null}
       <span className="v3-wsbar-gap" />
       {presence}
+      {zoom}
+      {onLayoutChange ? (
+        <div className="v3-wsbar-lay" role="group" aria-label="Workspace layout">
+          <button
+            type="button"
+            className="v3-wsbar-li"
+            aria-label="Timeline"
+            title="Timeline"
+            aria-pressed={!comparing && layout === 'timeline'}
+            onClick={() => pick('timeline')}
+          >
+            <ListBulletIcon aria-hidden="true" className="v3-ic" />
+          </button>
+          <button
+            type="button"
+            className="v3-wsbar-li"
+            aria-label={state === 'view' ? 'Table' : 'Bulk edit'}
+            title={state === 'view' ? 'Table' : 'Bulk edit'}
+            aria-pressed={!comparing && layout === 'bulk'}
+            onClick={() => pick('bulk')}
+          >
+            <TableCellsIcon aria-hidden="true" className="v3-ic" />
+          </button>
+        </div>
+      ) : null}
+    </>
+  );
+  return (
+    <div
+      className="v3-wsbar"
+      data-state={state}
+      data-compare={toggles ? '' : undefined}
+      data-formatting={formatting || undefined}
+      data-only-details={onlyDetails || undefined}
+    >
+      {/* With many services the toggles, presence and layout icons scroll sideways in one row;
+          Finish editing and the details toggle stay outside that part, so they are always on screen. */}
+      {toggles ? <div className="v3-wsbar-scroll">{parts}</div> : parts}
+      {end}
       {state === 'live-edit' ? (
         <Button ref={toggleRef} variant="primary" className="v3-wsbar-done" aria-label="Finish editing and return to reading" onClick={onFinish}>
           <span>
@@ -124,6 +183,16 @@ export function WorkspaceBar({ state, reorder, presence, layout, onLayoutChange,
         </Button>
       ) : null}
     </div>
+  );
+}
+
+/** The divider and the details toggle at the bar's end (issue 330); the stylesheet shows them from 1180. */
+function DetailsSlot({ children }: { children: ReactNode }) {
+  return (
+    <>
+      <span className="v3-wsbar-div" aria-hidden="true" />
+      {children}
+    </>
   );
 }
 

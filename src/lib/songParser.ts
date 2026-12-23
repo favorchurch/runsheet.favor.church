@@ -1,5 +1,6 @@
 import { SongDetails, SongSection, SheetMusicLink } from '@/types/Song';
 import { cleanSongTitle } from './songUtils';
+import { safeHref } from './safeHref';
 
 export function extractYouTubeVideoId(urlOrText: string): string | null {
   if (!urlOrText) return null;
@@ -61,7 +62,8 @@ export function parseRockSongContent(item: {
   const globalLinkMatches = Array.from(rawContent.matchAll(/\[(.*?)\]\((.*?)\)/g));
   for (const match of globalLinkMatches) {
     const label = match[1].trim();
-    const url = match[2].trim();
+    const url = safeHref(match[2].trim());
+    if (!url) continue;
     if (
       label.toLowerCase().includes('sheet') ||
       label.toLowerCase().includes('chord') ||
@@ -96,7 +98,8 @@ export function parseRockSongContent(item: {
           const sectionLinks = Array.from(sectionText.matchAll(/\[(.*?)\]\((.*?)\)/g));
           for (const m of sectionLinks) {
             const label = m[1].trim();
-            const url = m[2].trim();
+            const url = safeHref(m[2].trim());
+            if (!url) continue;
             if (!sheetMusicLinks.some((l) => l.url === url)) {
               sheetMusicLinks.push({ label, url });
             }
@@ -110,7 +113,7 @@ export function parseRockSongContent(item: {
             content: sectionText,
             isChorus: sectionTitle.toLowerCase().includes('chorus'),
             youtubeVideoId: sectionVideoId || undefined,
-            youtubeUrl: sectionYoutubeUrl || undefined,
+            youtubeUrl: (sectionYoutubeUrl && safeHref(sectionYoutubeUrl)) || undefined,
           });
         }
       } else {
@@ -123,7 +126,7 @@ export function parseRockSongContent(item: {
           content: '',
           isChorus: titleOnly.toLowerCase().includes('chorus'),
           youtubeVideoId: sectionVideoId || undefined,
-          youtubeUrl: sectionYoutubeUrl || undefined,
+          youtubeUrl: (sectionYoutubeUrl && safeHref(sectionYoutubeUrl)) || undefined,
         });
       }
     } else {
@@ -135,7 +138,7 @@ export function parseRockSongContent(item: {
         content: trimmedBlock,
         isChorus: false,
         youtubeVideoId: sectionVideoId || undefined,
-        youtubeUrl: sectionYoutubeUrl || undefined,
+        youtubeUrl: (sectionYoutubeUrl && safeHref(sectionYoutubeUrl)) || undefined,
       });
     }
   }
@@ -161,7 +164,7 @@ export function parseRockSongContent(item: {
     sheetMusicLinks,
     sections,
     youtubeVideoId: finalYoutubeVideoId || undefined,
-    youtubeUrl: finalYoutubeUrl || undefined,
+    youtubeUrl: (finalYoutubeUrl && safeHref(finalYoutubeUrl)) || undefined,
     rawContent,
   };
 }

@@ -27,6 +27,7 @@ import {
   timeLabel,
   type DateGroup,
 } from './leaderModel';
+import { TeamDayLabel, useTeamDayRsvp } from '@/v3/bridge/teamDay';
 import type { LeaderView } from './types';
 import type { LeaderRoster } from './useLeaderRoster';
 
@@ -184,9 +185,15 @@ interface Column {
   first: boolean;
 }
 
+/** "Documentation/Maintenance": a slash is a place a long name may wrap, so it never has to break inside a word. */
+export function breakAtSlashes(name: string): ReactNode {
+  return name.split('/').map((part, i) => (i === 0 ? part : [<wbr key={i} />, '/' + part]));
+}
+
 /** One row per position, one column per service grouped under its date. Only the matrix scrolls sideways. */
 function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid }) {
   const columns: Column[] = L.groups.flatMap((group) => group.occurrences.map((occurrence, i) => ({ group, occurrence, first: i === 0 })));
+  const rsvp = useTeamDayRsvp(grid.occurrences, L.team?.campus ?? null, L.online);
   return (
     <div className="v3-lr-table" tabIndex={0} role="region" aria-label="Team by date and service time">
       <table>
@@ -203,7 +210,7 @@ function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGr
             </th>
             {L.groups.map((g) => (
               <th key={g.date} scope="colgroup" colSpan={g.occurrences.length} className={cx('v3-lr-group', g.past && 'v3-lr-old')}>
-                <span>{dayLabel(g.date)}</span>
+                <TeamDayLabel label={dayLabel(g.date)} href={rsvp?.date === g.date ? rsvp.href : undefined} />
               </th>
             ))}
           </tr>
@@ -211,7 +218,7 @@ function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGr
             {columns.map(({ group, occurrence, first }) => (
               <th key={occurrence.key} scope="col" className={cx('v3-lr-time', first && 'v3-lr-start', group.past && 'v3-lr-old')}>
                 {timeLabel(occurrence)}
-                <span>
+                <span title={`${occurrence.service} · ${group.past ? 'Past' : gapNote(occurrence.gapCount)}`}>
                   {occurrence.service} · {group.past ? 'Past' : gapNote(occurrence.gapCount)}
                 </span>
               </th>
@@ -221,7 +228,7 @@ function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGr
         <tbody>
           {grid.positions.map((position) => (
             <tr key={position.locationId}>
-              <th scope="row">{position.name}</th>
+              <th scope="row">{breakAtSlashes(position.name)}</th>
               {columns.map(({ group, occurrence, first }) => (
                 <td key={occurrence.key} className={cx(first && 'v3-lr-start', group.past && 'v3-lr-old')}>
                   <GridCellView leader={L} position={position} occurrence={occurrence} cell={cellAt(occurrence, position.locationId)} past={group.past} />

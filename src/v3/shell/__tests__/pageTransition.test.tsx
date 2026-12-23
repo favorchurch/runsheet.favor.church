@@ -5,7 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import '@testing-library/jest-dom';
-import { createRef } from 'react';
+import { createRef, useState } from 'react';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { usePathname } from 'next/navigation';
 import { AppShell } from '../AppShell';
@@ -13,8 +13,16 @@ import { PageHeader } from '../PageHeader';
 import { LEAVE_GIVE_UP_MS } from '../pageTransition';
 import { RESTORE_GIVE_UP_MS } from '../scrollMemory';
 import { ReadingRow } from '../../live-edit/WorkspaceBar';
+import { CompareTable } from '../../actions/CompareTable';
+import { diffServiceApi, diffSourcePlan } from '../../actions/fixtures/compareDiff';
+import { fixtureActions, fixturePlan } from '../../workspace/fixtures/data';
+import { OfflineWorkspace } from '../../offline/OfflineWorkspace';
+import { fixtureServer, reviewDraft } from '../../offline/fixtures/data';
+import { OfflineStore, createMemoryArea } from '../../offline/store';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
+jest.mock('@/v3/editor/styles', () => ({}));
+jest.mock('@/v3/offline/styles', () => ({}));
 const mockPathname = jest.mocked(usePathname);
 
 const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
@@ -111,6 +119,38 @@ describe('the mark of the current destination (SPEC 14.3 C2, C5)', () => {
 });
 
 describe('the old body fades out from the tap (SPEC 14.3 C2)', () => {
+  it.each([true, false])('handles Compare links for editable=%s on /runsheet', async (editable) => {
+    goto('/runsheet');
+    const self = { channelId: 3301, title: 'MNL Sunday Service', time: '9:00 AM', day: 'today', campus: 'MNL' };
+    const other = { ...self, channelId: 3302, time: '11:00 AM' };
+    const result = await diffServiceApi('').loadPlan(other.channelId);
+    if (!result.success) throw new Error('fixture');
+    const open = jest.fn();
+    const table = <CompareTable slots={[{ service: self, status: 'ready', plan: diffSourcePlan() }, { service: other, status: 'ready', plan: result.plan }]} self={self} viewId="all" songTitle={() => ''} onOpen={open} onRetry={() => undefined} editable={editable} />;
+    const { unmount } = render(shell(table));
+    const ownTime = screen.getAllByRole('link', { name: /, open Sermon in 9AM$/ })[0];
+    const otherTime = screen.getAllByRole('link', { name: /, open Sermon in 11AM$/ })[0];
+    const ownIcon = screen.getByRole('link', { name: `${editable ? 'Edit' : 'Open'} 9AM service` });
+    const otherIcon = screen.getByRole('link', { name: `${editable ? 'Edit' : 'Open'} 11AM service` });
+    for (const link of [ownTime, ownIcon]) {
+      expect(link).toHaveAttribute('href', expect.stringMatching(/^\/services\/3301/));
+      fireEvent.click(link);
+      expect(main()).not.toHaveAttribute('data-leaving');
+    }
+    for (const link of [otherTime, otherIcon]) {
+      for (const modifier of [{ metaKey: true }, { ctrlKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }]) {
+        open.mockClear();
+        fireEvent.click(link, modifier);
+        expect(open).not.toHaveBeenCalled();
+        expect(main()).not.toHaveAttribute('data-leaving');
+      }
+      fireEvent.click(link);
+      expect(open).toHaveBeenCalled();
+      expect(main()).toHaveAttribute('data-leaving');
+      act(() => jest.advanceTimersByTime(LEAVE_GIVE_UP_MS));
+    }
+    unmount();
+  });
   it('marks main as leaving when a tab is tapped, and hands the body back when the path changes', () => {
     const { rerender } = render(shell(<Page title="Home" />));
     expect(main()).not.toHaveAttribute('data-leaving');
@@ -514,16 +554,187 @@ describe('the update toast during a page change', () => {
   });
 });
 
-/** The selectors of the shell.css and workspace.css rules that animate with the named keyframes, normal and reduced-motion alike. */
-function selectorsAnimating(name: string): string[] {
-  const css = ['../shell.css', '../../workspace/workspace.css']
+// The real service page: main > .v3-off-ws > [data-motion] > .v3-ws (#442).
+describe('a service in the offline workspace keeps its header and bars still (#442)', () => {
+  const READ_FIRST = {
+    phase: 'running' as const,
+    readFirst: true,
+    clock: null,
+    schedule: { dateKey: '2026-12-13', timeZone: 'Asia/Manila', campusName: 'Manila' },
+    editing: false,
+    setEditing: () => undefined,
+    jumpSignal: 0,
+    jumpToNow: () => undefined,
+    finishEditing: () => undefined,
+  };
+  const BARS_AND_OVERLAYS = 'header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast';
+
+  function Workspace({ canEdit = true, reading = false, review = false }: { canEdit?: boolean; reading?: boolean; review?: boolean }) {
+    const [{ plan, server, store, draft }] = useState(() => {
+      const made = fixturePlan({ canEdit });
+      return {
+        plan: made,
+        server: { ...fixtureServer(made), actions: fixtureActions(made) },
+        store: new OfflineStore(createMemoryArea()),
+        draft: review ? reviewDraft(made) : null,
+      };
+    });
+    return (
+      <OfflineWorkspace
+        plan={plan}
+        title="Sunday Service"
+        sub="Sun 13 Dec · Manila"
+        identity={{ personId: 4021, campus: 'MNL' }}
+        server={server}
+        store={store}
+        offline={!review}
+        cachePlan={false}
+        live={reading ? READ_FIRST : undefined}
+        initialDraft={draft}
+        initialSheet={review}
+      />
+    );
+  }
+
+  // A phone held upright, where reading a running service has its own row under the header.
+  beforeEach(() => {
+    window.matchMedia = ((query: string) => ({ matches: query === '(max-width: 899px)', media: query, addEventListener: jest.fn(), removeEventListener: jest.fn() })) as never;
+  });
+  afterEach(() => {
+    delete (window as { matchMedia?: unknown }).matchMedia;
+  });
+
+  /** Arrives at the service from the Services list, as the route does. */
+  async function enter(workspace: React.ReactElement) {
+    const inV3 = (page: React.ReactNode) => <div className="v3">{shell(page)}</div>;
+    const view = render(inV3(<Page title="Services" />));
+    goto('/services/12');
+    view.rerender(inV3(workspace));
+    await act(async () => undefined);
+    return view;
+  }
+
+  const one = (selector: string) => {
+    const found = main().querySelector(selector);
+    expect(found).not.toBeNull();
+    return found as Element;
+  };
+  const matched = (selectors: string[]) => Array.from(main().querySelectorAll('*')).filter((el) => selectors.some((selector) => el.matches(selector)));
+  const content = () => Array.from(one('.v3-ws').children).filter((el) => !el.matches(BARS_AND_OVERLAYS));
+  const still = () => [one('.v3-off-ws'), one('.v3-off-ws > [data-motion]'), one('.v3-ws > header')];
+
+  /** Leaves by a tab, and checks that the normal and the reduced-motion rules each fade exactly the content. */
+  function leaveFadesOnlyTheContent() {
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    for (const motion of ['full', 'reduced'] as const) {
+      expect(matched(fadingOut(motion))).toEqual(content());
+    }
+  }
+
+  function enteringFadesOnlyTheContent() {
+    expect(Array.from(main().querySelectorAll('[data-fade]'))).toEqual(content());
+    for (const motion of ['full', 'reduced'] as const) {
+      expect(matched(fadingIn(motion))).toEqual(content());
+    }
+    still().forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
+  }
+
+  it.each([
+    ['Timeline', {}, ['.v3-ws-body', '.v3-ws-fab']],
+    ['Timeline, reading a running service', { reading: true }, ['.v3-ws-body', '.v3-ws-fab']],
+    ['a view-only person', { canEdit: false }, ['.v3-ws-body', '.v3-ws-fab']],
+  ])('fades the content in and out, never the header or a wrapper: %s', async (_name, props, body) => {
+    await enter(<Workspace {...props} />);
+    body.forEach((selector) => expect(content()).toContain(one(selector)));
+    // The offline strip is in the header, so it stays with it.
+    expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    const bar = one('reading' in props ? '.v3-ws > .v3-ws-reading' : 'header .v3-wsbar');
+    enteringFadesOnlyTheContent();
+    leaveFadesOnlyTheContent();
+    expect(matched([...fadingIn(), ...fadingOut()])).not.toContain(bar);
+  });
+
+  it('fades the content in and out, never the header or a wrapper: Bulk edit', async () => {
+    await enter(<Workspace />);
+    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    expect(content()).toContain(one('.v3-ws-bulk > .v3-bk'));
+    // Switching layout is not a page change: nothing new fades in, and the header is still unmarked.
+    matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(content()).toContain(el));
+    expect(one('.v3-ws-bulk > .v3-bk')).not.toHaveAttribute('data-fade');
+    still().forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
+    leaveFadesOnlyTheContent();
+  });
+
+  it('never fades a dialog or a toast that is open inside the workspace', async () => {
+    await enter(<Workspace />);
+    const flow = screen.getByRole('list', { name: 'Service flow' });
+    fireEvent.click(within(flow).getByRole('button', { name: /min Sermon/ }));
+    fireEvent.click(within(flow).getByRole('button', { name: 'More actions for Sermon' }));
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }));
+    const open = [one('.v3-ws > .v3-scrim'), one('.v3-ws > .v3-sheet')];
+    fireEvent.click(tab('Roster'));
+    open.forEach((el) => expect(matched(fadingOut())).not.toContain(el));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    });
+    const toast = one('.v3-ws > .v3-toast');
+    expect(matched(fadingOut())).not.toContain(toast);
+    expect(matched(fadingOut())).toContain(one('.v3-ws-body'));
+  });
+
+  it('does not mark a sheet that is open beside the workspace as the page arrives', async () => {
+    await enter(<Workspace review />);
+    const sheet = one('.v3-off-ws > .v3-sheet');
+    expect(sheet.closest('[data-fade]')).toBeNull();
+    expect(one('.v3-off-ws > .v3-scrim').closest('[data-fade]')).toBeNull();
+    enteringFadesOnlyTheContent();
+    leaveFadesOnlyTheContent();
+    expect(matched(fadingOut()).filter((el) => el.contains(sheet) || sheet.contains(el))).toEqual([]);
+  });
+
+  // The real workspace opens none of these as it arrives, so the tree is built by hand.
+  it('neither marks nor fades an overlay already inside the workspace', async () => {
+    await enter(
+      <div className="v3-off-ws">
+        <div data-motion="calm" className="contents">
+          <div className="v3-ws">
+            <header />
+            <div className="v3-ws-body" />
+            <div className="v3-scrim" />
+            <div className="v3-sheet" />
+            <div className="v3-toast" />
+            <div className="v3-pop" />
+            <div role="dialog" aria-label="Details" />
+            <div role="alertdialog" aria-label="Warning" />
+            <div className="ghost" inert />
+          </div>
+        </div>
+      </div>,
+    );
+    const body = [one('.v3-ws-body')];
+    expect(Array.from(main().querySelectorAll('[data-fade]'))).toEqual(body);
+    fireEvent.click(tab('Roster'));
+    expect(matched(fadingOut('full'))).toEqual(body);
+    expect(matched(fadingOut('reduced'))).toEqual(body);
+  });
+});
+
+/**
+ * The selectors of the shell.css and workspace.css rules that animate with the named keyframes:
+ * the normal ones, the ones for a reduced-motion device, or both.
+ */
+function selectorsAnimating(name: string, motion?: 'full' | 'reduced'): string[] {
+  const sheets = ['../shell.css', '../../workspace/workspace.css']
     .map((rel) => fs.readFileSync(path.join(__dirname, rel), 'utf8'))
     .join('\n')
     .replace(/\/\*[\s\S]*?\*\//g, '');
+  const reducedBlock = /@media \(prefers-reduced-motion: reduce\) \{[\s\S]*?\n\}/g;
+  const css = motion === 'full' ? sheets.replace(reducedBlock, '') : motion === 'reduced' ? (sheets.match(reducedBlock) ?? []).join('\n') : sheets;
   const animates = new RegExp('animation:\\s*' + name + '\\b');
   return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
     .filter(([, , body]) => animates.test(body))
     .flatMap(([, selectors]) => selectors.split(/,(?![^(]*\))/).map((selector) => selector.trim()));
 }
-const fadingIn = () => selectorsAnimating('v3-body-in');
-const fadingOut = () => selectorsAnimating('v3-body-out');
+const fadingIn = (motion?: 'full' | 'reduced') => selectorsAnimating('v3-body-in', motion);
+const fadingOut = (motion?: 'full' | 'reduced') => selectorsAnimating('v3-body-out', motion);

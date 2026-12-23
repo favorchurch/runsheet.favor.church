@@ -3,7 +3,6 @@
 import {
   ArrowDownTrayIcon,
   ArrowTopRightOnSquareIcon,
-  ArrowsRightLeftIcon,
   ClockIcon,
   DocumentDuplicateIcon,
   ShareIcon,
@@ -30,7 +29,6 @@ const PLANNER_MORE: MenuItem[] = [
   { id: 'pdf', label: 'Export PDF', icon: icon(ArrowDownTrayIcon) },
   { id: 'history', label: 'Version history', icon: icon(ClockIcon) },
   { id: 'duplicate', label: 'Duplicate', icon: icon(DocumentDuplicateIcon), separatorBefore: true },
-  { id: 'compare', label: 'Compare with another service', icon: icon(ArrowsRightLeftIcon) },
   { id: 'propagate', label: 'Copy rows to another service', icon: icon(ArrowTopRightOnSquareIcon) },
   { id: 'delete', label: 'Delete service', icon: icon(TrashIcon), danger: true, separatorBefore: true },
 ];
@@ -93,6 +91,13 @@ const VIEWER: Screen = { user: JUN, rosterCount: 3, plan: { canEdit: false } };
 /** M14 "Timeline" (also D05, T03, S02 at their widths): planner who also serves, Rock linked. */
 export function M14Timeline() {
   return <Workspace {...PLANNER} />;
+}
+
+const RSVP_PLANNER: Screen = { ...PLANNER, plan: { canEdit: true, name: 'MNL Crowne // December 13, 2026 // 9AM' } };
+
+/** runsheet#455: M14 on a dated Manila runsheet, for the link to RSVP (src/v3/fixtures/bridge). */
+export function RsvpTimeline() {
+  return <Workspace {...RSVP_PLANNER} />;
 }
 
 /** M15 "Activity expanded": Fast Songs open with songs, team notes and the planner controls. */

@@ -11,6 +11,7 @@ export function Disclosure({
   open,
   onToggle,
   children,
+  aside,
 }: {
   icon: ReactNode;
   title: string;
@@ -18,10 +19,12 @@ export function Disclosure({
   open: boolean;
   onToggle: () => void;
   children: ReactNode;
+  /** A link on the heading row, before the chevron. A sibling of the button, never inside it. */
+  aside?: ReactNode;
 }) {
   const bodyId = useId();
   return (
-    <div className="v3-ws-disc" data-open={open}>
+    <div className="v3-ws-disc" data-open={open} data-aside={aside ? '' : undefined}>
       <button
         type="button"
         className="v3-ws-disc-h"
@@ -34,6 +37,7 @@ export function Disclosure({
         {summary ? <span className="v3-muted">{summary}</span> : null}
         <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
       </button>
+      {aside}
       {open ? (
         <div className="v3-ws-disc-b" id={bodyId}>
           {children}

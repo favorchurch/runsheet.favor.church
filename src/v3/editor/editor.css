@@ -97,6 +97,17 @@
   justify-content: space-between;
 }
 
+/* What people type in the editor (title, duration, details and team notes) is set in Inter, whose
+   bold reads clearly; Favor Sans regular and bold look almost the same (Rico, Dec 2026). Inter
+   Medium stands in for regular (fonts.ts), Inter Bold for bold. Labels stay in the UI font, and the
+   Aa font choice does not change it. */
+.v3 .v3-ed input.v3-ed-type,
+.v3 .v3-ed .v3-ed-type .v3-rte-c {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1, 'cv11' 1;
+  letter-spacing: var(--tc-track);
+}
+
 /* ---------- rich text ---------- */
 .v3 .v3-rte-c {
   min-height: calc(var(--touch) * 2);

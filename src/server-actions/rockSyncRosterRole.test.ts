@@ -301,4 +301,157 @@ describe('rockSyncRosterRole', () => {
     expect(mockRockPut).toHaveBeenCalledWith('/Attendances/ScheduledPersonRemove', { attendanceId: 55 });
     expect(res.people).toEqual([]);
   });
+
+  describe('single-person change', () => {
+    const groupReads = () =>
+      jest.mocked(rockGet)
+        .mockResolvedValueOnce([
+          { GroupId: 19100, LocationId: 475, Schedules: [{ Id: 565, Name: 'MNL Crowne 3PM' }] },
+        ] as any) // 19100
+        .mockResolvedValueOnce([] as any) // 19109
+        .mockResolvedValueOnce([] as any) // 19095
+        .mockResolvedValueOnce([] as any) // 19096
+        .mockResolvedValueOnce([] as any); // 19144
+
+    /** One fetchRosterOccupants read: the role holds each of `ids` (person id N has alias N*100, attendance N). */
+    const occupantsRead = (ids: number[]) =>
+      jest.mocked(rockGet)
+        .mockResolvedValueOnce([{ Id: 100, GroupId: 19100, LocationId: 475 }] as any)
+        .mockResolvedValueOnce(
+          ids.map((id) => ({ Id: id, OccurrenceId: 100, RSVP: 1, PersonAliasId: id * 100, RequestedToAttend: true })) as any,
+        )
+        .mockResolvedValueOnce(ids.map((id) => ({ Id: id * 100, PersonId: id })) as any)
+        .mockResolvedValueOnce(ids.map((id) => ({ Id: id, NickName: `P${id}`, LastName: 'X' })) as any);
+
+    /** One readTeamMembers read: the role's Rock team is these people. */
+    const teamRead = (ids: number[]) =>
+      jest.mocked(rockGet)
+        .mockResolvedValueOnce(ids.map((id) => ({ Id: id, PersonId: id })) as any)
+        .mockResolvedValueOnce(ids.map((id) => ({ Id: id, NickName: `P${id}`, LastName: 'X' })) as any);
+
+    it('refuses a direct add of someone outside the role\'s Rock team, with no Rock write', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([] as any);
+      teamRead([10, 30]);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op: 'add', personId: 20 },
+      });
+
+      expect(res).toEqual({ success: false, people: [], error: "Only members of this role's Rock team can be added to it." });
+      expect(mockRockGet.mock.calls.some(([path]) => path === '/GroupMembers')).toBe(true);
+      expect(mockRockPut).not.toHaveBeenCalled();
+      expect(rockPost).not.toHaveBeenCalled();
+    });
+
+    it('adds one person and leaves the people already on the role untouched', async () => {
+      groupReads();
+      occupantsRead([10, 30]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      teamRead([10, 20, 30]);
+      occupantsRead([10, 20, 30]);
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op: 'add', personId: 20 },
+      });
+
+      expect(res.success).toBe(true);
+      expect(mockRockPut.mock.calls).toEqual([
+        ['/Attendances/ScheduledPersonAddConfirmed', { personId: 20, attendanceOccurrenceId: 100 }],
+      ]);
+    });
+
+    it('removes only that person', async () => {
+      groupReads();
+      occupantsRead([10, 20, 30]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      occupantsRead([10, 30]);
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op: 'remove', personId: 20 },
+      });
+
+      expect(res.success).toBe(true);
+      expect(mockRockPut.mock.calls).toEqual([['/Attendances/ScheduledPersonRemove', { attendanceId: 20 }]]);
+      expect(res.people.map((p) => p.personId)).toEqual([10, 30]);
+    });
+
+    it.each<{ op: 'add' | 'remove'; held: number[] }>([
+      { op: 'add', held: [10, 20] },
+      { op: 'remove', held: [10] },
+    ])('writes nothing and says so when the $op is already true in Rock', async ({ op, held }) => {
+      groupReads();
+      occupantsRead(held);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op, personId: 20 },
+      });
+
+      expect(res).toMatchObject({ success: true, unchanged: true });
+      expect(res.people.map((p) => p.personId)).toEqual(held);
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
+
+    it('leaves a full-list write as it was: a failed read-back is one refusal, with no second read', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([{ Id: 100, LocationId: 475 }] as any);
+      jest.mocked(rockGet).mockRejectedValueOnce(new Error('Rock API error: 500'));
+      mockRockPut.mockResolvedValue({} as any);
+
+      const res = await rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [10, 20] });
+
+      expect(res).toEqual({ success: false, people: [], error: 'Rock rejected the roster change. Nothing was saved.' });
+      const afterWrite = mockRockGet.mock.invocationCallOrder.filter((n) => n > mockRockPut.mock.invocationCallOrder[0]);
+      expect(afterWrite).toHaveLength(1);
+    });
+
+    it('leaves a full-list write as it was: no slot opened is its own failure, with no read after it', async () => {
+      groupReads();
+      occupantsRead([10]);
+      jest.mocked(rockGet).mockResolvedValueOnce([] as any);
+      jest.mocked(rockPost).mockResolvedValueOnce(null as any);
+
+      const res = await rockSyncRosterRole({ channelName: FUTURE, roleTitle: 'Roster: Service Director', personIds: [10, 20] });
+
+      expect(res).toEqual({ success: false, people: [], error: 'Rock could not open a schedule slot for this role.' });
+      expect(mockRockPut).not.toHaveBeenCalled();
+      const [opened] = jest.mocked(rockPost).mock.invocationCallOrder;
+      expect(mockRockGet.mock.invocationCallOrder.filter((n) => n > opened)).toEqual([]);
+    });
+
+    it('rejects an invalid change before reading or writing Rock', async () => {
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op: 'add', personId: 0 },
+      });
+      expect(res.success).toBe(false);
+      expect(mockRockGet).not.toHaveBeenCalled();
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
+
+    it('still applies the same authorization as a full-list write', async () => {
+      mockSession.mockResolvedValueOnce(VIEWER);
+      const res = await rockSyncRosterRole({
+        channelName: FUTURE,
+        roleTitle: 'Roster: Service Director',
+        change: { op: 'add', personId: 20 },
+      });
+      expect(res.success).toBe(false);
+      expect(mockRockPut).not.toHaveBeenCalled();
+    });
+  });
 });

@@ -4,7 +4,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { postRunsheetChannel, withEventFill, type EventChannelIdentity, type EventChannelRow } from '@/server-actions/internal/eventChannelCreate';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
-import { extractRunsheetCampus, extractRunsheetCampuses } from '@/lib/runsheetCampus';
+import { extractRunsheetCampus, extractRunsheetCampuses, isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { assertRunsheetEditAccess } from '@/server-actions/runsheetAuthorization';
 import { rockEnsureRunsheetTemplate } from '@/server-actions/rockEnsureRunsheetTemplate';
 import { buildDefaultTemplateItems } from '@/lib/runsheetTemplate';
@@ -68,7 +68,7 @@ export async function createServiceRunsheetInternal(
       return { success: false, error: access.error };
     }
 
-    if (extractRunsheetCampuses(title).length !== 1) {
+    if (extractRunsheetCampuses(title).length !== 1 && !isGlobalRunsheetTitle(title)) {
       return { success: false, error: 'Runsheet titles must contain exactly one campus marker.' };
     }
 

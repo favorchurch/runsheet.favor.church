@@ -6,6 +6,7 @@ import { parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runshe
 import type { PreacherNote } from '@/types/PreacherNotes';
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { durationToStored } from './duration';
 import { computePlannedTimes, normalizeDuration } from './timeline';
 import {
   DURATION_FIELD_KEY,
@@ -110,7 +111,8 @@ function buildActivity(
 
   const fields: Record<string, string> = {
     [TITLE_FIELD_KEY]: title,
-    [DURATION_FIELD_KEY]: String(durationMinutes),
+    // The stored form V3 writes (issue 355), so a duration typed back to the same second is not an edit.
+    [DURATION_FIELD_KEY]: durationToStored(durationMinutes),
     [SONG_FIELD_KEY]: songItemId ? String(songItemId) : '',
   };
   for (const col of columns) fields[col.key] = values[col.key] ?? '';

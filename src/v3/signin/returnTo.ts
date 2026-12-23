@@ -1,3 +1,5 @@
+import { FRESH_SIGNIN_PARAM, type SignInProblem } from './signInFlow';
+
 /** Request header the middleware sets to the requested path and query, for server layouts. */
 export const REQUEST_PATH_HEADER = 'x-runsheet-path';
 
@@ -16,13 +18,17 @@ export function safeReturnTo(value: string | null | undefined): string {
   return value;
 }
 
-/** Auth0 login route with the return path. */
-export function loginHref(returnTo: string): string {
-  return `/api/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
+/** Auth0 login route with the return path; `fresh` makes Auth0 ask who is signing in again. */
+export function loginHref(returnTo: string, { fresh = false }: { fresh?: boolean } = {}): string {
+  const href = `/api/auth/login?returnTo=${encodeURIComponent(safeReturnTo(returnTo))}`;
+  return fresh ? `${href}&${FRESH_SIGNIN_PARAM}=1` : href;
 }
 
-/** The sign-in page for a path that needs a session. */
-export function signInHref(returnTo: string): string {
+/** The sign-in page for a path that needs a session, with what went wrong if a sign-in just did. */
+export function signInHref(returnTo: string, problem?: SignInProblem): string {
   const safe = safeReturnTo(returnTo);
-  return safe === '/' ? '/signin' : `/signin?returnTo=${encodeURIComponent(safe)}`;
+  const query = [safe === '/' ? '' : `returnTo=${encodeURIComponent(safe)}`, problem ? `problem=${problem}` : '']
+    .filter(Boolean)
+    .join('&');
+  return query ? `/signin?${query}` : '/signin';
 }

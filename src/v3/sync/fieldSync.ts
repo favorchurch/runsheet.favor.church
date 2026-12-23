@@ -79,6 +79,11 @@ export interface FieldSyncSnapshot {
 export interface FieldSync {
   /** Records what the person typed. `loaded` is the plan's current value for the field. */
   edit(itemId: number, field: string, value: string, loaded: string, base?: string | null): void;
+  /**
+   * Puts `value` in a failed field and sends it against `base`. For an engine whose sends can fail: a send
+   * that got no answer may or may not have landed, and the field cannot read as saved until Rock says so.
+   */
+  resend?(key: string, value: string, base: string): void;
   /** Sends failed fields again (one field, or all). */
   retry(key?: string): void;
   keepMine(key: string): void;
@@ -259,6 +264,15 @@ export function createFieldSync(options: FieldSyncOptions): FieldSync {
       });
       if (state === 'pending') schedule(key);
       else cancel(key);
+      emit();
+    },
+
+    resend(key, value, base) {
+      const entry = entries.get(key);
+      // Offline, a save that got no answer waits as 'local'.
+      if (!entry || (entry.state !== 'failed' && !(entry.state === 'local' && entry.unreachable))) return;
+      entries.set(key, { ...entry, value, base, state: waiting(), error: undefined, unreachable: undefined });
+      schedule(key);
       emit();
     },
 

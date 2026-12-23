@@ -142,6 +142,78 @@ beforeEach(() => {
   jest.mocked(fetchKidsScheduleIds).mockResolvedValue(new Set());
 });
 
+/** Synthetic Crowne fixtures: persisted attendance survives schedule edits. */
+describe('upcoming roster schedule eligibility', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['performance'] });
+    jest.setSystemTime(new Date('2026-12-18T08:00:00Z'));
+    db.Attendances = [];
+    db.AttendanceOccurrences = [];
+    db.Schedules = [];
+    const add = (id: number, time: string, date: string, props?: Record<string, unknown>, scheduleId = id) => {
+      db.Attendances.push({
+        Id: id, OccurrenceId: id, PersonAliasId: 1001, RSVP: 3, RequestedToAttend: true,
+        ScheduledToAttend: false, StartDateTime: `${date}T${time}:00:00`,
+      });
+      db.AttendanceOccurrences.push({
+        Id: id, GroupId: 19095, LocationId: 498, ScheduleId: scheduleId,
+        OccurrenceDate: `${date}T00:00:00`,
+      });
+      if (props) db.Schedules.push({
+        Id: id, Name: `Fixture Crowne ${time}:00`, IsActive: true,
+        iCalendarContent: ICAL(`${time}0000`, `${time}3000`), ...props,
+      });
+    };
+    const day = '2026-12-20';
+    add(610, '10', day, {});
+    add(615, '15', day, { iCalendarContent: ICAL('150000', '153000')
+      .replace('END:VEVENT', 'EXDATE:20261220/P1D\r\nEND:VEVENT') });
+    add(616, '16', day, {});
+    add(617, '17', day, { IsActive: false });
+    add(618, '18', '2026-12-13', undefined, 617);
+    add(619, '19', day); // Rock supplies no schedule metadata.
+    add(620, '20', day, { EffectiveEndDate: '2026-12-19T00:00:00+08:00' });
+    add(621, '21', day, { EffectiveStartDate: '2026-12-21T00:00:00+08:00' });
+  });
+
+  afterEach(() => { jest.useRealTimers(); });
+
+  it('keeps same-day controls and history but omits explicitly cancelled upcoming assignments and counts', async () => {
+    const result = await getMyAssignments({ from: '2026-12-01', to: '2026-12-31' });
+    expect(result.success).toBe(true);
+    expect(result.assignments.map((a) => a.attendanceId)).toEqual([618, 610, 616, 619]);
+    await expect(getRosterCounts()).resolves.toMatchObject({
+      success: true, counts: { needsResponse: 3, upcoming: 3 },
+    });
+  });
+
+  it('rejects stale accept/decline actions without mutating cancelled attendance, but accepts a valid control', async () => {
+    await expect(respondToAssignment({ attendanceId: 615, response: 'accept' })).resolves.toMatchObject({ success: false });
+    await expect(respondToAssignment({ attendanceId: 617, response: 'decline' })).resolves.toMatchObject({ success: false });
+    expect(mockPut).not.toHaveBeenCalled();
+    await expect(respondToAssignment({ attendanceId: 616, response: 'accept' })).resolves.toMatchObject({
+      success: true, status: 'confirmed',
+    });
+    expect(mockPut).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes an already visible assignment after Rock changes the schedule calendar', async () => {
+    const snapshot = JSON.parse(JSON.stringify(db.Schedules));
+    mockGet.mockImplementation(((url: string, params?: any, noCache?: boolean) => {
+      if (url !== '/Schedules' || noCache) return fakeGet(url, params);
+      const live = db.Schedules;
+      db.Schedules = snapshot;
+      try { return fakeGet(url, params); } finally { db.Schedules = live; }
+    }) as any);
+    const window = { from: '2026-12-01', to: '2026-12-31' };
+    expect((await getMyAssignments(window)).assignments.map((a) => a.attendanceId)).toContain(610);
+
+    const changed = db.Schedules.find((s) => s.Id === 610);
+    changed.iCalendarContent = changed.iCalendarContent.replace('END:VEVENT', 'EXDATE:20261220/P1D\r\nEND:VEVENT');
+    expect((await getMyAssignments(window)).assignments.map((a) => a.attendanceId)).not.toContain(610);
+  });
+});
+
 describe('getMyAssignments', () => {
   it("returns the signed-in person's assignments across all their aliases and teams, and nobody else's", async () => {
     const res = await getMyAssignments({ from: '2099-01-01', to: '2099-01-31' });

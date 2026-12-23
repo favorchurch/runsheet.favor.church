@@ -1,5 +1,6 @@
 'use client';
 
+import { leavingWithOverlay } from '@/v3/ui/overlayHistory';
 import { AdjustmentsHorizontalIcon, DocumentDuplicateIcon, EllipsisHorizontalIcon, TrashIcon } from '@heroicons/react/24/outline';
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
@@ -38,7 +39,12 @@ export function TemplateMoreMenu({
   onSettingsSaved,
 }: TemplateMoreMenuProps) {
   const router = useRouter();
-  const go = navigate ?? ((href: string) => router.push(href));
+  const push = navigate ?? ((href: string) => router.push(href));
+  // A dialog of this menu closes as the page changes: its history entry stays behind (issue 342).
+  const go = (href: string) => {
+    leavingWithOverlay();
+    push(href);
+  };
   const [dialog, setDialog] = useState<'settings' | 'delete' | null>(initialDialog);
   const [message, setMessage] = useState<string | null>(null);
   const [duplicating, setDuplicating] = useState(false);

@@ -61,7 +61,7 @@ function Harness({
 
 const editor = () => screen.getByRole('region', { name: 'Edit activity' });
 const flow = () => screen.getByRole('list', { name: 'Service flow' });
-const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M \\d+ min ${title}`) });
+const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M (?:\\d+ min|\\d+:\\d{2}) ${title}`) });
 const chip = () => document.querySelector('.v3-svc-tools .v3-sync') as HTMLElement;
 
 describe('activity editor', () => {
@@ -73,7 +73,7 @@ describe('activity editor', () => {
     expect(within(panel).getByRole('heading', { name: 'Edit activity' })).toHaveFocus();
     expect(within(panel).getByText('Changes save as you type.')).toBeInTheDocument();
     expect(within(panel).getByLabelText('Title')).toHaveValue('Sermon');
-    expect(within(panel).getByLabelText('Duration in minutes')).toHaveValue('45');
+    expect(within(panel).getByLabelText('Duration')).toHaveValue('45');
     expect(within(panel).getByText('Ptr. Noel Aquino')).toBeInTheDocument();
     expect(within(panel).getByRole('button', { name: 'Add person' })).toBeInTheDocument();
     expect(within(panel).getByRole('toolbar', { name: 'Formatting' })).toBeInTheDocument();
@@ -82,6 +82,21 @@ describe('activity editor', () => {
       expect(within(panel).getByText(note)).toBeInTheDocument();
     }
     expect(screen.queryByRole('button', { name: /^(save|publish)/i })).not.toBeInTheDocument();
+  });
+
+  it('marks what people type (title, duration, details and every team note) for Inter, and nothing else', () => {
+    render(<Harness save={deferredSave().save} />);
+    fireEvent.click(row('Sermon'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const panel = editor();
+    expect(within(panel).getByLabelText('Title')).toHaveClass('v3-ed-type');
+    expect(within(panel).getByLabelText('Duration')).toHaveClass('v3-ed-type');
+    const fields = panel.querySelectorAll('.v3-rte');
+    // The details field and the five team notes.
+    expect(fields).toHaveLength(6);
+    fields.forEach((field) => expect(field).toHaveClass('v3-ed-type'));
+    // Only the typed content: labels and the editor's buttons keep the UI font.
+    expect(panel.querySelectorAll('.v3-ed-type')).toHaveLength(8);
   });
 
   it('saves the title as typed, updates the timeline at once and reads Saved only after the server confirms', async () => {
@@ -108,27 +123,52 @@ describe('activity editor', () => {
     const panel = editor();
     fireEvent.click(within(panel).getByRole('button', { name: 'One minute longer' }));
     fireEvent.click(within(panel).getByRole('button', { name: 'One minute longer' }));
-    expect(within(panel).getByLabelText('Duration in minutes')).toHaveValue('47');
+    expect(within(panel).getByLabelText('Duration')).toHaveValue('47');
     expect(panel).toHaveTextContent('Starts 9:44 AM, ends 10:31 AM. Start time follows the activities before it.');
     expect(panel).toHaveTextContent('The 2 activities after this move 2 min later. Planned end is now 10:48 AM.');
     expect(row('Ministry Time and Salvation Altar Call')).toHaveTextContent('10:31 AM');
     expect(screen.getByText('Planned end 10:48 AM')).toBeInTheDocument();
 
-    fireEvent.change(within(panel).getByLabelText('Duration in minutes'), { target: { value: '40' } });
+    fireEvent.change(within(panel).getByLabelText('Duration'), { target: { value: '40' } });
     expect(panel).toHaveTextContent('The 2 activities after this move 5 min earlier. Planned end is now 10:41 AM.');
     await waitFor(() => expect(save).toHaveBeenCalled());
     expect(save.mock.calls.at(-1)?.[0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '40' });
 
     // Typing something that is not a number keeps the last good value and says why.
-    fireEvent.change(within(panel).getByLabelText('Duration in minutes'), { target: { value: 'ab' } });
-    expect(within(panel).getByText('Enter a whole number of minutes from 0 to 1440.')).toBeInTheDocument();
+    fireEvent.change(within(panel).getByLabelText('Duration'), { target: { value: 'ab' } });
+    expect(within(panel).getByText('Enter minutes, or minutes and seconds like 3:17, up to 1440 minutes.')).toBeInTheDocument();
     expect(row('Sermon')).toHaveTextContent('40 min');
+  });
+
+  it('takes seconds as "45:30", shows them, rounds the clock and keeps them when stepping (issue 355)', async () => {
+    const { save } = deferredSave();
+    render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
+    const panel = editor();
+    const input = within(panel).getByLabelText('Duration');
+    fireEvent.change(input, { target: { value: '45:30' } });
+    expect(input).not.toHaveAttribute('aria-invalid');
+    // 9:44 AM + 45:30 ends 10:29:30 AM, shown as 10:30 AM; later activities move 30 s.
+    expect(panel).toHaveTextContent('Starts 9:44 AM, ends 10:30 AM.');
+    expect(panel).toHaveTextContent('The 2 activities after this move 30 s later. Planned end is now 10:47 AM.');
+    expect(row('Sermon')).toHaveAccessibleName(/^9:44 AM 45:30 Sermon/);
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls.at(-1)?.[0]).toEqual({ itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '45.500000' });
+
+    fireEvent.click(within(panel).getByRole('button', { name: 'One minute longer' }));
+    expect(input).toHaveValue('46:30');
+    fireEvent.click(within(panel).getByRole('button', { name: 'One minute shorter' }));
+    fireEvent.click(within(panel).getByRole('button', { name: 'One minute shorter' }));
+    expect(input).toHaveValue('44:30');
+
+    fireEvent.change(input, { target: { value: '45:60' } });
+    expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(row('Sermon')).toHaveTextContent('44:30');
   });
 
   it('clearing the duration before it is sent cancels the save and keeps the last valid duration', async () => {
     const { save } = deferredSave();
     render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    const input = within(editor()).getByLabelText('Duration in minutes');
+    const input = within(editor()).getByLabelText('Duration');
     fireEvent.change(input, { target: { value: '47' } });
     fireEvent.change(input, { target: { value: '' } });
     expect(input).toHaveAttribute('aria-invalid', 'true');
@@ -148,7 +188,7 @@ describe('activity editor', () => {
   it('closing with Escape while the duration is cleared saves the last valid duration', async () => {
     const { save, release } = deferredSave();
     render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    const input = within(editor()).getByLabelText('Duration in minutes');
+    const input = within(editor()).getByLabelText('Duration');
     fireEvent.change(input, { target: { value: '47' } });
     fireEvent.change(input, { target: { value: '' } });
     fireEvent.keyDown(input, { key: 'Escape' });
@@ -163,7 +203,7 @@ describe('activity editor', () => {
   it('a duration cleared while its save is in flight never reads Saved', async () => {
     const { save, release } = deferredSave();
     render(<Harness save={save} initial={{ editingId: ACT.sermon }} />);
-    const input = within(editor()).getByLabelText('Duration in minutes');
+    const input = within(editor()).getByLabelText('Duration');
     fireEvent.change(input, { target: { value: '47' } });
     await waitFor(() => expect(save).toHaveBeenCalledTimes(1));
     fireEvent.change(input, { target: { value: 'x' } });

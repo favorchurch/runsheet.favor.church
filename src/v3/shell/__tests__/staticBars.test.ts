@@ -49,6 +49,24 @@ describe('static bars (SPEC 14.20 S1, 14.21 T1)', () => {
     expect(rule(shellCss, '.v3 .v3-top')).toMatch(/height: var\(--bar-h\)/);
   });
 
+  it('makes the bar one row, 77, under 900 when the page has no sub line, for the bar and the offline strip alike', () => {
+    // The title row, its padding above and below, and the 1px rule (a quarter of --s1: no raw lengths in calc).
+    expect(declared('page-bar-h-row')).toBe('var(--touch) + var(--s4) * 2 + var(--s1) * 0.25');
+    expect(token('touch') + token('s4') * 2 + token('s1') * 0.25).toBe(77);
+    // The row and the padding in the sum are the bar's own.
+    expect(rule(shellCss, '.v3 .v3-top-row')).toMatch(/min-height: var\(--touch\)/);
+    expect(narrow).toMatch(/\.v3 \.v3-top \{[^}]*padding: var\(--s4\) max\([^;]*\) var\(--s4\);/);
+    const short = [...shellCss.matchAll(/([^{}]+)\{([^{}]*--bar-h: var\(--page-bar-h-row\)[^{}]*)\}/g)];
+    expect(short).toHaveLength(1);
+    expect(short[0][1].split(',\n').map((s) => s.trim())).toEqual([
+      '.v3 .v3-top:not(:has(> .v3-top-sub))',
+      '.v3 .v3-main:has(> .v3-top):not(:has(> .v3-top > .v3-top-sub))',
+    ]);
+    expect(short[0][2].trim()).toBe('--bar-h: var(--page-bar-h-row);');
+    expect(narrow).toContain('--page-bar-h-row');
+    expect(wide).not.toContain('--page-bar-h-row');
+  });
+
   it('keeps the page bar at the top at every width, with its text on one line', () => {
     const bar = rule(shellCss, '.v3 .v3-top');
     expect(bar).toMatch(/position: sticky/);
@@ -118,15 +136,18 @@ describe('page fade through (SPEC 14.3 C2)', () => {
   });
 
   it('leaves the bars out of the fade: the page bar, the workspace bar and the offline strip', () => {
-    const BODY = '.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-update)';
+    const BODY = '.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-update)';
     const UNDER_WORKSPACE = '.v3 .v3-main[data-leaving] > .v3-ws > :not(header)';
     const WRAPPED = '.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading)';
-    // Once in the main block and once in the reduced-motion block, each with both selectors.
+    // A service page: the offline wrapper around the motion wrapper (#442).
+    const OFFLINE =
+      ".v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert])";
+    // Once in the main block and once in the reduced-motion block, each with every selector.
     const reduced = media(shellCss, 'prefers-reduced-motion: reduce');
     for (const css of [shellCss.replace(reduced, ''), reduced]) {
       const leaving = [...css.matchAll(/([^{}]+)\{([^{}]*animation: v3-body-out[^{}]*)\}/g)];
       expect(leaving).toHaveLength(1);
-      expect(leaving[0][1].split(',\n').map((s) => s.trim())).toEqual([BODY, UNDER_WORKSPACE, WRAPPED]);
+      expect(leaving[0][1].split(',\n').map((s) => s.trim())).toEqual([BODY, UNDER_WORKSPACE, WRAPPED, OFFLINE]);
     }
     // No rule that fades anything leaves with a wildcard, which would take the bars along.
     for (const [, selectors] of shellCss.matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)) {

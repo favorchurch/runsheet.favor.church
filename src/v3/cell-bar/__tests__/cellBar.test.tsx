@@ -103,10 +103,10 @@ describe('C9 the cell bar in the grid', () => {
     (window as { visualViewport?: unknown }).visualViewport = { height: 500, offsetTop: 0, addEventListener: jest.fn(), removeEventListener: jest.fn() };
     render(<Harness />);
     expect(bar()).toBeNull();
-    const min = within(grid()).getByRole('textbox', { name: 'Minutes, MC2' });
+    const min = within(grid()).getByRole('textbox', { name: 'Duration, MC2' });
     act(() => min.focus());
-    expect(min).toHaveAttribute('inputmode', 'numeric');
-    expect(bar()).toHaveTextContent('Minutes');
+    expect(min).toHaveAttribute('inputmode', 'text');
+    expect(bar()).toHaveTextContent('Duration');
     expect(bar()).toHaveTextContent('MC2');
     expect(bar()!.parentElement).toHaveStyle({ bottom: '344px' });
     expect(frame()).toHaveAttribute('data-kb');
@@ -126,21 +126,21 @@ describe('C9 the cell bar in the grid', () => {
   it('shows the save state of the focused cell', () => {
     mockMedia({ touch: true });
     render(<Harness save={never} />);
-    const min = within(grid()).getByRole('textbox', { name: 'Minutes, MC2' });
+    const min = within(grid()).getByRole('textbox', { name: 'Duration, MC2' });
     act(() => min.focus());
     fireEvent.change(min, { target: { value: '7' } });
-    expect(bar()).toHaveTextContent('Minutes · Saving');
+    expect(bar()).toHaveTextContent('Duration · Saving');
   });
 
   it('stays away with a hardware keyboard (900 and up, no touch)', () => {
     mockMedia({ touch: false });
     render(<Harness />);
-    act(() => within(grid()).getByRole('textbox', { name: 'Minutes, MC2' }).focus());
+    act(() => within(grid()).getByRole('textbox', { name: 'Duration, MC2' }).focus());
     expect(bar()).toBeNull();
     expect(frame()).not.toHaveAttribute('data-kb');
   });
 
-  it('lets Return add a line in a text cell on a touch keyboard, where Enter moves down on a hardware one', async () => {
+  it('lets Return add a line in a text cell on a touch keyboard, where Enter commits and selects the cell below on a hardware one', async () => {
     for (const touch of [true, false]) {
       mockMedia({ touch });
       const { unmount } = render(<Harness schedule={MANILA} editing />);
@@ -152,7 +152,10 @@ describe('C9 the cell bar in the grid', () => {
         expect(screen.queryByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable');
         expect(screen.getByRole('textbox', { name: 'Detail, MC1' })).toHaveAttribute('contenteditable', 'true');
       } else {
-        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Detail, Slow Songs' })).toHaveAttribute('contenteditable', 'true'));
+        // R7 A3: Enter commits the open cell and only selects the one below, as in a spreadsheet.
+        await waitFor(() => expect(screen.getByRole('textbox', { name: 'Detail, MC1' })).not.toHaveAttribute('contenteditable', 'true'));
+        expect(screen.getByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable', 'true');
+        expect(grid().querySelector('[data-selected]')).toContainElement(screen.getByRole('textbox', { name: 'Detail, Slow Songs' }));
       }
       unmount();
     }

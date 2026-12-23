@@ -47,13 +47,14 @@ export const ActivitySnapshotSchema = z.object({
   position: z.number().int().min(0).max(5000),
 });
 
+/** Short enough to fit Rock's 100-character ForeignKey with the op marker prefix. */
+const OpIdSchema = z.string().trim().min(1).max(64);
+
 export const RestoreActivityInputSchema = z.object({
   channelId: ChannelIdSchema,
   snapshot: ActivitySnapshotSchema,
+  requestKey: OpIdSchema.optional(),
 });
-
-/** Short enough to fit Rock's 100-character ForeignKey with the op marker prefix. */
-const OpIdSchema = z.string().trim().min(1).max(64);
 
 export const OfflineOpSchema = z.discriminatedUnion('kind', [
   z.object({ opId: OpIdSchema, kind: z.literal('saveField'), itemId: ItemRefSchema, field: FieldSchema, baseValue: BaseValueSchema, value: ValueSchema }),

@@ -51,8 +51,8 @@ function calDay(name: RegExp): HTMLElement {
   return within(screen.getByRole('group', { name: /^(December 2026|January 2027)$/ })).getByRole('button', { name });
 }
 
-const YOUTH = 'Favor Youth Night · 7:00 PM';
-const XMAS = 'Christmas Eve Candlelight Service · 6:00 PM';
+const YOUTH = 'Favor Youth Night · 7PM';
+const XMAS = 'Christmas Eve Candlelight Service · 6PM';
 
 describe('Roster month grid and filters (M05, M11)', () => {
   it('marks each assignment solid, hollow or grey with a worded legend', () => {
@@ -90,7 +90,7 @@ describe('Roster month grid and filters (M05, M11)', () => {
     expect(within(select).getByRole('option', { name: 'Needs response (3)' })).toBeInTheDocument();
     fireEvent.change(select, { target: { value: 'declined' } });
     expect(screen.getAllByText(/·/, { selector: '.v3-row-t' }).map((n) => n.textContent)).toEqual([
-      'Sunday Service · 9:00 AM',
+      'Sunday Service · 9AM',
     ]);
     fireEvent.click(calDay(/^Friday 18 December/));
     expect(screen.getByText('No assignments match this filter.')).toBeInTheDocument();
@@ -220,7 +220,7 @@ describe('Responding (M06-M10)', () => {
 
   it('keeps a refused cancel confirmed without row response buttons', async () => {
     const { calls } = renderRoster();
-    const item = row('Sunday Service · 9:00 AM');
+    const item = row('Sunday Service · 9AM');
     fireEvent.click(within(item).getByRole('button', { name: /Sunday Service/ }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: /no longer serve/i }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Decline' }));
@@ -304,17 +304,19 @@ describe('Responding (M06-M10)', () => {
     const { respond } = renderRoster();
     fireEvent.click(within(row(XMAS)).getByRole('button', { name: 'Decline' }));
     const dialog = screen.getByRole('dialog', { name: 'Decline this assignment?' });
-    const reasons = within(within(dialog).getByRole('group', { name: /^Reason/ })).getAllByRole('radio');
+    const group = within(dialog).getByRole('radiogroup', { name: /^Reason/ });
+    const reasons = within(group).getAllByRole('radio');
     expect(reasons).toHaveLength(5);
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).not.toHaveBeenCalled();
     expect(within(dialog).getByRole('alert')).not.toBeEmptyDOMElement();
-    expect(reasons[0]).toHaveAttribute('aria-invalid', 'true');
+    expect(group).toHaveAttribute('aria-invalid', 'true');
+    expect(reasons[0]).not.toHaveAttribute('aria-invalid');
     expect(reasons[0]).toHaveFocus();
 
     fireEvent.click(reasons[1]);
     expect(reasons[1]).toBeChecked();
-    expect(reasons[1]).not.toHaveAttribute('aria-invalid');
+    expect(group).not.toHaveAttribute('aria-invalid');
     expect(within(dialog).queryByRole('alert')).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
     expect(respond).toHaveBeenCalledWith({ attendanceId: 104, response: 'decline', reasonValueId: 2 });
@@ -322,7 +324,7 @@ describe('Responding (M06-M10)', () => {
 
   it('confirmed assignments offer "I can no longer serve", which is a decline with confirmation', () => {
     const { respond } = renderRoster();
-    fireEvent.click(within(row('Kids Church · 9:00 AM')).getByRole('button', { name: /Kids Church/ }));
+    fireEvent.click(within(row('Kids Church · 9AM')).getByRole('button', { name: /Kids Church/ }));
     fireEvent.click(screen.getByRole('button', { name: 'I can no longer serve' }));
     const dialog = screen.getByRole('dialog', { name: 'Decline this assignment?' });
     fireEvent.click(within(dialog).getByRole('button', { name: 'Decline' }));
@@ -333,7 +335,7 @@ describe('Responding (M06-M10)', () => {
 
   it('declined assignments offer "Accept instead"', () => {
     const { respond } = renderRoster();
-    fireEvent.click(within(row('Sunday Service · 9:00 AM', 1)).getByRole('button', { name: /Sunday Service/ }));
+    fireEvent.click(within(row('Sunday Service · 9AM', 1)).getByRole('button', { name: /Sunday Service/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Accept instead' }));
     expect(respond).toHaveBeenCalledWith({ attendanceId: 105, response: 'accept', reasonValueId: null });
   });
@@ -386,7 +388,7 @@ describe('Offline in the sheets (M10)', () => {
 describe('What a failed response shows', () => {
   it('a failed "I can no longer serve" keeps Confirmed and retries the cancel', async () => {
     const { respond, calls } = renderRoster();
-    fireEvent.click(within(row('Kids Church · 9:00 AM')).getByRole('button', { name: /Kids Church/ }));
+    fireEvent.click(within(row('Kids Church · 9AM')).getByRole('button', { name: /Kids Church/ }));
     fireEvent.click(screen.getByRole('button', { name: 'I can no longer serve' }));
     fireEvent.click(within(screen.getByRole('dialog', { name: 'Decline this assignment?' })).getByRole('button', { name: 'Decline' }));
     await act(async () => calls[0].d.resolve({ success: false, status: 'confirmed', declineReasonId: null }));
@@ -438,7 +440,7 @@ describe('What a failed response shows', () => {
     renderRoster({
       initial: { ui: { 106: { phase: 'failed', response: 'cancel', reasonValueId: null, error: '', failureKind: 'refused' } } },
     });
-    const item = row('Kids Church · 9:00 AM');
+    const item = row('Kids Church · 9AM');
     expect(within(item).getByText('Confirmed')).toBeInTheDocument();
     expect(within(item).getByText('Response not saved')).toBeInTheDocument();
     expect(item.querySelector('.v3-asg-note')).toHaveTextContent(/team leader/i);
@@ -462,7 +464,7 @@ describe('Detail sheet runsheet link', () => {
     expect(within(dialog).getByRole('link', { name: 'Open runsheet' })).toHaveAttribute('href', '/services/4124');
     expect(within(dialog).queryByText('No runsheet has been created for this service.')).toBeNull();
     expect(within(dialog).getByText('Audio Assistant, Wireless and Stage Patch')).toBeInTheDocument();
-    expect(within(dialog).getByText('3:00 PM')).toBeInTheDocument();
+    expect(within(dialog).getByText('3PM')).toBeInTheDocument();
     expect(within(dialog).getByText('Main Auditorium, Manila')).toBeInTheDocument();
   });
 

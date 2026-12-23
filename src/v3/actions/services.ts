@@ -1,4 +1,3 @@
-import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { extractChannelDate, extractChannelTime, extractChannelTitleDisplay } from '@/lib/runsheetDate';
 import { resolveSiblings } from '@/lib/runsheetSiblings';
 import type { ServiceOption } from './types';
@@ -22,9 +21,18 @@ function withoutCampus(title: string): string {
   return title.replace(/\b(MNL|MANILA|BNE|BRISBANE|SEL|SEOUL)\b/gi, ' ').replace(/\s+/g, ' ').trim();
 }
 
-/** A service's title, start time and day ("today" or "Sun 6 Dec"), each on its own. */
-export function serviceParts(service: Pick<ServiceOption, 'name' | 'time'>, now: Date): { title: string; time: string; day: string } {
-  const title = withoutCampus(extractChannelTitleDisplay(service.name)) || extractChannelTitleDisplay(service.name);
+/**
+ * A service's title, start time and day ("today" or "Sun 6 Dec"), each on its own. Pass
+ * `keepCampus` where services of different campuses sit together (compare), so rows that
+ * differ only by campus can be told apart.
+ */
+export function serviceParts(
+  service: Pick<ServiceOption, 'name' | 'time'>,
+  now: Date,
+  options: { keepCampus?: boolean } = {},
+): { title: string; time: string; day: string } {
+  const full = extractChannelTitleDisplay(service.name);
+  const title = options.keepCampus ? full : withoutCampus(full) || full;
   const time = formatServiceTime(service.time || extractChannelTime(service.name));
   const date = extractChannelDate(service.name);
   const day = !date ? '' : sameDay(date, now) ? 'today' : `${WEEKDAYS[date.getDay()]} ${date.getDate()} ${MONTHS[date.getMonth()]}`;
@@ -43,26 +51,4 @@ export function copyTargets(source: Pick<ServiceOption, 'channelId' | 'name'>, s
     resolveSiblings(source.channelId, source.name, services.map((s) => ({ id: s.channelId, name: s.name, time: s.time }))).map((s) => s.channelId),
   );
   return services.filter((service) => siblingIds.has(service.channelId));
-}
-
-/**
- * Services this one can be compared with, nearby first (issue 300, Rico's amendment): the other times
- * of the same campus and date, then every service the person may read by how close its date is (other
- * campuses included), the same campus first on a tie.
- */
-export function compareTargets(source: Pick<ServiceOption, 'channelId' | 'name'>, services: readonly ServiceOption[]): ServiceOption[] {
-  const campus = extractRunsheetCampus(source.name);
-  const siblings = copyTargets(source, services);
-  const siblingIds = new Set(siblings.map((s) => s.channelId));
-  const day = extractChannelDate(source.name)?.getTime() ?? 0;
-  const distance = (s: ServiceOption) => {
-    const at = extractChannelDate(s.name)?.getTime();
-    return at === undefined ? Number.MAX_SAFE_INTEGER : Math.abs(at - day);
-  };
-  const others = services
-    .filter((s) => s.channelId !== source.channelId && !siblingIds.has(s.channelId))
-    .map((s, index) => ({ s, index, gap: distance(s), same: !campus || extractRunsheetCampus(s.name) === campus }))
-    .sort((a, b) => a.gap - b.gap || Number(b.same) - Number(a.same) || a.index - b.index)
-    .map(({ s }) => s);
-  return [...siblings, ...others];
 }

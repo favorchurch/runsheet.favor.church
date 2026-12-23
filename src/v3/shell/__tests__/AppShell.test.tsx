@@ -228,4 +228,12 @@ describe('PageHeader outside the shell', () => {
     expect(screen.getByRole('button', { name: 'New service' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /^Account/ })).toBeNull();
   });
+
+  it('puts the sub line directly in the bar, and none without a sub: shell.css picks the bar height from it', () => {
+    const { container, rerender } = render(<PageHeader title="Services" sub="Manila" />);
+    expect(container.querySelector('.v3-top > .v3-top-sub')).toHaveTextContent('Manila');
+    rerender(<PageHeader title="Home" />);
+    expect(container.querySelector('.v3-top')).not.toBeNull();
+    expect(container.querySelector('.v3-top-sub')).toBeNull();
+  });
 });

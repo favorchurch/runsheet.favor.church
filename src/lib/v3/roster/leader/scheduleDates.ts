@@ -1,5 +1,5 @@
 /**
- * When a Rock Schedule actually runs, for the leader roster: only active
+ * When a Rock Schedule actually runs: only active
  * schedules, minus the dates Rock's calendar excludes (iCalendar EXDATE), inside
  * the schedule's effective window. A schedule can be active while one date on
  * its calendar is excluded, so activity and the date are separate checks.
@@ -235,6 +235,21 @@ function alignedToWindow(ical: string, from: string): string {
   return ical.replace(DTSTART_DATE, (_all, head) => `${head}${moved}`);
 }
 
+/**
+ * Explicit cancellation only. Existing Rock assignments can be valid even
+ * when their recurrence is missing, unsupported, or cannot generate that date.
+ */
+export function scheduleAllowsRosterDate(
+  schedule: ScheduleRecord,
+  date: string,
+  excluded = excludedDates(schedule.iCalendarContent),
+): boolean {
+  return schedule.isActive &&
+    (!schedule.effectiveStartDate || date >= schedule.effectiveStartDate) &&
+    (!schedule.effectiveEndDate || date <= schedule.effectiveEndDate) &&
+    !excluded.has(date);
+}
+
 /** The dates in `[from, to]` the schedule runs. Empty for an inactive schedule. */
 export function scheduleRunDates(schedule: ScheduleRecord, from: string, to: string): string[] {
   if (!schedule.isActive || hasUnsupportedRecurrence(schedule.iCalendarContent)) return [];
@@ -246,7 +261,7 @@ export function scheduleRunDates(schedule: ScheduleRecord, from: string, to: str
     freq === 'MONTHLY' || freq === 'YEARLY'
       ? expandMonthlyYearly(schedule.iCalendarContent, from, end)
       : expandIcalOccurrences(alignedToWindow(schedule.iCalendarContent, from), from, end, MAX_RANGE_DAYS + 1).map((o) => o.date);
-  return dates.filter((date) => !excluded.has(date) && (!schedule.effectiveStartDate || date >= schedule.effectiveStartDate));
+  return dates.filter((date) => scheduleAllowsRosterDate(schedule, date, excluded));
 }
 
 export function scheduleRunsOn(schedule: ScheduleRecord, date: string): boolean {

@@ -14,7 +14,7 @@ const FIXTURE = fixturePlan({ canEdit: true });
 /** A reload from Rock: an activity added at the top, or one removed. */
 const withNewFirst = () => ({ ...FIXTURE, activities: [{ ...FIXTURE.activities[0], id: 99, titleText: 'Prayer', title: 'Prayer' }, ...FIXTURE.activities] });
 const without = (id: number) => ({ ...FIXTURE, activities: FIXTURE.activities.filter((a) => a.id !== id) });
-import { gridColumns, nextCell } from '../BulkGrid';
+import { gridColumns } from '../BulkGrid';
 
 // A loaded runner can take past the 1 s default for debounced saves and searches (250 ms) to settle.
 configure({ asyncUtilTimeout: 4000 });
@@ -26,10 +26,21 @@ const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 const wrap = () => screen.getByRole('region', { name: /^Bulk edit\./ });
 const headers = () => within(grid()).getAllByRole('columnheader');
 const header = (name: string) => headers().find((h) => h.getAttribute('data-key') === name)!;
-const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Minutes, ${title}` });
+const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Duration, ${title}` });
 const title = (row: number) => within(grid()).getByRole('textbox', { name: `Activity title, row ${row}` });
 const bodyRows = () => within(grid()).getAllByRole('row').slice(1).filter((tr) => !tr.classList.contains('v3-bk-now'));
-const startOf = (rowIndex: number) => bodyRows()[rowIndex].querySelectorAll('td')[0];
+/** Issue 322: the start time sits inside the Activity cell (the row header), above the title. */
+const startOf = (rowIndex: number) => bodyRows()[rowIndex].querySelector('th .tc-act-time') as HTMLElement;
+const formatBar = () => screen.queryByRole('toolbar', { name: 'Formatting' });
+/** The cell a box lives in: a selected cell holds focus, an open one holds it in its box. */
+const cellOf = (box: HTMLElement) => box.closest('td, th') as HTMLElement;
+/** Selects a cell, then opens it with F2, as a person at a keyboard does. */
+function openCell(box: HTMLElement) {
+  const cell = cellOf(box);
+  act(() => cell.focus());
+  fireEvent.keyDown(cell, { key: 'F2' });
+  return cell;
+}
 
 let scrollTo: jest.Mock;
 beforeEach(() => {
@@ -45,26 +56,11 @@ afterEach(() => {
   delete (HTMLElement.prototype as { scrollTo?: unknown }).scrollTo;
 });
 
-describe('nextCell', () => {
-  const size = { rows: 3, cols: 4 };
-  it('moves across with Tab, wrapping to the next row, and down with Enter', () => {
-    expect(nextCell({ row: 0, col: 0 }, 'Tab', size)).toEqual({ row: 0, col: 1 });
-    expect(nextCell({ row: 0, col: 3 }, 'Tab', size)).toEqual({ row: 1, col: 0 });
-    expect(nextCell({ row: 1, col: 0 }, 'ShiftTab', size)).toEqual({ row: 0, col: 3 });
-    expect(nextCell({ row: 1, col: 2 }, 'Enter', size)).toEqual({ row: 2, col: 2 });
-  });
-  it('stops at the edges of the grid', () => {
-    expect(nextCell({ row: 2, col: 3 }, 'Tab', size)).toBeNull();
-    expect(nextCell({ row: 0, col: 0 }, 'ShiftTab', size)).toBeNull();
-    expect(nextCell({ row: 2, col: 1 }, 'Enter', size)).toBeNull();
-  });
-});
-
 describe('gridColumns', () => {
   it('puts the activity, minutes, detail and then each team note in Tab order', () => {
     expect(gridColumns(fixturePlan({ canEdit: true })).map((c) => c.label)).toEqual([
       'Activity',
-      'Min',
+      'Duration',
       'Detail',
       'Main instrument',
       'LED / Live screens',
@@ -76,15 +72,14 @@ describe('gridColumns', () => {
 });
 
 describe('C7 grid frame', () => {
-  it('shows all 10 columns in order on every width, with the stated width per column', () => {
+  it('shows all 9 columns in order on every width, with the stated width per column', () => {
     for (const touch of [true, false]) {
       mockMedia({ touch });
       const { unmount } = render(<Harness />);
       expect(headers().map((h) => h.textContent)).toEqual([
         'Activity',
-        'Start Auto',
-        'Min',
-        'People View only',
+        'Duration',
+        'People',
         'Detail',
         'Main instrument',
         'LED / Live screens',
@@ -93,9 +88,9 @@ describe('C7 grid frame', () => {
         'Audio',
       ]);
       expect([...grid().querySelectorAll('col')].map((c) => c.className)).toEqual(
-        ['act', 'start', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
+        ['act', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
       );
-      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 10 columns. Scrolls sideways.');
+      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 9 columns. Scrolls sideways.');
       unmount();
     }
   });
@@ -106,6 +101,9 @@ describe('C7 grid frame', () => {
     expect(within(grid()).getAllByRole('rowheader')[0]).toHaveClass('v3-bk-sticky');
     expect(bodyRows()).toHaveLength(13);
     expect(startOf(0)).toHaveTextContent('8:00 AM');
+    expect(startOf(0)).toHaveAttribute('data-start', String(FIXTURE.activities[0].id));
+    // The start time comes before the title inside the Activity cell.
+    expect(startOf(0).compareDocumentPosition(title(1)) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText('13 activities · Planned end 10:46 AM')).toBeInTheDocument();
     expect(screen.queryByRole('list', { name: 'Service flow' })).not.toBeInTheDocument();
   });
@@ -142,9 +140,12 @@ describe('C7 grid frame', () => {
     expect(scrollTo).toHaveBeenLastCalledWith({ left: 160, behavior: 'auto' });
   });
 
-  it('keeps the frame for pans only: no row action and no reorder control inside the grid (C13)', () => {
+  it('keeps the frame for pans only: no row action inside the grid but the drag grip (C13, issue 351 R1)', () => {
     render(<Harness />);
-    expect(within(grid()).queryAllByRole('button')).toHaveLength(0);
+    // The pin in Activity's header is a control of the header row, not a row action (issue 351 C20).
+    const buttons = within(grid()).queryAllByRole('button').filter((button) => !button.classList.contains('v3-bk-pin'));
+    expect(buttons).toHaveLength(bodyRows().length);
+    for (const button of buttons) expect(button).toHaveClass('v3-bk-grip');
     const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
     expect(css).toMatch(/\.v3-bk-wrap \{[^}]*touch-action: pan-x pan-y;/);
     expect(css).toMatch(/\.v3-bk-wrap \{[^}]*overscroll-behavior: contain;/);
@@ -152,29 +153,53 @@ describe('C7 grid frame', () => {
 });
 
 describe('C8 cells', () => {
-  it('explains where to change a view-only cell when it is tapped, and never focuses it', () => {
+  it('selects a People cell like any other, says nothing about the timeline, and holds no box to type in', () => {
     render(<Harness />);
-    expect(startOf(0).querySelector('input, textarea, [tabindex]')).toBeNull();
+    const people = bodyRows()[0].querySelectorAll('td')[1];
+    expect(people).toHaveClass('v3-bk-ppl');
+    expect(people.querySelector('input, textarea, [contenteditable]')).toBeNull();
+    fireEvent.click(people);
+    expect(screen.queryByText('People are edited in the timeline.')).not.toBeInTheDocument();
+    expect(people).toHaveAttribute('data-selected');
+    expect(people).not.toHaveAttribute('data-editing');
+  });
+
+  it('shows the start time in the Activity cell, not editable, with no Start cell hint', () => {
+    render(<Harness />);
+    expect(startOf(0)).toHaveClass('tc-act-time');
+    expect(startOf(0).tagName).toBe('SPAN');
+    expect(startOf(0).closest('[contenteditable], input, textarea')).toBeNull();
     fireEvent.click(startOf(0));
-    expect(screen.getByText('Start times follow the durations before them. Change Min to move a start.')).toBeInTheDocument();
-    fireEvent.click(bodyRows()[0].querySelectorAll('td')[2]);
-    expect(screen.getByText('People are edited in the timeline.')).toBeInTheDocument();
+    expect(screen.queryByText(/Start times follow the durations before them/)).not.toBeInTheDocument();
   });
 
-  it("marks the focused cell's row and column so it can be placed after a sideways scroll", async () => {
+  it('shows Duration as a number with a muted min unit', () => {
     render(<Harness />);
-    act(() => minutes('MC1').focus());
-    expect(title(7).closest('th')).toHaveClass('v3-bk-rowf');
+    const label = minutes('MC1').closest('.tc-dur')!;
+    expect(label).toHaveClass('tc-dur');
+    expect(label.querySelector('.tc-unit')).toHaveTextContent('min');
+    expect(label.querySelector('.tc-unit')).toHaveAttribute('aria-hidden', 'true');
+    expect(minutes('MC1')).toHaveValue('3');
+  });
+
+  it('takes "3:17" in the Duration cell and drops the min unit while it has seconds (issue 355)', () => {
+    render(<Harness />);
+    const label = minutes('MC1').closest('.tc-dur')!;
+    fireEvent.change(minutes('MC1'), { target: { value: '3:17' } });
+    expect(minutes('MC1')).toHaveValue('3:17');
+    expect(minutes('MC1')).not.toHaveAttribute('aria-invalid');
+    expect(label.querySelector('.tc-unit')).toBeNull();
+    fireEvent.change(minutes('MC1'), { target: { value: '4' } });
+    expect(label.querySelector('.tc-unit')).toHaveTextContent('min');
+  });
+
+  it("marks an open cell's column, so it can be placed after a sideways scroll, and no row", () => {
+    render(<Harness />);
+    openCell(minutes('MC1'));
     expect(header('DURATION')).toHaveClass('v3-bk-colf');
-    expect(title(6).closest('th')).not.toHaveClass('v3-bk-rowf');
-    act(() => minutes('MC1').blur());
-    await waitFor(() => expect(header('DURATION')).not.toHaveClass('v3-bk-colf'));
-  });
-
-  it('starts typing on a tap anywhere in a cell', () => {
-    render(<Harness />);
-    fireEvent.click(minutes('MC1').closest('td')!);
-    expect(minutes('MC1')).toHaveFocus();
+    expect(grid().querySelector('.v3-bk-rowf')).toBeNull();
+    fireEvent.keyDown(minutes('MC1'), { key: 'Escape' });
+    expect(header('DURATION')).not.toHaveClass('v3-bk-colf');
   });
 
   it('labels every editable cell with its column and activity', () => {
@@ -184,42 +209,88 @@ describe('C8 cells', () => {
   });
 });
 
-describe('a reload while a cell has focus', () => {
+describe('a reload while a cell is open', () => {
   const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 
-  it('keeps the cell bar and the row mark on the same activity when a row is added above', () => {
+  it('keeps the cell bar on the same activity when a row is added above', () => {
     mockMedia({ touch: true });
     const view = render(<Harness plan={FIXTURE} />);
-    act(() => minutes('MC2').focus());
+    openCell(minutes('MC2'));
     expect(bar()).toHaveTextContent('MC2');
     view.rerender(<Harness plan={withNewFirst()} />);
     expect(minutes('MC2')).toHaveFocus();
     expect(bar()).toHaveTextContent('MC2');
     expect(bar()).not.toHaveTextContent('Slow Songs');
-    expect(minutes('MC2').closest('tr')!.querySelector('th')).toHaveClass('v3-bk-rowf');
     fireEvent.click(screen.getByRole('button', { name: 'Same column, next activity' }));
     expect(minutes('Just A Minute')).toHaveFocus();
   });
 
-  it('drops the cell bar and lets the tab bar back when the focused row is removed', () => {
+  it('drops the cell bar and lets the tab bar back when the open row is removed', () => {
     mockMedia({ touch: true });
     const view = render(<Harness plan={FIXTURE} />);
-    act(() => minutes('MC2').focus());
+    openCell(minutes('MC2'));
     expect(frame()).toHaveAttribute('data-kb');
     view.rerender(<Harness plan={without(9)} />);
     expect(bar()).toBeNull();
     expect(frame()).not.toHaveAttribute('data-kb');
   });
 
+  it('shows no cell bar for a selected cell, only for an open one (A6)', () => {
+    mockMedia({ touch: true });
+    render(<Harness plan={FIXTURE} />);
+    act(() => cellOf(minutes('MC2')).focus());
+    expect(cellOf(minutes('MC2'))).toHaveAttribute('data-selected');
+    expect(bar()).toBeNull();
+    fireEvent.keyDown(cellOf(minutes('MC2')), { key: 'F2' });
+    expect(bar()).toHaveTextContent('MC2');
+  });
+
   it('closes an open text cell whose activity a reload removed, instead of opening another activity', async () => {
     const view = render(<Harness plan={FIXTURE} />);
-    act(() => within(grid()).getByRole('textbox', { name: 'Detail, MC2' }).focus());
+    openCell(within(grid()).getByRole('textbox', { name: 'Detail, MC2' }));
     await waitFor(() => expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true'));
     view.rerender(<Harness plan={withNewFirst()} />);
     expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true');
     expect(within(grid()).getByRole('textbox', { name: 'Detail, Slow Songs' })).not.toHaveAttribute('contenteditable');
     view.rerender(<Harness plan={without(9)} />);
     expect(grid().querySelector('[contenteditable="true"]')).toBeNull();
+    expect(grid().querySelector('[data-selected]')).toBeNull();
+  });
+});
+
+describe('shared formatting tools (issues 322 and 351)', () => {
+  it('are not there until a rich cell is open, then format that cell from the workspace bar', async () => {
+    render(<Harness />);
+    expect(formatBar()).toBeNull();
+
+    openCell(within(grid()).getByRole('textbox', { name: 'Detail, MC2' }));
+    await waitFor(() => expect(within(grid()).getByRole('textbox', { name: 'Detail, MC2' })).toHaveAttribute('contenteditable', 'true'));
+    await waitFor(() => expect(formatBar()).toHaveTextContent('Formatting Detail in MC2'));
+    for (const name of ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']) {
+      expect(within(formatBar()!).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'false');
+    }
+    // The tools are in the workspace bar, never in the table's own frame.
+    expect(formatBar()!.closest('.v3-wsbar')).not.toBeNull();
+    expect(frame().contains(formatBar())).toBe(false);
+    expect(within(grid()).queryByRole('toolbar')).toBeNull();
+  });
+
+  it('opens the Text colour picker as a radio group starting at Default colour', async () => {
+    render(<Harness />);
+    openCell(within(grid()).getByRole('textbox', { name: 'Detail, MC2' }));
+    await waitFor(() => expect(within(formatBar()!).getByRole('button', { name: 'Text colour' })).toHaveAttribute('aria-disabled', 'false'));
+    fireEvent.click(within(formatBar()!).getByRole('button', { name: 'Text colour' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Text colour' });
+    const radios = within(within(dialog).getByRole('radiogroup')).getAllByRole('radio');
+    expect(radios[0]).toHaveAccessibleName('Default colour');
+    expect(within(formatBar()!).getByRole('button', { name: 'Text colour' })).toHaveAttribute('aria-expanded', 'true');
+  });
+
+  it('is absent for view-only people on the read-only table', () => {
+    render(<Harness plan={fixturePlan({ canEdit: false })} initial={{}} />);
+    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    expect(screen.getByRole('table', { name: 'Runsheet table' })).toBeInTheDocument();
+    expect(formatBar()).toBeNull();
   });
 });
 
@@ -310,11 +381,12 @@ describe('C11 team view in Bulk edit', () => {
     expect(header('AUDIO')).toHaveClass('v3-bk-hit');
     expect(header('AUDIO')).toHaveTextContent('Audio, selected team');
     for (const key of ['MAININSTRUMENT', 'LED WALL', 'OVERLAYBROADCAST', 'LIGHTING', 'PEOPLE']) expect(header(key)).toHaveClass('v3-bk-dim');
-    for (const key of ['ACTIVITYTITLE', 'START', 'DURATION', 'DESCRIPTION']) {
+    for (const key of ['ACTIVITYTITLE', 'DURATION', 'DESCRIPTION']) {
       expect(header(key)).not.toHaveClass('v3-bk-dim');
       expect(header(key)).not.toHaveClass('v3-bk-hit');
     }
-    expect(headers()).toHaveLength(10);
+    expect(headers()).toHaveLength(9);
+    expect(header('START')).toBeUndefined();
     expect(within(grid()).getByRole('textbox', { name: 'Lighting, Sermon' }).closest('td')).toHaveClass('v3-bk-dim');
     choose('All');
     expect(grid().querySelectorAll('.v3-bk-hit, .v3-bk-dim')).toHaveLength(0);
@@ -439,19 +511,24 @@ describe('bulk edit on every width', () => {
     await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
   });
 
-  it('moves across with Tab, down with Enter, and opens a text cell for typing', async () => {
+  it('moves the selection across with Tab, down with Enter, back with Shift+Tab, and opens a text cell for typing (A2)', async () => {
     render(<Harness />);
-    title(1).focus();
-    fireEvent.keyDown(title(1), { key: 'Tab' });
-    expect(minutes('Runsheet Huddle')).toHaveFocus();
-    fireEvent.keyDown(minutes('Runsheet Huddle'), { key: 'Enter' });
-    expect(minutes('All-In Huddle')).toHaveFocus();
-    fireEvent.keyDown(minutes('All-In Huddle'), { key: 'Tab', shiftKey: true });
-    expect(title(2)).toHaveFocus();
-    fireEvent.keyDown(title(2), { key: 'Enter' });
-    expect(title(3)).toHaveFocus();
-    fireEvent.keyDown(minutes('Runsheet Huddle'), { key: 'Tab' });
-    const detail = await screen.findByRole('textbox', { name: 'Detail, Runsheet Huddle' });
-    expect(detail).toHaveAttribute('contenteditable', 'true');
+    act(() => cellOf(title(1)).focus());
+    fireEvent.keyDown(cellOf(title(1)), { key: 'Tab' });
+    expect(cellOf(minutes('Runsheet Huddle'))).toHaveFocus();
+    fireEvent.keyDown(cellOf(minutes('Runsheet Huddle')), { key: 'Enter' });
+    expect(cellOf(minutes('All-In Huddle'))).toHaveFocus();
+    fireEvent.keyDown(cellOf(minutes('All-In Huddle')), { key: 'Tab', shiftKey: true });
+    expect(cellOf(title(2))).toHaveFocus();
+    fireEvent.keyDown(cellOf(title(2)), { key: 'Enter' });
+    expect(cellOf(title(3))).toHaveFocus();
+    // Tab goes on across People to Detail, which opens with F2.
+    fireEvent.keyDown(cellOf(title(3)), { key: 'Tab' });
+    fireEvent.keyDown(cellOf(minutes('All Teams Prep, Doors Open')), { key: 'Tab' });
+    fireEvent.keyDown(cellOf(minutes('All Teams Prep, Doors Open')).nextElementSibling!, { key: 'Tab' });
+    const detail = cellOf(within(grid()).getByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' }));
+    expect(detail).toHaveFocus();
+    fireEvent.keyDown(detail, { key: 'F2' });
+    expect(await within(grid()).findByRole('textbox', { name: 'Detail, All Teams Prep, Doors Open' })).toHaveAttribute('contenteditable', 'true');
   });
 });

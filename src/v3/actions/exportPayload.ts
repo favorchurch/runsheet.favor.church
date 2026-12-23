@@ -1,7 +1,7 @@
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { toServicePlanExport } from '@/lib/v3/plan/exportPayload';
 import type { PlanActivity, PlanColumn, ServicePlan, ServicePlanExport } from '@/lib/v3/plan/types';
-import { teamView, type TeamViewId } from '@/v3/workspace/model';
+import { matchesTeamView, teamView, type TeamViewId } from '@/v3/workspace/model';
 import { computePlanPlatformRoles, type PlatformRole } from '@/lib/v3/plan/platformRoles';
 import { DETAIL_KEYS, plainText } from './fieldModel';
 
@@ -24,8 +24,8 @@ export interface ExportPayload {
 function viewColumns(columns: readonly PlanColumn[], view: TeamViewId): PlanColumn[] {
   if (view === 'all') return [...columns];
   if (view === 'platform') return columns.filter((col) => col.kind === 'person' || DETAIL_KEYS.includes(col.key));
-  const key = teamView(view).columnKey?.toUpperCase();
-  return columns.filter((col) => col.key.toUpperCase() === key);
+  const selectedView = teamView(view);
+  return columns.filter((col) => matchesTeamView(col.key, selectedView));
 }
 
 function cutActivity(activity: PlanActivity, keep: ReadonlySet<string>): PlanActivity {

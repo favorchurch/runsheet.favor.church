@@ -1,4 +1,5 @@
 import { htmlToPlainText } from '@/lib/richText';
+import { durationToStored } from '@/lib/v3/plan/duration';
 import { normalizeDuration } from '@/lib/v3/plan/timeline';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type PlanColumn } from '@/lib/v3/plan/types';
 import { retime } from '@/v3/workspace/model';
@@ -19,7 +20,7 @@ export function detailColumnKey(columns: readonly Pick<PlanColumn, 'key'>[]): st
 export function storedValue(activity: PlanActivity, key: string, detailKey: string | undefined): string {
   if (Object.hasOwn(activity.fields, key)) return activity.fields[key];
   if (key === TITLE_FIELD_KEY) return activity.title;
-  if (key === DURATION_FIELD_KEY) return String(activity.durationMinutes);
+  if (key === DURATION_FIELD_KEY) return durationToStored(activity.durationMinutes);
   if (key === SONG_FIELD_KEY) return activity.songItemId === null ? '' : String(activity.songItemId);
   if (key === detailKey) return activity.detail;
   const cell = activity.people.find((c) => c.key === key);

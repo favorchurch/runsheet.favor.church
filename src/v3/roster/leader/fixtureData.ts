@@ -34,6 +34,17 @@ export const PEOPLE = [
 ];
 export const personIdOf = (index: number) => 101 + index;
 
+/** Team roles by `PEOPLE` index, shown for team members only. Anyone not listed has none. */
+const MEMBER_ROLES: Record<number, string[]> = {
+  0: ['Team Leader'],
+  1: ['Member'],
+  2: ['Captain'],
+  3: ['Unit Head', 'Documentation and Maintenance Team Leader', 'Captain'],
+  5: ['Captain', 'Member'],
+  7: ['Team Leader', 'Member'],
+  8: ['Member'],
+};
+
 /**
  * The leader views' today: Monday 14 December, the day after My roster's Sunday 13 December, so
  * Past opens on Sun 13 Dec as in the stamped past.png while My roster still marks 13 Dec Today.
@@ -46,14 +57,17 @@ export const FIXTURE_DATES = ['2026-12-13', '2026-12-20', '2026-12-27', '2027-01
 export const PRODUCTION: LeaderTeam = { groupId: 1, name: 'Production', campus: 'MNL', timeZone: 'Asia/Manila' };
 export const WELCOME_BNE: LeaderTeam = { groupId: 2, name: 'Welcome', campus: 'BNE', timeZone: 'Australia/Brisbane' };
 export const WELCOME_MNL: LeaderTeam = { groupId: 3, name: 'Welcome', campus: 'MNL', timeZone: 'Asia/Manila' };
+/** A team with one service a day, so each Team grid day band is one column wide. */
+export const SECURITY: LeaderTeam = { groupId: 4, name: 'Security', campus: 'MNL', timeZone: 'Asia/Manila' };
 
 const ROLES: Record<number, string[]> = {
   1: ['Director', 'Camera 1', 'Camera 2', 'Screens', 'Lighting', 'Audio', 'Stage manager'],
   2: ['Team lead', 'Main doors', 'Balcony', 'Welcome desk'],
   3: ['Team lead', 'Main doors', 'Balcony', 'Welcome desk'],
+  4: ['Team lead', 'Main doors', 'Car park'],
 };
-const TIMES: Record<number, string[]> = { 1: ['09:00', '11:30', '16:00'], 2: ['10:00', '17:00'], 3: ['09:00', '11:30', '16:00'] };
-const MEMBERS: Record<number, number[]> = { 1: [0, 1, 2, 3, 4, 5, 6], 2: [7, 8, 2, 3, 4, 5], 3: [7, 8, 2, 3, 4, 5] };
+const TIMES: Record<number, string[]> = { 1: ['09:00', '11:30', '16:00'], 2: ['10:00', '17:00'], 3: ['09:00', '11:30', '16:00'], 4: ['09:00'] };
+const MEMBERS: Record<number, number[]> = { 1: [0, 1, 2, 3, 4, 5, 6], 2: [7, 8, 2, 3, 4, 5], 3: [7, 8, 2, 3, 4, 5], 4: [1, 4, 6, 8, 9, 10] };
 const SHIFT = [4, 0, 3, 1, 5, 2, 4];
 const STATUS: AssignmentStatus[] = ['confirmed', 'needs-response', 'declined'];
 /** Hannah (a Production member) is away on 20 December; Liza (a guest in Production) on 27 December. */
@@ -125,7 +139,7 @@ export function fixtureScope(teams: LeaderTeam[] = [PRODUCTION, WELCOME_MNL, WEL
   return { personId: 999, isLeader: true, teams, campuses, usedLeaderRoleFallback: false, degraded: [] };
 }
 
-const TEAMS = [PRODUCTION, WELCOME_BNE, WELCOME_MNL];
+const TEAMS = [PRODUCTION, WELCOME_BNE, WELCOME_MNL, SECURITY];
 
 function fixturePeople(groupId: number, date: string, query: string): PickerResult {
   const team = TEAMS.find((t) => t.groupId === groupId) ?? PRODUCTION;
@@ -140,6 +154,7 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
         name,
         campus: team.campus,
         source: members.includes(i) ? 'team-member' : 'guest',
+        roles: members.includes(i) ? (MEMBER_ROLES[i] ?? []) : [],
         blackout,
         unassignable: blackout !== null,
         unassignableReason: blackout ? 'blackout' : null,
@@ -157,7 +172,10 @@ function fixturePeople(groupId: number, date: string, query: string): PickerResu
   };
 }
 
-export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused';
+export type FixtureGridMode = 'ready' | 'overlap' | 'loading' | 'empty' | 'error' | 'refused' | 'long-names';
+
+/** Names as Rock has them (runsheet#361): long, with a slash, that must wrap at words. */
+const LONG_NAMES = ['Troubleshooters', 'Documentation/Maintenance'];
 
 /** Fixture reads. `error` fails the first read only, so Try again recovers. */
 export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
@@ -173,7 +191,9 @@ export function fixtureLoaders(mode: FixtureGridMode = 'ready'): LeaderLoaders {
         failures -= 1;
         return Promise.resolve({ ok: false, kind: 'read-failed', error: 'Could not read the roster.' });
       }
-      return Promise.resolve({ ok: true, data: fixtureGrid(team, { empty: mode === 'empty', overlap: mode === 'overlap' }) });
+      const grid = fixtureGrid(team, { empty: mode === 'empty', overlap: mode === 'overlap' });
+      if (mode === 'long-names') grid.positions = grid.positions.map((p, i) => ({ ...p, name: LONG_NAMES[i] ?? p.name }));
+      return Promise.resolve({ ok: true, data: grid });
     },
     people: ({ groupId, date, query }) => Promise.resolve({ ok: true, data: fixturePeople(groupId, date, query ?? '') }),
   };

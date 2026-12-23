@@ -338,8 +338,22 @@
   left: 50%;
   bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
 }
-.v3 .v3-ws-fab .v3-fab-btn b {
-  font-weight: 700;
+/* a round eye: the view is in its name, a dot marks a team view other than All (Dec 2026 prototype) */
+.v3 .v3-ws-fab .v3-fab-eye {
+  position: relative;
+  justify-content: center;
+  width: var(--touch);
+  padding: 0;
+}
+.v3 .v3-ws-fab .v3-fab-dot {
+  position: absolute;
+  top: var(--s1);
+  right: var(--s1);
+  width: var(--fab-dot);
+  height: var(--fab-dot);
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--accent);
 }
 .v3 .v3-ws-fab .v3-pop {
   min-width: calc(var(--pop-min) + var(--s5));
@@ -492,10 +506,15 @@
   }
 }
 
-/* ---------- 900 and up: rail beside, the view selector centred on the timeline ---------- */
+/* ---------- 900 and up: rail beside, the view selector centred on the timeline column ---------- */
+/* Issue 330: --ws-col is the right column's width while it shows (the context column or the editor),
+   so the View button and Aa follow the timeline column when it opens or closes. */
+.v3 .v3-ws {
+  --ws-col: calc(var(--s1) * 0);
+}
 @media (min-width: 900px) {
   .v3 .v3-ws-fab {
-    left: calc(var(--rail) + (100vw - var(--rail)) / 2);
+    left: calc(var(--rail) + (100vw - var(--rail) - var(--ws-col)) / 2);
     bottom: var(--s5);
   }
 }
@@ -522,10 +541,14 @@
   }
 }
 
-/* ---------- 1180 and up: timeline + 400 context column ---------- */
+/* ---------- 1180 and up: timeline + the context column (issue 330: 320 to 1439, 400 from 1440) ---------- */
 @media (min-width: 1180px) {
+  .v3 .v3-ws {
+    --ws-side: var(--ws-side-mid);
+    --ws-col: var(--ws-side);
+  }
   .v3 .v3-ws-body {
-    grid-template-columns: minmax(0, 1fr) var(--side);
+    grid-template-columns: minmax(0, 1fr) var(--ws-side);
   }
   .v3 .v3-ws-side {
     display: block;
@@ -537,9 +560,6 @@
   .v3 .v3-ws-wide,
   .v3 .v3-ws-desk {
     display: inline;
-  }
-  .v3 .v3-ws-fab {
-    left: calc(var(--rail) + (100vw - var(--rail) - var(--side)) / 2);
   }
 }
 
@@ -705,6 +725,13 @@
 .v3 .v3-ws-now .v3-ic-s {
   flex: none;
 }
+/* Global runsheet, viewer outside Manila: the Manila reference in the Favor orange (#286, R10). */
+.v3 .v3-ws-tz {
+  margin: 0;
+  font-weight: 700;
+  color: var(--accent-text);
+  background: var(--accent-soft);
+}
 .v3 .v3-rt-sk {
   border-top: 1px solid var(--rule);
 }
@@ -767,9 +794,8 @@
   }
 }
 
-/* ---------- 900 and up: the bar sits in the header row, between the sync chip and Share ---------- */
+/* ---------- 900 and up: the bar is the header's second bar (issue 330) ---------- */
 @media (min-width: 900px) {
-  .v3 .v3-wsbar-gap,
   .v3 .v3-wsbar-msg {
     display: none;
   }
@@ -834,6 +860,10 @@
 .v3 .v3-ws-item.v3-act-past .v3-ws-slide {
   background: var(--sunk);
 }
+/* a row with swipe buttons is never shorter than they are, at any text size */
+.v3 .v3-ws-item:has(> .v3-ws-act) .v3-ws-slide {
+  min-height: var(--touch);
+}
 .v3 .v3-ws-item[data-swipe] .v3-ws-slide {
   user-select: none;
 }
@@ -860,8 +890,15 @@
   top: 0;
   bottom: 0;
   display: flex;
+  /* a short row at the smallest text size never lets the button labels hang below it */
+  overflow: hidden;
   z-index: 0;
   color: var(--nav-ink);
+}
+/* Issue 377: at rest the buttons sit behind the row at exactly its height, so on a fractional pixel row
+   edge their bottom edge bleeds through as a faint coloured line. Hidden until the row is moved or open. */
+.v3 .v3-ws-item:not([data-swipe], [data-moved]) .v3-ws-act {
+  visibility: hidden;
 }
 .v3 .v3-ws-act-start {
   left: 0;
@@ -953,17 +990,41 @@
     display: flex;
   }
 }
-/* 900 and up: the bar and the header row around it are one explicit height in every state (F17),
-   whatever the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in the row. */
+/* 900 and up (issue 330): two bars, 60 and 48, each one explicit height in every state (F17), whatever
+   the Timeline / Bulk edit switch, Finish, Edit or the sync chip put in them. The first bar holds Back,
+   the title, the save status, Share and More; the workspace bar wraps under it as the second, edge to
+   edge, a rule above it. The header ends with its 1px ink rule. */
 @media (min-width: 900px) {
   .v3 .v3-wsbar {
     box-sizing: border-box;
-    height: calc(var(--touch) + var(--ws-hair) * 2);
+    order: 10;
+    flex: 0 0 calc(100% + var(--s5) + var(--s3));
+    height: calc(var(--ws-bar2-h));
+    margin: 0 calc(var(--s5) * -1) 0 calc(var(--s3) * -1);
+    padding: 0 var(--s5);
+    border-top: 1px solid var(--rule);
     align-items: center;
   }
   .v3 .v3-ws-top .v3-svc-bar {
     box-sizing: border-box;
-    height: calc(var(--touch) + var(--ws-hair) * 2 + var(--s3) * 2);
+    flex-wrap: wrap;
+    align-content: flex-start;
+    gap: 0 var(--s2);
+    max-width: none;
+    height: calc(var(--ws-bar1-h) + var(--ws-bar2-h));
+    padding: 0 var(--s5) 0 var(--s3);
+  }
+  .v3 .v3-ws-top .v3-svc-bar:not(:has(.v3-wsbar)) {
+    height: var(--ws-bar1-h);
+  }
+  .v3 .v3-ws-top .v3-svc-tools {
+    display: contents;
+  }
+  .v3 .v3-ws-top .v3-svc-ttl {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-height: var(--ws-bar1-h);
   }
 }
 
@@ -1010,6 +1071,87 @@
 }
 .v3 .v3-wsbar-ic {
   flex: none;
+}
+
+/* ---------- Bulk edit's tools in the bar (issue 351 B1 to B3) ---------- */
+/* Undo and Redo always; the format tools join them while a text cell is open. The row shrinks and scrolls sideways
+   before it pushes the presence marks or the switch out. */
+.v3 .v3-wsbar-tools {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  align-self: stretch;
+  gap: calc(var(--tc-slash) * 2);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+/* Undo and Redo alone are never shrunk or cut: with many compare toggles the whole row scrolls instead (issue 307) */
+.v3 .v3-wsbar-tools:not([data-formatting]) {
+  flex: none;
+}
+.v3 .v3-wsbar-tools::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-wsbar-tools > * {
+  flex: none;
+}
+/* the same 40 square at every width, so the tools do not change place between the sizes */
+.v3 .v3-wsbar-tools .v3-wsbar-ic {
+  width: var(--cell);
+  min-width: var(--cell);
+  height: var(--cell);
+}
+.v3 .v3-wsbar-tdiv {
+  width: 1px;
+  height: var(--s5);
+  margin: 0 var(--tc-gap);
+  background: currentColor;
+  opacity: 0.25;
+}
+@media (max-width: 899px) {
+  /* the format tools take the bar's width: the switch is back when the cell closes (B2) */
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-lay {
+    display: none;
+  }
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-gap {
+    display: none;
+  }
+  .v3 .v3-wsbar[data-formatting] .v3-wsbar-tools {
+    flex: 1 1 auto;
+  }
+  /* on the dark header the groups are outlined, not white blocks */
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp {
+    border-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+    background: transparent;
+  }
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button {
+    color: var(--nav-ink);
+  }
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button + button {
+    border-left-color: color-mix(in srgb, var(--nav-ink) 45%, transparent);
+  }
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-pressed='true'],
+  .v3 .v3-ws-top .v3-wsbar-tools .tc-grp button[aria-expanded='true'] {
+    background: var(--nav-cur);
+    box-shadow: inset 0 calc(var(--mark) * -1) 0 var(--nav-ink);
+  }
+  .v3 .v3-wsbar:has(.v3-wsbar-tools[data-formatting]:not([data-end])) {
+    position: relative;
+  }
+  /* a shade at the right edge says there are more tools to scroll to */
+  .v3 .v3-wsbar:has(.v3-wsbar-tools[data-formatting]:not([data-end]))::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: var(--s5);
+    pointer-events: none;
+    background: linear-gradient(to right, transparent, var(--nav-bg));
+  }
 }
 
 /* ---------- the header is the cancel zone while a row is carried (words and ring change at once, the ground stays) ---------- */
@@ -1143,5 +1285,926 @@
   .v3 .v3-ws-tip {
     padding-left: var(--s4);
     padding-right: var(--s4);
+  }
+}
+
+/* ================= issue 303 (Rico compare R4): the second bar =================
+   The same-day compare toggles lead the bar ("10AM with [4PM]"), Timeline and Bulk edit are two icons
+   at its end. One row: it scrolls sideways rather than wrap. */
+.v3 .v3-ws-top {
+  --wsbar-on-ink: var(--surface);
+}
+/* Every same-day service is its own toggle; with three or more they, presence and the layout icons
+   scroll sideways in one row. Finish editing sits after that part, so it never scrolls away. */
+.v3 .v3-wsbar-scroll {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  align-self: stretch;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.v3 .v3-wsbar-scroll::-webkit-scrollbar {
+  display: none;
+}
+.v3 .v3-wsbar-cmp,
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  flex: none;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-cmp {
+  flex: none;
+  gap: var(--s2);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-quick-l {
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt {
+  height: var(--cmp-chip-bar-h);
+  padding: 0 var(--s3);
+  border-color: var(--muted);
+  background: transparent;
+  color: var(--ink);
+  font-size: var(--t-m);
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt::after {
+  inset: calc((var(--touch) - var(--cmp-chip-bar-h)) / -2) 0;
+}
+.v3 .v3-wsbar-cmp .v3-cmp-qt[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: var(--wsbar-on-ink);
+  padding-left: var(--s2);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-cmp .v3-cmp-qt:hover:not([aria-pressed='true']):not([aria-disabled='true']) {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-wsbar-lay {
+  display: flex;
+  flex: none;
+  gap: var(--s1);
+}
+.v3 .v3-wsbar-li {
+  display: grid;
+  place-items: center;
+  width: var(--touch);
+  height: var(--touch);
+  border: 1px solid transparent;
+  border-radius: var(--r1);
+  background: transparent;
+  color: var(--ink);
+}
+.v3 .v3-wsbar-li[aria-pressed='true'] {
+  border-color: var(--muted);
+  background: var(--sunk);
+}
+.v3 .v3-wsbar-li:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
+@media (hover: hover) {
+  .v3 .v3-wsbar-li:hover:not([aria-pressed='true']) {
+    background: var(--sunk);
+  }
+}
+@media (max-width: 899px) {
+  .v3 .v3-ws-top {
+    --wsbar-on-ink: var(--nav-bg);
+  }
+  .v3 .v3-wsbar[data-compare] {
+    padding-right: var(--s2);
+  }
+}
+
+/* ================= Timeline spacing (Rico's mobile prototype, Dec 2026, "keep it") ================= */
+/* times in Inter with tabular figures, a smaller muted AM or PM; no length reads as a dash */
+.v3 .v3-ws-list .v3-act-start {
+  font-family: var(--font-inter), Arial, sans-serif;
+  font-feature-settings: 'tnum' 1;
+}
+.v3 .v3-ws-list .v3-act-ap {
+  font-size: var(--t-xs);
+  font-weight: 400;
+  color: var(--muted);
+}
+/* small muted text follows the text size like the rest (issue 346 r3: no 12px floor) */
+.v3 .v3-ws-list .v3-act-dur,
+.v3 .v3-ws-list .v3-act-chg,
+.v3 .v3-ws-list .v3-act-sub:not(:has(> .v3-ws-lens)) {
+  font-size: var(--t-s);
+}
+/* a song key typed at the end of a title reads as a small outlined badge */
+.v3 .v3-act-key {
+  display: inline-block;
+  margin-left: var(--s1);
+  padding: 0 var(--key-pad);
+  border: 1px solid var(--rule-2);
+  border-radius: var(--r1);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  vertical-align: 2px;
+}
+.v3 .v3-act-title .v3-act-key {
+  align-self: center;
+}
+/* a team's note in its view reads up to four lines */
+.v3 .v3-ws-list .v3-act-sub:has(> .v3-ws-lens) {
+  -webkit-line-clamp: 4;
+}
+/* Favor Sans sets wide word gaps: a touch tighter in the content (wherever Favorvetica shows: the
+   Timeline unless Inter is picked, the grid and compare table only when Favorvetica is picked) */
+html:not([data-tc-font='inter']) .v3 .v3-ws-list,
+html[data-tc-font='favor'] .v3 .v3-bk-grid tbody,
+html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
+  word-spacing: var(--tc-ws-favor);
+}
+/* the expanded row's labels and team note labels: small capitals */
+.v3 .v3-ws-list .v3-ws-lab,
+.v3 .v3-ws-list .v3-ws-team dt {
+  font-size: var(--t-xs);
+  font-weight: 700;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.v3 .v3-ws-list .v3-ws-lab {
+  margin-bottom: var(--s1);
+}
+/* the first-use tip and the campus time share one row before the service */
+.v3 .v3-ws-tip[data-time] {
+  min-height: var(--touch);
+  padding-top: 0;
+  padding-bottom: 0;
+  color: var(--muted);
+}
+.v3 .v3-ws-tip-now b {
+  color: var(--ink);
+  font-weight: 700;
+}
+@media (max-width: 599px) {
+  /* team notes stack: the team over its note */
+  .v3 .v3-ws-list .v3-ws-team > div {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s1);
+  }
+}
+@media (max-width: 1179px) {
+  /* key roles in the disclosure: the role, small and muted, above the name */
+  .v3 .v3-ws-disc .v3-ws-roles li {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    align-items: start;
+    min-height: 0;
+    padding: var(--s2) 0;
+  }
+  .v3 .v3-ws-disc .v3-ws-roles .v3-r,
+  .v3 .v3-ws-disc .v3-ws-roles .v3-r .v3-ws-rock {
+    font-size: var(--t-s);
+    color: var(--muted);
+    text-decoration: none;
+  }
+  .v3 .v3-ws-disc .v3-ws-role-n {
+    font-weight: 400;
+  }
+}
+
+/* Issue 342: opened from compare, the editor is a drawer over the table at every width (under 1180 the
+   rules above already make it one), so closing it leaves the table where it was. */
+@media (min-width: 1180px) {
+  .v3 .v3-ws-cmp-ed {
+    position: fixed;
+    top: 0;
+    right: 0;
+    width: calc(var(--side) + var(--s6) + var(--s2));
+    height: 100dvh;
+    z-index: var(--z-sheet);
+    border-left: 1px solid var(--ink);
+    box-shadow: var(--shadow);
+  }
+}
+
+/* ================= Issue 330 (Gold Stamped Rev 1): desktop workspace and a tighter timeline ================= */
+
+/* ---------- header: the second bar's parts at 900 and up (under 900 the dark header is unchanged) ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-ws {
+    /* the header's height, for what sticks under it: two bars and the ink rule, or one when there is no second */
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair));
+  }
+  .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+  }
+  .v3 .v3-ws-top {
+    --cmp-chip-bar-h: var(--ws-chip-h);
+  }
+  .v3 .v3-wsbar-gap {
+    display: block;
+  }
+  /* every button in the second bar is 40 high */
+  .v3 .v3-wsbar .v3-btn {
+    min-height: var(--cell);
+  }
+  .v3 .v3-wsbar .v3-btn-icon,
+  .v3 .v3-wsbar-li {
+    width: var(--cell);
+    min-width: var(--cell);
+    height: var(--cell);
+  }
+}
+/* the divider and the details toggle exist from 1180, where the right column is */
+.v3 .v3-wsbar-div,
+.v3 .v3-wsbar-det,
+.v3 .v3-wsbar[data-only-details] {
+  display: none;
+}
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3 .v3-ws-top .v3-svc-bar:not(:has(.v3-wsbar:not([data-only-details]))) {
+    height: var(--ws-bar1-h);
+  }
+  .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar:not([data-only-details]))) {
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+  }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-wsbar[data-only-details] {
+    display: flex;
+  }
+  .v3 .v3-wsbar-div {
+    display: block;
+    flex: none;
+    width: 1px;
+    height: var(--s5);
+    margin: 0 var(--s1);
+    background: var(--rule-2);
+  }
+  .v3 .v3-wsbar-det {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s2);
+    height: var(--cell);
+    min-width: var(--cell);
+    padding: 0 var(--s2);
+    border: 1px solid transparent;
+    border-radius: var(--r1);
+    background: transparent;
+    font-size: var(--t-s);
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .v3 .v3-wsbar-det .v3-ic {
+    color: var(--ink);
+  }
+  .v3 .v3-wsbar-det b {
+    font-weight: 700;
+    color: var(--ink);
+  }
+  /* The look follows the device's choice on <html>, so it is right from the first paint: pressed while
+     the column is open; collapsed, the label carries the fill count. */
+  .v3 .v3-wsbar-det-l {
+    display: none;
+  }
+  html:not([data-ws-side='closed']) .v3 .v3-wsbar-det {
+    border-color: var(--muted);
+    background: var(--sunk);
+  }
+  html[data-ws-side='closed'] .v3 .v3-wsbar-det-l {
+    display: inline;
+  }
+  .v3 .v3-wsbar-det:active {
+    background: var(--rule);
+  }
+}
+@media (hover: hover) and (min-width: 1180px) {
+  html[data-ws-side='closed'] .v3 .v3-wsbar-det:hover {
+    background: var(--sunk);
+  }
+}
+
+/* ---------- the right column: 320 from 1180 to 1439, 400 from 1440, collapsible ---------- */
+@media (min-width: 1180px) {
+  .v3 .v3-ws-body {
+    max-width: none;
+  }
+  /* the activity editor keeps its own width in that column */
+  .v3 .v3-ws-body:has(> .v3-ws-editor) {
+    grid-template-columns: minmax(0, 1fr) var(--side);
+  }
+  .v3 .v3-ws:has(> .v3-ws-body > .v3-ws-editor) {
+    --ws-col: var(--side);
+  }
+  /* compare and Bulk edit have no right column */
+  .v3 .v3-ws-cmp,
+  .v3 .v3-ws-bulk {
+    --ws-col: calc(var(--s1) * 0);
+  }
+  .v3 .v3-ws-side {
+    top: var(--ws-head);
+    height: calc(100dvh - var(--ws-head));
+  }
+  /* collapsed: the column takes no width and the timeline fills it; no width animation */
+  html[data-ws-side='closed'] .v3 .v3-ws-side {
+    display: none;
+  }
+  html[data-ws-side='closed'] .v3 .v3-ws-body:has(> .v3-ws-side) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  html[data-ws-side='closed'] .v3 .v3-ws:has(> .v3-ws-body > .v3-ws-side) {
+    --ws-col: calc(var(--s1) * 0);
+  }
+}
+@media (min-width: 1440px) {
+  .v3 .v3-ws {
+    --ws-side: var(--side);
+  }
+}
+
+/* ---------- the timeline: edge to edge of the content column on desktop ---------- */
+@media (min-width: 900px) {
+  .v3 .v3-ws-body,
+  .v3 .v3-ws-tl {
+    max-width: none;
+  }
+}
+/* the campus time strip is 36 high */
+.v3 .v3-ws-now {
+  min-height: var(--ws-now-h);
+}
+
+/* ---------- rows, every width and text size: padding and gap step with the size, no minimum height ---------- */
+.v3 .v3-ws .v3-ws-list {
+  /* the time column as it was, for the reordering rows, which keep their shape */
+  --time-was: calc(var(--tc-time-col) * var(--tc, 1));
+  --time-col: max(var(--tc-time-min), var(--time-was));
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list {
+    --time-col: max(var(--tc-time-min-phone), calc(var(--tc-time-col-phone) * var(--tc, 1)));
+  }
+}
+.v3 .v3-ws-list .v3-act-h {
+  grid-template-columns: var(--time-col) minmax(0, 1fr) var(--ic);
+  column-gap: var(--row-gap);
+  padding-top: var(--row-pad);
+  padding-bottom: var(--row-pad);
+  min-height: 0;
+}
+.v3 .v3-ws-list .v3-act-ap {
+  line-height: 1;
+}
+.v3 .v3-ws-list .v3-act-title {
+  line-height: 1.25;
+}
+.v3 .v3-ws-list .v3-act-ppl {
+  line-height: 1.3;
+}
+.v3 .v3-ws-list .v3-act-sub,
+.v3 .v3-ws-list .v3-act-sub:has(> .v3-ws-lens) {
+  line-height: 1.35;
+}
+/* the key badge never makes the title line taller */
+.v3 .v3-ws-list .v3-act-key {
+  line-height: 1.35;
+  vertical-align: 1px;
+}
+/* the chevron is 20 in a 20 column, centred on the title line */
+.v3 .v3-ws-list .v3-act-h > .v3-chev {
+  width: var(--ic);
+  height: var(--ic);
+  margin-top: calc((var(--t-b) * 1.25 - var(--ic)) / 2);
+}
+/* the expanded body: 4 above, 16 below, 12 between fields, indented to the activity column */
+.v3 .v3-ws .v3-ws-list .v3-act-b {
+  gap: var(--s3);
+  padding: var(--s1) var(--s5) var(--s4) calc(var(--s5) + var(--time-col) + var(--row-gap));
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list .v3-act-b {
+    padding: var(--s1) var(--s4) var(--s4) calc(var(--s4) + var(--time-col) + var(--row-gap));
+  }
+  .v3 .v3-ws .v3-ws-item[data-swipe='end'] .v3-act-h {
+    grid-template-columns: var(--time-col) minmax(0, 1fr);
+  }
+}
+/* reordering rows keep their shape (out of scope) */
+.v3 .v3-ws .v3-ws-list .v3-act-condensed .v3-act-h {
+  grid-template-columns: var(--time-was) minmax(0, 1fr) calc(var(--s7) + var(--s3) + var(--s1));
+  column-gap: var(--s3);
+}
+.v3 .v3-ws-list .v3-act-condensed .v3-act-title {
+  line-height: 1.3;
+}
+.v3 .v3-ws-list .v3-act-condensed .v3-act-ppl {
+  line-height: 1.4;
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list .v3-act-condensed .v3-act-h {
+    grid-template-columns: calc(var(--time-was) - var(--s3)) minmax(0, 1fr) calc(var(--s7) + var(--s1) - var(--s4));
+  }
+}
+
+/* ---------- the wide row: whenever the timeline column is 600 or wider, at 900 and up ---------- */
+.v3 .v3-ws-tl {
+  container: ws-tl / inline-size;
+}
+.v3 .v3-act-notes,
+.v3 .v3-act-wsub,
+.v3 .v3-ws-cols,
+.v3 .v3-ws-sk-n {
+  display: none;
+}
+/* the column names: the rows' grid, sticky under the header */
+.v3 .v3-ws-cols {
+  --time-col: max(var(--tc-time-min), calc(var(--tc-time-col) * var(--tc, 1)));
+  grid-template-columns: var(--time-col) minmax(0, 5fr) minmax(0, 6fr) var(--ic);
+  column-gap: var(--row-gap);
+  position: sticky;
+  top: var(--ws-head);
+  z-index: 2;
+  padding: var(--s1) var(--s5);
+  border-bottom: 1px solid var(--rule);
+  background: var(--bg);
+  font-size: var(--t-xs);
+  font-weight: 700;
+  line-height: 1.5;
+  letter-spacing: var(--track-caps);
+  text-transform: uppercase;
+  color: var(--muted);
+}
+.v3 .v3-act-mc,
+.v3 .v3-act-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+  color: var(--ink);
+}
+.v3 .v3-act-mc {
+  -webkit-line-clamp: 2;
+  font-size: var(--t-s);
+}
+.v3 .v3-act-note {
+  -webkit-line-clamp: 3;
+  font-size: var(--t-m);
+}
+.v3 .v3-act-teams {
+  display: block;
+  overflow: hidden;
+  font-size: var(--t-s);
+  line-height: 1.35;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v3 .v3-act-none {
+  font-size: var(--t-m);
+  line-height: 1.35;
+  color: var(--cmp-len-ink);
+}
+.v3 .v3-act-past .v3-act-mc,
+.v3 .v3-act-past .v3-act-note {
+  color: var(--muted);
+}
+@media (min-width: 900px) {
+  @container ws-tl (min-width: 600px) {
+    .v3 .v3-ws-cols {
+      display: grid;
+    }
+    .v3 .v3-ws-list .v3-act-h {
+      grid-template-columns: var(--time-col) minmax(0, 5fr) minmax(0, 6fr) var(--ic);
+    }
+    .v3 .v3-ws-list .v3-act-notes {
+      display: block;
+      min-width: 0;
+    }
+    /* the activity column: title with key, people and the songs on one line; notes move to their column */
+    .v3 .v3-ws-list .v3-act-sub {
+      display: none;
+    }
+    .v3 .v3-ws-list .v3-act-wsub {
+      display: block;
+      overflow: hidden;
+      font-size: var(--t-s);
+      line-height: 1.35;
+      color: var(--muted);
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .v3 .v3-ws .v3-ws-list .v3-ws-item[data-swipe='end'] .v3-act-notes {
+      display: none;
+    }
+    /* expanded: fields in two equal columns, 24 apart; the change note and the controls span both */
+    .v3 .v3-ws .v3-ws-list .v3-act-b {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      column-gap: var(--s5);
+    }
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-acts,
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-chg-note {
+      grid-column: 1 / -1;
+    }
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-acts .v3-btn {
+      min-height: calc(var(--cmp-edit) + var(--s1));
+      padding: 0 var(--s3);
+      font-size: var(--t-s);
+    }
+    .v3 .v3-ws-list .v3-act-b > .v3-ws-acts .v3-btn-icon {
+      width: calc(var(--cmp-edit) + var(--s1));
+      min-width: calc(var(--cmp-edit) + var(--s1));
+      padding: 0;
+    }
+    /* loading: the skeleton's rows in the same shape, a third bar for the notes */
+    .v3 .v3-ws-sk-list li {
+      grid-template-columns: var(--tc-time-col) minmax(0, 5fr) minmax(0, 6fr);
+    }
+    .v3 .v3-ws-sk-n {
+      display: block;
+    }
+  }
+}
+
+/* ---------- loading ---------- */
+/* rows in their final shape, no minimum height; the second bar keeps its height with the layout icons */
+.v3 .v3-ws-sk-list li {
+  gap: var(--s3);
+  min-height: 0;
+  padding: var(--s2) var(--s5);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws-sk-list li {
+    padding: var(--s2) var(--s4);
+  }
+}
+.v3 .v3-ws-sk-bar,
+.v3 .v3-ws-sk-side {
+  display: none;
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-sk-bar {
+    display: flex;
+  }
+  .v3 .v3-ws-sk-bar .v3-wsbar-li {
+    color: var(--muted);
+  }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-ws-sk-side {
+    display: block;
+  }
+  .v3 .v3-ws-sk-side .v3-ws-sk + .v3-ws-sk {
+    margin-top: var(--s2);
+  }
+  html[data-ws-side='closed'] .v3 .v3-ws-sk-side {
+    display: none;
+  }
+}
+
+
+/* Issue 330 review fixes */
+@media (min-width: 1180px) {
+  /* the activity editor sits under the two-bar header, like the right column */
+  .v3 .v3-ws-body > .v3-ws-editor {
+    top: var(--ws-head);
+    height: calc(100dvh - var(--ws-head));
+  }
+}
+@media (min-width: 900px) {
+  /* the Runsheet tab has no Back, so its title keeps the 24px gutter the rows use */
+  .v3 .v3-ws-top .v3-svc-bar.v3-ws-tab {
+    padding-left: var(--s5);
+  }
+  .v3 .v3-ws-top .v3-ws-tab .v3-wsbar {
+    flex-basis: calc(100% + var(--s5) * 2);
+    margin-left: calc(var(--s5) * -1);
+  }
+}
+/* reordering rows use their own condensed grid, so the column names step aside */
+.v3 .v3-ws-tl:has(> .v3-ws-list[data-reordering]) .v3-ws-cols {
+  display: none;
+}
+/* the empty state lines up with the disclosures and the bar title: 24px, 16px on phones */
+@media (min-width: 600px) {
+  .v3 .v3-ws-empty {
+    padding-left: var(--s5);
+    padding-right: var(--s5);
+  }
+}
+
+/* Issue 301: the role picker. A role cell opens it; chips, one field, the role's Rock team, one caption line. */
+.v3 .v3-rp-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--hair);
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--s1) var(--s3);
+  text-align: left;
+}
+.v3 .v3-rp-cell-r {
+  font-size: var(--t-xs);
+  line-height: 1.25;
+  color: var(--muted);
+}
+.v3 .v3-rp-cell-v {
+  font-size: var(--t-s);
+  line-height: 1.3;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.v3 .v3-rp-cell-v.v3-unfilled {
+  color: var(--warn);
+}
+.v3 .v3-rp-cell:focus-visible {
+  outline: var(--ring) solid var(--focus);
+  outline-offset: calc(var(--ring) * -1);
+}
+/* the open cell carries the mark Bulk edit gives a selected cell */
+.v3 .v3-rp-cell[aria-expanded='true'] {
+  outline: var(--rp-mark) solid var(--focus);
+  outline-offset: calc(var(--rp-mark) * -1);
+}
+.v3 .v3-rp-pop,
+.v3 .v3-rp-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  font-family: var(--font-inter), Arial, sans-serif;
+}
+.v3 .v3-rp-pop {
+  position: fixed;
+  width: var(--rp-w);
+  max-width: calc(100vw - var(--s4));
+  padding: var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-rp-pop > * {
+  flex: none;
+}
+.v3 .v3-rp-sheet {
+  max-height: 58dvh;
+  padding: var(--s3) var(--s4) calc(var(--s4) + env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-rp-sheet > :not(.v3-rp-opts) {
+  flex: none;
+}
+.v3 .v3-rp-t {
+  font-size: var(--t-m);
+  font-weight: 700;
+}
+.v3 .v3-rp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s2);
+}
+.v3 .v3-rp-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nudge);
+  min-height: var(--s6);
+  padding-left: var(--s2);
+  border: var(--hair) solid var(--rule-2);
+  border-radius: var(--r1);
+  background: var(--surface);
+  font-size: var(--t-s);
+  font-weight: 700;
+}
+.v3 .v3-rp-chip button {
+  display: grid;
+  place-items: center;
+  width: var(--s6);
+  height: var(--s6);
+  border-radius: var(--r1);
+}
+.v3 .v3-rp-inp {
+  min-height: var(--cell);
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-m);
+}
+/* the stamped hint is the browser's own grey; the app reset's lighter one is hard to read */
+.v3 .v3-rp-inp::placeholder {
+  color: revert;
+  opacity: revert;
+}
+/* 16px or more, so a phone does not zoom into the field */
+.v3 .v3-rp-sheet .v3-rp-inp {
+  min-height: var(--touch);
+  font-size: var(--t-b);
+}
+.v3 .v3-rp-opts {
+  max-height: var(--rp-list-h);
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-rp-opts .v3-opt {
+  min-height: var(--rp-row-h);
+  font-size: var(--t-m);
+}
+/* a save takes a moment: the rows wait without flashing */
+.v3 .v3-rp-opts .v3-opt[aria-disabled='true'] {
+  opacity: 1;
+  cursor: progress;
+}
+.v3 .v3-rp-state {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
+  font-size: var(--t-s);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.v3 .v3-rp-cap {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  min-height: var(--rp-cap-h);
+  padding: var(--s1) var(--s1) 0;
+  border-top: var(--hair) solid var(--rule);
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+.v3 .v3-rp-cap-bad {
+  color: var(--bad);
+  font-weight: 700;
+}
+.v3 .v3-rp-undo {
+  margin: calc(var(--s1) * -1) 0;
+  padding: var(--s1);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+.v3 .v3-rp-rock {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--nudge);
+  margin-left: auto;
+  color: var(--link);
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}
+@media (hover: hover) {
+  .v3 .v3-rp-cell:hover,
+  .v3 .v3-rp-chip button:hover {
+    background: var(--sunk);
+  }
+}
+@media (pointer: coarse) {
+  .v3 .v3-rp-opts .v3-opt {
+    min-height: var(--touch);
+  }
+  .v3 .v3-rp-chip,
+  .v3 .v3-rp-chip button {
+    min-height: var(--rp-chip-touch);
+    height: var(--rp-chip-touch);
+  }
+  .v3 .v3-rp-chip button {
+    width: var(--rp-chip-touch);
+  }
+}
+
+/* Issue 301: the Key roles strip above the table (Bulk edit and the view-only Table). */
+.v3 .v3-kr {
+  background: var(--bg);
+}
+/* the open strip gives way, down to its own line, before the table loses its rows: 46% of a short
+   screen, or large text in a mid-height window, would leave it nothing */
+.v3 .v3-ws-bulk > .v3-kr,
+.v3 .v3-kr > .v3-ws-disc {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.v3 .v3-ws-bulk > .v3-kr {
+  flex: 0 1 auto;
+  min-height: var(--touch);
+}
+/* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
+.v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
+  min-height: calc(var(--touch) * 3);
+}
+.v3 .v3-kr .v3-ws-disc-h {
+  flex: none;
+  min-height: var(--touch);
+  gap: var(--s2);
+  padding: var(--s1) var(--s3);
+  font-size: var(--t-s);
+}
+.v3 .v3-kr .v3-ws-disc-h > .v3-muted {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.v3 .v3-kr .v3-ws-disc-h .v3-chev {
+  margin-left: 0;
+}
+.v3 .v3-kr-un {
+  color: var(--warn);
+}
+.v3 .v3-kr .v3-ws-disc-b {
+  min-height: 0;
+  padding: 0 var(--s3) var(--s2);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.v3 .v3-kr-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border-top: var(--hair) solid var(--rule);
+  border-left: var(--hair) solid var(--rule);
+  background: var(--surface);
+}
+/* as the grid: Inter unless Favor Sans was picked */
+html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
+  font-family: var(--font-inter), Arial, sans-serif;
+  letter-spacing: var(--tc-track);
+}
+.v3 .v3-kr-grid > li {
+  display: flex;
+  border-right: var(--hair) solid var(--rule);
+  border-bottom: var(--hair) solid var(--rule);
+}
+/* the stamped captures set clickable cells without the grid's tracking; plain ones keep it */
+.v3 .v3-kr button.v3-rp-cell {
+  letter-spacing: normal;
+}
+/* platform roles are read from their rows, so they sit on the ground, not on white */
+.v3 .v3-kr-plat {
+  margin-top: var(--s2);
+  background: transparent;
+}
+.v3 .v3-kr-none {
+  color: var(--muted);
+  font-weight: 400;
+}
+.v3 .v3-kr-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s1);
+  margin-top: var(--s1);
+  font-size: var(--t-xs);
+  color: var(--muted);
+}
+.v3 .v3-kr-foot .v3-ws-rock {
+  min-height: 0;
+  padding-block: var(--s2);
+  font-weight: 700;
+}
+.v3 .v3-kr-sep {
+  padding: 0 var(--nudge);
+}
+/* set by KeyRolesStrip while the footer's two parts wrap apart: the dot would hang alone at a line's end or start */
+.v3 .v3-kr-foot[data-kr-wrapped] .v3-kr-sep {
+  display: none;
+}
+.v3 .v3-ws-bulk tr[data-kr-jump] > * {
+  box-shadow:
+    inset 0 var(--rp-mark) 0 var(--focus),
+    inset 0 calc(var(--rp-mark) * -1) 0 var(--focus);
+}
+/* while a cell is typed in on a touch keyboard the table keeps the room */
+.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) > .v3-kr {
+  display: none;
+}
+@media (hover: hover) {
+  .v3 .v3-kr div.v3-rp-cell:hover {
+    background: transparent;
+  }
+}
+@media (max-width: 819px) {
+  .v3 .v3-kr-un {
+    display: none;
+  }
+}
+@media (max-width: 759px) {
+  .v3 .v3-kr-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 599px) {
+  .v3 .v3-kr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+/* a phone, upright or on its side: the open strip scrolls inside itself */
+@media (max-width: 599px), (max-height: 560px) {
+  .v3 .v3-kr .v3-ws-disc-b {
+    max-height: 46dvh;
   }
 }

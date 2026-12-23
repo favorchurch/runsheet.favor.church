@@ -44,7 +44,7 @@ const mockPlan = jest.mocked(getServicePlan);
 const mockUser = jest.mocked(requireV3User);
 const mockSongs = jest.mocked(loadWorkspaceSongs);
 
-async function open(channelId: string, search?: { from?: string | string[] }) {
+async function open(channelId: string, search?: { from?: string | string[]; activity?: string | string[] }) {
   render(await ServiceWorkspacePage({ params: Promise.resolve({ channelId }), searchParams: search && Promise.resolve(search) }));
 }
 
@@ -108,25 +108,58 @@ describe('/services/[channelId]', () => {
     mockPlan.mockResolvedValueOnce({ success: true, plan });
     await open('42');
     expect(mockSongs).toHaveBeenCalledWith(plan);
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9:00 AM');
-    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('9:00 AM · Sun 20 Dec · Manila · Main Auditorium');
-    expect(document.querySelector('.v3-wsbar')).toBeNull();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service · 9AM');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('9AM · Sun 20 Dec · Manila · Main Auditorium');
+    // #305: a viewer's bar holds only the Timeline / Table switch, no Edit.
+    expect(document.querySelector('.v3-wsbar')).toHaveAttribute('data-state', 'view');
+    expect(screen.queryByRole('button', { name: /^Edit/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Fast Songs/ }));
     expect(screen.queryByRole('button', { name: 'Add below' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
     expect(screen.queryByText('Preacher notes')).not.toBeInTheDocument();
   });
 
-  it('J18: a running service opened from Services is the same workspace, with Back, read first', async () => {
+  it('#286: a Global runsheet reads in the Brisbane viewer zone with the Manila strip above the activities', async () => {
+    mockUser.mockResolvedValue({ contact: { id: 7, campusId: 2 } } as never);
+    const plan = { ...fixturePlan({ canEdit: false }), channelId: 42, name: 'Global Prayer Night // January 20, 2027 // 6PM', subtitle: '' };
+    mockPlan.mockResolvedValueOnce({ success: true, plan });
+    await open('42');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Global Prayer Night · 8PM');
+    expect(document.querySelector('.v3-ws-sub')).toHaveTextContent('Wed 20 Jan · Global');
+    expect(document.querySelector('.v3-ws-tz')).toHaveTextContent('Times are in BNE time. Starts 6PM MNL.');
+    // The fixture plan's first activity starts 8:00 AM in Manila: Brisbane reads it two hours on.
+    expect(document.querySelector('.v3-act-start')).toHaveTextContent('10:00 AM');
+  });
+
+  it('#286: a Manila viewer of a Global runsheet gets no strip', async () => {
+    mockUser.mockResolvedValue({ contact: { id: 7, campusId: 1 } } as never);
+    const plan = { ...fixturePlan({ canEdit: false }), channelId: 42, name: 'Global Prayer Night // January 20, 2027 // 6PM', subtitle: '' };
+    mockPlan.mockResolvedValueOnce({ success: true, plan });
+    await open('42');
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Global Prayer Night · 6PM');
+    expect(document.querySelector('.v3-ws-tz')).not.toBeInTheDocument();
+    expect(document.querySelector('.v3-act-start')).toHaveTextContent('8:00 AM');
+  });
+
+  it('#286: a person without Global access opening a Global link gets the shipped No access screen', async () => {
+    mockPlan.mockResolvedValueOnce({ success: false, error: 'This runsheet no longer exists. It may have been deleted already.', notFound: true });
+    await open('42');
+    expect(screen.getByRole('heading', { level: 1, name: 'No access' })).toBeInTheDocument();
+    expect(screen.getByText('You do not have access to this runsheet.')).toBeInTheDocument();
+    expect(screen.queryByText(/Global/)).not.toBeInTheDocument();
+  });
+
+  it('J18: a running service opened from Services is the same workspace, with Back, editing on', async () => {
     jest.useFakeTimers({ now: new Date('2026-12-13T01:47:00Z') }); // 9:47 AM Manila
     try {
       const plan = { ...fixturePlan({ canEdit: true }), channelId: 42, name: 'MNL Sunday Service // December 13, 2026 // 9AM' };
       mockPlan.mockResolvedValueOnce({ success: true, plan });
       await open('42');
       expect(screen.getByRole('link', { name: 'Back to Services' })).toHaveAttribute('href', '/services');
-      expect(screen.getByText('Editing is off during the service')).toBeInTheDocument();
+      expect(screen.queryByText('Editing is off during the service')).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'Finish editing and return to reading' })).not.toBeInTheDocument();
       expect(screen.getByRole('button', { name: /^Earlier/ })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Add activity' })).toBeInTheDocument();
       expect(screen.queryByRole('button', { name: /Choose another service today/ })).not.toBeInTheDocument();
     } finally {
       jest.useRealTimers();
@@ -222,6 +255,39 @@ describe('/services/[channelId]', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }));
     await waitFor(() => expect(mockRefresh).toHaveBeenCalled());
     expect(duplicateActivity).toHaveBeenCalledWith({ channelId: 42, itemId: 7 });
+  });
+
+  describe('?activity= (a link from compare, Rico compare R5)', () => {
+    afterEach(() => window.history.replaceState({}, '', '/'));
+
+    it("opens a planner's service with that activity's editor open, then drops it from the address", async () => {
+      window.history.replaceState({}, '', '/services/42?activity=11');
+      mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: true }), channelId: 42 } });
+      await open('42', { activity: '11' });
+      expect(document.querySelector('section.v3-ed')).toHaveTextContent('Sermon');
+      expect(window.scrollTo).toHaveBeenCalled();
+      await waitFor(() => expect(window.location.search).toBe(''));
+    });
+
+    it('opens no editor for a view-only person, and ignores an id that is not one of the plan', async () => {
+      mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: false }), channelId: 42 } });
+      await open('42', { activity: '11' });
+      expect(document.querySelector('section.v3-ed')).toBeNull();
+    });
+
+    it.each(['999', '011', '1e3', ['11', '12']])('opens no editor for %p', async (activity) => {
+      mockPlan.mockResolvedValueOnce({ success: true, plan: { ...fixturePlan({ canEdit: true }), channelId: 42 } });
+      await open('42', { activity });
+      expect(document.querySelector('section.v3-ed')).toBeNull();
+    });
+
+    it('keeps the activity through a sign-in bounce', async () => {
+      mockUser.mockRejectedValueOnce(new Error('NEXT_REDIRECT'));
+      await expect(
+        ServiceWorkspacePage({ params: Promise.resolve({ channelId: '42' }), searchParams: Promise.resolve({ from: 'home', activity: '11' }) }),
+      ).rejects.toThrow('NEXT_REDIRECT');
+      expect(mockUser).toHaveBeenCalledWith('/services/42?from=home&activity=11');
+    });
   });
 
   it('loads with the service header and a skeleton in its final shape', () => {

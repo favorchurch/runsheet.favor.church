@@ -23,8 +23,11 @@ import {
   type RosteredAttendance,
 } from '@/lib/rosterAccess';
 import { scheduleStartTime } from '@/lib/scheduleOccurrences';
+import { excludedDates, scheduleAllowsRosterDate, scheduleFromRow } from '@/lib/v3/roster/leader/scheduleDates';
+import { campusToday, isoDatePart } from '@/lib/v3/roster/rosterModel';
 import { fetchGrowSchedules } from '@/server-actions/internal/rockGrowSchedules';
 import { fetchKidsScheduleIds } from '@/server-actions/internal/rockKidsSchedules';
+import { fetchGlobalScheduleIds } from '@/server-actions/v3/global/rockGlobalSchedules';
 
 const ROCK_RECORD_STATUS_ACTIVE = 3;
 
@@ -63,10 +66,16 @@ function isCloudflareChallenge(response: Response, text: string): boolean {
   );
 }
 
-async function rawRockGet(path: string, params?: Record<string, string | number | boolean>): Promise<any> {
-  const cached = await readRockObjectCache(path, 'GET', params);
-  if (cached.hit) {
-    return cached.value;
+async function rawRockGet(
+  path: string,
+  params?: Record<string, string | number | boolean>,
+  options: { noCache?: boolean } = {},
+): Promise<any> {
+  if (!options.noCache) {
+    const cached = await readRockObjectCache(path, 'GET', params);
+    if (cached.hit) {
+      return cached.value;
+    }
   }
 
   const searchParams = new URLSearchParams();
@@ -89,10 +98,14 @@ async function rawRockGet(path: string, params?: Record<string, string | number 
       'User-Agent': 'RockRoster/1.0',
     },
     signal: AbortSignal.timeout(ROCK_ACCESS_TIMEOUT_MS),
-    next: {
-      revalidate: ROCK_FETCH_REVALIDATE_SECONDS,
-      tags: ['rock'],
-    },
+    ...(options.noCache
+      ? { cache: 'no-store' as const }
+      : {
+          next: {
+            revalidate: ROCK_FETCH_REVALIDATE_SECONDS,
+            tags: ['rock'],
+          },
+        }),
   });
 
   const text = await response.text();
@@ -105,14 +118,14 @@ async function rawRockGet(path: string, params?: Record<string, string | number 
   }
 
   if (!text || text.trim() === '') return null;
+  let value: unknown;
   try {
-    const parsed = JSON.parse(text);
-    await writeRockObjectCache(path, 'GET', params, parsed);
-    return parsed;
+    value = JSON.parse(text);
   } catch {
-    await writeRockObjectCache(path, 'GET', params, text);
-    return text;
+    value = text;
   }
+  if (!options.noCache) await writeRockObjectCache(path, 'GET', params, value);
+  return value;
 }
 
 async function fetchPersonById(personId: number) {
@@ -263,14 +276,19 @@ async function rawRockGetByIds(
   ids: number[],
   params: Record<string, string | number>,
   extraFilter?: string,
+  options: { noCache?: boolean } = {},
 ): Promise<any[]> {
   if (ids.length === 0) return [];
   const pages = await Promise.all(
     chunk(ids).map((batch) =>
-      rawRockGet(path, {
-        ...params,
-        $filter: extraFilter ? `(${orFilter(field, batch)}) and ${extraFilter}` : orFilter(field, batch),
-      }) as Promise<any[] | null>,
+      rawRockGet(
+        path,
+        {
+          ...params,
+          $filter: extraFilter ? `(${orFilter(field, batch)}) and ${extraFilter}` : orFilter(field, batch),
+        },
+        options,
+      ) as Promise<any[] | null>,
     ),
   );
   return pages.flatMap((page) => page || []);
@@ -279,9 +297,12 @@ async function rawRockGetByIds(
 /**
  * Scheduler assignments (any rostering group) from 7 days ago onward: the
  * Grow occurrences for growViewer, and each attendance's campus/start time
- * (with its schedule) for rosteredViewer.
+ * (with its schedule) for rosteredViewer. An upcoming occurrence whose
+ * schedule Rock has cancelled (inactive, outside its effective window, or an
+ * EXDATE on that day) grants no rosteredViewer key, the same rule My Roster
+ * uses to hide it. Past occurrences keep their key.
  */
-async function fetchRosteredOccurrences(personIds: number[]): Promise<{
+async function fetchRosteredOccurrences(personIds: number[], now = new Date()): Promise<{
   grow: Array<{ scheduleId: number; occurrenceDate: string }>;
   attendances: RosteredAttendance[];
 }> {
@@ -311,7 +332,15 @@ async function fetchRosteredOccurrences(personIds: number[]): Promise<{
   const scheduleIds = [...new Set(occurrences.map((o) => Number(o.ScheduleId)).filter((id) => id > 0))];
   const groupIds = [...new Set(occurrences.map((o) => Number(o.GroupId)).filter((id) => id > 0))];
   const [schedules, groups] = await Promise.all([
-    rawRockGetByIds('/Schedules', 'Id', scheduleIds, { $select: 'Id,iCalendarContent,WeeklyTimeOfDay', $top: 500 }),
+    // Fresh, like My Roster: a cached schedule must not revive a cancelled service.
+    rawRockGetByIds(
+      '/Schedules',
+      'Id',
+      scheduleIds,
+      { $select: 'Id,IsActive,iCalendarContent,WeeklyTimeOfDay,EffectiveStartDate,EffectiveEndDate', $top: 500 },
+      undefined,
+      { noCache: true },
+    ),
     rawRockGetByIds('/Groups', 'Id', groupIds, { $select: 'Id,CampusId', $top: 500 }),
   ]);
   const startTimeBySchedule = new Map<number, string | null>(
@@ -323,12 +352,27 @@ async function fetchRosteredOccurrences(personIds: number[]): Promise<{
   const campusByGroup = new Map<number, number | null>(
     (groups || []).map((g) => [Number(g.Id), g.CampusId != null ? Number(g.CampusId) : null]),
   );
+  const eligibilityBySchedule = new Map(
+    (schedules || [])
+      .map(scheduleFromRow)
+      .filter((s) => s !== null)
+      .map((schedule) => [schedule.id, { schedule, excluded: excludedDates(schedule.iCalendarContent) }]),
+  );
+  const cancelledUpcoming = (a: any): boolean => {
+    const occ = occurrenceById.get(Number(a.OccurrenceId));
+    const date = isoDatePart(occ?.OccurrenceDate);
+    const eligibility = occ?.ScheduleId != null ? eligibilityBySchedule.get(Number(occ.ScheduleId)) : undefined;
+    if (!date || !eligibility) return false;
+    const groupCampusId = occ?.GroupId != null ? campusByGroup.get(Number(occ.GroupId)) ?? null : null;
+    const campus = groupCampusId !== null ? ROCK_CAMPUS_CODES[groupCampusId] ?? null : null;
+    return date >= campusToday(campus, now) && !scheduleAllowsRosterDate(eligibility.schedule, date, eligibility.excluded);
+  };
 
   return {
     grow: occurrences
       .filter((o) => o.ScheduleId != null && o.OccurrenceDate)
       .map((o) => ({ scheduleId: Number(o.ScheduleId), occurrenceDate: String(o.OccurrenceDate) })),
-    attendances: rawAttendances.map((a) => {
+    attendances: rawAttendances.filter((a) => !cancelledUpcoming(a)).map((a) => {
       const occ = occurrenceById.get(Number(a.OccurrenceId));
       const scheduleId = occ?.ScheduleId != null ? Number(occ.ScheduleId) : null;
       return rosteredAttendanceFromOccurrence({
@@ -585,11 +629,12 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     // session.
     try {
       const inGrowTeam = memberships.some((m: any) => Number(m.GroupId) === GROW_TEAM_GROUP_ID);
-      const [roleNamesById, roster, growSchedules, kidsScheduleIds] = await Promise.all([
+      const [roleNamesById, roster, growSchedules, kidsScheduleIds, globalScheduleIds] = await Promise.all([
         inGrowTeam ? fetchGroupType23RoleNames() : Promise.resolve(new Map<number, string>()),
         fetchRosteredOccurrences(membershipPersonIds),
         fetchGrowSchedules(),
         fetchKidsScheduleIds(),
+        fetchGlobalScheduleIds(),
       ]);
       const growScheduleIds = new Set(growSchedules.map((s) => s.id));
       const grow = resolveGrowAccess({
@@ -604,7 +649,12 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
       if (grow.growEditor) rolesMap[GROW_EDITOR_ROLE] = [String(GROW_TEAM_GROUP_ID)];
       if (grow.growViewer.length > 0) rolesMap[GROW_VIEWER_ROLE] = grow.growViewer;
 
-      const rosteredKeys = buildRosteredViewerKeys(roster.attendances, growScheduleIds, kidsScheduleIds);
+      const rosteredKeys = buildRosteredViewerKeys(
+        roster.attendances,
+        growScheduleIds,
+        kidsScheduleIds,
+        globalScheduleIds,
+      );
       if (rosteredKeys.length > 0) rolesMap[ROSTERED_VIEWER_ROLE] = rosteredKeys;
     } catch (error) {
       rosterLookupFailed = true;

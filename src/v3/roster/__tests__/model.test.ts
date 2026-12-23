@@ -29,10 +29,10 @@ describe('date and time labels', () => {
   });
 
   it('formats 24h clock strings as 12h labels', () => {
-    expect(clockLabel('09:00')).toBe('9:00 AM');
-    expect(clockLabel('00:15')).toBe('12:15 AM');
-    expect(clockLabel('12:00')).toBe('12:00 PM');
-    expect(clockLabel('18:30:00')).toBe('6:30 PM');
+    expect(clockLabel('09:00')).toBe('9AM');
+    expect(clockLabel('00:15')).toBe('12:15AM');
+    expect(clockLabel('12:00')).toBe('12PM');
+    expect(clockLabel('18:30:00')).toBe('6:30PM');
     expect(clockLabel(null)).toBe('');
     expect(clockLabel('25:00')).toBe('');
     expect(clockLabel('soon')).toBe('');
@@ -42,7 +42,7 @@ describe('date and time labels', () => {
     expect(serviceName({ service: 'MNL Crowne 11:30AM' })).toBe('MNL Crowne');
     expect(serviceName({ service: 'Sunday Service' })).toBe('Sunday Service');
     expect(serviceName({ service: '9AM' })).toBe('9AM');
-    expect(serviceTitle({ service: 'MNL Crowne 11:30AM', startTime: '11:30' })).toBe('MNL Crowne · 11:30 AM');
+    expect(serviceTitle({ service: 'MNL Crowne 11:30AM', startTime: '11:30' })).toBe('MNL Crowne · 11:30AM');
     expect(serviceTitle({ service: 'Kids Church', startTime: null })).toBe('Kids Church');
   });
 

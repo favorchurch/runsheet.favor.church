@@ -3,6 +3,8 @@ import { readLiveNavigation } from '@/server-actions/v3/shell/readLiveNavigation
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
+import { rsvpTeamUrl } from '@/lib/v3/bridge/flag';
+import { RsvpLinkProvider } from '@/v3/bridge/RsvpLinkContext';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { UpdatePrompt } from '@/v3/recovery/UpdatePrompt';
 import { AppShell } from '@/v3/shell/AppShell';
@@ -42,7 +44,7 @@ export default async function V3Layout({ children }: { children: ReactNode }) {
       <AppShell user={toShellUser(gate.user)} initialCollapsed={collapsed} homeCampus={runsheetHomeCampus(gate.user)} readLiveNav={readLiveNavigation}>
         {/* A16: the device copy belongs to the signed-in person; the service worker serves the shell offline. */}
         <OfflineSupport personId={gate.user.contact?.id ?? null} />
-        {children}
+        <RsvpLinkProvider teamUrl={rsvpTeamUrl()}>{children}</RsvpLinkProvider>
         <UpdatePrompt />
       </AppShell>
     </V3Root>

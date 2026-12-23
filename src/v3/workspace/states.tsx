@@ -1,14 +1,35 @@
 'use client';
 
-import { ArrowLeftIcon, ArrowPathIcon } from '@heroicons/react/24/outline';
+import { ArrowLeftIcon, ArrowPathIcon, ListBulletIcon, TableCellsIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useState, type MouseEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore, type MouseEvent, type ReactNode } from 'react';
 import { backTarget, markHistoryStep, openedFromHome } from '@/v3/home/homeReturn';
+import { compareToReturnTo, readCompareReturn, subscribeAddress, type CompareReturn } from './compareReturn';
+import { previousPath } from '@/v3/shell/navTrail';
+import { openOverlayCount } from '@/v3/ui/overlayHistory';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button, Note, VisuallyHidden } from '@/v3/ui';
 
 const SKELETON_ROWS = 7;
+
+/** Back to compare: the label and name of the Back arrow in a service opened from compare (issue 330). */
+export const BACK_TO_COMPARE = 'Back to compare';
+
+const noAddress = () => () => undefined;
+
+/**
+ * The compare this service was opened from, while this tab remembers it (issue 330). Read from the
+ * address after mount, and again on every Back, Forward and step the workspace makes.
+ */
+export function useCompareBack(channelId: number | undefined): CompareReturn | null {
+  const key = useSyncExternalStore(
+    channelId === undefined ? noAddress : subscribeAddress,
+    () => (channelId === undefined ? null : (compareToReturnTo(channelId)?.key ?? null)),
+    () => null,
+  );
+  return useMemo(() => (key ? readCompareReturn(key) : null), [key]);
+}
 
 /** Whether the address says this runsheet was opened from Home. Read after mount, so it is never a hydration mismatch. */
 function useOpenedFromHome(): boolean {
@@ -30,18 +51,57 @@ function markOnPlainClick(event: MouseEvent<HTMLAnchorElement>) {
  * ?from=home), otherwise to Services. The route passes `href` when it already read the address on the
  * server; the loading and error states read it here. Going back to Home marks the step so Home puts
  * the card's scroll and focus back, as the browser's Back would.
+ *
+ * Issue 330: a service opened from compare (its `channelId` given) goes back one history step instead,
+ * exactly as the browser's Back does, and says "Back to compare". Its link is the compare's own address,
+ * so a new-tab click still opens that service.
  */
-export function BackLink({ href }: { href?: string }) {
+/** One page back, past the entries of any editor or sheet open on this page (issue 342 review S1). */
+function stepBack() {
+  const open = openOverlayCount();
+  if (open === 0) window.history.back();
+  else window.history.go(-(1 + open));
+}
+
+export function BackLink({ href, channelId }: { href?: string; channelId?: number }) {
   const fromAddress = useOpenedFromHome();
+  const toCompare = useCompareBack(channelId);
   const target = backTarget(href === undefined ? fromAddress : href === '/');
   const toHome = target.href === '/';
+  if (toCompare) {
+    return (
+      <a
+        href={toCompare.href}
+        className="v3-btn v3-btn-icon"
+        aria-label={BACK_TO_COMPARE}
+        title={BACK_TO_COMPARE}
+        onClick={(event) => {
+          if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+          event.preventDefault();
+          stepBack();
+        }}
+      >
+        <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
+      </a>
+    );
+  }
   return (
     <Link
       href={href ?? target.href}
       className="v3-btn v3-btn-icon"
       aria-label={target.label}
       title={target.label}
-      onClick={toHome ? markOnPlainClick : undefined}
+      onClick={(event) => {
+        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        if (toHome) markHistoryStep();
+        // Issue 342 F5: arrived from that very page in this tab: go back one step, as the browser's
+        // Back does, so the page returns where it was and no copy of it is pushed on top.
+        const path = new URL(href ?? target.href, window.location.href).pathname;
+        if (previousPath() === path) {
+          event.preventDefault();
+          stepBack();
+        }
+      }}
     >
       <ArrowLeftIcon aria-hidden="true" className="v3-ic" />
     </Link>
@@ -50,7 +110,9 @@ export function BackLink({ href }: { href?: string }) {
 
 /**
  * Loading: the service header and a timeline skeleton in its final shape (M33, R6-P19). The Runsheet
- * tab has no Back (SPEC 13.1).
+ * tab has no Back (SPEC 13.1). Issue 330: at 900 and up the second header bar keeps its height and shows
+ * only the layout icons, wide rows get a third bar for the notes column, and from 1180 the right column
+ * shows a skeleton block (unless this device keeps it collapsed).
  */
 export function WorkspaceSkeleton({ title, sub, back = true }: { title?: ReactNode; sub?: ReactNode; back?: boolean }) {
   return (
@@ -69,23 +131,47 @@ export function WorkspaceSkeleton({ title, sub, back = true }: { title?: ReactNo
             )}
             {sub ? <p className="v3-svc-sub v3-ws-sub">{sub}</p> : null}
           </div>
+          <div className="v3-wsbar v3-ws-sk-bar" aria-hidden="true">
+            <span className="v3-wsbar-gap" />
+            <span className="v3-wsbar-lay">
+              <span className="v3-wsbar-li">
+                <ListBulletIcon className="v3-ic" />
+              </span>
+              <span className="v3-wsbar-li">
+                <TableCellsIcon className="v3-ic" />
+              </span>
+            </span>
+          </div>
         </div>
       </header>
-      <div className="v3-ws-page">
-        <ul className="v3-ws-sk-list" aria-hidden="true">
-          {Array.from({ length: SKELETON_ROWS }, (_, index) => (
-            <li key={index}>
-              <span>
-                <span className="v3-ws-sk v3-ws-sk-time" />
-                <span className="v3-ws-sk v3-ws-sk-dur" />
-              </span>
-              <span>
-                <span className="v3-ws-sk v3-ws-sk-t" data-row={index % 4} />
-                <span className="v3-ws-sk v3-ws-sk-s" data-row={index % 3} />
-              </span>
-            </li>
-          ))}
-        </ul>
+      <div className="v3-svc-body v3-ws-body v3-ws-sk-body">
+        <section className="v3-ws-tl">
+          <ul className="v3-ws-sk-list" aria-hidden="true">
+            {Array.from({ length: SKELETON_ROWS }, (_, index) => (
+              <li key={index}>
+                <span>
+                  <span className="v3-ws-sk v3-ws-sk-time" />
+                  <span className="v3-ws-sk v3-ws-sk-dur" />
+                </span>
+                <span>
+                  <span className="v3-ws-sk v3-ws-sk-t" data-row={index % 4} />
+                  <span className="v3-ws-sk v3-ws-sk-s" data-row={index % 3} />
+                </span>
+                <span className="v3-ws-sk-n">
+                  <span className="v3-ws-sk v3-ws-sk-t" data-row={index % 3} />
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+        <aside className="v3-svc-side v3-ws-side v3-ws-sk-side" aria-hidden="true">
+          <div className="v3-ctx">
+            <span className="v3-ws-sk v3-ws-sk-t" />
+            <span className="v3-ws-sk v3-ws-sk-s" />
+            <span className="v3-ws-sk v3-ws-sk-s" data-row={1} />
+            <span className="v3-ws-sk v3-ws-sk-s" data-row={2} />
+          </div>
+        </aside>
       </div>
     </div>
   );

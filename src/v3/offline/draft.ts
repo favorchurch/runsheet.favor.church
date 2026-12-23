@@ -1,4 +1,5 @@
 import { htmlToPlainText } from '@/lib/richText';
+import { formatDuration } from '@/lib/v3/plan/duration';
 import { MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type MoveDirection, type PlanActivity } from '@/lib/v3/plan/types';
 import { fieldKey } from '@/v3/sync/fieldSync';
@@ -230,11 +231,11 @@ export function fieldLabel(plan: Pick<CachedServicePlan, 'columns'>, field: stri
   return plan.columns.find((c) => c.key === field)?.name ?? field;
 }
 
-/** A stored value as one line of text: "46 min" for a duration, plain text for rich text. */
+/** A stored value as one line of text: "46 min" or "3:17" for a duration, plain text for rich text. */
 export function displayValue(field: string, value: string): string {
   if (field === DURATION_FIELD_KEY) {
     const minutes = Number(value);
-    return Number.isFinite(minutes) ? `${minutes} min` : value;
+    return Number.isFinite(minutes) ? formatDuration(minutes) : value;
   }
   const text = htmlToPlainText(value).replace(/\s+/g, ' ').trim();
   return text || 'Empty';

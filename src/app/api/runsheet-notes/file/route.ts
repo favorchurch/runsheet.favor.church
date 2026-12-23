@@ -37,7 +37,7 @@ export async function GET(request: Request) {
     }
     const access = await assertRunsheetEditAccess(session, channelId);
     if (!access.allowed) {
-      return NextResponse.json({ error: access.error }, { status: 403 });
+      return NextResponse.json({ error: access.error }, { status: access.notFound ? 404 : 403 });
     }
 
     // Validate path structure and ensure it matches the channel

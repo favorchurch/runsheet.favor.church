@@ -15,7 +15,7 @@ Runsheet Studio (`package.json` `2.0.0`) replaces the legacy single-page editor 
 | `/runsheet` | `src/app/(v3)/runsheet/page.tsx` | Runsheet tab: opens the running service (or next/last service today) in the same workspace |
 | `/offline` | `src/app/(v3)/offline/page.tsx` | Offline fallback shell served by the service worker at `/v3-sw.js` (`src/app/v3-sw.js/route.ts`, source in `src/v3/offline/serviceWorkerSource.ts`) |
 | `/signin` | `src/app/signin/page.tsx` | Sign-in and Rock access-gate screen (`signedOut`, `failed`, `ineligible`) |
-| `/[channelId]` | `src/app/[channelId]/page.tsx` | Legacy link redirect to `/services/[channelId]` after `requireServerSession()` |
+| `/[channelId]` | `src/app/legacy-link/[channelId]/page.tsx` | Legacy link redirect to `/services/[channelId]` after `requireServerSession()`. The middleware rewrites one-part channel-id addresses here, because a root `[channelId]` route would catch every unknown one-part address. |
 | `/create` | `src/app/create/page.tsx` | Legacy runsheet create route (`RunsheetManager`) |
 | `/dev/v3/[render]` | `src/app/dev/v3/[render]/page.tsx` | Local-only fixture gallery for visual parity review (guarded) |
 

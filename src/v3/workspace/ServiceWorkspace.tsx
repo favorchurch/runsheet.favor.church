@@ -16,6 +16,7 @@ import {
   TrashIcon,
 } from '@heroicons/react/24/outline';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { formatShift } from '@/lib/v3/plan/duration';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -25,47 +26,87 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { BulkGridContext, type BulkGridContextValue } from '@/v3/bulk/context';
+import { HistoryContext, useBulkUndo, type BulkTools, type HistoryStep, type HistoryWalk } from '@/v3/bulk/history';
 import { gridTimeLine } from '@/v3/bulk/layout';
+import { createRowCommands } from '@/v3/bulk/rows/rowCommands';
+import { ZoomPills, createZoomStore } from '@/v3/bulk/zoom';
 import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from '@/v3/live-edit/finishMessage';
 import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
 import { ServicePicker } from '@/v3/live-edit/ServicePicker';
 import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
 import type { LiveService } from '@/v3/live-edit/useLiveService';
+import { cellWriter, fieldName, readsAsOneOf, type CellSync, type RefusedStep } from '@/v3/sync/fieldCells';
 import { detailColumnKey } from '@/v3/sync/overlay';
+import { newOpId } from '@/v3/offline/draft';
 import { useViewportFlags } from '@/v3/live-edit/useViewport';
 import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState } from '@/v3/live-edit/WorkspaceBar';
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
-import { Button, Dialog, Dot, LiveRegion, Menu, Tag, Toast, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
+import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
+import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { ActivityBody } from './ActivityBody';
+import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
 import { ChangeBar, RecentChangesSection } from './Changes';
+import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
+import { KeyRolesStrip } from './KeyRolesStrip';
+import { runsheetRsvpHref } from '@/lib/v3/bridge/rsvpLink';
+import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
+import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
 import {
   collapsedLine,
   formatClock,
   formatDuration,
   insertAfter,
   isRelevant,
+  isRoleFilled,
   lastActivityId,
+  matchesTeamView,
+  MC_TALKING_POINTS,
   moveLocal,
+  noteLine,
+  notesColumnLabel,
   peopleNames,
   previousActivityId,
   retime,
+  teamsWithNotes,
   teamView,
+  type TeamView,
   type TeamViewId,
 } from './model';
 import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
 import { DROP_TO_CANCEL, RELEASE_TO_CANCEL } from './reorder';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
-import type { WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
+import type { BulkControls, BulkRowOperations, WorkspaceActions, WorkspaceChange, WorkspaceChanges, WorkspaceSong } from './types';
 import { useOnline } from './useOnline';
 import { rowFlipKey, useRowMotion, type MarkOptions } from './useRowMotion';
+import { createVisit, keptValues, skippedMessage, RESTORE_HOLD_MS, type Visit } from './historyVisit';
 import { useActivitiesHint } from './useActivitiesHint';
 import { useReorder, type UseReorderParams } from './useReorder';
 import { usePersonId, useReportReordering } from './workspaceContext';
 import { useHeld, useSwipeRows } from './useSwipeRows';
+import { TypeControls } from '@/v3/type-controls/TypeControls';
+import { CompareTable, serviceHref, type OpenService } from '@/v3/actions/CompareTable';
+import {
+  BACK_PARAM,
+  HERE_MS,
+  backInCompareText,
+  clearCompareMark,
+  compareToRestore,
+  compareToReturnTo,
+  rememberCompare,
+  stepToOwnTimeline,
+  withParam,
+  type CompareReturn,
+} from './compareReturn';
+import { applyStoredSideCollapsed, setSideCollapsed, useSideCollapsed } from './useSideCollapsed';
+import { compactName, compactTime } from '@/v3/actions/compareModel';
+import type { CompareSet } from '@/v3/actions/useCompareSet';
 import { ViewSelector } from './ViewSelector';
+import { useViewParam } from './useViewParam';
+import { parseView } from './viewParam';
 
 /**
  * Pass as `flash` to turn change awareness on. Rows are never tinted for a remote change (SPEC 14.9),
@@ -79,6 +120,8 @@ export const NEW_ACTIVITY_MINUTES = 5;
 const TOAST_MS = 10_000;
 /** A running service opens with this much of the last earlier activity above the campus time line. */
 const ONE_EARLIER_ROW = 56;
+/** Room left above an activity opened from compare, under the sticky header. */
+const REVEAL_GAP = 8;
 
 // T11: editing layouts. Bulk edit replaces the timeline under the same header.
 export type WorkspaceLayout = 'timeline' | 'bulk';
@@ -108,6 +151,11 @@ export interface ServiceWorkspaceProps {
   live?: LiveService;
   /** "Sun 13 Dec": joins the sub line, left out while running under 600 and from 900 to 1179. */
   date?: string;
+  /**
+   * A Global runsheet (#286): activity times are planned in Manila and shown shifted to the viewer's
+   * zone, with the Manila strip above the activities for a viewer outside Manila.
+   */
+  globalTime?: GlobalViewerTime;
   /** Today's services on the campus (tab entry). The title becomes a picker when there are two or more. */
   services?: readonly TodayChoice[];
   onPickService?: (id: number) => void;
@@ -117,8 +165,11 @@ export interface ServiceWorkspaceProps {
   presence?: ReactNode;
   /** The Timeline / Bulk edit switch. Without it the bar has no switch. */
   onLayoutChange?: (layout: WorkspaceLayout) => void;
-  /** Opens compare from the Timeline / Bulk edit row (issue 300). */
-  onCompare?: () => void;
+  /**
+   * Issue 303 (Rico's compare R4): the same-day compare toggles in the second bar. A pressed toggle
+   * shows the compare table in place of the timeline or the grid, under the same header.
+   */
+  compare?: CompareSet;
   /** Work still on its way to Rock, for the Finish editing toast. */
   pending?: PendingWork;
   /** Sends values still waiting out their typing pause (before another service replaces this one). */
@@ -177,20 +228,28 @@ export interface ServiceWorkspaceProps {
   rowSync?: Readonly<Record<number, RowSyncState>>;
   /** `bulk` renders renderBulk in place of the timeline and context column. */
   layout?: WorkspaceLayout;
-  renderBulk?: (rows: PlanActivity[], controls: { addActivity: () => void; busy: boolean }) => ReactNode;
+  /** `readOnly` is set for view-only people (#305): the grid must render with editing off. */
+  renderBulk?: (rows: PlanActivity[], controls: BulkControls) => ReactNode;
   /** Lays unsaved local values over the activities before they are shown (timeline, editor, grid). */
   overlay?: (rows: PlanActivity[]) => PlanActivity[];
+  /**
+   * Issue 307: the field save engine of the editor and the grid. A step of Undo writes a cell through it, in
+   * Timeline or Bulk edit. Without it only row changes can be taken back.
+   */
+  fieldSync?: CellSync;
   /** Told which activities the plan holds after every structural change or reload. */
   onRowsChange?: (rows: readonly PlanActivity[]) => void;
   /** Opens the editor on this activity at first render (fixtures and deep links). */
   initialEditingId?: number;
+  /**
+   * Opens the workspace at this activity (a link from compare, `?activity=`): scrolled to it, with its
+   * editor open for a planner who may edit now. Reading a running service only scrolls to it.
+   */
+  focusActivityId?: number;
+  /** Moves to another page in the app (router.push). Defaults to a full page load. */
+  navigate?: (href: string) => void;
   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
   personId?: number;
-}
-
-interface UndoState {
-  snapshot: ActivitySnapshot;
-  activity: PlanActivity;
 }
 
 const activityLabel = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
@@ -211,14 +270,96 @@ function toggled<T>(set: ReadonlySet<T>, key: T): Set<T> {
   return next;
 }
 
+/** A song key at the end of a title, as planners type it: "Manger Throne (B)", "(Eb)", "(F#m)". */
+const TITLE_KEY = /^(.*\S)\s+\(([A-G](?:#|b|♯|♭)?m?)\)$/;
+
+/**
+ * A title whose song key reads as a small outlined badge after it (Dec 2026 prototype). The brackets
+ * stay in the text for screen readers and copy, only hidden from sight.
+ */
+function TitleWithKey({ title }: { title: string }) {
+  const parts = TITLE_KEY.exec(title);
+  if (!parts) return <>{title}</>;
+  return (
+    <>
+      {parts[1]}{' '}
+      <span className="v3-act-key">
+        <span className="v3-vh">(</span>
+        {parts[2]}
+        <span className="v3-vh">)</span>
+      </span>
+    </>
+  );
+}
+
+/**
+ * The wide row's notes column (issue 330). All: the MC talking points (the activity's Detail) up to two
+ * lines, then one muted line naming the teams that have a note. Platform: the MC talking points. A team:
+ * its note up to three lines, or a dash named "No Band note".
+ */
+function NotesCell({ activity, view }: { activity: PlanActivity; view: TeamView }) {
+  if (view.id === 'all') {
+    const mc = noteLine(activity.detail);
+    const teams = teamsWithNotes(activity);
+    return (
+      <>
+        {mc ? (
+          <span className="v3-act-mc">
+            <VisuallyHidden>{MC_TALKING_POINTS}: </VisuallyHidden>
+            {mc}
+          </span>
+        ) : null}
+        {teams.length > 0 ? <span className="v3-act-teams">Notes for {teams.join(', ')}</span> : null}
+      </>
+    );
+  }
+  const name = view.id === 'platform' ? MC_TALKING_POINTS : view.label;
+  const text = view.id === 'platform' ? noteLine(activity.detail) : noteLine(activity.teamNotes.find((note) => matchesTeamView(note.key, view))?.value ?? '');
+  if (!text) {
+    return (
+      <span className="v3-act-none" role="img" aria-label={`No ${name} note`}>
+        —
+      </span>
+    );
+  }
+  return (
+    <span className="v3-act-note">
+      <VisuallyHidden>{name}: </VisuallyHidden>
+      {text}
+    </span>
+  );
+}
+
+/**
+ * The right column's one control (issue 330): the last item of the second bar at 1180 and up. Collapsed,
+ * it carries "Key roles 8 of 10" so the fill count stays in view. The stylesheet reads the device's
+ * choice from <html> for its look, so it is right from the first paint.
+ */
+function DetailsToggle({ collapsed, filled, total, onToggle }: { collapsed: boolean; filled: number; total: number; onToggle: () => void }) {
+  const name = collapsed ? 'Show Key roles and Preacher notes' : 'Hide Key roles and Preacher notes';
+  return (
+    <button type="button" className="v3-wsbar-det" aria-pressed={!collapsed} aria-label={name} title={name} onClick={onToggle}>
+      <span className="v3-wsbar-det-l" aria-hidden="true">
+        Key roles{' '}
+        {total > 0 ? (
+          <b>
+            {filled} of {total}
+          </b>
+        ) : null}
+      </span>
+      <PanelRightIcon className="v3-ic" />
+    </button>
+  );
+}
+
 function changeLine(change: WorkspaceChange): string {
   return change.shift ? change.text : `Changed ${change.when}: ${change.text}`;
 }
 
-function blankActivity(plan: ServicePlan, id: number): PlanActivity {
+function blankActivity(plan: ServicePlan, id: number, title = NEW_ACTIVITY_TITLE, minutes = NEW_ACTIVITY_MINUTES): PlanActivity {
   const fields: Record<string, string> = {
-    [TITLE_FIELD_KEY]: NEW_ACTIVITY_TITLE,
-    [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES),
+    [TITLE_FIELD_KEY]: title,
+    [DURATION_FIELD_KEY]: String(minutes),
     [SONG_FIELD_KEY]: '',
   };
   for (const col of plan.columns) fields[col.key] = '';
@@ -226,9 +367,9 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
   return {
     id,
     order: 0,
-    title: NEW_ACTIVITY_TITLE,
-    titleText: NEW_ACTIVITY_TITLE,
-    durationMinutes: NEW_ACTIVITY_MINUTES,
+    title,
+    titleText: title,
+    durationMinutes: minutes,
     plannedStartMinutes: 0,
     plannedEndMinutes: 0,
     songItemId: null,
@@ -244,10 +385,11 @@ function blankActivity(plan: ServicePlan, id: number): PlanActivity {
 /**
  * The service workspace (SPEC "Service workspace", "Views", revision 6 section 13): sticky service
  * header, the timeline with collapsed and expanded activities, the floating team view selector, key
- * roles and restricted preacher notes (a 400 context column at 1180 and up, disclosures below), and
+ * roles and restricted preacher notes (a collapsible right column at 1180 and up, 320 wide to 1439 and
+ * 400 from 1440, disclosures below; issue 330), and
  * the planner controls. A service link and the Runsheet tab render this same workspace; only the
- * entry differs. A running service shows the Earlier band and the campus time line, and a planner
- * reads it first: no edit controls until Edit is tapped (13.4). Controls a person cannot use are
+ * entry differs. A running service shows the Earlier band and the campus time line. A planner edits it
+ * as any other service (2026-12-20); Finish editing switches to reading until Edit is tapped (13.4). Controls a person cannot use are
  * not rendered: viewers and volunteers get no edit controls and no workspace bar.
  */
 export function ServiceWorkspace(props: ServiceWorkspaceProps) {
@@ -263,6 +405,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const { plan, actions, songs, renderEditor, initial, live } = props;
   const online = useOnline();
   const offline = props.offline ?? !online;
+  // runsheet#455: RSVP's team check-in, in the header from 900 and on the Key roles row below that.
+  const rsvpLink = useRsvpLink();
+  const rsvpHref = rsvpLink && !offline ? runsheetRsvpHref(plan.name, rsvpLink) : null;
+  const rsvpRow = rsvpHref ? <RsvpCheckInLink href={rsvpHref} className="v3-door-row" /> : undefined;
   // T21: a planner is someone who may edit this runsheet; while reading a running service they
   // still get no edit control until Edit is tapped.
   const planner = plan.canEdit && Boolean(actions);
@@ -274,10 +420,59 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // layout or open activity was asked for. Field edits save through their own transport, so the
   // editor and grid need the edit right, not the structural actions.
   const editorAllowed = plan.canEdit && !readFirst;
-  const bulk = editorAllowed && props.layout === 'bulk' && props.renderBulk !== undefined;
+  // #305: view-only people may switch to the table too; theirs renders read-only.
+  const viewer = !plan.canEdit;
+  // Issue 303: compare shows in place of the timeline or grid while another service is toggled on.
+  // Reading a running service has no toggles, so it never shows compare.
+  const compare = props.compare;
+  const comparing = Boolean(compare?.active) && !readFirst;
+  const bulk = (editorAllowed || viewer) && props.layout === 'bulk' && props.renderBulk !== undefined;
   // An add resolves later: the layout shown then decides whether its side editor opens.
   const bulkRef = useRef(bulk);
   bulkRef.current = bulk;
+  // Issue 336: the view on screen is in the address, so Back and Forward move between Timeline, Bulk
+  // edit and Compare.
+  const { onLayoutChange } = props;
+  const bulkAvailable = (editorAllowed || viewer) && props.renderBulk !== undefined && onLayoutChange !== undefined;
+  const others = comparing && compare ? compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service.channelId) : [];
+  // Issue 330: the compare being put back, until its columns are read (see the effect on them below).
+  const pendingReturn = useRef<CompareReturn | null>(null);
+  function restoreCompare(entry: CompareReturn): boolean {
+    if (!compare || entry.with.length === 0) return false;
+    pendingReturn.current = entry;
+    compare.restore(entry.with);
+    return true;
+  }
+  const channelId = plan.channelId;
+  // Back and Forward, seen before the view param moves the view, so compare still reads as it was when
+  // the step was taken. A listener of its own would run after that update in a browser (issue 423).
+  function onHistoryStep(): boolean {
+    // Back that only closed an editor or a sheet leaves compare as it is.
+    if (isOverlayStep()) return false;
+    const entry = compareToRestore(channelId);
+    if (entry) return !readFirst && !compare?.active && restoreCompare(entry);
+    // Forward again to the timeline step this service's own column made: compare closes, as it did then.
+    // A compare made on that step carries the same mark, and moving between its views keeps compare.
+    const step = compareToReturnTo(channelId);
+    if (step && step.from === channelId && compare?.active && parseView(window.location.search).view !== 'compare') compare.clear();
+    return false;
+  }
+  const { cancelRestore } = useViewParam({
+    onStep: onHistoryStep,
+    current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
+    bulkAvailable,
+    // The service list is read once the page is idle, so toggles may not exist yet: compare waits for it.
+    compareAvailable: compare !== undefined && !readFirst && (compare.toggles.length > 0 || compare.listing === 'loading'),
+    apply: (target) => {
+      if (target.view === 'compare') {
+        compare?.apply(target.with);
+        return;
+      }
+      compare?.clear();
+      onLayoutChange?.(target.view);
+    },
+    settling: compare?.settling ?? false,
+  });
   // SPEC 14.4: one swiped row at a time, and while one is open or a finger is down nothing incoming lands (14.9).
   const swipe = useSwipeRows(canEdit, initial?.swiped);
   const motion = useMotion();
@@ -292,12 +487,36 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const [confirmDelete, setConfirmDelete] = useState<PlanActivity | null>(
     () => plan.activities.find((a) => a.id === initial?.confirmDelete) ?? null,
   );
-  const [editingId, setEditingId] = useState<number | null>(props.initialEditingId ?? null); // T11: initialEditingId
+  // T11: initialEditingId. A link from compare opens its activity's editor only where editing is on now.
+  const [editingId, setEditingId] = useState<number | null>(
+    () => props.initialEditingId ?? (editorAllowed && !bulk && props.focusActivityId !== undefined ? props.focusActivityId : null),
+  );
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
-  const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
+  // Issue 351: the text cell open in the grid (for the bar's format tools).
+  const [tools, setTools] = useState<BulkTools | null>(null);
+  // Issue 351 Z6: the table's zoom and Activity's pin last for this visit and are gone when the runsheet is left.
+  const [zoom] = useState(createZoomStore);
+  const rowsRef = useRef(rows);
+  rowsRef.current = rows;
+  const [toast, setToast] = useState<{ message: string; undo?: HistoryStep } | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  // Issue 307: the undo history belongs to one service. Another service in place starts an empty one, and
+  // nothing recorded or still in flight for the last one can write to it.
+  const [visit, setVisit] = useState<Visit>(() => createVisit(channelId));
+  if (visit.channelId !== channelId) {
+    setVisit(createVisit(channelId));
+    setToast(null);
+  }
+  const { history } = visit;
+  const channelRef = useRef(channelId);
+  channelRef.current = channelId;
+  /** An activity an Undo or Redo touched: scrolled into view once its row is rendered. */
+  const [reveal, setReveal] = useState<{ id: number } | null>(null);
   const viewport = useViewportFlags();
+  // Issue 330: the right column's collapse, kept on this device.
+  const sideCollapsed = useSideCollapsed();
+  useEffect(() => applyStoredSideCollapsed(), []);
 
   const headerRef = useRef<HTMLElement>(null);
   const rowRefs = useRef(new Map<number, HTMLButtonElement>());
@@ -360,7 +579,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const onEditingChange = useRef(props.onEditingChange);
   onEditingChange.current = props.onEditingChange;
   // Bulk edit hides the editor, and a reload can drop the activity: neither is announced as editing.
-  const announcedId = editorAllowed && !bulk && editingId !== null && has(rows, editingId) ? editingId : null;
+  const announcedId = editorAllowed && (comparing || !bulk) && editingId !== null && has(rows, editingId) ? editingId : null;
   useEffect(() => onEditingChange.current?.(announcedId), [announcedId]);
   // end T12
 
@@ -369,12 +588,34 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     setConfirmDelete((current) => (current && !plan.activities.some((a) => a.id === current.id) ? null : current));
   }, [plan.activities]);
 
+  // Issue 307: a step writes cells through this for the whole visit, whether the grid is on screen or not.
+  const cells = useRef({ fieldSync: props.fieldSync, columns: plan.columns, songs });
+  cells.current = { fieldSync: props.fieldSync, columns: plan.columns, songs };
+  const writesFields = props.fieldSync !== undefined;
+  const refusedRef = useRef<(step: RefusedStep) => void>(() => undefined);
+  useEffect(() => {
+    if (!writesFields) return;
+    const writer = cellWriter(
+      history,
+      () => {
+        const { fieldSync, columns, songs: named } = cells.current;
+        return { rows: rowsRef.current, sync: fieldSync!, snapshot: fieldSync!.getSnapshot(), columns, songs: named };
+      },
+      (step) => refusedRef.current(step),
+    );
+    history.setCellWriter(writer.write, writer.holds);
+    return () => history.setCellWriter(null);
+  }, [history, writesFields]);
+
   // SPEC 14.5: reordering. The hooks it needs from the row motion and the incoming-plan rule come later in the
   // render, so they are handed over by ref.
   const markRowsRef = useRef<(options?: MarkOptions) => void>(() => undefined);
   const applyIncomingRef = useRef<(activities: PlanActivity[]) => void>(() => undefined);
   const freezeTimes = useRef(false);
+  const movedRef = useRef<NonNullable<UseReorderParams['onMoved']>>(() => undefined);
   const reorder = useReorder({
+    serviceKey: channelId,
+    onMoved: (moves) => movedRef.current(moves),
     enabled: canEdit && !bulk && Boolean(actions),
     rows,
     setRows,
@@ -410,6 +651,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const { overlay, onRowsChange } = props;
   const shownRows = useMemo(() => (overlay ? overlay(ordered) : ordered), [overlay, ordered]);
   useEffect(() => onRowsChange?.(rows), [onRowsChange, rows]);
+  // Titles seen this visit, so a skipped step can name an activity that is gone.
+  for (const row of shownRows) visit.titles.set(row.id, activityLabel(row));
+  for (const row of plan.activities) {
+    const made = visit.added.get(row.id);
+    if (made && !made.reloaded) visit.added.set(row.id, { versions: [...made.versions, row], reloaded: true });
+  }
 
   // T21: the Earlier band and the campus time line of a running service (13.2), by planned times.
   const clock = live?.clock ?? null;
@@ -448,6 +695,90 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (verdict === 'apply') applyIncomingRef.current(plan.activities);
   }, [plan.activities, swipe.holding, admit, reorder.dragging]);
 
+  useEffect(() => {
+    const row = reveal && rowRefs.current.get(reveal.id)?.closest('li');
+    if (!reveal || !row) return;
+    const box = row.getBoundingClientRect();
+    if (box.top < (headerRef.current?.getBoundingClientRect().bottom ?? 0) || box.bottom > window.innerHeight) scrollToRow(reveal.id);
+    // Only when an Undo or Redo asks; the rows it changed are rendered by then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [reveal]);
+
+  /** Scrolls an activity's row to just under the sticky header. False when the row is not on the page. */
+  const scrollToRow = (id: number): boolean => {
+    const row = rowRefs.current.get(id)?.closest('li');
+    if (!row) return false;
+    const header = headerRef.current?.offsetHeight ?? 0;
+    window.scrollTo(0, Math.max(0, row.getBoundingClientRect().top + window.scrollY - header - REVEAL_GAP));
+    return true;
+  };
+
+  // Issue 342: the editor belongs to the view that opened it. Compare turning on or off closes it, so
+  // its Close never lands in another view, and others no longer see the activity claimed.
+  const wasComparing = useRef(comparing);
+  useEffect(() => {
+    if (wasComparing.current === comparing) return;
+    wasComparing.current = comparing;
+    setEditingId(null);
+  }, [comparing]);
+  /** The compare time link that opened the editor over compare: focus goes back to it on Close. */
+  const editorOpener = useRef<HTMLElement | null>(null);
+
+  // An activity's time in this service's own compare column leaves compare at that activity.
+  const revealId = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const id = revealId.current;
+    if (comparing || id === null) return;
+    revealId.current = null;
+    scrollToRow(id);
+    // Only when compare closes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [comparing]);
+
+  // Issue 330: Back to compare. A compare left by an Edit icon or a time is remembered with its history
+  // entry; arriving at that entry (a Back from the service it opened, or the browser's Back) puts it back:
+  // the same services toggled on, then, once they are read, the same scroll, focus on the control that left
+  // it, an announcement and, when a time was pressed, "You were here" on that band for 4 seconds.
+  const [here, setHere] = useState<{ channelId: number; activityId: number } | null>(null);
+  const [returnSay, setReturnSay] = useState('');
+  useLayoutEffect(() => {
+    if (readFirst) return;
+    const entry = compareToRestore(channelId);
+    if (entry) restoreCompare(entry);
+    // On arrival only; a Back within this service is onHistoryStep.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const compareSlots = compare?.slots;
+  const stopScroll = useRef<(() => void) | null>(null);
+  useEffect(() => () => stopScroll.current?.(), []);
+  useEffect(() => {
+    const entry = pendingReturn.current;
+    if (!entry || !compareSlots || compareSlots.length < 2 || compareSlots.some((slot) => slot.status === 'loading')) return;
+    pendingReturn.current = null;
+    setHere(entry.at ? { channelId: entry.at.channelId, activityId: entry.at.activityId } : null);
+    setReturnSay(backInCompareText(entry));
+    // Focus goes back into compare, to the control that left it, without moving the page.
+    const control = entry.control ? document.querySelector<HTMLElement>(`[data-cmp-return="${CSS.escape(entry.control)}"]`) : null;
+    (control ?? document.querySelector<HTMLElement>('.v3-ws-cmp-body'))?.focus({ preventScroll: true });
+    stopScroll.current?.();
+    stopScroll.current = restoreScroll(entry.scrollY);
+  }, [compareSlots]);
+  useEffect(() => {
+    if (!here) return;
+    const timer = window.setTimeout(() => setHere(null), HERE_MS);
+    return () => window.clearTimeout(timer);
+  }, [here]);
+  // Once that compare is closed, its entry stops restoring it, so a reload opens the timeline.
+  const wasComparingMark = useRef(comparing);
+  useEffect(() => {
+    if (wasComparingMark.current && !comparing) {
+      clearCompareMark();
+      setHere(null);
+      setReturnSay('');
+    }
+    wasComparingMark.current = comparing;
+  }, [comparing]);
+
   // Leaving Bulk edit returns to where the timeline was read.
   const wasBulk = useRef(bulk);
   useLayoutEffect(() => {
@@ -459,6 +790,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // Earlier row when the band is folded). On open only: Edit, views and layouts never move it.
   const picked = props.picked;
   useLayoutEffect(() => {
+    // A link from compare opens at its activity, whatever the phase.
+    if (props.focusActivityId !== undefined && scrollToRow(props.focusActivityId)) return;
     const line = running ? (hideEarlier ? earlierRef.current : nowRef.current) : null;
     if (line) {
       const header = headerRef.current?.offsetHeight ?? 0;
@@ -472,7 +805,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   }, []);
 
   const view = teamView(viewId);
-  const campusName = live?.schedule.campusName ?? props.campus;
+  // A Global runsheet is read on the viewer's clock: planned times shift, and so does the campus clock.
+  const globalTime = props.globalTime;
+  const shift = globalTime?.shiftMinutes ?? 0;
+  const campusName = globalTime?.campusName ?? live?.schedule.campusName ?? props.campus;
   // SPEC 14.8: the tip line and the peek, once for each person, on a touch layout, never during a running service.
   const hint = useActivitiesHint({
     personId: props.personId ?? personFromRoute,
@@ -495,11 +831,40 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   });
   // T22: what the bulk grid needs from this visit.
   // A running service shows the time row from its start, before the first row while none is past (C12).
-  const gridNow = running && clock ? gridTimeLine(clock.minutes, campusName ?? '', elapsed > 0) : null;
+  const gridNow = running && clock ? gridTimeLine(clock.minutes + shift, campusName ?? '', elapsed > 0) : null;
   const gridContext = useMemo<BulkGridContextValue>(
-    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline }),
-    [viewId, gridNow, elapsed, offline],
+    () => ({ view: viewId, now: gridNow ? { before: elapsed, text: gridNow } : null, offline, history, setTools, zoom }),
+    [viewId, gridNow, elapsed, offline, history, zoom],
   );
+  // Undo and Redo, in the bar and on the keys, for Timeline and Bulk edit (issue 307). Compare has neither
+  // (review of #399), and nor does reordering, which keeps its own Undo.
+  const historyShown = !comparing && !reorder.active && (bulk ? !viewer : canEdit);
+  const announce = (text: string) => setAnnouncement((current) => (current === text ? text + String.fromCharCode(160) : text));
+  const titleOf = (id: number) => visit.titles.get(history.resolve(id)) ?? visit.titles.get(id);
+  /** Says how a press of Undo or Redo ended: what was applied, what was skipped, or what it waits for. */
+  const report = (walk: HistoryWalk, way: 'undo' | 'redo') => {
+    const skipped = walk.skipped.map((step) => skippedMessage(step, step.about && titleOf(step.about.id)));
+    // A row change Rock refused has said why already.
+    if (walk.outcome === 'later' && !rowFailed.current) skipped.push('Waiting for the last change to finish. Try again.');
+    if (skipped.length > 0) setToast((current) => ({ message: skipped.join(' '), undo: current?.undo }));
+    if (walk.outcome !== 'done') return;
+    const done = way === 'undo' ? 'Undone' : 'Redone';
+    const title = walk.applied && titleOf(walk.applied.id);
+    announce(title ? `${done}: ${title}` : done);
+    if (walk.applied) setReveal({ id: history.resolve(walk.applied.id) });
+  };
+  refusedRef.current = ({ way, id, field, kept, changed, error }) => {
+    // A save answering after the service changed says nothing on the other one.
+    if (channelRef.current !== visit.channelId) return;
+    if (changed) return fail(skippedMessage({ about: { id, field: fieldName(plan.columns, field) }, reason: 'changed' }, titleOf(id)));
+    // The row may still show the undone title when this is said: the one it keeps names it.
+    const title = field === TITLE_FIELD_KEY ? kept : titleOf(id);
+    const what = title ? `"${title}"` : 'a change';
+    fail(`Could not ${way} ${what} (${fieldName(plan.columns, field)}). ${error ?? 'Rock refused it.'}`);
+  };
+  const editorIsSheet = () =>
+    announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);
+  const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: editorIsSheet });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -521,6 +886,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const changeLayout = (next: WorkspaceLayout) => {
     if (next === 'bulk' && !bulk) timelineY.current = window.scrollY;
+    // A compare an address named is still waiting for the service list: choosing a layout cancels it (issue 336).
+    cancelRestore();
+    if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
 
@@ -540,6 +908,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     focusToggle.current = true;
     live?.setEditing(false);
     setEditingId(null);
+    // Finishing drops a compare an address named that still waits for its service list, as a layout choice does (issue 336).
+    cancelRestore();
+    compare?.clear();
     if (props.layout === 'bulk') props.onLayoutChange?.('timeline');
     setToast({ message: finishEditingMessage(props.pending) });
     setAnnouncement(EDITING_OFF);
@@ -564,33 +935,54 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   /** An action of yours changes the rows: they move, appear or leave with springs (C12). */
   const apply = (update: (prev: PlanActivity[]) => PlanActivity[], options?: MarkOptions) => {
     markRows(options);
+    // Writes that follow at once (the moves of one drag) read the rows as this one left them.
+    rowsRef.current = retime(update(rowsRef.current), plan.serviceStartMinutes);
     setRows((prev) => retime(update(prev), plan.serviceStartMinutes));
   };
 
-  /** Says a write failed. A pending Undo stays offered, except the restore whose outcome is unknown. */
-  const fail = (message: string, opts?: { keepUndo?: UndoState; dropUndo?: UndoState }) =>
-    setToast((current) => {
-      const undoState = current?.undo ?? opts?.keepUndo;
-      return { message, undo: undoState && undoState !== opts?.dropUndo ? undoState : undefined };
-    });
+  /** Says a write failed. A pending Undo stays offered. */
+  const fail = (message: string) => setToast((current) => ({ message, undo: current?.undo }));
+
+  /** A write failed and said why, for the moment the step of Undo that asked for it reports. */
+  const rowFailed = useRef(false);
+  const rowFailure = () => {
+    rowFailed.current = true;
+    window.setTimeout(() => {
+      rowFailed.current = false;
+    }, 0);
+  };
 
   /**
    * Runs one structural write. A refusal leaves the plan as it was and says so. A thrown call may
-   * have reached Rock, so the plan reloads before the planner tries again.
+   * have reached Rock, so the plan reloads before the planner tries again. A row change of Bulk edit
+   * or of an undo step (`row`) reloads after a refusal too (issue 351), so the table shows what Rock holds.
+   * `unconfirmed` is a restore's: it can be sent again safely, so its Undo stays. An answer for a service
+   * that is no longer open is dropped.
    */
-  const write = async (work: () => Promise<{ status: string; error?: string }>, failText: string, restoring?: UndoState) => {
+  const write = async (
+    work: () => Promise<{ status: string; error?: string }>,
+    failText: string,
+    { row = false, unconfirmed }: { row?: boolean; unconfirmed?: () => void } = {},
+  ) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
     setBusy(true);
+    const channel = channelRef.current;
     try {
       const result = await work();
+      if (channelRef.current !== channel) return null;
       if (result.status !== 'saved') {
-        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`, { keepUndo: restoring });
+        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
+        rowFailure();
+        if (row) actions.refresh?.();
         return null;
       }
       return result;
     } catch {
-      fail(`${failText} It may not have saved. Reloading from Rock.`, { dropUndo: restoring });
+      if (channelRef.current !== channel) return null;
+      unconfirmed?.();
+      fail(`${failText} ${unconfirmed ? 'It could not be confirmed.' : 'It may not have saved.'} Reloading from Rock.`);
+      rowFailure();
       actions.refresh?.();
       return null;
     } finally {
@@ -608,12 +1000,152 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, blankActivity(plan, id))));
+    const made = blankActivity(plan, id);
+    noteAdded(id, made);
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
+    commands?.added(id);
     setExpanded((prev) => new Set(prev).add(id));
     pendingFocus.current = id;
     // Bulk edit has no side editor, so opening one there would surprise the planner on switching back.
     if (renderEditor && !bulkRef.current) setEditingId(id);
     actions?.refresh?.();
+  };
+
+  /**
+   * Keeps what an activity shows as it is taken out, values still on this device included, so bringing it back
+   * shows and saves all of them.
+   */
+  const keepRemoved = (snapshot: ActivitySnapshot, activity: PlanActivity) => {
+    visit.removed.set(snapshot, keptValues(activity, props.fieldSync?.getSnapshot(), plan));
+    // A restore that got no answer may have made this activity. Its step then knows it by this id, so it
+    // never makes a second one once this one has been taken out and brought back.
+    for (const { unanswered, before, from } of visit.restores.values()) {
+      if (unanswered && !before.has(activity.id) && activity.fields[TITLE_FIELD_KEY] === from.fields[TITLE_FIELD_KEY]) history.alias(history.resolve(from.id), activity.id);
+    }
+  };
+
+  /** Notes how an activity this visit puts in reads, so a step never takes out one someone else has worked on since. */
+  const noteAdded = (id: number, ...versions: PlanActivity[]) => visit.added.set(id, { versions, reloaded: false });
+  const untouched = (id: number) => {
+    const made = visit.added.get(id);
+    const activity = rowsRef.current.find((row) => row.id === id);
+    if (!made || !activity) return true;
+    const { fieldSync, columns, songs: named } = cells.current;
+    const snapshot = fieldSync?.getSnapshot() ?? { entries: new Map(), lastSavedAt: null, online: true };
+    return readsAsOneOf(activity, made.versions, { snapshot, columns, songs: named });
+  };
+
+  /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
+  const dropRow = async (id: number): Promise<ActivitySnapshot | null> => {
+    const activity = rowsRef.current.find((row) => row.id === id);
+    if (!activity) return null;
+    const result = await write(() => actions!.deleteActivity({ itemId: id }), `Could not take out "${label(activity)}".`, { row: true });
+    if (!result || !('restore' in result)) return null;
+    const snapshot = result.restore as ActivitySnapshot;
+    keepRemoved(snapshot, activity);
+    apply((prev) => prev.filter((row) => row.id !== id));
+    setEditingId((current) => (current === id ? null : current));
+    actions?.refresh?.();
+    return snapshot;
+  };
+
+  /** Puts a deleted activity back where it was. Its new id, or null when it did not go. */
+  const bringBack = async (snapshot: ActivitySnapshot): Promise<number | null> => {
+    const removed = visit.removed.get(snapshot);
+    if (!removed) return null;
+    const name = label(removed.activity);
+    // One key until the activity is back: sent again, it finds the activity the first call made. A call with no
+    // answer, or a Rock error, may still be writing, so nothing more is sent for a while.
+    const attempt = visit.restores.get(snapshot) ?? { key: newOpId(), heldUntil: 0, before: new Set(rowsRef.current.map((row) => row.id)), from: removed.activity };
+    visit.restores.set(snapshot, attempt);
+    if (Date.now() < attempt.heldUntil) {
+      rowFailure();
+      fail(`Still checking whether "${name}" came back. Try Undo again in a few seconds.`);
+      return null;
+    }
+    const hold = () => (attempt.heldUntil = Date.now() + RESTORE_HOLD_MS);
+    const result = await write(
+      async () => {
+        const answer = await actions!.restoreActivity({ snapshot, requestKey: attempt.key });
+        if (answer.status === 'failed' && answer.reason === 'rock-error') hold();
+        return answer;
+      },
+      `Could not bring back "${name}".`,
+      {
+        row: bulkRef.current,
+        unconfirmed: () => {
+          attempt.unanswered = true;
+          hold();
+        },
+      },
+    );
+    if (!result || !('itemId' in result)) return null;
+    visit.restores.delete(snapshot);
+    const id = result.itemId as number;
+    const restored = { ...removed.activity, id };
+    // It reads as it was, with or without the values still to be saved. What it read as before it was taken out
+    // still counts, for the steps behind this one that put those values back.
+    noteAdded(id, ...(visit.added.get(removed.activity.id)?.versions ?? []), restored, { ...restored, fields: { ...restored.fields, ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) } });
+    apply((prev) => {
+      if (has(prev, id)) return prev;
+      const after = snapshot.afterItemId;
+      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
+      const at = Math.min(Math.max(snapshot.position, 0), prev.length);
+      return [...prev.slice(0, at), restored, ...prev.slice(at)];
+    });
+    // What Rock did not hold yet is saved on the restored activity, by the field save.
+    for (const { field, value, base } of removed.unsaved) props.fieldSync?.edit(id, field, value, base);
+    if (focusRestored.current) pendingFocus.current = id;
+    actions?.refresh?.();
+    return id;
+  };
+  /** Adds an activity for Bulk edit: shown at once, with no side editor (B4, M2). Its id. */
+  const insertRow = async ({ afterItemId, title = NEW_ACTIVITY_TITLE, durationMinutes = NEW_ACTIVITY_MINUTES }: Parameters<BulkRowOperations['insertRow']>[0]) => {
+    const result = await write(() => actions!.addActivity({ afterItemId, title, durationMinutes }), 'Could not add an activity.', { row: true });
+    if (!result || !('itemId' in result)) return null;
+    const id = result.itemId as number;
+    const made = blankActivity(plan, id, title, durationMinutes);
+    noteAdded(id, made);
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, made)));
+    // Open on the Timeline, as an activity added there is.
+    setExpanded((prev) => new Set(prev).add(id));
+    actions?.refresh?.();
+    return id;
+  };
+
+  /** Moves an activity one place for Bulk edit (the menu's Move up and Move down, and each place of a drag). */
+  const moveRow = async ({ itemId, direction }: Parameters<BulkRowOperations['moveRow']>[0]) => {
+    const activity = rowsRef.current.find((row) => row.id === itemId);
+    const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
+    if (!activity || expectedNeighbour === undefined) return false;
+    const result = await write(() => actions!.moveActivity({ itemId, direction }), `Could not move "${label(activity)}".`, { row: true });
+    if (!result) return false;
+    apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
+    actions?.refresh?.();
+    return true;
+  };
+
+  // Row changes are applied long after the render that asked for them (a step of Undo): they use the latest render's functions.
+  const rowWork = useRef({ insertRow, moveRow, dropRow, bringBack, untouched });
+  rowWork.current = { insertRow, moveRow, dropRow, bringBack, untouched };
+  /** The typed row operations (issue 351): each wraps one structural action, on this visit's service only. */
+  const bulkRows = useMemo<BulkRowOperations | undefined>(() => {
+    if (!actions) return undefined;
+    const here = () => channelRef.current === visit.channelId;
+    return {
+      insertRow: async (input) => (here() ? rowWork.current.insertRow(input) : null),
+      moveRow: async (input) => here() && rowWork.current.moveRow(input),
+      deleteRow: async ({ itemId }) => (here() ? rowWork.current.dropRow(itemId) : null),
+      restoreRow: async ({ snapshot }) => (here() ? rowWork.current.bringBack(snapshot) : null),
+      refresh: () => actions.refresh?.(),
+      hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
+      neighbour: (itemId, direction) => neighbourId(rowsRef.current, itemId, direction),
+      untouched: (itemId) => rowWork.current.untouched(itemId),
+    };
+  }, [actions, visit]);
+  const commands = useMemo(() => (bulkRows ? createRowCommands(bulkRows, history) : null), [bulkRows, history]);
+  movedRef.current = (moves) => {
+    for (const move of moves) commands?.moved(move.id, move.direction, move.passed);
   };
 
   /** Every "Add activity" entry point (empty runsheet, end of the timeline) adds at the end. */
@@ -631,6 +1163,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         ? moveLocal(prev, activity.id, direction)
         : prev,
     );
+    if (expectedNeighbour !== undefined) commands?.moved(activity.id, direction, [expectedNeighbour]);
     pendingFocus.current = activity.id;
     actions?.refresh?.();
   };
@@ -642,7 +1175,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('itemId' in result)) return;
     const id = result.itemId as number;
-    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, { ...activity, id })), { copy: { id, of: activity.id } });
+    const copy = { ...activity, id };
+    noteAdded(id, copy);
+    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, activity.id, copy)), { copy: { id, of: activity.id } });
+    commands?.added(id);
     pendingFocus.current = id;
     setToast({ message: `"${label(activity)}" duplicated.` });
     actions?.refresh?.();
@@ -657,40 +1193,41 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     );
     if (!result || !('restore' in result)) return;
     const neighbour = index < 0 ? undefined : (rows[index + 1] ?? rows[index - 1]);
+    const snapshot = result.restore as ActivitySnapshot;
+    keepRemoved(snapshot, rowsRef.current.find((row) => row.id === activity.id) ?? activity);
     apply((prev) => prev.filter((row) => row.id !== activity.id));
     if (editingId === activity.id) setEditingId(null);
     pendingFocus.current = neighbour ? neighbour.id : null;
     focusEmpty.current = !neighbour;
-    setToast({
-      message: `"${label(activity)}" deleted.`,
-      undo: { snapshot: result.restore as ActivitySnapshot, activity },
-    });
+    setToast({ message: `"${label(activity)}" deleted.`, undo: commands?.removed(activity.id, snapshot) });
     actions?.refresh?.();
   };
 
-  const undo = async (state: UndoState) => {
+  /** Set while the delete toast's own Undo runs: its button goes, so focus lands on the activity it brings back. */
+  const focusRestored = useRef(false);
+  /** The delete toast's Undo runs that delete's own step of the history. */
+  const undo = async (step: HistoryStep) => {
     if (busyRef.current) return;
-    const result = await write(
-      () => actions!.restoreActivity({ snapshot: state.snapshot }),
-      `Could not bring back "${label(state.activity)}".`,
-      state,
-    );
-    if (!result || !('itemId' in result)) return;
-    setToast((current) => (current?.undo === state ? null : current));
-    const id = result.itemId as number;
-    const restored = { ...state.activity, id };
-    apply((prev) => {
-      if (has(prev, id)) return prev;
-      const after = state.snapshot.afterItemId;
-      if (after !== null && prev.some((row) => row.id === after)) return insertAfter(prev, after, restored);
-      const at = Math.min(Math.max(state.snapshot.position, 0), prev.length);
-      return [...prev.slice(0, at), restored, ...prev.slice(at)];
-    });
-    pendingFocus.current = id;
-    actions?.refresh?.();
+    focusRestored.current = true;
+    const walk = await history.undoStep(step);
+    focusRestored.current = false;
+    if (!walk || channelRef.current !== visit.channelId) return;
+    report(walk, 'undo');
+    if (walk.outcome === 'done') setToast((current) => (current?.undo === step ? null : current));
   };
 
   const editing = editorAllowed && editingId !== null && renderEditor ? shownRows.find((row) => row.id === editingId) : undefined;
+  // Issue 342 F3: the open editor is one history entry, so the phone's Back closes it over the view
+  // that opened it instead of leaving the page. Values in their typing pause are sent first.
+  const editingRowId = editing?.id;
+  useOverlayHistory(editing !== undefined, () => {
+    props.flushSaves?.();
+    setEditingId(null);
+    const opener = editorOpener.current;
+    editorOpener.current = null;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    else if (editingRowId !== undefined) rowRefs.current.get(editingRowId)?.focus({ preventScroll: true });
+  });
   const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
   const entitledNotes = notes;
   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
@@ -699,7 +1236,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // T21: key roles are plain text while reading a running service.
     canEdit: plan.canEdit && !readFirst,
     offline,
-    campus: campusName,
+    // A Global runsheet serves every campus, so its notes name none. Its clock is the viewer's.
+    campus: globalTime ? undefined : campusName,
     rosterUrl: plan.rosterUrl,
     onChangeRole: props.onChangeRole,
     roleOptions: props.roleOptions,
@@ -726,7 +1264,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const toastEl = toast ? (
     <Toast
       action={
-        toast.undo ? (
+        toast.undo && history.holds(toast.undo) ? (
           <button
             type="button"
             className="v3-ws-toast-act"
@@ -783,8 +1321,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         }))
       : null;
 
-  // T21: the workspace bar (13.3). Planners only; never for volunteers or view-only people.
-  const barState: WorkspaceBarState | null = !planner ? null : readFirst ? 'read' : reorder.active ? 'reorder' : running && live?.editing ? 'live-edit' : 'edit';
+  // T21: the workspace bar (13.3). Planners get the full bar; view-only people only the Timeline / Table switch (#305).
+  const viewerSwitch = viewer && props.renderBulk !== undefined && props.onLayoutChange !== undefined;
+  const compareToggles = Boolean(compare && compare.toggles.length > 0);
+  // Issue 330: the right column's details toggle ends the second bar from 1180, while the column is there to
+  // hide: not in compare, Bulk edit or while the activity editor holds that column (an empty runsheet keeps it).
+  const filledRoles = plan.keyRoles.filter(isRoleFilled).length;
+  const details =
+    !comparing && !bulk && !editing ? (
+      <DetailsToggle collapsed={sideCollapsed} filled={filledRoles} total={plan.keyRoles.length} onToggle={() => setSideCollapsed(!sideCollapsed)} />
+    ) : undefined;
+  const barState: WorkspaceBarState | null = !planner ? (viewerSwitch || compareToggles || details ? 'view' : null) : readFirst ? 'read' : reorder.active ? 'reorder' : 'edit';
   const reorderBar: ReorderBarProps | undefined = reorder.active
     ? {
         moved: reorder.moves,
@@ -807,24 +1354,28 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     barState === 'read' && readingBelow ? <ReadingRow presence={props.presence} onEdit={startEditing} toggleRef={readingToggleRef} /> : null;
   const layoutSwitch = props.renderBulk && props.onLayoutChange ? changeLayout : undefined;
   const bar =
-    barState && (barState !== 'edit' || layoutSwitch || props.presence) && (barState !== 'read' || readingInHeader) ? (
+    barState && (barState !== 'edit' || layoutSwitch || props.presence || compareToggles || details || historyShown) && (barState !== 'read' || readingInHeader) ? (
       <WorkspaceBar
         state={barState}
         reorder={reorderBar}
         presence={props.presence}
         layout={bulk ? 'bulk' : 'timeline'}
+        tools={historyShown ? <BulkBarTools undo={tableUndo} tools={bulk ? tools : null} label={bulk ? 'Table tools' : 'Undo and redo'} /> : undefined}
+        formatting={bulk && historyShown && tools?.formatting === true}
+        zoom={bulk && !comparing ? <ZoomPills store={zoom} /> : undefined}
         onLayoutChange={layoutSwitch}
-        onCompare={layoutSwitch ? props.onCompare : undefined}
+        compare={compare}
         onEdit={startEditing}
         onFinish={finishEditing}
         toggleRef={toggleRef}
+        details={details}
       />
     ) : null;
 
   // 14.21 T5: a planner reading a running service also finds Edit first in the More menu, at every width.
   // 14.5: Reorder activities, after Export PDF. Planners with editing on, when there is something to reorder.
   const reorderItem: MenuItem | null =
-    canEdit && !bulk && !reorder.active && rows.length > 1
+    canEdit && !bulk && !comparing && !reorder.active && rows.length > 1
       ? { id: 'reorder', label: 'Reorder activities', icon: <ArrowsUpDownIcon aria-hidden="true" className="v3-ic" />, onSelect: () => reorder.start() }
       : null;
   const menuBase = props.moreItems ?? [];
@@ -845,7 +1396,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       data-landscape={viewport.landscape || undefined}
     >
       <div className={tab ? 'v3-svc-bar v3-ws-tab' : 'v3-svc-bar'}>
-        {tab ? null : <BackLink href={props.backHref} />}
+        {tab ? null : <BackLink href={props.backHref} channelId={plan.channelId} />}
         <div className="v3-svc-ttl">
           <h1>
             {choices && campusName ? (
@@ -861,6 +1412,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <div className="v3-svc-tools">
           {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
           {bar}
+          {rsvpHref ? <RsvpCheckInLink href={rsvpHref} className="v3-door-head" /> : null}
           {props.headerTools}
           {moreItems && moreItems.length > 0 ? (
             <Menu
@@ -876,23 +1428,97 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           {reorder.overCancel ? RELEASE_TO_CANCEL : DROP_TO_CANCEL}
         </div>
       ) : null}
-      {planner ? <LiveRegion>{announcement}</LiveRegion> : null}
+      {planner || historyShown ? <LiveRegion>{announcement}</LiveRegion> : null}
     </header>
   );
+
+  // Issue 303 (Rico's compare R4): compare under the same header and bar, the whole run of each
+  // service toggled on, in place of the timeline or the grid. Only the header stays fixed.
+  if (comparing && compare) {
+    // Rico (compare R5): a compared service opens in the app, at the activity whose time was tapped,
+    // after values still in their typing pause are sent. Issue 342: a time in this service's own column
+    // opens that activity's editor over compare where editing is on, so Close and Done come back to the
+    // same table at the same scroll. Otherwise leaving compare is a history step (issue 330) that
+    // remembers this compare, so Back (the arrow or the browser's) returns to it.
+    const openService: OpenService = (id, activityId, from) => {
+      if (id === plan.channelId && activityId !== undefined && editorAllowed && renderEditor) {
+        editorOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        setEditingId(activityId);
+        return;
+      }
+      const others = compare.slots.filter((slot) => slot.service.channelId !== plan.channelId).map((slot) => slot.service);
+      const key = rememberCompare({
+        from: plan.channelId,
+        to: id,
+        with: others,
+        scrollY: window.scrollY,
+        at: activityId !== undefined ? { channelId: id, activityId, title: from?.title ?? '' } : undefined,
+        control: from?.control,
+        selfName: compactTime(compare.self.time) || compare.self.title,
+        otherNames: others.map((service) => compactName(service, compare.self)),
+      });
+      if (id === plan.channelId) {
+        if (key) stepToOwnTimeline(key);
+        if (activityId !== undefined && !bulk) revealId.current = activityId;
+        compare.clear();
+        return;
+      }
+      props.flushSaves?.();
+      const href = key ? withParam(serviceHref(id, activityId), BACK_PARAM, key) : serviceHref(id, activityId);
+      if (props.navigate) props.navigate(href);
+      else window.location.assign(href);
+    };
+    return (
+      <div className="v3-ws v3-ws-cmp" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
+        {header}
+        <section className="v3-ws-cmp-body" aria-label="Compare" tabIndex={-1}>
+          <CompareTable
+            slots={compare.slots}
+            self={compare.self}
+            viewId={viewId}
+            songTitle={compare.songTitle}
+            onOpen={openService}
+            onRetry={compare.retry}
+            editable={plan.canEdit}
+            here={here}
+          />
+        </section>
+        <LiveRegion>{returnSay}</LiveRegion>
+        <ViewSelector value={viewId} onChange={changeView} />
+        <TypeControls surface="grid" />
+        {toastEl}
+        {editing && renderEditor ? (
+          <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
+            <HistoryContext.Provider value={history}>
+              {renderEditor(editing, () => {
+                setEditingId(null);
+                const opener = editorOpener.current;
+                editorOpener.current = null;
+                if (opener?.isConnected) opener.focus({ preventScroll: true });
+              })}
+            </HistoryContext.Provider>
+          </aside>
+        ) : null}
+      </div>
+    );
+  }
 
   // T11: bulk edit under the same header. T22: on every width, with the same View button and team
   // selection as the timeline (13.6) and the campus time row of a running service (13.5).
   // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
-  if (bulk && props.renderBulk) {
+  // #305: a viewer on an empty runsheet gets the empty state below, not an empty table.
+  if (bulk && props.renderBulk && !(viewer && rows.length === 0)) {
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
+        <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
         <BulkGridContext.Provider value={gridContext}>
-          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy })}
+          {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
+        <TypeControls surface="grid" />
         {toastEl}
       </div>
     );
@@ -903,15 +1529,23 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-ws">
         {header}
         {readingRow}
-        <div className="v3-ws-page">
+        {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
+        <div className="v3-svc-body v3-ws-body">
+          <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <div className="v3-ws-inline">
+            <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            {entitledNotes ? (
+              <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
+            ) : null}
+          </div>
           <div className="v3-ws-empty">
-            <p className="v3-ws-empty-t">This runsheet has no activities yet.</p>
+            <p className="v3-ws-empty-t">No activities yet</p>
             <p>
               {canEdit
                 ? 'Add the first activity, or start again from a template.'
                 : readFirst
                   ? 'Turn on Edit to add the first activity.'
-                  : 'The planner has not added the service flow yet.'}
+                  : 'Nothing has been added to this runsheet yet.'}
             </p>
             {canEdit ? (
               <Button
@@ -926,6 +1560,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </Button>
             ) : null}
           </div>
+          </section>
+          <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
+            <KeyRolesSection {...roleProps} />
+            {entitledNotes ? <PreacherNotesSection {...noteProps} notes={entitledNotes} /> : null}
+          </aside>
         </div>
         {toastEl}
       </div>
@@ -940,7 +1579,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const open = expanded.has(activity.id);
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
-    const plainTitle = activity.titleText ? activity.titleText : <span className="v3-muted">Untitled activity</span>;
+    const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
     // T12: "<name> is editing" beside the title of an activity someone else has open.
     const editor = editingBy?.[activity.id];
     const title = editor ? (
@@ -970,7 +1609,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           if (el) rowRefs.current.set(activity.id, el);
           else rowRefs.current.delete(activity.id);
         }}
-        start={formatClock(reorder.previewStart(activity.id) ?? activity.plannedStartMinutes)}
+        start={formatClock((reorder.previewStart(activity.id) ?? activity.plannedStartMinutes) + shift)}
         duration={formatDuration(activity.durationMinutes)}
         title={
           open && change ? (
@@ -983,6 +1622,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           )
         }
         people={names.length > 0 ? names.join(', ') : undefined}
+        wideSub={activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
+        notes={<NotesCell activity={activity} view={view} />}
         sub={
           line?.kind === 'team' ? (
             <span className="v3-ws-lens">
@@ -1045,18 +1686,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         >
           {hideEarlier ? <ChevronRightIcon aria-hidden="true" className="v3-ic-s" /> : <ChevronDownIcon aria-hidden="true" className="v3-ic-s" />}
           <span>
-            <b>Earlier</b> · {earlierSummary(earlier)}
+            <b>Earlier</b> ·{' '}
+            {earlierSummary(
+              shift ? earlier.map((a) => ({ plannedStartMinutes: a.plannedStartMinutes + shift, plannedEndMinutes: a.plannedEndMinutes + shift })) : earlier,
+            )}
           </span>
           <span className="v3-ws-tog">{hideEarlier ? 'Show' : 'Hide'}</span>
         </button>
       </li>
     ) : null;
 
+  const showTip = hint.tip && canEdit && !reorder.active;
+  const nowShown = Boolean(clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd);
+  // Before the service, the campus time and the first-use tip share one row above the list (Dec 2026
+  // prototype). The tip never shows while the service runs, so the time line keeps its place then.
+  const tipWithTime = showTip && nowShown && elapsed === 0 && clock ? formatClock(Math.floor(clock.minutes + shift)) : null;
   const nowLine =
-    clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd ? (
+    clock && nowShown && !tipWithTime ? (
       <li className="v3-ws-now" ref={nowRef} data-flip="now">
         <ClockIcon aria-hidden="true" className="v3-ic-s" />
-        <span>{campusTimeLine(clock.minutes, campusName ?? '', elapsed)}</span>
+        <span>{campusTimeLine(clock.minutes + shift, campusName ?? '', elapsed)}</span>
       </li>
     ) : null;
 
@@ -1067,7 +1716,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-svc-body v3-ws-body">
         <section className="v3-tl v3-ws-tl" aria-label="Timeline">
           <div className="v3-ws-inline">
-            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
               <PreacherNotesDisclosure
                 {...noteProps}
@@ -1078,15 +1727,35 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             ) : null}
           </div>
           {changes ? <ChangeBar changes={changes} /> : null}
-          {hint.tip && canEdit && !reorder.active ? (
-            <div className="v3-ws-tip" role="note">
-              <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />
-              <span>{HINT_TIPS.activities}</span>
+          {showTip ? (
+            <div className="v3-ws-tip" role="note" data-time={tipWithTime ? '' : undefined}>
+              {tipWithTime ? <ClockIcon aria-hidden="true" className="v3-ic-s" /> : <ArrowsRightLeftIcon aria-hidden="true" className="v3-ic" />}
+              <span>
+                {tipWithTime ? (
+                  <span className="v3-ws-tip-now">
+                    <b>{tipWithTime}</b>
+                    {campusName ? ` ${campusName} time` : ''} ·{' '}
+                  </span>
+                ) : null}
+                <span>{HINT_TIPS.activities}</span>
+              </span>
               <button type="button" className="v3-ws-tip-ok" onClick={hint.dismiss}>
                 Got it
               </button>
             </div>
           ) : null}
+          {globalTime?.strip ? (
+            <p className="v3-ws-now v3-ws-tz">
+              <ClockIcon aria-hidden="true" className="v3-ic-s" />
+              <span>{globalTime.strip}</span>
+            </p>
+          ) : null}
+          {/* Issue 330: the wide rows' column names, sticky under the header; hidden from assistive tech. */}
+          <div className="v3-ws-cols" aria-hidden="true">
+            <span>Time</span>
+            <span>Activity</span>
+            <span>{notesColumnLabel(view)}</span>
+          </div>
           <ul className="v3-ws-list" aria-label="Service flow" ref={listRef} data-reordering={reorder.active || undefined} data-dragging={reorder.dragging || undefined}>
             {earlierHeader}
             {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}
@@ -1100,15 +1769,17 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
               </Button>
             </div>
           ) : null}
-          <p className="v3-ws-end">Planned end {formatClock(plannedEnd)}</p>
+          <p className="v3-ws-end">Planned end {globalTime ? formatFavorMinutes(plannedEnd + shift) : formatClock(plannedEnd)}</p>
         </section>
 
         {editing && renderEditor ? (
           <aside className="v3-svc-side v3-ws-editor" aria-label="Edit activity">
-            {renderEditor(editing, () => {
-              setEditingId(null);
-              rowRefs.current.get(editing.id)?.focus();
-            })}
+            <HistoryContext.Provider value={history}>
+              {renderEditor(editing, () => {
+                setEditingId(null);
+                rowRefs.current.get(editing.id)?.focus();
+              })}
+            </HistoryContext.Provider>
           </aside>
         ) : (
           <aside className="v3-svc-side v3-ws-side" aria-label="Service context">
@@ -1120,6 +1791,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       </div>
 
       <ViewSelector value={viewId} onChange={changeView} />
+      <TypeControls />
 
       <Dialog
         open={confirmDelete !== null}
@@ -1143,7 +1815,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
             <p>
               <b>{label(confirmDelete)}</b>, {formatDuration(confirmDelete.durationMinutes)}.
               {rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
-                ? ` Activities after it move ${formatDuration(confirmDelete.durationMinutes)} earlier.`
+                ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
                 : ''}
             </p>
             <p className="v3-muted v3-ws-after">You can bring it back from version history.</p>

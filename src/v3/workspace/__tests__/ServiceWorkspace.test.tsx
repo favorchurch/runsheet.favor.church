@@ -6,6 +6,7 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
+import { globalViewerTime } from '../globalTime';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
 
@@ -18,6 +19,14 @@ afterEach(() => {
 });
 
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
+
+/** The delete toast's own Undo: the workspace bar has one too (issue 307). */
+const queryToastUndo = () => screen.queryAllByRole('button', { name: 'Undo' }).find((button) => button.closest('.v3-toast')) ?? null;
+const toastUndo = () => {
+  const button = queryToastUndo();
+  if (!button) throw new Error('No Undo on the toast.');
+  return button;
+};
 
 function setup(props: Partial<ServiceWorkspaceProps> & { plan?: ServicePlan } = {}) {
   const plan = props.plan ?? fixturePlan({ canEdit: true });
@@ -47,6 +56,19 @@ async function openActivityMenu(title: string) {
   fireEvent.click(screen.getByRole('button', { name: `More actions for ${title}` }));
   return screen.getByRole('menu', { name: `More actions for ${title}` });
 }
+
+describe('read-only table for view-only people (#305)', () => {
+  it('asks any grid it is given to render read-only for a viewer, and editable for an editor', () => {
+    const renderBulk = jest.fn(() => <p>grid</p>);
+    const { unmount } = setup({ plan: fixturePlan({ canEdit: false }), layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
+    expect(screen.getByText('grid')).toBeInTheDocument();
+    expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: true }));
+    unmount();
+    renderBulk.mockClear();
+    setup({ layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
+    expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: false }));
+  });
+});
 
 describe('timeline content', () => {
   it('shows start, duration, title, people and one line under each collapsed activity', () => {
@@ -239,9 +261,9 @@ describe('planner controls', () => {
     expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
     expect(rowButton('Sermon')).toHaveFocus();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('Just A Minute'));
-    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: ACT.mc2, position: 9 }) });
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: ACT.mc2, position: 9 }), requestKey: expect.any(String) });
     expect(titles().indexOf('Just A Minute')).toBe(titles().indexOf('MC2') + 1);
     expect(rowButton('Sermon')).toHaveTextContent('9:44 AM');
   });
@@ -253,12 +275,12 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Runsheet Huddle'));
     fireEvent.click(within(await openActivityMenu('Runsheet Huddle')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    expect(await screen.findByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No activities yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toEqual(['Runsheet Huddle']));
-    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: null, position: 0 }) });
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: null, position: 0 }), requestKey: expect.any(String) });
+    expect(queryToastUndo()).toBeNull();
   });
 
   it('holds Undo while another change is saving instead of dropping it', async () => {
@@ -268,7 +290,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Just A Minute'));
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    const undo = await screen.findByRole('button', { name: 'Undo' });
+    const undo = await waitFor(toastUndo);
 
     let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
     (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
@@ -299,7 +321,7 @@ describe('planner controls', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     expect(await screen.findByText('Could not delete "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
     expect(titles()).toContain('MC1');
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(queryToastUndo()).toBeNull();
     expect(actions.refresh).not.toHaveBeenCalled();
   });
 
@@ -311,13 +333,19 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    fireEvent.click(await waitFor(toastUndo));
     expect(await screen.findByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
     expect(titles()).not.toContain('MC1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    // Past the wait a Rock error puts on the next try.
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 11_000);
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('MC1'));
     expect(actions.restoreActivity).toHaveBeenCalledTimes(2);
+    // The same key again, so Rock finishes whatever the refused call left behind.
+    const [first, second] = (actions.restoreActivity as jest.Mock).mock.calls.map(([input]) => input.requestKey);
+    expect(first).toEqual(expect.any(String));
+    expect(second).toBe(first);
   });
 
   it('keeps Undo when another change fails while it is offered', async () => {
@@ -328,11 +356,11 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Just A Minute'));
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(toastUndo);
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
     expect(await screen.findByText('Could not move "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('Just A Minute'));
   });
 
@@ -348,7 +376,7 @@ describe('planner controls', () => {
     expect(titles()).not.toContain('New activity');
   });
 
-  it('drops Undo when bringing the activity back is cut off, since it may already be back', async () => {
+  it('keeps Undo when bringing the activity back is cut off, and sends nothing more for a while', async () => {
     const plan = fixturePlan({ canEdit: true });
     const actions = spyActions(plan);
     (actions.restoreActivity as jest.Mock).mockRejectedValueOnce(new Error('network'));
@@ -356,9 +384,12 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Could not bring back "MC1". It may not have saved. Reloading from Rock.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    fireEvent.click(await waitFor(toastUndo));
+    expect(await screen.findByText('Could not bring back "MC1". It could not be confirmed. Reloading from Rock.')).toBeInTheDocument();
+    await waitFor(() => expect(toastUndo()).toBeEnabled());
+    fireEvent.click(toastUndo());
+    expect(await screen.findByText('Still checking whether "MC1" came back. Try Undo again in a few seconds.')).toBeInTheDocument();
+    expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -403,7 +434,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Sermon'));
     fireEvent.click(within(await openActivityMenu('Sermon')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    fireEvent.click(await waitFor(toastUndo));
     await waitFor(() => expect(titles()[2]).toBe('Sermon'));
     expect(titles().filter((t) => t === 'Sermon')).toHaveLength(1);
   });
@@ -475,20 +506,23 @@ describe('planner controls', () => {
       fireEvent.click(rowButton('MC1'));
       fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-      const undo = await screen.findByRole('button', { name: 'Undo' });
+      const undo = await waitFor(toastUndo);
 
       act(() => {
         jest.advanceTimersByTime(9_000);
       });
-      fireEvent.click(undo);
+      // The delete's step of the history starts on the next tick, before any timer can run.
+      await act(async () => {
+        fireEvent.click(undo);
+      });
       act(() => {
         jest.advanceTimersByTime(5_000);
       });
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+      expect(toastUndo()).toBeDisabled();
 
       await act(async () => releaseRestore({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
       expect(screen.getByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+      expect(toastUndo()).toBeEnabled();
     } finally {
       jest.useRealTimers();
     }
@@ -602,17 +636,17 @@ describe('team views', () => {
 describe('key roles', () => {
   const side = () => screen.getByRole('complementary', { name: 'Service context' });
 
-  it('shows Rock-linked roles with pickers for editors online', () => {
+  it('shows Rock-linked roles with pickers for editors online', async () => {
     const onChangeRole = jest.fn();
     setup({ roleOptions: ROLE_OPTIONS, onChangeRole });
     const roles = within(side()).getByRole('region', { name: 'Key roles' });
     expect(roles).toHaveTextContent('Key roles 8 of 10 filled');
     expect(roles).toHaveTextContent('From Rock roster');
     fireEvent.click(within(roles).getByRole('button', { name: 'Security Lead: Unfilled. Change' }));
-    const menu = screen.getByRole('menu', { name: 'Security Lead: Unfilled. Change' });
-    expect(menu).toHaveTextContent('Members of this role in Rock. Saved to the Rock roster.');
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Liza Ramos' }));
-    expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos');
+    const picker = screen.getByRole('dialog', { name: 'Security Lead' });
+    expect(picker).toHaveTextContent('Each change saves to the Rock roster.');
+    fireEvent.click(await within(picker).findByRole('button', { name: 'Liza Ramos' }));
+    await waitFor(() => expect(onChangeRole).toHaveBeenCalledWith('Security Lead', 'Liza Ramos'));
   });
 
   it('links "From Rock roster" and each role to Rock in a new tab', () => {
@@ -686,6 +720,38 @@ describe('key roles', () => {
   });
 });
 
+describe('key roles on a Global runsheet', () => {
+  const side = () => screen.getByRole('complementary', { name: 'Service context' });
+  const unlinked = () => fixturePlan({ canEdit: false, roles: 'not-linked' });
+
+  /** The Timeline note starts with its sentence and names no campus. */
+  function expectNoCampusNote(scope: HTMLElement) {
+    const note = within(scope).getByText(/not linked to the Rock roster yet/);
+    expect(note.textContent).toMatch(/^These roles are not linked to the Rock roster yet\. Names here are typed on the runsheet/);
+  }
+
+  /** Opens the Key roles disclosure (under 1180) and returns it. */
+  function openDisclosure() {
+    fireEvent.click(screen.getByRole('button', { name: /^Key roles/ }));
+    return screen.getByRole('button', { name: /^Key roles/ }).closest('.v3-ws-disc') as HTMLElement;
+  }
+
+  it.each([
+    ['Brisbane', 'BNE'],
+    ['Manila', 'MNL'],
+  ] as const)('names no campus in the Timeline note for a %s viewer, in the section and the disclosure', (_name, viewer) => {
+    setup({ plan: unlinked(), globalTime: globalViewerTime('2026-12-13', 9 * 60, viewer) });
+    expectNoCampusNote(within(side()).getByRole('region', { name: 'Key roles' }));
+    expectNoCampusNote(openDisclosure());
+  });
+
+  it('keeps the campus in the Timeline note on a Brisbane runsheet, in the section and the disclosure', () => {
+    setup({ plan: unlinked(), campus: 'Brisbane' });
+    expect(within(side()).getByRole('region', { name: 'Key roles' })).toHaveTextContent('Brisbane roles are not linked to the Rock roster yet.');
+    expect(openDisclosure()).toHaveTextContent('Brisbane roles are not linked to the Rock roster yet.');
+  });
+});
+
 describe('preacher notes', () => {
   it('shows restricted notes to entitled people in the context column and as a disclosure', () => {
     setup();
@@ -751,7 +817,7 @@ describe('header and states', () => {
 
   it('shows the empty runsheet with Add activity for planners only', async () => {
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }) });
-    expect(screen.getByText('This runsheet has no activities yet.')).toBeInTheDocument();
+    expect(screen.getByText('No activities yet')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     await waitFor(() => expect(titles()).toEqual(['New activity']));
@@ -767,7 +833,7 @@ describe('header and states', () => {
 
   it('tells viewers an empty runsheet has no flow yet, with no Add activity', () => {
     setup({ plan: fixturePlan({ canEdit: false, empty: true }) });
-    expect(screen.getByText('The planner has not added the service flow yet.')).toBeInTheDocument();
+    expect(screen.getByText('Nothing has been added to this runsheet yet.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
   });
 });
@@ -921,7 +987,7 @@ describe('editing props', () => {
     );
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
     // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
-    expect(screen.queryByText('This runsheet has no activities yet.')).not.toBeInTheDocument();
+    expect(screen.queryByText('No activities yet')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Grid of 0' }));
     await waitFor(() => expect(actions!.addActivity).toHaveBeenCalledWith({ afterItemId: null, title: 'New activity', durationMinutes: 5 }));
     expect(await screen.findByRole('button', { name: 'Grid of 1' })).toBeInTheDocument();

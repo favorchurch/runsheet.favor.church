@@ -44,7 +44,48 @@ export interface WorkspaceActions {
   moveActivity(input: { itemId: number; direction: MoveDirection }): Promise<ActivityActionResult>;
   duplicateActivity(input: { itemId: number }): Promise<ActivityActionResult>;
   deleteActivity(input: { itemId: number }): Promise<DeleteActivityResult>;
-  restoreActivity(input: { snapshot: ActivitySnapshot }): Promise<ActivityActionResult>;
+  /** A repeated `requestKey` answers with the activity the first call made, so a call with no answer can be sent again. */
+  restoreActivity(input: { snapshot: ActivitySnapshot; requestKey?: string }): Promise<ActivityActionResult>;
   /** Reloads the plan from Rock after a structural change landed. */
   refresh?(): void;
+}
+
+/**
+ * The row changes Bulk edit makes (issue 351 M2, M6, R1), as the workspace runs them: each wraps one of the
+ * WorkspaceActions above, shows the existing failure message when Rock refuses or the call fails, and then
+ * reloads the plan. Each resolves null or false when nothing changed, also while another structural write
+ * is still running. The grid records every one as a table step (B4).
+ */
+export interface BulkRowOperations {
+  /** Adds an activity after another, or first (null), with the new activity's title and minutes by default. Its id. */
+  insertRow(input: { afterItemId: number | null; title?: string; durationMinutes?: number }): Promise<number | null>;
+  /** Moves an activity one place up or down. Whether it moved. */
+  moveRow(input: { itemId: number; direction: MoveDirection }): Promise<boolean>;
+  /** Takes an activity out. What brings it back where it was. */
+  deleteRow(input: { itemId: number }): Promise<ActivitySnapshot | null>;
+  /** Brings back an activity taken out by deleteRow, under a new id. Its new id. */
+  restoreRow(input: { snapshot: ActivitySnapshot }): Promise<number | null>;
+  /** Reloads the plan from Rock. */
+  refresh(): void;
+  /** Whether the plan holds this activity now: a step on one that is gone can no longer be applied. */
+  hasRow(itemId: number): boolean;
+  /** The activity directly above or below this one now: a move is taken back only while it has not moved again. */
+  neighbour(itemId: number, direction: MoveDirection): number | undefined;
+  /**
+   * False when an activity this visit put in reads differently now: someone else has worked on it, so a step
+   * does not take it out.
+   */
+  untouched?(itemId: number): boolean;
+}
+
+/** What the workspace hands the bulk grid it renders. */
+export interface BulkControls {
+  /** Adds an activity at the end (the grid's Add activity). */
+  addActivity: () => void;
+  /** A structural write is running. */
+  busy: boolean;
+  /** View-only people: no tools, no cell menu, no row actions (S3). */
+  readOnly: boolean;
+  /** The row changes, for editors on a plan with structural actions. */
+  rows?: BulkRowOperations;
 }

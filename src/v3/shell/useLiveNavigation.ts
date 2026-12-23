@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
-import { runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
+import { discoverNav, runsheetNav, type ReadLiveNav, type RunsheetNav } from './liveNavigation';
 
 const DISCOVERY_MS = 120_000;
 const SERVICE_DAY_REFRESH_MS = 15_000;
@@ -36,16 +36,18 @@ export function useLiveNavigation(
   campus: RunsheetCampusCode | null,
   selectedId?: number,
   pathname?: string | null,
+  discover = false,
 ): RunsheetNav | null {
-  const [read, setRead] = useState<{ campus: RunsheetCampusCode; selectedId: number; services: TodayService[] } | null>(null);
+  const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
   const [now, setNow] = useState(() => new Date());
 
-  useEffect(() => setRead(null), [campus, selectedId]);
+  // The read is the campus's services, which answers a selected service and discovery alike: only a
+  // change of campus invalidates it, so moving between a service and a list page never hides the tab.
+  useEffect(() => setRead(null), [campus]);
 
   useEffect(() => {
-    if (!readServices || !campus || selectedId === undefined) return;
+    if (!readServices || !campus || (selectedId === undefined && !discover)) return;
     const scopeCampus = campus;
-    const scopeSelectedId = selectedId;
     const readForCampus = () => readServices(scopeCampus);
     let current = true;
     let pending = false;
@@ -65,7 +67,7 @@ export function useLiveNavigation(
         if (!canRead() || requestGeneration !== generation) return;
         const checkedAt = new Date();
         setNow(checkedAt);
-        setRead({ campus: scopeCampus, selectedId: scopeSelectedId, services });
+        setRead({ campus: scopeCampus, services });
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
         schedule(nextRefresh(services, checkedAt));
@@ -105,12 +107,12 @@ export function useLiveNavigation(
       window.removeEventListener('offline', onOffline);
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [readServices, campus, selectedId, pathname]);
+  }, [readServices, campus, selectedId, pathname, discover]);
 
   // The last verified window still expires on the local clock even while a refresh is pending.
   // Keep its timer independent of network requests and tick immediately when returning to the tab.
   useEffect(() => {
-    if (!readServices || !read || read.campus !== campus || read.selectedId !== selectedId || !read.services.length) return;
+    if (!readServices || !read || read.campus !== campus || !read.services.length) return;
     const { services } = read;
     let timer: number | undefined;
     function tick() {
@@ -131,6 +133,7 @@ export function useLiveNavigation(
     };
   }, [read, readServices, campus, selectedId]);
 
-  const current = read?.campus === campus && read.selectedId === selectedId ? read.services : [];
+  const current = read?.campus === campus ? read.services : [];
+  if (selectedId === undefined && discover) return discoverNav(current, now);
   return runsheetNav(selectedId, current, now);
 }

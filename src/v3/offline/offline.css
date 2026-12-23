@@ -27,6 +27,7 @@
   flex: none;
 }
 .v3 .v3-off-strip-alert {
+  flex-wrap: wrap;
   background: var(--off-bad-soft);
   color: var(--off-ink);
   border-bottom: 1px solid var(--off-bad);
@@ -35,7 +36,7 @@
   color: var(--off-bad);
 }
 .v3 .v3-off-strip-t {
-  flex: 1;
+  flex: 1 1 calc(var(--s4) * 16);
   min-width: 0;
 }
 .v3 .v3-off-strip-act {

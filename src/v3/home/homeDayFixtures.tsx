@@ -1,6 +1,7 @@
 'use client';
 
 import type { HomeCue, HomeDay, HomeServiceCard } from '@/lib/v3/home/nextServiceDay';
+import type { TodayService } from '@/v3/runsheet-tab/schedule';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/roster/roster.css';
@@ -68,50 +69,64 @@ function day(cards: HomeServiceCard[], venue = 'Crowne'): HomeDay {
 }
 
 const TYPICAL = day([
-  card(5101, '10 AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
-  card(5102, '4 PM', 'Crowne · Sunday service', {
+  card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
+  card(5102, '4PM', 'Crowne · Sunday service', {
     serving: { role: 'Troubleshooters' },
     rundown: { state: 'ready', cues: cues(16, SERVICE, 200) },
   }),
 ]);
 
 const LONG_DAY = day([
-  card(5101, '10 AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, LONG, 100) } }),
-  card(5102, '4 PM', 'Crowne · Sunday service', {
+  card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, LONG, 100) } }),
+  card(5102, '4PM', 'Crowne · Sunday service', {
     serving: { role: 'Troubleshooters' },
     rundown: { state: 'ready', cues: cues(16, LONG, 300) },
   }),
 ]);
 
 const BLANK = day([
-  card(5101, '10 AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
-  card(5102, '4 PM', 'Crowne · Sunday service', { serving: { role: 'Troubleshooters' }, rundown: { state: 'empty' } }),
+  card(5101, '10AM', 'Crowne · Sunday service', { rundown: { state: 'ready', cues: cues(10, SERVICE, 100) } }),
+  card(5102, '4PM', 'Crowne · Sunday service', { serving: { role: 'Troubleshooters' }, rundown: { state: 'empty' } }),
 ]);
 
 const MIXED = day(
   [
-    card(5201, '9 AM', 'Crowne · Sunday service', {
+    card(5201, '9AM', 'Crowne · Sunday service', {
       serving: { role: '' },
       rundown: {
         state: 'ready',
         cues: SERVICE.map(([, title], i) => ({ id: 400 + i, title, time: null })),
       },
     }),
-    card(5202, '11:30 AM', 'Metrotent · Sunday service', { rundown: { state: 'error' } }),
-    card(5203, '6 PM', 'Metrotent · Youth', { rundown: { state: 'ready', cues: cues(18, SERVICE.slice(0, 3), 500) } }),
+    card(5202, '11:30AM', 'Metrotent · Sunday service', { rundown: { state: 'error' } }),
+    card(5203, '6PM', 'Metrotent · Youth', { rundown: { state: 'ready', cues: cues(18, SERVICE.slice(0, 3), 500) } }),
   ],
   '',
 );
 
-function Frame({ day: value }: { day: HomeDay }) {
+/** The 10 AM service is running now, whenever the fixture opens (a full-day window on Manila's today). */
+const liveReader = async (): Promise<TodayService[]> => [
+  {
+    id: 5101,
+    name: 'MNL 10 AM',
+    title: 'Sunday Service',
+    dateKey: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila' }).format(new Date()),
+    timeZone: 'Asia/Manila',
+    campusName: 'Manila',
+    window: { start: 0, end: 24 * 60 },
+  } as TodayService,
+];
+
+function Frame({ day: value, live = false }: { day: HomeDay; live?: boolean }) {
   return (
-    <AppShell user={USER} rosterCount={1} current="home">
-      <HomeDayScreen day={value} onReload={() => undefined} />
+    <AppShell user={USER} rosterCount={1} current="home" readLiveNav={live ? liveReader : undefined}>
+      <HomeDayScreen day={value} onReload={() => undefined} campus={live ? 'MNL' : null} />
     </AppShell>
   );
 }
 
 export const HomeDayTypical = () => <Frame day={TYPICAL} />;
+export const HomeDayLive = () => <Frame day={TYPICAL} live />;
 export const HomeDayLong = () => <Frame day={LONG_DAY} />;
 export const HomeDayBlank = () => <Frame day={BLANK} />;
 export const HomeDayMixed = () => <Frame day={MIXED} />;

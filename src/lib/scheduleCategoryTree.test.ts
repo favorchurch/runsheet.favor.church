@@ -5,11 +5,14 @@ import {
   scheduleRootsForCategory,
   SUNDAY_SERVICES_CATEGORY_ID,
   ALL_EVENTS_CATEGORY_ID,
+  GLOBAL_EVENTS_CATEGORY_ID,
   YOUTH_SERVICES_CATEGORY_ID,
   CAMPUS_SUNDAY_SCHEDULE_ROOT_IDS,
   CAMPUS_EVENT_SCHEDULE_ROOT_IDS,
   CAMPUS_YOUTH_SCHEDULE_ROOT_IDS,
   CAMPUS_KIDS_SCHEDULE_ROOT_IDS,
+  globalScheduleCategoryIds,
+  isGlobalScheduleCategory,
 } from './scheduleCategoryTree';
 
 const tree = [
@@ -123,5 +126,33 @@ describe('scheduleRootsForCategory', () => {
   it('falls back to all roots when neither category nor name is provided', () => {
     expect(scheduleRootsForCategory({})).toEqual([50, 171, 475]);
     expect(scheduleRootsForCategory({ campus: 'MNL' })).toEqual([302, 305, 479]);
+  });
+});
+
+describe('Global schedule category subtree (644)', () => {
+  const globalTree = [
+    ...tree,
+    { id: 644, parentId: 171 },
+    { id: 700, parentId: 644 },
+    { id: 701, parentId: 700 },
+    { id: 888, parentId: 171 }, // campusless event category outside 644
+  ];
+
+  it('defines GLOBAL_EVENTS_CATEGORY_ID as 644 and walks its descendants', () => {
+    expect(GLOBAL_EVENTS_CATEGORY_ID).toBe(644);
+    expect(globalScheduleCategoryIds(globalTree).sort((a, b) => a - b)).toEqual([644, 700, 701]);
+  });
+
+  it('identifies 644 and its descendants as Global, and rejects campusless categories outside 644', () => {
+    expect(isGlobalScheduleCategory(644, globalTree)).toBe(true);
+    expect(isGlobalScheduleCategory(700, globalTree)).toBe(true);
+    expect(isGlobalScheduleCategory(701, globalTree)).toBe(true);
+    expect(isGlobalScheduleCategory(171, globalTree)).toBe(false);
+    expect(isGlobalScheduleCategory(305, globalTree)).toBe(false);
+    expect(isGlobalScheduleCategory(888, globalTree)).toBe(false);
+    expect(isGlobalScheduleCategory(12, globalTree)).toBe(false);
+    expect(isGlobalScheduleCategory(null, globalTree)).toBe(false);
+    expect(isGlobalScheduleCategory(undefined, globalTree)).toBe(false);
+    expect(isGlobalScheduleCategory(0, globalTree)).toBe(false);
   });
 });
