@@ -9,7 +9,6 @@ import { RosterScreen } from '../../../RosterScreen';
 import { fixtureScope, personIdOf, PRODUCTION } from '../../fixtureData';
 import { useLeaderEditing } from '../../LeaderWorkspace';
 import { createSaveQueue, HOLD_MS } from '../../saves/saveQueue';
-import { SaveStatus } from '../../saves/SaveStatus';
 import type { LeaderInitial } from '../../types';
 import { createFixtureStore } from '../fixtureServices';
 import type { LeaderEditServices } from '../editTypes';

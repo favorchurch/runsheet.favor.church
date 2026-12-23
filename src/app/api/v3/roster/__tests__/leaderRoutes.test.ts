@@ -40,10 +40,10 @@ beforeEach(() => {
   remove.mockResolvedValue({ ok: true, data: 'removed' });
 });
 
-describe.each([
+describe.each<[string, typeof grid, typeof readGrid, object]>([
   ['grid', grid, readGrid, { groupId: 1, from: '2026-12-01', to: '2026-12-31' }],
   ['people', people, readPeople, { groupId: 1, query: 'Secret Name' }],
-] as const)('POST /api/v3/roster/%s', (_name, route, read, body) => {
+])('POST /api/v3/roster/%s', (_name, route, read, body) => {
   it('passes the body to the same read, and answers private, no-store', async () => {
     const response = await route(post(body));
     expect(read).toHaveBeenCalledWith(body);

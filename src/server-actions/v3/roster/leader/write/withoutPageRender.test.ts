@@ -1,11 +1,11 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 // Next's stores need the global that its server sets up, before any of them is loaded.
 Object.assign(globalThis, { AsyncLocalStorage });
-const { workAsyncStorage } = require('next/dist/server/app-render/work-async-storage.external');
-const { revalidateTag } = require('next/cache') as typeof import('next/cache');
-const { withoutPageRender } = require('./withoutPageRender') as typeof import('./withoutPageRender');
+const { workAsyncStorage } = jest.requireActual<any>('next/dist/server/app-render/work-async-storage.external');
+const { revalidateTag } = jest.requireActual<typeof import('next/cache')>('next/cache');
+const { withoutPageRender } = jest.requireActual<typeof import('./withoutPageRender')>('./withoutPageRender');
 
 /** The parts of Next's per-request store that revalidateTag touches, as an action has them. */
 const actionStore = () => ({ route: '/roster', incrementalCache: {}, pathWasRevalidated: false, pendingRevalidatedTags: [] as string[] });
