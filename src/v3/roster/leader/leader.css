@@ -566,7 +566,7 @@
 }
 /* Alone, the quiet button's text lines up with the message: its padding and border hang to the left. */
 .v3 .v3-lr-fail-actions > .v3-btn-quiet:only-child {
-  margin-left: calc((var(--s2) + 1px) * -1);
+  margin-left: calc((var(--s2) + var(--hair)) * -1);
 }
 
 /* ---------- Member schedule ---------- */
