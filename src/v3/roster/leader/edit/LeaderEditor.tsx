@@ -65,7 +65,7 @@ export function LeaderEditor({ target, context, services, online, saves, onDone,
     return () => returnFocus(first.origin, () => controlFor(first.target));
   }, []);
   return (
-    <EditSheet title={flow.title} context={flow.context} busy={false} onClose={flow.close}>
+    <EditSheet title={flow.title} context={flow.context} onClose={flow.close}>
       <EditBody flow={flow} />
     </EditSheet>
   );

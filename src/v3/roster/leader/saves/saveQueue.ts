@@ -116,7 +116,7 @@ export function requestOf(item: Pick<SaveItem, 'change' | 'id' | 'team' | 'overr
     case 'remove':
       return { action: 'remove', request: { ...base, attendanceId: change.subject.attendanceId } };
     default:
-      return { action: change.action, request: { ...base, attendanceId: change.subject.attendanceId, ...override } };
+      return { action: change.action, request: { ...base, attendanceId: change.subject.attendanceId } };
   }
 }
 
