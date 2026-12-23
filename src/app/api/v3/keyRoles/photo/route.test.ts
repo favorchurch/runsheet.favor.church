@@ -117,6 +117,15 @@ async function expectNotFoundAfter(ask: () => Promise<Response>) {
 }
 
 describe('key roles photo route', () => {
+  it('is the empty 404 for someone of another campus asking about this service, with or without the role', async () => {
+    for (const role of ['editor', 'viewer'] as const) {
+      mockSession.mockResolvedValue(session('BNE', role, role === 'editor' ? 2 : 3));
+      await expectNotFound(await request(MNL_CHANNEL, ON_ROLE));
+      await expectNotFound(await request(MNL_CHANNEL, ON_ROLE, DIRECTOR));
+      await expectNotFound(await request(MNL_CHANNEL, TEAM_ONLY, DIRECTOR));
+    }
+  });
+
   it('still shows a person on the role when the role team cannot be read', async () => {
     mockGet.mockImplementation(async (path: string, params?: any) => {
       if (path === '/GroupMembers') throw new RockHttpError(500, 'down');

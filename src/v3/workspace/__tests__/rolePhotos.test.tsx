@@ -121,6 +121,19 @@ describe('key role photos (issue 453)', () => {
     expect(sources(chips)).toEqual([1, 2].map((id) => `/api/v3/keyRoles/photo?channelId=10&personId=${id}&role=Worship%20Leaders`));
   });
 
+  it('gives two people of one name their own picture on the chips', async () => {
+    const namesake = { ...MARA, personId: 4 };
+    const role: PlanKeyRole = { ...WORSHIP, value: 'Mara Santos, Mara Santos', people: [MARA, namesake] };
+    render(
+      <KeyRoleSourceContext.Provider value={{ ...source, readTeam: () => new Promise<never>(() => undefined) }}>
+        <KeyRolesSection roles={[role]} canEdit offline={false} onChangeRole={() => undefined} />
+      </KeyRoleSourceContext.Provider>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /\. Change$/ })));
+    const chips = within(screen.getByRole('dialog', { name: 'Worship Leaders' })).getByRole('list', { name: 'On Worship Leaders' });
+    expect(sources(chips)).toEqual([1, 4].map((id) => `/api/v3/keyRoles/photo?channelId=10&personId=${id}&role=Worship%20Leaders`));
+  });
+
   it('shows the pictures in the strip\'s cells', () => {
     render(
       <KeyRoleSourceContext.Provider value={source}>

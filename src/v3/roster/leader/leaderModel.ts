@@ -193,7 +193,7 @@ export function rosterPeople(grid: Pick<TeamGrid, 'occurrences'> | null, members
   for (const p of scheduled) {
     if (p.personId === null || seen.has(p.personId)) continue;
     seen.add(p.personId);
-    guests.push({ personId: p.personId, name: p.name, ...photoHint(p) });
+    guests.push({ personId: p.personId, name: p.name, ...photoHint(onGrid.get(p.personId) ?? p) });
   }
   return [...out, ...guests.sort((a, b) => a.name.localeCompare(b.name))];
 }

@@ -78,7 +78,8 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
   const { team, typed, people, matches, typedName, query, save } = picker;
   /** Until Rock answers the chips are bare names: the plan already says who some of them are. */
   const known = rolePeople(role);
-  const faceOf = (person: RolePerson) => (person.personId === undefined ? (known.find((p) => p.name === person.name) ?? person) : person);
+  // By place in the list: two people on a role can share a name.
+  const faceOf = (person: RolePerson, index: number) => (person.personId === undefined && known[index]?.name === person.name ? known[index] : person);
 
   const close = () => {
     setOpen(false);
@@ -227,7 +228,7 @@ export function RolePicker({ role, variant, onChange, options }: RolePickerProps
           <ul className="v3-rp-chips" aria-label={`On ${role.role}`}>
             {people.map((person, index) => (
               <li key={person.personId ?? `${person.name}-${index}`} className="v3-rp-chip">
-                <RoleFace person={faceOf(person)} teamRole={role.role} />
+                <RoleFace person={faceOf(person, index)} teamRole={role.role} />
                 {person.name}
                 <button
                   type="button"

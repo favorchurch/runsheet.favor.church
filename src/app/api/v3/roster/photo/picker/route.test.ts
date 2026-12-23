@@ -117,6 +117,23 @@ describe('picker photo route', () => {
   });
 });
 
+describe('picker photo route: what a failure logs', () => {
+  it('logs the kind of a failure and nothing from its message', async () => {
+    const rock = fakeRock(db).get as any;
+    mockGet.mockImplementation((async (path: string, params?: Record<string, unknown>) => {
+      if (path === '/People') throw new TypeError('GET https://rock.test/GetImage.ashx?id=4101 refused for test-rock-api-key');
+      return rock(path, params);
+    }) as any);
+    await expectNotFound(await request(5001, ANA));
+    const logged = [...(console.error as jest.Mock).mock.calls, ...(console.warn as jest.Mock).mock.calls]
+      .flat()
+      .map((arg) => (arg instanceof Error ? `${arg.message}${arg.stack}` : String(arg)))
+      .join(' ');
+    expect(logged).toContain('photo failed');
+    expect(logged).not.toMatch(/rock\.test|test-rock-api-key|GetImage|4101/);
+  });
+});
+
 describe('picker search: guests', () => {
   it('marks a guest found by search as having no photo, and the route refuses them', async () => {
     expect(guest(GUS)).toBe(true);

@@ -249,6 +249,22 @@ describe('getKeyRoleTeam', () => {
   });
 });
 
+describe('photo flags of the people on a role', () => {
+  it('says who has a photo for those on the role, and keeps it through an add and a remove', async () => {
+    mockGet.mockImplementation(async (path: string, params?: any) => {
+      const rows = fakeRockGet(path, params);
+      return path === '/People' ? (rows as any[]).map((p) => (p.Id === 10 ? { ...p, PhotoId: 4010 } : p)) : rows;
+    });
+    const old = { personId: 10, name: 'Old Director', initials: 'OD', hasPhoto: true };
+
+    expect(await getKeyRoleTeam({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR })).toMatchObject({ status: 'ok', onRole: [old] });
+    const added = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
+    expect(added).toMatchObject({ status: 'saved', people: [old, { personId: 20, hasPhoto: false }] });
+    const removed = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'remove', personId: 20 });
+    expect(removed).toEqual({ status: 'saved', people: [old] });
+  });
+});
+
 describe('changeKeyRole', () => {
   it('adds one person to the role and writes nothing else', async () => {
     const res = await changeKeyRole({ channelId: MNL_CHANNEL, roleTitle: DIRECTOR, op: 'add', personId: 20 });
