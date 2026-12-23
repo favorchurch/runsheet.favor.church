@@ -136,18 +136,21 @@ describe('page fade through (SPEC 14.3 C2)', () => {
   });
 
   it('leaves the bars out of the fade: the page bar, the workspace bar and the offline strip', () => {
-    const BODY = '.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-update)';
+    const BODY = '.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update)';
     const UNDER_WORKSPACE = '.v3 .v3-main[data-leaving] > .v3-ws > :not(header)';
     const WRAPPED = '.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading)';
     // A service page: the offline wrapper around the motion wrapper (#442).
     const OFFLINE =
       ".v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert])";
+    // The saved offline copy, whose own wrapper is looked through, around a workspace or the list (#449).
+    const OFFLINE_LIST = '.v3 .v3-main[data-leaving] > .v3-off-page > :not(header, .v3-off-strip, .v3-off-ws)';
+    const OFFLINE_COPY = OFFLINE.replace('> .v3-off-ws', '> .v3-off-page > .v3-off-ws');
     // Once in the main block and once in the reduced-motion block, each with every selector.
     const reduced = media(shellCss, 'prefers-reduced-motion: reduce');
     for (const css of [shellCss.replace(reduced, ''), reduced]) {
       const leaving = [...css.matchAll(/([^{}]+)\{([^{}]*animation: v3-body-out[^{}]*)\}/g)];
       expect(leaving).toHaveLength(1);
-      expect(leaving[0][1].split(',\n').map((s) => s.trim())).toEqual([BODY, UNDER_WORKSPACE, WRAPPED, OFFLINE]);
+      expect(leaving[0][1].split(',\n').map((s) => s.trim())).toEqual([BODY, UNDER_WORKSPACE, WRAPPED, OFFLINE, OFFLINE_LIST, OFFLINE_COPY]);
     }
     // No rule that fades anything leaves with a wildcard, which would take the bars along.
     for (const [, selectors] of shellCss.matchAll(/([^{}]+)\{[^{}]*animation:[^{}]*\}/g)) {

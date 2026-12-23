@@ -14,13 +14,15 @@ const OVERLAY = '.v3-scrim, .v3-sheet, .v3-toast, .v3-update, .v3-pop, [role="di
 
 const isOverlay = (el: Element) => el.matches(OVERLAY);
 /** The page bar, the offline strip and the workspace bars. The read-first row under 900 is ReadingRow (.v3-ws-reading). */
-const BAR = 'header, .v3-offline-strip, .v3-wsbar, .v3-ws-reading';
+const BAR = 'header, .v3-offline-strip, .v3-off-strip, .v3-wsbar, .v3-ws-reading';
 const isBar = (el: Element) => el.matches(BAR);
 /** A page, or a loading state standing in for one: not a bar, not an overlay. */
 const isPage = (node: Node): node is Element => node instanceof Element && !SKIPPED_TAGS.has(node.tagName) && !isBar(node) && !isOverlay(node);
 
 /** The display: contents wrapper MotionProvider puts around a workspace. It has no box, so the body is what it holds. */
 const MOTION_WRAPPER = '[data-motion]';
+/** The wrapper of the saved offline copy (see OfflinePage), around its workspace or its list of kept runsheets. */
+const OFFLINE_PAGE = '.v3-off-page';
 /** The offline workspace's wrapper (see OfflineWorkspace): strips, sheets and toasts sit beside the workspace in it. */
 const OFFLINE_WRAPPER = '.v3-off-ws';
 
@@ -28,9 +30,10 @@ const OFFLINE_WRAPPER = '.v3-off-ws';
  * The elements of a page that fade through on navigation (SPEC 14.3 C2). The page bar, the workspace
  * bar and the offline strip are bars: they stay put and change in place. A workspace root keeps its
  * bars and fades what is under them. A motion wrapper or the offline wrapper is looked through to the
- * workspace it holds and never fades.
+ * workspace it holds and never fades; nor does the offline page's wrapper, around a workspace or a list.
  */
 function pageBodyElements(added: Element): Element[] {
+  if (added.matches(OFFLINE_PAGE)) return Array.from(added.children).flatMap(pageBodyElements).filter(isPage);
   if (added.matches(OFFLINE_WRAPPER)) {
     return Array.from(added.children).filter((child) => child.matches(MOTION_WRAPPER)).flatMap(pageBodyElements).filter(isPage);
   }
