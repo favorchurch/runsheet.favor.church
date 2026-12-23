@@ -16,7 +16,7 @@
   --page-bar-h: calc(var(--row-min) + var(--cell));
   --page-bar-h-wide: calc(var(--row-min) + var(--s7) + var(--mark));
   /* Under 900 a page with no sub line has a one-row bar, 77: the title row, its padding and the rule. */
-  --page-bar-h-row: calc(var(--touch) + var(--s4) + var(--s4) + 1px);
+  --page-bar-h-row: calc(var(--touch) + var(--s4) * 2 + var(--s1) * 0.25);
   --bar-h: var(--page-bar-h);
   /* Fade through (14.3 C2): the old body is out in 90 ms, the new one takes 200 ms from 70 ms. */
   --nav-out: 90ms;

@@ -50,9 +50,9 @@ describe('static bars (SPEC 14.20 S1, 14.21 T1)', () => {
   });
 
   it('makes the bar one row, 77, under 900 when the page has no sub line, for the bar and the offline strip alike', () => {
-    expect(declared('page-bar-h-row')).toBe('var(--touch) + var(--s4) + var(--s4) + 1px');
-    // The title row and its padding, plus the 1px rule.
-    expect(sum(declared('page-bar-h-row')) + 1).toBe(77);
+    // The title row, its padding above and below, and the 1px rule (a quarter of --s1: no raw lengths in calc).
+    expect(declared('page-bar-h-row')).toBe('var(--touch) + var(--s4) * 2 + var(--s1) * 0.25');
+    expect(token('touch') + token('s4') * 2 + token('s1') * 0.25).toBe(77);
     // The row and the padding in the sum are the bar's own.
     expect(rule(shellCss, '.v3 .v3-top-row')).toMatch(/min-height: var\(--touch\)/);
     expect(narrow).toMatch(/\.v3 \.v3-top \{[^}]*padding: var\(--s4\) max\([^;]*\) var\(--s4\);/);
