@@ -7,13 +7,13 @@ import fs from 'fs';
 import path from 'path';
 import type { ReactElement } from 'react';
 import { volunteerAssignments, FIXTURE_TODAY, fixtureRespond } from '@/v3/roster/fixtureData';
+import type { MyAssignment } from '@/lib/v3/roster/rosterModel';
 import { fixtureLoaders, fixtureScope, LEADER_TODAY, PRODUCTION, SECURITY } from '@/v3/roster/leader/fixtureData';
 import type { LeaderTeam } from '@/lib/v3/roster/leader/leaderTypes';
 import { RosterScreen, type RosterScreenProps } from '@/v3/roster/RosterScreen';
 import * as V from '@/v3/roster/viewer/fixtureData';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
-import { RsvpLinkProvider } from '../RsvpLinkContext';
 
 jest.mock('@/v3/shell/shell.css', () => ({}));
 jest.mock('@/v3/ui/campus-menu/campus-menu.css', () => ({}));
@@ -49,6 +49,8 @@ const bare = (node: Element) => node.outerHTML.replace(/<svg[\s\S]*?<\/svg>/g, '
 /** The screen with the flag on (`now`), off (`null`), or with no provider at all. */
 function flagged(now: Flag, node: ReactElement) {
   if (now === 'no-provider') return node;
+  // Loaded on use, so without the feature the tests here fail one by one instead of the file not loading.
+  const { RsvpLinkProvider } = require('../RsvpLinkContext') as typeof import('../RsvpLinkContext');
   return (
     <RsvpLinkProvider teamUrl={now === null ? null : BASE} now={now ?? NOW}>
       {node}
@@ -134,6 +136,27 @@ describe('the link on the service page', () => {
     }
   });
 
+  it('is in the Key roles row and the header on an empty runsheet', () => {
+    service({ plan: { ...fixturePlan({ canEdit: true, empty: true }), name: MNL } });
+    expect(links().map((link) => link.getAttribute('href'))).toEqual([HREF, HREF]);
+    expect(rowLink()!.parentElement).toBe(rowToggle().parentElement);
+  });
+
+  it('judges today by the clock when no moment is given', () => {
+    jest.useFakeTimers({ now: NOW });
+    const { RsvpLinkProvider } = require('../RsvpLinkContext') as typeof import('../RsvpLinkContext');
+    for (const [name, count] of [[MNL, 2], ['MNL Crowne // December 12, 2026 // 9AM', 0]] as const) {
+      render(
+        <RsvpLinkProvider teamUrl={BASE}>
+          <ServiceWorkspace plan={{ ...fixturePlan({ canEdit: true }), name }} title="Sunday Service" sub="Manila" offline={false} />
+        </RsvpLinkProvider>,
+      );
+      expect([name, links().length]).toEqual([name, count]);
+      cleanup();
+    }
+    jest.useRealTimers();
+  });
+
   it('sends no time for a title that says only AM', () => {
     service({ name: 'MNL Crowne // December 13, 2026 // AM' });
     expect(links()[0]).toHaveAttribute('href', `${BASE}?campus=MNL&date=2026-12-13&type=sunday`);
@@ -158,8 +181,17 @@ describe('the link on the service page', () => {
   });
 });
 
-function leader(now: Flag, { teams = [PRODUCTION], view = 'team', online = true, scope = {} }: { teams?: LeaderTeam[]; view?: 'team' | 'mine'; online?: boolean; scope?: object } = {}) {
-  const data: RosterScreenProps['data'] = { state: 'ready', assignments: volunteerAssignments() };
+interface LeaderRender {
+  teams?: LeaderTeam[];
+  view?: 'team' | 'mine';
+  online?: boolean;
+  scope?: object;
+  assignments?: MyAssignment[];
+  initial?: RosterScreenProps['initial'];
+}
+
+function leader(now: Flag, { teams = [PRODUCTION], view = 'team', online = true, scope = {}, assignments = volunteerAssignments(), initial }: LeaderRender = {}) {
+  const data: RosterScreenProps['data'] = { state: 'ready', assignments };
   return render(
     flagged(
       now,
@@ -168,13 +200,14 @@ function leader(now: Flag, { teams = [PRODUCTION], view = 'team', online = true,
         data={data}
         respond={fixtureRespond}
         online={online}
+        initial={initial}
         leader={{ scope: { ok: true, data: { ...fixtureScope(teams), ...scope } }, loaders: fixtureLoaders(), homeCampus: 'MNL', today: LEADER_TODAY, initial: { view } }}
       />,
     ),
   );
 }
 
-function viewer(now: Flag, view: 'team' | 'mine' = 'team') {
+function viewer(now: Flag, view: 'team' | 'mine' = 'team', { online = true, offset = 0 } = {}) {
   return render(
     flagged(
       now,
@@ -182,8 +215,8 @@ function viewer(now: Flag, view: 'team' | 'mine' = 'team') {
         today={V.VIEWER_TODAY}
         data={{ state: 'ready', assignments: V.viewerAssignments() }}
         respond={fixtureRespond}
-        online
-        viewer={{ scope: { ok: true, data: V.volunteerScope() }, loaders: V.fixtureLoaders(), homeCampus: 'MNL', today: V.VIEWER_TODAY, photoSrc: V.fixturePhotoSrc, initial: { view } }}
+        online={online}
+        viewer={{ scope: { ok: true, data: V.volunteerScope() }, loaders: V.fixtureLoaders(), homeCampus: 'MNL', today: V.VIEWER_TODAY, photoSrc: V.fixturePhotoSrc, initial: { view, offset } }}
       />,
     ),
   );
@@ -206,8 +239,9 @@ describe('the link on the Team grid', () => {
   it('moves to the next day once that day has passed', async () => {
     leader(new Date('2026-12-21T02:00:00Z'));
     await settle();
-    expect(linkedBands()).not.toContain('Sun 20 Dec');
-    expect(links().every((link) => !link.getAttribute('href')!.includes('2026-12-20'))).toBe(true);
+    expect(linkedBands()).toEqual(['Sun 27 Dec']);
+    expect(links()).toHaveLength(1);
+    expect(links()[0]).toHaveAttribute('href', `${BASE}?campus=MNL&date=2026-12-27&type=sunday`);
   });
 
   it('carries the time when the day has one service', async () => {
@@ -230,6 +264,16 @@ describe('the link on the Team grid', () => {
     await settle();
     expect(links()).toHaveLength(1);
     expect(linkedBands()).toEqual(['Sun 20 Dec']);
+  });
+
+  it.each([
+    ['offline', { online: false }],
+    ['looking at a later window', { offset: 1 }],
+  ])('is absent for a person who only views the team, %s', async (_, props) => {
+    viewer(new Date('2026-12-20T02:00:00Z'), 'team', props);
+    await settle();
+    expect(bands().length).toBeGreaterThan(0);
+    expect(links()).toHaveLength(0);
   });
 
   it.each([null, 'no-provider'] as const)('leaves the day bands as they were while off (%s)', async (now) => {
@@ -264,6 +308,27 @@ describe('the link on My roster', () => {
 
   it('carries only the campus when today has no assignment on screen', async () => {
     leader(new Date('2026-12-14T02:00:00Z'), { view: 'mine' });
+    await settle();
+    expect(links()[0]).toHaveAttribute('href', `${BASE}?campus=MNL`);
+  });
+
+  it('reads today on each assignment\'s own campus clock', async () => {
+    // 23:00 on the 13th in Manila, already the 14th in Brisbane.
+    const late = new Date('2026-12-13T15:00:00Z');
+    const brisbane = (date: string) => ({ ...volunteerAssignments()[0], campus: 'BNE' as const, date, startTime: '09:00', service: 'Prayer Night', runsheet: null });
+    leader(late, { view: 'mine', assignments: [brisbane('2026-12-14')] });
+    await settle();
+    expect(links()[0]).toHaveAttribute('href', `${BASE}?campus=BNE&date=2026-12-14&time=09%3A00&type=other`);
+    cleanup();
+    window.history.replaceState(null, '', '/roster');
+    leader(late, { view: 'mine', assignments: [brisbane('2026-12-13')] });
+    await settle();
+    expect(links()[0]).toHaveAttribute('href', `${BASE}?campus=MNL`);
+  });
+
+  it('follows what the filter leaves on screen', async () => {
+    // Today's assignment is confirmed, so this filter hides it.
+    leader(NOW, { view: 'mine', initial: { filter: { status: 'needs-response', day: null } } });
     await settle();
     expect(links()[0]).toHaveAttribute('href', `${BASE}?campus=MNL`);
   });
