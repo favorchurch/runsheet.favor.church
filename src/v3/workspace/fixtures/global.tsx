@@ -56,6 +56,9 @@ const ROLES: PlanKeyRole[] = [
   ['Worship Leaders', 'Ana Lopez'],
 ].map(([role, value]) => ({ role, value, state: 'linked' as const, rosterUrl: SERVICE_ROSTER_URL }));
 
+/** Issue 422: the same roles, none linked to Rock. */
+const UNLINKED_ROLES: PlanKeyRole[] = ROLES.map(({ role, value }) => ({ role, value, state: 'not-linked' as const }));
+
 function activities(empty: boolean): PlanActivity[] {
   if (empty) return [];
   return retime(
@@ -77,7 +80,7 @@ function activities(empty: boolean): PlanActivity[] {
   );
 }
 
-function globalPlan(canEdit: boolean, empty: boolean): ServicePlan {
+function globalPlan(canEdit: boolean, empty: boolean, keyRoles: PlanKeyRole[]): ServicePlan {
   const base = fixturePlan({ canEdit, entitled: true, empty, channelId: 2400 });
   const rows = activities(empty);
   return {
@@ -87,7 +90,7 @@ function globalPlan(canEdit: boolean, empty: boolean): ServicePlan {
     serviceStartMinutes: START,
     plannedEndMinutes: rows.length ? rows[rows.length - 1].plannedEndMinutes : START,
     activities: rows,
-    keyRoles: ROLES,
+    keyRoles,
     rosterUrl: SERVICE_ROSTER_URL,
   };
 }
@@ -106,9 +109,9 @@ const save = async (request: { itemId: number; field: string; value: string }): 
   history: { recorded: false, reason: 'unconfigured' },
 });
 
-function GlobalRundown({ who, empty = false }: { who: Who; empty?: boolean }) {
+function GlobalRundown({ who, empty = false, unlinked = false }: { who: Who; empty?: boolean; unlinked?: boolean }) {
   const { user, rosterCount, viewer, canEdit } = PEOPLE[who];
-  const plan = useMemo(() => globalPlan(canEdit, empty), [canEdit, empty]);
+  const plan = useMemo(() => globalPlan(canEdit, empty, unlinked ? UNLINKED_ROLES : ROLES), [canEdit, empty, unlinked]);
   const [roles, setRoles] = useState(plan.keyRoles);
   const actions = useMemo(() => (canEdit ? fixtureActions(plan) : undefined), [canEdit, plan]);
   const editing = useActivityEditing({ plan, save, savedAt: '9:46 AM' });
@@ -143,6 +146,8 @@ export const G286EditorEmpty = () => <GlobalRundown who="editor" empty />;
 export const G286Staff = () => <GlobalRundown who="staff" />;
 /** M14, D06, T02: a volunteer in Brisbane, view only, with the Manila strip. */
 export const G286Volunteer = () => <GlobalRundown who="volunteer" />;
+/** Issue 422: the Global Timeline with unlinked key roles, as a Brisbane volunteer reads it. */
+export const R422GlobalTimeline = () => <GlobalRundown who="volunteer" unlinked />;
 /** M15, D07: the shipped No access screen for a copied Global link. */
 export function G286Denied() {
   return (

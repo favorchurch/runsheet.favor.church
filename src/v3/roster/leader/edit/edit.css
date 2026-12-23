@@ -150,6 +150,10 @@ body:has(.v3-le-layer) {
     background: var(--bg);
   }
 }
+.v3 .v3-le-choice .v3-le-role {
+  color: var(--muted);
+  font-weight: 400;
+}
 .v3 .v3-le-note-conflict {
   color: var(--warn);
 }

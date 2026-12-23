@@ -2169,6 +2169,10 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
 .v3 .v3-kr-sep {
   padding: 0 var(--nudge);
 }
+/* set by KeyRolesStrip while the footer's two parts wrap apart: the dot would hang alone at a line's end or start */
+.v3 .v3-kr-foot[data-kr-wrapped] .v3-kr-sep {
+  display: none;
+}
 .v3 .v3-ws-bulk tr[data-kr-jump] > * {
   box-shadow:
     inset 0 var(--rp-mark) 0 var(--focus),

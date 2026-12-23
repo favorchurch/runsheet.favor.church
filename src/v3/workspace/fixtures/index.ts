@@ -6,6 +6,7 @@ import { globalRundownFixtures } from './globalIndex';
 // Loaded on demand: these fixtures import stylesheets, which Jest cannot parse, and the registry
 // is imported by tests that never render them.
 const screens = () => import('./screens');
+const globalScreens = () => import('./global');
 
 const r307 = (toggles: boolean): ComponentType => dynamic(() => import('./r307').then((m) => ({ default: () => createElement(m.R307Screen, { toggles }) })));
 
@@ -27,6 +28,8 @@ export const workspaceFixtures: Record<string, ComponentType> = {
   D13: dynamic(() => screens().then((m) => m.D13ViewOnlyBroadcast)),
   T03: dynamic(() => screens().then((m) => m.M14Timeline)),
   S02: dynamic(() => screens().then((m) => m.M14Timeline)),
+  // Issue 422: the Global Timeline with unlinked key roles.
+  'R422-global-timeline': dynamic(() => globalScreens().then((m) => m.R422GlobalTimeline)),
   // Issue 346: the Aa text sheet renders, A346-<stamped render id>.
   ...a346Fixtures,
   // Issue 286 Global rundown renders, G286-<id>.
