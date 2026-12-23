@@ -46,7 +46,7 @@ export function RosterPageClient({
       <RosterScreen
         {...props}
         // Only leaders get an editor: for everyone else the scope read leaves the views, and so every edit control, out.
-        leader={leader ? { ...leader, loaders: LEADER_LOADERS, onEdit: editing.onEdit, initial: view ? { view } : undefined } : undefined}
+        leader={leader ? { ...leader, version: props.version, loaders: LEADER_LOADERS, onEdit: editing.onEdit, initial: view ? { view } : undefined } : undefined}
         viewer={viewer ? { ...viewer, loaders: VIEWER_LOADERS, initial: view ? { view } : undefined } : undefined}
         respond={respondToAssignment}
         onReload={() => router.refresh()}

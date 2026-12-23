@@ -52,6 +52,8 @@ export interface RosterLeaderProps {
   onEdit?: OnLeaderEdit;
   /** Changes on their way to Rock. The app's one queue unless a fixture or test brings its own. */
   saves?: SaveQueue;
+  /** When the page was read: a refresh reads the grid again behind what is shown. */
+  version?: string;
   /** The person's home campus, shown first when they lead teams there. */
   homeCampus?: RunsheetCampusCode | null;
   /** Fixtures: start in a given view and state. */
@@ -146,6 +148,7 @@ export function RosterScreen(props: RosterScreenProps) {
     onEdit: props.leader?.onEdit,
     initial: props.leader?.initial,
     saves: props.leader?.saves,
+    version: props.leader?.version,
   });
   const lead = leader.active;
   // A leader keeps the leader views. Anyone else who reads a team gets the read-only Team grid, once the leader read has settled.

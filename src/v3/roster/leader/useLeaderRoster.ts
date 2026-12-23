@@ -44,6 +44,8 @@ export interface UseLeaderRosterInput {
   initial?: LeaderInitial;
   /** Changes on their way to Rock, laid over every grid read here. */
   saves?: SaveQueue;
+  /** When the page was read. A later one means the grid is due again. */
+  version?: string;
 }
 
 /** A grid as read, with how many of the team's changes had finished when the read started. */
@@ -64,7 +66,7 @@ const NO_TEAMS: LeaderTeam[] = [];
  * team grid each view draws from. It lives above the views, so switching between My roster, Team
  * grid and Member schedule keeps the team, date and grid already read.
  */
-export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onEdit, initial = {}, saves = appSaves }: UseLeaderRosterInput) {
+export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onEdit, initial = {}, saves = appSaves, version }: UseLeaderRosterInput) {
   const snapshot = useSaves(saves);
   const active = Boolean(scope && loaders && scope.isLeader && scope.teams.length > 0);
   const span = useMemo(() => gridWindow(today), [today]);
@@ -83,6 +85,8 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
   const [grids, setGrids] = useState<Record<number, ReadState>>({});
   const [people, setPeople] = useState<Record<string, PeopleState>>({});
   const requests = useRef<Record<number, number>>({});
+  /** The page version each team's grid was last asked for under. */
+  const askedUnder = useRef<Record<number, string | undefined>>({});
   const asked = useRef(new Set<string>());
   const peopleRequests = useRef<Record<string, number>>({});
 
@@ -96,6 +100,7 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
     (id: number) => {
       const request = (requests.current[id] ?? 0) + 1;
       requests.current[id] = request;
+      askedUnder.current[id] = version;
       const since = saves.seq(id);
       setGrids((g) => (g[id]?.status === 'ready' ? g : { ...g, [id]: { status: 'loading' } }));
       const settle = (state: ReadState) => {
@@ -120,12 +125,13 @@ export function useLeaderRoster({ scope, loaders, today, online, homeCampus, onE
         () => settle({ status: 'error', refused: null }),
       );
     },
-    [loaders, span, saves],
+    [loaders, span, saves, version],
   );
 
   useEffect(() => {
-    if (active && groupId !== null && view !== 'mine' && !grids[groupId]) loadGrid(groupId);
-  }, [active, groupId, view, grids, loadGrid]);
+    if (!active || groupId === null || view === 'mine') return;
+    if (!grids[groupId] || askedUnder.current[groupId] !== version) loadGrid(groupId);
+  }, [active, groupId, view, grids, version, loadGrid]);
 
   // Leaving a team, by its picker, the campus switch or Back, sends what was held for it.
   const shownGroup = useRef(groupId);

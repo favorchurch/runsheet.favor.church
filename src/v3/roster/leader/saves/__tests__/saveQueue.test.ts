@@ -367,6 +367,31 @@ describe('a change that does not land', () => {
   });
 });
 
+describe('what was read or typed before the connection or a save', () => {
+  it('sends nothing as the page goes away offline, and says so', async () => {
+    const online = jest.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+    const fake = fakeServices({ away: true });
+    tap(fake, add(MIGS, 'Camera 2'));
+    window.dispatchEvent(new Event('pagehide'));
+    await flush();
+    expect(fake.sent).toEqual([]);
+    expect(queue.getSnapshot().failures[0]).toMatchObject({ reason: 'You were offline, so nothing was sent.' });
+    online.mockRestore();
+  });
+
+  it('keeps a people list read across a save only until it is next asked for', async () => {
+    const key = { groupId: team.groupId, locationId: 1, scheduleId: 1, date: DAY, query: '' };
+    const result = { candidates: [] } as never;
+    const since = queue.seq(team.groupId);
+    const fake = fakeServices();
+    confirm(fake, add(MIGS, 'Camera 2'));
+    await flush();
+    await fake.answer();
+    expect(queue.people.put(key, result, since).readAt).toBe(0);
+    expect(queue.people.put(key, result, queue.seq(team.groupId)).readAt).toBeGreaterThan(0);
+  });
+});
+
 describe('the app’s page cache', () => {
   const rig = () => {
     const refresh = jest.fn();

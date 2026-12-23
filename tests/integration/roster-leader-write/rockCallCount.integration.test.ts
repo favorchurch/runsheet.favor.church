@@ -21,6 +21,7 @@ import {
 } from '@/server-actions/v3/roster/leader/write/leaderWriteActions';
 import { getMyAssignments } from '@/server-actions/v3/roster/rosterActions';
 import { getViewerScope } from '@/server-actions/v3/roster/viewer/viewerReadActions';
+import { revalidatePath } from 'next/cache';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => ({
@@ -80,6 +81,9 @@ async function readsThatFollowed() {
   return { page, grid, people };
 }
 
+/** What each write costs. The same before and after: what went is everything that followed it. */
+const WRITE_CALLS = { add: 16, remove: 11, move: 20 } as const;
+
 /** Bobby's seeded assignment, for the changes that act on one. */
 let held = 0;
 
@@ -103,6 +107,9 @@ describe('Rock calls for one save', () => {
     expect(followed.page).toBeGreaterThan(0);
     expect(followed.grid).toBeGreaterThan(0);
     expect(followed.people).toBeGreaterThan(0);
+    expect(write).toBeLessThanOrEqual(WRITE_CALLS[name]);
     expect(write).toBeLessThan(before);
+    // A revalidated path would put the page's reads back into this save's answer.
+    expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

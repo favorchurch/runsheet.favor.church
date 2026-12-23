@@ -178,6 +178,7 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
       saves.people.drop(key);
       if (live) setRead({ entry: null, loading: false, failed: { refused } });
     };
+    const since = saves.seq(key.groupId);
     services.people({ ...key }).then(
       (answer) => {
         if (!answer.ok) {
@@ -185,7 +186,7 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
           fail(answer.kind === 'refused' ? answer.call : null);
           return;
         }
-        const entry = saves.people.put(key, answer.data);
+        const entry = saves.people.put(key, answer.data, since);
         if (live) setRead({ entry, loading: false, failed: null });
       },
       () => fail(null),
@@ -324,10 +325,11 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
   const occupants = useMemo(() => {
     if (!cell) return [];
     const slot = { scheduleId: cell.occurrence.scheduleId, locationId: cell.position.locationId, date: cell.occurrence.date };
-    const shown = applyToCell({ locationId: slot.locationId, occupants: cell.occupants, gap: false }, slot, ops).occupants;
-    // Listed as saving at open and finished since: its entry is the confirmed one the queue put in.
-    return shown.filter((o) => !savingOf(o) || snapshot.items.some((i) => i.key === savingOf(o)?.key));
-  }, [cell, ops, snapshot]);
+    // The saving mark is the queue's to lay on: one the cell carried when it was opened may be over.
+    const opened = cell.occupants.filter((o) => (savingOf(o) ? o.attendanceId > 0 : true)).map((o) => ({ ...o, saving: undefined }));
+    const shown = applyToCell({ locationId: slot.locationId, occupants: opened, gap: false }, slot, ops).occupants;
+    return shown;
+  }, [cell, ops]);
 
   const { title, context } = useMemo(() => describe(step, target, occupants.length), [step, target, occupants.length]);
 

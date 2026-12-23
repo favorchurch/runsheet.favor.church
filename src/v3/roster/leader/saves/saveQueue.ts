@@ -116,7 +116,7 @@ export function requestOf(item: Pick<SaveItem, 'change' | 'id' | 'team' | 'overr
     case 'remove':
       return { action: 'remove', request: { ...base, attendanceId: change.subject.attendanceId } };
     default:
-      return { action: change.action, request: { ...base, attendanceId: change.subject.attendanceId } };
+      return { action: change.action, request: { ...base, attendanceId: change.subject.attendanceId, ...override } };
   }
 }
 
@@ -254,6 +254,8 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
   /** Saved since the app's page cache was last refreshed. */
   let dirty = false;
   let refresh: (() => void) | null = null;
+  /** False once Rock could not even be read back: a page read now would likely fail too. */
+  let reachable = true;
   let watching = false;
 
   let snapshot: SaveSnapshot = { items, failures, announcement, saved, version };
@@ -272,8 +274,14 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
   /** My roster, Home and Key roles are read again once no Team grid is on screen to be redrawn. */
   const refreshWhenFree = () => {
     if (!dirty || !idle() || gridShown || !refresh) return;
+    // Next reloads the whole page when its read fails, which would lose the list of failures.
+    if (!reachable || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
     dirty = false;
     setTimeout(refresh, 0);
+  };
+  const onOnline = () => {
+    reachable = true;
+    refreshWhenFree();
   };
 
   const onPageHide = () => leave();
@@ -346,6 +354,8 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
 
   /** The page may be going away: everything unsent goes now, in order, in one request that outlives it. */
   function leave() {
+    // Offline nothing can go: end the holds, and each is told as not sent.
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return endHolds();
     const away = items.filter((i) => i.phase !== 'sending' && i.services.sendAway);
     if (away.length) {
       for (const item of away) stopTimer(item.key);
@@ -425,6 +435,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
   function land(item: SaveItem, attendanceId: number) {
     finish(item, savedOps(item.change, attendanceId));
     dirty = true;
+    reachable = true;
     const marks = marksOf(item.change, item.team, attendanceId);
     for (const [key, entry] of people) {
       const result = markPeople(entry, marks);
@@ -522,10 +533,12 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
         fail(item, { title: notDone, reason: failure.error, action: null });
         return;
       }
-      // Nobody knows what Rock holds, so the name is not left standing as if it did.
-      const gone = change.action === 'assign' ? [] : [{ op: 'drop' as const, attendanceId: change.subject.attendanceId }];
-      finish(item, gone);
+      // Nobody knows what Rock holds, so a name being taken out stays out. An accept or a resend
+      // never takes anyone out of a cell, so that entry stays.
+      const takesOut = change.action === 'remove' || change.action === 'move';
+      finish(item, takesOut ? [{ op: 'drop', attendanceId: change.subject.attendanceId }] : []);
       dirty = true;
+      reachable = false;
       fail(item, { title: 'May not have been saved', reason: 'Rock could not be read, so this change may have been saved.', action: 'retry' });
       return;
     }
@@ -533,6 +546,9 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     const made = reflects(read.data, change);
     finish(item, [held]);
     dirty = true;
+    reachable = true;
+    // Rock was not as expected, so this team's kept people lists are read again when next opened.
+    for (const [key, entry] of people) if (entry.groupId === item.team.groupId) people.set(key, { ...entry, readAt: 0 });
     if (!unsure) {
       fail(item, { title: notDone, reason: failure.error, action: null });
     } else if (!made) {
@@ -572,7 +588,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
         personId: personIdOf(change),
         name: nameOf(change),
       };
-      add({ team, change: { action: 'resend', subject, at: placeOfChange(change) }, services });
+      add({ team, change: { action: 'resend', subject, at: placeOfChange(change) }, services, override: failure.override });
     }
   }
 
@@ -601,8 +617,9 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     pendingMarks: (): MarkChange[] => items.flatMap((i) => marksOf(i.change, i.team, -i.key)),
     people: {
       get: (key: PeopleKey) => people.get(peopleKey(key)) ?? null,
-      put: (key: PeopleKey, result: PeopleEntry['result']) => {
-        const entry = { ...key, result, readAt: now() };
+      /** `since`: `seq` when the read started. A save finished after it leaves the list due again. */
+      put: (key: PeopleKey, result: PeopleEntry['result'], since: number) => {
+        const entry = { ...key, result, readAt: (finished.get(key.groupId) ?? 0) === since ? now() : 0 };
         people.set(peopleKey(key), entry);
         return entry;
       },
@@ -629,6 +646,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     /** How the app's page cache is refreshed. Kept after the roster is left. */
     setRefresh(next: () => void) {
       refresh = next;
+      window.addEventListener('online', onOnline);
     },
     /** Tests only: forget everything. */
     reset() {
@@ -644,6 +662,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
       gridShown = false;
       screens = 0;
       refresh = null;
+      reachable = true;
       emit();
     },
   };
