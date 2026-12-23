@@ -189,7 +189,7 @@ export function savedMessage(change: Change): string {
 }
 
 /** What the leader reads for a 401 or 403 from Rock. The server's own words name the Rock call. */
-const NOT_ALLOWED = 'Rock doesn’t allow this change, so nothing changed. Message the app’s admin.';
+const NOT_ALLOWED = 'Rock doesn’t allow this change. Message the app’s admin.';
 const CONFIRMATION_NOT_ALLOWED = 'Rock doesn’t allow the confirmation request to be sent. Message the app’s admin.';
 
 /** Where a refused or failed write leads. */

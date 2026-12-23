@@ -197,8 +197,13 @@ describe('outcomeOf', () => {
     expect(outcomeOf(failure({ kind: 'refused', call: 'POST /Attendances', status } as never))).toEqual({
       kind: 'blocked',
       title: 'Rock refused this change',
-      message: 'Rock doesn’t allow this change, so nothing changed. Message the app’s admin.',
+      message: 'Rock doesn’t allow this change. Message the app’s admin.',
     });
+  });
+
+  it('offers no retry either when a move was refused before anything was added', () => {
+    const move = { added: false, originalRemoved: false, addedAttendanceId: null };
+    expect(outcomeOf(failure({ kind: 'refused', call: 'POST /Attendances', status: 403, move } as never)).kind).toBe('blocked');
   });
 
   it('lets a failed write or read be tried again under the same request', () => {

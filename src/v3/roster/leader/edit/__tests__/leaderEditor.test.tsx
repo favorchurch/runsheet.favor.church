@@ -312,7 +312,7 @@ describe('saving', () => {
     logged.mockRestore();
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Migs Fernandez · Camera 2 · Sun 20 Dec · Sunday AM 9AM');
-    expect(alert).toHaveTextContent('Rock doesn’t allow this change, so nothing changed. Message the app’s admin.');
+    expect(alert).toHaveTextContent('Rock doesn’t allow this change. Message the app’s admin.');
     expect(alert).not.toHaveTextContent(/POST|GET|\/Attendances/);
     expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dismiss']);
     await click('Dismiss');
