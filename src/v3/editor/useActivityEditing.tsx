@@ -57,6 +57,7 @@ export type ActivityEditingProps = Pick<
   | 'renderBulk'
   | 'overlay'
   | 'onRowsChange'
+  | 'fieldSync'
   | 'initialEditingId'
   | 'renderEditor'
   | 'songs'
@@ -88,7 +89,8 @@ function shownSongs(
   plan: Pick<ServicePlan, 'activities' | 'columns'>,
   base: Readonly<Record<number, readonly WorkspaceSong[]>>,
   snapshot: FieldSyncSnapshot,
-  picked: Readonly<Record<string, WorkspaceSong>>,
+  seen: ReadonlyMap<string, WorkspaceSong>,
+  rows: readonly PlanActivity[],
 ): Record<number, WorkspaceSong[]> {
   const detailKey = detailColumnKey(plan.columns);
   const songs: Record<number, WorkspaceSong[]> = {};
@@ -109,10 +111,42 @@ function shownSongs(
       songs[entry.itemId] = [];
       continue;
     }
-    const known = picked[entry.value] ?? base[entry.itemId]?.find((song) => String(song.id) === entry.value);
-    songs[entry.itemId] = [known ?? { id: entry.value, title: 'Song from the library' }];
+    songs[entry.itemId] = [seen.get(entry.value) ?? { id: entry.value, title: 'Song from the library' }];
+  }
+  // A row brought back under a new id has no songs from the plan until it reloads.
+  for (const row of rows) {
+    const known = row.songItemId === null || row.id in songs ? undefined : seen.get(String(row.songItemId));
+    if (known) songs[row.id] = [known];
   }
   return songs;
+}
+
+/**
+ * The songs of an editing host, live or offline. Every title seen in this visit is remembered, so a song
+ * taken back, put back or restored with its activity is still named (issue 307).
+ */
+export function useShownSongs(
+  plan: Pick<ServicePlan, 'activities' | 'columns'>,
+  base: Readonly<Record<number, readonly WorkspaceSong[]>> | undefined,
+  snapshot: FieldSyncSnapshot,
+) {
+  const [seen] = useState(() => new Map<string, WorkspaceSong>());
+  const [picked, setPicked] = useState<WorkspaceSong>();
+  /** The workspace's rows, which hold a restored activity before the plan does. */
+  const [rows, setRows] = useState<readonly PlanActivity[]>([]);
+  const songs = useMemo(() => {
+    for (const list of Object.values(base ?? {})) for (const song of list) seen.set(String(song.id), song);
+    if (picked) seen.set(String(picked.id), picked);
+    return shownSongs(plan, base ?? {}, snapshot, seen, rows);
+  }, [plan, base, snapshot, picked, rows, seen]);
+  const onSongPicked = useCallback(
+    (song: WorkspaceSong) => {
+      seen.set(String(song.id), song);
+      setPicked(song);
+    },
+    [seen],
+  );
+  return { songs, onSongPicked, onRows: setRows };
 }
 
 /**
@@ -131,7 +165,6 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
   const online = options.offline === undefined ? browserOnline : !options.offline;
   const { sync, snapshot } = useFieldSync({ save, online, debounceMs: options.debounceMs });
   const [mode, setMode] = useState<WorkspaceLayout>(initial?.layout ?? 'timeline');
-  const [picked, setPicked] = useState<Record<string, WorkspaceSong>>({});
   const shownRef = useRef<PlanActivity[]>(plan.activities);
 
   // The editor and grid styles load with the editing feature (the route page only loads the workspace's).
@@ -182,9 +215,15 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     },
     [snapshot, serviceStartMinutes, columns, seed],
   );
-  const onRowsChange = useCallback((rows: readonly PlanActivity[]) => sync.retain(new Set(rows.map((row) => row.id))), [sync]);
+  const { songs, onSongPicked, onRows } = useShownSongs(plan, options.songs, snapshot);
+  const onRowsChange = useCallback(
+    (rows: readonly PlanActivity[]) => {
+      sync.retain(new Set(rows.map((row) => row.id)));
+      onRows(rows);
+    },
+    [sync, onRows],
+  );
   const rowSync = useMemo(() => rowMarks(snapshot), [snapshot]);
-  const songs = useMemo(() => shownSongs(plan, options.songs ?? {}, snapshot, picked), [plan, options.songs, snapshot, picked]);
 
   // #305: view-only people get the table layout with editing off; songs still show (issue 351 S3).
   if (!plan.canEdit) {
@@ -206,7 +245,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
       online={online}
       songs={songs[activity.id] ?? []}
       services={services}
-      onSongPicked={(song) => setPicked((prev) => ({ ...prev, [String(song.id)]: song }))}
+      onSongPicked={onSongPicked}
       onClose={close}
       pose={activity.id === initial?.editingId ? initial?.pose : undefined}
     />
@@ -217,6 +256,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
     rowSync,
     overlay,
     onRowsChange,
+    fieldSync: sync,
     songs,
     // Bulk edit on every width (SPEC 13.5).
     layout: mode,
@@ -237,7 +277,7 @@ export function useActivityEditing(options: UseActivityEditingOptions): Activity
         readOnly={controls.readOnly}
         searchPeople={services?.searchPeople}
         searchSongs={services?.searchSongs}
-        onSongPicked={(song) => setPicked((prev) => ({ ...prev, [String(song.id)]: song }))}
+        onSongPicked={onSongPicked}
         rowOps={controls.readOnly ? undefined : controls.rows}
         songs={songs}
       />

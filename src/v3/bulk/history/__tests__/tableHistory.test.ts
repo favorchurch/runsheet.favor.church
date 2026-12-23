@@ -252,3 +252,28 @@ describe('TableHistory', () => {
     expect(seen).toEqual([1, 2]);
   });
 });
+
+describe('a step put back after its save was refused', () => {
+  it('goes under a change made meanwhile when undoing, and is not offered again when redoing', async () => {
+    const log: string[] = [];
+    const history = createTableHistory();
+    let held: ReturnType<typeof history.pending> = null;
+    history.record({
+      undo: () => ((held = history.pending()), log.push('undo old'), true),
+      redo: () => ((held = history.pending()), log.push('redo old'), true),
+    });
+
+    await history.undo();
+    history.change('2:DETAIL', 'a', 'b', () => (log.push('undo new'), true));
+    held!.putBack();
+    await history.undo();
+    await history.undo();
+    expect(log).toEqual(['undo old', 'undo new', 'undo old']);
+
+    await history.redo();
+    history.change('3:DETAIL', 'a', 'b', () => true);
+    held!.putBack();
+    expect(history.canRedo).toBe(false);
+    expect(history.size).toBe(1);
+  });
+});

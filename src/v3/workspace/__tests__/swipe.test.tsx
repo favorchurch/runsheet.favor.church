@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { ACT, FIXTURE_SONGS, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
 import { MotionProvider } from '@/v3/motion';
 import { ActivityItem } from '../ActivityItem';
@@ -352,7 +352,8 @@ describe('the open row', () => {
       fireEvent.click(within(dialog).getByRole('button', { name: 'Delete activity' }));
     });
     expect(actions.deleteActivity).toHaveBeenCalledWith({ itemId: ACT.fastSongs });
-    expect(await screen.findByRole('button', { name: 'Undo' })).toBeInTheDocument();
+    // The toast's own Undo: the workspace bar has one too (issue 307).
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Undo' }).some((button) => button.closest('.v3-toast'))).toBe(true));
   });
 
   it('runs Edit through the editor', () => {

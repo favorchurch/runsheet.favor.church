@@ -49,3 +49,19 @@ describe('isTableTarget', () => {
     expect(isTableTarget(document.getElementById('note'))).toBe(false);
   });
 });
+
+describe('a menu or picker open over the table', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it.each(['menu', 'dialog', 'alertdialog'])('keeps the keys from the table while a %s is open', (role) => {
+    document.body.innerHTML = `<div role="${role}"></div>`;
+    expect(isTableTarget(document.body)).toBe(false);
+  });
+
+  it('takes them again when the sheet that stays in the page is closed', () => {
+    document.body.innerHTML = '<div role="dialog" aria-hidden="true"></div>';
+    expect(isTableTarget(document.body)).toBe(true);
+  });
+});

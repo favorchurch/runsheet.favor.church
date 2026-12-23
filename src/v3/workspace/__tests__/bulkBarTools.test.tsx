@@ -86,9 +86,9 @@ describe('B1 no standing tool strip; Undo and Redo sit in the workspace bar', ()
     expect(document.querySelector('.tc-bar')).toBeNull();
   });
 
-  it('has no table tools in the Timeline', () => {
+  it('has only Undo and Redo in the Timeline', () => {
     render(<Harness initial={{ layout: 'timeline' }} />);
-    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    expect(within(bar()).getByRole('group', { name: 'Undo and redo' })).toContainElement(undoButton());
     expect(formatBar()).toBeNull();
   });
 
@@ -158,6 +158,8 @@ describe('B2 format tools show in the bar only while a text cell is open', () =>
     const phone = css.slice(css.indexOf('/* ---------- Bulk edit\'s tools in the bar'));
     expect(phone).toMatch(/@media \(max-width: 899px\) \{[\s\S]*\.v3-wsbar\[data-formatting\] \.v3-wsbar-lay \{\s*display: none;/);
     expect(phone).toMatch(/\.v3-wsbar-tools \{[^}]*overflow-x: auto;/);
+    // Issue 307: without the format tools, Undo and Redo keep their size and the whole row scrolls.
+    expect(phone).toMatch(/\.v3-wsbar-tools:not\(\[data-formatting\]\) \{\s*flex: none;/);
   });
 });
 
@@ -345,22 +347,17 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
   });
 
   it('says so when a step cannot be taken back, instead of doing nothing', async () => {
-    render(<Harness />);
+    const plan = fixturePlan({ canEdit: true });
+    const view = render(<Harness plan={plan} />);
     const rows = bodyRows().length;
     fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
     await waitFor(() => expect(bodyRows()).toHaveLength(rows + 1));
-    // The row goes away behind the table's back: the step that would take it out has nothing to act on.
-    const layout = () => within(screen.getByRole('group', { name: 'Workspace layout' }));
-    fireEvent.click(layout().getByRole('button', { name: 'Timeline' }));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'More actions for New activity' }));
-    fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for New activity' })).getByRole('menuitem', { name: 'Delete' }));
-    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    await waitFor(() => expect(screen.queryByText('"New activity" deleted.')).toBeInTheDocument());
-    fireEvent.click(layout().getByRole('button', { name: 'Bulk edit' }));
+    // Someone else takes the row away (a reload without it): the step that would take it out has nothing to act on.
+    view.rerender(<Harness plan={{ ...plan, activities: [...plan.activities] }} />);
+    await waitFor(() => expect(bodyRows()).toHaveLength(rows));
     await waitFor(() => expect(undoButton()).toBeEnabled());
     fireEvent.click(undoButton());
-    expect(await screen.findByText('That change cannot be taken back: its activity is gone.')).toBeInTheDocument();
+    expect(await screen.findByText('Skipped "New activity": the activity is gone.')).toBeInTheDocument();
     expect(undoButton()).toBeDisabled();
   });
 
@@ -382,7 +379,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(within(screen.getByText('"Prayer" deleted.').closest('.v3-toast') as HTMLElement).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
     fireEvent.click(layout().getByRole('button', { name: 'Bulk edit' }));
     await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
@@ -391,7 +388,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     // found no row would be dropped, and the press would say so.
     fireEvent.click(undoButton());
     await waitFor(() => expect(redoButton()).toBeEnabled());
-    expect(screen.queryByText('That change cannot be taken back: its activity is gone.')).toBeNull();
+    expect(screen.queryByText(/^Skipped /)).toBeNull();
   });
 
   it('takes back a letter typed to open a text cell before anything else, however soon it is pressed', async () => {
