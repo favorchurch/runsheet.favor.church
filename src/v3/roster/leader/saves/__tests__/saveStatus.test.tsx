@@ -23,12 +23,12 @@ const run = (step: () => unknown) =>
     await flush();
   });
 
-async function open({ view = 'team', online = true }: { view?: LeaderView; online?: boolean } = {}) {
+async function open({ view = 'team', online = true, today = FIXTURE_TODAY }: { view?: LeaderView; online?: boolean; today?: string } = {}) {
   const saves = createSaveQueue({ holdMs: Infinity });
   const fake = fakeServices();
   const screenWith = (connected: boolean) => (
     <RosterScreen
-      today={FIXTURE_TODAY}
+      today={today}
       data={DATA}
       respond={fixtureRespond}
       online={connected}
@@ -131,6 +131,18 @@ describe('focus after a failure is answered or dismissed', () => {
     await r.setOnline();
     await press(entries()[0], 'Dismiss');
     expect(document.activeElement).toHaveClass('v3-lr-cell');
+    expect(document.activeElement?.closest('[data-cell]')).toHaveAttribute('data-cell', expect.stringMatching(/:2026-12-20$/));
+  });
+
+  it('goes to the changed cell when its service is past and still on the grid', async () => {
+    const r = await open({ today: '2026-12-21' });
+    fireEvent.click(screen.getByRole('button', { name: 'Past' }));
+    await settle();
+    await r.fail('Camera 2');
+    await press(entries()[0], 'Dismiss');
+    expect(document.activeElement).toHaveClass('v3-lr-cell');
+    expect(document.activeElement?.tagName).toBe('DIV');
+    expect(document.activeElement).toHaveAttribute('tabindex', '-1');
     expect(document.activeElement?.closest('[data-cell]')).toHaveAttribute('data-cell', expect.stringMatching(/:2026-12-20$/));
   });
 

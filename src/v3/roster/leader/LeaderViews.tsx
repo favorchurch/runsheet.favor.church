@@ -327,11 +327,10 @@ function GridCellView({
     </button>
   ) : (
     // Out of the tab order, but focusable: a dismissed failure hands focus to its cell, even offline.
-    <div className={className} tabIndex={past ? undefined : -1}>
+    <div className={className} tabIndex={-1}>
       {body}
     </div>
   );
-  if (past) return control;
   // The wrapper stays whether or not anything is held, so the cell keeps its element and its focus.
   return (
     <div className="v3-lr-slot" data-cell={cellId(L.team!.groupId, { locationId: position.locationId, scheduleId: occurrence.scheduleId, date: occurrence.date })}>
