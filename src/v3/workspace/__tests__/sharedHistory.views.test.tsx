@@ -61,7 +61,7 @@ describe('one history across Timeline and Bulk edit', () => {
     // 52 steps were made: the two oldest titles are out of reach.
     expect(row('S1')).toBeInTheDocument();
     await waitFor(() => expect(sent().at(-1)).toBe('S1'));
-  }, 30_000);
+  });
 });
 
 describe('after Undo or Redo', () => {

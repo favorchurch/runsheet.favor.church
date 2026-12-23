@@ -44,6 +44,7 @@ import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
+import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import { ActivityBody } from './ActivityBody';
 import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
@@ -867,7 +868,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     fail(`Could not ${way} ${what} (${fieldName(plan.columns, field)}). ${error ?? 'Rock refused it.'}`);
   };
   const editorIsSheet = () =>
-    announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);
+    announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
   const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: editorIsSheet });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();

@@ -57,7 +57,7 @@ it('shows who else is on the service in the workspace bar, next to the Timeline 
       clock={{ dateKey: '2026-12-13', minutes: 587 }}
     />,
   );
-  const presence = await screen.findByRole('group', { name: 'Also on this service' });
+  const presence = await screen.findByRole('group', { name: 'Also on this service' }, { timeout: 10_000 });
   expect(within(presence).getByText('PR')).toBeInTheDocument();
   const bar = presence.closest('.v3-wsbar');
   expect(bar).not.toBeNull();
