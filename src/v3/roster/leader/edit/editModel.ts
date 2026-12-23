@@ -14,6 +14,7 @@ import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import { clockLabel } from '../../model';
 import { dayLabel, photoHint, timeLabel } from '../leaderModel';
+import { staying } from '../saves/gridOps';
 import type { Change, Destination, OccupantAction, Place, PickerRow, Subject } from './editTypes';
 
 export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occurrence: GridOccurrence): Place {
@@ -88,12 +89,13 @@ export function destinationsFor(
       const cell = occurrence.cells.find((c) => c.locationId === position.locationId);
       if (!cell) continue;
       const here = filter.except?.locationId === position.locationId && filter.except.scheduleId === occurrence.scheduleId;
-      const holds = personId !== null && cell.occupants.some((o) => o.personId === personId && o.status !== 'declined');
+      const stay = staying(cell.occupants);
+      const holds = personId !== null && stay.some((o) => o.personId === personId && o.status !== 'declined');
       if (here || holds) continue;
       found.push({
         key: `${occurrence.scheduleId}:${position.locationId}`,
         place: placeOf(position, occurrence),
-        assigned: cell.occupants.length,
+        assigned: stay.length,
         occurrence,
         position,
       });
@@ -128,7 +130,7 @@ export function pickerRows(
   result: Pick<PickerResult, 'candidates'>,
   occupants: Pick<GridOccupant, 'personId'>[],
 ): { team: PickerRow[]; guests: PickerRow[] } {
-  const inCell = new Set(occupants.map((o) => o.personId).filter((id): id is number => id !== null));
+  const inCell = new Set(staying(occupants).map((o) => o.personId).filter((id): id is number => id !== null));
   const rows: PickerRow[] = result.candidates
     .filter((c) => !inCell.has(c.personId) && c.unassignableReason !== 'already-assigned')
     .map((candidate) => {

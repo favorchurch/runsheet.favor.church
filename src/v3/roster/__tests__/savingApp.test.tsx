@@ -142,7 +142,9 @@ describe('a reviewed change', () => {
     await open();
     await removeBea();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
+    expect(cell('Director')).toHaveAccessibleName(/, Bea Villanueva, Saving, leaving$/);
+    expect(within(cell('Director')).getByText('Saving · leaving')).toBeInTheDocument();
+    expect(within(cell('Director')).getByText('Bea Villanueva')).toHaveClass('v3-lr-leaving');
     expect(action('remove')).toHaveBeenCalledTimes(1);
     await answer();
     expect(cell('Director')).toHaveAccessibleName(/, Open$/);
@@ -151,7 +153,7 @@ describe('a reviewed change', () => {
   it('brings a removed name back when Rock refuses', async () => {
     await open();
     await removeBea();
-    expect(cell('Director')).not.toHaveAccessibleName(/Bea/);
+    expect(cell('Director')).toHaveAccessibleName(/Bea Villanueva, Saving, leaving$/);
     await answer({ ok: false, kind: 'write-failed', error: 'Rock did not accept it.' });
     expect(cell('Director')).toHaveAccessibleName(/Bea Villanueva, Accepted$/);
     expect(screen.getByRole('alert')).toHaveTextContent('Not removed');
@@ -183,10 +185,62 @@ describe('a reviewed change', () => {
     fireEvent.change(where, { target: { value: camera2.value } });
     await click('Continue');
     await confirm(/^Move( anyway)?$/);
-    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
+    expect(cell('Director')).toHaveAccessibleName(/Bea Villanueva, Saving, leaving$/);
     expect(cell('Camera 2')).toHaveAccessibleName(/Bea Villanueva, Saving$/);
     await answer();
+    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
     expect(cell('Camera 2')).toHaveAccessibleName(/Bea Villanueva, Pending$/);
+  });
+
+  it('lets the person being removed be tapped straight back into the cell', async () => {
+    await open();
+    await removeBea();
+    fireEvent.click(cell('Director'));
+    await settle();
+    const dialog = screen.getByRole('dialog', { name: 'Assign someone' });
+    // Still listed as on the way out, and not one to manage.
+    const assigned = within(dialog).getByRole('region', { name: 'Already assigned' });
+    expect(within(assigned).getByRole('button')).toBeDisabled();
+    expect(within(assigned).getByText('Saving · leaving')).toBeInTheDocument();
+    expect(within(assigned).getByText('Bea Villanueva')).toHaveClass('v3-lr-leaving');
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Bea Villanueva(?!.*Saving)/ }));
+    await settle();
+    expect(cell('Director')).toHaveAccessibleName(/, Bea Villanueva, Saving$/);
+  });
+
+  it('marks a removal as leaving in Member schedule too, with nothing to manage', async () => {
+    await open();
+    await removeBea();
+    await view('Member schedule');
+    const who = screen.getByRole('combobox', { name: 'Member schedule' }) as HTMLSelectElement;
+    fireEvent.change(who, { target: { value: Array.from(who.options).find((o) => o.textContent?.startsWith('Bea'))!.value } });
+    await settle();
+    const day = screen.getByRole('group', { name: 'Sun 20 Dec' });
+    expect(within(day).getByText('Saving · leaving')).toBeInTheDocument();
+    expect(within(day).getByText('Director')).toHaveClass('v3-lr-leaving');
+    expect(within(day).queryByRole('button', { name: /^Director.*Manage Bea/ })).not.toBeInTheDocument();
+  });
+
+  it('takes them out of an open sheet too when Rock is read again and no longer holds them', async () => {
+    await open();
+    await removeBea();
+    fireEvent.click(cell('Director'));
+    await settle();
+    await lose({ applied: true });
+    const dialog = screen.getByRole('dialog', { name: 'Assign someone' });
+    expect(within(dialog).queryByRole('region', { name: 'Already assigned' })).not.toBeInTheDocument();
+  });
+
+  it('holds the write until the sheet’s history step has landed', async () => {
+    const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    await open();
+    await manage('Director', /^Bea Villanueva/, 'Remove');
+    await click('Remove');
+    expect(action('remove')).not.toHaveBeenCalled();
+    await act(async () => void window.dispatchEvent(new PopStateEvent('popstate')));
+    await settle();
+    expect(action('remove')).toHaveBeenCalledTimes(1);
+    back.mockRestore();
   });
 });
 

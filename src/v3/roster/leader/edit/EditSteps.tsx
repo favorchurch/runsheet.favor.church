@@ -10,7 +10,7 @@ import {
 import { Fragment, useId, useState, type ReactNode } from 'react';
 import { Button, cx } from '@/v3/ui';
 import { TeamFace } from '../photos';
-import { savingOf } from '../saves/gridOps';
+import { isLeaving, savingOf } from '../saves/gridOps';
 import { timeLabel } from '../leaderModel';
 import { LeaderStatus, SavingTag } from '../LeaderViews';
 import { ACTION_LABEL, actionsFor, destinationLabel, pickerRows, serviceTime, subjectOf } from './editModel';
@@ -132,8 +132,8 @@ function PickStep({ flow }: { flow: EditFlow }) {
           {occupants.map((o) =>
             // Still saving: nothing to do with it until Rock answers.
             savingOf(o) ? (
-              <Choice key={o.attendanceId} disabled onClick={() => undefined} face={<TeamFace groupId={flow.groupId} person={o} />} trailing={<SavingTag />} icon={null}>
-                {o.name}
+              <Choice key={o.attendanceId} disabled onClick={() => undefined} face={<TeamFace groupId={flow.groupId} person={o} />} trailing={<SavingTag leaving={isLeaving(o)} />} icon={null}>
+                <span className={cx(isLeaving(o) && 'v3-lr-leaving')}>{o.name}</span>
               </Choice>
             ) : (
               <Choice

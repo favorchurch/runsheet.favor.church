@@ -462,6 +462,9 @@
 }
 
 /* ---------- saving and undo ---------- */
+.v3 .v3-lr-leaving {
+  text-decoration: line-through;
+}
 .v3 .v3-lr-slot {
   display: flex;
   flex-direction: column;
@@ -501,13 +504,16 @@
 /* Changes that did not land: listed above the tab bar, on every roster view, until answered. */
 .v3 .v3-lr-fails {
   position: fixed;
-  z-index: var(--z-toast);
+  /* Over the page and the bottom nav, under the editor's sheet. */
+  z-index: calc(var(--z-scrim) - 1);
   right: var(--s3);
   bottom: var(--s3);
   width: min(calc(var(--s7) * 9), calc(100% - var(--s3) * 2));
   max-height: 45dvh;
   overflow: auto;
   overscroll-behavior: contain;
+  /* A focused control scrolls clear of the count heading. */
+  scroll-padding-top: var(--s7);
   background: var(--surface);
   color: var(--ink);
   border: 1px solid var(--rule-2);
@@ -520,6 +526,17 @@
   .v3 .v3-lr-fails {
     bottom: calc(var(--tab-h) + env(safe-area-inset-bottom) + var(--s3));
   }
+}
+.v3 .v3-lr-fails h2 {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  margin: 0;
+  padding: var(--s3) var(--s4);
+  border-bottom: 1px solid var(--rule-2);
+  background: var(--surface);
+  font-size: var(--t-m);
+  font-weight: 700;
 }
 .v3 .v3-lr-fails li {
   display: flex;
@@ -546,6 +563,10 @@
   flex-wrap: wrap;
   gap: var(--s2);
   margin-top: var(--s2);
+}
+/* Alone, the quiet button's text lines up with the message: its padding and border hang to the left. */
+.v3 .v3-lr-fail-actions > .v3-btn-quiet:only-child {
+  margin-left: calc((var(--s2) + 1px) * -1);
 }
 
 /* ---------- Member schedule ---------- */

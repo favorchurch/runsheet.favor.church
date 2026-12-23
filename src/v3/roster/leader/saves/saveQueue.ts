@@ -156,13 +156,14 @@ function pendingOps(item: SaveItem): GridOp[] {
   const saving = { key: item.key, undo: item.held && item.phase !== 'sending' };
   // Below zero: not an entry Rock holds yet.
   const coming = (at: Place): GridOp => ({ op: 'put', at, occupant: { ...occupantAt(change, -item.key, 'needs-response'), saving } });
+  const going = (attendanceId: number): GridOp => ({ op: 'mark', attendanceId, patch: { saving: { ...saving, leaving: true } } });
   switch (change.action) {
     case 'assign':
       return [coming(change.to)];
     case 'move':
-      return [{ op: 'drop', attendanceId: change.subject.attendanceId }, coming(change.to)];
+      return [going(change.subject.attendanceId), coming(change.to)];
     case 'remove':
-      return [{ op: 'drop', attendanceId: change.subject.attendanceId }];
+      return [going(change.subject.attendanceId)];
     default:
       return [{ op: 'mark', attendanceId: change.subject.attendanceId, patch: { saving } }];
   }

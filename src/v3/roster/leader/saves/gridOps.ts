@@ -12,6 +12,8 @@ export interface Saving {
   key: number;
   /** Not sent yet, and may still be taken back. */
   undo: boolean;
+  /** Being removed from this cell, or moved out of it. It stays listed until Rock answers. */
+  leaving?: true;
 }
 
 export interface ShownOccupant extends GridOccupant {
@@ -36,6 +38,11 @@ export type GridOp =
 
 export const savingOf = (occupant: GridOccupant): Saving | undefined => (occupant as ShownOccupant).saving;
 
+export const isLeaving = (occupant: object): boolean => (occupant as ShownOccupant).saving?.leaving === true;
+
+/** Who the cell holds once what is saving lands: for gaps, counts and who can be put in it. */
+export const staying = <T extends object>(occupants: readonly T[]): T[] => occupants.filter((o) => !isLeaving(o));
+
 /** The same person listed once: by attendance, or by who they are. */
 const sameEntry = (a: GridOccupant, b: GridOccupant) => a.attendanceId === b.attendanceId || (a.personId !== null && a.personId === b.personId);
 
@@ -51,9 +58,15 @@ export function applyToCell(cell: GridCell, slot: Slot, ops: readonly GridOp[]):
       const rest = occupants.filter((o) => !sameEntry(o, op.occupant));
       rest.splice(at < 0 ? rest.length : at, 0, op.occupant);
       occupants = rest;
+    } else if (op.op === 'date' && op.date === slot.date) {
+      // For a cell on its own, as the open sheet holds it. `applyOps` replaces whole occurrences instead.
+      const read = op.occurrences
+        .find((o) => o.date === op.date && o.scheduleId === slot.scheduleId)
+        ?.cells.find((c) => c.locationId === slot.locationId);
+      if (read) occupants = read.occupants;
     }
   }
-  return occupants === cell.occupants ? cell : { ...cell, occupants, gap: isGap(occupants) };
+  return occupants === cell.occupants ? cell : { ...cell, occupants, gap: isGap(staying(occupants)) };
 }
 
 function applyToOccurrence(occurrence: GridOccurrence, ops: readonly GridOp[]): GridOccurrence {

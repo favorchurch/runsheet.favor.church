@@ -15,7 +15,7 @@ import type {
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { addIsoDays, type AssignmentStatus, type MyAssignment } from '@/lib/v3/roster/rosterModel';
 import { clockLabel, dateParts } from '../model';
-import { savingOf, type ShownOccupant } from './saves/gridOps';
+import { isLeaving, savingOf, type ShownOccupant } from './saves/gridOps';
 
 /** Past keeps four weeks of history. */
 export const PAST_DAYS = 28;
@@ -128,7 +128,9 @@ export function cellAt(occurrence: GridOccurrence, locationId: number): GridCell
 /** The accessible name of a Team grid cell. One still on its way to Rock says so, as its tag does. */
 export function cellName(position: GridPosition, occurrence: GridOccurrence, cell: GridCell): string {
   const who = cell.occupants.length
-    ? cell.occupants.map((o) => `${o.name}, ${savingOf(o) ? 'Saving' : LEADER_STATUS[o.status]}`).join('; ')
+    ? cell.occupants
+        .map((o) => `${o.name}, ${savingOf(o) ? (isLeaving(o) ? 'Saving, leaving' : 'Saving') : LEADER_STATUS[o.status]}`)
+        .join('; ')
     : 'Open';
   return `Edit ${position.name}, ${dayLabel(occurrence.date)}, ${occurrence.service} ${timeLabel(occurrence)}, ${who}`;
 }

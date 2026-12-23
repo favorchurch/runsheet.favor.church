@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { PRODUCTION } from '../../fixtureData';
-import { applyOps } from '../gridOps';
+import { applyOps, savingOf } from '../gridOps';
 import { createSaveQueue, HOLD_MS, type SaveQueue } from '../saveQueue';
 import { add, ANA, at, BEA, DAY, fakeServices, flush, grid, MIGS, removeJun, saved } from '../__fixtures__/fake';
 import type { Change } from '../../edit/editTypes';
@@ -431,6 +431,57 @@ describe('a change that does not land', () => {
       action: 'resend',
       reason: 'Rock doesn’t allow the confirmation request to be sent. Message the app’s admin.',
     });
+  });
+
+  it('keeps a person being removed or moved in their cell, marked leaving, until Rock answers', async () => {
+    const jun = removeJun();
+    if (jun.action !== 'remove') throw new Error('not a remove');
+    const move: Change = { action: 'move', subject: jun.subject, from: jun.at, to: at('Camera 2').place };
+    for (const change of [jun, move]) {
+      queue.reset();
+      const fake = fakeServices();
+      confirm(fake, change);
+      await flush();
+      const junIn = (position: string) => {
+        const { place } = at(position);
+        return applyOps(grid(), queue.opsFor(team.groupId, 0))
+          .occurrences.find((o) => o.scheduleId === place.scheduleId && o.date === DAY)!
+          .cells.find((c) => c.locationId === place.locationId)!
+          .occupants.find((o) => o.name === jun.subject.name);
+      };
+      expect(savingOf(junIn('Camera 1')!)).toMatchObject({ leaving: true, undo: false });
+      if (change.action === 'move') expect(savingOf(junIn('Camera 2')!)?.leaving).toBeUndefined();
+      await fake.answer(saved(change.action, 5001));
+      expect(junIn('Camera 1')).toBeUndefined();
+    }
+  });
+
+  it('sends nothing until what it is told to wait for has settled', async () => {
+    const fake = fakeServices();
+    let go!: () => void;
+    queue.add({ team, change: removeJun(), services: fake.services, after: new Promise<void>((resolve) => (go = resolve)) });
+    await flush();
+    expect(fake.sent).toHaveLength(0);
+    go();
+    await flush();
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it('counts a cell whose only person is leaving as a gap', async () => {
+    const whole = grid();
+    const occurrence = whole.occurrences.find((o) => o.date === DAY && o.cells.some((c) => c.occupants.length === 1 && !c.gap))!;
+    const only = occurrence.cells.find((c) => c.occupants.length === 1 && !c.gap)!;
+    const [occupant] = only.occupants;
+    const fake = fakeServices();
+    confirm(fake, {
+      action: 'remove',
+      subject: { attendanceId: occupant.attendanceId, personId: occupant.personId, name: occupant.name },
+      at: { ...at('Camera 1').place, locationId: only.locationId, scheduleId: occurrence.scheduleId, date: DAY },
+    });
+    await flush();
+    const shown = applyOps(whole, queue.opsFor(team.groupId, 0)).occurrences.find((o) => o.key === occurrence.key)!;
+    expect(shown.cells.find((c) => c.locationId === only.locationId)).toMatchObject({ gap: true, occupants: [expect.anything()] });
+    expect(shown.gapCount).toBe(occurrence.gapCount + 1);
   });
 
   it('lists several failures at once, none hiding another, and none going by itself', async () => {

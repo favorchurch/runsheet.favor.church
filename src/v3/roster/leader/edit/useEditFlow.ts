@@ -5,7 +5,7 @@ import type { GridOccurrence, PickerCandidate, PickerResult, TeamGrid } from '@/
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import type { LeaderEditTarget } from '../types';
 import { appSaves } from '../saves/appSaves';
-import { applyOps, applyToCell, savingOf } from '../saves/gridOps';
+import { applyOps, applyToCell, savingOf, staying } from '../saves/gridOps';
 import { borrowedPeople, markPeople, PEOPLE_FRESH_MS, type PeopleEntry, type PeopleKey } from '../saves/peopleCache';
 import type { SaveQueue } from '../saves/saveQueue';
 import { useSaves } from '../saves/SaveStatus';
@@ -266,7 +266,7 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
       action: 'assign',
       person: { personId: candidate.personId, name: candidate.name, initials: candidate.initials, hasPhoto: candidate.hasPhoto, photoPlace: 'picker' },
       to: placeOf(cell.position, cell.occurrence),
-      others: cell.occupants.length,
+      others: staying(occupants).length,
     };
     const availability = availabilityOf({ candidates: [candidate] }, candidate.personId);
     // Offline, or with a conflict, the leader is shown why first. Otherwise the name goes straight in.
@@ -331,7 +331,8 @@ export function useEditFlow({ target, services, online, saves = appSaves, onDone
     return shown;
   }, [cell, ops]);
 
-  const { title, context } = useMemo(() => describe(step, target, occupants.length), [step, target, occupants.length]);
+  const occupied = staying(occupants).length;
+  const { title, context } = useMemo(() => describe(step, target, occupied), [step, target, occupied]);
 
   return {
     groupId: team.groupId,

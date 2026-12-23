@@ -385,6 +385,30 @@ describe('focus when the opening control is gone as the editor closes', () => {
   });
 });
 
+describe('focus when a duty’s row is gone as the editor closes', () => {
+  it('stays on that date and time, whatever else holds the same position', async () => {
+    const day = (...names: string[]) => {
+      const group = Object.assign(document.createElement('div'), { className: 'v3-lr-day' });
+      const buttons = names.map((name) => {
+        const button = document.createElement('button');
+        button.setAttribute('aria-label', name);
+        return group.appendChild(button);
+      });
+      document.body.append(group);
+      return { group, buttons };
+    };
+    const duty = (time: string) => `Camera 1, Sunday AM ${time}, Pending. Manage Jun Dela Cruz`;
+    const other = day('Assign Jun Dela Cruz on Sun 13 Dec', duty('9AM'));
+    const same = day('Assign Jun Dela Cruz on Sun 20 Dec', duty('11:30AM'));
+    const view = renderEditor(dutyTarget('Camera 1', 'Jun'));
+    await settle();
+    view.unmount();
+    expect(same.buttons[0]).toHaveFocus();
+    other.group.remove();
+    same.group.remove();
+  });
+});
+
 describe('focus after a change from Member schedule', () => {
   const DATA = { state: 'ready', assignments: volunteerAssignments() } as const;
   const SCOPE = { ok: true, data: fixtureScope([PRODUCTION]) } as const;
