@@ -9,6 +9,9 @@ import { cellTarget, dayTarget, DAY, dutyTarget, MIGS, renderEditor, sampleGrid 
 import { createFixtureStore } from '../fixtureServices';
 import { personIdOf, PRODUCTION } from '../../fixtureData';
 
+// The sheet's own history step is covered in historyStep.test.ts.
+jest.mock('../historyStep', () => ({ sheetClosed: () => undefined }));
+
 const settle = () => act(async () => undefined);
 const button = (name: string) => screen.getByRole('button', { name });
 const click = async (name: string) => {
@@ -41,13 +44,11 @@ describe('picking someone for a cell', () => {
     expect(within(results()).getByText('Migs Fernandez')).toBeInTheDocument();
   });
 
-  it('adds to an occupied cell without touching anyone already in it', async () => {
-    const { spies, onDone } = renderEditor(cellTarget('Camera 1'));
+  it('adds to an occupied cell on the tap itself, with no "Assign?" step, without touching anyone in it', async () => {
+    const { spies, onDone, saves } = renderEditor(cellTarget('Camera 1'));
     await settle();
     await click('Migs Fernandez');
-    expect(screen.getByRole('dialog', { name: 'Assign?' })).toBeInTheDocument();
-    expect(screen.getByText('Add to Camera 1? No one else will be removed.')).toBeInTheDocument();
-    await click('Assign');
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(spies.assign).toHaveBeenCalledTimes(1);
     expect(spies.assign).toHaveBeenCalledWith({
       clientRequestId: expect.stringMatching(CLIENT_REQUEST_ID),
@@ -59,10 +60,8 @@ describe('picking someone for a cell', () => {
     // Nobody else is written to.
     expect(spies.remove).not.toHaveBeenCalled();
     expect(spies.move).not.toHaveBeenCalled();
-    expect(onDone).toHaveBeenCalledWith({
-      reload: true,
-      message: 'Migs Fernandez added. Pending until they respond.',
-    });
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(saves.getSnapshot().saved?.text).toBe('Migs Fernandez added. Pending until they respond.');
   });
 
   it('shows a blackout muted with its reason and will not select it', async () => {
@@ -214,11 +213,10 @@ describe('the override gate', () => {
     const { spies } = renderEditor(cellTarget('Camera 2'));
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
     expect(spies.assign.mock.calls[0][0]).not.toHaveProperty('overrideConflicts');
   });
 
-  it('returns to the review with the conflict, and a fresh request id, when Rock finds one the picker did not', async () => {
+  it('offers "Assign anyway" under a new id when Rock finds a conflict the picker did not', async () => {
     const store = createFixtureStore();
     const conflict: LeaderWriteFailure = {
       ok: false,
@@ -246,8 +244,7 @@ describe('the override gate', () => {
     });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    expect(screen.getByRole('dialog', { name: 'Assign?' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('Not added');
     expect(screen.getByRole('alert')).toHaveTextContent('Conflict · Welcome · Main doors at 9AM');
     await click('Assign anyway');
     expect(assign).toHaveBeenCalledTimes(2);
@@ -255,7 +252,7 @@ describe('the override gate', () => {
     expect(idOf(assign.mock.calls[1])).not.toBe(idOf(assign.mock.calls[0]));
   });
 
-  it('blocks a blackout Rock reports at the write, with no way to confirm', async () => {
+  it('lists a blackout Rock reports at the write, with no way to send it again', async () => {
     const store = createFixtureStore();
     const assign = jest.fn().mockResolvedValue({
       ok: false,
@@ -268,187 +265,77 @@ describe('the override gate', () => {
     });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    expect(screen.getByRole('dialog', { name: 'Unavailable' })).toBeInTheDocument();
     expect(screen.getByRole('alert')).toHaveTextContent('That person is unavailable: Family trip.');
     expect(screen.queryByRole('button', { name: /Try again|Assign/ })).not.toBeInTheDocument();
   });
 });
 
 describe('saving', () => {
-  it('sends a double tap once and keeps Rock’s last answer on screen until it replies', async () => {
-    let finish: (value: never) => void = () => undefined;
-    const store = createFixtureStore();
-    const assign = jest.fn().mockImplementation(() => new Promise((resolve) => (finish = resolve)));
-    const { onDone } = renderEditor(cellTarget('Camera 2'), {
-      services: { ...store.services, assign },
-    });
-    await settle();
-    await click('Migs Fernandez');
-    const confirm = button('Assign');
-    // Both taps land before React re-renders.
-    act(() => {
-      fireEvent.click(confirm);
-      fireEvent.click(confirm);
-    });
-    await settle();
-    expect(assign).toHaveBeenCalledTimes(1);
-    const dialog = screen.getByRole('dialog', { name: 'Saving to Rock…' });
-    expect(dialog).toHaveAttribute('aria-busy', 'true');
-    expect(within(dialog).getByText('Waiting for confirmation.')).toBeInTheDocument();
-    expect(within(dialog).queryByRole('button')).not.toBeInTheDocument();
-    expect(onDone).not.toHaveBeenCalled();
-    await act(async () =>
-      finish({
-        ok: true,
-        replayed: false,
-        data: {
-          action: 'assign',
-          attendanceId: 1,
-          personId: 107,
-          status: 'needs-response',
-          confirmation: 'sent',
-        },
-      } as never),
-    );
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ reload: true }));
-  });
-
-  it('does not close while saving', async () => {
+  it('closes at once with the change still on its way, and sends a double tap once', async () => {
     const store = createFixtureStore();
     const assign = jest.fn().mockImplementation(() => new Promise(() => undefined));
-    const { onDone } = renderEditor(cellTarget('Camera 2'), {
-      services: { ...store.services, assign },
+    const { onDone, saves } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
+    await settle();
+    const row = button('Migs Fernandez');
+    // Both taps land before React re-renders.
+    act(() => {
+      fireEvent.click(row);
+      fireEvent.click(row);
     });
     await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
-    fireEvent.keyDown(document, { key: 'Escape' });
-    await settle();
-    expect(onDone).not.toHaveBeenCalled();
-    expect(screen.getByRole('dialog', { name: 'Saving to Rock…' })).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(onDone).toHaveBeenCalledTimes(1);
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(saves.getSnapshot().items).toEqual([expect.objectContaining({ phase: 'sending' })]);
+    // Nothing is said to be saved before Rock answers.
+    expect(saves.getSnapshot().saved).toBeNull();
   });
 
-  it('keeps the context when Rock refuses, and Try again repeats the same request id', async () => {
-    const store = createFixtureStore({ refuseFirstWrite: true });
-    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const { spies, onDone } = renderEditor(cellTarget('Camera 2'), {
-      services: store.services,
-    });
+  it('retries a failed write under the same id', async () => {
+    const { spies } = renderEditor(cellTarget('Camera 2'));
+    spies.assign.mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    // The call and status stay in the logs, off the screen.
-    expect(logged).toHaveBeenCalledWith('[v3-roster-leader] refused', 'POST /Attendances', 403, expect.any(String));
-    logged.mockRestore();
-    const dialog = screen.getByRole('dialog', {
-      name: 'Rock refused this change',
-    });
-    expect(within(dialog).getByText('Camera 2 · Sun 20 Dec · Sunday AM 9AM')).toBeInTheDocument();
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Rock couldn’t save this change.');
-    expect(within(dialog).getByRole('alert')).toHaveTextContent('Nothing changed.');
-    expect(within(dialog).getByRole('alert')).not.toHaveTextContent(/POST|GET|\/Attendances/);
-    expect(onDone).not.toHaveBeenCalled();
     await click('Try again');
     expect(spies.assign).toHaveBeenCalledTimes(2);
     expect(idOf(spies.assign.mock.calls[1] as never)).toBe(idOf(spies.assign.mock.calls[0] as never));
-    expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ reload: true }));
   });
 
-  it('closes a refused change without reading the roster again', async () => {
+  it('lists a refusal by person, position and time, keeps Rock’s call off screen, and offers only Dismiss', async () => {
     const store = createFixtureStore({ refuseFirstWrite: true });
-    const { onDone } = renderEditor(cellTarget('Camera 2'), {
-      services: store.services,
-    });
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { spies } = renderEditor(cellTarget('Camera 2'), { services: store.services });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    // The body's Close, beside Try again, not the header's.
-    const [, close] = screen.getAllByRole('button', { name: 'Close' });
-    fireEvent.click(close);
-    await settle();
-    expect(onDone).toHaveBeenCalledWith({ reload: false });
+    // The call and status stay in the logs, off the screen.
+    expect(logged).toHaveBeenCalledWith('[v3-roster-leader] refused', 'POST /Attendances', 403, expect.any(String));
+    logged.mockRestore();
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Migs Fernandez · Camera 2 · Sun 20 Dec · Sunday AM 9AM');
+    expect(alert).toHaveTextContent('Rock doesn’t allow this change. Message the app’s admin.');
+    expect(alert).not.toHaveTextContent(/POST|GET|\/Attendances/);
+    expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dismiss']);
+    await click('Dismiss');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(spies.assign).toHaveBeenCalledTimes(1);
   });
 
-  it('treats a lost connection as nothing changed, with Try again', async () => {
+  it('reads the date again when a change may have applied, and shows what Rock holds', async () => {
     const store = createFixtureStore();
-    const assign = jest.fn().mockRejectedValueOnce(new Error('network')).mockImplementation(store.services.assign);
-    renderEditor(cellTarget('Camera 2'), {
-      services: { ...store.services, assign },
+    const assign = jest.fn().mockImplementation(async (input) => {
+      // Rock took it, and the read-back that should confirm it failed.
+      await store.services.assign(input);
+      return { ok: false, kind: 'unconfirmed', error: 'Could not confirm the change with Rock.' };
     });
+    const { spies, saves } = renderEditor(cellTarget('Camera 2'), { services: { ...store.services, assign } });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
-    expect(screen.getByRole('dialog', { name: 'Couldn’t reach Rock' })).toBeInTheDocument();
-    await click('Try again');
-    expect(assign).toHaveBeenCalledTimes(2);
-  });
-
-  it('reads the roster again when a change may have applied', async () => {
-    const store = createFixtureStore();
-    const assign = jest.fn().mockResolvedValue({
-      ok: false,
-      kind: 'unconfirmed',
-      error: 'Could not confirm the change with Rock. Refresh to see where it stands.',
-    });
-    const { onDone } = renderEditor(cellTarget('Camera 2'), {
-      services: { ...store.services, assign },
-    });
-    await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
+    expect(spies.grid).toHaveBeenCalledWith({ groupId: 1, from: DAY, to: DAY });
+    expect(saves.opsFor(1, 0)).toEqual([expect.objectContaining({ op: 'date', date: DAY })]);
+    // It is there, but Rock may not have asked them.
+    expect(screen.getByRole('alert')).toHaveTextContent('may not have asked them to confirm');
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
-    await click('Refresh roster');
-    expect(onDone).toHaveBeenCalledWith({ reload: true });
-  });
-
-  it('names an unsent confirmation as its own outcome and offers to resend it', async () => {
-    const store = createFixtureStore();
-    const assign = jest.fn().mockResolvedValue({
-      ok: false,
-      kind: 'confirmation-not-sent',
-      reason: 'failed',
-      call: 'POST /Attendances/SendConfirmation',
-      error: 'The assignment was saved, but Rock did not confirm it sent the confirmation request. Use Resend to ask them again.',
-      saved: {
-        action: 'assign',
-        attendanceId: 4242,
-        personId: 107,
-        status: 'needs-response',
-      },
-    });
-    const { spies, onDone } = renderEditor(cellTarget('Camera 2'), {
-      services: { ...store.services, assign },
-      makeId: (() => {
-        let n = 0;
-        return () => `fixture-id-${++n}`;
-      })(),
-    });
-    await settle();
-    await click('Migs Fernandez');
-    await click('Assign');
-    expect(screen.getByRole('dialog', { name: 'Saved, not confirmed' })).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Use Resend to ask them again.');
-    spies.resend.mockResolvedValueOnce({
-      ok: true,
-      replayed: false,
-      data: {
-        action: 'resend',
-        attendanceId: 4242,
-        status: 'needs-response',
-        confirmation: 'sent',
-      },
-    });
-    await click('Resend confirmation');
-    expect(spies.resend).toHaveBeenCalledWith({
-      clientRequestId: expect.stringMatching(CLIENT_REQUEST_ID),
-      groupId: 1,
-      attendanceId: 4242,
-    });
-    expect(onDone).toHaveBeenCalledWith({
-      reload: true,
-      message: 'Confirmation sent',
-    });
+    expect(button('Resend confirmation')).toBeInTheDocument();
   });
 
   it('writes nothing offline and says why', async () => {
@@ -466,23 +353,21 @@ describe('saving', () => {
 
 describe('leaving without a change', () => {
   it('changes nothing on Escape', async () => {
-    const { spies, onDone } = renderEditor(cellTarget('Camera 2'));
+    const { spies, onDone } = renderEditor(cellTarget('Screens'));
     await settle();
-    await click('Migs Fernandez');
+    await click('Paolo Reyes Conflict · Kids check-in at 9AM');
     fireEvent.keyDown(document, { key: 'Escape' });
     await settle();
-    expect(onDone).toHaveBeenCalledWith({ reload: false });
+    expect(onDone).toHaveBeenCalledTimes(1);
     for (const write of [spies.assign, spies.move, spies.remove, spies.resend, spies.markAccepted]) expect(write).not.toHaveBeenCalled();
   });
 
-  it('changes nothing on Cancel or Close', async () => {
-    const { spies, onDone } = renderEditor(cellTarget('Camera 2'));
+  it.each(['Cancel', 'Close'])('changes nothing on %s', async (name) => {
+    const { spies, onDone } = renderEditor(cellTarget('Screens'));
     await settle();
-    await click('Migs Fernandez');
-    await click('Cancel');
-    expect(onDone).toHaveBeenLastCalledWith({ reload: false });
-    await click('Close');
-    expect(onDone).toHaveBeenCalledTimes(2);
+    await click('Paolo Reyes Conflict · Kids check-in at 9AM');
+    await click(name);
+    expect(onDone).toHaveBeenCalledTimes(1);
     expect(spies.assign).not.toHaveBeenCalled();
   });
 
@@ -504,11 +389,11 @@ describe('leaving without a change', () => {
   });
 
   it('moves focus to each step’s title', async () => {
-    renderEditor(cellTarget('Camera 2'));
+    renderEditor(cellTarget('Camera 1'));
     await settle();
-    expect(screen.getByRole('heading', { name: 'Assign someone' })).toHaveFocus();
-    await click('Migs Fernandez');
-    expect(screen.getByRole('heading', { name: 'Assign?' })).toHaveFocus();
+    expect(screen.getByRole('heading', { name: 'Add another person' })).toHaveFocus();
+    await click(/Jun Dela Cruz/ as never);
+    expect(screen.getByRole('heading', { name: 'Jun Dela Cruz' })).toHaveFocus();
   });
 });
 
@@ -561,16 +446,13 @@ describe('an assignee’s actions', () => {
   });
 
   it('resends a confirmation after review', async () => {
-    const { spies, onDone } = renderEditor(dutyTarget('Camera 1', 'Jun'));
+    const { spies, saves } = renderEditor(dutyTarget('Camera 1', 'Jun'));
     await settle();
     await click('Resend confirmation');
     expect(screen.getByText('Rock will send another confirmation request.')).toBeInTheDocument();
     await click('Resend');
     expect(spies.resend).toHaveBeenCalledTimes(1);
-    expect(onDone).toHaveBeenCalledWith({
-      reload: true,
-      message: 'Confirmation sent',
-    });
+    expect(saves.getSnapshot().saved?.text).toBe('Confirmation sent');
   });
 
   it('removes only the person chosen', async () => {
@@ -728,8 +610,8 @@ describe('Member schedule: assign on a date', () => {
     expect(occupied).toBeDefined();
     fireEvent.change(select, { target: { value: occupied?.value } });
     await click('Continue');
-    expect(screen.getByText('Add to Camera 1? No one else will be removed.')).toBeInTheDocument();
-    await click('Assign');
+    // Nothing against it, so there is no "Assign?" to answer.
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(spies.assign).toHaveBeenCalledWith(
       expect.objectContaining({
         locationId: 101,
@@ -741,7 +623,7 @@ describe('Member schedule: assign on a date', () => {
 });
 
 describe('request ids', () => {
-  it('mints a new id for every reviewed change', async () => {
+  it('mints a new id for every change', async () => {
     const ids: string[] = [];
     const store = createFixtureStore();
     const assign = jest.fn().mockImplementation((input) => {
@@ -753,7 +635,6 @@ describe('request ids', () => {
     });
     await settle();
     await click('Migs Fernandez');
-    await click('Assign');
     expect(ids).toHaveLength(1);
     expect(ids[0]).toMatch(CLIENT_REQUEST_ID);
   });

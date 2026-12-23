@@ -60,7 +60,8 @@ const TEAM_URL = 'https://rock.example.org/GroupScheduler/19095';
 const LINKED: PlanKeyRole = { role: 'Worship Leaders', state: 'linked', value: 'Ana Lopez', rosterUrl: TEAM_URL };
 const TYPED: PlanKeyRole = { role: 'Worship Leaders', state: 'not-linked', value: 'Dan Whitaker' };
 
-type SourceMocks = { [K in keyof KeyRoleSource]: jest.Mock<ReturnType<KeyRoleSource[K]>, Parameters<KeyRoleSource[K]>> };
+type SourceCall = Exclude<keyof KeyRoleSource, 'photoSrc'>;
+type SourceMocks = { [K in SourceCall]: jest.Mock<ReturnType<KeyRoleSource[K]>, Parameters<KeyRoleSource[K]>> };
 
 /** Rock with Ana on the role, applying each change; the runsheet with Dan typed on it. */
 function rock(over: Partial<KeyRoleSource> = {}): SourceMocks {
@@ -207,7 +208,7 @@ describe('role picker on a Rock-linked role', () => {
     await enter(field);
     expect(source.change).toHaveBeenCalledTimes(1);
     expect(source.change).toHaveBeenCalledWith('Worship Leaders', 'add', TESS);
-    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Tess Navarro-Villaseñor');
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Tess Navarro-Villaseñor', [ANA, TESS]);
     expect(within(dialog).getAllByRole('button', { name: /^Remove / })).toHaveLength(2);
     expect(field).toHaveValue('');
     expect(field).toHaveFocus();
@@ -258,7 +259,7 @@ describe('role picker on a Rock-linked role', () => {
 
     await press(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(source.change).toHaveBeenLastCalledWith('Worship Leaders', 'remove', expect.objectContaining(PAOLO));
-    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Ana Lopez');
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Ana Lopez', [ANA]);
     expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
     expect(within(dialog).getByRole('status')).toHaveTextContent('Change undone.');
   });
@@ -267,10 +268,10 @@ describe('role picker on a Rock-linked role', () => {
     const source = rock();
     const { dialog, onChange } = await openPicker(source);
     await press(within(dialog).getByRole('button', { name: /^Remove Ana Lopez/ }));
-    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', '');
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', '', []);
     await press(within(dialog).getByRole('button', { name: 'Undo' }));
     expect(source.change).toHaveBeenLastCalledWith('Worship Leaders', 'add', expect.objectContaining(ANA));
-    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Ana Lopez');
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Ana Lopez', [ANA]);
   });
 
   it('offers no Undo for removing someone Rock would refuse to put back', async () => {
@@ -322,7 +323,7 @@ describe('role picker on a Rock-linked role', () => {
     });
     const { dialog, onChange } = await openPicker(source);
     await press(within(dialog).getByRole('button', { name: 'Paolo Reyes' }));
-    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes');
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes', [ANA, PAOLO]);
     // Rock shows Paolo on the role, not who put them there.
     expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
 
@@ -339,7 +340,7 @@ describe('role picker on a Rock-linked role', () => {
       throw new Error('network');
     });
     await press(within(dialog).getByRole('button', { name: /^Remove Ana Lopez/ }));
-    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Paolo Reyes');
+    expect(onChange).toHaveBeenLastCalledWith('Worship Leaders', 'Paolo Reyes', [PAOLO]);
   });
 
   it('does not claim nothing changed when Rock cannot say what happened', async () => {
@@ -395,7 +396,7 @@ describe('role picker on a Rock-linked role', () => {
     await press(cell);
     await act(async () => finish());
     await act(async () => answer());
-    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes');
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Paolo Reyes', [ANA, PAOLO]);
     expect(within(screen.getByRole('dialog')).getByRole('button', { name: /^Remove Paolo Reyes/ })).toBeInTheDocument();
   });
 
@@ -409,7 +410,7 @@ describe('role picker on a Rock-linked role', () => {
     await press(within(dialog).getByRole('button', { name }));
     expect(source.change).toHaveBeenCalledWith('Worship Leaders', op, expect.anything());
     // The other editor's change shows, and stays theirs.
-    expect(onChange).toHaveBeenCalledWith('Worship Leaders', value);
+    expect(onChange).toHaveBeenCalledWith('Worship Leaders', value, TEAM.filter((p) => value.split(', ').includes(p.name)));
     expect(within(dialog).getByRole('status')).toHaveTextContent(said);
     expect(within(dialog).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
   });
@@ -835,12 +836,20 @@ describe('on the real route', () => {
 
   it('reads and saves a role through Rock, shows it at once and reloads the plan', async () => {
     mockGetTeam.mockResolvedValue({ status: 'ok', roleTitle: '', onRole: [], members: TEAM });
-    mockChange.mockImplementation(async ({ personId }: { personId: number }) => ({ status: 'saved', people: TEAM.filter((p) => p.personId === personId) }));
+    mockChange.mockImplementation(async ({ personId }: { personId: number }) => ({
+      status: 'saved',
+      people: TEAM.filter((p) => p.personId === personId).map((p) => ({ ...p, hasPhoto: true })),
+    }));
     const { rerender } = render(route());
     for (const [role, person] of [['Security Lead', PAOLO], ['Assistant Service Producers', TESS]] as const) {
       await press(roles().getByRole('button', { name: `${role}: Unfilled. Change` }));
       await press(await within(screen.getByRole('dialog', { name: role })).findByRole('button', { name: person.name }));
       await waitFor(() => expect(roles().getByRole('button', { name: `${role}: ${person.name}. Change` })).toBeInTheDocument());
+      // The saved person's picture shows at once, before the plan is reloaded.
+      expect(roles().getByRole('button', { name: `${role}: ${person.name}. Change` }).querySelector('.v3-face img')).toHaveAttribute(
+        'src',
+        `/api/v3/keyRoles/photo?channelId=${PLAN.channelId}&personId=${person.personId}`,
+      );
       expect(mockChange).toHaveBeenLastCalledWith({ channelId: PLAN.channelId, roleTitle: `Roster: ${role}`, op: 'add', personId: person.personId });
       fireEvent.keyDown(document.body, { key: 'Escape' });
       await settle();

@@ -15,6 +15,8 @@ import {
 export interface RolePerson {
   name: string;
   personId?: number;
+  initials?: string;
+  hasPhoto?: boolean;
 }
 
 type Team =
@@ -23,6 +25,9 @@ type Team =
   /** Rock does not roster this role here: names are typed and stay on the runsheet. */
   | { status: 'typed' }
   | { status: 'unreadable'; error: string };
+
+/** `people` comes with a change Rock holds, so the panel can show who they are at once. */
+export type OnRoleSaved = (role: string, value: string, people?: KeyRolePerson[]) => void;
 
 type Save = { status: 'idle' | 'saving' | 'saved' } | { status: 'failed'; error: string };
 
@@ -46,7 +51,7 @@ export function useRolePicker({
   role: PlanKeyRole;
   open: boolean;
   source: KeyRoleSource;
-  onSaved: (role: string, value: string) => void;
+  onSaved: OnRoleSaved;
 }) {
   const [team, setTeam] = useState<Team>({ status: 'reading' });
   /** Null until Rock or a save has said who is on the role: the plan's names show until then. */
@@ -174,7 +179,10 @@ export function useRolePicker({
     const done = op === 'add' ? 'added to' : 'removed from';
     const already = op === 'add' ? 'is on' : 'is not on';
     setSay(undoing ? 'Change undone.' : `${name} ${outcome.mine ? done : already} ${roleName}. Saved.`);
-    latest.current.onSaved(roleName, outcome.people.map((p) => p.name).join(', '));
+    const value = outcome.people.map((p) => p.name).join(', ');
+    const rostered = outcome.people.filter((p): p is KeyRolePerson => p.personId !== undefined);
+    if (rostered.length === outcome.people.length && !typed) latest.current.onSaved(roleName, value, rostered);
+    else latest.current.onSaved(roleName, value);
   };
 
   const shown = people ?? typedPeople(splitNames(role.value));

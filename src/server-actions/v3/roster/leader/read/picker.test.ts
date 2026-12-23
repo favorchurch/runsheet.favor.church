@@ -147,7 +147,7 @@ describe('picker: who is offered', () => {
 describe('picker: what is read about a person', () => {
   it('returns name and campus only, never contact data', async () => {
     const r = await pick({ query: 'guest' });
-    expect(Object.keys(r.candidates[0]).sort()).toEqual(['blackout', 'campus', 'conflicts', 'name', 'personId', 'roles', 'source', 'unassignable', 'unassignableReason']);
+    expect(Object.keys(r.candidates[0]).sort()).toEqual(['blackout', 'campus', 'conflicts', 'hasPhoto', 'initials', 'name', 'personId', 'roles', 'source', 'unassignable', 'unassignableReason']);
     const text = JSON.stringify(r);
     expect(text).not.toContain('example.test');
     expect(text).not.toContain('5550100');
@@ -155,9 +155,11 @@ describe('picker: what is read about a person', () => {
 
   it('never asks Rock for contact fields', async () => {
     await pick({ query: 'guest' });
-    const peopleSelects = rock.callsTo('/People').map((c) => String(c.params.$select));
-    expect(peopleSelects.length).toBeGreaterThan(0);
-    for (const select of peopleSelects) expect(select).toBe('Id,NickName,FirstName,LastName,PrimaryCampusId');
+    // Team members also say whether they have a photo. A search for guests never asks.
+    const selects = (search: boolean) =>
+      new Set(rock.callsTo('/People').filter((c) => String(c.params.$filter).includes('substringof') === search).map((c) => String(c.params.$select)));
+    expect(selects(true)).toEqual(new Set(['Id,NickName,FirstName,LastName,PrimaryCampusId']));
+    expect(selects(false)).toEqual(new Set(['Id,NickName,FirstName,LastName,PrimaryCampusId,PhotoId']));
     expect(rock.calls.map((c) => String(c.params.$select || '')).join(',')).not.toMatch(/Email|Phone|Address|Birth/i);
   });
 });

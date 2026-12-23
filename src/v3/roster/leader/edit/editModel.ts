@@ -13,7 +13,8 @@ import type {
 import type { LeaderWriteFailure } from '@/lib/v3/roster/leader/write/writeTypes';
 import type { AssignmentStatus } from '@/lib/v3/roster/rosterModel';
 import { clockLabel } from '../../model';
-import { dayLabel, timeLabel } from '../leaderModel';
+import { dayLabel, photoHint, timeLabel } from '../leaderModel';
+import { staying } from '../saves/gridOps';
 import type { Change, Destination, OccupantAction, Place, PickerRow, Subject } from './editTypes';
 
 export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occurrence: GridOccurrence): Place {
@@ -24,6 +25,8 @@ export function placeOf(position: Pick<GridPosition, 'locationId' | 'name'>, occ
     service: occurrence.service,
     startTime: occurrence.startTime,
     date: occurrence.date,
+    endTime: occurrence.endTime,
+    timeZone: occurrence.timeZone,
   };
 }
 
@@ -61,6 +64,7 @@ export const subjectOf = (occupant: GridOccupant): Subject => ({
   attendanceId: occupant.attendanceId,
   personId: occupant.personId,
   name: occupant.name,
+  ...photoHint(occupant),
 });
 
 /**
@@ -85,12 +89,13 @@ export function destinationsFor(
       const cell = occurrence.cells.find((c) => c.locationId === position.locationId);
       if (!cell) continue;
       const here = filter.except?.locationId === position.locationId && filter.except.scheduleId === occurrence.scheduleId;
-      const holds = personId !== null && cell.occupants.some((o) => o.personId === personId && o.status !== 'declined');
+      const stay = staying(cell.occupants);
+      const holds = personId !== null && stay.some((o) => o.personId === personId && o.status !== 'declined');
       if (here || holds) continue;
       found.push({
         key: `${occurrence.scheduleId}:${position.locationId}`,
         place: placeOf(position, occurrence),
-        assigned: cell.occupants.length,
+        assigned: stay.length,
         occurrence,
         position,
       });
@@ -125,7 +130,7 @@ export function pickerRows(
   result: Pick<PickerResult, 'candidates'>,
   occupants: Pick<GridOccupant, 'personId'>[],
 ): { team: PickerRow[]; guests: PickerRow[] } {
-  const inCell = new Set(occupants.map((o) => o.personId).filter((id): id is number => id !== null));
+  const inCell = new Set(staying(occupants).map((o) => o.personId).filter((id): id is number => id !== null));
   const rows: PickerRow[] = result.candidates
     .filter((c) => !inCell.has(c.personId) && c.unassignableReason !== 'already-assigned')
     .map((candidate) => {
@@ -186,13 +191,17 @@ export function savedMessage(change: Change): string {
   }
 }
 
+/** What the leader reads for a 401 or 403 from Rock. The server's own words name the Rock call. */
+const NOT_ALLOWED = 'Rock doesn’t allow this change. Message the app’s admin.';
+const CONFIRMATION_NOT_ALLOWED = 'Rock doesn’t allow the confirmation request to be sent. Message the app’s admin.';
+
 /** Where a refused or failed write leads. */
 export type Outcome =
   /** Nothing applied: ask again under the same request id. */
-  | { kind: 'retry'; title: string; message: string; /** No answer came back: the change may have been saved. */ maybeApplied?: boolean }
+  | { kind: 'retry'; title: string; message: string }
   /** Another assignment overlaps: back to the review with the warning, and an explicit override. */
   | { kind: 'conflict'; lines: string[] }
-  /** A blackout: the change cannot go ahead. */
+  /** A blackout or a refusal: asking again would not help. */
   | { kind: 'blocked'; title: string; message: string }
   /** The roster is not where the leader saw it, or may have changed: read it again. */
   | { kind: 'stale'; title: string; message: string }
@@ -208,11 +217,7 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
           title: 'Rock refused part of this move',
           message: 'Rock couldn’t finish this move. Refresh to see where things stand.',
         };
-      return {
-        kind: 'retry',
-        title: 'Rock refused this change',
-        message: 'Rock couldn’t save this change. Nothing changed.',
-      };
+      return { kind: 'blocked', title: 'Rock refused this change', message: NOT_ALLOWED };
     case 'write-failed':
       if (failure.move?.added)
         return {
@@ -260,7 +265,7 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
       // The server words it: an applied change says "use Resend", a resend that did not go says "try again".
       return {
         kind: 'unsent',
-        message: failure.error,
+        message: failure.reason === 'refused' ? CONFIRMATION_NOT_ALLOWED : failure.error,
         attendanceId: failure.saved.attendanceId,
       };
     default:
@@ -271,14 +276,6 @@ export function outcomeOf(failure: LeaderWriteFailure): Outcome {
       };
   }
 }
-
-/** The answer never arrived. The change may have landed, so the roster is read again when the leader leaves. */
-export const LOST_ANSWER: Extract<Outcome, { kind: 'retry' }> = {
-  kind: 'retry',
-  title: 'Couldn’t reach Rock',
-  message: 'We did not hear back from Rock, so the change may have been saved. Try again, or close to see where the roster stands.',
-  maybeApplied: true,
-};
 
 let counter = 0;
 

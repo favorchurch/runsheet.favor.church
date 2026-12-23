@@ -45,9 +45,9 @@ async function prepare(
   req: { attendanceId: number; overrideConflicts?: boolean },
   acceptedIsNoop: boolean,
 ): Promise<Prepared> {
-  const entry = await loadAssignment(ctx.team.groupId, req.attendanceId);
+  const [entry, structure] = await Promise.all([loadAssignment(ctx.team.groupId, req.attendanceId), loadTeamStructure(ctx.team, ctx.notices)]);
   if (!entry) return { ok: false, failure: { ok: false, kind: 'not-found', error: WRITE_NOT_FOUND } };
-  const gate = serviceGate(await loadTeamStructure(ctx.team, ctx.notices), ctx.today, entry, true);
+  const gate = serviceGate(structure, ctx.today, entry, true);
   if (!gate.ok) return { ok: false, failure: gate.failure };
   if (acceptedIsNoop && entry.status === 'confirmed') return { ok: true, entry, personId: null, noop: true };
   if (entry.status !== 'needs-response') return { ok: false, failure: stale(entry.status) };
@@ -67,12 +67,10 @@ async function prepare(
 
 /** Sends `write`, then reads the attendance back. `applied` decides success from what Rock holds. */
 async function writeAndReadBack(
-  ctx: WriteContext,
   label: string,
   attendanceId: number,
   write: () => Promise<unknown>,
 ): Promise<{ after: Awaited<ReturnType<typeof readAttendance>>; writeFailed: boolean } | LeaderWriteFailure> {
-  ctx.touched();
   let writeFailed = false;
   try {
     await write();
@@ -103,7 +101,7 @@ export async function runMarkAccepted(ctx: WriteContext, req: MarkAcceptedReques
   if ('noop' in prepared) {
     return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: true } };
   }
-  const sent = await writeAndReadBack(ctx, 'mark-accepted', prepared.entry.attendanceId, () => confirmAttendance(prepared.entry.attendanceId));
+  const sent = await writeAndReadBack('mark-accepted', prepared.entry.attendanceId, () => confirmAttendance(prepared.entry.attendanceId));
   if (isFailure(sent)) return sent;
   if (sent.after?.status === 'confirmed') {
     return { ok: true, replayed: false, data: { action: 'mark-accepted', attendanceId: prepared.entry.attendanceId, status: 'confirmed', noop: false } };
@@ -121,7 +119,6 @@ export async function runResend(ctx: WriteContext, req: ResendRequest): Promise<
   const prepared = await prepare(ctx, req, false);
   if (!prepared.ok) return prepared.failure;
   const { entry } = prepared;
-  ctx.touched();
   const saved = { action: 'resend', attendanceId: entry.attendanceId, status: 'needs-response' } as const;
   return (await sendConfirmation(saved)) ?? { ok: true, replayed: false, data: { ...saved, confirmation: 'sent' } };
 }

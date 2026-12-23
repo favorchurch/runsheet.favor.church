@@ -38,15 +38,16 @@ export async function checkAvailability(
   ignore: ReadonlySet<number>,
 ): Promise<Availability> {
   const aliasSet = new Set(aliasIds);
-  const exclusions = (await readByIds('/PersonScheduleExclusions', [...aliasSet], 'Id,PersonAliasId,StartDate,EndDate,Title,GroupId', {
-    property: 'PersonAliasId',
-    extraFilter: `StartDate le datetime'${target.date}T00:00:00'`,
-    noCache: true,
-  })) as ExclusionRow[];
+  const [exclusions, assignments] = await Promise.all([
+    readByIds('/PersonScheduleExclusions', [...aliasSet], 'Id,PersonAliasId,StartDate,EndDate,Title,GroupId', {
+      property: 'PersonAliasId',
+      extraFilter: `StartDate le datetime'${target.date}T00:00:00'`,
+      noCache: true,
+    }) as Promise<ExclusionRow[]>,
+    liveAssignmentsOn(target.date, aliasSet, ignore),
+  ]);
   const blackout = blackoutOn(exclusions, aliasSet, target.date, team.groupId);
   if (blackout) return { blackout, conflicts: [] };
-
-  const assignments = await liveAssignmentsOn(target.date, aliasSet, ignore);
   return { blackout: null, conflicts: await overlapping(team, target, assignments) };
 }
 

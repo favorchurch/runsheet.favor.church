@@ -8,9 +8,11 @@ import {
   SignalSlashIcon,
 } from '@heroicons/react/24/outline';
 import { Fragment, useId, useState, type ReactNode } from 'react';
-import { Button, cx, Spinner } from '@/v3/ui';
+import { Button, cx } from '@/v3/ui';
+import { TeamFace } from '../photos';
+import { isLeaving, savingOf } from '../saves/gridOps';
 import { timeLabel } from '../leaderModel';
-import { LeaderStatus } from '../LeaderViews';
+import { LeaderStatus, SavingTag } from '../LeaderViews';
 import { ACTION_LABEL, actionsFor, destinationLabel, pickerRows, serviceTime, subjectOf } from './editModel';
 import type { Change, PickerRow } from './editTypes';
 import type { EditFlow, Step } from './useEditFlow';
@@ -30,21 +32,20 @@ export function EditBody({ flow }: { flow: EditFlow }) {
       return <WhereStep flow={flow} />;
     case 'review':
       return <ReviewStep flow={flow} step={step} />;
-    case 'saving':
-      return <SavingStep />;
-    case 'failed':
-      return <FailedStep flow={flow} step={step} />;
   }
 }
 
 function Choice({
   children,
+  face,
   icon,
   trailing,
   disabled,
   onClick,
 }: {
   children: ReactNode;
+  /** Before the name: the person's picture. */
+  face?: ReactNode;
   icon: ReactNode;
   /** Beside the name, before the icon: a status. */
   trailing?: ReactNode;
@@ -53,6 +54,7 @@ function Choice({
 }) {
   return (
     <button type="button" className="v3-le-choice" disabled={disabled} onClick={onClick}>
+      {face}
       <span className="v3-le-choice-t">{children}</span>
       {trailing}
       {icon}
@@ -67,10 +69,10 @@ const Icon = {
   none: <NoSymbolIcon aria-hidden="true" className="v3-ic" />,
 };
 
-function PeopleRow({ row, onChoose }: { row: PickerRow; onChoose: () => void }) {
+function PeopleRow({ row, groupId, onChoose }: { row: PickerRow; groupId: number; onChoose: () => void }) {
   const { candidate, blocked, note } = row;
   return (
-    <Choice disabled={blocked} onClick={onChoose} icon={blocked ? Icon.none : note ? Icon.warn : Icon.next}>
+    <Choice disabled={blocked} onClick={onChoose} face={<TeamFace groupId={groupId} person={{ ...candidate, photoPlace: 'picker' }} />} icon={blocked ? Icon.none : note ? Icon.warn : Icon.next}>
       <span className={cx(blocked && 'v3-le-away')}>{candidate.name}</span>
       {candidate.roles.length ? <RoleLabel roles={candidate.roles} /> : null}
       {note ? <small className={cx('v3-le-note', `v3-le-note-${note.tone}`)}>{note.text}</small> : null}
@@ -127,16 +129,24 @@ function PickStep({ flow }: { flow: EditFlow }) {
       {occupants.length ? (
         <section aria-label="Already assigned" className="v3-le-sec">
           <h3>Already assigned</h3>
-          {occupants.map((o) => (
-            <Choice
-              key={o.attendanceId}
-              onClick={() => flow.manage(subjectOf(o), o.status)}
-              trailing={<LeaderStatus status={o.status} />}
-              icon={Icon.more}
-            >
-              {o.name}
-            </Choice>
-          ))}
+          {occupants.map((o) =>
+            // Still saving: nothing to do with it until Rock answers.
+            savingOf(o) ? (
+              <Choice key={o.attendanceId} disabled onClick={() => undefined} face={<TeamFace groupId={flow.groupId} person={o} />} trailing={<SavingTag leaving={isLeaving(o)} />} icon={null}>
+                <span className={cx(isLeaving(o) && 'v3-lr-leaving')}>{o.name}</span>
+              </Choice>
+            ) : (
+              <Choice
+                key={o.attendanceId}
+                onClick={() => flow.manage(subjectOf(o), o.status)}
+                face={<TeamFace groupId={flow.groupId} person={o} />}
+                trailing={<LeaderStatus status={o.status} />}
+                icon={Icon.more}
+              >
+                {o.name}
+              </Choice>
+            ),
+          )}
         </section>
       ) : null}
       <div className="v3-le-search">
@@ -184,7 +194,7 @@ function Section({ title, rows, flow }: { title: string; rows: PickerRow[]; flow
     <section aria-label={title} className="v3-le-sec">
       <h3>{title}</h3>
       {rows.map((row) => (
-        <PeopleRow key={row.candidate.personId} row={row} onChoose={() => flow.choosePerson(row.candidate)} />
+        <PeopleRow key={row.candidate.personId} row={row} groupId={flow.groupId} onChoose={() => flow.choosePerson(row.candidate)} />
       ))}
     </section>
   );
@@ -328,52 +338,3 @@ function ReviewStep({ flow, step }: { flow: EditFlow; step: Extract<Step, { kind
   );
 }
 
-/** Waiting for Rock. The roster behind stays as Rock last confirmed it. */
-function SavingStep() {
-  return (
-    <div className="v3-le-saving">
-      <p role="status">
-        <Spinner /> Waiting for confirmation.
-      </p>
-      <p className="v3-le-muted">The roster stays as it was until Rock confirms.</p>
-    </div>
-  );
-}
-
-/** A refused or failed change keeps its context, with the way forward: try again, resend or read Rock again. */
-function FailedStep({ flow, step }: { flow: EditFlow; step: Extract<Step, { kind: 'failed' }> }) {
-  const offlineId = useId();
-  const { outcome } = step;
-  const off = flow.online ? undefined : offlineId;
-  return (
-    <>
-      <p role="alert">{outcome.message}</p>
-      {flow.online || outcome.kind === 'blocked' || outcome.kind === 'stale' ? null : <OfflineNote id={offlineId} />}
-      <div className="v3-le-actions">
-        {outcome.kind === 'retry' ? (
-          <>
-            <Button onClick={flow.close}>Close</Button>
-            <Button variant="primary" disabled={!flow.online} aria-describedby={off} onClick={flow.retry}>
-              Try again
-            </Button>
-          </>
-        ) : outcome.kind === 'unsent' ? (
-          <>
-            <Button onClick={flow.close}>Close</Button>
-            <Button variant="primary" disabled={!flow.online} aria-describedby={off} onClick={flow.resendUnsent}>
-              Resend confirmation
-            </Button>
-          </>
-        ) : outcome.kind === 'stale' ? (
-          <Button variant="primary" onClick={flow.close}>
-            Refresh roster
-          </Button>
-        ) : (
-          <Button variant="primary" onClick={flow.close}>
-            Close
-          </Button>
-        )}
-      </div>
-    </>
-  );
-}

@@ -13,6 +13,9 @@ export interface RosterOccupant {
   personId: number;
   name: string;
   locationId: number;
+  initials?: string;
+  /** Rock holds a profile photo for this person. */
+  hasPhoto?: boolean;
 }
 
 export interface RosterSlotPlan {

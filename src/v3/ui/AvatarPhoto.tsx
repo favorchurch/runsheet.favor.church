@@ -8,12 +8,12 @@ import { useCallback, useState } from 'react';
  * broken-image icon or alt text ever shows. The picture is decorative; the control or avatar that
  * holds it carries the person's name.
  */
-export function AvatarPhoto({ src }: { src: string }) {
+export function AvatarPhoto({ src, lazy = false }: { src: string; lazy?: boolean }) {
   // A new address is a new picture, so it starts pending rather than inheriting the last state.
-  return <PhotoImage key={src} src={src} />;
+  return <PhotoImage key={src} src={src} lazy={lazy} />;
 }
 
-function PhotoImage({ src }: { src: string }) {
+function PhotoImage({ src, lazy }: { src: string; lazy: boolean }) {
   const [state, setState] = useState<'pending' | 'loaded' | 'failed'>('pending');
   // A picture that settled before React attached its handlers (during hydration) raises no event for
   // them, so the element's own state is read once, when it mounts.
@@ -26,6 +26,8 @@ function PhotoImage({ src }: { src: string }) {
     <img
       ref={settle}
       className="v3-photo"
+      // Before src: a browser that reads the attributes in order must not start the request first.
+      loading={lazy ? 'lazy' : undefined}
       src={src}
       alt=""
       data-state={state}
