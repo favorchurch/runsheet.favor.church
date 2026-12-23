@@ -557,3 +557,21 @@
     right: calc(var(--mark) * -1);
   }
 }
+
+/* ---------- Connect AI: above the account in the rail, and on the account sheet where there is no rail ---------- */
+.v3 .v3-connect-ai {
+  display: block;
+  margin-top: auto;
+}
+.v3 .v3-connect-ai + .v3-me {
+  margin-top: 0;
+}
+.v3 .v3-acct-ai {
+  display: block;
+  margin-bottom: var(--s3);
+}
+@media (min-width: 900px) {
+  .v3 .v3-acct-ai {
+    display: none;
+  }
+}

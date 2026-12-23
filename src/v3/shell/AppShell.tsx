@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
+import { ConnectAi } from '@/connect-ai/react';
 import { Avatar, cx, RunsheetIcon, SidebarIcon, SkipLink } from '@/v3/ui';
 import { AccountDialog } from './AccountDialog';
 import { DESTINATIONS, destinationFor, type DestinationId } from './destinations';
@@ -30,6 +31,8 @@ export interface AppShellProps {
   homeCampus?: RunsheetCampusCode | null;
   /** Injected by the authenticated layout; static gallery fixtures pass a fixed reader. */
   readLiveNav?: ReadLiveNav;
+  /** Offers Connect AI: in the rail at 900 and up, on the account sheet under it. */
+  connectAi?: boolean;
 }
 
 function countLabel(count: number): string {
@@ -126,7 +129,7 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
@@ -199,6 +202,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             <NavLinks current={railActive} rosterCount={rosterCount} runsheet={railRunsheet} />
             <NavMark current={railActive} live={railRunsheet.live} />
           </nav>
+          {connectAi ? <ConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" /> : null}
           <button
             type="button"
             className="v3-me"
@@ -223,7 +227,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           <NavMark current={active} live={runsheet?.live === true} />
         </nav>
       </div>
-      <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} />
+      <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={connectAi} />
     </ShellContext.Provider>
   );
 }
