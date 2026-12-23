@@ -1252,7 +1252,8 @@ textarea.v3-inp {
 /* The row's link lies over the row beside its button, never inside it, and ends before the arrow.
    The heading's summary keeps the link's own width free. */
 .v3 .v3-ws-disc[data-aside] {
-  --door-w: calc(var(--t-s) * 9 + var(--s2));
+  /* The icon, its gap and a label about 6.5 text sizes wide, plus --s1. A wider slot clips the summary at 380 px. */
+  --door-w: calc(var(--ic) + var(--s2) + var(--t-s) * 6.5 + var(--s1));
   position: relative;
 }
 .v3 .v3-ws-disc[data-aside] > .v3-door-row {
