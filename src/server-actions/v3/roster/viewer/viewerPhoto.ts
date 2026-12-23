@@ -64,11 +64,23 @@ function isDrawnOccurrence(team: LeaderTeam, structure: TeamStructure, scheduleI
   return plannedOccurrences(team, structure, date, date).some((o) => o.scheduleId === scheduleId && o.date === date);
 }
 
+/** The Rock profile photo id of each of these people who has one, by person id. */
+export async function readPhotoIds(personIds: readonly number[]): Promise<Map<number, number>> {
+  return photoIdsFrom(await readByIds('/People', personIds, 'Id,PhotoId'), new Set(personIds));
+}
+
+/** `/People` rows read with `PhotoId`, as photo ids by person id. Only the people asked for are kept. */
+export function photoIdsFrom(rows: readonly any[], personIds: ReadonlySet<number>): Map<number, number> {
+  return new Map(
+    rows
+      .map((p): [number, number] => [Number(p.Id), Number(p.PhotoId)])
+      .filter(([id, photoId]) => personIds.has(id) && Number.isInteger(photoId) && photoId > 0),
+  );
+}
+
 /** The person's Rock profile photo id, or null when they have none. */
 export async function readPhotoId(personId: number): Promise<number | null> {
-  const [person] = (await readByIds('/People', [personId], 'Id,PhotoId')).filter((p) => Number(p.Id) === personId);
-  const photoId = Number(person?.PhotoId);
-  return Number.isInteger(photoId) && photoId > 0 ? photoId : null;
+  return (await readPhotoIds([personId])).get(personId) ?? null;
 }
 
 /**

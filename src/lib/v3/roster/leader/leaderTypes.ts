@@ -67,9 +67,9 @@ export interface GridOccupant {
   name: string;
   status: AssignmentStatus;
   declineReasonId: number | null;
-  /** Two letters to draw when there is no picture. Set only on the read-only team view's reads, never on a leader's. */
+  /** Two letters to draw when there is no picture. */
   initials?: string;
-  /** Rock holds a profile photo for this person. The picture comes from the signed-in photo route. Set only on the read-only team view's reads. */
+  /** Rock holds a profile photo for this person. The picture comes from the signed-in photo route. */
   hasPhoto?: boolean;
 }
 
@@ -143,6 +143,9 @@ export interface PickerCandidate {
   name: string;
   campus: RunsheetCampusCode | null;
   source: PickerSource;
+  initials?: string;
+  /** A team member with a profile photo. Never set for a guest found by search. */
+  hasPhoto?: boolean;
   /** A team member's role names in this team, in Rock's role order. Empty for a guest or when no name is known. */
   roles: string[];
   blackout: PickerBlackout | null;

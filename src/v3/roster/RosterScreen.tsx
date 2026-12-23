@@ -32,6 +32,9 @@ import { LeaderTabs, LeaderWorkspace } from './leader/LeaderViews';
 import { myRosterRsvpHref } from '@/lib/v3/bridge/rsvpLink';
 import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
 import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
+import { appSaves } from './leader/saves/appSaves';
+import type { SaveQueue } from './leader/saves/saveQueue';
+import { SaveStatus } from './leader/saves/SaveStatus';
 import { useRosterParam } from './leader/rosterParam';
 import type { LeaderInitial, LeaderLoaders, LeaderScope, OnLeaderEdit } from './leader/types';
 import { useLeaderRoster } from './leader/useLeaderRoster';
@@ -50,6 +53,10 @@ export interface RosterLeaderProps {
   loaders: LeaderLoaders;
   /** The picker's hook point. Without it the leader views are read-only. */
   onEdit?: OnLeaderEdit;
+  /** Changes on their way to Rock. The app's one queue unless a fixture or test brings its own. */
+  saves?: SaveQueue;
+  /** When the page was read: a refresh reads the grid again behind what is shown. */
+  version?: string;
   /** The person's home campus, shown first when they lead teams there. */
   homeCampus?: RunsheetCampusCode | null;
   /** Fixtures: start in a given view and state. */
@@ -109,23 +116,23 @@ export interface RosterScreenProps {
 
 export const ROSTER_SUB = 'Your Rock roster assignments';
 
-/** A streamed value once it has resolved, or null while it is in flight or if it failed. */
+/**
+ * A streamed value once it has resolved, or null before the first one has (or if it failed). A newer
+ * one still in flight leaves the last in place, so a page refresh never takes the views down.
+ */
 function useResolved<T>(value: Streamable<T> | undefined): T | null {
-  const [resolved, setResolved] = useState<{ from: Streamable<T> | undefined; value: T | null }>(() => ({
-    from: value,
-    value: value instanceof Promise || value === undefined ? null : value,
-  }));
+  const [resolved, setResolved] = useState<T | null>(() => (value instanceof Promise || value === undefined ? null : value));
   useEffect(() => {
     let live = true;
     Promise.resolve(value).then(
-      (v) => live && setResolved({ from: value, value: v ?? null }),
-      () => live && setResolved({ from: value, value: null }),
+      (v) => live && setResolved(() => v ?? null),
+      () => live && setResolved(null),
     );
     return () => {
       live = false;
     };
   }, [value]);
-  return resolved.from === value ? resolved.value : null;
+  return resolved;
 }
 
 export function RosterScreen(props: RosterScreenProps) {
@@ -143,6 +150,8 @@ export function RosterScreen(props: RosterScreenProps) {
     homeCampus: props.leader?.homeCampus,
     onEdit: props.leader?.onEdit,
     initial: props.leader?.initial,
+    saves: props.leader?.saves,
+    version: props.leader?.version,
   });
   const lead = leader.active;
   // A leader keeps the leader views. Anyone else who reads a team gets the read-only Team grid, once the leader read has settled.
@@ -185,6 +194,7 @@ export function RosterScreen(props: RosterScreenProps) {
   return (
     <>
       {online ? null : <Strip loadedAt={props.loadedAt} />}
+      {props.leader ? <SaveStatus saves={props.leader.saves ?? appSaves} gridShown={lead && leader.view === 'team'} online={online} /> : null}
       <PageHeader title="Roster" sub={lead || viewing ? undefined : ROSTER_SUB} actions={campusAction} />
       <div className={cx('v3-page', (lead || viewing) && 'v3-roster-lead')}>
         {lead ? <LeaderTabs view={leader.view} onView={leader.setView} /> : viewing ? <ViewerTabs view={viewer.view} onView={viewer.setView} /> : null}

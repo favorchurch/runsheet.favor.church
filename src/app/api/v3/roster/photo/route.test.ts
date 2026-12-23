@@ -4,7 +4,8 @@ import { rockGet } from '@/server-actions/internal/rockFetch';
 import { fakeRock, type FakeDb } from '@/server-actions/v3/roster/leader/read/leaderRockFake.testkit';
 import { ANA, BEN, CARA, GUS, ME, leaderSession, leaderWorld } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
-import { MAX_PHOTO_BYTES } from '@/server-actions/v3/roster/viewer/viewerPhoto';
+import { clearPhotoPlaces } from '@/server-actions/v3/roster/photo/placeCache';
+import { MAX_PHOTO_BYTES, isOnTeamGrid } from '@/server-actions/v3/roster/viewer/viewerPhoto';
 import { NORA, VERA, ZED, withViewers } from '@/server-actions/v3/roster/viewer/viewerWorld.testkit';
 import { GET } from './route';
 
@@ -27,11 +28,13 @@ let db: FakeDb;
 const as = (personId: number, overrides: Record<string, unknown> = {}) => mockSession.mockResolvedValue(leaderSession(personId, overrides));
 const request = (groupId: unknown, personId: unknown) =>
   GET(new Request(`https://runsheet.test/api/v3/roster/photo?groupId=${groupId}&personId=${personId}`));
+const TEAM = { groupId: 5001, name: 'MNL Audio', campus: 'MNL', timeZone: 'Asia/Manila' } as const;
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 const jpeg = (init: ResponseInit = {}) => new Response(JPEG, { status: 200, headers: { 'content-type': 'image/jpeg' }, ...init });
 
 beforeEach(() => {
   clearLeaderRefusedLookupsForTests();
+  clearPhotoPlaces();
   jest.clearAllMocks();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.spyOn(console, 'warn').mockImplementation(() => {});
@@ -88,7 +91,7 @@ describe('photo route: allowed', () => {
       db.AttendanceOccurrences.push({ Id: id, GroupId: 5003, LocationId: 1005, ScheduleId: 557, OccurrenceDate: '2026-12-06T00:00:00' });
       db.Attendances.push({ Id: 99200 + i, OccurrenceId: id, PersonAliasId: ANA * 10, RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: '2026-12-06T00:00:00' });
     }
-    expect((await request(5001, ANA)).status).toBe(200);
+    expect(await isOnTeamGrid(TEAM, ANA)).toBe(true);
     const groups = (mockGet.mock.calls as any[]).filter(([path]) => path === '/AttendanceOccurrences').map(([, p]) => String(p.$filter));
     expect(groups.length).toBeGreaterThan(1);
     expect(groups.every((f) => f.includes('GroupId eq 5001'))).toBe(true);
@@ -100,7 +103,7 @@ describe('photo route: allowed', () => {
       db.AttendanceOccurrences.push({ Id: id, GroupId: 5003, LocationId: 1005, ScheduleId: 557, OccurrenceDate: '2025-12-06T00:00:00' });
       db.Attendances.push({ Id: 99300 + i, OccurrenceId: id, PersonAliasId: ANA * 10, RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: '2025-12-06T00:00:00' });
     }
-    expect((await request(5001, ANA)).status).toBe(200);
+    expect(await isOnTeamGrid(TEAM, ANA)).toBe(true);
     expect((mockGet.mock.calls as any[]).filter(([path]) => path === '/AttendanceOccurrences')).toHaveLength(1);
   });
 
@@ -108,6 +111,19 @@ describe('photo route: allowed', () => {
     expect((await request(5001, CARA)).status).toBe(404); // Cara declined but has no photo
     db.People.find((p) => p.Id === CARA)!.PhotoId = 4103;
     expect((await request(5001, CARA)).status).toBe(200);
+  });
+
+  it('answers for a person on the grid outside the window asked for, by the grid rule', async () => {
+    const from = (date: string) => GET(new Request(`https://runsheet.test/api/v3/roster/photo?groupId=5001&personId=${ANA}&from=${date}`));
+    expect((await from('2026-12-06')).status).toBe(200);
+    expect((await from('2027-08-01')).status).toBe(200);  });
+
+  it('is 400 for a window date that is not a real day, before reading anything', async () => {
+    for (const from of ['soon', '2026-13-40', '2026-12-06T00:00', '']) {
+      const res = await GET(new Request(`https://runsheet.test/api/v3/roster/photo?groupId=5001&personId=${ANA}&from=${from}`));
+      expect(res.status).toBe(400);
+    }
+    expect(mockGet).not.toHaveBeenCalled();
   });
 
   it('never puts the Rock key, host or photo id in what the browser gets', async () => {

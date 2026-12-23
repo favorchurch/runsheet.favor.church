@@ -1,6 +1,7 @@
 'use client';
 
 import { ROLE_UNCONFIRMED, type KeyRoleChangeOp } from '@/lib/v3/keyRoles';
+import { keyRolePhotoPath } from '@/lib/v3/roster/viewer/viewerRules';
 import { TYPED_ROLE_REFUSAL, applyTypedName, splitNames, type KeyRoleSource, type TypedRoleResult } from './source';
 
 const rosterTitle = (role: string) => `Roster: ${role}`;
@@ -104,5 +105,6 @@ export function connectKeyRoleSource(channelId: number): KeyRoleSource {
       return [...new Set((await searchRockPeople(query)).map((person) => person.name))];
     },
     saveTyped: (role, op, name) => saveTypedRole(channelId, written, role, op, name),
+    photoSrc: (personId, role) => keyRolePhotoPath(channelId, personId, role),
   };
 }

@@ -40,6 +40,7 @@ function renderViewer({
   online = true,
   data = { state: 'ready', assignments: viewerAssignments() },
   leader,
+  appPhotos = false,
 }: {
   scope?: ViewerScope;
   loaders?: ViewerLoaders;
@@ -47,6 +48,8 @@ function renderViewer({
   online?: boolean;
   data?: RosterScreenProps['data'];
   leader?: RosterScreenProps['leader'];
+  /** Load pictures from the app's photo route, not the fixture's drawn faces. */
+  appPhotos?: boolean;
 } = {}) {
   render(
     <RosterScreen
@@ -56,7 +59,7 @@ function renderViewer({
       online={online}
       loadedAt="9:46 AM"
       leader={leader}
-      viewer={{ scope: { ok: true, data: scope }, loaders, homeCampus: 'MNL', today: VIEWER_TODAY, photoSrc: fixturePhotoSrc, initial }}
+      viewer={{ scope: { ok: true, data: scope }, loaders, homeCampus: 'MNL', today: VIEWER_TODAY, photoSrc: appPhotos ? undefined : fixturePhotoSrc, initial }}
     />,
   );
   return { loaders };
@@ -112,6 +115,16 @@ describe('Team grid for viewers', () => {
     expect(document.querySelectorAll('.pv-av img').length).toBeGreaterThan(0);
     expect(document.querySelector('.pv-av img')).toHaveAttribute('src', expect.stringContaining('data:image/svg+xml'));
     expect(screen.getAllByText('TN').length).toBeGreaterThan(0);
+  });
+
+  it('asks the photo route about the window on screen', async () => {
+    renderViewer({ appPhotos: true });
+    await settle();
+    const src = () => document.querySelector('.pv-av img')!.getAttribute('src');
+    expect(src()).toMatch(/^\/api\/v3\/roster\/photo\?groupId=11&personId=\d+&from=2026-12-20$/);
+    fireEvent.click(screen.getByRole('button', { name: 'Next 6 weeks' }));
+    await settle();
+    expect(src()).toMatch(/&from=2027-01-31$/);
   });
 
   it('falls back to initials when a photo does not load', async () => {

@@ -62,8 +62,8 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
     );
     if (unchanged) return { status: 'saved', people: current, unchanged };
 
+    const members = op === 'add' ? await readTeamMembers(role) : [];
     if (op === 'add') {
-      const members = await readTeamMembers(role);
       if (!members.some((m) => m.personId === personId)) return failed('not-on-team', NOT_ON_TEAM_MESSAGE);
     }
 
@@ -77,7 +77,9 @@ export async function changeKeyRole(input: KeyRoleChangeInput): Promise<KeyRoleC
     }
 
     // One person can hold two of a role's slots: they are listed once, as the team read lists them.
-    const people = [...new Map(result.people.map((p) => [p.personId, p])).values()];
+    // Initials and photo flags come from the reads above; the write answers with names only.
+    const known = new Map([...members, ...current].map((p) => [p.personId, p]));
+    const people = [...new Map(result.people.map((p) => [p.personId, { ...known.get(p.personId), ...p }])).values()];
     // The write reads the role itself, so it can find the change is not known to be this one's.
     return { status: 'saved', people, ...(result.unchanged ? { unchanged: true } : {}) };
   } catch (error) {

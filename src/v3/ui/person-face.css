@@ -1,0 +1,38 @@
+/* A person's picture beside their name (issue 453). Imported by the screens that show one. */
+.v3 .v3-face {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  /* Sized from the initials, so they stay in proportion where the Timeline scales text: --av-s at 100%. */
+  width: calc(var(--t-2xs) * 2.4);
+  height: calc(var(--t-2xs) * 2.4);
+  border-radius: 50%;
+  background: var(--sunk);
+  color: var(--muted);
+  font-size: var(--t-2xs);
+  font-weight: 700;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-decoration: none;
+}
+.v3 .v3-face::before {
+  content: attr(data-initials);
+}
+/* A name with its picture: the pair stays together and the name wraps beside it. */
+.v3 .v3-named {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s1);
+  max-width: 100%;
+  vertical-align: middle;
+}
+.v3 .v3-named > span:last-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+/* The Timeline's role names are underlined to show they open the picker; an inline-flex box stops the button's underline. */
+.v3 .v3-role-v .v3-named > span:last-child {
+  text-decoration: underline;
+  text-underline-offset: var(--mark);
+}

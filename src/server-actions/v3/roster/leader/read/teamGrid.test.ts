@@ -384,37 +384,25 @@ describe('team grid: a long-running weekly schedule', () => {
   });
 });
 
-describe('team grid: photo and initials fields (viewer reads only)', () => {
+describe('team grid: photo and initials fields', () => {
   const team = { groupId: 5001, name: 'MNL Audio', campus: 'MNL', timeZone: 'Asia/Manila' } as const;
   const occupants = (g: TeamGrid) => g.occurrences.flatMap((o) => o.cells.flatMap((c) => c.occupants));
 
-  it('gives a leader exactly the fields they always had, with no initials or photo flag', async () => {
-    const g = await grid();
-    const all = occupants(g);
-    expect(all.length).toBeGreaterThan(0);
-    for (const occupant of all) {
-      expect(Object.keys(occupant).sort()).toEqual(['attendanceId', 'declineReasonId', 'name', 'personId', 'status']);
-    }
-    expect(rock.callsTo('/People').map((c) => String(c.params.$select)).join(',')).not.toMatch(/PhotoId/);
-  });
-
-  it('adds initials and a photo flag to every person when the viewer asks, and nothing else changes', async () => {
+  it('gives every person initials and a photo flag, read with their name', async () => {
     db.People.find((p) => p.Id === ANA)!.PhotoId = 41;
-    const { loadTeamGrid } = await import('@/server-actions/v3/roster/leader/read/teamGrid');
-    const plain = await loadTeamGrid(team, DECEMBER.from, DECEMBER.to, []);
-    const withPhotos = await loadTeamGrid(team, DECEMBER.from, DECEMBER.to, [], { photos: true });
-    const strip = (g: TeamGrid) => JSON.parse(JSON.stringify(g, (k, v) => (k === 'initials' || k === 'hasPhoto' ? undefined : v)));
-    expect(strip(withPhotos)).toEqual(plain);
-    const ana = occupants(withPhotos).find((o) => o.personId === ANA);
-    expect(ana).toMatchObject({ initials: 'AR', hasPhoto: true });
-    expect(occupants(withPhotos).find((o) => o.personId === CARA)).toMatchObject({ initials: 'CD', hasPhoto: false });
-    expect(rock.callsTo('/People').map((c) => String(c.params.$select)).join(',')).toMatch(/PhotoId/);
+    const g = await grid();
+    expect(occupants(g).find((o) => o.personId === ANA)).toMatchObject({ initials: 'AR', hasPhoto: true });
+    expect(occupants(g).find((o) => o.personId === CARA)).toMatchObject({ initials: 'CD', hasPhoto: false });
+    // One /People read for the names and the flags: the flag is not a call of its own.
+    const people = rock.callsTo('/People').map((c) => String(c.params.$select));
+    expect(people.filter((select) => /PhotoId/.test(select))).toEqual(people.filter((select) => /NickName/.test(select)));
+    expect(JSON.stringify(g)).not.toMatch(/PhotoId|\b41\b/);
   });
 
   it('draws a question mark for a person Rock cannot name, and no photo', async () => {
     db.Attendances.push({ Id: 99001, OccurrenceId: 9001, PersonAliasId: 987650, RSVP: 1, RequestedToAttend: true, ScheduledToAttend: true, StartDateTime: '2026-12-06T00:00:00' });
     const { loadTeamGrid } = await import('@/server-actions/v3/roster/leader/read/teamGrid');
-    const g = await loadTeamGrid(team, DECEMBER.from, DECEMBER.to, [], { photos: true });
+    const g = await loadTeamGrid(team, DECEMBER.from, DECEMBER.to, []);
     expect(occupants(g).find((o) => o.attendanceId === 99001)).toMatchObject({ name: 'Name unavailable', initials: '?', hasPhoto: false });
   });
 });

@@ -362,7 +362,10 @@ describe('in the workspace', () => {
     await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Worship Leaders: Ana Lopez. Change' })));
     const dialog = screen.getByRole('dialog', { name: 'Worship Leaders' });
     await act(async () => fireEvent.click(within(dialog).getByRole('button', { name: 'Mara Santos' })));
-    expect(onChangeRole).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Mara Santos');
+    expect(onChangeRole).toHaveBeenCalledWith('Worship Leaders', 'Ana Lopez, Mara Santos', [
+      { personId: 1, name: 'Ana Lopez' },
+      { personId: 2, name: 'Mara Santos' },
+    ]);
   });
 
   it.each([

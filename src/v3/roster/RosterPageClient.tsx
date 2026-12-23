@@ -1,16 +1,17 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
-import { getLeaderTeamGrid, searchLeaderPicker } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import { useEffect } from 'react';
 import { respondToAssignment } from '@/server-actions/v3/roster/rosterActions';
 import { LIVE_EDIT_SERVICES } from './leader/edit/liveServices';
 import { useLeaderEditing } from './leader/LeaderWorkspace';
+import { appSaves } from './leader/saves/appSaves';
 import type { LeaderLoaders } from './leader/types';
 import { RosterScreen, type RosterLeaderProps, type RosterScreenProps, type RosterViewerProps } from './RosterScreen';
 import type { ViewerLoaders } from './viewer/types';
 
-/** The leader views read through the server actions, which recheck who leads which team on every call. */
-const LEADER_LOADERS: LeaderLoaders = { grid: getLeaderTeamGrid, people: searchLeaderPicker };
+/** The leader views read through POST routes, which never wait behind a save and recheck who leads which team on every call. */
+const LEADER_LOADERS: LeaderLoaders = { grid: LIVE_EDIT_SERVICES.grid, people: LIVE_EDIT_SERVICES.people };
 
 /**
  * The Team grid reads through the server action, which rechecks which teams the person may read on
@@ -22,12 +23,12 @@ const VIEWER_LOADERS: ViewerLoaders = {
 
 /** /roster in the app: Rock responses go through the server action; Try again re-reads the page. */
 export function RosterPageClient({
-  version,
   leader,
   viewer,
   view,
   ...props
 }: Omit<RosterScreenProps, 'respond' | 'onReload' | 'leader' | 'viewer'> & {
+  /** When the page was read. A refresh changes it; the screen stays and takes the new data in place. */
   version: string;
   /** The leader scope read, still in flight. Leaders get the views and the editor once it lands. */
   leader?: Pick<RosterLeaderProps, 'scope' | 'homeCampus'>;
@@ -38,13 +39,14 @@ export function RosterPageClient({
 }) {
   const router = useRouter();
   const editing = useLeaderEditing({ services: LIVE_EDIT_SERVICES });
+  // Saves refresh no page themselves. The queue does it once no Team grid is on screen to be redrawn.
+  useEffect(() => appSaves.setRefresh(() => router.refresh()), [router]);
   return (
     <>
       <RosterScreen
-        key={version}
         {...props}
         // Only leaders get an editor: for everyone else the scope read leaves the views, and so every edit control, out.
-        leader={leader ? { ...leader, loaders: LEADER_LOADERS, onEdit: editing.onEdit, initial: view ? { view } : undefined } : undefined}
+        leader={leader ? { ...leader, version: props.version, loaders: LEADER_LOADERS, onEdit: editing.onEdit, initial: view ? { view } : undefined } : undefined}
         viewer={viewer ? { ...viewer, loaders: VIEWER_LOADERS, initial: view ? { view } : undefined } : undefined}
         respond={respondToAssignment}
         onReload={() => router.refresh()}
