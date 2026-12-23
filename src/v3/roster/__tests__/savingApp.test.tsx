@@ -203,6 +203,20 @@ describe('an answer that never arrives for a change Rock did make', () => {
     expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
   });
 
+  it('leaves an applied move where Rock holds it, and offers only to ask them again', async () => {
+    await open();
+    await manage('Director', /^Bea Villanueva/, 'Move');
+    const where = screen.getByRole('combobox', { name: 'Position' }) as HTMLSelectElement;
+    fireEvent.change(where, { target: { value: Array.from(where.options).find((o) => o.textContent?.startsWith('Camera 2 · 9AM'))!.value } });
+    await click('Continue');
+    await confirm(/^Move( anyway)?$/);
+    await lose({ applied: true });
+    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
+    expect(cell('Camera 2')).toHaveAccessibleName(/Bea Villanueva, Pending$/);
+    expect(screen.queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Resend confirmation' })).toBeInTheDocument();
+  });
+
   it('keeps someone whose accept could not be checked in their cell', async () => {
     await open();
     await acceptJun();
@@ -423,20 +437,21 @@ describe('the app’s page cache', () => {
 
   it('a refreshed page keeps the grid up, reads it again behind, and takes the new rows', async () => {
     const { rerender } = await open();
-    const table = screen.getByRole('region', { name: 'Team by date and service time' });
     const cameraTwo = (await store.services.grid({ groupId: 1, from: '2026-12-20', to: '2026-12-20' })) as any;
     const { locationId } = cameraTwo.data.positions.find((p: any) => p.name === 'Camera 2');
     const { scheduleId } = cameraTwo.data.occurrences.find((o: any) => o.date === '2026-12-20' && o.startTime === '09:00');
     store.place({ date: '2026-12-20', locationId, scheduleId, personId: personIdOf(3) });
+    await view('My roster');
+    const rows = () => screen.queryAllByRole('button', { name: /^Accept/ });
+    expect(rows().length).toBeGreaterThan(0);
+    await view('Team grid');
     const reads = jest.mocked(getLeaderTeamGrid).mock.calls.length;
     rerender(page('v2', [], new Promise(() => undefined)));
-    expect(table).toBeInTheDocument();
     await settle();
-    expect(table).toBeInTheDocument();
     expect(screen.queryByRole('status', { name: 'Loading roster' })).not.toBeInTheDocument();
     expect(jest.mocked(getLeaderTeamGrid).mock.calls.length).toBe(reads + 1);
     expect(cell('Camera 2')).toHaveAccessibleName(/Tess Navarro-Villaseñor/);
     await view('My roster');
-    expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+    expect(rows()).toHaveLength(0);
   });
 });
