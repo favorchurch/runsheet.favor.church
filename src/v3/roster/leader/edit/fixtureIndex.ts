@@ -37,4 +37,7 @@ export const rosterLeaderEditFixtures: Record<string, ComponentType> = {
   'FR-three': dynamic(() => edit().then((m) => m.ThreeInARow)),
   'FR-saving-member': dynamic(() => edit().then((m) => m.MemberSaving)),
   'FR-failures': dynamic(() => edit().then((m) => m.WriteFailures)),
+  'FR-removing': dynamic(() => edit().then((m) => m.Removing)),
+  'FR-moving': dynamic(() => edit().then((m) => m.Moving)),
+  'FR-leaving-member': dynamic(() => edit().then((m) => m.MemberLeaving)),
 };

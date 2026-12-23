@@ -380,6 +380,23 @@ export const WriteRefused = screen({
   refuseFirstWrite: true,
   preload: [{ change: addMigs }],
 });
+/* Changes that take someone out of a cell, frozen on their way: they stay there, marked leaving. */
+const removeCarlo: Change = { action: 'remove', subject: subjectOf(carlo.occupant), at: carlo.at };
+const moveJun: Change = { action: 'move', subject: subjectOf(jun.occupant), from: jun.at, to: cellOn('Camera 2').place };
+const juns11 = dutyOn('Director', 'Jun', '11:30');
+
+/** removing: Carlo is on the way out of Camera 1. */
+export const Removing = screen({ stall: true, preload: [{ change: removeCarlo }] });
+/** moving: Jun is leaving Camera 1 and joining Camera 2. */
+export const Moving = screen({ stall: true, preload: [{ change: moveJun }] });
+/** Member schedule for Jun: that move, and a removal from Director at 11:30 AM. */
+export const MemberLeaving = screen({
+  view: 'member',
+  personId: jun.occupant.personId as number,
+  stall: true,
+  preload: [{ change: moveJun }, { change: { action: 'remove', subject: subjectOf(juns11.occupant), at: juns11.at } }],
+});
+
 /** saving, Member schedule: Migs has one duty on the way to Rock and one still held, with Undo. */
 export const MemberSaving = screen({
   view: 'member',

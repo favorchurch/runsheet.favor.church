@@ -142,7 +142,9 @@ describe('a reviewed change', () => {
     await open();
     await removeBea();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
+    expect(cell('Director')).toHaveAccessibleName(/, Bea Villanueva, Saving, leaving$/);
+    expect(within(cell('Director')).getByText('Saving · leaving')).toBeInTheDocument();
+    expect(within(cell('Director')).getByText('Bea Villanueva')).toHaveClass('v3-lr-leaving');
     expect(action('remove')).toHaveBeenCalledTimes(1);
     await answer();
     expect(cell('Director')).toHaveAccessibleName(/, Open$/);
@@ -151,7 +153,7 @@ describe('a reviewed change', () => {
   it('brings a removed name back when Rock refuses', async () => {
     await open();
     await removeBea();
-    expect(cell('Director')).not.toHaveAccessibleName(/Bea/);
+    expect(cell('Director')).toHaveAccessibleName(/Bea Villanueva, Saving, leaving$/);
     await answer({ ok: false, kind: 'write-failed', error: 'Rock did not accept it.' });
     expect(cell('Director')).toHaveAccessibleName(/Bea Villanueva, Accepted$/);
     expect(screen.getByRole('alert')).toHaveTextContent('Not removed');
@@ -183,10 +185,24 @@ describe('a reviewed change', () => {
     fireEvent.change(where, { target: { value: camera2.value } });
     await click('Continue');
     await confirm(/^Move( anyway)?$/);
-    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
+    expect(cell('Director')).toHaveAccessibleName(/Bea Villanueva, Saving, leaving$/);
     expect(cell('Camera 2')).toHaveAccessibleName(/Bea Villanueva, Saving$/);
     await answer();
+    expect(cell('Director')).toHaveAccessibleName(/, Open$/);
     expect(cell('Camera 2')).toHaveAccessibleName(/Bea Villanueva, Pending$/);
+  });
+
+  it('lets the person being removed be tapped straight back into the cell', async () => {
+    await open();
+    await removeBea();
+    fireEvent.click(cell('Director'));
+    await settle();
+    const dialog = screen.getByRole('dialog', { name: 'Assign someone' });
+    // Still listed as on the way out, and not one to manage.
+    expect(within(within(dialog).getByRole('region', { name: 'Already assigned' })).getByRole('button')).toBeDisabled();
+    fireEvent.click(within(dialog).getByRole('button', { name: /^Bea Villanueva(?!.*Saving)/ }));
+    await settle();
+    expect(cell('Director')).toHaveAccessibleName(/, Bea Villanueva, Saving$/);
   });
 });
 

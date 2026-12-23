@@ -15,6 +15,7 @@ import {
   placeOf,
   savedMessage,
 } from '../editModel';
+import type { ShownOccupant } from '../../saves/gridOps';
 import type { Change } from '../editTypes';
 
 const grid: TeamGrid = fixtureGrid(PRODUCTION);
@@ -186,6 +187,28 @@ describe('conflicts and availability', () => {
       ],
     };
     expect(availabilityOf(read, 105, 7).warnings).toEqual(['Conflict · Audio at 9AM']);
+  });
+});
+
+describe('someone on the way out of a cell', () => {
+  const director = positionId('Director');
+  const [bea] = nine.cells.find((c) => c.locationId === director)!.occupants;
+  const leaving: ShownOccupant = { ...bea, saving: { key: 1, undo: false, leaving: true } };
+  const shown: TeamGrid = {
+    ...grid,
+    occurrences: [{ ...nine, cells: nine.cells.map((c) => (c.locationId === director ? { ...c, occupants: [leaving] } : c)) }],
+  };
+
+  it('can be put back: the picker still lists them', () => {
+    const result = { candidates: [candidate({ personId: bea.personId as number, name: bea.name })] };
+    expect(pickerRows(result, [bea]).team).toEqual([]);
+    expect(pickerRows(result, [leaving]).team.map((r) => r.candidate.name)).toEqual([bea.name]);
+  });
+
+  it('leaves the cell open to them, and not counted, for Move and Assign', () => {
+    const cellFor = (from: TeamGrid) => destinationsFor(from, DAY, bea.personId).find((d) => d.place.locationId === director);
+    expect(cellFor({ ...grid, occurrences: [nine] })).toBeUndefined();
+    expect(cellFor(shown)).toMatchObject({ assigned: 0 });
   });
 });
 

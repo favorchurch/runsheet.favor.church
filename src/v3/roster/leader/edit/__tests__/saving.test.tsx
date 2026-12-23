@@ -171,6 +171,31 @@ describe('while a save is held open', () => {
   });
 });
 
+describe('the list of changes that did not land', () => {
+  const heading = () => screen.queryByRole('heading', { name: /changes? need/ });
+
+  it('counts them over the list once there are two, and follows each dismissal', async () => {
+    const services = createFixtureStore().services;
+    services.assign = async () => ({ ok: false, kind: 'write-failed', error: 'Rock did not accept it.' });
+    await open(undefined, services);
+    await tapInto('Camera 2', 'Migs Fernandez');
+    await pass(HOLD_MS);
+    expect(screen.getAllByRole('alert')).toHaveLength(1);
+    expect(heading()).not.toBeInTheDocument();
+    await tapInto('Camera 1', 'Migs Fernandez');
+    await pass(HOLD_MS);
+    expect(heading()).toHaveTextContent('2 changes need you');
+    // In no live region, so a change of count re-reads no message.
+    expect(heading()!.closest('[aria-live], [role="alert"], [role="status"]')).toBeNull();
+    const [first, second] = screen.getAllByRole('alert');
+    fireEvent.click(within(first).getByRole('button', { name: 'Dismiss' }));
+    await settle();
+    expect(heading()).not.toBeInTheDocument();
+    // The message left is the same element, not one announced again.
+    expect(screen.getByRole('alert')).toBe(second);
+  });
+});
+
 describe('leaving Roster', () => {
   it('sends what is held at once, once', async () => {
     const view = await open();

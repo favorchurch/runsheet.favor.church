@@ -28,7 +28,7 @@ import {
   timeLabel,
   type DateGroup,
 } from './leaderModel';
-import { savingOf } from './saves/gridOps';
+import { isLeaving, savingOf } from './saves/gridOps';
 import type { LeaderView } from './types';
 import type { LeaderRoster } from './useLeaderRoster';
 
@@ -64,17 +64,17 @@ export function LeaderStatus({ status }: { status: AssignmentStatus }) {
   );
 }
 
-/** In the status tag's place while Rock has not answered. */
-export function SavingTag() {
+/** In the status tag's place while Rock has not answered. `leaving`: they are being removed or moved out of here. */
+export function SavingTag({ leaving = false }: { leaving?: boolean }) {
   return (
     <Tag tone="quiet" icon={<ArrowPathIcon aria-hidden="true" className="v3-ic-s v3-lr-spin" />}>
-      Saving
+      {leaving ? 'Saving · leaving' : 'Saving'}
     </Tag>
   );
 }
 
 const EntryStatus = ({ occupant }: { occupant: GridOccupant }) =>
-  savingOf(occupant) ? <SavingTag /> : <LeaderStatus status={occupant.status} />;
+  savingOf(occupant) ? <SavingTag leaving={isLeaving(occupant)} /> : <LeaderStatus status={occupant.status} />;
 
 /**
  * Takes a held add back before it is sent. When it goes (used, or the hold ends) while focused,
@@ -299,7 +299,7 @@ function GridCellView({
   const body = cell.occupants.length
     ? cell.occupants.map((o) => (
         <span key={o.attendanceId} className="v3-lr-entry">
-          <span>{o.name}</span>
+          <span className={cx(isLeaving(o) && 'v3-lr-leaving')}>{o.name}</span>
           <EntryStatus occupant={o} />
         </span>
       ))
@@ -385,7 +385,7 @@ function MemberBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid
               const content = (
                 <>
                   <span className="v3-lr-duty">
-                    <strong>{position.name}</strong>
+                    <strong className={cx(isLeaving(occupant) && 'v3-lr-leaving')}>{position.name}</strong>
                     <small>
                       {occurrence.service}
                       {time ? ` · ${time}` : ''}

@@ -11,6 +11,8 @@ export interface Saving {
   key: number;
   /** Not sent yet, and may still be taken back. */
   undo: boolean;
+  /** Being removed from this cell, or moved out of it. It stays listed until Rock answers. */
+  leaving?: true;
 }
 
 export interface ShownOccupant extends GridOccupant {
@@ -33,6 +35,11 @@ export type GridOp =
 
 export const savingOf = (occupant: GridOccupant): Saving | undefined => (occupant as ShownOccupant).saving;
 
+export const isLeaving = (occupant: object): boolean => (occupant as ShownOccupant).saving?.leaving === true;
+
+/** Who the cell holds once what is saving lands: for gaps, counts and who can be put in it. */
+export const staying = <T extends object>(occupants: readonly T[]): T[] => occupants.filter((o) => !isLeaving(o));
+
 /** The same person listed once: by attendance, or by who they are. */
 const sameEntry = (a: GridOccupant, b: GridOccupant) => a.attendanceId === b.attendanceId || (a.personId !== null && a.personId === b.personId);
 
@@ -50,7 +57,7 @@ export function applyToCell(cell: GridCell, slot: Slot, ops: readonly GridOp[]):
       occupants = rest;
     }
   }
-  return occupants === cell.occupants ? cell : { ...cell, occupants, gap: isGap(occupants) };
+  return occupants === cell.occupants ? cell : { ...cell, occupants, gap: isGap(staying(occupants)) };
 }
 
 function applyToOccurrence(occurrence: GridOccurrence, ops: readonly GridOp[]): GridOccurrence {

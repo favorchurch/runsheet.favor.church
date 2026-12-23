@@ -38,6 +38,8 @@ export function SaveStatus({ saves, gridShown, online }: { saves: SaveQueue; gri
       </VisuallyHidden>
       {failures.length ? (
         <section className="v3-lr-fails" aria-label="Changes that need you">
+          {/* Stays over the scrolling list, so what is below the fold is not missed. Not a live region. */}
+          {failures.length > 1 ? <h2>{failures.length} changes need you</h2> : null}
           <ul>
             {failures.map((failure) => (
               <li key={failure.key} role="alert">
