@@ -35,6 +35,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
   /** One step that toggles an activity between in (`id`) and out (`held`). */
   const inOut = (state: { id: number; held: ActivitySnapshot | null }) => {
     const putIn = async (): Promise<StepResult> => {
+      if (ops.outdated?.()) return 'later';
       if (!state.held) return 'gone';
       // Already back (someone else put it back): bringing it back again would make a second copy.
       if (exists(state.id)) return 'changed';
@@ -46,6 +47,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       return true;
     };
     const putOut = async (): Promise<StepResult> => {
+      if (ops.outdated?.()) return 'later';
       if (!exists(state.id)) return 'gone';
       if (ops.untouched?.(history.resolve(state.id)) === false) return 'changed';
       const taken = await ops.deleteRow({ itemId: history.resolve(state.id) });
@@ -61,6 +63,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
     // How many of the places the activity stands moved now: undo walks them back, redo walks them again.
     let applied = passed.length;
     const toward = async (target: number): Promise<StepResult> => {
+      if (ops.outdated?.()) return 'later';
       if (!exists(itemId)) return 'gone';
       // `target` is one end of the walk: none of the places (undo), or all of them (redo).
       const forward = target > 0;

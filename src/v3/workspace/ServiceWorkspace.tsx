@@ -673,7 +673,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   useEffect(() => {
     prune(new Set(bulk ? [] : (hideEarlier ? shownRows.slice(elapsed) : shownRows).map((row) => row.id)));
   }, [prune, bulk, hideEarlier, shownRows, elapsed]);
+  /** Rock's order is not the one on screen, as it said to a step of Undo or Redo: the next plan clears it. */
+  const outdatedRows = useRef(false);
   const applyIncoming = (activities: PlanActivity[]) => {
+    outdatedRows.current = false;
     if (awareness) {
       // The reader's place is read from the rows on screen now, as late as possible.
       const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
@@ -1127,7 +1130,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing }) }), `Could not move "${label(activity)}".`, {
       row: true,
       // The step's own "changed since" message is the one the person reads.
-      conflict: passing && (() => (changed = true)),
+      conflict:
+        passing &&
+        (() => {
+          changed = true;
+          outdatedRows.current = true;
+          // The steps behind this one wait for the reload, without "Waiting for the last change".
+          rowFailure();
+        }),
     });
     if (!result) return changed ? 'changed' : false;
     apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
@@ -1151,6 +1161,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
       neighbour: (itemId, direction) => neighbourId(rowsRef.current, itemId, direction),
       untouched: (itemId) => rowWork.current.untouched(itemId),
+      outdated: () => outdatedRows.current,
     };
   }, [actions, visit]);
   const commands = useMemo(() => (bulkRows ? createRowCommands(bulkRows, history) : null), [bulkRows, history]);

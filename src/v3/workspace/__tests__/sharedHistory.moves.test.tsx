@@ -2,7 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { Harness } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { startDrag } from '@/v3/workspace/reorderDrag';
 import { setupHistoryTests, place, row, barButton, press, timeline, titles, spyActions, menu, toBulk, toTimeline } from '../__fixtures__/sharedHistory';
@@ -64,6 +65,46 @@ describe('a co-editor\'s move that is in Rock but not on this screen', () => {
     expect(barButton('Undo')).toBeDisabled();
     if (view === 'Bulk edit') toTimeline();
     expect(titles()).toEqual(after);
+  });
+
+  it('leaves an older step for after the reload, rather than judging it by these rows', async () => {
+    const actions = spyActions(plan);
+    const view = render(<Harness initial={{ layout: 'timeline' }} plan={plan} actions={actions} />);
+    const move = actions.moveActivity as jest.Mock;
+    const before = titles();
+    for (const times of [1, 2]) {
+      menu('MC2', 'Move up');
+      await waitFor(() => expect(place('MC2')).toBe(before.indexOf('MC2') - times));
+    }
+    const after = titles();
+    // In Rock only: MC2 goes back down one, which is where the newer step would put it.
+    await actions.moveActivity({ itemId: idOf('MC2'), direction: 'down' });
+    move.mockClear();
+
+    await press('Undo');
+    await pause();
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(titles()).toEqual(after);
+    expect(toasts()).toEqual([expect.stringContaining('Skipped "MC2": it was changed since.')]);
+    expect(toasts()[0]).not.toContain('Waiting');
+    expect(barButton('Undo')).toBeEnabled();
+
+    // Still before the reload: the step waits, and nothing is written.
+    await press('Undo');
+    await pause();
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(toasts()).toEqual([expect.stringContaining('Waiting for the last change')]);
+
+    // The reload brings Rock's order: MC2 one place above where it began.
+    const rock = [...plan.activities];
+    const at = before.indexOf('MC2');
+    const [moved] = rock.splice(at, 1);
+    rock.splice(at - 1, 0, moved!);
+    view.rerender(<Harness initial={{ layout: 'timeline' }} plan={{ ...plan, activities: rock }} actions={actions} />);
+    await waitFor(() => expect(place('MC2')).toBe(at - 1));
+
+    await press('Undo');
+    await waitFor(() => expect(titles()).toEqual(before));
   });
 
   it('does not block Undo when it is elsewhere in the runsheet', async () => {

@@ -83,6 +83,11 @@ export interface BulkRowOperations {
    * does not take it out.
    */
   untouched?(itemId: number): boolean;
+  /**
+   * True once Rock has answered that its order is not the one on screen, until the plan reloads: a step then
+   * waits, rather than being judged against these rows.
+   */
+  outdated?(): boolean;
 }
 
 /** What the workspace hands the bulk grid it renders. */

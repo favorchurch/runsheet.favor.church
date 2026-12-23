@@ -219,6 +219,42 @@ describe('a move of several places', () => {
     expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[2, 300, 4], [300, 4], [4]]);
   });
 
+  it('stops between two writes when an activity further on has changed places since the first', async () => {
+    const { commands, history, order, ops } = setup();
+    await commands.move(1, 'down', 3);
+    const move = ops.moveRow as jest.Mock;
+    const real = move.getMockImplementation()!;
+    move.mockClear();
+    move.mockImplementationOnce(async (input: Parameters<BulkRowOperations['moveRow']>[0]) => {
+      const moved = await real(input);
+      // Not the next one to pass: the one after it.
+      swap(order(), 2, 3);
+      return moved;
+    });
+
+    expect((await history.step('undo')).skipped).toEqual([{ about: { id: 1 }, reason: 'changed' }]);
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(history.canUndo).toBe(false);
+  });
+
+  it('keeps every step, move or not, while the rows are out of date', async () => {
+    const { commands, history, order, ops } = setup();
+    await commands.insert(1);
+    await commands.move(5, 'up');
+    const before = [...order()];
+    let outdated = true;
+    ops.outdated = () => outdated;
+
+    expect(await history.step('undo')).toEqual({ outcome: 'later', skipped: [] });
+    expect(order()).toEqual(before);
+    outdated = false;
+    expect(await history.undo()).toBe('done');
+    outdated = true;
+    // The insert's own step waits too.
+    expect(await history.undo()).toBe('later');
+    expect(order()).toContain(100);
+  });
+
   it('drops the step when Rock answers that the order changed', async () => {
     const { commands, history, order, ops } = setup();
     await commands.move(1, 'down', 3);
