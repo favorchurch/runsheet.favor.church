@@ -1,4 +1,4 @@
-/* favor-connect-ai 1.0.1 sha256:e83f41f8e91537245d48b8a58d898093a64a865b1e8bbb8ab7b55a2f032533c1. Generated: do not edit. */
+/* favor-connect-ai 1.1.0 sha256:16b7216d3a1b69911c0ca82ad9071a214d1372ebdb00ba5f5fa37bf5a46d6255. Generated: do not edit. */
 var HOSTS = [
   ["claude", "Claude"],
   ["chatgpt", "ChatGPT"],
@@ -293,7 +293,7 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
     }
     /** The one line: the first task, or whatever just happened with at most one next step. */
     message() {
-      const { product, firstTask, hosts: hosts2, signInHref } = this.#config;
+      const { product, firstTask, covers, hosts: hosts2, signInHref } = this.#config;
       const status = this.#status;
       const blocked = this.blocked();
       if (blocked === "signed-out") return { tone: "warn", text: "Sign in to connect your assistant.", action: signInHref ? "Sign in" : void 0 };
@@ -324,7 +324,7 @@ function defineConnectAi(builtIn, css, defaultLabel = "Connect AI") {
         case "copy-failed":
           return { tone: "warn", text: "Couldn't copy. Select the text below and copy it." };
         default:
-          return { text: HOSTS.some(([id]) => hosts2[id].state === "connected") ? `Connected. Ask it to ${firstTask}.` : `Then ask it to ${firstTask}.` };
+          return { text: HOSTS.some(([id]) => hosts2[id].state === "connected") ? `Connected. Ask it to ${firstTask}.` : `Then ask it to ${firstTask}.${covers ? ` ${covers}` : ""}` };
       }
     }
     render() {
