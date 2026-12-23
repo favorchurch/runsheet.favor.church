@@ -403,6 +403,21 @@ describe('a change that does not land', () => {
     expect(failures()[0]).toMatchObject({ title: 'Not moved', action: null, reason: 'Rock doesn’t allow this change. Message the app’s admin.' });
   });
 
+  it('names no Rock call when a move is refused half way and the date reads back', async () => {
+    jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
+    const move = { added: true, originalRemoved: false, addedAttendanceId: 1 };
+    const jun = removeJun();
+    if (jun.action !== 'remove') throw new Error('not a remove');
+    const change: Change = { action: 'move', subject: jun.subject, from: jun.at, to: at('Camera 2').place };
+    await fail({ ok: false, kind: 'refused', call: 'DELETE /Attendances/1', status: 403, error: 'Rock refused DELETE /Attendances/1.', move }, change);
+    await flush();
+    expect(failures()[0]).toMatchObject({
+      title: 'Not moved',
+      action: null,
+      reason: 'Rock couldn’t finish this move. Refresh to see where things stand.',
+    });
+  });
+
   it('keeps Resend when Rock refuses the confirmation request, without naming the call', async () => {
     await fail({
       ok: false,
