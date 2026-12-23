@@ -5,7 +5,7 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { PRODUCTION } from '../../fixtureData';
 import type { SaveServices } from '../../saves/saveQueue';
-import { at, DAY, fakeServices, flush } from '../../saves/__fixtures__/fake';
+import { at, DAY, fakeServices, flush, saved } from '../../saves/__fixtures__/fake';
 import { cellTarget, dayTarget, dutyTarget, renderEditor } from '../__fixtures__/harness';
 import { subjectOf } from '../editModel';
 import type { Change } from '../editTypes';
