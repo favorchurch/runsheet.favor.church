@@ -3,8 +3,9 @@
   display: inline-grid;
   place-items: center;
   flex: none;
-  width: var(--av-s);
-  height: var(--av-s);
+  /* Sized from the initials, so they stay in proportion where the Timeline scales text: --av-s at 100%. */
+  width: calc(var(--t-2xs) * 2.4);
+  height: calc(var(--t-2xs) * 2.4);
   border-radius: 50%;
   background: var(--sunk);
   color: var(--muted);

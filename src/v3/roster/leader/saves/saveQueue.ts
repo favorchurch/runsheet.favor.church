@@ -141,6 +141,15 @@ const occupantAt = (change: Change, attendanceId: number, status: ShownOccupant[
   ...photoHint(change.action === 'assign' ? change.person : change.subject),
 });
 
+/**
+ * The entry Rock now holds. They are on the Team grid, so its photo route decides, even for a guest
+ * the picker would not say had a photo. With none, its empty 404 leaves the initials.
+ */
+const heldAt = (change: Change, attendanceId: number): ShownOccupant => {
+  const occupant = occupantAt(change, attendanceId, 'needs-response');
+  return occupant.photoPlace === 'picker' ? { ...occupant, hasPhoto: true, photoPlace: undefined } : occupant;
+};
+
 /** How a change still on its way reads on the grid. */
 function pendingOps(item: SaveItem): GridOp[] {
   const { change } = item;
@@ -163,11 +172,11 @@ function pendingOps(item: SaveItem): GridOp[] {
 function savedOps(change: Change, attendanceId: number): GridOp[] {
   switch (change.action) {
     case 'assign':
-      return [{ op: 'put', at: change.to, occupant: occupantAt(change, attendanceId, 'needs-response') }];
+      return [{ op: 'put', at: change.to, occupant: heldAt(change, attendanceId) }];
     case 'move':
       return [
         { op: 'drop', attendanceId: change.subject.attendanceId },
-        { op: 'put', at: change.to, occupant: occupantAt(change, attendanceId, 'needs-response') },
+        { op: 'put', at: change.to, occupant: heldAt(change, attendanceId) },
       ];
     case 'remove':
       return [{ op: 'drop', attendanceId: change.subject.attendanceId }];

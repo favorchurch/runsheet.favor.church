@@ -16,7 +16,7 @@ export interface Saving {
 
 export interface ShownOccupant extends GridOccupant {
   saving?: Saving;
-  /** See PhotoHint: set on an entry added here that the team grid has not been read with. */
+  /** See PhotoHint: set while an add from the picker is on its way. */
   photoPlace?: PhotoHint['photoPlace'];
 }
 

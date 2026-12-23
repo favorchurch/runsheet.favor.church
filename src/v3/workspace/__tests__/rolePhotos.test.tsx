@@ -80,6 +80,20 @@ describe('key role photos (issue 453)', () => {
     expect(document.querySelector('img')).toBeNull();
   });
 
+  it('shows a guest found by search with initials and asks for no picture', async () => {
+    render(
+      <KeyRoleSourceContext.Provider value={{ ...source, searchPeople: async () => ['Gina Guest'] }}>
+        <KeyRolesSection roles={[HOST]} canEdit offline={false} onChangeRole={() => undefined} />
+      </KeyRoleSourceContext.Provider>,
+    );
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: /\. Change$/ })));
+    const dialog = screen.getByRole('dialog', { name: 'Host Core Cap' });
+    fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'gi' } });
+    const found = await within(dialog).findByRole('button', { name: 'Gina Guest' });
+    expect(initials(found)).toEqual(['GG']);
+    expect(found.querySelector('img')).toBeNull();
+  });
+
   it('shows names only offline', () => {
     render(<Panel roles={[WORSHIP, HOST]} offline />);
     expect(faces()).toEqual([]);

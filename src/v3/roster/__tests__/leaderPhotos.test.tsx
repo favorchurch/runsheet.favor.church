@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { TeamGrid } from '@/lib/v3/roster/leader/leaderTypes';
 import { FIXTURE_TODAY, fixtureRespond, volunteerAssignments } from '../fixtureData';
 import { fixtureGrid, fixtureLoaders, fixtureScope, LEADER_TODAY, personIdOf, PRODUCTION } from '../leader/fixtureData';
@@ -130,5 +130,51 @@ describe('leader photos (issue 453)', () => {
     const moved = put.find((o) => o.personId === onGrid.personId)!;
     expect(moved.hasPhoto).toBe(true);
     expect(moved.photoPlace).toBeUndefined();
+  });
+
+  it('keeps a searched guest on initials while held and saving, then asks the grid route once Rock confirms', async () => {
+    let answer: (result: unknown) => void = () => undefined;
+    const services = { ...createFixtureStore().services, assign: () => new Promise<never>((resolve) => (answer = resolve as typeof answer)) };
+    const saves = createSaveQueue({ holdMs: 60_000 });
+    render(
+      <RosterScreen
+        today={FIXTURE_TODAY}
+        data={{ state: 'ready', assignments: volunteerAssignments() }}
+        respond={fixtureRespond}
+        online
+        leader={{ scope: { ok: true, data: fixtureScope() }, loaders: loaders(), onEdit: jest.fn(), homeCampus: 'MNL', today: LEADER_TODAY, initial: { view: 'team', edit: true }, saves }}
+      />,
+    );
+    await act(async () => undefined);
+    const grid = fixtureGrid(PRODUCTION);
+    const occurrence = grid.occurrences.find((o) => o.date === '2026-12-20' && o.startTime === '09:00')!;
+    const to = placeOf(grid.positions.find((p) => p.name === 'Camera 2')!, occurrence);
+    const tab = (name: string) => within(screen.getByRole('group', { name: 'Roster views' })).getByRole('button', { name });
+    /** The guest's picture address in each view: null while they are initials with nothing asked for. */
+    const pictures = () => {
+      const onGrid = faceBeside(within(screen.getByRole('region', { name: 'Team grid' })).getByText('Gina Guest'));
+      const inGrid = onGrid.querySelector('img')?.getAttribute('src') ?? null;
+      fireEvent.click(tab('Member schedule'));
+      const select = screen.getByRole('combobox', { name: 'Member schedule' });
+      fireEvent.change(select, { target: { value: '999' } });
+      const chosen = select.parentElement!.querySelector<HTMLElement>('.v3-face')!;
+      expect(chosen.dataset.initials).toBe('GG');
+      const inMember = chosen.querySelector('img')?.getAttribute('src') ?? null;
+      fireEvent.click(tab('Team grid'));
+      return [inGrid, inMember];
+    };
+
+    act(() => {
+      const person = { personId: 999, name: 'Gina Guest', initials: 'GG', hasPhoto: false, photoPlace: 'picker' as const };
+      saves.add({ team: PRODUCTION, services, hold: true, change: { action: 'assign', person, to, others: 0 } });
+    });
+    expect(saves.getSnapshot().items[0].phase).not.toBe('sending');
+    expect(pictures()).toEqual([null, null]);
+    await act(async () => saves.endHolds());
+    expect(saves.getSnapshot().items[0].phase).toBe('sending');
+    expect(pictures()).toEqual([null, null]);
+    await act(async () => answer({ ok: true, replayed: false, data: { action: 'assign', attendanceId: 4242, personId: 999, status: 'needs-response', confirmation: 'sent' } }));
+    expect(saves.getSnapshot().items).toEqual([]);
+    expect(pictures()).toEqual([gridUrl(999), gridUrl(999)]);
   });
 });
