@@ -36,9 +36,18 @@ afterEach(() => {
 
 import { addActivity, deleteActivity, duplicateActivity, moveActivity, restoreActivity } from './activities';
 import { appendCopiedActivity, gateEdit } from './operations';
+import { planCacheTag } from '@/server-actions/v3/internal/planCache';
 import { applyCopyRows, previewCopyRows } from '@/v3/actions/server/copyRows';
 
 const titles = () => fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title);
+
+// Rock stores what a create call sends; the shared fake keeps only the columns it models.
+const createInRock = fakeRock.post;
+fakeRock.post = async (url, body) => {
+  const result = await createInRock(url, body);
+  if (url === '/ContentChannelItems' && body.ForeignKey) Object.assign(fakeRock.items.get(result)!, { ForeignKey: body.ForeignKey });
+  return result;
+};
 
 describe('activity actions authorization', () => {
   it.each([
@@ -614,6 +623,399 @@ describe('activity actions', () => {
     expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
     expect(fakeRock.value(newId, 'PLATFORM')).toBe('Jo Leader');
     expect(fakeRock.value(newId, 'SONGITEMID')).toBe('555');
+  });
+
+  it('gives a repeated restore with the same request key the activity the first one made', async () => {
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const snapshot = (deleted as any).restore;
+    const store = configureStore();
+
+    const first = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-a' });
+    const writes = fakeRock.dataWrites().length;
+    const again = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-a' });
+
+    expect(first).toMatchObject({ status: 'saved' });
+    expect(again).toMatchObject({ status: 'saved', itemId: (first as { itemId: number }).itemId });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
+    expect(fakeRock.dataWrites()).toHaveLength(writes);
+    expect(store.appended).toHaveLength(1);
+  });
+
+  it('makes the activity on a repeated restore when the first one wrote nothing', async () => {
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    const snapshot = (deleted as any).restore;
+    const originalPost = fakeRock.post;
+    fakeRock.post = async () => {
+      throw new Error('Rock API error: 500');
+    };
+    const first = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-b' });
+    fakeRock.post = originalPost;
+
+    const again = await restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-b' });
+
+    expect(first).toMatchObject({ status: 'failed' });
+    expect(again).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Welcome', 'Worship', 'Sermon']);
+  });
+
+  describe('a restore that only half finished, sent again with the same request key', () => {
+    const extraAttributes = [
+      { Id: 7878, Key: 'MAININSTRUMENT', Name: 'Main Instrument', FieldTypeId: 1 },
+      { Id: 7616, Key: 'LED WALL', Name: 'LED / Live Screens', FieldTypeId: 1 },
+      { Id: 7617, Key: 'OVERLAYBROADCAST', Name: 'Overlay / Broadcast', FieldTypeId: 1 },
+      { Id: 7618, Key: 'LIGHTING', Name: 'Lighting', FieldTypeId: 1 },
+      { Id: 7700, Key: 'HOST', Name: 'Host', FieldTypeId: 18 },
+    ];
+    const { get, post, patch, del } = fakeRock;
+
+    beforeEach(() => {
+      ATTRIBUTES.push(...extraAttributes);
+      const notes = {
+        PLATFORM: '0b6f1c1e-1111-4222-8333-944445555666',
+        HOST: '7c9d2e4f-aaaa-4bbb-8ccc-9dddeeeefff0',
+        DESCRIPTION: '<p>Two songs</p>',
+        MAININSTRUMENT: '<p>Keys</p>',
+        'LED WALL': '<p>Lyrics</p>',
+        OVERLAYBROADCAST: '<p>Lower third</p>',
+        LIGHTING: '<p>Blue wash</p>',
+        AUDIO: '<p>Band up</p>',
+        SIBLINGKEY: 'sib-2',
+      };
+      for (const [key, value] of Object.entries(notes)) fakeRock.setValue(2, key, value);
+    });
+
+    afterEach(() => {
+      ATTRIBUTES.splice(-extraAttributes.length);
+      Object.assign(fakeRock, { get, post, patch, del });
+    });
+
+    /** Everything a person would miss: its place (the row above), title and every stored value. */
+    const activity = (itemId: number) => {
+      const rows = fakeRock.channelItems(MNL_CHANNEL);
+      return {
+        after: rows[rows.findIndex((row) => row.Id === itemId) - 1]?.Id ?? null,
+        title: fakeRock.items.get(itemId)!.Title,
+        values: Object.fromEntries(ATTRIBUTES.map(({ Key }) => [Key, fakeRock.value(itemId, Key)])),
+      };
+    };
+    const rowCount = () => fakeRock.channelItems(MNL_CHANNEL).length;
+    const worships = () => fakeRock.channelItems(MNL_CHANNEL).filter((item) => item.Title === 'Worship');
+
+    async function deleteWorship() {
+      const deleted = activity(2);
+      const result = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+      const snapshot = (result as any).restore;
+      return { deleted, snapshot, restore: () => restoreActivity({ channelId: MNL_CHANNEL, snapshot, requestKey: 'restore-half' }) };
+    }
+
+    const refuseTheDetail = () => {
+      fakeRock.post = async (url, body) => {
+        if (url === '/AttributeValues' && body.AttributeId === 10266) throw new Error('Rock API error: 500');
+        return post(url, body);
+      };
+    };
+
+    it('takes the incomplete row out when Rock refuses a field, so the retry leaves one whole activity', async () => {
+      const { deleted, restore } = await deleteWorship();
+      refuseTheDetail();
+
+      expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(worships()).toEqual([]);
+      fakeRock.post = post;
+      const again = await restore();
+
+      expect(again).toMatchObject({ status: 'saved' });
+      expect(worships()).toHaveLength(1);
+      expect(activity((again as { itemId: number }).itemId)).toEqual(deleted);
+    });
+
+    const isDoneMark = (url: string, body: any) => url.startsWith('/ContentChannelItems/') && typeof body.ForeignKey === 'string';
+    const down = () => {
+      throw new Error('Rock API error: 500');
+    };
+
+    /** Restores, sends every field, then never gets an answer to the request `hangs` picks. */
+    async function stoppedCall(restore: () => Promise<unknown>, method: 'post' | 'patch', hangs: (url: string, body: any) => boolean) {
+      const send = fakeRock[method];
+      let stop = () => {};
+      const stopped = new Promise<void>((resolve) => {
+        stop = resolve;
+      });
+      fakeRock[method] = async (url, body) => {
+        if (!hangs(url, body)) return send(url, body);
+        stop();
+        return new Promise(() => {});
+      };
+      void restore();
+      await stopped;
+      fakeRock[method] = send;
+    }
+
+    /** Exactly one row, the one the first call made, holding everything that was deleted. */
+    async function expectOneWholeRow(result: unknown, first: number, deleted: ReturnType<typeof activity>) {
+      expect(result).toMatchObject({ status: 'saved', itemId: first });
+      expect(worships().map((item) => item.Id)).toEqual([first]);
+      expect(rowCount()).toBe(3);
+      expect(activity(first)).toEqual(deleted);
+    }
+
+    const restoredEntries = (store: ReturnType<typeof configureStore>) =>
+      store.appended.flatMap((body) => body.p_entries).filter((entry) => entry.summary.startsWith('Restored'));
+
+    it.each(['refuses the done mark', 'stops before the done mark'])(
+      'answers the same row, with one history entry, when Rock %s of a complete row',
+      async (how) => {
+        const store = configureStore();
+        const { deleted, restore } = await deleteWorship();
+        if (how.startsWith('refuses')) {
+          fakeRock.patch = async (url, body) => (isDoneMark(url, body) ? down() : patch(url, body));
+          expect(await restore()).toMatchObject({ status: 'saved' });
+          fakeRock.patch = patch;
+        } else {
+          await stoppedCall(restore, 'patch', isDoneMark);
+        }
+        const [first] = worships();
+        expect(activity(first.Id)).toEqual(deleted);
+
+        await expectOneWholeRow(await restore(), first.Id, deleted);
+        expect(restoredEntries(store)).toHaveLength(1);
+        const writes = fakeRock.dataWrites().length;
+        await expectOneWholeRow(await restore(), first.Id, deleted);
+        expect(fakeRock.dataWrites()).toHaveLength(writes);
+      },
+    );
+
+    it.each(['before', 'after'])(
+      'takes out the row it made when a field save gets no answer %s Rock stored it, and the same key makes one whole activity',
+      async (when) => {
+        const store = configureStore();
+        const { deleted, restore } = await deleteWorship();
+        fakeRock.post = async (url, body) => {
+          if (url !== '/AttributeValues' || body.AttributeId !== 10266) return post(url, body);
+          if (when === 'after') await post(url, body);
+          throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+        };
+
+        expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+        expect(worships()).toEqual([]);
+        expect(restoredEntries(store)).toHaveLength(0);
+        fakeRock.post = post;
+        const again = await restore();
+
+        expect(again).toMatchObject({ status: 'saved' });
+        const { itemId } = again as { itemId: number };
+        expect(worships().map((item) => item.Id)).toEqual([itemId]);
+        expect(rowCount()).toBe(3);
+        expect(activity(itemId)).toEqual(deleted);
+        expect(restoredEntries(store)).toHaveLength(1);
+      },
+    );
+
+    it.each(['a row it just made', 'a row an earlier call left'])(
+      'answers failed, and keeps the row, when the done mark and the read after it both fail on %s',
+      async (which) => {
+        const store = configureStore();
+        const { deleted, restore } = await deleteWorship();
+        if (which.includes('left')) await stoppedCall(restore, 'post', (url) => url === '/AttributeValues');
+        fakeRock.patch = async (url, body) => {
+          if (!isDoneMark(url, body)) return patch(url, body);
+          fakeRock.get = async () => down();
+          return down();
+        };
+
+        expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error', error: 'It could not be confirmed.' });
+        Object.assign(fakeRock, { get, patch });
+        const [first] = worships();
+        expect(activity(first.Id)).toEqual(deleted);
+
+        await expectOneWholeRow(await restore(), first.Id, deleted);
+        expect(restoredEntries(store)).toHaveLength(1);
+      },
+    );
+
+    it('finishes the same row when a field was refused and taking the row out failed too', async () => {
+      const { deleted, restore } = await deleteWorship();
+      refuseTheDetail();
+      fakeRock.del = async () => down();
+
+      expect(await restore()).toMatchObject({ status: 'failed', error: expect.stringContaining('incomplete row may remain') });
+      const [first] = worships();
+      expect(fakeRock.value(first.Id, 'DESCRIPTION')).toBeUndefined();
+      // Refused again: the row is not taken out, and is still there to finish.
+      fakeRock.del = del;
+      expect(await restore()).toMatchObject({ status: 'failed', error: expect.stringContaining('incomplete row may remain') });
+      expect(worships().map((item) => item.Id)).toEqual([first.Id]);
+      fakeRock.post = post;
+
+      await expectOneWholeRow(await restore(), first.Id, deleted);
+    });
+
+    it('finishes the same row when the first call stopped right after creating it', async () => {
+      const store = configureStore();
+      const { deleted, restore } = await deleteWorship();
+      await stoppedCall(restore, 'post', (url) => url === '/AttributeValues');
+      const [first] = worships();
+
+      await expectOneWholeRow(await restore(), first.Id, deleted);
+      expect(restoredEntries(store)).toHaveLength(1);
+    });
+
+    it('finishes the row when the create went through and its answer was lost', async () => {
+      const { deleted, restore } = await deleteWorship();
+      fakeRock.post = async (url, body) => {
+        const result = await post(url, body);
+        return url === '/ContentChannelItems' ? down() : result;
+      };
+      expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      fakeRock.post = post;
+      const [first] = worships();
+
+      await expectOneWholeRow(await restore(), first.Id, deleted);
+    });
+
+    it('keeps what someone else saved on the unfinished row', async () => {
+      const { restore } = await deleteWorship();
+      await stoppedCall(restore, 'post', (url) => url === '/AttributeValues');
+      const [first] = worships();
+      fakeRock.setValue(first.Id, 'DESCRIPTION', '<p>Three songs</p>');
+      fakeRock.setValue(first.Id, 'DURATION', '25');
+      fakeRock.setValue(first.Id, 'SONGITEMID', '900');
+      fakeRock.items.get(first.Id)!.Title = 'Response';
+
+      expect(await restore()).toMatchObject({ status: 'saved', itemId: first.Id });
+      expect(fakeRock.value(first.Id, 'DESCRIPTION')).toBe('<p>Three songs</p>');
+      expect(fakeRock.value(first.Id, 'DURATION')).toBe('25');
+      expect(fakeRock.value(first.Id, 'SONGITEMID')).toBe('900');
+      expect(fakeRock.items.get(first.Id)!.Title).toBe('Response');
+      expect(fakeRock.value(first.Id, 'ACTIVITYTITLE')).toBeUndefined();
+      expect(fakeRock.value(first.Id, 'AUDIO')).toBe('<p>Band up</p>');
+      expect(rowCount()).toBe(3);
+    });
+
+    it('leaves the row in place when a retry finished it before the first call failed a field', async () => {
+      const { deleted, restore } = await deleteWorship();
+      let refuse = () => {};
+      let held = () => {};
+      const holding = new Promise<void>((resolve) => {
+        held = resolve;
+      });
+      fakeRock.post = async (url, body) => {
+        if (url !== '/AttributeValues' || body.AttributeId !== 10266) return post(url, body);
+        fakeRock.post = post;
+        held();
+        return new Promise((_resolve, reject) => {
+          refuse = () => reject(new Error('Rock API error: 500'));
+        });
+      };
+
+      const first = restore();
+      await holding;
+      const [row] = worships();
+      await expectOneWholeRow(await restore(), row.Id, deleted);
+      refuse();
+
+      expect(await first).toMatchObject({ status: 'failed' });
+      expect(worships().map((item) => item.Id)).toEqual([row.Id]);
+      expect(activity(row.Id)).toEqual(deleted);
+    });
+
+    it('does not answer saved for a row the first call took out before the retry could mark it done', async () => {
+      const { deleted, restore } = await deleteWorship();
+      /** Holds the first request `picks` matches until `release`, then lets `settle` answer it. */
+      const hold = (method: 'post' | 'patch', picks: (url: string, body: any) => boolean, settle: (url: string, body: any) => Promise<unknown>) => {
+        const send = fakeRock[method];
+        let release = () => {};
+        let held = () => {};
+        const holding = new Promise<void>((resolve) => {
+          held = resolve;
+        });
+        fakeRock[method] = async (url, body) => {
+          if (!picks(url, body)) return send(url, body);
+          fakeRock[method] = send;
+          await new Promise<void>((resolve) => {
+            release = resolve;
+            held();
+          });
+          return settle(url, body);
+        };
+        return { holding, release: () => release() };
+      };
+      const field = hold('post', (url, body) => url === '/AttributeValues' && body.AttributeId === 10266, async () => down());
+      const first = restore();
+      await field.holding;
+      const mark = hold('patch', isDoneMark, (url, body) => patch(url, body));
+      const second = restore();
+      await mark.holding;
+      field.release();
+      expect(await first).toMatchObject({ status: 'failed' });
+      expect(worships()).toEqual([]);
+      mark.release();
+
+      expect(await second).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      const again = await restore();
+      expect(again).toMatchObject({ status: 'saved' });
+      const { itemId } = again as { itemId: number };
+      expect(worships().map((item) => item.Id)).toEqual([itemId]);
+      expect(activity(itemId)).toEqual(deleted);
+    });
+
+    it('creates the row approved, pending, and after moving the rows below it, which a refusal stops', async () => {
+      const { restore } = await deleteWorship();
+      // Another activity took the freed place, so the rows from there down have to move.
+      await addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Prayer</p>' });
+      fakeRock.channels.get(MNL_CHANNEL)!.ItemsManuallyOrdered = false;
+      const creates = () => fakeRock.writes.filter((write) => write.method === 'POST' && write.url === '/ContentChannelItems');
+      const made = creates().length;
+      fakeRock.patch = async (url, body) => ('Order' in body && url.startsWith('/ContentChannelItems/') ? down() : patch(url, body));
+
+      expect(await restore()).toMatchObject({ status: 'failed', reason: 'rock-error' });
+      expect(creates()).toHaveLength(made);
+      fakeRock.patch = patch;
+      expect(await restore()).toMatchObject({ status: 'saved' });
+
+      expect(titles()).toEqual(['Welcome', 'Worship', 'Prayer', 'Sermon']);
+      expect(fakeRock.writes).toContainEqual({ method: 'PATCH', url: `/ContentChannels/${MNL_CHANNEL}`, body: { ItemsManuallyOrdered: true } });
+      expect(creates().at(-1)!.body).toMatchObject({ Status: 2, ForeignKey: 'v3pend:restore-half' });
+    });
+
+    it('drops the cached plan when the create went through and its answer was lost', async () => {
+      const { restore } = await deleteWorship();
+      fakeRock.post = async (url, body) => {
+        const result = await post(url, body);
+        if (url !== '/ContentChannelItems') return result;
+        fakeDataCache.invalidatedTags.length = 0;
+        return down();
+      };
+
+      expect(await restore()).toMatchObject({ status: 'failed' });
+      expect(fakeDataCache.invalidatedTags).toContain(planCacheTag(MNL_CHANNEL));
+    });
+
+    it('restores onto a runsheet left empty, and answers the same row again', async () => {
+      const { snapshot, restore } = await deleteWorship();
+      await deleteActivity({ channelId: MNL_CHANNEL, itemId: 1 });
+      await deleteActivity({ channelId: MNL_CHANNEL, itemId: 3 });
+      expect(rowCount()).toBe(0);
+
+      const result = await restore();
+
+      expect(result).toMatchObject({ status: 'saved' });
+      const { itemId } = result as { itemId: number };
+      expect(fakeRock.items.get(itemId)).toMatchObject({ Title: 'Worship', ContentChannelTypeId: 13 });
+      expect(fakeRock.value(itemId, 'DESCRIPTION')).toBe(snapshot.attributeValues.DESCRIPTION);
+      expect(await restore()).toMatchObject({ status: 'saved', itemId });
+      expect(rowCount()).toBe(1);
+    });
+  });
+
+  it('rejects a request key too long for the marker, and writes nothing', async () => {
+    const result = await restoreActivity({
+      channelId: MNL_CHANNEL,
+      snapshot: { title: '<p>Back</p>', durationMinutes: 2, songItemId: null, attributeValues: {}, afterItemId: null, position: 0 },
+      requestKey: 'k'.repeat(65),
+    });
+    expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
+    expect(fakeRock.dataWrites()).toEqual([]);
   });
 
   it('restores at the old position when the preceding row is gone', async () => {

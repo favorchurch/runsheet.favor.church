@@ -20,6 +20,14 @@ afterEach(() => {
 
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
 
+/** The delete toast's own Undo: the workspace bar has one too (issue 307). */
+const queryToastUndo = () => screen.queryAllByRole('button', { name: 'Undo' }).find((button) => button.closest('.v3-toast')) ?? null;
+const toastUndo = () => {
+  const button = queryToastUndo();
+  if (!button) throw new Error('No Undo on the toast.');
+  return button;
+};
+
 function setup(props: Partial<ServiceWorkspaceProps> & { plan?: ServicePlan } = {}) {
   const plan = props.plan ?? fixturePlan({ canEdit: true });
   const actions = 'actions' in props ? props.actions : plan.canEdit ? spyActions(plan) : undefined;
@@ -253,9 +261,9 @@ describe('planner controls', () => {
     expect(screen.getByText('"Just A Minute" deleted.')).toBeInTheDocument();
     expect(rowButton('Sermon')).toHaveFocus();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('Just A Minute'));
-    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: ACT.mc2, position: 9 }) });
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: ACT.mc2, position: 9 }), requestKey: expect.any(String) });
     expect(titles().indexOf('Just A Minute')).toBe(titles().indexOf('MC2') + 1);
     expect(rowButton('Sermon')).toHaveTextContent('9:44 AM');
   });
@@ -269,10 +277,10 @@ describe('planner controls', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     expect(await screen.findByText('No activities yet')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Add activity' })).toHaveFocus();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toEqual(['Runsheet Huddle']));
-    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: null, position: 0 }) });
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(actions!.restoreActivity).toHaveBeenCalledWith({ snapshot: expect.objectContaining({ afterItemId: null, position: 0 }), requestKey: expect.any(String) });
+    expect(queryToastUndo()).toBeNull();
   });
 
   it('holds Undo while another change is saving instead of dropping it', async () => {
@@ -282,7 +290,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Just A Minute'));
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    const undo = await screen.findByRole('button', { name: 'Undo' });
+    const undo = await waitFor(toastUndo);
 
     let release!: (value: Awaited<ReturnType<WorkspaceActions['moveActivity']>>) => void;
     (actions.moveActivity as jest.Mock).mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
@@ -313,7 +321,7 @@ describe('planner controls', () => {
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     expect(await screen.findByText('Could not delete "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
     expect(titles()).toContain('MC1');
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    expect(queryToastUndo()).toBeNull();
     expect(actions.refresh).not.toHaveBeenCalled();
   });
 
@@ -325,13 +333,19 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    fireEvent.click(await waitFor(toastUndo));
     expect(await screen.findByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
     expect(titles()).not.toContain('MC1');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    // Past the wait a Rock error puts on the next try.
+    jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 11_000);
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('MC1'));
     expect(actions.restoreActivity).toHaveBeenCalledTimes(2);
+    // The same key again, so Rock finishes whatever the refused call left behind.
+    const [first, second] = (actions.restoreActivity as jest.Mock).mock.calls.map(([input]) => input.requestKey);
+    expect(first).toEqual(expect.any(String));
+    expect(second).toBe(first);
   });
 
   it('keeps Undo when another change fails while it is offered', async () => {
@@ -342,11 +356,11 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Just A Minute'));
     fireEvent.click(within(await openActivityMenu('Just A Minute')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    await screen.findByRole('button', { name: 'Undo' });
+    await waitFor(toastUndo);
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Move up' }));
     expect(await screen.findByText('Could not move "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    fireEvent.click(toastUndo());
     await waitFor(() => expect(titles()).toContain('Just A Minute'));
   });
 
@@ -362,7 +376,7 @@ describe('planner controls', () => {
     expect(titles()).not.toContain('New activity');
   });
 
-  it('drops Undo when bringing the activity back is cut off, since it may already be back', async () => {
+  it('keeps Undo when bringing the activity back is cut off, and sends nothing more for a while', async () => {
     const plan = fixturePlan({ canEdit: true });
     const actions = spyActions(plan);
     (actions.restoreActivity as jest.Mock).mockRejectedValueOnce(new Error('network'));
@@ -370,9 +384,12 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('MC1'));
     fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
-    expect(await screen.findByText('Could not bring back "MC1". It may not have saved. Reloading from Rock.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument();
+    fireEvent.click(await waitFor(toastUndo));
+    expect(await screen.findByText('Could not bring back "MC1". It could not be confirmed. Reloading from Rock.')).toBeInTheDocument();
+    await waitFor(() => expect(toastUndo()).toBeEnabled());
+    fireEvent.click(toastUndo());
+    expect(await screen.findByText('Still checking whether "MC1" came back. Try Undo again in a few seconds.')).toBeInTheDocument();
+    expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -417,7 +434,7 @@ describe('planner controls', () => {
     fireEvent.click(rowButton('Sermon'));
     fireEvent.click(within(await openActivityMenu('Sermon')).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    fireEvent.click(await waitFor(toastUndo));
     await waitFor(() => expect(titles()[2]).toBe('Sermon'));
     expect(titles().filter((t) => t === 'Sermon')).toHaveLength(1);
   });
@@ -489,20 +506,23 @@ describe('planner controls', () => {
       fireEvent.click(rowButton('MC1'));
       fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Delete' }));
       fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
-      const undo = await screen.findByRole('button', { name: 'Undo' });
+      const undo = await waitFor(toastUndo);
 
       act(() => {
         jest.advanceTimersByTime(9_000);
       });
-      fireEvent.click(undo);
+      // The delete's step of the history starts on the next tick, before any timer can run.
+      await act(async () => {
+        fireEvent.click(undo);
+      });
       act(() => {
         jest.advanceTimersByTime(5_000);
       });
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+      expect(toastUndo()).toBeDisabled();
 
       await act(async () => releaseRestore({ status: 'failed', reason: 'rock-error', error: 'Failed to save changes to Rock.' }));
       expect(screen.getByText('Could not bring back "MC1". Failed to save changes to Rock.')).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
+      expect(toastUndo()).toBeEnabled();
     } finally {
       jest.useRealTimers();
     }

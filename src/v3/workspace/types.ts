@@ -44,7 +44,8 @@ export interface WorkspaceActions {
   moveActivity(input: { itemId: number; direction: MoveDirection }): Promise<ActivityActionResult>;
   duplicateActivity(input: { itemId: number }): Promise<ActivityActionResult>;
   deleteActivity(input: { itemId: number }): Promise<DeleteActivityResult>;
-  restoreActivity(input: { snapshot: ActivitySnapshot }): Promise<ActivityActionResult>;
+  /** A repeated `requestKey` answers with the activity the first call made, so a call with no answer can be sent again. */
+  restoreActivity(input: { snapshot: ActivitySnapshot; requestKey?: string }): Promise<ActivityActionResult>;
   /** Reloads the plan from Rock after a structural change landed. */
   refresh?(): void;
 }
@@ -68,6 +69,13 @@ export interface BulkRowOperations {
   refresh(): void;
   /** Whether the plan holds this activity now: a step on one that is gone can no longer be applied. */
   hasRow(itemId: number): boolean;
+  /** The activity directly above or below this one now: a move is taken back only while it has not moved again. */
+  neighbour(itemId: number, direction: MoveDirection): number | undefined;
+  /**
+   * False when an activity this visit put in reads differently now: someone else has worked on it, so a step
+   * does not take it out.
+   */
+  untouched?(itemId: number): boolean;
 }
 
 /** What the workspace hands the bulk grid it renders. */
