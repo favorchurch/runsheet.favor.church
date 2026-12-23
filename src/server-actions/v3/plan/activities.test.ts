@@ -41,14 +41,6 @@ import { applyCopyRows, previewCopyRows } from '@/v3/actions/server/copyRows';
 
 const titles = () => fakeRock.channelItems(MNL_CHANNEL).map((item) => item.Title);
 
-// Rock stores what a create call sends; the shared fake keeps only the columns it models.
-const createInRock = fakeRock.post;
-fakeRock.post = async (url, body) => {
-  const result = await createInRock(url, body);
-  if (url === '/ContentChannelItems' && body.ForeignKey) Object.assign(fakeRock.items.get(result)!, { ForeignKey: body.ForeignKey });
-  return result;
-};
-
 describe('activity actions authorization', () => {
   it.each([
     ['addActivity', () => addActivity({ channelId: MNL_CHANNEL, title: '<p>New</p>' })],
@@ -598,6 +590,14 @@ describe('activity actions', () => {
     expect(fakeRock.value(copyId, 'AUDIO')).toBe('<p>Mics on</p>');
     expect(fakeRock.value(copyId, 'DURATION')).toBe('5');
     expect(fakeRock.value(copyId, 'SIBLINGKEY')).toBeUndefined();
+  });
+
+  it.each([
+    ['addActivity', () => addActivity({ channelId: MNL_CHANNEL, afterItemId: 1, title: '<p>Prayer</p>' })],
+    ['duplicateActivity', () => duplicateActivity({ channelId: MNL_CHANNEL, itemId: 1 })],
+  ])('%s without a request marker writes none', async (_name, run) => {
+    expect(await run()).toMatchObject({ status: 'saved' });
+    expect(fakeRock.writes.filter((write) => 'ForeignKey' in ((write.body as object | undefined) ?? {}))).toEqual([]);
   });
 
   it('deletes an activity and restores it in place for Undo', async () => {

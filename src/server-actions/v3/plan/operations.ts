@@ -53,19 +53,20 @@ const DELETED_ITEM_ERROR = 'This activity was deleted.';
 const SAVE_FAILED_ERROR = 'Failed to save changes to Rock.';
 const NEW_ROW_CLIENT_ID = 'v3-new-activity';
 /**
- * Rows created by an offline op carry this marker in Rock's free-text item `ForeignKey` (unused by
- * the app for items), so a batch replayed after a lost response does not create them twice.
+ * Rows made by an offline add or duplicate, or by a restore with a request key, carry this marker in
+ * Rock's free-text item `ForeignKey` (unused by the app for items) once their fields are saved, so
+ * the same request sent again does not create them twice.
  */
 const OP_MARKER_PREFIX = 'v3op:';
 /**
- * A restore's row carries this from the create call on, until its fields are saved, so that a retry
- * of the same request finishes that row. It never equals an opMarker, so it never reads as done.
+ * Such a row carries this from the create call on, until its fields are saved, so that a retry of
+ * the same request finishes that row. It never equals an opMarker, so it never reads as done.
  */
 const PENDING_MARKER_PREFIX = 'v3pend:';
 /** `Approved` on Rock's ContentChannelItem status enum, as rockBulkSaveRunsheetItems creates rows. */
 const APPROVED_STATUS = 2;
 const INCOMPLETE_ROW_ERROR = 'An incomplete row may remain. Reload the destination before retrying.';
-const UNCONFIRMED_RESTORE_ERROR = 'It could not be confirmed.';
+const UNCONFIRMED_ERROR = 'It could not be confirmed.';
 /** How far back saveField looks in the change log to name the last editor of a field. */
 const LAST_EDITOR_LOOKBACK = 500;
 /** The DURATION attribute id rockBulkSaveRunsheetItems falls back to when the channel's own attribute list lacks it. */
@@ -774,13 +775,31 @@ function roomAt(rows: RockItem[], index: number): { order: number; shifted: Runs
   return { order, shifted: updates.map((update) => orderOnlyRow(byId.get(update.id)!, update.order)) };
 }
 
+/** What a new activity is to hold. */
+type ActivityContent = Pick<ActivitySnapshot, 'title' | 'durationMinutes' | 'songItemId' | 'attributeValues'>;
+
+/** A new activity and the place it takes among the sorted rows. */
+interface Placement {
+  content: ActivityContent;
+  index: number;
+}
+
+/** How the change log words the way an activity came to be. */
+type MadeBy = 'Added' | 'Duplicated' | 'Restored';
+
+function recordMade(ctx: PlanWriteContext, itemId: number, madeBy: MadeBy, title: string): Promise<PlanHistoryOutcome> {
+  const label = htmlToPlainText(title);
+  return recordPlanChanges(ctx, [
+    { itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `${madeBy} activity "${label}"` },
+  ]);
+}
+
 /** Inserts a new row at `index` among the sorted rows, moving later rows down as needed. */
 async function insertRow(
   ctx: PlanWriteContext,
   rows: RockItem[],
   index: number,
-  draft: { title: string; durationMinutes: number; songItemId?: number | null; attributeValues?: Record<string, string> },
-  marker?: string,
+  draft: ActivityContent,
 ): Promise<{ ok: true; itemId: number } | { ok: false; failure: PlanActionFailure }> {
   const { order, shifted } = roomAt(rows, index);
 
@@ -790,25 +809,19 @@ async function insertRow(
     title: draft.title,
     order,
     duration: draft.durationMinutes,
-    songItemId: draft.songItemId ?? null,
-    attributeValues: { ...(draft.attributeValues ?? {}), [TITLE_FIELD_KEY]: draft.title },
+    songItemId: draft.songItemId,
+    attributeValues: { ...draft.attributeValues, [TITLE_FIELD_KEY]: draft.title },
   };
 
   const write = await bulkWrite(ctx, [...shifted, newRow]);
   if (!write.ok) return write;
   if (!write.createdId) return { ok: false, failure: failure('rock-error', SAVE_FAILED_ERROR) };
-  if (marker) {
-    // The row already exists, so a failed marker only costs replay protection, not the add.
-    await rockPatch(`/ContentChannelItems/${write.createdId}`, { ForeignKey: marker }).catch((error: unknown) => {
-      log.warn('Could not mark an offline-created row:', error instanceof Error ? error.message : error);
-    });
-  }
   return { ok: true, itemId: write.createdId };
 }
 
-/** The row an earlier run of the same offline op created, if any. */
-function replayedRow(rows: RockItem[], marker: string | undefined): ActivityActionResult | null {
-  const row = marker ? rows.find((r) => r.ForeignKey === marker) : undefined;
+/** The answer for the row an earlier run of the same request finished, if any. */
+function replayedRow(rows: RockItem[], marker: string): ActivityActionResult | null {
+  const row = rows.find((r) => r.ForeignKey === marker);
   return row ? { status: 'saved', itemId: row.Id, history: { recorded: false, reason: 'unchanged' } } : null;
 }
 
@@ -826,8 +839,6 @@ export async function runAddActivity(
   if (invalid) return invalid;
 
   const rows = await readChannelRows(ctx.channelId);
-  const replayed = replayedRow(rows, marker);
-  if (replayed) return replayed;
   let index = rows.length;
   if (input.afterItemId === null) index = 0;
   else if (input.afterItemId !== undefined) {
@@ -836,14 +847,12 @@ export async function runAddActivity(
     if (anchor >= 0) index = anchor + 1;
   }
 
-  const inserted = await insertRow(ctx, rows, index, { title: input.title, durationMinutes }, marker);
-  if (!inserted.ok) return inserted.failure;
+  const content: ActivityContent = { title: input.title, durationMinutes, songItemId: null, attributeValues: {} };
+  if (marker) return createOnce(ctx, rows, marker, 'Added', () => ({ content, index }));
 
-  const label = htmlToPlainText(input.title);
-  const history = await recordPlanChanges(ctx, [
-    { itemId: inserted.itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Added activity "${label}"` },
-  ]);
-  return { status: 'saved', itemId: inserted.itemId, history };
+  const inserted = await insertRow(ctx, rows, index, content);
+  if (!inserted.ok) return inserted.failure;
+  return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Added', input.title) };
 }
 
 function normalizedCopyTitle(value: string): string {
@@ -959,24 +968,23 @@ export async function runDuplicateActivity(
   input: { itemId: number },
   marker?: string,
 ): Promise<ActivityActionResult> {
-  // A replayed duplicate is found by its marker first: its source may have been deleted later in the batch.
   const rows = await readChannelRows(ctx.channelId);
-  const replayed = replayedRow(rows, marker);
-  if (replayed) return replayed;
+  const copy = async () => {
+    const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
+    if (isFailure(owned)) return owned;
+    const source = snapshotOf(owned, rows);
+    // The copy is a new row, not a sibling of the original in other runsheets.
+    const { SIBLINGKEY: _lineage, ...attributeValues } = source.attributeValues;
+    return { content: { ...source, attributeValues }, index: positionOf(rows, owned.Id) + 1 };
+  };
+  // A replayed duplicate is found by its marker before its source is read: that may be deleted by now.
+  if (marker) return createOnce(ctx, rows, marker, 'Duplicated', copy);
 
-  const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
-  if (isFailure(owned)) return owned;
-  const source = snapshotOf(owned, rows);
-  // The copy is a new row, not a sibling of the original in other runsheets.
-  const { SIBLINGKEY: _lineage, ...attributeValues } = source.attributeValues;
-  const inserted = await insertRow(ctx, rows, positionOf(rows, owned.Id) + 1, { ...source, attributeValues }, marker);
+  const made = await copy();
+  if (isFailure(made)) return made;
+  const inserted = await insertRow(ctx, rows, made.index, made.content);
   if (!inserted.ok) return inserted.failure;
-
-  const label = htmlToPlainText(source.title);
-  const history = await recordPlanChanges(ctx, [
-    { itemId: inserted.itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Duplicated activity "${label}"` },
-  ]);
-  return { status: 'saved', itemId: inserted.itemId, history };
+  return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Duplicated', made.content.title) };
 }
 
 export async function runDeleteActivity(ctx: PlanWriteContext, input: { itemId: number }): Promise<DeleteActivityResult> {
@@ -1002,25 +1010,19 @@ function restoreIndex(rows: RockItem[], snapshot: ActivitySnapshot): number {
   return anchor >= 0 ? anchor + 1 : Math.min(snapshot.position, rows.length);
 }
 
-function recordRestore(ctx: PlanWriteContext, itemId: number, snapshot: ActivitySnapshot): Promise<PlanHistoryOutcome> {
-  const label = htmlToPlainText(snapshot.title);
-  return recordPlanChanges(ctx, [
-    { itemId, fieldKey: 'activity', beforeValue: null, afterValue: label, summary: `Restored activity "${label}"` },
-  ]);
-}
-
-/** Creates the row of a marked restore in one request that already carries the pending marker. */
+/** Creates a marked activity's row in one request that already carries the pending marker. */
 async function createPendingRow(
   ctx: PlanWriteContext,
   rows: RockItem[],
-  snapshot: ActivitySnapshot,
+  content: ActivityContent,
+  index: number,
   pending: string,
 ): Promise<RockItem | PlanActionFailure> {
   // Read from the channel, not a sibling row: the runsheet may be empty.
   const channel = (await rockGet(`/ContentChannels/${ctx.channelId}`, undefined, NO_CACHE)) as { ContentChannelTypeId?: number } | null;
   if (!channel?.ContentChannelTypeId) return failure('rock-error', SAVE_FAILED_ERROR);
 
-  const { order, shifted } = roomAt(rows, restoreIndex(rows, snapshot));
+  const { order, shifted } = roomAt(rows, index);
   // Run even with nothing to move: as part of a save with a new row, it repeats the edit gate and
   // keeps the channel manually ordered.
   const moved = await bulkWrite(ctx, shifted);
@@ -1029,7 +1031,7 @@ async function createPendingRow(
   const row = {
     ContentChannelId: ctx.channelId,
     ContentChannelTypeId: channel.ContentChannelTypeId,
-    Title: plainItemTitle(snapshot.title),
+    Title: plainItemTitle(content.title),
     Order: order,
     ForeignKey: pending,
   };
@@ -1040,25 +1042,25 @@ async function createPendingRow(
 }
 
 /**
- * Saves the snapshot values the pending row does not hold yet, leaving any value already there, then
+ * Saves the values the pending row does not hold yet, leaving any value already there, then
  * marks it done. A failed done mark still counts as saved when the row can be read: it stays pending,
  * and a retry finds it. 'not-saved' when the field save failed, or the row has gone; 'unknown' when
  * that read fails too.
  */
-async function finishRestoredRow(
+async function finishPendingRow(
   ctx: PlanWriteContext,
   row: RockItem,
-  snapshot: ActivitySnapshot,
+  content: ActivityContent,
   marker: string,
 ): Promise<'saved' | 'not-saved' | 'unknown'> {
   const wanted: Record<string, string> = {
-    ...snapshot.attributeValues,
-    [TITLE_FIELD_KEY]: snapshot.title,
-    [DURATION_FIELD_KEY]: String(snapshot.durationMinutes),
-    [SONG_FIELD_KEY]: String(snapshot.songItemId ?? ''),
+    ...content.attributeValues,
+    [TITLE_FIELD_KEY]: content.title,
+    [DURATION_FIELD_KEY]: String(content.durationMinutes),
+    [SONG_FIELD_KEY]: String(content.songItemId ?? ''),
   };
   // Saving the activity title also writes the item Title, which someone may have changed on its own.
-  const renamed = Boolean(row.Title) && row.Title !== plainItemTitle(snapshot.title);
+  const renamed = Boolean(row.Title) && row.Title !== plainItemTitle(content.title);
   const changedKeys = Object.keys(wanted).filter(
     (key) => wanted[key] && !rawValue(row, key) && !(renamed && key === TITLE_FIELD_KEY),
   );
@@ -1066,10 +1068,10 @@ async function finishRestoredRow(
     ctx,
     [{
       ...rowFor(row),
-      title: snapshot.title,
-      duration: snapshot.durationMinutes,
-      songItemId: snapshot.songItemId,
-      attributeValues: { ...snapshot.attributeValues, [TITLE_FIELD_KEY]: snapshot.title },
+      title: content.title,
+      duration: content.durationMinutes,
+      songItemId: content.songItemId,
+      attributeValues: { ...content.attributeValues, [TITLE_FIELD_KEY]: content.title },
       changedKeys,
     }],
     [],
@@ -1083,7 +1085,7 @@ async function finishRestoredRow(
   try {
     await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker });
   } catch (error) {
-    log.warn('Could not mark a restored row as done:', error instanceof Error ? error.message : error);
+    log.warn('Could not mark a new activity as done:', error instanceof Error ? error.message : error);
     // A first call that was still running may have taken the row out meanwhile: then nothing is saved.
     return readItem(row.Id).then((found) => (found ? 'saved' : 'not-saved'), () => 'unknown');
   }
@@ -1091,7 +1093,7 @@ async function finishRestoredRow(
 }
 
 /**
- * Takes out the row a restore could not fill, unless a retry has finished it since. False when an
+ * Takes out the row a call could not fill, unless a retry has finished it since. False when an
  * incomplete row may remain; it stays pending, for a retry to finish.
  */
 async function removeUnfinishedRow(ctx: PlanWriteContext, itemId: number, marker: string): Promise<boolean> {
@@ -1100,19 +1102,21 @@ async function removeUnfinishedRow(ctx: PlanWriteContext, itemId: number, marker
     if (!row || row.ForeignKey === marker) return true;
     if ((await bulkWrite(ctx, [], [itemId])).ok) return true;
   } catch { /* Reported below. */ }
-  log.warn('Could not remove a row left by a failed restore.', { channelId: ctx.channelId, itemId });
+  log.warn('Could not remove an unfinished activity.', { channelId: ctx.channelId, itemId });
   return false;
 }
 
 /**
- * A restore that carries a request marker. The same marker sent again answers with, or finishes, the
- * row an earlier call created, so it does not make a second one.
+ * A restore, add or duplicate that carries a request marker. The same marker sent again answers with,
+ * or finishes, the row an earlier call created, so it does not make a second one. `plan` says what the
+ * row is to hold and where it goes; it fails when that can no longer be read.
  */
-async function restoreOnce(
+async function createOnce(
   ctx: PlanWriteContext,
   rows: RockItem[],
-  snapshot: ActivitySnapshot,
   marker: string,
+  madeBy: MadeBy,
+  plan: () => Placement | PlanActionFailure | Promise<Placement | PlanActionFailure>,
 ): Promise<ActivityActionResult> {
   try {
     const done = replayedRow(rows, marker);
@@ -1120,25 +1124,29 @@ async function restoreOnce(
 
     const pending = `${PENDING_MARKER_PREFIX}${marker.slice(OP_MARKER_PREFIX.length)}`;
     const left = rows.find((row) => row.ForeignKey === pending);
+    const planned = await plan();
+    // With no source to finish it from, the unfinished row stays as it is.
+    if (isFailure(planned)) return left ? failure(planned.reason, INCOMPLETE_ROW_ERROR) : planned;
+    const { content, index } = planned;
     if (left) {
       // It has been on the runsheet since the earlier call, so it stays even if this save fails.
-      const finished = await finishRestoredRow(ctx, left, snapshot, marker);
-      if (finished !== 'saved') return failure('rock-error', finished === 'unknown' ? UNCONFIRMED_RESTORE_ERROR : INCOMPLETE_ROW_ERROR);
+      const finished = await finishPendingRow(ctx, left, content, marker);
+      if (finished !== 'saved') return failure('rock-error', finished === 'unknown' ? UNCONFIRMED_ERROR : INCOMPLETE_ROW_ERROR);
       const recorded = await latestFieldEntry(ctx.channelId, left.Id, 'activity');
-      const history: PlanHistoryOutcome = recorded ? { recorded: false, reason: 'unchanged' } : await recordRestore(ctx, left.Id, snapshot);
+      const history: PlanHistoryOutcome = recorded ? { recorded: false, reason: 'unchanged' } : await recordMade(ctx, left.Id, madeBy, content.title);
       return { status: 'saved', itemId: left.Id, history };
     }
 
-    const row = await createPendingRow(ctx, rows, snapshot, pending);
+    const row = await createPendingRow(ctx, rows, content, index, pending);
     if (isFailure(row)) return row;
-    const finished = await finishRestoredRow(ctx, row, snapshot, marker);
+    const finished = await finishPendingRow(ctx, row, content, marker);
     // The row may be whole, so it is left for the same key to find.
-    if (finished === 'unknown') return failure('rock-error', UNCONFIRMED_RESTORE_ERROR);
+    if (finished === 'unknown') return failure('rock-error', UNCONFIRMED_ERROR);
     if (finished === 'not-saved') {
       const removed = await removeUnfinishedRow(ctx, row.Id, marker);
       return failure('rock-error', removed ? SAVE_FAILED_ERROR : INCOMPLETE_ROW_ERROR);
     }
-    return { status: 'saved', itemId: row.Id, history: await recordRestore(ctx, row.Id, snapshot) };
+    return { status: 'saved', itemId: row.Id, history: await recordMade(ctx, row.Id, madeBy, content.title) };
   } finally {
     // This call wrote, or an earlier one did and may have ended before it dropped the cached plan.
     invalidatePlanCache(ctx.channelId);
@@ -1154,9 +1162,9 @@ export async function runRestoreActivity(ctx: PlanWriteContext, snapshot: Activi
   }
 
   const rows = await readChannelRows(ctx.channelId);
-  if (marker) return restoreOnce(ctx, rows, snapshot, marker);
+  if (marker) return createOnce(ctx, rows, marker, 'Restored', () => ({ content: snapshot, index: restoreIndex(rows, snapshot) }));
 
   const inserted = await insertRow(ctx, rows, restoreIndex(rows, snapshot), snapshot);
   if (!inserted.ok) return inserted.failure;
-  return { status: 'saved', itemId: inserted.itemId, history: await recordRestore(ctx, inserted.itemId, snapshot) };
+  return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Restored', snapshot.title) };
 }
