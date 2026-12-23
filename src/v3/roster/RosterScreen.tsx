@@ -29,6 +29,9 @@ import { MonthGrid } from './MonthGrid';
 import { OfflineStrip } from './OfflineStrip';
 import { campusAssignments } from './leader/leaderModel';
 import { LeaderTabs, LeaderWorkspace } from './leader/LeaderViews';
+import { myRosterRsvpHref } from '@/lib/v3/bridge/rsvpLink';
+import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
+import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
 import { useRosterParam } from './leader/rosterParam';
 import type { LeaderInitial, LeaderLoaders, LeaderScope, OnLeaderEdit } from './leader/types';
 import { useLeaderRoster } from './leader/useLeaderRoster';
@@ -174,9 +177,9 @@ export function RosterScreen(props: RosterScreenProps) {
   );
   const workspace = <TeamSplit workspace={board} aside={null} />;
   const team: TeamViews | null = lead
-    ? { views: leader, board, calendarNeedsAssignments: false }
+    ? { views: leader, board, leads: true, calendarNeedsAssignments: false }
     : viewing
-      ? { views: viewer, board, calendarNeedsAssignments: true }
+      ? { views: viewer, board, leads: false, calendarNeedsAssignments: true }
       : null;
   const Strip = viewing && viewer.view === 'team' ? ViewerOfflineStrip : OfflineStrip;
   return (
@@ -219,6 +222,8 @@ interface TeamViews {
   };
   /** The Team grid (or Member schedule), without the calendar beside it. */
   board: ReactNode;
+  /** The person leads these teams. */
+  leads: boolean;
   /** Viewers get the calendar beside the grid only when they have assignments to mark on it. */
   calendarNeedsAssignments: boolean;
 }
@@ -277,6 +282,9 @@ function RosterBody({
   });
   const needsCount = filterRoster(assignments, { status: 'needs-response', day: null }, today).length;
   const clear = () => setFilter({ status: 'all', day: null });
+  // runsheet#455: team leaders only, beside the first month heading.
+  const rsvpLink = useRsvpLink();
+  const rsvpHref = rsvpLink && !offline && team?.leads && views?.campus ? myRosterRsvpHref(list, views.campus, rsvpLink) : null;
 
   let agenda;
   if (assignments.length === 0) {
@@ -301,27 +309,37 @@ function RosterBody({
       </div>
     );
   } else {
-    agenda = groupByMonth(list).map((group) => (
-      <section key={group.month} aria-label={monthLabel(group.month)}>
-        <h2 className="v3-group-h">{monthLabel(group.month)}</h2>
-        <ul className="v3-rows v3-asg-rows">
-          {group.items.map((a) => (
-            <AssignmentItem
-              key={a.attendanceId}
-              assignment={a}
-              announceFailure={false}
-              today={today}
-              ui={ui[a.attendanceId]}
-              offlineReasonId={offline ? offlineId : undefined}
-              onOpen={actions.openDetail}
-              onAccept={actions.accept}
-              onDecline={(id) => actions.askDecline(id)}
-              onRetry={actions.retry}
-            />
-          ))}
-        </ul>
-      </section>
-    ));
+    agenda = groupByMonth(list).map((group, index) => {
+      const heading = <h2 className="v3-group-h">{monthLabel(group.month)}</h2>;
+      return (
+        <section key={group.month} aria-label={monthLabel(group.month)}>
+          {rsvpHref && index === 0 ? (
+            <div className="v3-group-row">
+              {heading}
+              <RsvpCheckInLink href={rsvpHref} className="v3-door-group" />
+            </div>
+          ) : (
+            heading
+          )}
+          <ul className="v3-rows v3-asg-rows">
+            {group.items.map((a) => (
+              <AssignmentItem
+                key={a.attendanceId}
+                assignment={a}
+                announceFailure={false}
+                today={today}
+                ui={ui[a.attendanceId]}
+                offlineReasonId={offline ? offlineId : undefined}
+                onOpen={actions.openDetail}
+                onAccept={actions.accept}
+                onDecline={(id) => actions.askDecline(id)}
+                onRetry={actions.retry}
+              />
+            ))}
+          </ul>
+        </section>
+      );
+    });
   }
 
   const calendar = (

@@ -27,6 +27,7 @@ import {
   timeLabel,
   type DateGroup,
 } from './leaderModel';
+import { TeamDayLabel, useTeamDayRsvp } from '@/v3/bridge/teamDay';
 import type { LeaderView } from './types';
 import type { LeaderRoster } from './useLeaderRoster';
 
@@ -192,6 +193,7 @@ export function breakAtSlashes(name: string): ReactNode {
 /** One row per position, one column per service grouped under its date. Only the matrix scrolls sideways. */
 function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGrid }) {
   const columns: Column[] = L.groups.flatMap((group) => group.occurrences.map((occurrence, i) => ({ group, occurrence, first: i === 0 })));
+  const rsvp = useTeamDayRsvp(grid.occurrences, L.team?.campus ?? null, L.online);
   return (
     <div className="v3-lr-table" tabIndex={0} role="region" aria-label="Team by date and service time">
       <table>
@@ -208,7 +210,7 @@ function TeamGridBoard({ leader: L, grid }: { leader: LeaderRoster; grid: TeamGr
             </th>
             {L.groups.map((g) => (
               <th key={g.date} scope="colgroup" colSpan={g.occurrences.length} className={cx('v3-lr-group', g.past && 'v3-lr-old')}>
-                <span>{dayLabel(g.date)}</span>
+                <TeamDayLabel label={dayLabel(g.date)} href={rsvp?.date === g.date ? rsvp.href : undefined} />
               </th>
             ))}
           </tr>

@@ -51,6 +51,9 @@ import { ChangeBar, RecentChangesSection } from './Changes';
 import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
 import { KeyRolesDisclosure, KeyRolesSection } from './KeyRoles';
 import { KeyRolesStrip } from './KeyRolesStrip';
+import { runsheetRsvpHref } from '@/lib/v3/bridge/rsvpLink';
+import { RsvpCheckInLink } from '@/v3/bridge/RsvpCheckInLink';
+import { useRsvpLink } from '@/v3/bridge/RsvpLinkContext';
 import {
   collapsedLine,
   formatClock,
@@ -402,6 +405,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const { plan, actions, songs, renderEditor, initial, live } = props;
   const online = useOnline();
   const offline = props.offline ?? !online;
+  // runsheet#455: RSVP's team check-in, in the header from 900 and on the Key roles row below that.
+  const rsvpLink = useRsvpLink();
+  const rsvpHref = rsvpLink && !offline ? runsheetRsvpHref(plan.name, rsvpLink) : null;
+  const rsvpRow = rsvpHref ? <RsvpCheckInLink href={rsvpHref} className="v3-door-row" /> : undefined;
   // T21: a planner is someone who may edit this runsheet; while reading a running service they
   // still get no edit control until Edit is tapped.
   const planner = plan.canEdit && Boolean(actions);
@@ -1404,6 +1411,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <div className="v3-svc-tools">
           {plan.canEdit && props.sync !== undefined ? props.sync : syncChip /* T11: sync */}
           {bar}
+          {rsvpHref ? <RsvpCheckInLink href={rsvpHref} className="v3-door-head" /> : null}
           {props.headerTools}
           {moreItems && moreItems.length > 0 ? (
             <Menu
@@ -1502,7 +1510,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
         {header}
-        <KeyRolesStrip {...roleProps} campus={globalTime ? undefined : campusName} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} />
+        <KeyRolesStrip {...roleProps} campus={globalTime ? undefined : campusName} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
         {changes ? <ChangeBar changes={changes} /> : null}
         <BulkGridContext.Provider value={gridContext}>
@@ -1524,7 +1532,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         <div className="v3-svc-body v3-ws-body">
           <section className="v3-tl v3-ws-tl" aria-label="Timeline">
           <div className="v3-ws-inline">
-            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
               <PreacherNotesDisclosure {...noteProps} notes={entitledNotes} open={disclosures.has('notes')} onToggle={() => toggleDisclosure('notes')} />
             ) : null}
@@ -1707,7 +1715,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       <div className="v3-svc-body v3-ws-body">
         <section className="v3-tl v3-ws-tl" aria-label="Timeline">
           <div className="v3-ws-inline">
-            <KeyRolesDisclosure {...roleProps} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
+            <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
               <PreacherNotesDisclosure
                 {...noteProps}

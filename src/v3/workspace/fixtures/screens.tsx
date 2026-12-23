@@ -93,6 +93,13 @@ export function M14Timeline() {
   return <Workspace {...PLANNER} />;
 }
 
+const RSVP_PLANNER: Screen = { ...PLANNER, plan: { canEdit: true, name: 'MNL Crowne // December 13, 2026 // 9AM' } };
+
+/** runsheet#455: M14 on a dated Manila runsheet, for the link to RSVP (src/v3/fixtures/bridge). */
+export function RsvpTimeline() {
+  return <Workspace {...RSVP_PLANNER} />;
+}
+
 /** M15 "Activity expanded": Fast Songs open with songs, team notes and the planner controls. */
 export function M15ActivityExpanded() {
   return <Workspace {...PLANNER} initial={{ expanded: [ACT.fastSongs] }} />;

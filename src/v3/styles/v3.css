@@ -1211,3 +1211,146 @@ textarea.v3-inp {
   overflow-wrap: anywhere;
   text-align: start;
 }
+
+/* runsheet#455: the way into RSVP's team check-in. Its own icon, a plain label and no fill, so it never
+   reads as the screen's main action. 44 px to touch wherever it sits; where the row is shorter than that,
+   negative margins keep the row's own height. */
+.v3 .v3-door {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  color: var(--ink);
+  font-size: var(--t-s);
+  font-weight: 700;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.v3 .v3-door img {
+  width: var(--ic);
+  height: var(--ic);
+  flex: none;
+}
+@media (hover: hover) {
+  .v3 .v3-door:hover > span {
+    text-decoration: underline;
+    text-underline-offset: var(--mark);
+  }
+}
+
+/* Service page: the header from 900, the Key roles row below. Only one of the two is ever displayed. */
+.v3 .v3-door-head {
+  flex: none;
+  padding: 0 var(--s2);
+}
+@media (max-width: 899px) {
+  .v3 .v3-door-head {
+    display: none;
+  }
+}
+/* The row's link lies over the row beside its button, never inside it, and ends before the arrow.
+   The heading's summary keeps the link's own width free. */
+.v3 .v3-ws-disc[data-aside] {
+  --door-w: calc(var(--t-s) * 9 + var(--s2));
+  position: relative;
+}
+.v3 .v3-ws-disc[data-aside] > .v3-door-row {
+  position: absolute;
+  top: 0;
+  right: calc(var(--s5) + var(--ic) + var(--s3));
+  justify-content: flex-end;
+  width: var(--door-w);
+  height: var(--row-quiet);
+}
+.v3 .v3-kr .v3-ws-disc[data-aside] > .v3-door-row {
+  right: calc(var(--s3) + var(--ic) + var(--s3));
+  height: var(--touch);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-disc[data-aside] > .v3-door-row {
+    right: calc(var(--s4) + var(--ic) + var(--s3));
+  }
+  .v3 .v3-ws .v3-kr .v3-ws-disc[data-aside] > .v3-door-row {
+    right: calc(var(--s3) + var(--ic) + var(--s3));
+  }
+}
+@media (min-width: 900px) {
+  .v3 .v3-ws-disc[data-aside] > .v3-door-row {
+    display: none;
+  }
+}
+@media (max-width: 899px) {
+  .v3 .v3-ws-disc[data-aside] > .v3-ws-disc-h > .v3-ws-disc-t {
+    white-space: nowrap;
+  }
+  .v3 .v3-ws-disc[data-aside] > .v3-ws-disc-h > .v3-muted {
+    flex: 1;
+    min-width: 0;
+    margin-right: var(--door-w);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+@media (max-width: 389px) {
+  .v3 .v3-door-filled {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Team grid: in the next service day's band, travelling with the day as the matrix scrolls. */
+/* The band's column widens for the day and the link together, a day with one service included. */
+.v3 .v3-lr thead .v3-lr-group:has(.v3-door-band) {
+  max-width: none;
+}
+.v3 .v3-lr-group .v3-door-band {
+  --ink: var(--nav-ink);
+  --focus: var(--focus-on-dark);
+  margin: calc((var(--ic) - var(--touch)) / 2) 0 calc((var(--ic) - var(--touch)) / 2) var(--s4);
+  vertical-align: middle;
+  /* The header row is 38 px and the matrix clips above it, so the 44 px target reaches 3 px below the row
+     instead. The padding keeps the icon and label where the day is. */
+  position: relative;
+  top: 3px;
+  padding-bottom: 6px;
+}
+.v3 .v3-lr-group.v3-lr-old .v3-door-band {
+  --ink: var(--muted);
+  --focus: var(--accent-text);
+}
+.v3 .v3-lr-group .v3-door-band span {
+  display: inline;
+  position: static;
+}
+
+/* My roster: beside the first month heading, adding no height to it. */
+.v3 .v3-group-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s3);
+}
+.v3 .v3-group-row > .v3-group-h {
+  flex: none;
+}
+/* In a narrow column the label wraps inside the link's own 44 px rather than the month wrapping. */
+.v3 .v3-door-group {
+  /* Its target reaches a few px over the first assignment, which would otherwise take those taps. */
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  margin-bottom: calc(var(--s2) + (1.2em - var(--touch)) / 2);
+  white-space: normal;
+}
+
+@media print {
+  .v3 a.v3-door {
+    display: none;
+  }
+}

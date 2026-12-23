@@ -7,6 +7,7 @@ import { viewerPhotoPath } from '@/lib/v3/roster/viewer/viewerRules';
 import { Button, cx, IconButton, VisuallyHidden } from '@/v3/ui';
 import { cellAt, dayLabel, dateGroups, serviceDates, timeLabel } from '../leader/leaderModel';
 import { LeaderStatus } from '../leader/LeaderViews';
+import { TeamDayLabel, useTeamDayRsvp } from '@/v3/bridge/teamDay';
 import type { PhotoSrc, ViewerView } from './types';
 import { emptyWindowNote, isYou, openNote } from './viewerModel';
 import type { ViewerRoster } from './useViewerRoster';
@@ -174,6 +175,8 @@ function ViewerMatrix({ viewer: V, grid, groupId, photoSrc }: { viewer: ViewerRo
     serviceDates(grid).map((date) => ({ date, past: date < V.todayDate })),
   );
   const columns: Column[] = groups.flatMap((g) => g.occurrences.map((occurrence, i) => ({ past: g.past, occurrence, first: i === 0 })));
+  // A later window does not hold the next service day, so it has no link.
+  const rsvp = useTeamDayRsvp(grid.occurrences, V.away ? null : (V.team?.campus ?? null), V.online);
   return (
     <div className="v3-lr-table pv-grid" tabIndex={0} role="region" aria-label="Team by date and service time">
       <table>
@@ -190,7 +193,7 @@ function ViewerMatrix({ viewer: V, grid, groupId, photoSrc }: { viewer: ViewerRo
             </th>
             {groups.map((g) => (
               <th key={g.date} scope="colgroup" colSpan={g.occurrences.length} className={cx('v3-lr-group', g.past && 'v3-lr-old')}>
-                <span>{dayLabel(g.date)}</span>
+                <TeamDayLabel label={dayLabel(g.date)} href={rsvp?.date === g.date ? rsvp.href : undefined} />
               </th>
             ))}
           </tr>
