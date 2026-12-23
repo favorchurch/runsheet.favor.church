@@ -180,9 +180,9 @@ describe('the editor on the leader views', () => {
     ).toBeInTheDocument();
   });
 
-  it('takes a refused name out again, says why, and tries again without leaving the roster', async () => {
-    jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
-    open(undefined, { refuseFirstWrite: true });
+  it('takes a failed name out again, says why, and tries again without leaving the roster', async () => {
+    const { store } = open();
+    jest.spyOn(store.services, 'assign').mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
     await settle();
     await assignMigsToCamera2();
     expect(screen.getByRole('alert')).toHaveTextContent('Migs Fernandez · Camera 2 · Sun 20 Dec');

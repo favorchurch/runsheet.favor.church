@@ -570,7 +570,8 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
         // The change is saved; only Rock's request to the person did not go out.
         const attendanceId = failure.saved.attendanceId;
         land(item, attendanceId);
-        fail(item, { title: change.action === 'resend' ? notDone : 'Saved, not confirmed', reason: failure.error, action: 'resend', attendanceId });
+        const reason = outcome.kind === 'unsent' ? outcome.message : failure.error;
+        fail(item, { title: change.action === 'resend' ? notDone : 'Saved, not confirmed', reason, action: 'resend', attendanceId });
         return;
       }
       case 'conflict':
@@ -634,7 +635,10 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     // Rock was not as expected, so this team's kept people lists are read again when next opened.
     for (const [key, entry] of people) if (entry.groupId === item.team.groupId) people.set(key, { ...entry, readAt: 0 });
     if (!unsure) {
-      fail(item, { title: notDone, reason: failure.error, action: null });
+      // A move whose add Rock refused and could not be checked lands here: the server's words name the call.
+      const outcome = outcomeOf(failure);
+      const reason = failure.kind === 'refused' && outcome.kind === 'blocked' ? outcome.message : failure.error;
+      fail(item, { title: notDone, reason, action: null });
     } else if (!made) {
       const heard = failure ? failure.error : 'We did not hear back from Rock.';
       fail(item, {

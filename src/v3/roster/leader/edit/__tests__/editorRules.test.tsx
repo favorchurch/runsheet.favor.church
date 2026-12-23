@@ -155,10 +155,9 @@ describe('retrying', () => {
     expect(saves.getSnapshot().saved?.text).toBe('Migs Fernandez added. Pending until they respond.');
   });
 
-  it('keeps the override, and the same id, when "Assign anyway" is refused and tried again', async () => {
-    const store = createFixtureStore({ refuseFirstWrite: true });
-    jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
-    const { spies } = renderEditor(cellTarget('Screens'), { services: store.services });
+  it('keeps the override, and the same id, when "Assign anyway" fails and is tried again', async () => {
+    const { spies } = renderEditor(cellTarget('Screens'));
+    spies.assign.mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
     await settle();
     await click('Paolo Reyes Conflict · Kids check-in at 9AM');
     await click('Assign anyway');
@@ -266,9 +265,8 @@ describe('availability at the review', () => {
 
 describe('offline', () => {
   it('stops Try again once the connection is gone', async () => {
-    const store = createFixtureStore({ refuseFirstWrite: true });
-    jest.spyOn(console, 'error').mockImplementationOnce(() => undefined);
-    const view = renderEditor(cellTarget('Camera 2'), { services: store.services });
+    const view = renderEditor(cellTarget('Camera 2'));
+    view.spies.assign.mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
     await settle();
     await click('Migs Fernandez');
     view.setOnline(false);

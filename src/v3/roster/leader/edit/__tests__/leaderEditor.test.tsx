@@ -291,7 +291,17 @@ describe('saving', () => {
     expect(saves.getSnapshot().saved).toBeNull();
   });
 
-  it('lists a refusal by person, position and time, keeps Rock’s call off screen, and retries the same id', async () => {
+  it('retries a failed write under the same id', async () => {
+    const { spies } = renderEditor(cellTarget('Camera 2'));
+    spies.assign.mockResolvedValueOnce({ ok: false, kind: 'write-failed', error: 'Rock did not accept the change. Nothing changed.' });
+    await settle();
+    await click('Migs Fernandez');
+    await click('Try again');
+    expect(spies.assign).toHaveBeenCalledTimes(2);
+    expect(idOf(spies.assign.mock.calls[1] as never)).toBe(idOf(spies.assign.mock.calls[0] as never));
+  });
+
+  it('lists a refusal by person, position and time, keeps Rock’s call off screen, and offers only Dismiss', async () => {
     const store = createFixtureStore({ refuseFirstWrite: true });
     const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     const { spies } = renderEditor(cellTarget('Camera 2'), { services: store.services });
@@ -302,11 +312,12 @@ describe('saving', () => {
     logged.mockRestore();
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent('Migs Fernandez · Camera 2 · Sun 20 Dec · Sunday AM 9AM');
-    expect(alert).toHaveTextContent('Rock couldn’t save this change. Nothing changed.');
+    expect(alert).toHaveTextContent('Rock doesn’t allow this change. Message the app’s admin.');
     expect(alert).not.toHaveTextContent(/POST|GET|\/Attendances/);
-    await click('Try again');
-    expect(spies.assign).toHaveBeenCalledTimes(2);
-    expect(idOf(spies.assign.mock.calls[1] as never)).toBe(idOf(spies.assign.mock.calls[0] as never));
+    expect(within(alert).getAllByRole('button').map((b) => b.textContent)).toEqual(['Dismiss']);
+    await click('Dismiss');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(spies.assign).toHaveBeenCalledTimes(1);
   });
 
   it('reads the date again when a change may have applied, and shows what Rock holds', async () => {
