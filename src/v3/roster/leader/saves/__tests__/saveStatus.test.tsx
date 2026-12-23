@@ -77,9 +77,10 @@ describe('focus after a failure is answered or dismissed', () => {
     const r = await open();
     await r.fail('Camera 2');
     await r.fail('Stage manager');
-    const [first, second] = entries();
-    await press(second, 'Dismiss');
-    expect(first).toHaveFocus();
+    await r.fail('Camera 2', ANA);
+    const [, second, third] = entries();
+    await press(third, 'Dismiss');
+    expect(second).toHaveFocus();
   });
 
   it.each([
