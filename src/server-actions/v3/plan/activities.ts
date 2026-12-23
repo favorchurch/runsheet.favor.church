@@ -54,11 +54,15 @@ export async function addActivity(input: {
   return guarded(AddActivityInputSchema, input, runAddActivity);
 }
 
-/** Swaps an activity with the one above or below it. */
+/**
+ * Swaps an activity with the one above or below it. With `passing` (Undo and Redo), only while Rock still
+ * has those activities there, nearest first.
+ */
 export async function moveActivity(input: {
   channelId: number;
   itemId: number;
   direction: MoveDirection;
+  passing?: number[];
 }): Promise<ActivityActionResult> {
   return guarded(MoveActivityInputSchema, input, runMoveActivity);
 }

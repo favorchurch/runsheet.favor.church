@@ -56,18 +56,23 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
     return { putIn, putOut };
   };
 
-  /** A move applies only while the activity still sits beside the one it passed. */
+  /** A move applies only while every activity it passed still follows it, in the same order. */
   const moveStep = (itemId: number, direction: MoveDirection, passed: readonly number[]) => {
     // How many of the places the activity stands moved now: undo walks them back, redo walks them again.
     let applied = passed.length;
     const toward = async (target: number): Promise<StepResult> => {
       if (!exists(itemId)) return 'gone';
+      // `target` is one end of the walk: none of the places (undo), or all of them (redo).
+      const forward = target > 0;
+      const way = forward ? direction : opposite(direction);
       while (applied !== target) {
-        const forward = target > applied;
-        const way = forward ? direction : opposite(direction);
         const id = history.resolve(itemId);
-        if (ops.neighbour(id, way) !== history.resolve(passed[forward ? applied : applied - 1])) return 'changed';
-        if (!(await ops.moveRow({ itemId: id, direction: way }))) return 'later';
+        // The activities still to be passed, nearest first.
+        const passing = (forward ? passed.slice(applied) : passed.slice(0, applied).reverse()).map((other) => history.resolve(other));
+        // All or nothing: each of them reads as it was left before the first write, and again before every later one.
+        if (passing.some((other, i) => ops.neighbour(i ? passing[i - 1]! : id, way) !== other)) return 'changed';
+        const moved = await ops.moveRow({ itemId: id, direction: way, passing });
+        if (moved !== true) return moved || 'later';
         applied += forward ? 1 : -1;
       }
       return true;
@@ -104,7 +109,7 @@ export function createRowCommands(ops: BulkRowOperations, history: TableHistory)
       const passed: number[] = [];
       while (passed.length < places) {
         const beside = ops.neighbour(itemId, direction);
-        if (beside === undefined || !(await ops.moveRow({ itemId, direction }))) break;
+        if (beside === undefined || (await ops.moveRow({ itemId, direction })) !== true) break;
         passed.push(beside);
       }
       if (passed.length === 0) return false;

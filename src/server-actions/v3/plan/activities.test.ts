@@ -36,6 +36,7 @@ afterEach(() => {
 
 import { addActivity, deleteActivity, duplicateActivity, moveActivity, restoreActivity } from './activities';
 import { appendCopiedActivity, gateEdit } from './operations';
+import { MAX_MOVE_PASSING } from './schemas';
 import { planCacheTag } from '@/server-actions/v3/internal/planCache';
 import { applyCopyRows, previewCopyRows } from '@/v3/actions/server/copyRows';
 
@@ -570,6 +571,39 @@ describe('activity actions', () => {
     fakeRock.writes = [];
     const edge = await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'up' });
     expect(edge).toMatchObject({ status: 'saved', history: { recorded: false, reason: 'unchanged' } });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('moves for Undo only while the activities to be passed are still there', async () => {
+    const stale = { status: 'failed', reason: 'conflict', error: 'The order changed since this move was made, so it was not applied.' };
+    for (const passing of [[3, 2], [2, 9], [2, 3, 9]]) {
+      expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing })).toEqual(stale);
+    }
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'up', passing: [2] })).toEqual(stale);
+    expect(fakeRock.dataWrites()).toEqual([]);
+
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: [2, 3] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Welcome', 'Sermon']);
+  });
+
+  it('leaves Roster rows and changes elsewhere out of the check of the activities to be passed', async () => {
+    fakeRock.addItem(MNL_CHANNEL, 9, 2, { ACTIVITYTITLE: 'Roster: Service Director', DURATION: '0' }, 'Roster: Service Director');
+    fakeRock.items.get(2)!.Order = 3;
+    fakeRock.items.get(3)!.Order = 4;
+    // Only Worship is to be passed: whatever stands beyond it does not matter.
+    expect(await moveActivity({ channelId: MNL_CHANNEL, itemId: 2, direction: 'up', passing: [1] })).toMatchObject({ status: 'saved' });
+    expect(titles()).toEqual(['Worship', 'Roster: Service Director', 'Welcome', 'Sermon']);
+  });
+
+  it.each([
+    ['nothing', []],
+    ['an id that is not a number', ['2']],
+    ['a negative id', [-2]],
+    ['a fraction', [2.5]],
+    ['too many ids', Array.from({ length: MAX_MOVE_PASSING + 1 }, () => 2)],
+  ])('writes nothing when the activities to be passed are %s', async (_name, passing) => {
+    const result = await moveActivity({ channelId: MNL_CHANNEL, itemId: 1, direction: 'down', passing: passing as number[] });
+    expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 

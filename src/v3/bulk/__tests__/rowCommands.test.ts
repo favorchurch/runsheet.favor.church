@@ -134,7 +134,7 @@ describe('remove', () => {
     // The row now goes by 300 in the plan.
     order()[order().indexOf(3)] = 300;
     await history.undo();
-    expect(ops.moveRow).toHaveBeenLastCalledWith({ itemId: 300, direction: 'down' });
+    expect(ops.moveRow).toHaveBeenLastCalledWith({ itemId: 300, direction: 'down', passing: [2] });
   });
 
   it('drops a step whose row is gone', async () => {
@@ -179,6 +179,53 @@ describe('move', () => {
     expect(order()).toEqual([1, 2, 3, 4, 5]);
     expect(await history.redo()).toBe('done');
     expect(order()).toEqual([1, 2, 5, 3, 4]);
+  });
+});
+
+describe('a move of several places', () => {
+  /** Someone else swaps two activities on the screen. */
+  const swap = (order: number[], a: number, b: number) => {
+    const [i, j] = [order.indexOf(a), order.indexOf(b)];
+    [order[i], order[j]] = [order[j]!, order[i]!];
+  };
+
+  it.each(['undo', 'redo'] as const)('moves no row when two of the activities to pass have changed places before %s', async (way) => {
+    const { commands, history, order, ops } = setup();
+    await commands.move(1, 'down', 3);
+    if (way === 'redo') await history.undo();
+    // Not the nearest one, which still reads as it did.
+    swap(order(), ...((way === 'undo' ? [2, 3] : [3, 4]) as [number, number]));
+    const before = [...order()];
+    const moves = (ops.moveRow as jest.Mock).mock.calls.length;
+
+    expect((await history.step(way)).skipped).toEqual([{ about: { id: 1 }, reason: 'changed' }]);
+    expect(order()).toEqual(before);
+    expect(ops.moveRow).toHaveBeenCalledTimes(moves);
+    expect(way === 'undo' ? history.canUndo : history.canRedo).toBe(false);
+  });
+
+  it('sends the activities still to be passed, nearest first, under the ids they have now', async () => {
+    const { commands, history, order, ops } = setup();
+    await commands.move(1, 'down', 3);
+    expect((ops.moveRow as jest.Mock).mock.calls.every(([input]) => !('passing' in input))).toBe(true);
+    history.alias(3, 300);
+    order()[order().indexOf(3)] = 300;
+
+    (ops.moveRow as jest.Mock).mockClear();
+    await history.undo();
+    expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[4, 300, 2], [300, 2], [2]]);
+    (ops.moveRow as jest.Mock).mockClear();
+    await history.redo();
+    expect((ops.moveRow as jest.Mock).mock.calls.map(([input]) => input.passing)).toEqual([[2, 300, 4], [300, 4], [4]]);
+  });
+
+  it('drops the step when Rock answers that the order changed', async () => {
+    const { commands, history, order, ops } = setup();
+    await commands.move(1, 'down', 3);
+    (ops.moveRow as jest.Mock).mockResolvedValueOnce('changed' as never);
+    expect((await history.step('undo')).skipped).toEqual([{ about: { id: 1 }, reason: 'changed' }]);
+    expect(order()).toEqual([2, 3, 4, 1, 5]);
+    expect(history.canUndo).toBe(false);
   });
 });
 
