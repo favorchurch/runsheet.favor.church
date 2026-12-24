@@ -5,6 +5,11 @@
 
 /** The field key of the one store revision recorded in a target before its first write. */
 export const APPLY_POINT_FIELD_KEY = 'apply-point';
+/**
+ * The field key of the second entry an apply logs with each delete. Its value is the revision of the
+ * apply-point the delete belongs to; a delete without one was not made by an apply.
+ */
+export const APPLY_DELETE_FIELD_KEY = 'apply-delete';
 /** The most changes one call takes. */
 export const MAX_APPLY_CHANGES = 200;
 

@@ -40,8 +40,8 @@ interface Run {
   ctx: PlanWriteContext;
   /** The target's service time, as the reasons name it. */
   time: string;
-  /** Records the way back before the first write. False when it cannot: then nothing is written. */
-  ensurePoint: () => Promise<boolean>;
+  /** Records the way back before the first write: its revision, or null, and then nothing is written. */
+  ensurePoint: () => Promise<number | null>;
 }
 
 /** A selected change that has an activity to land on. */
@@ -80,9 +80,9 @@ async function heldByPresence(run: Run, itemId: number): Promise<Result | null> 
   }
 }
 
-async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snapshot: V3ApplyPointSnapshot): Promise<boolean> {
+async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snapshot: V3ApplyPointSnapshot): Promise<number | null> {
   const config = getV3StoreConfig();
-  if (!config) return false;
+  if (!config) return null;
   const summary = `Before changes from ${sourceTime}`;
   try {
     const { revision } = await appendChannelChanges(config, {
@@ -92,10 +92,10 @@ async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snaps
       snapshot,
       snapshotSummary: summary,
     });
-    return revision !== null;
+    return revision;
   } catch (error) {
     log.warn('Could not record the way back before applying changes:', reasonOf(error));
-    return false;
+    return null;
   }
 }
 
@@ -136,7 +136,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   const free = await acquireFieldLock(run.ctx.channelId, activity.id, key);
   if (!free) return editing(run);
   await free();
-  if (!(await run.ensurePoint())) return noPoint(run);
+  if ((await run.ensurePoint()) === null) return noPoint(run);
 
   let saved: SaveFieldResult | null = null;
   try {
@@ -158,10 +158,10 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
 }
 
 /** Deletes under the locks already held. An answer that does not confirm it is checked against Rock. */
-async function removeActivity(run: Run, activity: LiveActivity, checkLocks: () => Promise<void>): Promise<Result> {
+async function removeActivity(run: Run, activity: LiveActivity, point: number, checkLocks: () => Promise<void>): Promise<Result> {
   let deleted: DeleteActivityResult | null = null;
   try {
-    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks);
+    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks, point);
   } catch (error) {
     log.warn('Applying a delete did not answer:', reasonOf(error));
   }
@@ -174,7 +174,7 @@ async function removeActivity(run: Run, activity: LiveActivity, checkLocks: () =
     return left(`Could not confirm the delete. Check ${run.time}.`);
   }
   if (rows.some((row) => row.Id === activity.id)) return left(`Rock could not delete this in ${run.time}. Not applied.`);
-  await recordDeleted(run.ctx, activity.id, activity.title);
+  await recordDeleted(run.ctx, activity.id, activity.title, point);
   return { status: 'saved' };
 }
 
@@ -198,13 +198,14 @@ async function deleteUnchanged(run: Run, selection: ApplySelection, activity: Li
     if (now.fingerprint !== selection.seen) return changed(run);
     const stillPresent = await heldByPresence(run, activity.id);
     if (stillPresent) return stillPresent;
-    if (!(await run.ensurePoint())) return noPoint(run);
+    const point = await run.ensurePoint();
+    if (point === null) return noPoint(run);
     try {
       await checkLocks();
     } catch {
       return editing(run);
     }
-    return await removeActivity(run, activity, checkLocks);
+    return await removeActivity(run, activity, point, checkLocks);
   } finally {
     await Promise.all(locks.map((release) => release()));
   }
@@ -268,7 +269,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       deletable.push(item);
     }
 
-    let point: Promise<boolean> | undefined;
+    let point: Promise<number | null> | undefined;
     const sourceTime = extractChannelTime(pair.source.name) || 'another service';
     const run: Run = {
       ctx: pair.ctx,

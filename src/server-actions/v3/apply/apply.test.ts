@@ -17,6 +17,7 @@ jest.mock('@/server-actions/v3/internal/runsheetChannelList', () => ({
   }),
 }));
 
+import { deleteActivity } from '../plan/activities';
 import { applyToTarget, listApplyTargets, readApplyTarget } from './index';
 
 const mockSession = jest.mocked(getRockSession);
@@ -318,7 +319,33 @@ describe('applyToTarget', () => {
     // Item 1's title and attribute, item 101's audio, and the delete.
     expect(fakeRock.dataWrites().map((w) => w.method)).toEqual(['DELETE', 'PATCH', 'PATCH', 'PATCH']);
     expect(store.appended.map((body) => [body.p_channel_id, body.p_actor_person_id])).toEqual(Array(4).fill([FOUR, ME]));
-    expect(entries().map((e) => [e.field_key, e.item_id])).toEqual([['apply-point', null], ['activity', 104], ['AUDIO', 101], ['ACTIVITYTITLE', 102]]);
+    expect(entries().map((e) => [e.field_key, e.item_id])).toEqual([['apply-point', null], ['activity', 104], ['apply-delete', 104], ['AUDIO', 101], ['ACTIVITYTITLE', 102]]);
+  });
+
+  it('links only the activities it deleted to its apply-point, and no hand delete', async () => {
+    fakeRock.addItem(FOUR, 105, 5, { ACTIVITYTITLE: '<p>Notices</p>', DURATION: '3' }, 'Notices');
+    const notices: ApplyChange = { id: 'notices', kind: 'delete', itemId: 5, title: '<p>Notices</p>' };
+    const changes = [DELETE, notices];
+    const selected = await sheet(changes);
+    // An earlier save, so that the point's revision is not the first one.
+    store.appended.push({ p_channel_id: FOUR, p_entries: [] });
+    presence = [{ channel: FOUR, person: 900, name: 'Bea Cruz', item: 105 }];
+    expect(await apply(selected, changes)).toMatchObject([{ id: 'delete', status: 'saved' }, { id: 'notices', status: 'left' }]);
+
+    const [, point, deletion] = store.appended;
+    expect(point.p_snapshot.activities.map((a: { itemId: number }) => a.itemId)).toEqual([104, 105]);
+    // One append, so both entries share the delete's revision, and one summary, so it reads once.
+    expect(deletion.p_entries).toMatchObject([
+      { field_key: 'activity', item_id: 104, after_value: null, summary: 'Deleted activity "Offering"' },
+      { field_key: 'apply-delete', item_id: 104, before_value: null, after_value: '2', summary: 'Deleted activity "Offering"' },
+    ]);
+    expect(store.appended).toHaveLength(3);
+
+    presence = [];
+    expect(await deleteActivity({ channelId: FOUR, itemId: 105 })).toMatchObject({ status: 'saved' });
+    expect(store.appended[3].p_entries).toEqual([
+      { item_id: 105, field_key: 'activity', before_value: 'Notices', after_value: null, summary: 'Deleted activity "Notices"' },
+    ]);
   });
 
   it('records the way back first, with everything about each activity to be deleted', async () => {
@@ -701,7 +728,8 @@ describe('a Rock error', () => {
     const selected = await sheet([DELETE]);
     fakeRock.del = async (url) => { await originals.del(url); throw new Error('timed out'); };
     expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'saved' }]);
-    expect(entries().map((e) => [e.field_key, e.item_id])).toEqual([['apply-point', null], ['activity', 104]]);
+    expect(entries().map((e) => [e.field_key, e.item_id])).toEqual([['apply-point', null], ['activity', 104], ['apply-delete', 104]]);
+    expect(entries()[2]).toMatchObject({ after_value: '1', summary: entries()[1].summary });
   });
 
   it('reads back a delete that did not answer: still there is left', async () => {
