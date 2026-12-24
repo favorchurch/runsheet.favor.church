@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import type { ApplyChange, ApplyFit, ApplyOutcome, ApplySelection } from '@/lib/v3/apply/types';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
+import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
 import { fakeDataCache } from '../plan/__fixtures__/fakeDataCache';
 import { ATTRIBUTES, configureStore, editorSession, fakeRock, isItemRead, seedRunsheets, unconfigureStore, viewerSession } from '../plan/__fixtures__/fakeRock';
 
@@ -31,6 +32,7 @@ const KIDS = 45;
 const NEXT_WEEK = 46;
 const GROW = 47;
 const TEMPLATE = 48;
+const NEXT_GROW = 90;
 const BNE = 77;
 const DAY = 'August 16, 2026';
 const ME = 505;
@@ -182,6 +184,29 @@ describe('a crafted target writes nothing', () => {
     expect(store.appended).toEqual([]);
   });
 
+  it.each([
+    ['a service to a Grow runsheet of the same date', NINE, GROW],
+    ['one Grow runsheet to another of its course', GROW, NEXT_GROW],
+  ])('%s, by the Grow rule, for a caller who may edit both', async (_label, sourceChannelId, targetChannelId) => {
+    fakeRock.addChannel(NEXT_GROW, 'MNL Grow // August 23, 2026 // 7PM');
+    const welcome = { ACTIVITYTITLE: '<p>Welcome</p>', SIBLINGKEY: 'sib-1' };
+    if (sourceChannelId === GROW) fakeRock.addItem(GROW, 106, 1, { ...welcome, AUDIO: '<p>Mics off</p>' }, 'Welcome');
+    fakeRock.addItem(targetChannelId, 105, 1, { ...welcome, AUDIO: '<p>Mics on</p>' }, 'Welcome');
+    const session = editorSession('MNL');
+    session.access.growTeamCampuses = ['MNL'];
+    mockSession.mockResolvedValue(session);
+    expect(await requireV3ChannelEditAccess(sourceChannelId)).toMatchObject({ allowed: true });
+    expect(await requireV3ChannelEditAccess(targetChannelId)).toMatchObject({ allowed: true });
+
+    const change: ApplyChange = { ...AUDIO, itemId: sourceChannelId === GROW ? 106 : 1 };
+    const input = { sourceChannelId, targetChannelId, changes: [change] };
+    const refused = { success: false, error: 'You cannot apply changes to this service.' };
+    expect(await readApplyTarget(input)).toEqual(refused);
+    expect(await applyToTarget({ ...input, selected: [{ id: 'audio', targetItemId: 105, seen: '<p>Mics on</p>' }] })).toEqual(refused);
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toEqual([]);
+  });
+
   it('refuses a viewer', async () => {
     mockSession.mockResolvedValue(viewerSession());
     const input = { sourceChannelId: NINE, targetChannelId: FOUR, changes: [AUDIO] };
@@ -291,6 +316,27 @@ describe('readApplyTarget', () => {
     expect(store.appended).toEqual([]);
   });
 
+  it('refuses preacher notes the target has, on the read and on the write, without returning them', async () => {
+    const length = ATTRIBUTES.length;
+    try {
+      ATTRIBUTES.push({ Id: 7999, Key: 'PreacherNotes', Name: 'Preacher Notes', FieldTypeId: 1 });
+      fakeRock.setValue(101, 'PreacherNotes', 'private');
+      const change: ApplyChange = { id: 'notes', kind: 'field', itemId: 1, field: 'PreacherNotes', before: '', after: 'x' };
+      const reason = 'This field cannot be applied to this service.';
+      const fits = await read([change]);
+      expect(fits).toEqual([{ id: 'notes', fit: 'refused', reason }]);
+      // What the target holds now, so only the refusal can stop the write.
+      const outcomes = await apply([{ id: 'notes', targetItemId: 101, seen: 'private' }], [change]);
+      expect(outcomes).toEqual([{ id: 'notes', status: 'left', reason }]);
+      expect(JSON.stringify([fits, outcomes])).not.toContain('private');
+      expect(fakeRock.value(101, 'PreacherNotes')).toBe('private');
+      expect(fakeRock.writes).toEqual([]);
+      expect(store.appended).toEqual([]);
+    } finally {
+      ATTRIBUTES.length = length;
+    }
+  });
+
   it('does not delete for an activity the source still has', async () => {
     const change: ApplyChange = { id: 'live', kind: 'delete', itemId: 1, title: '<p>Welcome</p>', siblingKey: 'sib-1' };
     const [sheetFit] = await read([DELETE]);
@@ -337,6 +383,45 @@ describe('applyToTarget', () => {
         position: 2,
       }],
     });
+  });
+
+  it('records one way back listing both activities deleted in a call, before the first delete', async () => {
+    const notices: ApplyChange = { id: 'notices', kind: 'delete', itemId: 5, title: '<p>Notices</p>', siblingKey: 'sib-5' };
+    fakeRock.addItem(FOUR, 105, 5, { ACTIVITYTITLE: '<p>Notices</p>', DURATION: '2', SIBLINGKEY: 'sib-5' }, 'Notices');
+    const changes = [DELETE, notices];
+    const points = () =>
+      store.appended
+        .filter((body) => body.p_entries.some((e: { field_key: string }) => e.field_key === 'apply-point'))
+        .map((body) => body.p_snapshot.activities.map((a: { itemId: number }) => a.itemId));
+    const selected = await sheet(changes);
+    const atEachDelete: unknown[] = [];
+    fakeRock.del = async (url) => {
+      atEachDelete.push(points());
+      await originals.del(url);
+    };
+    expect(await apply(selected, changes)).toEqual([{ id: 'delete', status: 'saved' }, { id: 'notices', status: 'saved' }]);
+    expect(atEachDelete).toEqual([[[104, 105]], [[104, 105]]]);
+    expect(points()).toEqual([[104, 105]]);
+  });
+
+  it('carries on after a change that throws, and leaves only that one', async () => {
+    const selected = await sheet();
+    let reads = 0;
+    fakeRock.get = async (url, params) => {
+      // The second read of the target is the delete's own, under its locks. Deletes go first.
+      if (url === '/ContentChannelItems' && params?.$filter === `ContentChannelId eq ${FOUR}` && params.$top && ++reads === 2) {
+        throw new Error('Rock is down');
+      }
+      return originals.get(url, params);
+    };
+    expect(await apply(selected)).toEqual([
+      { id: 'audio', status: 'saved' },
+      { id: 'rename', status: 'saved' },
+      { id: 'delete', status: 'left', reason: 'Could not apply this in 4PM. Try again.' },
+    ]);
+    expect(fakeRock.value(101, 'AUDIO')).toBe('<p>Mics off</p>');
+    expect(fakeRock.value(102, 'ACTIVITYTITLE')).toBe('<p>Praise</p>');
+    expect(fakeRock.items.has(104)).toBe(true);
   });
 
   it('writes a duration and a song', async () => {
@@ -695,6 +780,25 @@ describe('a Rock error', () => {
     };
     expect(await apply(selected, [AUDIO])).toEqual([{ id: 'audio', status: 'saved' }]);
     expect(entries().map((e) => e.field_key)).toEqual(['apply-point', 'AUDIO']);
+  });
+
+  it.each([
+    ['did not land', false],
+    ['landed', true],
+  ])('leaves a field save that %s unconfirmed when the confirming read fails too', async (_label, lands) => {
+    const selected = await sheet([AUDIO]);
+    let tried = false;
+    fakeRock.patch = async (url, body) => {
+      tried = true;
+      if (lands) await originals.patch(url, body);
+      throw new Error('timed out');
+    };
+    fakeRock.get = async (url, params) => {
+      if (tried && url === '/ContentChannelItems') throw new Error('Rock is down');
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, [AUDIO])).toEqual([{ id: 'audio', status: 'left', reason: 'Could not confirm this change. Check 4PM.' }]);
+    expect(entries().map((e) => e.field_key)).toEqual(['apply-point']);
   });
 
   it('reads back a delete that did not answer: gone is saved, and recorded once', async () => {
