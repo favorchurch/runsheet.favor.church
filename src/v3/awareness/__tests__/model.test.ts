@@ -125,6 +125,21 @@ describe('remote changes', () => {
   });
 });
 
+describe('an apply-point', () => {
+  const point = entry({ itemId: null, fieldKey: 'apply-point', summary: 'Before changes from 9AM' });
+
+  it('is not a change to show, toast or mark an activity by', () => {
+    expect(remoteEntries([point], 1)).toEqual([]);
+    expect(landedMessage(remoteEntries([point], 1), activities)).toBeNull();
+    expect(toWorkspaceChanges(remoteEntries([point], 1), activities, NOW)).toBeUndefined();
+  });
+
+  it('leaves the changes applied after it counted', () => {
+    const applied = entry({ revision: 2 });
+    expect(remoteEntries([point, applied], 1)).toEqual([applied]);
+  });
+});
+
 describe('landed changes', () => {
   it('names who changed what', () => {
     expect(landedMessage([entry({})], activities)).toBe('Paolo Reyes changed MC2.');

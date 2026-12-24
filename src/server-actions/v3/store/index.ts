@@ -22,3 +22,4 @@ export {
   type V3SaveRunsheetWithHistoryInput,
   type V3SaveRunsheetWithHistoryResult,
 } from './saveWithChangeLog';
+export { previewAppliedDeletes, restoreAppliedDeletes } from './restoreAppliedDeletes';

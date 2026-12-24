@@ -1,3 +1,4 @@
+import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import type { WorkspaceChange, WorkspaceChanges } from '@/v3/workspace/types';
@@ -45,10 +46,13 @@ export function newestFirst(a: V3ChangeLogEntry, b: V3ChangeLogEntry): number {
   return b.revision - a.revision || b.entryIndex - a.entryIndex;
 }
 
-/** Entries made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. */
+/**
+ * Changes made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. The
+ * apply-point an apply records before its changes is not a change itself.
+ */
 export function remoteEntries(entries: readonly V3ChangeLogEntry[], selfPersonId: number | null): V3ChangeLogEntry[] {
   if (selfPersonId === null) return [];
-  return entries.filter((entry) => entry.actorPersonId !== selfPersonId);
+  return entries.filter((entry) => entry.actorPersonId !== selfPersonId && entry.fieldKey !== APPLY_POINT_FIELD_KEY);
 }
 
 /** Merges two entry lists without duplicates, newest first. */

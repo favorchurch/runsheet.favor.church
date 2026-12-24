@@ -1,0 +1,66 @@
+import { describe, expect, it } from '@jest/globals';
+import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
+import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { groupVersions, planRestore } from '../model';
+
+const plan = fixturePlan({ canEdit: true });
+const GONE = 9001;
+
+let id = 0;
+function entry(revision: number, over: Partial<V3ChangeLogEntry>): V3ChangeLogEntry {
+  id += 1;
+  return {
+    id,
+    channelId: plan.channelId,
+    revision,
+    entryIndex: 0,
+    actorPersonId: 5,
+    actorDisplayName: 'Paolo Reyes',
+    changedAt: '2026-12-12T23:00:00.000Z',
+    itemId: ACT.sermon,
+    fieldKey: 'DURATION',
+    beforeValue: null,
+    afterValue: null,
+    summary: 'Changed',
+    ...over,
+  };
+}
+const point = (revision: number) => entry(revision, { itemId: null, fieldKey: APPLY_POINT_FIELD_KEY, summary: 'Before changes from 9AM' });
+const change = (revision: number, itemId: number, beforeValue: string, afterValue: string) => entry(revision, { itemId, beforeValue, afterValue });
+const deleted = (revision: number, itemId: number) => entry(revision, { itemId, fieldKey: 'activity', beforeValue: 'Offering', afterValue: null });
+const restored = (revision: number, itemId: number) => entry(revision, { itemId, fieldKey: 'activity', beforeValue: null, afterValue: 'Offering' });
+const sermonBack = { channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '42' };
+
+describe('planRestore with apply-points', () => {
+  it('does not count an apply-point as something it skips', () => {
+    expect(planRestore([point(2), change(3, ACT.sermon, '42', '45')], 1, plan)).toEqual({ writes: [sermonBack], skipped: 0 });
+  });
+
+  it('counts none of several apply-points', () => {
+    expect(planRestore([point(2), point(3), point(4)], 1, plan)).toEqual({ writes: [], skipped: 0 });
+  });
+
+  it('neither writes nor skips the changes of an activity that comes back whole', () => {
+    const log = [point(2), change(3, GONE, '4', '9'), deleted(4, GONE), change(5, ACT.sermon, '42', '45')];
+    expect(planRestore(log, 1, plan, { comingBack: [GONE], back: {} })).toEqual({ writes: [sermonBack], skipped: 0 });
+  });
+
+  it('still counts a move of an activity that comes back, and another deleted activity', () => {
+    const moved = entry(3, { itemId: GONE, fieldKey: 'order', afterValue: 'up' });
+    expect(planRestore([point(2), moved, deleted(4, GONE), deleted(5, 9002)], 1, plan, { comingBack: [GONE], back: {} }).skipped).toBe(2);
+  });
+
+  it('puts the old values of a replaced activity on the one that replaced it', () => {
+    const log = [change(2, GONE, '42', '50'), point(3), deleted(4, GONE), restored(5, ACT.sermon)];
+    const reloaded = {
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, fields: { ...a.fields, DURATION: '45' } } : a)),
+    };
+    expect(planRestore(log, 1, reloaded, { comingBack: [], back: { [GONE]: ACT.sermon } })).toEqual({ writes: [sermonBack], skipped: 0 });
+  });
+
+  it('lists the apply-point by the line the apply recorded', () => {
+    expect(groupVersions([point(1)])[0].summary).toBe('Before changes from 9AM.');
+  });
+});

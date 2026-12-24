@@ -1,0 +1,279 @@
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { deleteActivity } from '@/server-actions/v3/plan/activities';
+import { editorSession, fakeRock, viewerSession } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
+import { fakeDataCache } from '@/server-actions/v3/plan/__fixtures__/fakeDataCache';
+import { saveField } from '@/server-actions/v3/plan/saveField';
+import {
+  applyToFour,
+  copiesAtFour,
+  DELETE_OFFERING,
+  DELETE_SERMON,
+  FOUR,
+  NINE,
+  removeFromSource,
+  seedServices,
+  titlesAtFour,
+} from './__fixtures__/applyWorld';
+import { configureMemoryStore } from './__fixtures__/memoryStore';
+import { v3GetVersionHistory } from './changeLog';
+import { previewAppliedDeletes, restoreAppliedDeletes } from './restoreAppliedDeletes';
+
+jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(() => false), redisCommand: jest.fn() }));
+jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
+jest.mock('next/cache', () => jest.requireActual<any>('../plan/__fixtures__/fakeDataCache').nextCacheMock);
+jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('../plan/__fixtures__/fakeRock').rockFetchMock);
+jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
+jest.mock('@/server-actions/v3/internal/runsheetChannelList', () => ({
+  fetchAllRunsheetChannels: jest.fn(async () => [...jest.requireActual<any>('../plan/__fixtures__/fakeRock').fakeRock.channels.values()]),
+}));
+
+const mockSession = jest.mocked(getRockSession);
+const originalEnv = { ...process.env };
+const originalFetch = global.fetch;
+const originals = { get: fakeRock.get, post: fakeRock.post, patch: fakeRock.patch, del: fakeRock.del };
+
+let store: ReturnType<typeof configureMemoryStore>;
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  fakeDataCache.reset();
+  seedServices();
+  store = configureMemoryStore();
+  mockSession.mockResolvedValue(editorSession('MNL'));
+  jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+
+afterEach(() => {
+  Object.assign(fakeRock, originals);
+  process.env = { ...originalEnv };
+  global.fetch = originalFetch;
+  jest.restoreAllMocks();
+});
+
+const apply = (...changes: Parameters<typeof applyToFour>[0]) => applyToFour(changes);
+
+async function deleteOffering() {
+  removeFromSource();
+  await apply(DELETE_OFFERING);
+}
+
+/** The revision of the newest apply-point at 4PM. */
+const point = () => Math.max(...store.log.filter((row) => row.field_key === 'apply-point').map((row) => row.revision));
+const newest = () => Math.max(0, ...store.log.filter((row) => row.channel_id === FOUR).map((row) => row.revision));
+const preview = (revision = point()) => previewAppliedDeletes({ channelId: FOUR, revision });
+const restore = (revision = point()) => restoreAppliedDeletes({ channelId: FOUR, revision });
+const only = (title: string) => {
+  const copies = copiesAtFour(title);
+  expect(copies).toHaveLength(1);
+  return copies[0];
+};
+const restoredOne = { success: true, restored: 1, failed: [] };
+
+/** Rock refuses to delete this one activity, so an apply leaves it. */
+function refuseDelete(itemId: number) {
+  fakeRock.del = async (url) => {
+    if (url === `/ContentChannelItems/${itemId}`) throw new Error('Rock API error: 500');
+    return originals.del(url);
+  };
+}
+
+async function save(itemId: number, field: string, baseValue: string, value: string) {
+  expect(await saveField({ channelId: FOUR, itemId, field, baseValue, value })).toMatchObject({ status: 'saved' });
+}
+
+describe('who may read what an apply deleted', () => {
+  it('refuses a viewer before any snapshot is read, and writes nothing', async () => {
+    await deleteOffering();
+    mockSession.mockResolvedValue(viewerSession());
+    store.reads.length = 0;
+    fakeRock.writes = [];
+    expect(await preview()).toMatchObject({ success: false });
+    expect(await restore()).toMatchObject({ success: false });
+    expect(store.reads).toEqual([]);
+    expect(fakeRock.writes).toEqual([]);
+  });
+
+  it('previews ids only, writing nothing', async () => {
+    await deleteOffering();
+    fakeRock.writes = [];
+    expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+    expect(fakeRock.writes).toEqual([]);
+  });
+
+  it('refuses a request that names no real revision', async () => {
+    expect(await restore(-1)).toEqual({ success: false, error: 'Invalid restore request.' });
+  });
+
+  it('sends nothing of an apply-point snapshot with the version history', async () => {
+    await deleteOffering();
+    const history = await v3GetVersionHistory(FOUR);
+    expect(history.snapshots).toHaveLength(1);
+    expect(history.snapshots![0].snapshot).toEqual({});
+  });
+});
+
+describe('restoreAppliedDeletes', () => {
+  it('recreates the activity at its old place with everything it held', async () => {
+    await deleteOffering();
+    expect(await restore()).toEqual(restoredOne);
+    expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
+    const made = only('Offering');
+    expect(
+      Object.fromEntries(['ACTIVITYTITLE', 'DURATION', 'SONGITEMID', 'PLATFORM', 'DESCRIPTION', 'SIBLINGKEY'].map((key) => [key, fakeRock.value(made.Id, key)])),
+    ).toEqual({ ACTIVITYTITLE: '<p>Offering</p>', DURATION: '4', SONGITEMID: '77', PLATFORM: 'Sam Giver', DESCRIPTION: '<p>Buckets</p>', SIBLINGKEY: 'sib-4' });
+    expect(made.ForeignKey).toBe(`v3op:ap-${FOUR}-${point()}-104`);
+  });
+
+  it('gives an activity edited since the chosen version the values it had then', async () => {
+    await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
+    const chosen = newest();
+    await save(104, 'DESCRIPTION', '<p>Bags</p>', '<p>Envelopes</p>');
+    await save(104, 'DURATION', '4', '9');
+    await save(104, 'ACTIVITYTITLE', '<p>Offering</p>', '<p>Giving</p>');
+    removeFromSource();
+    await apply({ id: 'offering', kind: 'delete', itemId: 4, title: '<p>Giving</p>', siblingKey: 'sib-4' });
+    expect(await restore(chosen)).toEqual(restoredOne);
+    const made = only('Offering');
+    expect(['DESCRIPTION', 'DURATION', 'ACTIVITYTITLE'].map((key) => fakeRock.value(made.Id, key))).toEqual(['<p>Bags</p>', '4', '<p>Offering</p>']);
+  });
+
+  it('puts two activities of one apply back in their old order', async () => {
+    removeFromSource(3);
+    await apply(DELETE_OFFERING, DELETE_SERMON);
+    expect(titlesAtFour()).toEqual(['Welcome', 'Worship']);
+    expect(await restore()).toEqual({ success: true, restored: 2, failed: [] });
+    expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
+  });
+
+  it('pressed twice, makes one copy and then counts nothing', async () => {
+    await deleteOffering();
+    await restore();
+    const made = only('Offering');
+    expect(await restore()).toEqual({ success: true, restored: 0, failed: [] });
+    expect(await preview()).toEqual({ success: true, comingBack: [], back: { 104: made.Id } });
+    only('Offering');
+  });
+
+  it('sent again after a call that stopped half way, finishes the same row', async () => {
+    await deleteOffering();
+    fakeRock.post = async (url, body) => {
+      if (url === '/AttributeValues') throw new Error('socket hang up');
+      return originals.post(url, body);
+    };
+    fakeRock.del = async () => {
+      throw new Error('socket hang up');
+    };
+    expect(await restore()).toMatchObject({ restored: 0, failed: [{ title: 'Offering' }] });
+    const half = only('Offering').Id;
+    Object.assign(fakeRock, originals);
+    expect(await preview()).toMatchObject({ comingBack: [104] });
+    expect(await restore()).toEqual(restoredOne);
+    expect(only('Offering').Id).toBe(half);
+    expect(fakeRock.value(half, 'DESCRIPTION')).toBe('<p>Buckets</p>');
+  });
+
+  it('asked for by two people at once, makes one copy', async () => {
+    await deleteOffering();
+    const [first, second] = await Promise.all([restore(), restore()]);
+    expect([first, second].every((r) => r.success && r.failed.length === 0)).toBe(true);
+    only('Offering');
+  });
+
+  it('brings back only what is really gone when an apply left one of two deletes', async () => {
+    removeFromSource(3);
+    refuseDelete(103);
+    const outcomes = await apply(DELETE_OFFERING, DELETE_SERMON);
+    expect(outcomes.map((o) => o.status)).toEqual(['saved', 'left']);
+    Object.assign(fakeRock, originals);
+    expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+    expect(await restore()).toEqual(restoredOne);
+    expect(only('Sermon').Id).toBe(103);
+    expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
+  });
+
+  it.each([
+    ['soon after by someone else', 0, 909],
+    ['later by the same person', 10 * 60_000, 505],
+  ])('leaves to Undo an activity the apply left and that was deleted by hand %s', async (_label, later, personId) => {
+    removeFromSource(3);
+    refuseDelete(103);
+    await apply(DELETE_OFFERING, DELETE_SERMON);
+    Object.assign(fakeRock, originals);
+    store.clock.offsetMs = later;
+    mockSession.mockResolvedValue({ ...editorSession('MNL'), personId });
+    expect(await deleteActivity({ channelId: FOUR, itemId: 103 })).toMatchObject({ status: 'saved' });
+    expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+  });
+
+  it('does not take an activity that left without a delete entry, but was edited after the apply, for an applied delete', async () => {
+    removeFromSource(3);
+    refuseDelete(103);
+    await apply(DELETE_OFFERING, DELETE_SERMON);
+    Object.assign(fakeRock, originals);
+    await save(103, 'DURATION', '35', '40');
+    fakeRock.items.delete(103);
+    expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+  });
+
+  it('recreates a delete that happened but never made it into the log', async () => {
+    store.faults.append = (entries) => entries.some((e) => e.field_key === 'activity');
+    await deleteOffering();
+    delete store.faults.append;
+    expect(store.log.map((row) => row.field_key)).toEqual(['apply-point']);
+    expect(await restore()).toEqual(restoredOne);
+    only('Offering');
+  });
+
+  it('leaves a delete made outside any apply', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const chosen = newest();
+    await deleteActivity({ channelId: FOUR, itemId: 104 });
+    expect(await preview(chosen)).toEqual({ success: true, comingBack: [], back: {} });
+  });
+
+  it('brings nothing back for a version saved after the delete', async () => {
+    await deleteOffering();
+    await save(101, 'DURATION', '5', '6');
+    expect(await preview(newest())).toEqual({ success: true, comingBack: [], back: {} });
+    expect(await preview(newest() - 1)).toEqual({ success: true, comingBack: [], back: {} });
+  });
+
+  it('does not bring back an activity added after the chosen version', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const before = newest();
+    store.log.push({ ...store.log[0], id: 999, revision: before + 1, item_id: 104, field_key: 'activity', before_value: null, after_value: 'Offering' });
+    await deleteOffering();
+    expect(await preview(before)).toEqual({ success: true, comingBack: [], back: {} });
+    expect(await preview()).toMatchObject({ comingBack: [104] });
+  });
+
+  it('makes one copy when an apply has since deleted the restored one', async () => {
+    await deleteOffering();
+    const first = point();
+    await restore(first);
+    await apply(DELETE_OFFERING);
+    expect(copiesAtFour('Offering')).toHaveLength(0);
+    expect(await restore(first)).toEqual(restoredOne);
+    only('Offering');
+  });
+
+  it('says which activity did not come back', async () => {
+    removeFromSource(3);
+    await apply(DELETE_OFFERING, DELETE_SERMON);
+    fakeRock.post = async (url, body: any) => {
+      if (url === '/ContentChannelItems' && body.Title === 'Sermon') throw new Error('Rock API error: 500');
+      return originals.post(url, body);
+    };
+    expect(await restore()).toEqual({ success: true, restored: 1, failed: [{ title: 'Sermon', error: 'Rock could not be reached.' }] });
+    only('Offering');
+  });
+
+  it('reads nothing from Rock on a runsheet no apply touched', async () => {
+    await save(101, 'DURATION', '5', '6');
+    fakeRock.reads = [];
+    expect(await previewAppliedDeletes({ channelId: NINE, revision: 0 })).toEqual({ success: true, comingBack: [], back: {} });
+    expect(fakeRock.reads).not.toContain('/ContentChannelItems');
+  });
+});

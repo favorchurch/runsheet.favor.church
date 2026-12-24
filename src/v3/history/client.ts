@@ -4,6 +4,7 @@ import type { HistoryClient } from './types';
 // Loaded on first use (when history opens), so the workspace import stays free of server modules.
 const changeLog = () => import('@/server-actions/v3/store/changeLog');
 const plan = () => import('@/server-actions/v3/plan/saveField');
+const appliedDeletes = () => import('@/server-actions/v3/store/restoreAppliedDeletes');
 
 /** The server actions behind version history on the real route. Each checks access on the server. */
 export const historyClient: HistoryClient = {
@@ -13,4 +14,6 @@ export const historyClient: HistoryClient = {
     return readAllChanges((query) => v3GetChangeLog(channelId, query));
   },
   saveField: async (input) => (await plan()).saveField(input),
+  previewAppliedDeletes: async (channelId, revision) => (await appliedDeletes()).previewAppliedDeletes({ channelId, revision }),
+  restoreAppliedDeletes: async (channelId, revision) => (await appliedDeletes()).restoreAppliedDeletes({ channelId, revision }),
 };
