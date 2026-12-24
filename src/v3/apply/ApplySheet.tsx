@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, type ReactNode } from 'react';
+import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { CheckRow } from '@/v3/actions/CheckRow';
 import { Button, Dialog, Note, Spinner, Toast } from '@/v3/ui';
 import { goes, joinNames, sheetPlan, targetName, type ApplyController, type SheetState } from './controller';
@@ -44,7 +45,7 @@ function notes(apply: ApplyController, sheet: SheetState, row: ListedChange): Re
 function ChangeRow({ apply, sheet, row, title }: { apply: ApplyController; sheet: SheetState; row: ListedChange; title: string }) {
   const possible = sheet.targets.some((target) => goes(sheet, row, target.channelId));
   const shown = notes(apply, sheet, row);
-  const rename = row.field === 'ACTIVITYTITLE';
+  const rename = row.field === TITLE_FIELD_KEY;
   return (
     <CheckRow
       checked={possible && !sheet.offRows.has(row.key)}
@@ -79,7 +80,7 @@ function Changes({ apply, sheet, added }: { apply: ApplyController; sheet: Sheet
   const busy = sheet.phase === 'applying';
   /** The name the other services know: a listed rename's old one. */
   const titleOf = (row: ListedChange) => {
-    const rename = sheet.rows.find((other) => other.itemId === row.itemId && other.field === 'ACTIVITYTITLE');
+    const rename = sheet.rows.find((other) => other.itemId === row.itemId && other.field === TITLE_FIELD_KEY);
     return apply.show('title', rename ? rename.before : row.title);
   };
   return (

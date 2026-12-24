@@ -306,6 +306,16 @@ describe('the sheet', () => {
     expect(apply.getSnapshot().sheet!.rows[0].after).toBe('c');
   });
 
+  it('closes, writing nothing, when every listed value was put back while it was open', async () => {
+    const { apply, client } = setup();
+    await save(apply, 6, 'a', 'b');
+    await opened(apply);
+    await save(apply, 6, 'b', 'a');
+    await apply.apply();
+    expect(apply.getSnapshot().sheet).toBeNull();
+    expect(client.apply).not.toHaveBeenCalled();
+  });
+
   it('cannot be closed while applying', async () => {
     const { apply } = setup({ apply: () => new Promise(() => undefined) });
     await save(apply, 6, 'a', 'b');

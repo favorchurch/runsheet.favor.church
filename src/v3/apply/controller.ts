@@ -41,6 +41,14 @@ export function joinNames(names: readonly string[]): string {
   return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
+/** What is still on offer: the changes some listed service wants, and the services that want one. */
+export function offered(rows: readonly ListedChange[], targets: readonly ApplyTarget[]) {
+  return {
+    rows: rows.filter((row) => targets.some((target) => !row.done.has(target.channelId))),
+    targets: targets.filter((target) => rows.some((row) => !row.done.has(target.channelId))),
+  };
+}
+
 /** Whether the change can be written to the service: it still wants it and has somewhere to put it. */
 export function goes(sheet: Pick<SheetState, 'fits'>, row: ListedChange, targetId: number): boolean {
   const fit = sheet.fits.get(row.key)?.get(targetId)?.fit;
@@ -52,7 +60,7 @@ export function sheetPlan(sheet: SheetState) {
   const ticked = sheet.targets.filter((target) => !sheet.offTargets.has(target.channelId));
   const rows = sheet.rows.filter((row) => !sheet.offRows.has(row.key) && ticked.some((target) => goes(sheet, row, target.channelId)));
   const reached = ticked.filter((target) => rows.some((row) => goes(sheet, row, target.channelId)));
-  return { ticked, rows, reached };
+  return { rows, reached };
 }
 
 const fitsDiffer = (rows: readonly ListedChange[], targets: readonly ApplyTarget[], shown: Fits, read: Fits) => {
@@ -129,22 +137,21 @@ export function createApplyController({ channelId, client }: { channelId: number
       return result;
     };
 
+  const made = (itemId: number) => {
+    list.made(itemId);
+    confirmed();
+  };
+
   const wrapActions = (actions: WorkspaceActions): WorkspaceActions => ({
     ...actions,
     addActivity: async (input) => {
       const result = await actions.addActivity(input);
-      if (result.status === 'saved') {
-        list.made(result.itemId);
-        confirmed();
-      }
+      if (result.status === 'saved') made(result.itemId);
       return result;
     },
     duplicateActivity: async (input) => {
       const result = await actions.duplicateActivity(input);
-      if (result.status === 'saved') {
-        list.made(result.itemId);
-        confirmed();
-      }
+      if (result.status === 'saved') made(result.itemId);
       return result;
     },
     deleteActivity: async (input) => {
@@ -189,10 +196,8 @@ export function createApplyController({ channelId, client }: { channelId: number
       for (const { opId, result } of response.results) {
         const op = sent.get(opId);
         if (result.status !== 'saved') continue;
-        if (op?.kind === 'add') {
-          list.made(result.itemId);
-          confirmed();
-        } else if (op?.kind === 'saveField' && 'value' in result) {
+        if (op?.kind === 'add') made(result.itemId);
+        else if (op?.kind === 'saveField' && 'value' in result) {
           saved(result.itemId, result.field, op.baseValue ?? '', result.value);
         }
       }
@@ -255,14 +260,14 @@ export function createApplyController({ channelId, client }: { channelId: number
     patch(answer ? { phase: 'ready', ...answer } : { phase: 'error' });
   };
 
-  /** The services that still want one of the rows. */
-  const wanting = (rows: readonly ListedChange[]) => (targets ?? []).filter((target) => rows.some((row) => !row.done.has(target.channelId)));
-
   /** Reads again each time: values in the other services may have moved. Every box starts ticked. */
   const open = () => {
-    const rows = list.rows().filter((row) => (targets ?? []).some((target) => !row.done.has(target.channelId)));
-    const to = wanting(rows);
-    if (to.length === 0) return;
+    const { rows, targets: to } = offered(list.rows(), targets ?? []);
+    // Nothing left to offer (every value was put back while the sheet was open): it has nothing to show.
+    if (to.length === 0) {
+      sheet = null;
+      return emit();
+    }
     toast = null;
     sheet = { phase: 'reading', rows, targets: to, fits: new Map(), phases: new Map(), offRows: new Set(), offTargets: new Set(), left: null };
     void readSheet();
