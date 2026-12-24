@@ -461,6 +461,16 @@ describe('applyToTarget', () => {
     expect(store.appended).toHaveLength(recorded);
   });
 
+  it('does not answer same for a delete whose activity was deleted and put back', async () => {
+    const selected = await sheet([DELETE]);
+    fakeRock.items.delete(104);
+    fakeRock.addItem(FOUR, 105, 3, { ACTIVITYTITLE: '<p>Offering</p>', DURATION: '4', SONGITEMID: '77', PLATFORM: 'Sam Giver', DESCRIPTION: '<p>Buckets</p>', SIBLINGKEY: 'sib-4' }, 'Offering');
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'left', reason: 'The matching activity in 4PM changed. Not applied.' }]);
+    expect(fakeRock.items.has(105)).toBe(true);
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toEqual([]);
+  });
+
   it.each([
     ['the store is not configured', () => unconfigureStore()],
     ['the way back cannot be recorded', () => useStore({ failAppend: true })],
@@ -696,6 +706,36 @@ describe('a Rock error', () => {
     const leftIds = new Set(outcomes.filter((o) => o.status === 'left').map((o) => o.id));
     expect(await apply(selected.filter((s) => leftIds.has(s.id)), changes)).toEqual([{ id: 'audio', status: 'saved' }]);
     expect(fakeRock.dataWrites()).toHaveLength(1);
+  });
+
+  it('keeps what was already deleted in the answer when a later change throws', async () => {
+    fakeRock.addItem(FOUR, 105, 5, { ACTIVITYTITLE: '<p>Notices</p>', DURATION: '3' }, 'Notices');
+    const changes: ApplyChange[] = [DELETE, { id: 'notices', kind: 'delete', itemId: 5, title: '<p>Notices</p>' }];
+    const selected = await sheet(changes);
+    let deleted = false;
+    let failed = false;
+    fakeRock.del = async (url) => { await originals.del(url); deleted = true; };
+    fakeRock.get = async (url, params) => {
+      if (deleted && !failed) { failed = true; throw new Error('Rock is down'); }
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, changes)).toEqual([
+      { id: 'delete', status: 'saved' },
+      { id: 'notices', status: 'left', reason: 'Could not apply this in 4PM. Try again.' },
+    ]);
+    expect(fakeRock.items.has(105)).toBe(true);
+  });
+
+  it('does not claim a save it could not read back', async () => {
+    const selected = await sheet([AUDIO]);
+    let tried = false;
+    fakeRock.patch = async () => { tried = true; throw new Error('Rock is down'); };
+    fakeRock.get = async (url, params) => {
+      if (tried) throw new Error('Rock is down');
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, [AUDIO])).toEqual([{ id: 'audio', status: 'left', reason: 'Could not confirm this change. Check 4PM.' }]);
+    expect(entries().map((e) => e.field_key)).toEqual(['apply-point']);
   });
 
   it('in one target leaves another target to apply', async () => {

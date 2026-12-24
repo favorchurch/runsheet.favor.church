@@ -28,7 +28,7 @@ import {
   snapshotOf,
   type PlanWriteContext,
 } from '@/server-actions/v3/plan/operations';
-import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { fingerprintOf, gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
 import { ApplyToTargetSchema } from './schemas';
 
 const log = serverLog('v3Apply');
@@ -57,6 +57,7 @@ type Result = Omit<Extract<ApplyOutcome, { status: 'left' }>, 'id'> | { status: 
 const left = (reason: string, current?: string): Result => ({ status: 'left', reason, ...(current === undefined ? {} : { current }) });
 const editing = (run: Run, name = 'Someone') => left(`${name} is editing this in ${run.time}. Not applied.`);
 const noPoint = (run: Run) => left(`Could not save a way back, so nothing was changed in ${run.time}.`);
+const otherMatch = (time: string) => left(`The matching activity in ${time} changed. Not applied.`);
 const changed = (run: Run, current?: string) => left(`This changed in ${run.time} since you looked. Not applied.`, current);
 
 function reasonOf(error: unknown): unknown {
@@ -237,9 +238,13 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
         return;
       }
       // The activity the sheet showed is gone already, as after a delete whose answer was lost. Matching
-      // again could land on another activity with the same title.
+      // again could land on another activity with the same title. One holding exactly what was read was put
+      // back, as by Undo, so the delete is not done.
       if (change.kind === 'delete' && !target.rows.some((row) => row.Id === selection.targetItemId)) {
-        results[index] = { status: 'same' };
+        const putBack = [...target.activities.values()].some(
+          (live) => fingerprintOf(selection.targetItemId, live.item, live.cells.keys()) === selection.seen,
+        );
+        results[index] = putBack ? otherMatch(time) : { status: 'same' };
         return;
       }
       // A rename already saved here no longer matches by the old title: the row the sheet showed may.
@@ -247,7 +252,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       const matched = matches.before.get(change.itemId) ?? (renamed === selection.targetItemId ? renamed : undefined);
       const activity = matched === undefined ? undefined : target.activities.get(matched);
       if (!activity) results[index] = left(`No matching activity in ${time}.`);
-      else if (activity.id !== selection.targetItemId) results[index] = left(`The matching activity in ${time} changed. Not applied.`);
+      else if (activity.id !== selection.targetItemId) results[index] = otherMatch(time);
       else ready.push({ index, change, selection, activity });
     });
 
