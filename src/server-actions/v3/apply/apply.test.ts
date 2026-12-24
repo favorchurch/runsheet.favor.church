@@ -638,6 +638,25 @@ describe('applyToTarget', () => {
     expect(store.appended).toEqual([]);
   });
 
+  const TWIN = { ACTIVITYTITLE: '<p>Offering</p>', DURATION: '4', SONGITEMID: '77', PLATFORM: 'Sam Giver', DESCRIPTION: '<p>Buckets</p>' };
+
+  it('answers same for a resent delete while an identical activity that was there all along stays', async () => {
+    fakeRock.addItem(FOUR, 105, 5, TWIN, 'Offering');
+    const selected = await sheet([DELETE]);
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'saved' }]);
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'same' }]);
+    expect(fakeRock.items.has(105)).toBe(true);
+  });
+
+  it('still sees a delete that was put back when an identical activity was there too', async () => {
+    fakeRock.addItem(FOUR, 105, 5, TWIN, 'Offering');
+    const selected = await sheet([DELETE]);
+    fakeRock.items.delete(104);
+    fakeRock.addItem(FOUR, 106, 3, { ...TWIN, SIBLINGKEY: 'sib-4' }, 'Offering');
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'left', reason: 'The matching activity in 4PM changed. Not applied.' }]);
+    expect(fakeRock.writes).toEqual([]);
+  });
+
   it.each([
     ['the store is not configured', () => unconfigureStore()],
     ['the way back cannot be recorded', () => useStore({ failAppend: true })],

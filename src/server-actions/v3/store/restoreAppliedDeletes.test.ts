@@ -350,6 +350,80 @@ describe('restoreAppliedDeletes', () => {
     only('Offering');
   });
 
+  /** 4PM's sermon deleted by an apply, restored, then deleted by a second apply. */
+  async function appliedAwayTwice() {
+    removeFromSource(3);
+    await apply(DELETE_SERMON);
+    const first = point();
+    await restore(first);
+    const middle = only('Sermon').Id;
+    await apply(DELETE_SERMON);
+    return { first, middle, second: point() };
+  }
+
+  it('makes no second copy of an activity that came back, was applied away and came back again', async () => {
+    const { first, middle, second } = await appliedAwayTwice();
+    await restore(second);
+    const copy = only('Sermon').Id;
+    expect(await preview(first)).toEqual({ success: true, comingBack: [], back: { 103: copy, [middle]: copy } });
+    expect(await restore(first)).toEqual({ success: true, restored: 0, failed: [] });
+    expect(only('Sermon').Id).toBe(copy);
+  });
+
+  it('makes one copy when two people restore two versions of the same activity at once', async () => {
+    const { first, second } = await appliedAwayTwice();
+    await Promise.all([restore(first), restore(second)]);
+    only('Sermon');
+  });
+
+  it('gives a half-made copy the values of the version restored next', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const older = newest();
+    await save(104, 'DURATION', '4', '10');
+    await deleteOffering();
+    let crashed = false;
+    fakeRock.patch = async (url, body: any) => {
+      if (body && 'ForeignKey' in body) { crashed = true; throw new Error('Rock is down'); }
+      return originals.patch(url, body);
+    };
+    fakeRock.get = async (url, params) => {
+      if (crashed) throw new Error('Rock is down');
+      return originals.get(url, params);
+    };
+    expect(await restore(older)).toMatchObject({ restored: 0 });
+    Object.assign(fakeRock, originals);
+    expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('4');
+    expect(await restore()).toEqual(restoredOne);
+    expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('10');
+  });
+
+  it('does not take a row made before the apply, under the same sibling key, for the restored copy', async () => {
+    await save(101, 'DURATION', '5', '6');
+    store.log.push({ ...store.log[0], id: 999, item_id: 105, field_key: 'activity', before_value: null, after_value: 'Notices' });
+    await deleteOffering();
+    fakeRock.addItem(FOUR, 105, 5, { ACTIVITYTITLE: '<p>Notices</p>', SIBLINGKEY: 'sib-4' }, 'Notices');
+    expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+  });
+
+  it('judges a lost delete by the latest apply that listed the activity', async () => {
+    removeFromSource(3);
+    refuseDelete(103);
+    await apply(DELETE_SERMON);
+    Object.assign(fakeRock, originals);
+    store.faults.append = (entries) => entries.some((e) => e.field_key === 'activity');
+    await apply(DELETE_SERMON);
+    delete store.faults.append;
+    expect(await preview()).toMatchObject({ comingBack: [103] });
+  });
+
+  it('counts a creation logged only as a title as made after the version', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const before = newest();
+    store.log.push({ ...store.log[0], id: 999, revision: before + 1, item_id: 104, field_key: 'ACTIVITYTITLE', before_value: null, after_value: '<p>Offering</p>' });
+    await deleteOffering();
+    expect(await preview(before)).toEqual({ success: true, comingBack: [], back: {} });
+  });
+
   it('says which activity did not come back', async () => {
     removeFromSource(3);
     await apply(DELETE_OFFERING, DELETE_SERMON);

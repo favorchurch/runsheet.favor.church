@@ -7,7 +7,7 @@ import { canonicalFieldKey, normalizeDuration } from '@/lib/v3/plan';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot } from '@/lib/v3/plan/types';
 import { buildV3StoreNames } from '@/lib/v3/store/config';
 import type { V3ApplyPointSnapshot, V3ChangeEntryInput, V3ChangeLogEntry, V3StoreConfig } from '@/lib/v3/store/types';
-import { canRecreate } from '@/server-actions/v3/apply/restorable';
+import { canRecreate, restoredFrom, restoreKey } from '@/server-actions/v3/apply/restorable';
 import { postgrestRequest } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
 import { opMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
@@ -22,6 +22,8 @@ export interface AppliedDelete {
   snapshot: ActivitySnapshot;
   /** The activity as deleted. */
   deleted: ActivitySnapshot;
+  /** Every id this activity has had, oldest first: its own, and those of its restored copies. */
+  family: number[];
 }
 
 export interface FoundAppliedDeletes {
@@ -73,13 +75,42 @@ async function readListings(config: V3StoreConfig, channelId: number, points: V3
  */
 function deletedByApply(listings: Listing[], mine: V3ChangeLogEntry[], revision: number): Listing | undefined {
   if (mine.some((e) => e.fieldKey === 'activity' && e.afterValue === null)) {
-    const link = mine.find((e) => e.fieldKey === APPLY_DELETE_FIELD_KEY);
+    const link = mine.find((e) => e.fieldKey === APPLY_DELETE_FIELD_KEY && e.afterValue !== null);
     if (!link || link.revision <= revision) return undefined;
     return listings.find((l) => l.point.revision === Number(link.afterValue));
   }
   // A delete whose log write was lost leaves no entry, and nothing can be saved on the activity after it.
   const listing = listings.at(-1);
   return listing && listing.point.revision >= revision && !mine.some((e) => e.revision > listing.point.revision) ? listing : undefined;
+}
+
+/** Whether a row is this activity: under an id it has had, or recreated from one. */
+export function isCopyOf(row: RockItem, family: number[], channelId: number): boolean {
+  const from = restoredFrom(row, channelId);
+  return family.includes(row.Id) || (from !== null && family.includes(from));
+}
+
+/** A row this same request began and did not finish: asking again finishes it. */
+export function isHalfMade(row: RockItem, marker: string): boolean {
+  const key = marker.slice(marker.indexOf(':'));
+  return row.ForeignKey !== marker && Boolean(row.ForeignKey?.endsWith(key));
+}
+
+/** Every id each activity has had, from the copies restores made: those still there and those applied away. */
+function families(entries: V3ChangeLogEntry[], rows: RockItem[], channelId: number): (itemId: number) => number[] {
+  const known = new Map<number, Set<number>>();
+  const join = (copy: number, from: number) => {
+    const family = new Set([...(known.get(from) ?? [from]), ...(known.get(copy) ?? [copy])]);
+    for (const id of family) known.set(id, family);
+  };
+  for (const { fieldKey, itemId, beforeValue } of entries) {
+    if (fieldKey === APPLY_DELETE_FIELD_KEY && itemId !== null && beforeValue !== null) join(itemId, Number(beforeValue));
+  }
+  for (const row of rows) {
+    const from = restoredFrom(row, channelId);
+    if (from !== null) join(row.Id, from);
+  }
+  return (itemId) => [...(known.get(itemId) ?? [itemId])].sort((a, b) => a - b);
 }
 
 /** Added after the version, so it was never part of it. */
@@ -122,7 +153,7 @@ function fieldValues({ title, durationMinutes, songItemId, attributeValues }: Ac
  * The change-log entries for the values a recreated activity does not share with the one deleted.
  * Without them, restoring a later version would not know what the new activity held before.
  */
-export function changedSinceDelete({ deleted, snapshot }: AppliedDelete, newId: number): V3ChangeEntryInput[] {
+export function changedSinceDelete({ deleted, snapshot }: Pick<AppliedDelete, 'deleted' | 'snapshot'>, newId: number): V3ChangeEntryInput[] {
   const was = fieldValues(deleted);
   const now = fieldValues(snapshot);
   const itemLabel = htmlToPlainText(snapshot.title);
@@ -133,12 +164,20 @@ export function changedSinceDelete({ deleted, snapshot }: AppliedDelete, newId: 
 
 /**
  * The row that already stands in for a deleted activity: the one an earlier restore of this delete
- * made, or one with its sibling key made since the apply (a restore of a later copy, or Undo).
+ * made, any other copy of it, or one with its sibling key made since the apply (Undo).
  */
-function standIn(rows: RockItem[], entries: V3ChangeLogEntry[], marker: string, { point, activity }: Listing): RockItem | undefined {
+function standIn(
+  rows: RockItem[],
+  entries: V3ChangeLogEntry[],
+  marker: string,
+  family: number[],
+  channelId: number,
+  { point, activity }: Listing,
+): RockItem | undefined {
   const siblingKey = activity.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY];
   return (
     rows.find((row) => row.ForeignKey === marker) ??
+    rows.find((row) => isCopyOf(row, family, channelId) && !isHalfMade(row, marker)) ??
     rows.find(
       (row) =>
         Boolean(siblingKey) &&
@@ -160,6 +199,7 @@ export async function findAppliedDeletes(config: V3StoreConfig, channelId: numbe
   ]);
   const live = new Set(rows.map((row) => row.Id));
   const values = [...valuesAtVersion(entries, revision).values()];
+  const familyOf = families(entries, rows, channelId);
 
   const gone: Array<AppliedDelete & { point: number }> = [];
   const back: Record<number, number> = {};
@@ -169,14 +209,16 @@ export async function findAppliedDeletes(config: V3StoreConfig, channelId: numbe
     const listing = deletedByApply(listed, mine, revision);
     if (!listing || madeAfter(mine, revision)) continue;
     const point = listing.point.revision;
-    const marker = opMarker(`ap-${channelId}-${point}-${itemId}`);
-    const remade = standIn(rows, entries, marker, listing);
+    const marker = opMarker(restoreKey(channelId, point, itemId));
+    const family = familyOf(itemId);
+    const remade = standIn(rows, entries, marker, family, channelId, listing);
     if (remade) {
-      back[itemId] = remade.Id;
+      // The other copies it has had are gone too, and their changes belong to the one there now.
+      for (const id of family) if (!live.has(id)) back[id] = remade.Id;
       continue;
     }
     const { itemId: _old, ...deleted } = listing.activity;
-    gone.push({ itemId, marker, point, deleted, snapshot: withValues(deleted, values.filter((v) => v.itemId === itemId)) });
+    gone.push({ itemId, marker, point, family, deleted, snapshot: withValues(deleted, values.filter((v) => v.itemId === itemId)) });
   }
   // The latest apply is undone first: its deletes may be what an earlier one's activities sit below.
   gone.sort((a, b) => b.point - a.point || a.snapshot.position - b.snapshot.position);

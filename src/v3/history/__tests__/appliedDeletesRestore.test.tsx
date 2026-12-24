@@ -176,6 +176,27 @@ describe('restoring with deleted activities', () => {
     expect(onRestored).toHaveBeenCalled();
   });
 
+  const conflict = async (): Promise<SaveFieldResult> => ({ status: 'conflict', itemId: ACT.sermon, field: 'DURATION', theirs: '50', by: null });
+
+  it('still recreates when a field changed again, and says both', async () => {
+    const { client } = setup({ saveField: conflict });
+    await press();
+    expect(
+      await screen.findByText('Restored 0 of 1 fields. 1 changed again while restoring and were left as they are. 1 deleted activity came back.'),
+    ).toBeInTheDocument();
+    expect(client.restoreAppliedDeletes).toHaveBeenCalledWith(plan.channelId, 1);
+  });
+
+  it('says a field changed again and an activity did not come back', async () => {
+    setup({ saveField: conflict, restore: async () => ({ success: true, restored: 0, failed: [{ title: 'Offering', error: 'Rock could not be reached.' }] }) });
+    await press();
+    expect(
+      await screen.findByText(
+        '0 of 1 field was restored. 1 changed again while restoring and were left as they are. “Offering” did not come back: Rock could not be reached.',
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('does not try the activities after a field write failed, and says they did not come back', async () => {
     const { client } = setup({ saveField: async () => ({ status: 'failed', reason: 'unauthorized', error: 'No access.' }) });
     await press();

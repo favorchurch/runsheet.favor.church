@@ -2,6 +2,7 @@
 
 import { readableValue } from '@/lib/v3/apply/fit';
 import {
+  APPLY_DELETE_FIELD_KEY,
   APPLY_POINT_FIELD_KEY,
   type ApplyChange,
   type ApplyOutcome,
@@ -28,8 +29,8 @@ import {
   snapshotOf,
   type PlanWriteContext,
 } from '@/server-actions/v3/plan/operations';
-import { fingerprintOf, gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
-import { canPutBack, canRecreate } from './restorable';
+import { fingerprintOf, gateApplyPair, NOT_A_TARGET, parseDeleteSeen, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { canPutBack, canRecreate, restoredFrom } from './restorable';
 import { ApplyToTargetSchema } from './schemas';
 
 const log = serverLog('v3Apply');
@@ -82,15 +83,25 @@ async function heldByPresence(run: Run, itemId: number): Promise<Result | null> 
   }
 }
 
-async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snapshot: V3ApplyPointSnapshot): Promise<number | null> {
+async function recordApplyPoint(
+  ctx: PlanWriteContext,
+  sourceTime: string,
+  snapshot: V3ApplyPointSnapshot,
+  deleting: readonly LiveActivity[],
+): Promise<number | null> {
   const config = getV3StoreConfig();
   if (!config) return null;
   const summary = `Before changes from ${sourceTime}`;
+  // A restored copy loses its name with its row, so which activity it was is kept here.
+  const copies = deleting.flatMap(({ id, item }) => {
+    const from = restoredFrom(item, ctx.channelId);
+    return from === null ? [] : [{ itemId: id, fieldKey: APPLY_DELETE_FIELD_KEY, beforeValue: String(from), summary }];
+  });
   try {
     const { revision } = await appendChannelChanges(config, {
       channelId: ctx.channelId,
       actor: ctx.actor,
-      entries: [{ itemId: null, fieldKey: APPLY_POINT_FIELD_KEY, summary }],
+      entries: [{ itemId: null, fieldKey: APPLY_POINT_FIELD_KEY, summary }, ...copies],
       snapshot,
       snapshotSummary: summary,
     });
@@ -199,7 +210,7 @@ async function deleteUnchanged(run: Run, selection: ApplySelection, activity: Li
     }
     const now = (await readLiveTarget(run.ctx.channelId)).activities.get(activity.id);
     if (!now) return { status: 'same' };
-    if (now.fingerprint !== selection.seen) return changed(run);
+    if (now.fingerprint !== parseDeleteSeen(selection.seen).fingerprint) return changed(run);
     const stillPresent = await heldByPresence(run, activity.id);
     if (stillPresent) return stillPresent;
     const point = await run.ensurePoint();
@@ -244,8 +255,9 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       // again could land on another activity with the same title. One holding exactly what was read was put
       // back, as by Undo, so the delete is not done.
       if (change.kind === 'delete' && !target.rows.some((row) => row.Id === selection.targetItemId)) {
+        const { fingerprint, twins } = parseDeleteSeen(selection.seen);
         const putBack = [...target.activities.values()].some(
-          (live) => fingerprintOf(selection.targetItemId, live.item, live.cells.keys()) === selection.seen,
+          (live) => !twins.has(live.id) && fingerprintOf(selection.targetItemId, live.item, live.cells.keys()) === fingerprint,
         );
         results[index] = putBack ? otherMatch(time) : { status: 'same' };
         return;
@@ -264,7 +276,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
     const snapshot: V3ApplyPointSnapshot = { activities: [] };
     const deletable: Ready[] = [];
     for (const item of deletes) {
-      if (item.activity.fingerprint !== item.selection.seen) {
+      if (item.activity.fingerprint !== parseDeleteSeen(item.selection.seen).fingerprint) {
         results[item.index] = left(`This changed in ${time} since you looked. Not deleted.`);
         continue;
       }
@@ -282,7 +294,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
     const run: Run = {
       ctx: pair.ctx,
       time,
-      ensurePoint: () => (point ??= recordApplyPoint(pair.ctx, sourceTime, snapshot)),
+      ensurePoint: () => (point ??= recordApplyPoint(pair.ctx, sourceTime, snapshot, deletable.map((item) => item.activity))),
     };
     const fields = ready.filter((item) => item.change.kind === 'field');
     // Deletes go first; a row being deleted takes no field writes, which would change what was read.

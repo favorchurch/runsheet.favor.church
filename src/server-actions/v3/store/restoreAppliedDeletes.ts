@@ -5,10 +5,19 @@ import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
-import { gateEdit, recordPlanChanges, runRestoreActivity, type PlanWriteContext } from '@/server-actions/v3/plan/operations';
+import {
+  gateEdit,
+  readChannelRows,
+  recordPlanChanges,
+  runRestoreActivity,
+  runSaveField,
+  snapshotOf,
+  type PlanWriteContext,
+} from '@/server-actions/v3/plan/operations';
+import type { ActivitySnapshot } from '@/lib/v3/plan/types';
 import { ChannelIdSchema } from '@/server-actions/v3/plan/schemas';
 import type { PreviewAppliedDeletesResult, RestoreAppliedDeletesResult } from '@/v3/history/types';
-import { changedSinceDelete, findAppliedDeletes, type AppliedDelete } from './appliedDeletes';
+import { changedSinceDelete, findAppliedDeletes, isCopyOf, isHalfMade, type AppliedDelete } from './appliedDeletes';
 
 const log = serverLog('v3AppliedDeletes');
 
@@ -40,18 +49,44 @@ export async function previewAppliedDeletes(input: Input): Promise<PreviewApplie
 }
 
 /**
+ * A copy an earlier attempt left half made keeps what that attempt saved, which may be another
+ * version's values: this writes the chosen version's over them. Why it could not, or null.
+ */
+async function overwrite(ctx: PlanWriteContext, itemId: number, held: ActivitySnapshot, wanted: ActivitySnapshot): Promise<string | null> {
+  for (const { fieldKey, beforeValue, afterValue } of changedSinceDelete({ deleted: held, snapshot: wanted }, itemId)) {
+    const saved = await runSaveField(ctx, { itemId, field: fieldKey, baseValue: beforeValue ?? '', value: afterValue ?? '' });
+    // A conflict is an edit made just now: it is left, as Restore leaves any field.
+    if (saved.status === 'failed') return saved.error;
+  }
+  return null;
+}
+
+/**
  * Recreates one activity while holding its lock, so two people restoring at once make one: the second
- * finds the first one's marker. The new id, or why it did not come back.
+ * finds the first one's copy. The new id, or why it did not come back.
  */
 async function remake(ctx: PlanWriteContext, item: AppliedDelete, afterItemId: number | null): Promise<{ itemId: number } | { error: string }> {
-  const release = await acquireFieldLock(ctx.channelId, item.itemId, 'apply-restore');
+  // One lock for the activity, whichever of its copies a caller is recreating.
+  const release = await acquireFieldLock(ctx.channelId, item.family[0], 'apply-restore');
   if (!release) return { error: 'Someone else is restoring it.' };
   try {
+    const rows = await readChannelRows(ctx.channelId);
+    // Another version may have been restored since this call looked for what was gone.
+    const there = rows.find((row) => isCopyOf(row, item.family, ctx.channelId) && !isHalfMade(row, item.marker));
+    if (there) return { itemId: there.Id };
+    const halfMade = rows.some((row) => isHalfMade(row, item.marker));
     const result = await runRestoreActivity(ctx, { ...item.snapshot, afterItemId }, item.marker);
     if (result.status !== 'saved') return { error: result.error };
+    let held = item.snapshot;
+    if (halfMade) {
+      const now = await readChannelRows(ctx.channelId);
+      const row = now.find((r) => r.Id === result.itemId);
+      if (row) held = snapshotOf(row, now);
+    }
     // Only the call that logged the activity logs its values, so a replayed request adds nothing.
-    if (result.history.recorded) await recordPlanChanges(ctx, changedSinceDelete(item, result.itemId));
-    return { itemId: result.itemId };
+    if (result.history.recorded) await recordPlanChanges(ctx, changedSinceDelete({ ...item, snapshot: held }, result.itemId));
+    const error = await overwrite(ctx, result.itemId, held, item.snapshot);
+    return error ? { error } : { itemId: result.itemId };
   } catch (error) {
     log.warn('Recreating a deleted activity failed:', error instanceof Error ? error.message : error);
     return { error: 'Rock could not be reached.' };

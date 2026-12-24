@@ -87,6 +87,22 @@ export function fingerprintOf(itemId: number, item: RockItem, keys: Iterable<str
     .digest('hex');
 }
 
+/**
+ * What the sheet holds for a delete: the activity's fingerprint, then the ids of any others that held
+ * exactly the same, so one of those is not later taken for this activity put back.
+ */
+export function deleteSeen(activity: LiveActivity, activities: LiveTarget['activities']): string {
+  const twins = [...activities.values()]
+    .filter((other) => other.id !== activity.id && fingerprintOf(activity.id, other.item, other.cells.keys()) === activity.fingerprint)
+    .map((other) => other.id);
+  return twins.length > 0 ? `${activity.fingerprint}~${twins.join(',')}` : activity.fingerprint;
+}
+
+export function parseDeleteSeen(seen: string): { fingerprint: string; twins: Set<number> } {
+  const [fingerprint, twins = ''] = seen.split('~');
+  return { fingerprint, twins: new Set(twins.split(',').filter(Boolean).map(Number)) };
+}
+
 export interface LiveTarget {
   columns: PlanColumn[];
   activities: Map<number, LiveActivity>;

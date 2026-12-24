@@ -23,3 +23,14 @@ export function canRecreate({ title, durationMinutes, attributeValues }: Activit
     !Object.values(attributeValues).some((value) => findDisallowedMarkup(value))
   );
 }
+
+/** Names the request that recreates an activity an apply deleted; the row it makes keeps it. */
+export function restoreKey(channelId: number, point: number, itemId: number): string {
+  return `ap-${channelId}-${point}-${itemId}`;
+}
+
+/** The activity that a row, whole or half made, was recreated from by a restore, or null. */
+export function restoredFrom({ ForeignKey }: { ForeignKey?: string | null }, channelId: number): number | null {
+  const match = /:ap-(\d+)-\d+-(\d+)$/.exec(ForeignKey ?? '');
+  return match && Number(match[1]) === channelId ? Number(match[2]) : null;
+}
