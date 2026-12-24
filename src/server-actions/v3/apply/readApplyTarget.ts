@@ -1,11 +1,10 @@
 'use server';
 
 import { fieldFit, readableValue } from '@/lib/v3/apply/fit';
-import { matchApplyRows } from '@/lib/v3/apply/match';
 import type { ApplyChange, ApplyFit, ReadApplyTargetInput, ReadApplyTargetResult } from '@/lib/v3/apply/types';
 import { serverLog } from '@/lib/serverLog';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
-import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readSourceRows, refusal, type LiveTarget } from './liveService';
+import { gateApplyPair, NOT_A_TARGET, readPair, refusal, type LiveTarget } from './liveService';
 import { ReadApplyTargetSchema } from './schemas';
 
 const log = serverLog('v3Apply');
@@ -30,8 +29,7 @@ export async function readApplyTarget(input: ReadApplyTargetInput): Promise<Read
   try {
     const pair = await gateApplyPair(sourceChannelId, targetChannelId);
     if (!pair) return { success: false, error: NOT_A_TARGET };
-    const [sourceRows, target] = await Promise.all([readSourceRows(sourceChannelId), readLiveTarget(targetChannelId)]);
-    const matches = matchApplyRows(sourceRows, targetChannelId, [...target.activities.values()], changes);
+    const { sourceRows, target, matches } = await readPair(sourceChannelId, targetChannelId, changes);
     return {
       success: true,
       fits: changes.map((change) => {

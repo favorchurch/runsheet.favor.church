@@ -1,7 +1,6 @@
 'use server';
 
 import { readableValue } from '@/lib/v3/apply/fit';
-import { matchApplyRows } from '@/lib/v3/apply/match';
 import {
   APPLY_POINT_FIELD_KEY,
   type ApplyChange,
@@ -29,7 +28,7 @@ import {
   snapshotOf,
   type PlanWriteContext,
 } from '@/server-actions/v3/plan/operations';
-import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readSourceRows, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
 import { ApplyToTargetSchema } from './schemas';
 
 const log = serverLog('v3Apply');
@@ -43,8 +42,6 @@ interface Run {
   time: string;
   /** Records the way back before the first write. False when it cannot: then nothing is written. */
   ensurePoint: () => Promise<boolean>;
-  /** Set once the caller may no longer edit: nothing more is tried. */
-  stopped?: string;
 }
 
 /** A selected change that has an activity to land on. */
@@ -155,7 +152,6 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
     return changed(run, readableValue(cell.kind, theirs ?? saved.theirs));
   }
   if (saved && saved.reason !== 'rock-error') {
-    if (saved.reason === 'unauthorized') run.stopped = saved.error;
     return left(saved.reason === 'not-found' ? `This activity was deleted in ${run.time}.` : saved.error);
   }
   return confirmField(run, activity, key, cell, change.after, saved?.error === FIELD_BUSY_ERROR);
@@ -170,10 +166,7 @@ async function removeActivity(run: Run, activity: LiveActivity, checkLocks: () =
     log.warn('Applying a delete did not answer:', reasonOf(error));
   }
   if (deleted?.status === 'saved') return { status: 'saved' };
-  if (deleted && deleted.reason !== 'rock-error') {
-    if (deleted.reason === 'unauthorized') run.stopped = deleted.error;
-    return left(deleted.error);
-  }
+  if (deleted && deleted.reason !== 'rock-error') return left(deleted.error);
   let rows;
   try {
     rows = await readChannelRows(run.ctx.channelId);
@@ -201,7 +194,7 @@ async function deleteUnchanged(run: Run, selection: ApplySelection, activity: Li
       locks.push(lock);
     }
     const now = (await readLiveTarget(run.ctx.channelId)).activities.get(activity.id);
-    if (!now) return left(`This activity was already deleted in ${run.time}.`);
+    if (!now) return { status: 'same' };
     if (now.fingerprint !== selection.seen) return changed(run);
     const stillPresent = await heldByPresence(run, activity.id);
     if (stillPresent) return stillPresent;
@@ -229,8 +222,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
   try {
     const pair = await gateApplyPair(sourceChannelId, targetChannelId);
     if (!pair) return { success: false, error: NOT_A_TARGET };
-    const [sourceRows, target] = await Promise.all([readSourceRows(sourceChannelId), readLiveTarget(targetChannelId)]);
-    const matches = matchApplyRows(sourceRows, targetChannelId, [...target.activities.values()], changes);
+    const { sourceRows, target, matches } = await readPair(sourceChannelId, targetChannelId, changes);
     const time = extractChannelTime(pair.target.name) || 'that service';
 
     const results: Result[] = [];
@@ -241,6 +233,12 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       const reason = refusal(change, target.columns, sourceRows);
       if (reason) {
         results[index] = left(reason);
+        return;
+      }
+      // The activity the sheet showed is gone already, as after a delete whose answer was lost. Matching
+      // again could land on another activity with the same title.
+      if (change.kind === 'delete' && !target.rows.some((row) => row.Id === selection.targetItemId)) {
+        results[index] = { status: 'same' };
         return;
       }
       // A rename already saved here no longer matches by the old title: the row the sheet showed may.
@@ -280,10 +278,6 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
     const fields = ready.filter((item) => item.change.kind === 'field');
     // Deletes go first; a row being deleted takes no field writes, which would change what was read.
     for (const { index, change, selection, activity } of [...deletable, ...fields]) {
-      if (run.stopped) {
-        results[index] = left(run.stopped);
-        continue;
-      }
       try {
         if (change.kind === 'delete') results[index] = await deleteUnchanged(run, selection, activity);
         else if (deleted.has(change.itemId)) results[index] = left('This activity is being deleted, so it was not edited.');

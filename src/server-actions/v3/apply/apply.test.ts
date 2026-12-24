@@ -49,7 +49,7 @@ function seed() {
   fakeRock.addChannel(KIDS, `MNL Kids // ${DAY} // 9AM`);
   fakeRock.addChannel(NEXT_WEEK, 'MNL Service // August 23, 2026 // 4PM');
   fakeRock.addChannel(GROW, `MNL Grow // ${DAY} // 7PM`);
-  fakeRock.addChannel(TEMPLATE, 'MNL // Runsheet Master Template');
+  fakeRock.addChannel(TEMPLATE, `MNL // ${DAY} // Runsheet Master Template`);
   fakeRock.setValue(1, 'AUDIO', '<p>Mics off</p>');
   fakeRock.setValue(2, 'ACTIVITYTITLE', '<p>Praise</p>');
   fakeRock.items.get(2)!.Title = 'Praise';
@@ -149,6 +149,14 @@ describe('listApplyTargets', () => {
     expect(await list(source)).toEqual({ success: true, targets: [] });
   });
 
+  it('judges a listed service again by its live name', async () => {
+    const { fetchAllRunsheetChannels } = jest.requireMock<any>('@/server-actions/v3/internal/runsheetChannelList');
+    const stale = [...fakeRock.channels.values()].map((c) => (c.Id === NEXT_WEEK ? { ...c, Name: `MNL Service // ${DAY} // 6PM` } : c));
+    fetchAllRunsheetChannels.mockResolvedValueOnce(stale);
+    const result = await list();
+    expect(result.success && result.targets.map((t) => t.channelId)).toEqual([ELEVEN, FOUR]);
+  });
+
   it.each([['a viewer', viewerSession()], ['another campus', editorSession('BNE')]])('refuses %s', async (_label, session) => {
     mockSession.mockResolvedValue(session);
     expect(await list()).toMatchObject({ success: false });
@@ -182,9 +190,18 @@ describe('a crafted target writes nothing', () => {
     expect(fakeRock.writes).toEqual([]);
   });
 
-  it('refuses a selection that names no listed change', async () => {
-    const result = await applyToTarget({ sourceChannelId: NINE, targetChannelId: FOUR, changes: [AUDIO], selected: [{ id: 'other', targetItemId: 101, seen: '' }] });
+  const pick = { id: 'audio', targetItemId: 101, seen: '<p>Mics on</p>' };
+  const twice = (field: string, id: string): ApplyChange => ({ id, kind: 'field', itemId: 3, field, before: '35', after: '40' });
+  it.each([
+    ['a selection that names no listed change', [AUDIO], [{ ...pick, id: 'other' }]],
+    ['one change id twice', [AUDIO, { ...RENAME, id: 'audio' }], [pick]],
+    ['one field twice under two spellings', [twice('duration', 'a'), twice('DURATION', 'b')], [{ ...pick, id: 'a' }]],
+    ['one selection twice', [AUDIO], [pick, pick]],
+    ['more changes than one call takes', Array.from({ length: 201 }, (_, i) => ({ ...AUDIO, id: String(i), itemId: i + 1 })), [{ ...pick, id: '0' }]],
+  ])('refuses %s', async (_label, changes, selected) => {
+    const result = await applyToTarget({ sourceChannelId: NINE, targetChannelId: FOUR, changes, selected });
     expect(result).toEqual({ success: false, error: 'Invalid changes.' });
+    expect(fakeRock.writes).toEqual([]);
   });
 });
 
@@ -215,6 +232,36 @@ describe('readApplyTarget', () => {
     expect(await read([RENAME])).toEqual([{ id: 'rename', fit: 'missing' }]);
   });
 
+  it.each([
+    ['resolves', 'Sam Speaker'],
+    ['does not resolve', 'Unknown person'],
+  ])('never shows a stored person key that %s, and still writes over it', async (label, shown) => {
+    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    fakeRock.setValue(101, 'PLATFORM', guid);
+    if (label === 'resolves') {
+      fakeRock.get = async (url, params) =>
+        url === '/AttributeValues' && String(params?.$filter).startsWith('Value eq')
+          ? [{ Value: guid, PersistedTextValue: 'Sam Speaker' }]
+          : originals.get(url, params);
+    }
+    const change: ApplyChange = { id: 'who', kind: 'field', itemId: 1, field: 'PLATFORM', before: 'Jo', after: 'Alex' };
+    const [fit] = await read([change]);
+    expect(fit).toEqual({ id: 'who', fit: 'replace', targetItemId: 101, seen: shown, current: shown });
+    expect(await apply(selectionOf([fit]), [change])).toEqual([{ id: 'who', status: 'saved' }]);
+    expect(fakeRock.value(101, 'PLATFORM')).toBe('Alex');
+  });
+
+  it('names the person, not the key, when a person cell changes during the save', async () => {
+    const change: ApplyChange = { id: 'who', kind: 'field', itemId: 1, field: 'PLATFORM', before: '', after: 'Alex' };
+    const selected = await sheet([change]);
+    const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    fakeRock.get = async (url, params) => {
+      if (isItemRead(url, params, 101)) fakeRock.setValue(101, 'PLATFORM', guid);
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, [change])).toMatchObject([{ status: 'left', current: 'Unknown person' }]);
+  });
+
   it('shows names for a person cell stored as keys', async () => {
     const guid = '0f8fad5b-d9cb-469f-a165-70867728950e';
     fakeRock.setValue(101, 'PLATFORM', guid, 'Sam Speaker');
@@ -233,8 +280,13 @@ describe('readApplyTarget', () => {
     ['a duration that is not one', 'DURATION', 'soon'],
   ])('refuses %s, on the read and on the write', async (_label, field, after) => {
     const change: ApplyChange = { id: 'bad', kind: 'field', itemId: 1, field, before: '', after };
-    expect((await read([change]))[0]).toMatchObject({ fit: 'refused' });
-    expect(await apply([{ id: 'bad', targetItemId: 101, seen: '' }], [change])).toMatchObject([{ status: 'left' }]);
+    const [fit] = await read([change]);
+    expect(fit).toMatchObject({ fit: 'refused' });
+    // What the target holds now, so only the refusal can stop the write.
+    const seen = { AUDIO: '<p>Mics on</p>', DURATION: '5' }[field] ?? '';
+    expect(await apply([{ id: 'bad', targetItemId: 101, seen }], [change])).toEqual([
+      { id: 'bad', status: 'left', reason: (fit as { reason: string }).reason },
+    ]);
     expect(fakeRock.writes).toEqual([]);
     expect(store.appended).toEqual([]);
   });
@@ -355,8 +407,31 @@ describe('applyToTarget', () => {
 
   it('does not write the edits of an activity it is deleting', async () => {
     const edit: ApplyChange = { id: 'last', kind: 'field', itemId: 4, field: 'AUDIO', before: '', after: '<p>Off</p>' };
-    expect(await apply(await sheet([edit, DELETE]), [edit, DELETE])).toMatchObject([{ status: 'left' }, { status: 'saved' }]);
+    expect(await apply(await sheet([edit, DELETE]), [edit, DELETE])).toEqual([
+      { id: 'last', status: 'left', reason: 'This activity is being deleted, so it was not edited.' },
+      { id: 'delete', status: 'saved' },
+    ]);
     expect(fakeRock.dataWrites().map((w) => w.method)).toEqual(['DELETE']);
+  });
+
+  it('does not write the edits of an activity whose delete was left', async () => {
+    const edit: ApplyChange = { id: 'last', kind: 'field', itemId: 4, field: 'AUDIO', before: '', after: '<p>Off</p>' };
+    const selected = await sheet([edit, DELETE]);
+    fakeRock.setValue(104, 'DESCRIPTION', '<p>Envelopes</p>');
+    expect((await apply(selected, [edit, DELETE])).map((o) => o.status)).toEqual(['left', 'left']);
+    expect(fakeRock.writes).toEqual([]);
+  });
+
+  it('answers same for a delete sent again, without touching another activity of that title', async () => {
+    fakeRock.addItem(FOUR, 105, 5, { ACTIVITYTITLE: '<p>Offering</p>' }, 'Offering');
+    const selected = await sheet([DELETE]);
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'saved' }]);
+    fakeRock.writes = [];
+    const recorded = store.appended.length;
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'same' }]);
+    expect(fakeRock.items.has(105)).toBe(true);
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toHaveLength(recorded);
   });
 
   it.each([
@@ -474,12 +549,110 @@ describe('a co-editor', () => {
   });
 });
 
+/** Fails or answers the presence read with these rows, and leaves the rest of the store as it was. */
+function presenceAnswers(status: number, rows: unknown[] = []) {
+  const storeFetch = global.fetch;
+  global.fetch = (async (url: string, init?: RequestInit) =>
+    String(url).includes('presence')
+      ? ({ ok: status === 200, status, text: async () => JSON.stringify(rows) } as Response)
+      : storeFetch(url, init)) as typeof fetch;
+}
+
+describe('presence', () => {
+  it('writes nothing when who is editing cannot be read', async () => {
+    const selected = await sheet();
+    presenceAnswers(500);
+    const outcomes = await apply(selected);
+    expect(outcomes.map((o) => o.status === 'left' && o.reason)).toEqual(Array(3).fill('Could not check who is editing in 4PM. Not applied.'));
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toEqual([]);
+  });
+
+  it('does not count someone who is only viewing', async () => {
+    const selected = await sheet([AUDIO]);
+    const now = new Date();
+    presenceAnswers(200, [{
+      channel_id: FOUR, person_id: 900, display_name: 'Bea Cruz', mode: 'viewing', editing_item_id: 101,
+      last_heartbeat_at: now.toISOString(), expires_at: new Date(now.getTime() + 45_000).toISOString(),
+    }]);
+    expect(await apply(selected, [AUDIO])).toEqual([{ id: 'audio', status: 'saved' }]);
+  });
+});
+
+/** Lets every lock held so far run out, as a stalled instance's would. */
+function expireLocks() {
+  const later = Date.now() + 61_000;
+  jest.spyOn(Date, 'now').mockReturnValue(later);
+}
+
+describe('locks during a write', () => {
+  it('holds every lock of the activity while it is deleted', async () => {
+    const selected = await sheet([DELETE]);
+    const free: unknown[] = [];
+    fakeRock.del = async (url) => {
+      for (const key of ['ACTIVITYTITLE', 'AUDIO']) free.push(await acquireFieldLock(FOUR, 104, key));
+      await originals.del(url);
+    };
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'saved' }]);
+    expect(free).toEqual([null, null]);
+  }, 15_000);
+
+  it('deletes nothing when a lock ran out before the delete', async () => {
+    const selected = await sheet([DELETE]);
+    let reads = 0;
+    fakeRock.get = async (url, params) => {
+      if (url === '/ContentChannelItems' && params?.$filter === `ContentChannelId eq ${FOUR}` && params.$top && ++reads === 2) expireLocks();
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'left', reason: 'Someone is editing this in 4PM. Not applied.' }]);
+    expect(fakeRock.writes).toEqual([]);
+  });
+
+  it('deletes nothing when a lock runs out while the save is preparing the delete', async () => {
+    const selected = await sheet([DELETE]);
+    fakeRock.get = async (url, params) => {
+      // The ownership read the bulk save makes just before it deletes.
+      if (url === '/ContentChannelItems' && params?.$select === 'Id') expireLocks();
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, [DELETE])).toMatchObject([{ status: 'left' }]);
+    expect(fakeRock.items.has(104)).toBe(true);
+    expect(fakeRock.writes).toEqual([]);
+  });
+
+  it('says someone is editing when a field lock is taken just before the save', async () => {
+    const selected = await sheet([AUDIO]);
+    const storeFetch = global.fetch;
+    let taken: Awaited<ReturnType<typeof acquireFieldLock>> = null;
+    // Recording the way back is the last step before the save.
+    global.fetch = (async (url: string, init?: RequestInit) => {
+      if (String(url).includes('/rpc/')) taken = await acquireFieldLock(FOUR, 101, 'AUDIO');
+      return storeFetch(url, init);
+    }) as typeof fetch;
+    expect(await apply(selected, [AUDIO])).toEqual([{ id: 'audio', status: 'left', reason: 'Someone is editing this in 4PM. Not applied.' }]);
+    expect(fakeRock.writes).toEqual([]);
+    await taken!();
+  }, 15_000);
+
+  it('records once when the lock runs out after a confirmed write and the read-back fails', async () => {
+    const selected = await sheet([AUDIO]);
+    let lost = false;
+    let failed = false;
+    fakeRock.patch = async (url, body) => { await originals.patch(url, body); expireLocks(); lost = true; };
+    fakeRock.get = async (url, params) => {
+      if (lost && !failed && isItemRead(url, params, 101)) { failed = true; throw new Error('timed out'); }
+      return originals.get(url, params);
+    };
+    expect(await apply(selected, [AUDIO])).toEqual([{ id: 'audio', status: 'saved' }]);
+    expect(entries().map((e) => e.field_key)).toEqual(['apply-point', 'AUDIO']);
+  });
+});
+
 describe('a Rock error', () => {
   it('reports what was saved and what is left, and a retry writes no saved change twice', async () => {
     const detail: ApplyChange = { id: 'detail', kind: 'field', itemId: 3, field: 'DESCRIPTION', before: '', after: '<p>Series 4</p>' };
     const changes = [AUDIO, detail, DELETE];
     const selected = await sheet(changes);
-    fakeRock.patch = async () => { throw new Error('Rock is down'); };
     fakeRock.patch = async (url, body) => {
       if (url.startsWith('/AttributeValues/')) throw new Error('Rock is down');
       await originals.patch(url, body);

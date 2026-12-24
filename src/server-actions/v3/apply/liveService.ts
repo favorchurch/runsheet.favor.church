@@ -2,7 +2,7 @@ import 'server-only';
 
 import { createHash } from 'crypto';
 import { personNames } from '@/lib/v3/apply/fit';
-import type { MatchRow } from '@/lib/v3/apply/match';
+import { matchApplyRows, type MatchRow } from '@/lib/v3/apply/match';
 import { isApplyPair } from '@/lib/v3/apply/targets';
 import type { ApplyChange } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
@@ -41,7 +41,7 @@ export function refusal(change: ApplyChange, columns: readonly PlanColumn[], sou
 }
 
 /** The activities of the source as they are now, read from Rock without the shared cache. */
-export async function readSourceRows(channelId: number): Promise<MatchRow[]> {
+async function readSourceRows(channelId: number): Promise<MatchRow[]> {
   const { details, rowLineage } = await loadSharedPlanDetails(channelId, true);
   return details.items
     .filter((row) => !isRosterRow(row))
@@ -97,4 +97,10 @@ export async function readLiveTarget(channelId: number): Promise<LiveTarget> {
     activities.set(activity.id, { id: activity.id, title: activity.title, siblingKey: rowLineage?.[activity.id], cells, fingerprint, item });
   }
   return { columns: plan.columns, activities, rows };
+}
+
+/** Both services read afresh, and their activities matched as the source was before the changes. */
+export async function readPair(sourceChannelId: number, targetChannelId: number, changes: readonly ApplyChange[]) {
+  const [sourceRows, target] = await Promise.all([readSourceRows(sourceChannelId), readLiveTarget(targetChannelId)]);
+  return { sourceRows, target, matches: matchApplyRows(sourceRows, targetChannelId, [...target.activities.values()], changes) };
 }
