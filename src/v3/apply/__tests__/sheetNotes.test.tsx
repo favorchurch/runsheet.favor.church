@@ -17,7 +17,7 @@ const saved: FieldSaveTransport = async ({ itemId, field, value }) => ({ status:
 const tick = () => act(async () => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /** By field then service: neither has the lighting activity; 11AM matches the audio, which 4PM refuses. */
-const HELD: Record<string, Record<number, { fit: 'missing' | 'same' } | { fit: 'refused'; reason: string }>> = {
+const HELD: Record<string, Record<number, { fit: 'missing' } | { fit: 'same' } | { fit: 'refused'; reason: string }>> = {
   LIGHTING: { 11: { fit: 'missing' }, 4: { fit: 'missing' } },
   AUDIO: { 11: { fit: 'same' }, 4: { fit: 'refused', reason: 'That column is hidden there.' } },
   PLATFORM: { 11: { fit: 'missing' }, 4: { fit: 'same' } },
