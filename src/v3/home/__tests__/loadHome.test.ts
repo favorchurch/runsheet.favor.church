@@ -234,6 +234,29 @@ describe('loadHomeSections', () => {
     });
   });
 
+  it('does not count an apply-point as a change, and still counts what the apply changed', async () => {
+    mockList.mockResolvedValue({
+      ok: true,
+      canPlan: true,
+      campuses: ['MNL'],
+      groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY), row(4102, TODAY)] }],
+    });
+    store({});
+    const point = (revision: number) => ({ ...entry(revision, 'Before changes from 9AM', 1), fieldKey: 'apply-point' });
+    mockLog.mockImplementation(async (_config, channelId) =>
+      // Newest first. 4101 took one applied change; 4102 holds a point that wrote nothing.
+      channelId === 4101 ? [entry(5, 'Sermon is now 45 min.', 12), point(4)] : [point(5)],
+    );
+
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+
+    expect(result.services).toMatchObject({ items: [{ id: 4101, changed: 'Changed 12 min ago' }, { id: 4102, changed: undefined }] });
+    expect(result.changes).toEqual({
+      state: 'ready',
+      items: [{ id: 4101, title: 'MNL Crowne · 9AM', summary: 'Sermon is now 45 min. Paolo Reyes, 12 min ago.', href: '/services/4101' }],
+    });
+  });
+
   it('a service never opened counts every change as unseen; one with no changes yet has none', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
     store({}, { 1: 2, 2: 0 });

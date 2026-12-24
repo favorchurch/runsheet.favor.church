@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
@@ -131,7 +132,9 @@ export async function readHomeChanges(list: HomeList): Promise<HomeChangeReads> 
       try {
         const entries = await fetchChannelChangeLog(config, row.id, { sinceRevision: lastSeen, limit: CHANGE_READ_LIMIT });
         reads.readsOk += 1;
-        if (entries.length) reads.changed.set(row.id, entries);
+        // An apply-point only marks the way back; the applied changes have entries of their own.
+        const changes = entries.filter((entry) => entry.fieldKey !== APPLY_POINT_FIELD_KEY);
+        if (changes.length) reads.changed.set(row.id, changes);
       } catch (error) {
         console.warn('[v3/home] change log read failed', error instanceof Error ? error.message : error);
         reads.failed = true;
