@@ -32,11 +32,9 @@ const startsWith: Match = (field, word) => `startswith(${field}, '${word}')`;
 const contains: Match = (field, word) => `substringof('${word}', ${field})`;
 
 /** One Rock `/People` read limited to `campusIds`; each row's campus is checked again here. */
-async function queryCampusPeople(query: string, campusIds: number[], match: Match): Promise<RockPersonSearchResult[]> {
+async function queryCampusPeople(typed: string[], campusIds: number[], match: Match): Promise<RockPersonSearchResult[]> {
   const campuses = campusIds.map((id) => `PrimaryCampusId eq ${id}`).join(' or ');
-  const words = query
-    .split(/\s+/)
-    .slice(0, MAX_WORDS)
+  const words = typed
     .map(escapeODataString)
     .map((word) => `(${['FirstName', 'NickName', 'LastName'].map((field) => match(field, word)).join(' or ')})`);
   const rows = (await rockGet(
@@ -68,9 +66,13 @@ async function queryCampusPeople(query: string, campusIds: number[], match: Matc
  * `/People/Search` is never used because it cannot be limited by campus.
  */
 async function searchCampusPeople(query: string, campusIds: number[]): Promise<RockPersonSearchResult[]> {
+  // Commas split too, for "Last, First". With no word left, the filter would match the whole campus.
+  const words = query.split(/[\s,]+/).filter(Boolean).slice(0, MAX_WORDS);
+  if (words.length === 0) return [];
+
   let first: RockPersonSearchResult[];
   try {
-    first = await queryCampusPeople(query, campusIds, startsWith);
+    first = await queryCampusPeople(words, campusIds, startsWith);
   } catch (err) {
     console.error('Campus person search failed:', errorStatus(err));
     return [];
@@ -79,7 +81,7 @@ async function searchCampusPeople(query: string, campusIds: number[]): Promise<R
 
   try {
     const known = new Set(first.map((person) => person.id));
-    const more = (await queryCampusPeople(query, campusIds, contains)).filter((person) => !known.has(person.id));
+    const more = (await queryCampusPeople(words, campusIds, contains)).filter((person) => !known.has(person.id));
     return [...first, ...more].slice(0, MAX_RESULTS);
   } catch (err) {
     console.error('Campus person contains-search failed:', errorStatus(err));

@@ -103,6 +103,15 @@ describe('a campus-limited editor', () => {
     }
   });
 
+  it('splits "Last, First" input into both names, and asks nothing for commas alone', async () => {
+    await searchRockPeople('Testcruz, Ana');
+    expect(params(0).$filter).toContain("startswith(LastName, 'Testcruz')) and (startswith(FirstName, 'Ana')");
+
+    mockGet.mockClear();
+    expect(await searchRockPeople(' ,, ')).toEqual([]);
+    expect(mockGet).not.toHaveBeenCalled();
+  });
+
   it('limits Rock to every editable campus', async () => {
     mockSession.mockResolvedValue(editor([ALL_CAMPUSES], ['MNL', 'BNE']));
     answers([row(1), row(2, { PrimaryCampusId: BNE }), row(3, { PrimaryCampusId: SEL })]);
@@ -123,7 +132,7 @@ describe('a campus-limited editor', () => {
   });
 
   it('adds only new people from the contains query after the starts-with ones, up to 15', async () => {
-    answers(rows(100, 10), [...rows(1, 5), ...rows(100, 10)]);
+    answers(rows(100, 10), [...rows(100, 10), ...rows(1, 5)]);
     expect(await ids()).toEqual([...rows(100, 10), ...rows(1, 5)].map((person) => person.Id));
 
     answers(rows(100, 10), rows(1, 15));
@@ -152,8 +161,8 @@ describe('a campus-limited editor', () => {
 
     expect(await searchRockPeople('Zedname')).toEqual([]);
     expect(mockGet).toHaveBeenCalledTimes(1);
-    expect(JSON.stringify(logged)).not.toContain('Zedname');
-    expect(logged).toHaveLength(1);
+    // Exact arguments: an Error object would carry the searched name in its message.
+    expect(logged).toEqual([['Campus person search failed:', 'status unknown']]);
   });
 
   it('keeps the first people when only the contains query fails', async () => {
@@ -220,9 +229,9 @@ describe('a Global editor', () => {
   });
 
   it.each([
-    ['is empty', []],
-    ['fails', new Error("Rock API error: 500 near 'O'Zed'")],
-  ])("falls back to OData when /People/Search %s", async (_label, first) => {
+    ['is empty', [], []],
+    ['fails', new Error("Rock API error: 500 near 'O'Zed'"), [['Rock /People/Search failed, falling back to OData:', 'status unknown']]],
+  ])('falls back to OData when /People/Search %s', async (_label, first, expectedLog) => {
     answers(first, [{ Id: 2, FirstName: 'Abe', LastName: 'Testcruz', Email: 'a@example.test' }]);
 
     expect(await searchRockPeople("O'Zed")).toEqual([
@@ -241,14 +250,16 @@ describe('a Global editor', () => {
         true,
       ],
     ]);
-    expect(JSON.stringify(logged)).not.toContain('Zed');
+    expect(logged).toEqual(expectedLog);
   });
 
   it('returns nobody without logging the name when both calls fail', async () => {
     mockGet.mockRejectedValue(new Error("Rock API error: 500 near 'Zedname'"));
 
     expect(await searchRockPeople('Zedname')).toEqual([]);
-    expect(logged).toHaveLength(2);
-    expect(JSON.stringify(logged)).not.toContain('Zedname');
+    expect(logged).toEqual([
+      ['Rock /People/Search failed, falling back to OData:', 'status unknown'],
+      ['Error searching Rock people:', 'status unknown'],
+    ]);
   });
 });
