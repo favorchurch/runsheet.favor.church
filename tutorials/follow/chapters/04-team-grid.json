@@ -1,0 +1,116 @@
+{
+ "id": "follow-04-team-grid",
+ "number": 4,
+ "title": "Who's on with you",
+ "role": "follow",
+ "learn": [
+  "Open your team grid",
+  "See who said yes",
+  "Look at the weeks ahead"
+ ],
+ "recap": "Team grid shows who's on with you, 6 weeks at a time.",
+ "steps": [
+  {
+   "say": [
+    "Want to know who's serving with you?",
+    "In Roster, tap the Team grid tab."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-roster"
+    }
+   ],
+   "do": [
+    {
+     "click": ".v3-main button:text-is(\"Team grid\")",
+     "on": "tap the Team",
+     "then": "section.v3-lr-board table"
+    }
+   ],
+   "callout": {
+    "target": ".v3-main button:text-is(\"Team grid\")",
+    "text": "Your whole team",
+    "on": "In Roster",
+    "until": "Team grid tab",
+    "side": "right"
+   },
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "slide": "In Roster, tap Team grid to see who's serving with you."
+  },
+  {
+   "say": [
+    "You see each position, who's in it, and whether they've said yes."
+   ],
+   "callout": {
+    "target": "section.v3-lr-board td:has-text(\"Rafa Tolentino\")",
+    "text": "Accepted means yes",
+    "on": "whether they've",
+    "side": "below"
+   },
+   "slide": "Each spot shows a name and an answer: Pending, Accepted, or Declined."
+  },
+  {
+   "say": "A spot marked Open still needs someone.",
+   "callout": {
+    "target": "section.v3-lr-board td >> text=\"Open\"",
+    "text": "Still needs someone",
+    "side": "below"
+   },
+   "slide": "Open means the spot still needs someone. Your team leader fills it."
+  },
+  {
+   "say": [
+    "It's view only for team members, so you can't change anything by accident."
+   ],
+   "callout": {
+    "target": ".v3-main >> text=\"View only\"",
+    "text": "Safe to look around",
+    "on": "you can't",
+    "side": "left"
+   },
+   "slide": "Team grid is view only for team members. You can't change anything by accident."
+  },
+  {
+   "say": [
+    "Tap the arrow to see the next 6 weeks.",
+    "Tap Today to come back to this week."
+   ],
+   "do": [
+    {
+     "click": "button[aria-label=\"Next 6 weeks\"]",
+     "on": "Tap the arrow",
+     "then": ".v3-main button:text-is(\"Today\")"
+    },
+    {
+     "click": ".v3-main button:text-is(\"Today\")",
+     "on": "Tap Today"
+    }
+   ],
+   "slide": "Use the arrows to move 6 weeks at a time. Tap Today to come back."
+  },
+  {
+   "say": "On your phone, slide the grid sideways to see more services.",
+   "phone": {
+    "on": "slide the grid",
+    "setup": [
+     {
+      "goto": "/dev/v3/TUT-roster"
+     },
+     {
+      "click": "button:text-is(\"Team grid\")"
+     }
+    ],
+    "do": [
+     {
+      "run": "slideTeamGrid",
+      "on": "sideways"
+     }
+    ]
+   },
+   "slide": "On a phone, slide the grid sideways to see more services."
+  }
+ ]
+}

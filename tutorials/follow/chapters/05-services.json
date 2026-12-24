@@ -1,0 +1,119 @@
+{
+ "id": "follow-05-services",
+ "number": 5,
+ "title": "Find any runsheet",
+ "role": "follow",
+ "learn": [
+  "Search by name or type",
+  "Read the tags",
+  "Open a runsheet"
+ ],
+ "recap": "Services lists every runsheet you can open. Search, check the tags, and tap one.",
+ "steps": [
+  {
+   "say": "Services lists the runsheets you can open at your campus: today, this week, and later.",
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-services"
+    }
+   ],
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "slide": "Services lists the runsheets you can open at your campus: today, this week, and later."
+  },
+  {
+   "say": "Search by name, like youth, and the list gets shorter.",
+   "do": [
+    {
+     "type": "youth",
+     "into": "input.v3-svcs-search",
+     "on": "like youth"
+    }
+   ],
+   "callout": {
+    "target": "input.v3-svcs-search",
+    "text": "Search by name",
+    "until": "and the list",
+    "side": "below"
+   },
+   "slide": "Type in Search services to find a runsheet by name."
+  },
+  {
+   "say": "Or pick a type here, like Sunday, Youth, or Kids.",
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-services"
+    }
+   ],
+   "do": [
+    {
+     "point": "select.v3-svcs-type",
+     "on": "pick a type"
+    }
+   ],
+   "callout": {
+    "target": "select.v3-svcs-type",
+    "text": "Pick a type",
+    "side": "below"
+   },
+   "slide": "Pick a type to see only Sunday, Youth, Kids, Grow, or other services."
+  },
+  {
+   "say": [
+    "A tag tells you if you're serving, or if something changed since you last looked."
+   ],
+   "callout": [
+    {
+     "target": ".v3-flag:has-text(\"You serve\")",
+     "text": "You're serving",
+     "until": "or if something",
+     "side": "below"
+    },
+    {
+     "target": ".v3-flag-chg",
+     "text": "Something changed",
+     "on": "or if something",
+     "side": "right"
+    }
+   ],
+   "slide": "Tags show when you're serving, and when something changed since you last looked."
+  },
+  {
+   "say": [
+    "Kids and Grow runsheets are kept to those teams and to team leaders, so you may not see them all."
+   ],
+   "slide": "Kids and Grow runsheets are kept to those teams and to team leaders. You may not see them all."
+  },
+  {
+   "say": [
+    "Tap any service to open its runsheet.",
+    "It works the same way on your phone."
+   ],
+   "do": [
+    {
+     "point": "a.v3-lrow:has-text(\"9AM\")",
+     "on": "Tap any service"
+    }
+   ],
+   "phone": {
+    "on": "on your phone",
+    "setup": [
+     {
+      "goto": "/dev/v3/TUT-services"
+     }
+    ],
+    "do": [
+     {
+      "scroll": {
+       "target": "a.v3-lrow:has-text(\"Favor Youth Night\")"
+      },
+      "on": "your phone"
+     }
+    ]
+   },
+   "slide": "Tap any service to open its runsheet."
+  }
+ ]
+}

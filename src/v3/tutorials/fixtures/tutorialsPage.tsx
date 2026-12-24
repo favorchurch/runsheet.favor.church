@@ -42,7 +42,7 @@ const POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' vie
 
 function Screen({ tutorials, openChapter }: { tutorials: Tutorial[]; openChapter?: string }) {
   return (
-    <AppShell user={VOLUNTEER} current={null} tutorials>
+    <AppShell user={VOLUNTEER} current={null} connectAi tutorials>
       <TutorialsScreen tutorials={tutorials} openChapter={openChapter} hrefOf={() => POSTER} />
     </AppShell>
   );

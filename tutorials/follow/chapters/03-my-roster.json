@@ -171,13 +171,13 @@
     },
     {
      "click": "button.v3-day-chip",
-     "on": "Tap the date chip"
+     "on": "to see everything"
     }
    ],
    "callout": {
     "target": "button.v3-day-chip",
     "text": "Tap to clear",
-    "on": "date chip",
+    "on": "Tap the date chip",
     "until": "to see everything",
     "side": "left"
    },

@@ -43,6 +43,20 @@ async function start() {
   return { baseUrl, reset, stop };
 }
 
+/** Everyone who may appear in a frame. All of them come from the fixtures. */
+const people = [
+  'Bea Villanueva', 'Mara Santos', 'Paolo Reyes', 'Hannah Lim', 'Ana Lopez', 'Carlo Mendoza', 'Liza Ramos', 'Migs Fernandez', 'Jun Dela Cruz',
+  'Tess Navarro-Villaseñor', 'Noel Aquino', 'Nico Solis', 'Ella Flores', 'Rafa Tolentino', 'Joy Mercado', 'Enzo Garcia', 'Andrea Tan', 'Gabby Ramos',
+  'JM Castillo', 'Kat Aquino', 'Nico Bautista', 'Rhea Navarro', 'Luis Ocampo', 'Marco Sison', 'Ella Cruz',
+];
+/** Words on Runsheet's own screens that are written like names. */
+const words = [
+  'Sunday Service', 'Favor Youth Night', 'Christmas Eve Candlelight Service', 'Kids Church', 'Kids Tech', 'Kids Production', 'Runsheet Studio', 'Connect AI',
+  'Main Auditorium', 'Level Hall', 'Audio Assistant', 'Monitor Engineer', 'Fast Songs', 'Slow Songs', 'Just A Minute', 'Doors Open', 'Runsheet Huddle', 'All-In',
+  'Service Director', 'Service Producer', 'Assistant Service Producers', 'Stage Manager Captain', 'Assistant Stage Managers', 'Music Director', 'Offstage Director',
+  'Worship Leaders', 'Host Core Cap', 'Security Lead', 'Sunday AM', 'Sunday PM', 'Grow Class', 'Session',
+];
+
 export default {
   name: 'Runsheet',
   slug: 'runsheet',
@@ -59,8 +73,13 @@ export default {
     document.head.append(style);
   },
 
+  /** What a frame may show. Anything else that looks like an email, a phone number or a name fails the check. */
+  practice: { email: '@example.org', phone: /^$/, names: [...people, ...words], person: /^[A-Z][a-zñ'-]+(?: [A-Z][A-Za-zñ'-]+){1,2}$/gm },
+
   /** Named things a step can do that are not a click. */
   run: {
+    pickEventDate: page => page.locator('[role=dialog] input[type=date]').fill('2026-12-19'),
+    slideTeamGrid: page => page.locator('.v3-lr-table').first().evaluate(el => el.scrollTo({ left: 420, behavior: 'instant' })),
     showNeedsResponse: page => page.locator('select.v3-filter-select').selectOption('needs-response'),
   },
 

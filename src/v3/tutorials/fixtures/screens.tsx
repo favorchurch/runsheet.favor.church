@@ -59,7 +59,7 @@ const liveReader = async (): Promise<TodayService[]> => [
 
 function Home({ day, live = false }: { day: HomeDay; live?: boolean }) {
   return (
-    <AppShell user={VOLUNTEER} current="home" readLiveNav={live ? liveReader : undefined}>
+    <AppShell user={VOLUNTEER} connectAi current="home" readLiveNav={live ? liveReader : undefined}>
       <HomeDayScreen day={day} onReload={() => undefined} campus={live ? 'MNL' : null} />
     </AppShell>
   );
@@ -72,7 +72,7 @@ export const TutorialHomeNone = () => <Home day={{ state: 'none', campusName: 'M
 /** My roster as a volunteer sees it in the app, with the read-only Team grid beside it. */
 function Roster({ online = true }: { online?: boolean }) {
   return (
-    <AppShell user={VOLUNTEER} current="roster">
+    <AppShell user={VOLUNTEER} connectAi current="roster">
       <RosterScreen
         today={FIXTURE_TODAY}
         data={{ state: 'ready', assignments: volunteerAssignments() }}

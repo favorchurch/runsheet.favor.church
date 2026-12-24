@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 
 // Loaded on demand: the screens import stylesheets, which Jest cannot parse.
 const load = () => import('./screens');
+const services = () => import('./services');
 const page = () => import('./tutorialsPage');
 
 /**
@@ -15,6 +16,7 @@ export const tutorialFixtures: Record<string, ComponentType> = {
   'TUT-home-none': dynamic(() => load().then((m) => m.TutorialHomeNone)),
   'TUT-roster': dynamic(() => load().then((m) => m.TutorialRoster)),
   'TUT-roster-offline': dynamic(() => load().then((m) => m.TutorialRosterOffline)),
+  'TUT-services': dynamic(() => services().then((m) => m.TutorialServices)),
   // The Tutorials page itself, with placeholder lengths and no files.
   'TUT-page': dynamic(() => page().then((m) => m.TutorialsEditor)),
   'TUT-page-volunteer': dynamic(() => page().then((m) => m.TutorialsVolunteer)),
