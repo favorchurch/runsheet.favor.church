@@ -129,7 +129,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   const cell = activity.cells.get(key);
   if (!cell) return left(`No matching activity in ${run.time}.`);
   if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: 'same' };
-  if (!fieldValuesEqual(cell.kind, cell.value, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
+  if (!fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
 
   const present = await heldByPresence(run, activity.id);
   if (present) return present;
@@ -141,8 +141,8 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
 
   let saved: SaveFieldResult | null = null;
   try {
-    // A person cell stored as a key is shown as a name, which the save would not recognise.
-    const baseValue = cell.value === cell.stored ? selection.seen : cell.stored;
+    // The save compares stored values, and for a person the name the sheet showed does not identify one.
+    const baseValue = cell.personKey ?? selection.seen;
     saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after });
   } catch (error) {
     log.warn('Applying a field did not answer:', reasonOf(error));

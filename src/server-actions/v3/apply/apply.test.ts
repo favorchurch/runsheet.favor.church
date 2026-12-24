@@ -35,6 +35,7 @@ const TEMPLATE = 48;
 const BNE = 77;
 const DAY = 'August 16, 2026';
 const ME = 505;
+const PERSON_TOKEN = expect.stringMatching(/^person:[0-9a-f]{64}$/) as unknown as string;
 
 const AUDIO: ApplyChange = { id: 'audio', kind: 'field', itemId: 1, field: 'AUDIO', before: '<p>Mics on</p>', after: '<p>Mics off</p>' };
 const RENAME: ApplyChange = { id: 'rename', kind: 'field', itemId: 2, field: 'ACTIVITYTITLE', before: '<p>Worship</p>', after: '<p>Praise</p>' };
@@ -247,7 +248,7 @@ describe('readApplyTarget', () => {
     }
     const change: ApplyChange = { id: 'who', kind: 'field', itemId: 1, field: 'PLATFORM', before: 'Jo', after: 'Alex' };
     const [fit] = await read([change]);
-    expect(fit).toEqual({ id: 'who', fit: 'replace', targetItemId: 101, seen: shown, current: shown });
+    expect(fit).toEqual({ id: 'who', fit: 'replace', targetItemId: 101, seen: PERSON_TOKEN, current: shown });
     expect(await apply(selectionOf([fit]), [change])).toEqual([{ id: 'who', status: 'saved' }]);
     expect(fakeRock.value(101, 'PLATFORM')).toBe('Alex');
   });
@@ -268,9 +269,51 @@ describe('readApplyTarget', () => {
     fakeRock.setValue(101, 'PLATFORM', guid, 'Sam Speaker');
     const change: ApplyChange = { id: 'who', kind: 'field', itemId: 1, field: 'PLATFORM', before: 'Jo', after: 'Alex' };
     const [fit] = await read([change]);
-    expect(fit).toEqual({ id: 'who', fit: 'replace', targetItemId: 101, seen: 'Sam Speaker', current: 'Sam Speaker' });
+    expect(fit).toEqual({ id: 'who', fit: 'replace', targetItemId: 101, seen: PERSON_TOKEN, current: 'Sam Speaker' });
     expect(await apply(selectionOf([fit]), [change])).toEqual([{ id: 'who', status: 'saved' }]);
     expect(fakeRock.value(101, 'PLATFORM')).toBe('Alex');
+  });
+
+  const FIRST = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const SECOND = '7c9e6679-7425-40de-944b-e07fc1f90ae7';
+  const WHO: ApplyChange = { id: 'who', kind: 'field', itemId: 1, field: 'PLATFORM', before: 'Jo', after: 'Alex' };
+  const keptAsTheirs = (current: string) => [
+    { id: 'who', status: 'left', reason: 'This changed in 4PM since you looked. Not applied.', current },
+  ];
+
+  it.each([
+    ['another key, neither with a name', FIRST, undefined, 'Unknown person'],
+    ['another key with the same name', FIRST, 'Sam Speaker', 'Sam Speaker'],
+    ['a key, from text of the same name', 'Sam Speaker', 'Sam Speaker', 'Sam Speaker'],
+  ])('leaves a person cell that now holds %s', async (_label, first, name, shown) => {
+    fakeRock.setValue(101, 'PLATFORM', first, name);
+    const fits = await read([WHO]);
+    fakeRock.setValue(101, 'PLATFORM', SECOND, name);
+    const outcomes = await apply(selectionOf(fits), [WHO]);
+    expect(outcomes).toEqual(keptAsTheirs(shown));
+    expect(fakeRock.value(101, 'PLATFORM')).toBe(SECOND);
+    expect(fakeRock.writes).toEqual([]);
+    expect(JSON.stringify([fits, outcomes])).not.toMatch(new RegExp(`${FIRST}|${SECOND}`));
+  });
+
+  it('leaves a person cell whose key changes to one of the same name during the save', async () => {
+    fakeRock.setValue(101, 'PLATFORM', FIRST, 'Sam Speaker');
+    const fits = await read([WHO]);
+    let itemReads = 0;
+    fakeRock.get = async (url, params) => {
+      // The save reads the item by itself, after the apply has compared what the channel listed.
+      if (isItemRead(url, params, 101)) {
+        itemReads += 1;
+        fakeRock.setValue(101, 'PLATFORM', SECOND, 'Sam Speaker');
+      }
+      return originals.get(url, params);
+    };
+    const outcomes = await apply(selectionOf(fits), [WHO]);
+    expect(itemReads).toBeGreaterThan(0);
+    expect(outcomes).toEqual(keptAsTheirs('Sam Speaker'));
+    expect(fakeRock.value(101, 'PLATFORM')).toBe(SECOND);
+    expect(fakeRock.writes).toEqual([]);
+    expect(JSON.stringify([fits, outcomes])).not.toMatch(new RegExp(`${FIRST}|${SECOND}`));
   });
 
   it.each([
