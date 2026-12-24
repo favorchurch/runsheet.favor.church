@@ -18,10 +18,12 @@ export interface ListedChange {
   /** The activity's name when the change was saved; for a delete, the name the other services know. */
   title: string;
   siblingKey?: string;
-  /** A delete of an activity renamed first: services that already took the rename know it by this name. */
-  renamed?: { title: string; in: ReadonlySet<number> };
-  /** Services this change is finished with, after a part failure. */
+  /** A delete of an activity renamed first: the name each service that took the rename now knows it by. */
+  renamed?: ReadonlyMap<number, string>;
+  /** Services this change is finished with, after a part failure: applied there, or left unticked. */
   done: ReadonlySet<number>;
+  /** The value an apply gave each service that took it. Kept when the field is saved again. */
+  took: ReadonlyMap<number, string>;
   /** Changes on every save, so a sheet never takes off a value saved after it was read. */
   version: number;
 }
@@ -37,7 +39,6 @@ export interface SavedValue {
 
 interface Removed {
   itemId: number;
-  added: boolean;
   edits: ListedChange[];
   /** A restore got no answer: the delete left the list, the edits are still owed if it went through. */
   unsure?: boolean;
@@ -54,6 +55,8 @@ export function createChangeList() {
   /** Those of them the Copy rows sentence counts: made or edited since the list was last cleared. */
   const counted = new Set<number>();
   let removed = new WeakMap<ActivitySnapshot, Removed>();
+  /** Deleted activities that were added in this visit: still not listed when brought back, dismiss or not. */
+  const removedAdds = new WeakSet<ActivitySnapshot>();
   let version = 0;
 
   return {
@@ -71,7 +74,7 @@ export function createChangeList() {
       const from = prev ? prev.before : before;
       // Put back, by hand or by Undo: nothing is left to apply.
       if (fieldValuesEqual(kind, from, after)) changes.delete(key);
-      else changes.set(key, { key, itemId, field, kind, before: from, after, title, done: new Set(), version: ++version });
+      else changes.set(key, { key, itemId, field, kind, before: from, after, title, done: new Set(), took: prev?.took ?? new Map(), version: ++version });
     },
 
     made(itemId: number) {
@@ -84,7 +87,7 @@ export function createChangeList() {
       if (added.has(itemId)) {
         added.delete(itemId);
         counted.delete(itemId);
-        removed.set(snapshot, { itemId, added: true, edits: [] });
+        removedAdds.add(snapshot);
         return;
       }
       const edits = [...changes.values()].filter((change) => change.itemId === itemId);
@@ -100,23 +103,24 @@ export function createChangeList() {
         after: '',
         title: htmlToPlainText(rename ? rename.before : snapshot.title || title),
         siblingKey: snapshot.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY] || undefined,
-        renamed: rename ? { title: htmlToPlainText(rename.after), in: rename.done } : undefined,
+        renamed: rename ? new Map([...rename.took].map(([id, value]) => [id, htmlToPlainText(value)])) : undefined,
         done: new Set(),
+        took: new Map(),
         version: ++version,
       });
-      removed.set(snapshot, { itemId, added: false, edits });
+      removed.set(snapshot, { itemId, edits });
     },
 
     /** An undone delete: the activity is back under `itemId`, with what was saved on it before. */
     restored(snapshot: ActivitySnapshot, itemId: number) {
-      const was = removed.get(snapshot);
-      if (!was) return;
-      removed.delete(snapshot);
-      if (was.added) {
+      if (removedAdds.delete(snapshot)) {
         added.add(itemId);
         counted.add(itemId);
         return;
       }
+      const was = removed.get(snapshot);
+      if (!was) return;
+      removed.delete(snapshot);
       // Already applied: the delete is not on the list, and neither is anything from before it.
       if (!changes.delete(`${was.itemId}:`) && !was.unsure) return;
       for (const edit of was.edits) {
@@ -128,7 +132,7 @@ export function createChangeList() {
     /** A restore that may have gone through: a delete is never offered for an activity that may be back. */
     restoreUnsure(snapshot: ActivitySnapshot) {
       const was = removed.get(snapshot);
-      if (was && !was.added && changes.delete(`${was.itemId}:`)) was.unsure = true;
+      if (was && changes.delete(`${was.itemId}:`)) was.unsure = true;
     },
 
     /** Dismiss: the next save starts a new list. */
@@ -140,14 +144,23 @@ export function createChangeList() {
 
     /**
      * After an apply of `rows`: each leaves the list unless `left` names services it still has to reach.
-     * A row saved again since the sheet read it stays as it now is.
+     * `took` names the services that now hold it. A row saved again since the sheet read it stays as it
+     * now is, but for what they hold.
      */
-    applied(rows: readonly ListedChange[], left: ReadonlyMap<string, ReadonlySet<number>>, targetIds: readonly number[]) {
+    applied(
+      rows: readonly ListedChange[],
+      left: ReadonlyMap<string, ReadonlySet<number>>,
+      targetIds: readonly number[],
+      took: ReadonlyMap<string, ReadonlySet<number>> = new Map(),
+    ) {
       for (const row of rows) {
         const current = changes.get(row.key);
-        if (current?.version !== row.version) continue;
+        if (!current) continue;
+        const given = new Map(current.took);
+        for (const id of took.get(row.key) ?? []) given.set(id, row.after);
         const wanted = left.get(row.key);
-        if (wanted?.size) changes.set(row.key, { ...current, done: new Set(targetIds.filter((id) => !wanted.has(id))) });
+        if (current.version !== row.version) changes.set(row.key, { ...current, took: given });
+        else if (wanted?.size) changes.set(row.key, { ...current, took: given, done: new Set(targetIds.filter((id) => !wanted.has(id))) });
         else changes.delete(row.key);
       }
       if (left.size === 0) counted.clear();
@@ -155,13 +168,23 @@ export function createChangeList() {
   };
 }
 
-/** A listed change as the apply actions take it for one service. */
+/** A listed change as the apply actions take it for one service: what it was last given is its old value. */
 export function toApplyChange(row: ListedChange, targetId: number): ApplyChange {
   if (row.kind !== 'delete') {
-    return { id: row.key, kind: 'field', itemId: row.itemId, field: row.field, before: row.before, after: row.after };
+    return { id: row.key, kind: 'field', itemId: row.itemId, field: row.field, before: row.took.get(targetId) ?? row.before, after: row.after };
   }
-  const title = row.renamed?.in.has(targetId) ? row.renamed.title : row.title;
+  const title = row.renamed?.get(targetId) ?? row.title;
   return { id: row.key, kind: 'delete', itemId: row.itemId, title, ...(row.siblingKey ? { siblingKey: row.siblingKey } : {}) };
+}
+
+/**
+ * What a call for one service carries: the changes it still wants, and each rename it never took, which
+ * matching needs to find the activity under its old name even when the rename is not being written.
+ */
+export function changesFor(rows: readonly ListedChange[], targetId: number): ApplyChange[] {
+  return rows
+    .filter((row) => !row.done.has(targetId) || (row.field === TITLE_FIELD_KEY && !row.took.has(targetId)))
+    .map((row) => toApplyChange(row, targetId));
 }
 
 /** At most one call's worth each, an activity's changes kept together because matching reads them together. */

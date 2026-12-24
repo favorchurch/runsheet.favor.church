@@ -317,10 +317,14 @@ it('stays open while applying: no X, Escape or Back', async () => {
   // Disabled by their fieldset.
   for (const one of boxes()) expect(one).toBeDisabled();
   fireEvent.keyDown(sheet()!, { key: 'Escape' });
-  await act(async () => {
-    window.history.back();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  });
+  // Twice: a Back that is refused must keep the sheet's entry, or the next one leaves the page.
+  for (let turn = 0; turn < 2; turn += 1) {
+    await act(async () => {
+      window.history.back();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    expect((window.history.state as Record<string, unknown> | null)?.__runsheetOverlay).toEqual(expect.any(String));
+  }
   await settle();
   expect(sheet()).not.toBeNull();
   expect(window.location.pathname).toBe(path);

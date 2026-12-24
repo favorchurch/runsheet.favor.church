@@ -13,6 +13,9 @@ import { choosePort as choose, devServerCommand } from '../../scripts/v3-visual/
  * Jest does not collect this folder (jest.config.ts).
  */
 function choosePort(): number {
+  const set = process.env.APPLY_PORT;
+  // Checked here so the error names the variable this config reads, not the shared helper's.
+  if (set && !/^\d+$/.test(set)) throw new Error('APPLY_PORT must be a port number, got "' + set + '"');
   const probe = (preferred: number) => {
     const script =
       "const net=require('net');const free=(p)=>new Promise((r)=>{const s=net.createServer();s.once('error',()=>r(0));s.listen(p,()=>{const a=s.address().port;s.close(()=>r(a));});});" +

@@ -40,7 +40,7 @@ describe('the list of one visit', () => {
     const list = createChangeList();
     list.saved(rename('MC2', 'MC2 and Offering'));
     // A part failure elsewhere: service 2 has the rename, service 3 does not.
-    list.applied(list.rows(), new Map([['1:ACTIVITYTITLE', new Set([3])]]), [2, 3]);
+    list.applied(list.rows(), new Map([['1:ACTIVITYTITLE', new Set([3])]]), [2, 3], new Map([['1:ACTIVITYTITLE', new Set([2])]]));
     list.deleted(1, snapshotOf('MC2 and Offering'), 'unused');
     expect(toApplyChange(list.rows()[0], 2)).toMatchObject({ title: 'MC2 and Offering' });
     expect(toApplyChange(list.rows()[0], 3)).toMatchObject({ title: 'MC2' });

@@ -7,7 +7,7 @@ import type { OfflineServer } from '@/v3/offline/OfflineWorkspace';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
 import type { ApplyClient, TargetPhase } from './client';
-import { chunkChanges, createChangeList, toApplyChange, type ListedChange } from './list';
+import { changesFor, chunkChanges, createChangeList, type ListedChange } from './list';
 
 /** Row key to service to how the change fits there. */
 export type Fits = ReadonlyMap<string, ReadonlyMap<number, ApplyFit>>;
@@ -232,9 +232,8 @@ export function createApplyController({ channelId, client }: { channelId: number
     try {
       await Promise.all(
         to.map(async (target) => {
-          const changes = rows.filter((row) => !row.done.has(target.channelId)).map((row) => toApplyChange(row, target.channelId));
           const [answers, phase] = await Promise.all([
-            Promise.all(chunkChanges(changes).map((chunk) => client.read({ sourceChannelId: channelId, targetChannelId: target.channelId, changes: chunk }))),
+            Promise.all(chunkChanges(changesFor(rows, target.channelId)).map((chunk) => client.read({ sourceChannelId: channelId, targetChannelId: target.channelId, changes: chunk }))),
             // Only a word beside the name: without it the sheet still works.
             client.phase(target).catch(() => null),
           ]);
@@ -251,17 +250,61 @@ export function createApplyController({ channelId, client }: { channelId: number
     return { fits, phases };
   };
 
+  const targetIds = () => (targets ?? []).map((target) => target.channelId);
+
+  /**
+   * After a part failure, a service that reads as already holding a left change (its answer was lost, or
+   * someone made the same edit) has nothing left of it. Returns false when that leaves nothing at all.
+   */
+  const settle = (fits: Fits) => {
+    if (!sheet?.left) return true;
+    const left = new Map<string, Set<number>>();
+    const took = new Map<string, Set<number>>();
+    const reasons = new Map<string, ReadonlyMap<number, string>>();
+    const settled = new Set<number>();
+    for (const row of sheet.rows) {
+      const still = new Map<number, string>();
+      for (const [id, reason] of sheet.left.reasons.get(row.key) ?? []) {
+        const fit = fits.get(row.key)?.get(id)?.fit;
+        if (fit === 'same') took.set(row.key, (took.get(row.key) ?? new Set()).add(id));
+        // A delete that finds no activity has nothing left to delete.
+        if (fit === 'same' || (row.kind === 'delete' && fit === 'missing')) settled.add(id);
+        else still.set(id, reason);
+      }
+      if (still.size) {
+        left.set(row.key, new Set(still.keys()));
+        reasons.set(row.key, still);
+      }
+    }
+    if (settled.size === 0) return true;
+    const to = sheet.targets;
+    list.applied(sheet.rows, left, targetIds(), took);
+    const rest = list.rows().filter((row) => left.has(row.key));
+    if (rest.length === 0) {
+      sheet = null;
+      toast = `Applied to ${joinNames(to.filter((target) => settled.has(target.channelId)).map(targetName))}.`;
+      emit();
+      return false;
+    }
+    patch({ rows: rest, targets: to.filter((target) => rest.some((row) => reasons.get(row.key)?.has(target.channelId))), left: { reasons, applied: true } });
+    return true;
+  };
+
   const readSheet = async () => {
     if (!sheet) return;
     const mine = ++run;
     patch({ phase: 'reading' });
     const answer = await read(sheet.rows, sheet.targets);
     if (mine !== run) return;
-    patch(answer ? { phase: 'ready', ...answer } : { phase: 'error' });
+    if (!answer) return patch({ phase: 'error' });
+    if (settle(answer.fits)) patch({ phase: 'ready', ...answer });
   };
 
-  /** Reads again each time: values in the other services may have moved. Every box starts ticked. */
-  const open = () => {
+  /**
+   * Reads again each time: values in the other services may have moved. Every box starts ticked, unless
+   * `kept` is the sheet being read again under the person, whose choices and reasons stay.
+   */
+  const open = (kept?: SheetState) => {
     const { rows, targets: to } = offered(list.rows(), targets ?? []);
     // Nothing left to offer (every value was put back while the sheet was open): it has nothing to show.
     if (to.length === 0) {
@@ -269,7 +312,16 @@ export function createApplyController({ channelId, client }: { channelId: number
       return emit();
     }
     toast = null;
-    sheet = { phase: 'reading', rows, targets: to, fits: new Map(), phases: new Map(), offRows: new Set(), offTargets: new Set(), left: null };
+    sheet = {
+      phase: 'reading',
+      rows,
+      targets: to,
+      fits: new Map(),
+      phases: new Map(),
+      offRows: kept?.offRows ?? new Set(),
+      offTargets: kept?.offTargets ?? new Set(),
+      left: kept?.left ?? null,
+    };
     void readSheet();
   };
 
@@ -286,7 +338,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     const { rows, reached } = sheetPlan(shown);
     if (reached.length === 0) return;
     // Saved again while the sheet was open: show the new value before anything is written.
-    if (shown.rows.some((row) => list.get(row.key)?.version !== row.version)) return open();
+    if (shown.rows.some((row) => list.get(row.key)?.version !== row.version)) return open(shown);
     const mine = ++run;
     patch({ phase: 'applying' });
     if (shown.left) {
@@ -294,10 +346,12 @@ export function createApplyController({ channelId, client }: { channelId: number
       const answer = await read(shown.rows, shown.targets);
       if (mine !== run) return;
       if (!answer) return patch({ phase: 'error' });
+      if (!settle(answer.fits)) return;
       if (fitsDiffer(shown.rows, shown.targets, shown.fits, answer.fits)) return patch({ phase: 'ready', ...answer });
     }
 
     const reasons = new Map<string, Map<number, string>>();
+    const took = new Map<string, Set<number>>();
     let applied = false;
     const leave = (key: string, targetId: number, reason: string) =>
       reasons.set(key, (reasons.get(key) ?? new Map()).set(targetId, reason));
@@ -309,8 +363,7 @@ export function createApplyController({ channelId, client }: { channelId: number
           const fit = shown.fits.get(row.key)?.get(id);
           if (goes(shown, row, id) && fit && 'seen' in fit) selected.set(row.key, { id: row.key, targetItemId: fit.targetItemId, seen: fit.seen });
         }
-        const changes = shown.rows.filter((row) => !row.done.has(id)).map((row) => toApplyChange(row, id));
-        for (const chunk of chunkChanges(changes)) {
+        for (const chunk of chunkChanges(changesFor(shown.rows, id))) {
           const sending = chunk.flatMap((change) => selected.get(change.id) ?? []);
           if (sending.length === 0) continue;
           const failed = (reason: string) => sending.forEach((selection) => leave(selection.id, id, reason));
@@ -320,7 +373,10 @@ export function createApplyController({ channelId, client }: { channelId: number
             else {
               for (const outcome of result.outcomes) {
                 if (outcome.status === 'left') leave(outcome.id, id, outcome.reason);
-                else applied = true;
+                else {
+                  applied = true;
+                  took.set(outcome.id, (took.get(outcome.id) ?? new Set()).add(id));
+                }
               }
             }
           } catch {
@@ -331,7 +387,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     );
 
     const left = new Map([...reasons].map(([key, byTarget]) => [key, new Set(byTarget.keys())]));
-    list.applied(shown.rows, left, (targets ?? []).map((target) => target.channelId));
+    list.applied(shown.rows, left, targetIds(), took);
     const rest = list.rows().filter((row) => left.has(row.key));
     if (rest.length === 0) {
       sheet = null;
@@ -347,9 +403,7 @@ export function createApplyController({ channelId, client }: { channelId: number
       offTargets: new Set(),
       left: { reasons, applied: applied || Boolean(shown.left?.applied) },
     });
-    const answer = await read(sheet!.rows, sheet!.targets);
-    if (mine !== run) return;
-    patch(answer ? { phase: 'ready', ...answer } : { phase: 'error' });
+    await readSheet();
   };
 
   const tick = <T>(set: ReadonlySet<T>, key: T, on: boolean) => {
@@ -379,7 +433,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     wrapActions,
     wrapServer,
     wrapServices,
-    open,
+    open: () => open(),
     close,
     isOpen: () => sheet !== null,
     retry: () => void readSheet(),
