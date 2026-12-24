@@ -381,3 +381,73 @@ it.each<[string, SaveFieldResult]>([
   await expect(history.saveField({ channelId: 9, itemId: 6, field: 'LIGHTING', baseValue: 'b', value: 'a' })).resolves.toBe(result);
   expect(apply.getSnapshot().rows).toEqual(listed);
 });
+
+/** Two changes; the apply leaves A in both services and B in 4PM, and `after` answers each read from then on. */
+async function partFailed(after: (input: ReadApplyTargetInput) => ApplyFit[] | null) {
+  let tried = false;
+  let applies = 0;
+  const sent: ApplyToTargetInput[] = [];
+  const made = setup({
+    read: jest.fn(async (input: ReadApplyTargetInput) => {
+      const fits = tried ? after(input) : ready(input);
+      return fits ? { success: true as const, fits } : { success: false as const, error: 'no' };
+    }),
+    apply: jest.fn(async (input: ApplyToTargetInput) => {
+      sent.push(input);
+      // The first apply is one call to each service.
+      const first = ++applies <= 2;
+      tried = true;
+      const leaves = (id: string) => first && (id === '6:LIGHTING' || input.targetChannelId === T4.channelId);
+      return {
+        success: true as const,
+        outcomes: input.selected.map(({ id }) => (leaves(id) ? { id, status: 'left' as const, reason: 'Held.' } : { id, status: 'saved' as const })),
+      };
+    }),
+  });
+  await save(made.apply, 6, 'a', 'b');
+  await save(made.apply, 6, 'c', 'd', 'AUDIO');
+  await opened(made.apply);
+  await made.apply.apply();
+  await settle();
+  return { ...made, sent };
+}
+
+const same = (input: ReadApplyTargetInput, held: (id: string) => boolean) =>
+  ready(input, Object.fromEntries(input.changes.filter((change) => held(change.id)).map((change) => [`${input.targetChannelId}/${change.id}`, { fit: 'same' as const }])));
+
+it('drops only the left pairs that read as already applied, and tries the rest again', async () => {
+  // 11AM holds A after all, and 4PM holds B: A is still owed to 4PM alone.
+  const { apply, sent } = await partFailed((input) => same(input, (id) => (input.targetChannelId === T11.channelId ? id === '6:LIGHTING' : id === '6:AUDIO')));
+  const sheet = apply.getSnapshot().sheet!;
+  expect(sheet.rows.map((row) => row.key)).toEqual(['6:LIGHTING']);
+  expect(sheet.targets).toEqual([T4]);
+  expect([...sheet.left!.reasons].map(([key, by]) => [key, [...by.keys()]])).toEqual([['6:LIGHTING', [T4.channelId]]]);
+  expect(sheet.left!.applied).toBe(true);
+  expect(keys(apply)).toEqual(['6:LIGHTING']);
+  expect([...apply.getSnapshot().rows[0].done]).toEqual([T11.channelId]);
+
+  const before = sent.length;
+  await apply.apply();
+  expect(sent.slice(before).map((input) => [input.targetChannelId, input.selected.map(({ id }) => id)])).toEqual([[T4.channelId, ['6:LIGHTING']]]);
+});
+
+it('writes nothing when the read before Try again fails', async () => {
+  let readable = true;
+  const { apply, sent } = await partFailed((input) => (readable ? ready(input) : null));
+  const before = sent.length;
+  const left = apply.getSnapshot().sheet!.left;
+  readable = false;
+  await apply.apply();
+  expect(sent).toHaveLength(before);
+  expect(apply.getSnapshot().sheet).toMatchObject({ phase: 'error', left });
+});
+
+it('writes nothing when the read before Try again finds everything applied', async () => {
+  let held = false;
+  const { apply, sent } = await partFailed((input) => same(input, () => held));
+  const before = sent.length;
+  held = true;
+  await apply.apply();
+  expect(sent).toHaveLength(before);
+  expect(apply.getSnapshot()).toMatchObject({ sheet: null, rows: [], toast: 'Applied to 11AM and 4PM.' });
+});
