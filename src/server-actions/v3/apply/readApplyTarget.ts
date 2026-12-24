@@ -17,7 +17,7 @@ function fitOf(change: ApplyChange, targetItemId: number | undefined, target: Li
   const cell = activity.cells.get(canonicalFieldKey(change.field));
   if (!cell) return { id, fit: 'missing' };
   const fit = fieldFit(cell.kind, cell.value, change.before, change.after);
-  const found = { id, targetItemId: activity.id, seen: cell.value };
+  const found = { id, targetItemId: activity.id, seen: cell.seen };
   return fit === 'replace' ? { ...found, fit, current: readableValue(cell.kind, cell.value) } : { ...found, fit };
 }
 

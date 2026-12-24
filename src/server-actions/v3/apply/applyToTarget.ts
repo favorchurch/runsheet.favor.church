@@ -130,7 +130,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   const cell = activity.cells.get(key);
   if (!cell) return left(`No matching activity in ${run.time}.`);
   if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: 'same' };
-  if (!fieldValuesEqual(cell.kind, cell.value, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
+  if (!fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
   // The stored value is what the change log records as "before".
   if (!canPutBack(cell.kind, cell.stored)) return left(`What ${run.time} holds now could not be brought back. Change it there.`);
 
@@ -144,9 +144,9 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
 
   let saved: SaveFieldResult | null = null;
   try {
-    // A person cell stored as a key is shown as a name, which the save would not recognise.
-    const baseValue = cell.value === cell.stored ? selection.seen : cell.stored;
-    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after });
+    // A name does not identify a person, so their cell is saved against what Rock stored.
+    const baseValue = cell.raw ?? selection.seen;
+    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after }, undefined, undefined, { rawPersonBase: true });
   } catch (error) {
     log.warn('Applying a field did not answer:', reasonOf(error));
   }

@@ -32,8 +32,9 @@ export interface ApplyTarget {
 }
 
 /**
- * How one change fits a target. `seen` is what was read there (the field's value, or a fingerprint of
- * the activity for a delete); it goes back to `applyToTarget` unchanged. `current` is the value to show.
+ * How one change fits a target. `seen` identifies what was read there (the field's value, a token for a
+ * stored person, or a fingerprint of the activity for a delete); it goes back to `applyToTarget`
+ * unchanged and is never shown. `current` is the value to show.
  */
 export type ApplyFit =
   | { id: string; fit: 'ready' | 'same'; targetItemId: number; seen: string }
@@ -41,7 +42,7 @@ export type ApplyFit =
   | { id: string; fit: 'missing' }
   | { id: string; fit: 'refused'; reason: string };
 
-/** A change to write, with the row and value the sheet showed for it. */
+/** A change to write, with the row the sheet showed for it and the `seen` read there. */
 export interface ApplySelection {
   id: string;
   targetItemId: number;
