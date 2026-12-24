@@ -18,7 +18,8 @@ import {
 } from '@/server-actions/v3/internal/channelAccess';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import type { V3StoreConfig } from '@/lib/v3/store/types';
-import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
+import { MAX_APPLY_CHANGES } from '@/lib/v3/apply/types';
+import { isApplyRecord } from '@/v3/awareness/model';
 import {
   deleteChannelPresence,
   fetchActiveChannelPresence,
@@ -330,19 +331,27 @@ export async function v3GetSeenMarker(channelId: number): Promise<V3SeenMarkerAc
   }
 }
 
-/** How many of the newest changes are looked through for one that is not an apply-point. */
-const UNSEEN_LOOKBACK = 10;
+/**
+ * How many of the newest changes are looked through for one that is not an apply's own record: a few,
+ * and when all of those are records, enough to see past one apply-point and the origins beside it.
+ */
+const UNSEEN_LOOKBACKS = [10, MAX_APPLY_CHANGES + 2];
 
 /**
- * Whether a change was saved after `seen`. A revision that only holds an apply-point (the way back
- * an apply records before writing) is none. When the log cannot be read, a newer revision counts.
+ * Whether a change was saved after `seen`. A revision that only holds what an apply records before
+ * writing (its way back, and where restored copies came from) is none. When the log cannot be read, a
+ * newer revision counts.
  */
 async function hasChangesSince(config: V3StoreConfig, channelId: number, current: number, seen: number): Promise<boolean> {
   if (current <= seen) return false;
   try {
-    const newer = await fetchChannelChangeLog(config, channelId, { sinceRevision: seen, limit: UNSEEN_LOOKBACK });
-    const onlyPoints = newer.length > 0 && newer.length < UNSEEN_LOOKBACK && newer.every((e) => e.fieldKey === APPLY_POINT_FIELD_KEY);
-    return !onlyPoints;
+    for (const limit of UNSEEN_LOOKBACKS) {
+      const newer = await fetchChannelChangeLog(config, channelId, { sinceRevision: seen, limit });
+      if (!newer.every(isApplyRecord)) return true;
+      // Fewer than asked for is all of them. None at all leaves the newer revision unexplained.
+      if (newer.length < limit) return newer.length === 0;
+    }
+    return true;
   } catch (error) {
     log.warn('Could not read the changes since the last visit:', error instanceof Error ? error.message : error);
     return true;

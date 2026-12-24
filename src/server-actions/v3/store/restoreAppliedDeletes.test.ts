@@ -473,6 +473,19 @@ describe('restoreAppliedDeletes', () => {
     expect(await preview(before)).toEqual({ success: true, comingBack: [], back: {} });
   });
 
+  it('leaves to Undo a restored copy the apply meant to delete and did not', async () => {
+    removeFromSource(3);
+    await apply(DELETE_SERMON);
+    await restore();
+    const copy = only('Sermon').Id;
+    const between = newest();
+    refuseDelete(copy);
+    expect((await apply(DELETE_SERMON)).map((o) => o.status)).toEqual(['left']);
+    Object.assign(fakeRock, originals);
+    expect(await deleteActivity({ channelId: FOUR, itemId: copy })).toMatchObject({ status: 'saved' });
+    expect(await preview(between)).toEqual({ success: true, comingBack: [], back: {} });
+  });
+
   it('says which activity did not come back', async () => {
     removeFromSource(3);
     await apply(DELETE_OFFERING, DELETE_SERMON);

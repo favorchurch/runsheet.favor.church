@@ -257,6 +257,18 @@ describe('loadHomeSections', () => {
     });
   });
 
+  it('does not count the origin an apply-point records for a restored copy', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: true, campuses: ['MNL'], groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY)] }] });
+    store({});
+    const point = { ...entry(5, 'Before changes from 9AM', 12), fieldKey: 'apply-point' };
+    mockLog.mockResolvedValue([{ ...point, id: 1000, entryIndex: 1, itemId: 104, fieldKey: 'apply-delete', beforeValue: '103' }, point]);
+
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+
+    expect(result.services).toMatchObject({ items: [{ id: 4101, changed: undefined }] });
+    expect(result.changes).toMatchObject({ items: [] });
+  });
+
   it('says an applied delete once, and does not count the link the apply logged with it', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: true, campuses: ['MNL'], groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY)] }] });
     store({});

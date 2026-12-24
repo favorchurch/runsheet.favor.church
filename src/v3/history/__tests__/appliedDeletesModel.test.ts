@@ -89,3 +89,20 @@ describe('the link an apply logs with a delete', () => {
     expect(groupVersions([removal, link])[0].summary).toBe('Deleted activity "Offering"');
   });
 });
+
+describe('the origin an apply-point records for a restored copy', () => {
+  const marker = point(2);
+  const origin = entry(2, { entryIndex: 1, itemId: GONE, fieldKey: APPLY_DELETE_FIELD_KEY, beforeValue: '103', summary: marker.summary });
+
+  it('is not a value at a version', () => {
+    expect([...valuesAtVersion([marker, origin], 1).keys()]).toEqual([]);
+  });
+
+  it('is not skipped or written by a restore', () => {
+    expect(planRestore([marker, origin], 1, plan)).toEqual({ writes: [], skipped: 0 });
+  });
+
+  it('adds no second line or sentence to the version list', () => {
+    expect(groupVersions([marker, origin]).map((v) => v.summary)).toEqual(['Before changes from 9AM.']);
+  });
+});

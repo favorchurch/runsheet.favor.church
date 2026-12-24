@@ -134,6 +134,13 @@ describe('an apply-point', () => {
     expect(toWorkspaceChanges(remoteEntries([point], 1), activities, NOW)).toBeUndefined();
   });
 
+  it('nor is the origin it records for a restored copy, for the toast or the last editor of a cell', () => {
+    const origin = { ...point, id: point.id + 1000, entryIndex: 1, itemId: 9001, fieldKey: 'apply-delete', beforeValue: '103', afterValue: null };
+    expect(remoteEntries([origin, point], 1)).toEqual([]);
+    expect(landedMessage(remoteEntries([origin, point], 1), activities)).toBeNull();
+    expect(toWorkspaceChanges(remoteEntries([origin, point], 1), activities, NOW)).toBeUndefined();
+  });
+
   it('lists a delete once, without the link the apply logged with it', () => {
     const removal = entry({ revision: 2, itemId: 9001, fieldKey: 'activity', beforeValue: 'Offering', summary: 'Deleted activity "Offering"' });
     const link = { ...removal, id: removal.id + 1000, entryIndex: 1, fieldKey: 'apply-delete', beforeValue: null, afterValue: '1' };

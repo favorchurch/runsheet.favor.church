@@ -33,6 +33,16 @@ async function record(fieldKey: string) {
   });
 }
 
+/** An apply-point and, in its revision, which activity each restored copy it meant to delete came from. */
+async function recordPointWithCopies(copies: number) {
+  const origins = Array.from({ length: copies }, (_, i) => ({ itemId: 300 + i, fieldKey: 'apply-delete', beforeValue: String(100 + i), summary: 'x' }));
+  await appendChannelChanges(getV3StoreConfig()!, {
+    channelId: MNL_CHANNEL,
+    actor: { personId: 9, displayName: 'Paolo' },
+    entries: [{ itemId: null, fieldKey: 'apply-point', summary: 'x' }, ...origins],
+  });
+}
+
 const unseen = async () => (await v3GetChannelAwareness(MNL_CHANNEL)).awareness?.hasUnseenChanges;
 
 /** The person last opened the runsheet at this revision. */
@@ -51,6 +61,17 @@ describe('the changed-since-you-last-opened flag', () => {
     expect(await unseen()).toBe(false);
   });
 
+  it.each([1, 200])('is not set by an apply-point that records where %i restored copies came from', async (copies) => {
+    await recordPointWithCopies(copies);
+    expect(await unseen()).toBe(false);
+  });
+
+  it('is set by an unseen change behind such a record', async () => {
+    await record('AUDIO');
+    await recordPointWithCopies(20);
+    expect(await unseen()).toBe(true);
+  });
+
   it('is set by an unseen change saved before a later apply-point', async () => {
     await record('AUDIO');
     await record('apply-point');
@@ -64,7 +85,7 @@ describe('the changed-since-you-last-opened flag', () => {
     expect(await unseen()).toBe(false);
   });
 
-  it('is set by an unseen change behind more apply-points than are looked through', async () => {
+  it('is set by an unseen change behind more apply-points than are first looked through', async () => {
     await record('AUDIO');
     for (let i = 0; i < 10; i += 1) await record('apply-point');
     expect(await unseen()).toBe(true);
