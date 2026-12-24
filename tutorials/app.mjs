@@ -80,6 +80,7 @@ export default {
   run: {
     pickEventDate: page => page.locator('[role=dialog] input[type=date]').fill('2026-12-19'),
     slideTeamGrid: page => page.locator('.v3-lr-table').first().evaluate(el => el.scrollTo({ left: 420, behavior: 'instant' })),
+    resetLook: page => page.evaluate(() => ['runsheet.typeControls.v1', 'runsheet.look.v1'].forEach(key => localStorage.removeItem(key))),
     showNeedsResponse: page => page.locator('select.v3-filter-select').selectOption('needs-response'),
   },
 

@@ -1,0 +1,96 @@
+{
+ "id": "roster-05-member-schedule",
+ "number": 5,
+ "title": "One person, all their dates",
+ "role": "roster",
+ "learn": [
+  "See everything one person is doing",
+  "Add them to a day"
+ ],
+ "recap": "Check Member schedule before you ask. It shows if someone is already doing a lot.",
+ "steps": [
+  {
+   "say": "Member schedule turns the roster around: one person, and all their dates.",
+   "setup": [
+    {
+     "goto": "/dev/v3/RL-member-editing"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Leads the Production team at MNL"
+   },
+   "slide": "Member schedule shows one person, and all their dates."
+  },
+  {
+   "say": "Use it to check you're not asking too much of anyone.",
+   "callout": {
+    "target": "section.v3-lr-board",
+    "text": "All in one list",
+    "side": "right"
+   },
+   "slide": "Use it to check you're not asking too much of anyone."
+  },
+  {
+   "say": "Pick the person from this menu.",
+   "do": [
+    {
+     "point": "select.v3-lr-who",
+     "on": "this menu"
+    }
+   ],
+   "callout": {
+    "target": "select.v3-lr-who",
+    "text": "Pick the person",
+    "side": "right"
+   },
+   "slide": "Pick the person from the menu."
+  },
+  {
+   "say": [
+    "To add them to a day, tap Assign beside the date.",
+    "Then pick the service time."
+   ],
+   "do": [
+    {
+     "click": "button.v3-lr-fill",
+     "on": "tap Assign",
+     "then": "[role=dialog]"
+    },
+    {
+     "click": "[role=dialog] button.v3-le-choice:has-text(\"9AM\")",
+     "on": "pick the service"
+    }
+   ],
+   "slide": "Tap Assign beside the date, then pick the service time."
+  },
+  {
+   "say": "Last, choose the position, and tap Continue.",
+   "slide": "Choose the position, then tap Continue.",
+   "do": [
+    {
+     "point": "[role=dialog] select",
+     "on": "the position"
+    },
+    {
+     "point": "[role=dialog] button:text-is(\"Continue\")",
+     "on": "tap Continue"
+    }
+   ],
+   "callout": [
+    {
+     "target": "[role=dialog] select",
+     "text": "Pick the position",
+     "until": "and tap",
+     "side": "right"
+    },
+    {
+     "target": "[role=dialog] button:text-is(\"Continue\")",
+     "text": "Then continue",
+     "on": "and tap",
+     "side": "right"
+    }
+   ]
+  }
+ ]
+}

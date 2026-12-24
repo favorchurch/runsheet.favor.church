@@ -8,6 +8,8 @@ import { V3SuggestEventForm } from '@/v3/events/EventForms';
 import '@/v3/events/events.css';
 import type { EventEntryUi } from '@/v3/events/types';
 import type { SuggestEventActions } from '@/v3/events/useSuggestEvent';
+import '@/v3/recovery/recovery.css';
+import { UpdateToast } from '@/v3/recovery/UpdatePrompt';
 import { VOLUNTEER } from '@/v3/roster/fixtures';
 import { FIXTURE_GROUPS, FIXTURE_NOW, fixtureData, fixtureServiceActions, fixtureTemplateActions } from '@/v3/services/fixtures/data';
 import '@/v3/services/services.css';
@@ -67,7 +69,8 @@ function SuggestEventEntry() {
 const none = () => null;
 const UI: EventEntryUi = { SuggestEventEntry, SpecialEventEntry: none, PendingSuggestionsPanel: none, PendingSuggestionsLink: none };
 
-export function TutorialServices() {
+/** `updated` shows the reload prompt an open tab gets after a release. */
+export function TutorialServices({ updated = false }: { updated?: boolean }) {
   return (
     <AppShell user={VOLUNTEER} connectAi current="services">
       <ServicesScreen
@@ -77,6 +80,9 @@ export function TutorialServices() {
         events={{ permissions: PERMISSIONS, ui: UI }}
         now={FIXTURE_NOW}
       />
+      {updated ? <UpdateToast onReload={() => undefined} /> : null}
     </AppShell>
   );
 }
+
+export const TutorialUpdated = () => <TutorialServices updated />;

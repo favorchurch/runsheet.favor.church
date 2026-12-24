@@ -1,0 +1,106 @@
+{
+ "id": "follow-10-when-something-goes-wrong",
+ "number": 10,
+ "title": "When something goes wrong",
+ "role": "follow",
+ "learn": [
+  "Read a runsheet with no signal",
+  "Know what each message means"
+ ],
+ "recap": "No signal: keep reading. Error: try again. No access: ask your team leader.",
+ "steps": [
+  {
+   "say": [
+    "No signal backstage? You can still read.",
+    "Runsheets you opened while online stay on your device."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-offline"
+    },
+    {
+     "waitFor": ".v3-off-list"
+    }
+   ],
+   "callout": {
+    "target": ".v3-off-list",
+    "text": "Kept on your device",
+    "on": "Runsheets you",
+    "side": "below"
+   },
+   "slide": "Runsheets you opened while online stay on your device, so you can read them with no signal."
+  },
+  {
+   "say": "The black bar tells you when it was last confirmed.",
+   "callout": {
+    "target": ".v3-off-strip",
+    "text": "Last confirmed at this time",
+    "side": "below"
+   },
+   "slide": "The black bar shows when the runsheet was last confirmed."
+  },
+  {
+   "say": "If a page doesn't load, tap Try again.",
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-page-error"
+    }
+   ],
+   "do": [
+    {
+     "point": "button.v3-recovery-retry",
+     "on": "tap Try again"
+    }
+   ],
+   "callout": {
+    "target": "button.v3-recovery-retry",
+    "text": "Try again first",
+    "on": "tap Try",
+    "side": "right"
+   },
+   "slide": "If a page doesn't load, tap Try again."
+  },
+  {
+   "say": [
+    "If Runsheet says it was updated, tap Reload.",
+    "Copy any text you were typing first."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-updated"
+    }
+   ],
+   "do": [
+    {
+     "point": "button:text-is(\"Reload\")",
+     "on": "tap Reload"
+    }
+   ],
+   "callout": {
+    "target": "button:text-is(\"Reload\")",
+    "text": "Gets the new version",
+    "on": "tap Reload",
+    "side": "above"
+   },
+   "slide": "If Runsheet says it was updated, copy any text you were typing, then tap Reload."
+  },
+  {
+   "say": [
+    "You do not have access means this runsheet belongs to another campus or team.",
+    "Ask your team leader if you should see it."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-no-access"
+    }
+   ],
+   "callout": {
+    "target": ".v3-ws-empty",
+    "text": "Ask your team leader",
+    "on": "Ask your",
+    "side": "below"
+   },
+   "slide": "No access means the runsheet belongs to another campus or team. Ask your team leader."
+  }
+ ]
+}
