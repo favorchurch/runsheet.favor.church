@@ -11,6 +11,7 @@ import {
   rockResolveAccess,
 } from '@/server-actions/internal/rockResolveAccess';
 import { clearSessionCache, getSessionCache, setSessionCache, type CachedSession } from '@/server-actions/sessionCache';
+import { callerSession } from './callerSession';
 import { getServerSession } from './getServerSession';
 
 export type { ResolveResult, CachedSession };
@@ -181,7 +182,8 @@ const getRockSessionOncePerRequest = cache(() => timed('rock-session', resolveRo
  * access policy; authentication alone does not grant runsheet access.
  */
 export function getRockSession(): Promise<RockSession> {
-  return getRockSessionOncePerRequest();
+  const caller = callerSession();
+  return caller ? Promise.resolve(caller) : getRockSessionOncePerRequest();
 }
 
 /**

@@ -128,12 +128,15 @@ async function rawRockGet(
   return value;
 }
 
-async function fetchPersonById(personId: number) {
+/** `noCache` reads Rock itself: the Data Cache serves an entry once more after its window, however old it is. */
+type ReadOptions = { noCache?: boolean };
+
+async function fetchPersonById(personId: number, options: ReadOptions = {}) {
   const people = await rawRockGet('/People', {
     $filter: `Id eq ${personId} and (RecordStatusValueId eq ${ROCK_RECORD_STATUS_ACTIVE} or RecordStatusValueId eq null) and IsDeceased eq false`,
     $select: 'Id,FirstName,LastName,NickName,Email,PrimaryCampusId,PrimaryAliasId,RecordStatusValueId',
     $top: 1,
-  });
+  }, options);
 
   return (Array.isArray(people) && people.length > 0 ? people[0] : null) as any | null;
 }
@@ -150,12 +153,12 @@ async function fetchPersonByEmail(email: string) {
   return (Array.isArray(people) && people.length > 0 ? people[0] : null) as any | null;
 }
 
-async function fetchTeamMemberships(personId: number) {
+async function fetchTeamMemberships(personId: number, options: ReadOptions = {}) {
   const memberships = (await rawRockGet('/GroupMembers', {
     $filter: `PersonId eq ${personId} and GroupMemberStatus eq '1' and IsArchived eq false`,
     $select: 'Id,GroupId,GroupRoleId,GroupTypeId,GroupMemberStatus',
     $top: 500,
-  })) || [];
+  }, options)) || [];
 
   return memberships.filter((m: any) => {
     const typeId = Number(m.GroupTypeId ?? m.groupTypeId);
@@ -302,12 +305,12 @@ async function rawRockGetByIds(
  * EXDATE on that day) grants no rosteredViewer key, the same rule My Roster
  * uses to hide it. Past occurrences keep their key.
  */
-async function fetchRosteredOccurrences(personIds: number[], now = new Date()): Promise<{
+async function fetchRosteredOccurrences(personIds: number[], options: ReadOptions = {}, now = new Date()): Promise<{
   grow: Array<{ scheduleId: number; occurrenceDate: string }>;
   attendances: RosteredAttendance[];
 }> {
   const empty = { grow: [], attendances: [] };
-  const aliases = await rawRockGetByIds('/PersonAlias', 'PersonId', personIds, { $select: 'Id', $top: 100 });
+  const aliases = await rawRockGetByIds('/PersonAlias', 'PersonId', personIds, { $select: 'Id', $top: 100 }, undefined, options);
   const aliasIds = aliases.map((a) => Number(a.Id)).filter((id) => id > 0);
   if (aliasIds.length === 0) return empty;
 
@@ -317,6 +320,7 @@ async function fetchRosteredOccurrences(personIds: number[], now = new Date()): 
     aliasIds,
     { $select: 'OccurrenceId,CampusId,StartDateTime', $top: 500 },
     `(ScheduledToAttend eq true or RequestedToAttend eq true) and RSVP ne '2' and StartDateTime ge datetime'${manilaDateDaysAgo(7)}T00:00:00'`,
+    options,
   );
   const occurrenceIds = [...new Set(rawAttendances.map((a) => Number(a.OccurrenceId)).filter((id) => id > 0))];
   if (occurrenceIds.length === 0) return empty;
@@ -324,7 +328,7 @@ async function fetchRosteredOccurrences(personIds: number[], now = new Date()): 
   const occurrences = await rawRockGetByIds('/AttendanceOccurrences', 'Id', occurrenceIds, {
     $select: 'Id,ScheduleId,OccurrenceDate,GroupId',
     $top: 500,
-  });
+  }, undefined, options);
   const occurrenceById = new Map<number, any>(occurrences.map((o) => [Number(o.Id), o]));
 
   // Check-in overwrites the attendance's start time and clears its campus, so
@@ -417,8 +421,15 @@ export const MAX_UNION_PERSON_IDS = 11;
  * — the union changes authorization, never who the signed-in person is.
  * Callers (see `getRockSession`) are responsible for ordering `personIds`
  * with the primary id first.
+ *
+ * `options.noCache` reads what is about these people (record, teams, roster)
+ * straight from Rock, for a caller with no session of their own to expire.
  */
-export async function rockResolveAccess(personIds: number[], fallbackEmail?: string): Promise<ResolveResult> {
+export async function rockResolveAccess(
+  personIds: number[],
+  fallbackEmail?: string,
+  options: ReadOptions = {},
+): Promise<ResolveResult> {
   const truncate = personIds.length > MAX_UNION_PERSON_IDS;
   const capped = truncate ? personIds.slice(0, MAX_UNION_PERSON_IDS) : personIds;
   if (truncate) {
@@ -432,7 +443,7 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
   // Primary-id failures propagate (unreached here — fetchPersonById below is
   // not wrapped in try/catch), preserving today's behavior including
   // CloudflareBlockError surfacing to the caller.
-  let person = primaryId > 0 ? await fetchPersonById(primaryId) : null;
+  let person = primaryId > 0 ? await fetchPersonById(primaryId, options) : null;
 
   // Whether `person` is still the primary id we were asked to resolve. When the
   // primary fails its validity filter and the email fallback resolves someone
@@ -486,7 +497,7 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
   const secondaryPeople = await Promise.all(
     secondaryIds.map(async (secondaryId) => {
       try {
-        return await fetchPersonById(secondaryId);
+        return await fetchPersonById(secondaryId, options);
       } catch (error) {
         partial = true;
         console.warn(
@@ -528,10 +539,10 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
     const membershipLists = await Promise.all(
       membershipPersonIds.map(async (id) => {
         if (id === identityPersonId) {
-          return fetchTeamMemberships(id);
+          return fetchTeamMemberships(id, options);
         }
         try {
-          return await fetchTeamMemberships(id);
+          return await fetchTeamMemberships(id, options);
         } catch (error) {
           partial = true;
           console.warn(
@@ -631,7 +642,7 @@ export async function rockResolveAccess(personIds: number[], fallbackEmail?: str
       const inGrowTeam = memberships.some((m: any) => Number(m.GroupId) === GROW_TEAM_GROUP_ID);
       const [roleNamesById, roster, growSchedules, kidsScheduleIds, globalScheduleIds] = await Promise.all([
         inGrowTeam ? fetchGroupType23RoleNames() : Promise.resolve(new Map<number, string>()),
-        fetchRosteredOccurrences(membershipPersonIds),
+        fetchRosteredOccurrences(membershipPersonIds, options),
         fetchGrowSchedules(),
         fetchKidsScheduleIds(),
         fetchGlobalScheduleIds(),
