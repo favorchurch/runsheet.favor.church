@@ -1,6 +1,7 @@
 import { htmlToPlainText } from '@/lib/richText';
+import { readableValue } from '@/lib/v3/apply/fit';
 import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
-import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind } from '@/lib/v3/plan/fields';
+import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
@@ -15,7 +16,7 @@ export interface HistoryVersion {
 }
 
 /** The store keeps at most this many characters of a value: a value this long may be cut short. */
-const STORED_VALUE_MAX = 10_000;
+export const STORED_VALUE_MAX = 10_000;
 
 /** Changes to the activity list itself: Restore leaves these alone (Undo and Restore activity own them). */
 const STRUCTURAL_FIELDS = new Set(['activity', 'order']);
@@ -170,6 +171,8 @@ export interface RestorePlan {
   writes: SaveFieldInput[];
   /** Later changes Restore cannot undo: added, moved or deleted activities, restricted notes, gone activities. */
   skipped: number;
+  /** Fields that were blank and cannot be saved blank (a title, a duration): they stay filled. */
+  blankKept?: number;
 }
 
 /**
@@ -202,6 +205,7 @@ export function planRestore(
   const back = new Map(Object.entries(deletes?.back ?? {}).map(([oldId, newId]) => [Number(oldId), newId]));
   const latest = new Map<string, V3ChangeLogEntry>();
   let skipped = 0;
+  let blankKept = 0;
   for (const entry of changesAfter(entries, revision)) {
     if (entry.fieldKey === APPLY_POINT_FIELD_KEY) continue;
     if (!isFieldChange(entry)) {
@@ -235,7 +239,12 @@ export function planRestore(
       continue;
     }
     if (fieldValuesEqual(kind, current, value)) continue;
+    // saveField would refuse the blank and stop the restore there.
+    if (readableValue(kind, value) === 'Blank' && validateFieldValue(kind, value)) {
+      blankKept += 1;
+      continue;
+    }
     writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value });
   }
-  return { writes, skipped };
+  return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}) };
 }

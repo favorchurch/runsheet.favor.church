@@ -299,7 +299,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
               </Note>
             ) : null}
             {!pending ? null : pending.writes.length === 0 && comingBack === 0 ? (
-              <p className="v3-muted">The runsheet already matches this version. There is nothing to restore.</p>
+              pending.blankKept ? null : <p className="v3-muted">The runsheet already matches this version. There is nothing to restore.</p>
             ) : (
               <p className="v3-muted">
                 {pending.writes.length > 0
@@ -310,6 +310,13 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
                 This is saved as a new version on top{comingBack > 0 ? '.' : ', so you can undo it from here.'}
               </p>
             )}
+            {pending?.blankKept ? (
+              <Note>
+                {pending.blankKept === 1
+                  ? '1 field that was blank keeps what it holds now.'
+                  : `${pending.blankKept} fields that were blank keep what they hold now.`}
+              </Note>
+            ) : null}
             {pending && pending.skipped > 0 ? (
               <Note>Added, moved or deleted activities stay as they are now. Bring back a deleted activity with Undo.</Note>
             ) : null}

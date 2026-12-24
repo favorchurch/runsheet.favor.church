@@ -722,3 +722,54 @@ describe('a Rock error', () => {
     expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'left', reason: 'Could not confirm the delete. Check 4PM.' }]);
   });
 });
+
+describe('what history could not put back is left alone', () => {
+  const unsafe = '<p onclick="x">Mics on</p>';
+
+  it.each([
+    ['rich text a save would refuse', () => fakeRock.setValue(104, 'DESCRIPTION', unsafe)],
+    ['no title', () => { fakeRock.setValue(104, 'ACTIVITYTITLE', ''); fakeRock.items.get(104)!.Title = ''; }],
+  ])('does not delete an activity with %s', async (_label, spoil) => {
+    spoil();
+    const selected = await sheet([DELETE]);
+    expect(await apply(selected, [DELETE])).toEqual([
+      { id: 'delete', status: 'left', reason: 'This activity holds details that could not be brought back. Delete it in 4PM.' },
+    ]);
+    expect(fakeRock.items.has(104)).toBe(true);
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toEqual([]);
+  });
+
+  it.each([
+    ['rich text a save would refuse', AUDIO, 'AUDIO', unsafe],
+    ['longer than history keeps', AUDIO, 'AUDIO', 'x'.repeat(10_000)],
+  ])('does not write over a value that is %s', async (_label, change, key, held) => {
+    fakeRock.setValue(101, key, held);
+    const selected = await sheet([change]);
+    expect(selected).toHaveLength(1);
+    expect(await apply(selected, [change])).toEqual([
+      { id: change.id, status: 'left', reason: 'What 4PM holds now could not be brought back. Change it there.' },
+    ]);
+    expect(fakeRock.value(101, key)).toBe(held);
+    expect(fakeRock.writes).toEqual([]);
+    expect(store.appended).toEqual([]);
+  });
+
+  const duration: ApplyChange = { id: 'duration', kind: 'field', itemId: 1, field: 'DURATION', before: '5', after: '7' };
+  const title: ApplyChange = { id: 'title', kind: 'field', itemId: 1, field: 'ACTIVITYTITLE', before: '<p>Welcome</p>', after: '<p>Hello</p>' };
+  it.each([
+    ['duration', duration, 'DURATION', ''],
+    ['title', title, 'ACTIVITYTITLE', ''],
+    ['cell holding only markup a save would refuse', AUDIO, 'AUDIO', '<script></script>'],
+  ])('fills a blank %s', async (_label, change, key, held) => {
+    fakeRock.setValue(101, key, held);
+    if (key === 'ACTIVITYTITLE') fakeRock.items.get(101)!.Title = '';
+    expect(await apply(await sheet([change]), [change])).toEqual([{ id: change.id, status: 'saved' }]);
+    expect(fakeRock.value(101, key)).toBe((change as { after: string }).after);
+  });
+
+  it('writes over the longest value history keeps', async () => {
+    fakeRock.setValue(101, 'AUDIO', 'x'.repeat(9_999));
+    expect(await apply(await sheet([AUDIO]), [AUDIO])).toEqual([{ id: 'audio', status: 'saved' }]);
+  });
+});

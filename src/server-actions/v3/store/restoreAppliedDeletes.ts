@@ -5,10 +5,10 @@ import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
-import { gateEdit, runRestoreActivity, type PlanWriteContext } from '@/server-actions/v3/plan/operations';
+import { gateEdit, recordPlanChanges, runRestoreActivity, type PlanWriteContext } from '@/server-actions/v3/plan/operations';
 import { ChannelIdSchema } from '@/server-actions/v3/plan/schemas';
 import type { PreviewAppliedDeletesResult, RestoreAppliedDeletesResult } from '@/v3/history/types';
-import { findAppliedDeletes, type AppliedDelete } from './appliedDeletes';
+import { changedSinceDelete, findAppliedDeletes, type AppliedDelete } from './appliedDeletes';
 
 const log = serverLog('v3AppliedDeletes');
 
@@ -48,7 +48,10 @@ async function remake(ctx: PlanWriteContext, item: AppliedDelete, afterItemId: n
   if (!release) return { error: 'Someone else is restoring it.' };
   try {
     const result = await runRestoreActivity(ctx, { ...item.snapshot, afterItemId }, item.marker);
-    return result.status === 'saved' ? { itemId: result.itemId } : { error: result.error };
+    if (result.status !== 'saved') return { error: result.error };
+    // Only the call that logged the activity logs its values, so a replayed request adds nothing.
+    if (result.history.recorded) await recordPlanChanges(ctx, changedSinceDelete(item, result.itemId));
+    return { itemId: result.itemId };
   } catch (error) {
     log.warn('Recreating a deleted activity failed:', error instanceof Error ? error.message : error);
     return { error: 'Rock could not be reached.' };

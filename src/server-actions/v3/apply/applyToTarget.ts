@@ -29,6 +29,7 @@ import {
   type PlanWriteContext,
 } from '@/server-actions/v3/plan/operations';
 import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { canPutBack, canRecreate } from './restorable';
 import { ApplyToTargetSchema } from './schemas';
 
 const log = serverLog('v3Apply');
@@ -129,6 +130,8 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   if (!cell) return left(`No matching activity in ${run.time}.`);
   if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: 'same' };
   if (!fieldValuesEqual(cell.kind, cell.value, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
+  // The stored value is what the change log records as "before".
+  if (!canPutBack(cell.kind, cell.stored)) return left(`What ${run.time} holds now could not be brought back. Change it there.`);
 
   const present = await heldByPresence(run, activity.id);
   if (present) return present;
@@ -260,7 +263,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
         continue;
       }
       const kept = { itemId: item.activity.id, ...snapshotOf(item.activity.item, target.rows) };
-      if (storeWouldAlter(kept)) {
+      if (storeWouldAlter(kept) || !canRecreate(kept)) {
         results[item.index] = left(`This activity holds details that could not be brought back. Delete it in ${time}.`);
         continue;
       }

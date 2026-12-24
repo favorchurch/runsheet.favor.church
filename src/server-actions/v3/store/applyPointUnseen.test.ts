@@ -41,6 +41,22 @@ describe('the changed-since-you-last-opened flag', () => {
     expect(await unseen()).toBe(false);
   });
 
+  it('is set by an unseen change saved before a later apply-point', async () => {
+    await record('AUDIO');
+    await record('apply-point');
+    expect(await unseen()).toBe(true);
+  });
+
+  it('is set when the changes cannot be read', async () => {
+    await record('apply-point');
+    const readStore = global.fetch;
+    global.fetch = (async (url: string, init?: RequestInit) =>
+      String(url).includes('change_log') ? ({ ok: false, status: 503, text: async () => '' } as Response) : readStore(url, init)) as typeof fetch;
+    jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    expect(await unseen()).toBe(true);
+  });
+
   it('is set by the changes an apply writes after it', async () => {
     await record('apply-point');
     await record('AUDIO');

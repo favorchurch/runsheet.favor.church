@@ -60,6 +60,13 @@ describe('planRestore with apply-points', () => {
     expect(planRestore(log, 1, reloaded, { comingBack: [], back: { [GONE]: ACT.sermon } })).toEqual({ writes: [sermonBack], skipped: 0 });
   });
 
+  it('leaves a duration that was blank filled, and still writes the rest', () => {
+    const log = [point(2), change(3, ACT.sermon, '', '45'), entry(4, { itemId: ACT.sermon, fieldKey: 'ACTIVITYTITLE', beforeValue: 'Word', afterValue: 'Sermon' })];
+    const planned = planRestore(log, 1, plan);
+    expect(planned.writes.map((w) => [w.field, w.value])).toEqual([['ACTIVITYTITLE', 'Word']]);
+    expect(planned).toMatchObject({ skipped: 0, blankKept: 1 });
+  });
+
   it('lists the apply-point by the line the apply recorded', () => {
     expect(groupVersions([point(1)])[0].summary).toBe('Before changes from 9AM.');
   });

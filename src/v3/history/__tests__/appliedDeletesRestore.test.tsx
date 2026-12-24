@@ -89,6 +89,12 @@ describe('the confirm dialog', () => {
     expect(client.previewAppliedDeletes).toHaveBeenCalledWith(plan.channelId, 1);
   });
 
+  it('asks about a version saved between two deletes of one apply', async () => {
+    const { client } = setup({ entries: [entry(3, 9002, 'activity', 'Deleted activity "Sermon"', 'Sermon', null), DELETED, POINT] });
+    await counted(await openConfirm(1), '1 deleted activity comes back.');
+    expect(client.previewAppliedDeletes).toHaveBeenCalledWith(plan.channelId, 2);
+  });
+
   it('offers a restore that only brings activities back', async () => {
     setup({ entries: [DELETED, POINT], preview: async () => ({ success: true, comingBack: [GONE, 9002], back: {} }) });
     const dialog = await openConfirm();

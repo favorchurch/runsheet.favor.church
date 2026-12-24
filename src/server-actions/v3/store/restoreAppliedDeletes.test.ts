@@ -136,6 +136,19 @@ describe('restoreAppliedDeletes', () => {
     expect(['DESCRIPTION', 'DURATION', 'ACTIVITYTITLE'].map((key) => fakeRock.value(made.Id, key))).toEqual(['<p>Bags</p>', '4', '<p>Offering</p>']);
   });
 
+  it('gives the song the chosen version had, and keeps a value the store may have cut short', async () => {
+    await save(104, 'DURATION', '4', '5');
+    const chosen = newest();
+    await save(104, 'SONGITEMID', '77', '88');
+    const long = { ...store.log[store.log.length - 1], id: 998, revision: newest() + 1, field_key: 'DESCRIPTION', before_value: 'x'.repeat(10_000) };
+    store.log.push(long);
+    await deleteOffering();
+    await restore(chosen);
+    const made = only('Offering').Id;
+    expect(fakeRock.value(made, 'SONGITEMID')).toBe('77');
+    expect(fakeRock.value(made, 'DESCRIPTION')).toBe('<p>Buckets</p>');
+  });
+
   it('puts two activities of one apply back in their old order', async () => {
     removeFromSource(3);
     await apply(DELETE_OFFERING, DELETE_SERMON);

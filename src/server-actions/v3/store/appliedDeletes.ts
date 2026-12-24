@@ -1,13 +1,15 @@
 import 'server-only';
 
+import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { htmlToPlainText } from '@/lib/richText';
 import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
-import { canonicalFieldKey, normalizeDuration } from '@/lib/v3/plan';
+import { canonicalFieldKey, normalizeDuration, validateFieldValue } from '@/lib/v3/plan';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot } from '@/lib/v3/plan/types';
 import { buildV3StoreNames } from '@/lib/v3/store/config';
-import type { V3ApplyPointSnapshot, V3ChangeLogEntry, V3StoreConfig } from '@/lib/v3/store/types';
+import type { V3ApplyPointSnapshot, V3ChangeEntryInput, V3ChangeLogEntry, V3StoreConfig } from '@/lib/v3/store/types';
 import { postgrestRequest } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
-import { opMarker, readChannelRows } from '@/server-actions/v3/plan/operations';
+import { opMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
 import { readAllChanges } from '@/v3/awareness/changeLogPages';
 import { valuesAtVersion, type VersionValue } from '@/v3/history/model';
 
@@ -23,6 +25,8 @@ export interface AppliedDelete {
   marker: string;
   /** What to recreate: the activity as deleted, with the values it had at the chosen version. */
   snapshot: ActivitySnapshot;
+  /** The activity as deleted. */
+  deleted: ActivitySnapshot;
 }
 
 export interface FoundAppliedDeletes {
@@ -96,7 +100,8 @@ function withValues(activity: ActivitySnapshot, values: VersionValue[]): Activit
   let { title, durationMinutes, songItemId } = activity;
   const attributeValues = { ...activity.attributeValues };
   for (const { field, value } of values) {
-    if (value === null) continue;
+    // A title that was blank then cannot be recreated blank: the one deleted stays.
+    if (value === null || (field === TITLE_FIELD_KEY && validateFieldValue('title', value))) continue;
     if (field === DURATION_FIELD_KEY) durationMinutes = normalizeDuration(value);
     else if (field === SONG_FIELD_KEY) songItemId = Number(value) > 0 ? Number(value) : null;
     else {
@@ -106,6 +111,45 @@ function withValues(activity: ActivitySnapshot, values: VersionValue[]): Activit
     }
   }
   return { ...activity, title, durationMinutes, songItemId, attributeValues };
+}
+
+function fieldValues({ title, durationMinutes, songItemId, attributeValues }: ActivitySnapshot): Record<string, string> {
+  return {
+    ...attributeValues,
+    [TITLE_FIELD_KEY]: title,
+    [DURATION_FIELD_KEY]: String(durationMinutes),
+    [SONG_FIELD_KEY]: String(songItemId ?? ''),
+  };
+}
+
+/**
+ * The change-log entries for the values a recreated activity does not share with the one deleted.
+ * Without them, restoring a later version would not know what the new activity held before.
+ */
+export function changedSinceDelete({ deleted, snapshot }: AppliedDelete, newId: number): V3ChangeEntryInput[] {
+  const was = fieldValues(deleted);
+  const now = fieldValues(snapshot);
+  const itemLabel = htmlToPlainText(snapshot.title);
+  return Object.keys({ ...was, ...now })
+    .filter((key) => (was[key] ?? '') !== (now[key] ?? ''))
+    .map((fieldKey) => ({ itemId: newId, fieldKey, beforeValue: was[fieldKey] ?? '', afterValue: now[fieldKey] ?? '', itemLabel }));
+}
+
+/**
+ * The row that already stands in for a deleted activity: the one an earlier restore of this delete
+ * made, or one with its sibling key made since the apply (a restore of a later copy, or Undo).
+ */
+function standIn(rows: RockItem[], entries: V3ChangeLogEntry[], marker: string, { point, activity }: Listing): RockItem | undefined {
+  const siblingKey = activity.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY];
+  return (
+    rows.find((row) => row.ForeignKey === marker) ??
+    rows.find(
+      (row) =>
+        Boolean(siblingKey) &&
+        storedRaw(row, SIBLINGKEY_ATTRIBUTE_KEY) === siblingKey &&
+        entries.some((e) => e.itemId === row.Id && e.fieldKey === 'activity' && e.beforeValue === null && e.revision > point.revision),
+    )
+  );
 }
 
 /** What applies deleted after `revision`: what is still gone, and what a restore has already remade. */
@@ -130,13 +174,13 @@ export async function findAppliedDeletes(config: V3StoreConfig, channelId: numbe
     if (!listing || madeAfter(mine, revision)) continue;
     const point = listing.point.revision;
     const marker = opMarker(`ap-${channelId}-${point}-${itemId}`);
-    const remade = rows.find((row) => row.ForeignKey === marker);
+    const remade = standIn(rows, entries, marker, listing);
     if (remade) {
       back[itemId] = remade.Id;
       continue;
     }
-    const { itemId: _old, ...activity } = listing.activity;
-    gone.push({ itemId, marker, point, snapshot: withValues(activity, values.filter((v) => v.itemId === itemId)) });
+    const { itemId: _old, ...deleted } = listing.activity;
+    gone.push({ itemId, marker, point, deleted, snapshot: withValues(deleted, values.filter((v) => v.itemId === itemId)) });
   }
   // The latest apply is undone first: its deletes may be what an earlier one's activities sit below.
   gone.sort((a, b) => b.point - a.point || a.snapshot.position - b.snapshot.position);
