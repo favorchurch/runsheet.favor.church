@@ -136,6 +136,18 @@ describe('restoreAppliedDeletes', () => {
     expect(['DESCRIPTION', 'DURATION', 'ACTIVITYTITLE'].map((key) => fakeRock.value(made.Id, key))).toEqual(['<p>Bags</p>', '4', '<p>Offering</p>']);
   });
 
+  it('keeps the title an activity was deleted with when the chosen version had none', async () => {
+    fakeRock.setValue(104, 'ACTIVITYTITLE', '');
+    fakeRock.items.get(104)!.Title = '';
+    await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
+    const chosen = newest();
+    await save(104, 'ACTIVITYTITLE', '', '<p>Offering</p>');
+    await deleteOffering();
+    expect(await restore(chosen)).toEqual(restoredOne);
+    const made = only('Offering').Id;
+    expect([fakeRock.value(made, 'ACTIVITYTITLE'), fakeRock.value(made, 'DESCRIPTION')]).toEqual(['<p>Offering</p>', '<p>Bags</p>']);
+  });
+
   it('gives the song the chosen version had, and keeps a value the store may have cut short', async () => {
     await save(104, 'DURATION', '4', '5');
     const chosen = newest();

@@ -35,6 +35,16 @@ async function record(fieldKey: string) {
 
 const unseen = async () => (await v3GetChannelAwareness(MNL_CHANNEL)).awareness?.hasUnseenChanges;
 
+/** The person last opened the runsheet at this revision. */
+function seenAt(revision: number) {
+  const marker = { channel_id: MNL_CHANNEL, person_id: 505, display_name: 'Ada Editor', last_seen_revision: revision, seen_at: new Date().toISOString() };
+  const readStore = global.fetch;
+  global.fetch = (async (url: string, init?: RequestInit) =>
+    String(url).includes('seen_markers')
+      ? ({ ok: true, status: 200, text: async () => JSON.stringify([marker]) } as Response)
+      : readStore(url, init)) as typeof fetch;
+}
+
 describe('the changed-since-you-last-opened flag', () => {
   it('is not set by an apply-point alone', async () => {
     await record('apply-point');
@@ -44,6 +54,19 @@ describe('the changed-since-you-last-opened flag', () => {
   it('is set by an unseen change saved before a later apply-point', async () => {
     await record('AUDIO');
     await record('apply-point');
+    expect(await unseen()).toBe(true);
+  });
+
+  it('is not set by an apply-point saved after the last visit, whatever was seen before it', async () => {
+    await record('AUDIO');
+    seenAt(1);
+    await record('apply-point');
+    expect(await unseen()).toBe(false);
+  });
+
+  it('is set by an unseen change behind more apply-points than are looked through', async () => {
+    await record('AUDIO');
+    for (let i = 0; i < 10; i += 1) await record('apply-point');
     expect(await unseen()).toBe(true);
   });
 
