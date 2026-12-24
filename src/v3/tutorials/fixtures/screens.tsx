@@ -69,13 +69,17 @@ export const TutorialHome = () => <Home day={DAY} />;
 export const TutorialHomeLive = () => <Home day={DAY} live />;
 export const TutorialHomeNone = () => <Home day={{ state: 'none', campusName: 'Manila' }} />;
 
+/** What Bea has accepted by the time the signal drops in the video: Favor Youth Night and the Christmas Eve service. */
+const ACCEPTED = [102, 104];
+
 /** My roster as a volunteer sees it in the app, with the read-only Team grid beside it. */
-function Roster({ online = true }: { online?: boolean }) {
+function Roster({ online = true, accepted = [] }: { online?: boolean; accepted?: number[] }) {
+  const assignments = volunteerAssignments().map((a) => (accepted.includes(a.attendanceId) ? { ...a, status: 'confirmed' as const } : a));
   return (
     <AppShell user={VOLUNTEER} connectAi current="roster">
       <RosterScreen
         today={FIXTURE_TODAY}
-        data={{ state: 'ready', assignments: volunteerAssignments() }}
+        data={{ state: 'ready', assignments }}
         respond={fixtureRespond}
         loadedAt={FIXTURE_LOADED_AT}
         online={online}
@@ -94,4 +98,4 @@ function Roster({ online = true }: { online?: boolean }) {
 }
 
 export const TutorialRoster = () => <Roster />;
-export const TutorialRosterOffline = () => <Roster online={false} />;
+export const TutorialRosterOffline = () => <Roster online={false} accepted={ACCEPTED} />;
