@@ -7,11 +7,11 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { POST as send } from '@/app/api/v3/roster/send/route';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet, rockPost, rockPut } from '@/server-actions/internal/rockFetch';
-import { getLeaderScope } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
+import { getLeaderScope, getLeaderTeamGrid } from '@/server-actions/v3/roster/leader/read/leaderReadActions';
 import { clearLeaderRefusedLookupsForTests } from '@/server-actions/v3/roster/leader/read/leaderRockReads';
 import { ME, leaderSession, leaderWorld, leaderWorldOccurrenceDates } from '@/server-actions/v3/roster/leader/read/leaderWorld.testkit';
 import { clearIdempotencyForTests } from '@/server-actions/v3/roster/leader/write/idempotency';
-import { assignLeaderPerson, removeLeaderAssignment } from '@/server-actions/v3/roster/leader/write/leaderWriteActions';
+import { assignLeaderPerson, moveLeaderAssignment, removeLeaderAssignment } from '@/server-actions/v3/roster/leader/write/leaderWriteActions';
 import { BOBBY, DATE_ONLY_TIMERS, installRock, newRequestId, seedBobby } from '@/server-actions/v3/roster/leader/write/leaderWriteHarness.testkit';
 import type { Change } from '@/v3/roster/leader/edit/editTypes';
 import { createSaveQueue, type SaveServices } from '@/v3/roster/leader/saves/saveQueue';
@@ -125,6 +125,85 @@ describe('leaving while a save is in flight', () => {
     const sentTo = (path: string) => mocks.put.mock.calls.filter(([p]) => p === path).length;
     expect(sentTo('/Attendances/ScheduledPersonRemove')).toBe(1);
     expect(sentTo('/Attendances/ScheduledPersonAddPending')).toBe(1);
+    queue.reset();
+  });
+
+  // A declined entry cannot be moved, so the decline arrives while the move is under way. Rock then
+  // takes the add on the same row, which the second half of the move removes.
+  it('ends with a person who declined mid-move, and was tapped back into the place they were leaving, rostered there', async () => {
+    const db = leaderWorld();
+    const held = seedBobby(db);
+    const occurrence = db.AttendanceOccurrences.find((o) => o.Id === held.OccurrenceId)!;
+    const { writes } = installRock(db, mocks);
+    let land!: () => void;
+    const landed = new Promise<void>((resolve) => (land = resolve));
+    let removing!: () => void;
+    const removalAsked = new Promise<void>((resolve) => (removing = resolve));
+    mocks.put.mockImplementation(async (path: string, body?: unknown) => {
+      if (path === '/Attendances/ScheduledPersonRemove') {
+        removing();
+        await landed;
+      }
+      return writes.put(path, body as never);
+    });
+
+    const scope = await getLeaderScope();
+    if (!scope.ok) throw new Error(scope.kind);
+    const team = scope.data.teams.find((t) => t.groupId === occurrence.GroupId)!;
+    const date = leaderWorldOccurrenceDates.get(occurrence.Id)!;
+    const place = (locationId: number) => ({ locationId, scheduleId: occurrence.ScheduleId as number, date, position: 'Position', service: 'Service', startTime: null });
+    const from = place(occurrence.LocationId as number);
+    const read = await getLeaderTeamGrid({ groupId: team.groupId, from: date, to: date });
+    if (!read.ok) throw new Error(read.kind);
+    const to = place(read.data.positions.find((p) => p.locationId !== from.locationId)!.locationId);
+
+    const results: unknown[] = [];
+    let answered: Promise<unknown> | undefined;
+    const services = {
+      move: moveLeaderAssignment,
+      assign: assignLeaderPerson,
+      grid: async () => ({ ok: false, kind: 'read-failed', error: 'x' }),
+      sendAway: (changes: unknown[]) => {
+        answered = send(
+          new Request('https://app.example/api/v3/roster/send', {
+            method: 'POST',
+            headers: { host: 'app.example', origin: 'https://app.example' },
+            body: JSON.stringify({ changes }),
+          }),
+        ).then(async (r) => {
+          const body = await r.json();
+          results.push(...body.results);
+          return body.results;
+        });
+        return answered;
+      },
+    } as unknown as SaveServices;
+
+    const queue = createSaveQueue({ makeId: newRequestId });
+    const bobby = { personId: BOBBY, name: 'Bobby' };
+    queue.add({ team, change: { action: 'move', subject: { ...bobby, attendanceId: held.Id as number }, from, to }, services });
+    await removalAsked;
+    Object.assign(held, seedBobby(leaderWorld(), 'declined'));
+    const adds = () => mocks.put.mock.calls.filter(([path]) => path === '/Attendances/ScheduledPersonAddPending').length;
+    // The place they were moved to is at the same time, so the leader chose to assign them anyway.
+    queue.add({ team, change: { action: 'assign', person: bobby, to: from, others: 0 }, services, override: true, hold: true });
+    queue.leave();
+    let addsBeforeItLanded = -1;
+    setTimeout(() => {
+      addsBeforeItLanded = adds();
+      land();
+    }, 1_500);
+    await answered;
+    while (queue.getSnapshot().items.length > 0) await new Promise((resolve) => setTimeout(resolve, 20));
+
+    const live = db.Attendances.filter(
+      (a) => a.PersonAliasId === BOBBY * 10 && a.OccurrenceId === held.OccurrenceId && (a.RequestedToAttend || a.ScheduledToAttend),
+    );
+    expect(live).toHaveLength(1);
+    // Only the move's own add had been sent when its removal landed.
+    expect(addsBeforeItLanded).toBe(1);
+    expect(results).toEqual([expect.objectContaining({ ok: true })]);
+    expect(adds()).toBe(2);
     queue.reset();
   });
 });
