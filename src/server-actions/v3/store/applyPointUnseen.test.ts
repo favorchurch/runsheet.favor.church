@@ -3,7 +3,7 @@ import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { editorSession, MNL_CHANNEL, seedRunsheets } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
 import { appendChannelChanges } from '@/server-actions/v3/internal/storeRepository';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
-import { configureMemoryStore } from './__fixtures__/memoryStore';
+import { configureMemoryStore } from '../../../../tests/integration/apply-to-day-history/memoryStore';
 import { v3GetChannelAwareness } from './awareness';
 
 jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: jest.fn(() => false), redisCommand: jest.fn() }));

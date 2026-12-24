@@ -21,9 +21,9 @@ import {
   removeFromSource,
   seedServices,
   titlesAtFour,
-} from '@/server-actions/v3/store/__fixtures__/applyWorld';
+} from './applyWorld';
 import { saveField } from '@/server-actions/v3/plan/saveField';
-import { configureMemoryStore } from '@/server-actions/v3/store/__fixtures__/memoryStore';
+import { configureMemoryStore } from './memoryStore';
 import { historyClient } from '@/v3/history/client';
 import { groupVersions } from '@/v3/history/model';
 import { VersionHistory } from '@/v3/history/VersionHistory';

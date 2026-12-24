@@ -14,8 +14,8 @@ import {
   removeFromSource,
   seedServices,
   titlesAtFour,
-} from './__fixtures__/applyWorld';
-import { configureMemoryStore } from './__fixtures__/memoryStore';
+} from '../../../../tests/integration/apply-to-day-history/applyWorld';
+import { configureMemoryStore } from '../../../../tests/integration/apply-to-day-history/memoryStore';
 import { v3GetVersionHistory } from './changeLog';
 import { previewAppliedDeletes, restoreAppliedDeletes } from './restoreAppliedDeletes';
 
