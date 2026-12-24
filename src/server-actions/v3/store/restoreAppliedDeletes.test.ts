@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
+import { acquireFieldLock } from '@/lib/v3/fieldLock';
 import { deleteActivity } from '@/server-actions/v3/plan/activities';
 import { editorSession, fakeRock, viewerSession } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
 import { fakeDataCache } from '@/server-actions/v3/plan/__fixtures__/fakeDataCache';
@@ -215,18 +216,35 @@ describe('restoreAppliedDeletes', () => {
     expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
   });
 
-  it.each([
-    ['soon after by someone else', 0, 909],
-    ['later by the same person', 10 * 60_000, 505],
-  ])('leaves to Undo an activity the apply left and that was deleted by hand %s', async (_label, later, personId) => {
+  it('leaves to Undo an activity the apply left for a lock, deleted by hand at once by the same person', async () => {
     removeFromSource(3);
-    refuseDelete(103);
-    await apply(DELETE_OFFERING, DELETE_SERMON);
-    Object.assign(fakeRock, originals);
-    store.clock.offsetMs = later;
-    mockSession.mockResolvedValue({ ...editorSession('MNL'), personId });
+    const lock = await acquireFieldLock(FOUR, 103, 'DURATION');
+    const outcomes = await apply(DELETE_OFFERING, DELETE_SERMON);
+    await lock!();
+    expect(outcomes.map((o) => o.status)).toEqual(['saved', 'left']);
     expect(await deleteActivity({ channelId: FOUR, itemId: 103 })).toMatchObject({ status: 'saved' });
     expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+    expect(await restore()).toEqual(restoredOne);
+    expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering']);
+  });
+
+  it('brings back a delete linked to the apply however long after the apply-point it was logged', async () => {
+    fakeRock.del = async (url) => {
+      store.clock.offsetMs = 10 * 60_000;
+      return originals.del(url);
+    };
+    await deleteOffering();
+    expect(await preview()).toMatchObject({ comingBack: [104] });
+  });
+
+  it('brings back what each of two applies in a row deleted', async () => {
+    await deleteOffering();
+    const first = point();
+    removeFromSource(3);
+    await apply(DELETE_SERMON);
+    expect(await preview()).toMatchObject({ comingBack: [103] });
+    expect(await restore(first)).toEqual({ success: true, restored: 2, failed: [] });
+    expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
   });
 
   it('does not take an activity that left without a delete entry, but was edited after the apply, for an applied delete', async () => {

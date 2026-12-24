@@ -134,6 +134,13 @@ describe('an apply-point', () => {
     expect(toWorkspaceChanges(remoteEntries([point], 1), activities, NOW)).toBeUndefined();
   });
 
+  it('lists a delete once, without the link the apply logged with it', () => {
+    const removal = entry({ revision: 2, itemId: 9001, fieldKey: 'activity', beforeValue: 'Offering', summary: 'Deleted activity "Offering"' });
+    const link = { ...removal, id: removal.id + 1000, entryIndex: 1, fieldKey: 'apply-delete', beforeValue: null, afterValue: '1' };
+    expect(remoteEntries([link, removal], 1)).toEqual([removal]);
+    expect(toWorkspaceChanges(remoteEntries([link, removal], 1), activities, NOW)?.items).toHaveLength(1);
+  });
+
   it('leaves the changes applied after it counted', () => {
     const applied = entry({ revision: 2 });
     expect(remoteEntries([point, applied], 1)).toEqual([applied]);

@@ -1,6 +1,5 @@
 import 'server-only';
 
-import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { RunsheetCampusCode } from '@/lib/runsheetCampus';
 import type { ServiceRow } from '@/lib/v3/services/serviceList';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
@@ -15,6 +14,7 @@ import {
 } from '@/server-actions/v3/internal/storeRepository';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { entryDate, entryRows, groupEventCards } from '@/lib/v3/services/eventCards';
+import { isApplyRecord } from '@/v3/awareness/model';
 import { formatClock } from '@/v3/services/model';
 import { LATER_LIMIT, type HomeChange, type HomeServiceItem, type SectionData } from './types';
 
@@ -132,8 +132,8 @@ export async function readHomeChanges(list: HomeList): Promise<HomeChangeReads> 
       try {
         const entries = await fetchChannelChangeLog(config, row.id, { sinceRevision: lastSeen, limit: CHANGE_READ_LIMIT });
         reads.readsOk += 1;
-        // An apply-point only marks the way back; the applied changes have entries of their own.
-        const changes = entries.filter((entry) => entry.fieldKey !== APPLY_POINT_FIELD_KEY);
+        // An apply's own records are not changes: what it applied has entries of its own.
+        const changes = entries.filter((entry) => !isApplyRecord(entry));
         if (changes.length) reads.changed.set(row.id, changes);
       } catch (error) {
         console.warn('[v3/home] change log read failed', error instanceof Error ? error.message : error);

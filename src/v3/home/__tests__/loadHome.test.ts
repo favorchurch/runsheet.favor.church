@@ -257,6 +257,17 @@ describe('loadHomeSections', () => {
     });
   });
 
+  it('says an applied delete once, and does not count the link the apply logged with it', async () => {
+    mockList.mockResolvedValue({ ok: true, canPlan: true, campuses: ['MNL'], groups: [{ key: 'today', label: 'Today', services: [row(4101, TODAY)] }] });
+    store({});
+    const removal = { ...entry(5, 'Deleted activity "Offering"', 12), itemId: 104, fieldKey: 'activity' };
+    mockLog.mockResolvedValue([{ ...removal, id: 1000, entryIndex: 1, fieldKey: 'apply-delete', afterValue: '4' }, removal]);
+
+    const result = await loadHomeSections({ campus: 'MNL', today: TODAY, assignments: [], now: NOW });
+
+    expect(result.changes).toMatchObject({ items: [{ id: 4101, summary: 'Deleted activity "Offering". Paolo Reyes, 12 min ago.' }] });
+  });
+
   it('a service never opened counts every change as unseen; one with no changes yet has none', async () => {
     mockList.mockResolvedValue({ ok: true, canPlan: false, campuses: [], groups: [{ key: 'today', label: 'Today', services: [row(1, TODAY), row(2, TODAY)] }] });
     store({}, { 1: 2, 2: 0 });

@@ -2,7 +2,7 @@ import 'server-only';
 
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
-import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
+import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, normalizeDuration, validateFieldValue } from '@/lib/v3/plan';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot } from '@/lib/v3/plan/types';
 import { buildV3StoreNames } from '@/lib/v3/store/config';
@@ -12,12 +12,6 @@ import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeReposit
 import { opMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
 import { readAllChanges } from '@/v3/awareness/changeLogPages';
 import { valuesAtVersion, type VersionValue } from '@/v3/history/model';
-
-/**
- * An apply records its deletes in the same server call as its apply-point, which the platform ends
- * after 300 s. A later delete of a listed activity was made by hand, and Undo owns it.
- */
-const APPLY_WINDOW_MS = 5 * 60_000;
 
 export interface AppliedDelete {
   itemId: number;
@@ -73,20 +67,18 @@ async function readListings(config: V3StoreConfig, channelId: number, points: V3
 
 /**
  * The listing whose apply deleted this activity after `revision`, or undefined. The apply-point is
- * written before the first delete, so being listed is not enough: a delete the apply left (the
- * activity is still there, or someone removed it later by hand) is not one of its deletes.
+ * written before the first delete, so being listed is not enough: a logged delete is an apply's only
+ * with the link to its apply-point, and any other one is Undo's.
  */
 function deletedByApply(listings: Listing[], mine: V3ChangeLogEntry[], revision: number): Listing | undefined {
-  const deletion = mine.find((e) => e.fieldKey === 'activity' && e.afterValue === null);
-  const listing = listings.findLast((l) => !deletion || l.point.revision < deletion.revision);
-  if (!listing) return undefined;
-  const { point } = listing;
-  if (deletion) {
-    const byApply = deletion.actorPersonId === point.actorPersonId && Date.parse(deletion.changedAt) - Date.parse(point.changedAt) <= APPLY_WINDOW_MS;
-    return byApply && deletion.revision > revision ? listing : undefined;
+  if (mine.some((e) => e.fieldKey === 'activity' && e.afterValue === null)) {
+    const link = mine.find((e) => e.fieldKey === APPLY_DELETE_FIELD_KEY);
+    if (!link || link.revision <= revision) return undefined;
+    return listings.find((l) => l.point.revision === Number(link.afterValue));
   }
-  // A delete Rock never confirmed leaves no entry, and nothing can be saved on the activity after it.
-  return point.revision >= revision && !mine.some((e) => e.revision > point.revision) ? listing : undefined;
+  // A delete whose log write was lost leaves no entry, and nothing can be saved on the activity after it.
+  const listing = listings.at(-1);
+  return listing && listing.point.revision >= revision && !mine.some((e) => e.revision > listing.point.revision) ? listing : undefined;
 }
 
 /** Added after the version, so it was never part of it. */

@@ -1,8 +1,8 @@
 import { describe, expect, it } from '@jest/globals';
-import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
+import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
-import { groupVersions, planRestore } from '../model';
+import { groupVersions, planRestore, valuesAtVersion } from '../model';
 
 const plan = fixturePlan({ canEdit: true });
 const GONE = 9001;
@@ -69,5 +69,23 @@ describe('planRestore with apply-points', () => {
 
   it('lists the apply-point by the line the apply recorded', () => {
     expect(groupVersions([point(1)])[0].summary).toBe('Before changes from 9AM.');
+  });
+});
+
+describe('the link an apply logs with a delete', () => {
+  const summary = 'Deleted activity "Offering"';
+  const removal = { ...deleted(3, GONE), summary };
+  const link = entry(3, { entryIndex: 1, itemId: GONE, fieldKey: APPLY_DELETE_FIELD_KEY, afterValue: '2', summary });
+
+  it('is not a value at a version', () => {
+    expect([...valuesAtVersion([point(2), removal, link], 1).keys()]).toEqual([]);
+  });
+
+  it('is not skipped or written by a restore that brings the activity back', () => {
+    expect(planRestore([point(2), removal, link], 1, plan, { comingBack: [GONE], back: {} })).toEqual({ writes: [], skipped: 0 });
+  });
+
+  it('adds no second sentence to the version of the delete', () => {
+    expect(groupVersions([removal, link])[0].summary).toBe('Deleted activity "Offering"');
   });
 });

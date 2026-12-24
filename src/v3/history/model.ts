@@ -1,10 +1,10 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { readableValue } from '@/lib/v3/apply/fit';
-import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { isApplyRecord } from '@/v3/awareness/model';
 import type { AppliedDeletes } from './types';
 
 /** One saved version: every change recorded by one save (one revision). */
@@ -128,9 +128,9 @@ export function formatVersionTime(iso: string, now: Date, timeZone?: string): st
 
 type FieldChange = V3ChangeLogEntry & { itemId: number };
 
-/** A change to a value, as opposed to the activity list, an apply-point or a restricted note. */
+/** A change to a value, as opposed to the activity list, an apply's own records or a restricted note. */
 function isFieldChange(entry: V3ChangeLogEntry): entry is FieldChange {
-  return entry.itemId !== null && !STRUCTURAL_FIELDS.has(entry.fieldKey) && !isRestrictedPreacherNoteField(entry.fieldKey);
+  return entry.itemId !== null && !STRUCTURAL_FIELDS.has(entry.fieldKey) && !isApplyRecord(entry) && !isRestrictedPreacherNoteField(entry.fieldKey);
 }
 
 function changesAfter(entries: readonly V3ChangeLogEntry[], revision: number): V3ChangeLogEntry[] {
@@ -207,7 +207,7 @@ export function planRestore(
   let skipped = 0;
   let blankKept = 0;
   for (const entry of changesAfter(entries, revision)) {
-    if (entry.fieldKey === APPLY_POINT_FIELD_KEY) continue;
+    if (isApplyRecord(entry)) continue;
     if (!isFieldChange(entry)) {
       if (!answeredByRestore(entry, comingBack, back)) skipped += 1;
     } else if (!back.has(entry.itemId)) {
