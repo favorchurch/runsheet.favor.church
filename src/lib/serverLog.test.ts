@@ -76,11 +76,44 @@ describe('redactRockUrl: searched names in OData literals', () => {
     expect(redacted).toBe('/People?$filter=***');
   });
 
-  it('hides everything after a literal whose quote does not close cleanly', () => {
+  it('hides the whole value when a literal does not close cleanly', () => {
     const redacted = redactRockUrl("/People?$filter=substringof('Don't Can't', Title)");
 
     expect(redacted).not.toMatch(/Don|Can/);
-    expect(redacted).toBe("/People?$filter=substringof('***'");
+    expect(redacted).toBe('/People?$filter=***');
+  });
+});
+
+describe('redactRockUrl: broken quoting fails closed', () => {
+  it('hides the whole value when a literal closes before a space and the apostrophes do not pair up', () => {
+    expect(redactRockUrl("/People?$filter=substringof('O' Ma'lley', Title)")).toBe('/People?$filter=***');
+  });
+
+  it.each([
+    ["substringof('O' and Ma'lley', Title)"],
+    ["substringof('Ann' or Bo'b', Title)"],
+    ["Name eq 'Ann' and 'Bo'"],
+    ["Name eq 'Ann' and Bo'b'"],
+  ])('hides the whole value of %s, where a keyword sits between stray apostrophes', (filter) => {
+    expect(redactRockUrl(rockUrl('/People', { $filter: filter }))).toBe(BASE + '/People?$filter=***');
+  });
+});
+
+describe('redactRockUrl: OData shapes the app sends', () => {
+  it.each([
+    ["Id eq 1 or Name eq 'Ann'", "Id eq 1 or Name eq '***'"],
+    ["(Key eq 'Ann' or Key eq 'Bo')", "(Key eq '***' or Key eq '***')"],
+    ["startswith(Name, 'Ann')", "startswith(Name, '***')"],
+    ["Name eq 'Ann and Bo' and Active eq true", "Name eq '***' and Active eq true"],
+    ["Guid eq guid'0f8fad5b-d9cb-469f-a165-70867728950e'", "Guid eq guid'***'"],
+    ["OccurrenceDate eq datetime'2026-01-01T00:00:00'", "OccurrenceDate eq datetime'***'"],
+    ["Value ne ''", "Value ne '***'"],
+  ])('redacts the literals in %s and keeps the rest', (filter, expected) => {
+    expect(redactRockUrl(rockUrl('/Things', { $filter: filter }))).toBe(BASE + '/Things?$filter=' + expected);
+  });
+
+  it('keeps a quoted key in parentheses in the path', () => {
+    expect(redactRockUrl("/People('Ann')/Groups")).toBe("/People('***')/Groups");
   });
 });
 

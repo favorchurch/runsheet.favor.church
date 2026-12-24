@@ -72,32 +72,28 @@ function decodeFully(text: string): string | null {
 }
 
 /**
- * Replaces each OData string literal with `'***'`. Inside a literal, `''` is an
- * escaped apostrophe. Broken quoting hides the rest of the value: an odd number of
- * apostrophes, or a literal that does not close before `,`, `)`, a space or the end.
+ * One string literal quoted with apostrophes, where a doubled apostrophe is an escaped one.
+ * It is matched only in the shapes OData allows: it opens after "(", ",", a comparison
+ * operator or a datetime/guid prefix, and it closes before the end, ")", "," or a space
+ * and "and", "or" or a comparison operator as whole words.
  */
-function redactLiterals(text: string): string {
-  if ((text.split("'").length - 1) % 2 === 1) return '***';
-  let out = '';
-  let from = 0;
-  let open = text.indexOf("'");
-  while (open !== -1) {
-    let close = open + 1;
-    while (close < text.length && !(text[close] === "'" && text[close + 1] !== "'")) {
-      close += text[close] === "'" ? 2 : 1;
-    }
-    out += `${text.slice(from, open)}'***'`;
-    const after = text.charAt(close + 1);
-    if (after !== '' && !' ,)'.includes(after)) return out;
-    from = close + 1;
-    open = text.indexOf("'", from);
-  }
-  return out + text.slice(from);
+const ODATA_LITERAL = /(?<=(?:^|[(,]|\b(?:eq|ne|gt|ge|lt|le|datetime|guid))\s*)'(?:[^']|'')*'(?=$|[),]|\s+(?:and|or|eq|ne|gt|ge|lt|le)\b)/g;
+
+/** Path form of ODATA_LITERAL: a quoted key may also follow a slash, as in "/People/'Jane'". */
+const PATH_LITERAL = /(?<=\/|(?:^|[(,]|\b(?:eq|ne|gt|ge|lt|le|datetime|guid))\s*)'(?:[^']|'')*'(?=$|[),]|\s+(?:and|or|eq|ne|gt|ge|lt|le)\b)/g;
+
+/**
+ * Replaces each well-formed literal with '***'. An apostrophe left outside the
+ * well-formed literals means the quoting is broken, so the whole value is hidden.
+ */
+function redactLiterals(text: string, literal: RegExp): string {
+  if (text.replace(literal, '').includes("'")) return '***';
+  return text.replace(literal, "'***'");
 }
 
 function redactPath(path: string): string {
   const decoded = decodeFully(path);
-  return decoded === null ? '***' : redactLiterals(decoded);
+  return decoded === null ? '***' : redactLiterals(decoded, PATH_LITERAL);
 }
 
 function redactParam(param: string): string {
@@ -106,7 +102,7 @@ function redactParam(param: string): string {
   if (key === null || !PARAM_KEY.test(key)) return '***';
   if (!isODataParam(key)) return `${key}=***`;
   const value = decodeFully(eq === -1 ? '' : param.slice(eq + 1));
-  return `${key}=${value === null ? '***' : redactLiterals(value)}`;
+  return `${key}=${value === null ? '***' : redactLiterals(value, ODATA_LITERAL)}`;
 }
 
 /**
@@ -120,7 +116,7 @@ function redactParam(param: string): string {
  * - Any other param value becomes `***`, so a new param is safe by default.
  *
  * Takes the percent-encoded URL that rockFetch sends, and hand-written forms. It
- * never throws. A part that cannot be decoded in full is hidden.
+ * never throws. A part that cannot be decoded in full, or has broken quoting, is hidden.
  */
 export function redactRockUrl(url: string): string {
   const cut = url.indexOf('?');
