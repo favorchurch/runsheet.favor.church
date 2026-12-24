@@ -37,6 +37,9 @@ importers:
       '@tiptap/starter-kit':
         specifier: ^3.23.5
         version: 3.29.0
+      '@vercel/blob':
+        specifier: 3.0.1
+        version: 3.0.1
       diff:
         specifier: ^8.0.2
         version: 8.0.4
@@ -1902,6 +1905,21 @@ packages:
     resolution: {integrity: sha512-nAB74NfSNKknqQ1RrYj6uz8FcXEomu/MATJZxh/x+BArzN2U3JbOYC0APYzUIGhVY3m5hRxA8VPNdPBoG8txlA==}
     cpu: [x64]
     os: [win32]
+
+  '@vercel/blob@3.0.1':
+    resolution: {integrity: sha512-UbVK+kefM/ViozGFO1KKEDmICC/6o/LNTYdS+yIbf3sM/S39Z54idEmqt7wgd58qXaIhbABha8T5b0y8hsSjyA==}
+    engines: {node: '>=22.0.0'}
+
+  '@vercel/cli-config@0.6.4':
+    resolution: {integrity: sha512-uzzTXQs08K3hrLRXQyk1d2D/5vc8+X4huEpi+p1q4kOka815Cruj2cuaQYeRqTOoxGSU6Vyzl7qTgEWq160g/Q==}
+
+  '@vercel/cli-exec@2.0.4':
+    resolution: {integrity: sha512-Fxduw9HQo3egHqXGwLKhHLFJDFpAyAqaCRVMo8X5iCqgeMvX6YUYVhXz9pelvGlnFi/izO0x8Bh8NyvBt3/qDw==}
+    engines: {node: '>= 22'}
+
+  '@vercel/oidc@6.0.8':
+    resolution: {integrity: sha512-bP/o0Uv2viZ8hy9sz+aRDszVC49Jr9Z1gGfpBuRLCJSmXVHuXa2GOE1R+zgHjw9NTEd0KwFm6GPK7KXEdWitCg==}
+    engines: {node: '>= 22'}
 
   abab@2.0.6:
     resolution: {integrity: sha512-j2afSsaIENvHZN2B8GOpF566vZ5WVk5opAiMTvWgaQT8DkbOqsTfvNAvHoRGU2zzP8cPoqys+xHTRDWW8L+/BA==}
@@ -3792,6 +3810,10 @@ packages:
   orderedmap@2.1.1:
     resolution: {integrity: sha512-TvAWxi0nDe1j/rtMcWcIj94+Ffe6n7zhow33h40SKxmsmozs6dz/e+EajymfoFcHd7sxNn8yHM8839uixMOV6g==}
 
+  os-paths@4.4.0:
+    resolution: {integrity: sha512-wrAwOeXp1RRMFfQY8Sy7VaGVmPocaLwSFOYCGKSyo8qmJ+/yaafCl5BCA1IQZWqFSRBrKDYFeR9d/VyQzfH/jg==}
+    engines: {node: '>= 6.0'}
+
   own-keys@1.0.2:
     resolution: {integrity: sha512-19YVAg7T+WTrxggPukVq7DjTv6+PJ867TmhCvBsYwmbFCsZd344rq2Ld1p0wo8f8Qrrhgp82c6FJRqdXWtSEhg==}
     engines: {node: '>= 0.4'}
@@ -4824,6 +4846,14 @@ packages:
         optional: true
       utf-8-validate:
         optional: true
+
+  xdg-app-paths@5.1.0:
+    resolution: {integrity: sha512-RAQ3WkPf4KTU1A8RtFx3gWywzVKe00tfOPFfl2NDGqbIFENQO4kqAJp7mhQjNj/33W5x5hiWWUdyfPq/5SU3QA==}
+    engines: {node: '>=6'}
+
+  xdg-portable@7.3.0:
+    resolution: {integrity: sha512-sqMMuL1rc0FmMBOzCpd0yuy9trqF2yTTVe+E9ogwCSWQCdDEtQUwrZPT6AxqtsFGRNxycgncbP/xmOOSPw5ZUw==}
+    engines: {node: '>= 6.0'}
 
   xml-name-validator@4.0.0:
     resolution: {integrity: sha512-ICP2e+jsHvAj2E2lIHxa5tjXRlKDJo4IdvPvCXbXQGdzSfmSpNVyIKMvoZHjDY9DP0zV17iI85o90vRFXNccRw==}
@@ -6825,6 +6855,24 @@ snapshots:
 
   '@unrs/resolver-binding-win32-x64-msvc@1.12.2':
     optional: true
+
+  '@vercel/blob@3.0.1':
+    dependencies:
+      '@vercel/oidc': 6.0.8
+
+  '@vercel/cli-config@0.6.4':
+    dependencies:
+      xdg-app-paths: 5.1.0
+      zod: 4.6.7
+
+  '@vercel/cli-exec@2.0.4':
+    dependencies:
+      execa: 5.1.1
+
+  '@vercel/oidc@6.0.8':
+    dependencies:
+      '@vercel/cli-config': 0.6.4
+      '@vercel/cli-exec': 2.0.4
 
   abab@2.0.6: {}
 
@@ -9160,6 +9208,8 @@ snapshots:
 
   orderedmap@2.1.1: {}
 
+  os-paths@4.4.0: {}
+
   own-keys@1.0.2:
     dependencies:
       call-bound: 1.0.4
@@ -10297,6 +10347,14 @@ snapshots:
   ws@7.5.13: {}
 
   ws@8.21.1: {}
+
+  xdg-app-paths@5.1.0:
+    dependencies:
+      xdg-portable: 7.3.0
+
+  xdg-portable@7.3.0:
+    dependencies:
+      os-paths: 4.4.0
 
   xml-name-validator@4.0.0: {}
 

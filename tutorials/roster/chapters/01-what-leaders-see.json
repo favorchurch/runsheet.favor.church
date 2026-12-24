@@ -1,0 +1,115 @@
+{
+ "id": "roster-01-what-leaders-see",
+ "number": 1,
+ "title": "What team leaders see",
+ "role": "roster",
+ "learn": [
+  "Find Team grid and Member schedule",
+  "Pick a team and a date",
+  "Look back at past weeks"
+ ],
+ "recap": "Team grid shows every spot. Member schedule shows one person. Both come from Rock.",
+ "steps": [
+  {
+   "say": "If you lead a team, Roster has 2 more tabs for you: Team grid and Member schedule.",
+   "setup": [
+    {
+     "goto": "/dev/v3/RL-team-desktop"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Leads the Production team at MNL"
+   },
+   "callout": [
+    {
+     "target": ".v3-main button:text-is(\"Team grid\")",
+     "text": "Every spot, every service",
+     "on": "Team grid",
+     "until": "and Member",
+     "side": "right"
+    },
+    {
+     "target": ".v3-main button:text-is(\"Member schedule\")",
+     "text": "One person, all dates",
+     "on": "and Member",
+     "side": "right"
+    }
+   ],
+   "slide": "Team leaders get 2 more tabs in Roster: Team grid and Member schedule."
+  },
+  {
+   "say": [
+    "Team grid shows your team's positions for each service, and who's in them.",
+    "A spot marked Open still needs someone."
+   ],
+   "callout": {
+    "target": "button.v3-lr-gap",
+    "text": "Still needs someone",
+    "on": "A spot marked",
+    "side": "right"
+   },
+   "slide": "Team grid shows each position, each service, and who's in it. Open means it still needs someone."
+  },
+  {
+   "say": "Pick your team here, then the date you want to start from.",
+   "do": [
+    {
+     "point": "select.v3-lr-team",
+     "on": "your team"
+    },
+    {
+     "point": "select.v3-lr-date",
+     "on": "the date"
+    }
+   ],
+   "callout": [
+    {
+     "target": "select.v3-lr-team",
+     "text": "Your teams",
+     "until": "then the date",
+     "side": "below"
+    },
+    {
+     "target": "select.v3-lr-date",
+     "text": "Start from this date",
+     "on": "then the date",
+     "side": "below"
+    }
+   ],
+   "slide": "Pick your team, then the date to start from."
+  },
+  {
+   "say": "Tap Past to look back at the last 4 weeks.",
+   "do": [
+    {
+     "click": "button.v3-lr-past",
+     "on": "Tap Past"
+    }
+   ],
+   "slide": "Tap Past to look back at the last 4 weeks. Tap it again to hide them."
+  },
+  {
+   "say": "Every name here comes from Rock, and every change you make is saved to Rock.",
+   "slide": "Every name comes from Rock, and every change you make is saved to Rock."
+  },
+  {
+   "say": "On your phone, you get the same tabs, and the grid slides sideways.",
+   "phone": {
+    "on": "the same tabs",
+    "setup": [
+     {
+      "goto": "/dev/v3/RL-team-phone"
+     }
+    ],
+    "do": [
+     {
+      "run": "slideTeamGrid",
+      "on": "slides sideways"
+     }
+    ]
+   },
+   "slide": "On a phone, slide the grid sideways to see more services."
+  }
+ ]
+}

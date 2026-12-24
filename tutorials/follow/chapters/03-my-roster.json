@@ -1,0 +1,258 @@
+{
+ "id": "follow-03-my-roster",
+ "number": 3,
+ "title": "Say yes or no to serving",
+ "role": "follow",
+ "learn": [
+  "Accept or decline a request",
+  "Change your answer",
+  "Find a day, or what still needs an answer"
+ ],
+ "recap": "Accept or decline early, so your leader can plan. Open a request again to change your answer.",
+ "wrong": {
+  "oops": "You declined by mistake.",
+  "fix": "Open the same row and tap Accept instead."
+ },
+ "steps": [
+  {
+   "say": [
+    "This is Roster. It shows every time you've been asked to serve."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-roster"
+    }
+   ],
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "slide": "Open Roster. It shows every time you've been asked to serve."
+  },
+  {
+   "say": [
+    "Needs response means your leader is waiting for your answer.",
+    "Tap Accept, and Rock confirms it right away."
+   ],
+   "do": [
+    {
+     "click": "li.v3-asg:has-text(\"Favor Youth Night\") .v3-asg-actions button:text-is(\"Accept\")",
+     "on": "Tap Accept",
+     "then": "text=\"Accepted. Rock confirmed your response.\""
+    }
+   ],
+   "callout": [
+    {
+     "target": "li.v3-asg:has-text(\"Favor Youth Night\") .v3-asg-actions",
+     "text": "Accept or decline",
+     "until": "and Rock"
+    },
+    {
+     "target": "li.v3-asg:has-text(\"Favor Youth Night\")",
+     "text": "Confirmed",
+     "side": "below",
+     "on": "confirms it"
+    }
+   ],
+   "slide": "A row marked Needs response is waiting for you. Tap Accept, and it changes to Confirmed."
+  },
+  {
+   "say": [
+    "Want the details first? Tap the row.",
+    "You'll see your role, your team, your call time, and where to be."
+   ],
+   "do": [
+    {
+     "click": "li.v3-asg:has-text(\"Christmas Eve\") button.v3-asg-row",
+     "on": "Tap the row",
+     "then": "[role=dialog]"
+    }
+   ],
+   "zoom": "[role=dialog]",
+   "maxZoom": 1.35,
+   "callout": {
+    "target": "[role=dialog] dl",
+    "text": "Everything you need to know",
+    "on": "You'll see",
+    "side": "right"
+   },
+   "slide": "Tap a row to see your role, team, call time, and where to be."
+  },
+  {
+   "say": [
+    "Can't make it this time? Tap Decline.",
+    "Some teams ask for a reason, so pick one, then tap Decline again."
+   ],
+   "zoom": "[role=dialog]",
+   "maxZoom": 1.35,
+   "do": [
+    {
+     "click": "[role=dialog] button:text-is(\"Decline\")",
+     "on": "Tap Decline",
+     "then": "[role=dialog] >> text=\"Decline this assignment?\""
+    },
+    {
+     "click": "[role=dialog] label:has-text(\"Work\")",
+     "on": "pick one"
+    },
+    {
+     "click": "[role=dialog] button.v3-btn-danger",
+     "on": "tap Decline again",
+     "then": "[role=dialog] button:text-is(\"Accept instead\")"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] fieldset",
+    "text": "Pick a reason",
+    "on": "Some teams",
+    "until": "then tap",
+    "side": "right"
+   },
+   "slide": "Can't make it? Tap Decline, pick a reason if your team asks for one, then tap Decline again."
+  },
+  {
+   "say": [
+    "Declined by mistake, or your plans changed?",
+    "Tap Accept instead. If the spot is still open, you're back on."
+   ],
+   "zoom": "[role=dialog]",
+   "maxZoom": 1.35,
+   "do": [
+    {
+     "click": "[role=dialog] button:text-is(\"Accept instead\")",
+     "on": "Accept instead",
+     "then": "[role=dialog] >> text=\"I can no longer serve\""
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] button:text-is(\"Accept instead\")",
+    "text": "Changes your answer",
+    "until": "If the spot",
+    "side": "left"
+   },
+   "slide": "Changed your mind? Open the row again and tap Accept instead. It works while the spot is still open."
+  },
+  {
+   "say": [
+    "Already said yes, and something came up? Tap I can no longer serve.",
+    "Do it early, so your leader has time to find someone."
+   ],
+   "zoom": "[role=dialog]",
+   "maxZoom": 1.35,
+   "do": [
+    {
+     "point": "[role=dialog] >> text=\"I can no longer serve\"",
+     "on": "I can no longer"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] button:has-text(\"I can no longer serve\")",
+    "text": "Tell your leader early",
+    "on": "Do it early",
+    "side": "left"
+   },
+   "slide": "Already said yes, but something came up? Open the row and tap I can no longer serve. Do it early."
+  },
+  {
+   "say": [
+    "Looking for one day? Tap it in the calendar.",
+    "Then tap the date chip below to see everything again."
+   ],
+   "setup": [
+    {
+     "click": "[role=dialog] button[aria-label=\"Close\"]"
+    }
+   ],
+   "do": [
+    {
+     "click": "button.v3-cal-day[aria-label^=\"Sunday 20 December\"]",
+     "on": "Tap it",
+     "then": "button.v3-day-chip"
+    },
+    {
+     "click": "button.v3-day-chip",
+     "on": "to see everything"
+    }
+   ],
+   "callout": {
+    "target": "button.v3-day-chip",
+    "text": "Tap to clear",
+    "on": "tap the date chip",
+    "until": "to see everything",
+    "side": "left"
+   },
+   "slide": "Tap a marked day in the calendar to see only that day. Tap the date chip to see everything again."
+  },
+  {
+   "say": "Use this menu to see only what still needs your answer.",
+   "do": [
+    {
+     "point": "select.v3-filter-select",
+     "on": "this menu"
+    },
+    {
+     "run": "showNeedsResponse",
+     "on": "only what"
+    }
+   ],
+   "callout": {
+    "target": "select.v3-filter-select",
+    "text": "Show Needs response",
+    "side": "left"
+   },
+   "slide": "Pick Needs response in the menu to see only what still needs your answer."
+  },
+  {
+   "say": [
+    "On your phone, swipe a request right to accept it.",
+    "Swipe left to decline, and Runsheet asks you to confirm."
+   ],
+   "phone": {
+    "on": "swipe a request",
+    "setup": [
+     {
+      "goto": "/dev/v3/TUT-roster"
+     },
+     {
+      "scroll": {
+       "target": "li.v3-asg:has-text(\"Favor Youth Night\")"
+      }
+     }
+    ],
+    "do": [
+     {
+      "swipe": "li.v3-asg:has-text(\"Favor Youth Night\") .v3-asg-sw",
+      "by": 230,
+      "on": "right to accept",
+      "then": "text=\"Accepted. Rock confirmed your response.\""
+     },
+     {
+      "swipe": "li.v3-asg:has-text(\"Sunday Service · 11AM\") .v3-asg-sw",
+      "by": -230,
+      "on": "Swipe left",
+      "then": "[role=dialog]"
+     }
+    ]
+   },
+   "slide": "On a phone, swipe a request right to accept it. Swipe left to decline, then confirm."
+  },
+  {
+   "say": [
+    "No signal? You can still read your roster, but you need to be online to answer.",
+    "Rock has to confirm every response."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-roster-offline"
+    }
+   ],
+   "callout": {
+    "target": "text=You can respond when you are back online",
+    "text": "Answer when you are online",
+    "on": "you need to be online",
+    "side": "below"
+   },
+   "slide": "Offline, you can read your roster. Get back online to accept or decline."
+  }
+ ]
+}

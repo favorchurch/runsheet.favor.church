@@ -1,0 +1,133 @@
+{
+ "id": "edit-14-delete-and-grow",
+ "number": 14,
+ "title": "Delete a runsheet, and create Grow runsheets",
+ "role": "edit",
+ "learn": [
+  "Delete a runsheet safely",
+  "Create a whole Grow course"
+ ],
+ "recap": "Check the date before you delete. Grow starts in New service, with the type set to Grow.",
+ "wrong": {
+  "oops": "You opened Delete service by mistake.",
+  "fix": "Tap Cancel. Nothing is deleted until you confirm."
+ },
+ "steps": [
+  {
+   "say": [
+    "Don't need a runsheet anymore?",
+    "Open More actions, and tap Delete service."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-editor-runsheet"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Service Producer at MNL"
+   },
+   "do": [
+    {
+     "click": "button[aria-label=\"More actions\"]",
+     "on": "Open More actions",
+     "then": "text=\"Delete service\""
+    },
+    {
+     "click": "text=\"Delete service\"",
+     "on": "tap Delete",
+     "then": "[role=dialog]"
+    }
+   ],
+   "slide": "Open More actions, and tap Delete service.",
+   "slideAt": "click"
+  },
+  {
+   "say": [
+    "Check the date and the time first.",
+    "Deleting removes it for everyone, and it can't be undone from Runsheet."
+   ],
+   "callout": {
+    "target": "[role=dialog] p >> nth=0",
+    "text": "Check this first",
+    "until": "Deleting removes",
+    "side": "right"
+   },
+   "slide": "Check the date and the time. Deleting removes it for everyone, and it can't be undone from Runsheet."
+  },
+  {
+   "say": "Not the right one? Tap Cancel, and nothing changes.",
+   "do": [
+    {
+     "click": "[role=dialog] button:text-is(\"Cancel\")",
+     "on": "Tap Cancel"
+    }
+   ],
+   "slide": "Not the right one? Tap Cancel, and nothing changes."
+  },
+  {
+   "say": [
+    "Now for Grow. Those runsheets start in New service too.",
+    "Set the type to Grow, and pick the date of the next class."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-editor"
+    },
+    {
+     "click": "button.v3-svcs-new",
+     "then": "[role=dialog]"
+    }
+   ],
+   "do": [
+    {
+     "run": "pickGrowType",
+     "on": "the type to Grow"
+    },
+    {
+     "run": "pickGrowDate",
+     "on": "pick the date"
+    }
+   ],
+   "slide": "For Grow, tap New service, set the type to Grow, and pick the date of the next class."
+  },
+  {
+   "say": [
+    "Choose the class, then choose All remaining sessions of this course.",
+    "Runsheet lists every class date in Rock."
+   ],
+   "do": [
+    {
+     "click": "[role=dialog] .v3-ns-sched label.v3-pick:has-text(\"Grow Class\")",
+     "on": "Choose the class",
+     "then": "[role=dialog] .v3-bt"
+    },
+    {
+     "run": "dialogEnd",
+     "on": "then choose"
+    },
+    {
+     "click": "[role=dialog] label.v3-pick:has-text(\"All remaining sessions\")",
+     "on": "All remaining",
+     "then": "[role=dialog] .v3-blist"
+    },
+    {
+     "run": "dialogEnd",
+     "on": "Runsheet lists"
+    }
+   ],
+   "slide": "Choose the class, then All remaining sessions of this course."
+  },
+  {
+   "say": "Tap Create, and the whole course is ready to plan.",
+   "do": [
+    {
+     "click": "[role=dialog] button.v3-btn-primary",
+     "on": "Tap Create",
+     "then": "[role=dialog] button:text-is(\"Done\")"
+    }
+   ],
+   "slide": "Tap Create, and the whole course is ready to plan."
+  }
+ ]
+}

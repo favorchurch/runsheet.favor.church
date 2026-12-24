@@ -1,0 +1,140 @@
+{
+ "id": "follow-08-make-it-yours",
+ "number": 8,
+ "title": "Make it yours, share it, print it",
+ "role": "follow",
+ "learn": [
+  "Change the look and the text size",
+  "Share a runsheet",
+  "Download a PDF"
+ ],
+ "recap": "Aa changes how it looks, for you only. Share sends the link. Export PDF is for paper.",
+ "steps": [
+  {
+   "say": [
+    "Every runsheet has an Aa button in the corner.",
+    "Tap it to make the page easier on your eyes."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/M56"
+    }
+   ],
+   "do": [
+    {
+     "click": "button.tc-aa",
+     "on": "Tap it",
+     "then": ".tc-sheet button:text-is(\"Classic\")"
+    }
+   ],
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "callout": {
+    "target": "button.tc-aa",
+    "text": "Look and text size",
+    "until": "Tap it",
+    "side": "left"
+   },
+   "slide": "Tap Aa in the corner of any runsheet."
+  },
+  {
+   "say": [
+    "Choose the Green or Classic look, and pick a font.",
+    "Then make the text larger or smaller."
+   ],
+   "do": [
+    {
+     "click": ".tc-sheet button:has-text(\"Classic\")",
+     "on": "Classic look"
+    },
+    {
+     "click": ".tc-sheet button:text-is(\"Inter\")",
+     "on": "pick a font"
+    },
+    {
+     "click": ".tc-sheet button[aria-label=\"Larger text\"]",
+     "on": "larger"
+    }
+   ],
+   "slide": "Choose a look, a font, and a text size."
+  },
+  {
+   "say": "It's saved on this device only, so nobody else's screen changes.",
+   "slide": "Your choice is saved on this device only. Nobody else's screen changes."
+  },
+  {
+   "say": [
+    "To pass the runsheet to a teammate, tap Share.",
+    "Show them the QR code, or copy the link."
+   ],
+   "setup": [
+    {
+     "run": "resetLook"
+    },
+    {
+     "goto": "/dev/v3/M56"
+    }
+   ],
+   "do": [
+    {
+     "click": "button:has-text(\"Share\")",
+     "on": "tap Share",
+     "then": "[role=dialog]:not(.tc-sheet)"
+    }
+   ],
+   "callout": [
+    {
+     "target": "[role=dialog]:not(.tc-sheet) .v3-act-qr-wrap",
+     "text": "Scan this",
+     "on": "Show them",
+     "until": "or copy",
+     "side": "left"
+    },
+    {
+     "target": "[role=dialog]:not(.tc-sheet) .v3-act-copy",
+     "text": "Or send the link",
+     "on": "or copy",
+     "side": "right"
+    }
+   ],
+   "slide": "Tap Share. Show the QR code, or copy the link."
+  },
+  {
+   "say": "They still sign in with their own account, and see only what they have access to.",
+   "slide": "They sign in with their own account, and see only what they have access to."
+  },
+  {
+   "say": [
+    "Need it on paper? Open More actions, and choose Export PDF.",
+    "Pick your team view, then download."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/M56"
+    }
+   ],
+   "do": [
+    {
+     "click": "button[aria-label=\"More actions\"]",
+     "on": "Open More"
+    },
+    {
+     "click": "text=\"Export PDF\"",
+     "on": "choose Export",
+     "then": "[role=dialog]:not(.tc-sheet)"
+    },
+    {
+     "point": "[role=dialog]:not(.tc-sheet) select",
+     "on": "Pick your team"
+    },
+    {
+     "point": "[role=dialog]:not(.tc-sheet) button:has-text(\"Download PDF\")",
+     "on": "then download"
+    }
+   ],
+   "slide": "Open More actions, choose Export PDF, pick your team view, then download."
+  }
+ ]
+}

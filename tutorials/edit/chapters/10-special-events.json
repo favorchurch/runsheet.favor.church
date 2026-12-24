@@ -1,0 +1,172 @@
+{
+ "id": "edit-10-special-events",
+ "number": 10,
+ "title": "Special events and suggestions",
+ "role": "edit",
+ "learn": [
+  "Create runsheets for an event",
+  "Skip events that already have one",
+  "Answer a suggestion"
+ ],
+ "recap": "Special event covers anything outside your regular services. Suggestions wait for you in Services.",
+ "wrong": {
+  "oops": "The event already has a runsheet.",
+  "fix": "Tap Open beside it, and use that one."
+ },
+ "steps": [
+  {
+   "say": [
+    "Planning a prayer night or a conference?",
+    "In Services, tap Special event."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-editor"
+    }
+   ],
+   "do": [
+    {
+     "click": "button:has-text(\"Special event\")",
+     "on": "tap Special event",
+     "then": "[role=dialog]"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Service Producer at MNL"
+   },
+   "slide": "For a prayer night or a conference, tap Special event in Services.",
+   "slideAt": "click"
+  },
+  {
+   "say": "Pick the date first, then type what the event is called.",
+   "do": [
+    {
+     "run": "pickEventDate",
+     "on": "the date"
+    },
+    {
+     "type": "Night of Worship",
+     "into": "[role=dialog] #event-title-input",
+     "on": "type what"
+    }
+   ],
+   "slide": "Pick the date, then type the event title."
+  },
+  {
+   "say": [
+    "Runsheet checks for matches as you type.",
+    "If you see Open, there's already a runsheet, so use that one."
+   ],
+   "do": [
+    {
+     "waitFor": "[role=dialog] button:has-text(\"Open 5PM\")"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] button:has-text(\"Open 5PM\")",
+    "text": "Already has a runsheet",
+    "on": "If you see Open",
+    "side": "left"
+   },
+   "slide": "If a match says Open, it already has a runsheet. Use that one."
+  },
+  {
+   "say": "If your event is already in Rock, tap Use details, and Runsheet fills in the rest.",
+   "do": [
+    {
+     "click": "[role=dialog] button:has-text(\"Use details\")",
+     "on": "tap Use details"
+    },
+    {
+     "run": "dialogEnd",
+     "on": "fills in"
+    }
+   ],
+   "slide": "If your event is already in Rock, tap Use details to fill in the rest."
+  },
+  {
+   "say": "More than one session? Tap Add session, and type the time.",
+   "setup": [
+    {
+     "run": "dialogEnd"
+    }
+   ],
+   "do": [
+    {
+     "click": "[role=dialog] button:has-text(\"Add session\")",
+     "on": "Tap Add session",
+     "then": "[role=dialog] .v3-ev-time >> nth=1"
+    },
+    {
+     "run": "dialogEnd",
+     "on": "and type"
+    },
+    {
+     "type": "9PM",
+     "into": "[role=dialog] .v3-ev-time >> nth=1 >> input",
+     "on": "the time"
+    }
+   ],
+   "slide": "More than one session? Tap Add session, and type the time."
+  },
+  {
+   "say": [
+    "Later sessions can copy the first one's program.",
+    "Then create them all in one go."
+   ],
+   "do": [
+    {
+     "click": "[role=dialog] button[type=submit]",
+     "on": "create them all",
+     "then": "[role=dialog] >> text=\"Created 2 sessions.\""
+    },
+    {
+     "run": "dialogTop"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] .v3-ev-check",
+    "text": "Same program for each",
+    "until": "Then create",
+    "side": "right"
+   },
+   "slide": "Later sessions can copy the first one's program. Then create them all in one go."
+  },
+  {
+   "say": [
+    "When someone on your team suggests an event, it shows up in Services, under Suggested events."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-editor-events"
+    }
+   ],
+   "callout": {
+    "target": "section[aria-label=\"Pending event suggestions\"] h2",
+    "text": "From your team",
+    "on": "under Suggested",
+    "side": "right"
+   },
+   "slide": "Events your team suggests show up in Services, under Suggested events."
+  },
+  {
+   "say": [
+    "Tap Accept, and Runsheet creates the runsheet for it.",
+    "Not needed? Tap Dismiss."
+   ],
+   "do": [
+    {
+     "click": "button[aria-label=\"Accept Christmas Outreach Prep\"]",
+     "on": "Tap Accept",
+     "then": "section[aria-label=\"Pending event suggestions\"] >> text=/Created runsheets for/"
+    },
+    {
+     "point": "button[aria-label=\"Dismiss Youth Camp Send-off\"]",
+     "on": "Tap Dismiss"
+    }
+   ],
+   "slide": "Tap Accept to create its runsheet, or Dismiss if you do not need it."
+  }
+ ]
+}

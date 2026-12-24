@@ -1,6 +1,6 @@
 'use client';
 
-import { DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
+import { AcademicCapIcon, DocumentTextIcon, PlayCircleIcon } from '@heroicons/react/24/outline';
 import Link from 'next/link';
 import { useNavTrail } from './navTrail';
 import { usePathname } from 'next/navigation';
@@ -33,6 +33,8 @@ export interface AppShellProps {
   readLiveNav?: ReadLiveNav;
   /** Offers Connect AI: in the rail at 900 and up, on the account sheet under it. */
   connectAi?: boolean;
+  /** Offers Tutorials (runsheet#483): in the rail at 900 and up, on the account sheet under it. */
+  tutorials?: boolean;
 }
 
 function countLabel(count: number): string {
@@ -129,7 +131,7 @@ function NavLinks({ current, rosterCount, runsheet }: { current: ActiveNavigatio
  * 72), the bottom tab bar under 900, and one main landmark for the page. Pages render their own
  * header (PageHeader) and the only h1.
  */
-export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false }: AppShellProps) {
+export function AppShell({ user, children, rosterCount = 0, initialCollapsed = false, current, homeCampus = null, readLiveNav, connectAi = false, tutorials = false }: AppShellProps) {
   const pathname = usePathname();
   const mainRef = useRef<HTMLElement>(null);
   const { leaving, onClick: onNavigate } = usePageTransition(pathname, mainRef);
@@ -203,6 +205,12 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
             <NavMark current={railActive} live={railRunsheet.live} />
           </nav>
           {connectAi ? <ConnectAi className="v3-connect-ai" variant={collapsed ? 'icon' : 'nav'} placement="right-start" /> : null}
+          {tutorials ? (
+            <Link href="/tutorials" className="v3-tab v3-rail-tut" title="Tutorials" aria-current={pathname === '/tutorials' ? 'page' : undefined}>
+              <AcademicCapIcon aria-hidden="true" className="v3-ic-l" />
+              <span className="v3-lbl">Tutorials</span>
+            </Link>
+          ) : null}
           <button
             type="button"
             className="v3-me"
@@ -227,7 +235,7 @@ export function AppShell({ user, children, rosterCount = 0, initialCollapsed = f
           <NavMark current={active} live={runsheet?.live === true} />
         </nav>
       </div>
-      <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={connectAi} />
+      <AccountDialog open={accountOpen} onClose={() => setAccountOpen(false)} user={user} connectAi={connectAi} tutorials={tutorials} />
     </ShellContext.Provider>
   );
 }

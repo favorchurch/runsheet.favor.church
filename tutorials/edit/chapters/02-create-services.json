@@ -1,0 +1,164 @@
+{
+ "id": "edit-02-create-services",
+ "number": 2,
+ "title": "Create runsheets",
+ "role": "edit",
+ "learn": [
+  "Start from a template",
+  "Create several Sundays at once",
+  "Add a time Rock does not have yet"
+ ],
+ "recap": "New service, a template, a date, and a time. Upcoming dates makes several at once.",
+ "wrong": {
+  "oops": "A date says Has a runsheet.",
+  "fix": "That one is left as it is. Open it from Services instead."
+ },
+ "steps": [
+  {
+   "say": [
+    "Let's create runsheets for the coming Sundays.",
+    "In Services, tap New service."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-editor"
+    }
+   ],
+   "do": [
+    {
+     "click": "button.v3-svcs-new",
+     "on": "tap New service",
+     "then": "[role=dialog]"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Service Producer at MNL"
+   },
+   "slide": "In Services, tap New service.",
+   "slideAt": "click"
+  },
+  {
+   "say": "Start from your campus template, so the usual flow is already there.",
+   "callout": {
+    "target": "[role=dialog] select",
+    "text": "The usual Sunday flow",
+    "on": "campus template",
+    "side": "right"
+   },
+   "slide": "Start from your campus template, so the usual flow is already there."
+  },
+  {
+   "say": [
+    "Check the campus and the type, then pick the date.",
+    "Runsheet shows the service times Rock has for that day."
+   ],
+   "do": [
+    {
+     "run": "pickServiceDate",
+     "on": "pick the date"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] .v3-ns-sched",
+    "text": "Times from Rock",
+    "on": "the service times",
+    "side": "right"
+   },
+   "slide": "Check the campus and the type, then pick the date. The service times come from Rock."
+  },
+  {
+   "say": "Choose your service time, like the 9AM.",
+   "do": [
+    {
+     "click": "[role=dialog] .v3-ns-sched label.v3-pick:has-text(\"9AM\")",
+     "on": "your service time",
+     "then": "[role=dialog] .v3-bt"
+    }
+   ],
+   "slide": "Choose your service time."
+  },
+  {
+   "say": [
+    "Planning ahead? Under Create for, choose Upcoming dates.",
+    "Then set how many dates you want."
+   ],
+   "setup": [
+    {
+     "run": "dialogCreateFor"
+    }
+   ],
+   "do": [
+    {
+     "click": "[role=dialog] label.v3-pick:has-text(\"Upcoming dates\")",
+     "on": "choose Upcoming dates",
+     "then": "[role=dialog] .v3-bt-n"
+    },
+    {
+     "click": "[role=dialog] button[aria-label=\"One date more\"]",
+     "on": "how many dates"
+    }
+   ],
+   "slide": "Planning ahead? Under Create for, choose Upcoming dates, then set how many."
+  },
+  {
+   "say": [
+    "Runsheet lists what it will create.",
+    "A date that already has a runsheet is left as it is, so you never get doubles."
+   ],
+   "setup": [
+    {
+     "run": "dialogEnd"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] .v3-blist li:has-text(\"Has a runsheet\")",
+    "text": "Left as it is",
+    "on": "already has a runsheet",
+    "side": "right"
+   },
+   "slide": "Check the list. A date that already has a runsheet is left as it is."
+  },
+  {
+   "say": "Tap Create, and keep this open until it finishes.",
+   "do": [
+    {
+     "click": "[role=dialog] button.v3-btn-primary",
+     "on": "Tap Create",
+     "then": "[role=dialog] button:text-is(\"Done\")"
+    }
+   ],
+   "slide": "Tap Create, and keep it open until it finishes. Then open one to start planning."
+  },
+  {
+   "say": [
+    "Is the time you need not in Rock yet? Choose New schedule.",
+    "Give it a name, and set when it runs."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/D18"
+    },
+    {
+     "run": "dialogNewSchedule"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] .v3-subform input",
+    "text": "Name it clearly",
+    "on": "Give it a name",
+    "side": "right"
+   },
+   "slide": "Is the time not in Rock yet? Choose New schedule, name it, and set when it runs."
+  },
+  {
+   "say": "This adds the time to Rock, and other Favor apps will see it, so check it twice.",
+   "setup": [
+    {
+     "run": "dialogEnd"
+    }
+   ],
+   "slide": "A new schedule is added to Rock, and other Favor apps will see it. Check it twice."
+  }
+ ]
+}

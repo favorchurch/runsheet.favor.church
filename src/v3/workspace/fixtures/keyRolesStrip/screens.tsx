@@ -66,7 +66,7 @@ const CLOCK = { dateKey: '2026-12-13', minutes: 9 * 60 + 46 };
 const BRISBANE_CLOCK = { ...CLOCK, minutes: CLOCK.minutes + 1 };
 
 /** The stamped Sunday: 20 December, 9:00 AM Manila, seen by its planner. */
-const SUNDAY: Scene = {
+export const SUNDAY: Scene = {
   user: MARA,
   rosterCount: 1,
   open: true,
@@ -129,7 +129,7 @@ function Workspace({ open, canEdit = true, day, time, startMinutes, place, campu
   );
 }
 
-function Screen(scene: Scene) {
+export function Screen(scene: Scene) {
   return (
     <AppShell user={scene.user} rosterCount={scene.rosterCount} current="services">
       <Workspace {...scene} />

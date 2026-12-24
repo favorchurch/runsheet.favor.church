@@ -576,11 +576,24 @@
 .v3 .v3-connect-ai + .v3-me {
   margin-top: 0;
 }
+/* Tutorials sits between Connect AI and the account, or takes the space above itself when Connect AI is off. */
+.v3 .v3-rail .v3-rail-tut {
+  margin-top: auto;
+}
+.v3 .v3-rail .v3-connect-ai + .v3-rail-tut,
+.v3 .v3-rail .v3-rail-tut + .v3-me {
+  margin-top: 0;
+}
+.v3 .v3-acct-tut {
+  width: 100%;
+  margin-bottom: var(--s3);
+}
 .v3 .v3-acct-ai {
   display: block;
   margin-bottom: var(--s3);
 }
 @media (min-width: 900px) {
+  .v3 .v3-acct-tut,
   .v3 .v3-acct-ai {
     display: none;
   }

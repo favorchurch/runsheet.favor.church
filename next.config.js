@@ -117,7 +117,7 @@ const nextConfig = {
           },
           {
             key: 'Content-Security-Policy',
-            value: `default-src 'self'; img-src 'self' data: https:; script-src ${SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; connect-src 'self' https:; frame-ancestors 'self'; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://youtube.com https://calendar.google.com https://connectsignups.favor.church https://preview.connectsignups.favor.church https://connect-signups--preview.rico-favor.deno.net`,
+            value: `default-src 'self'; img-src 'self' data: https:; script-src ${SCRIPT_SRC}; style-src 'self' 'unsafe-inline'; font-src 'self' data:; media-src 'self' https://*.private.blob.vercel-storage.com; connect-src 'self' https:; frame-ancestors 'self'; frame-src 'self' https://www.youtube-nocookie.com https://www.youtube.com https://youtube.com https://calendar.google.com https://connectsignups.favor.church https://preview.connectsignups.favor.church https://connect-signups--preview.rico-favor.deno.net`,
           },
         ],
       },

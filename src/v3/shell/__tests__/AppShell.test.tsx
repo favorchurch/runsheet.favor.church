@@ -35,6 +35,26 @@ beforeEach(() => {
   clearRailCookie();
 });
 
+describe('Tutorials in the shell', () => {
+  it('shows nowhere until the app says so', () => {
+    renderShell();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]);
+    expect(screen.queryByRole('link', { name: 'Tutorials' })).toBeNull();
+  });
+
+  it('is in the rail, and on the account sheet for phones, but not in the bottom bar', () => {
+    mockPathname.mockReturnValue('/tutorials');
+    renderShell({ tutorials: true });
+    const [rail] = screen.getAllByRole('link', { name: 'Tutorials' });
+    expect(screen.getAllByRole('link', { name: 'Tutorials' })).toHaveLength(1);
+    expect(rail).toHaveAttribute('href', '/tutorials');
+    expect(rail).toHaveAttribute('aria-current', 'page');
+    expect(rail.closest('aside')).toHaveAccessibleName('Sidebar');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]);
+    expect(within(screen.getByRole('dialog', { name: 'Account' })).getByRole('link', { name: 'Tutorials' })).toHaveAttribute('href', '/tutorials');
+  });
+});
+
 describe('Connect AI in the shell', () => {
   const controls = () => [...document.querySelectorAll('favor-connect-ai')];
 

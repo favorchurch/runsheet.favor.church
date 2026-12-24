@@ -1,0 +1,127 @@
+{
+ "id": "follow-02-home",
+ "number": 2,
+ "title": "Home: your next service day",
+ "role": "follow",
+ "learn": [
+  "See your next service day",
+  "Check if you are serving",
+  "Open the full runsheet"
+ ],
+ "recap": "Home answers one question: what's next, and are you serving?",
+ "steps": [
+  {
+   "say": "Home shows your next service day, and each service gets its own card.",
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-home"
+    }
+   ],
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "callout": {
+    "target": "#v3-hd-day",
+    "text": "Your next service day",
+    "on": "your next",
+    "until": "and each",
+    "side": "right"
+   },
+   "slide": "Home shows your next service day. Each service gets its own card."
+  },
+  {
+   "say": "If you're serving, the card says so, with your role.",
+   "callout": {
+    "target": ".v3-hd-role",
+    "text": "You're serving here",
+    "side": "right"
+   },
+   "slide": "The card says You're serving, with your role."
+  },
+  {
+   "say": "Under it is the rundown, a short list of what happens and when.",
+   "callout": {
+    "target": ".v3-hd-card:has-text(\"9AM\") .v3-hd-sec",
+    "text": "What happens, and when",
+    "side": "right"
+   },
+   "slide": "The rundown is a short list of what happens, and when."
+  },
+  {
+   "say": [
+    "Tap Open full runsheet to see everything.",
+    "It looks the same on your phone, one card under the other."
+   ],
+   "do": [
+    {
+     "point": "#v3-hd-go-4101",
+     "on": "Open full runsheet"
+    }
+   ],
+   "callout": {
+    "target": "#v3-hd-go-4101",
+    "text": "See everything",
+    "on": "Open full",
+    "until": "It looks",
+    "side": "right"
+   },
+   "phone": {
+    "on": "on your phone",
+    "setup": [
+     {
+      "goto": "/dev/v3/TUT-home"
+     }
+    ],
+    "do": [
+     {
+      "scroll": {
+       "target": "#v3-hd-go-4101"
+      },
+      "on": "one card"
+     }
+    ]
+   },
+   "slide": "Tap Open full runsheet to see everything."
+  },
+  {
+   "say": "On the day, the card says Live while the service is running.",
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-home-live"
+    }
+   ],
+   "callout": {
+    "target": ".v3-hd-live",
+    "text": "Running right now",
+    "on": "says Live",
+    "side": "right"
+   },
+   "slide": "On the day, the card says Live while the service is running."
+  },
+  {
+   "say": [
+    "Nothing coming up? You'll see No upcoming service.",
+    "Tap Browse Services to look around."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-home-none"
+    }
+   ],
+   "do": [
+    {
+     "point": "a.v3-hd-plain",
+     "on": "Browse Services"
+    }
+   ],
+   "callout": {
+    "target": "a.v3-hd-plain",
+    "text": "Look around",
+    "on": "Browse Services",
+    "side": "right"
+   },
+   "slide": "Nothing coming up? Tap Browse Services to look around."
+  }
+ ]
+}

@@ -1,0 +1,101 @@
+{
+ "id": "follow-09-suggest-an-event",
+ "number": 9,
+ "title": "Suggest an event",
+ "role": "follow",
+ "learn": [
+  "Tell your campus editors about an event",
+  "Use a match when there is one"
+ ],
+ "recap": "Can't find it? Suggest it. Your campus editors set up the runsheet.",
+ "steps": [
+  {
+   "say": [
+    "Can't find an event that needs a runsheet?",
+    "In Services, tap Suggest an event."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-services"
+    }
+   ],
+   "do": [
+    {
+     "click": "button:has-text(\"Suggest an event\")",
+     "on": "tap Suggest",
+     "then": "[role=dialog]"
+    }
+   ],
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "slide": "Can't find an event? In Services, tap Suggest an event.",
+   "slideAt": "click"
+  },
+  {
+   "say": "Pick the date first, then type what the event is called.",
+   "do": [
+    {
+     "run": "pickEventDate",
+     "on": "the date"
+    },
+    {
+     "type": "Christmas Outreach Prep",
+     "into": "[role=dialog] input[placeholder*=\"Prayer Night\"]",
+     "on": "type what"
+    }
+   ],
+   "slide": "Pick the date, then type the event title."
+  },
+  {
+   "say": [
+    "If Runsheet already knows the event, it shows up as a match.",
+    "Tap Suggest this one, and it goes to your campus editors."
+   ],
+   "do": [
+    {
+     "scroll": 0
+    },
+    {
+     "point": "[role=dialog] button:has-text(\"Suggest this one\")",
+     "on": "Tap Suggest this one"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] button:has-text(\"Suggest this one\")",
+    "text": "Use the match",
+    "on": "Tap Suggest",
+    "side": "left"
+   },
+   "slide": "If a match shows up, tap Suggest this one."
+  },
+  {
+   "say": [
+    "No match? Add the session times, and the venue if you know it.",
+    "Then tap Suggest this event."
+   ],
+   "do": [
+    {
+     "type": "2PM",
+     "into": "[role=dialog] input[placeholder*=\"11:30AM\"]",
+     "on": "the session times"
+    },
+    {
+     "type": "Level 2 Hall",
+     "into": "[role=dialog] input[placeholder*=\"Main Auditorium\"]",
+     "on": "the venue"
+    },
+    {
+     "point": "[role=dialog] button:has-text(\"Suggest this event\")",
+     "on": "tap Suggest this"
+    }
+   ],
+   "slide": "No match? Add the session times and the venue, then tap Suggest this event."
+  },
+  {
+   "say": "Your campus editors get your suggestion, and they set up the runsheet.",
+   "slide": "Your campus editors get your suggestion and set up the runsheet."
+  }
+ ]
+}

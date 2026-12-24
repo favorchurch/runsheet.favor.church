@@ -1,0 +1,157 @@
+{
+ "id": "follow-01-find-your-way",
+ "number": 1,
+ "title": "Sign in and find your way",
+ "role": "follow",
+ "learn": [
+  "Sign in with a code, no password",
+  "Find the 4 places in Runsheet",
+  "Sign out"
+ ],
+ "recap": "Sign in with the email on your Rock profile. Home, Roster, Services, and Runsheet take you everywhere.",
+ "wrong": {
+  "oops": "You see No Runsheet Studio access.",
+  "fix": "Ask your team leader to check your email and your team in Rock."
+ },
+ "steps": [
+  {
+   "say": [
+    "This is Runsheet. It's where you see what's happening in a service, and when you're serving."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/M43"
+    }
+   ],
+   "slide": "Runsheet shows what's happening in a service, and when you're serving."
+  },
+  {
+   "say": "Go to runsheet.favor.church, then tap Sign in with Rock.",
+   "do": [
+    {
+     "point": "button:has-text(\"Sign in with Rock\")",
+     "on": "tap Sign in"
+    }
+   ],
+   "callout": {
+    "target": "button:has-text(\"Sign in with Rock\")",
+    "text": "Tap to sign in",
+    "on": "tap Sign in",
+    "side": "right"
+   },
+   "slide": "Go to runsheet.favor.church and tap Sign in with Rock."
+  },
+  {
+   "say": [
+    "We email you a one-time code, so there's no password to remember.",
+    "Use the email on your Rock profile."
+   ],
+   "callout": {
+    "target": "text=We email you a one-time code",
+    "text": "Check your email",
+    "side": "right"
+   },
+   "slide": "Type the code we email you. Use the email on your Rock profile."
+  },
+  {
+   "say": [
+    "Once you're in, you have 4 places to go: Home, Roster, Services, and Runsheet."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/TUT-home"
+    }
+   ],
+   "callout": {
+    "target": "nav.v3-nav",
+    "text": "4 places to go",
+    "on": "4 places",
+    "side": "right"
+   },
+   "lower": {
+    "name": "Bea Villanueva",
+    "role": "Audio volunteer at MNL"
+   },
+   "slide": "Home, Roster, Services, and Runsheet are on the left."
+  },
+  {
+   "say": [
+    "On your phone, they sit at the bottom.",
+    "Runsheet joins them when a service is live."
+   ],
+   "phone": {
+    "on": "On your phone",
+    "setup": [
+     {
+      "goto": "/dev/v3/TUT-home"
+     }
+    ],
+    "do": [
+     {
+      "goto": "/dev/v3/TUT-home-live",
+      "on": "Runsheet joins"
+     }
+    ],
+    "callout": {
+     "target": "nav.v3-tabbar",
+     "text": "Same places, at the bottom"
+    }
+   },
+   "slide": "On a phone, the same places are at the bottom. Runsheet joins them when a service is live."
+  },
+  {
+   "say": [
+    "Tap your name to see your account, or to sign out.",
+    "On your phone, tap your initials at the top."
+   ],
+   "do": [
+    {
+     "click": "button.v3-me",
+     "on": "Tap your name",
+     "then": "[role=dialog]"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] a:has-text(\"Sign out\")",
+    "text": "Sign out here",
+    "on": "sign out",
+    "until": "On your phone",
+    "side": "right"
+   },
+   "phone": {
+    "on": "On your phone",
+    "setup": [
+     {
+      "goto": "/dev/v3/TUT-home"
+     }
+    ],
+    "do": [
+     {
+      "click": "button.v3-top-av",
+      "on": "tap your initials",
+      "then": "[role=dialog]"
+     }
+    ]
+   },
+   "slide": "Tap your name, or your initials on a phone, to see your account and sign out."
+  },
+  {
+   "say": [
+    "If you see No Runsheet Studio access, your email isn't on a team in Rock yet.",
+    "Ask your team leader to check the email on your Rock profile."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/N04"
+    }
+   ],
+   "callout": {
+    "target": ".v3-signin-card h1",
+    "text": "Ask your team leader",
+    "on": "Ask your team",
+    "side": "right"
+   },
+   "slide": "No access? Your email is not on a team in Rock yet. Ask your team leader to check it."
+  }
+ ]
+}

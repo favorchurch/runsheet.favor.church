@@ -1,0 +1,110 @@
+{
+ "id": "roster-03-clashes-and-blackouts",
+ "number": 3,
+ "title": "Clashes and blackouts",
+ "role": "roster",
+ "learn": [
+  "Spot a clash before you assign",
+  "Know when someone is unavailable"
+ ],
+ "recap": "Conflict means talk to them first. Unavailable means choose someone else.",
+ "wrong": {
+  "oops": "You can't tap someone's name.",
+  "fix": "They marked that day as unavailable in Rock. Choose someone else."
+ },
+ "steps": [
+  {
+   "say": [
+    "Runsheet checks for clashes before you roster someone.",
+    "Tap a spot that needs someone, and look under each name."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/RL-team-editing"
+    }
+   ],
+   "do": [
+    {
+     "click": "button[aria-label^=\"Edit Camera 1, Sun 20 Dec, Sunday AM 11:30AM\"]",
+     "on": "Tap a spot",
+     "then": "[role=dialog]"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Leads the Production team at MNL"
+   },
+   "slide": "Tap a spot that needs someone, then look under each name.",
+   "slideAt": "click"
+  },
+  {
+   "say": "Conflict means they're already serving somewhere else at that time.",
+   "callout": {
+    "target": "[role=dialog] button.v3-le-choice:has-text(\"Bea Villanueva\")",
+    "text": "Already serving at 11:30AM",
+    "side": "right"
+   },
+   "slide": "Conflict means they're already serving somewhere else at that time."
+  },
+  {
+   "say": [
+    "You can still pick them, so talk to them first.",
+    "Then tap Assign anyway."
+   ],
+   "do": [
+    {
+     "click": "[role=dialog] button.v3-le-choice:has-text(\"Bea Villanueva\")",
+     "on": "pick them",
+     "then": "[role=dialog] button:text-is(\"Assign anyway\")"
+    },
+    {
+     "point": "[role=dialog] button:text-is(\"Assign anyway\")",
+     "on": "tap Assign anyway"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] button:text-is(\"Assign anyway\")",
+    "text": "Talk to them first",
+    "on": "talk to them",
+    "side": "right"
+   },
+   "slide": "You can still pick them. Talk to them first, then tap Assign anyway."
+  },
+  {
+   "say": [
+    "Unavailable means they've blocked that day in Rock, so you can't pick them.",
+    "Choose someone else for that spot."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/RL-team-editing"
+    },
+    {
+     "click": "button[aria-label^=\"Edit Camera 1, Sun 20 Dec, Sunday AM 11:30AM\"]",
+     "then": "[role=dialog]"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] button.v3-le-choice:has-text(\"Hannah Lim\")",
+    "text": "Can't be picked",
+    "side": "right"
+   },
+   "slide": "Unavailable means they've blocked that day in Rock. Choose someone else."
+  },
+  {
+   "say": "Member schedule shows it too, as a blackout for the whole day.",
+   "setup": [
+    {
+     "goto": "/dev/v3/RL-member-blackout"
+    }
+   ],
+   "callout": {
+    "target": ".v3-lr-board >> text=Unavailable all day",
+    "text": "Blocked in Rock",
+    "on": "as a blackout",
+    "side": "right"
+   },
+   "slide": "Member schedule shows the same day as Blackout, unavailable all day."
+  }
+ ]
+}
