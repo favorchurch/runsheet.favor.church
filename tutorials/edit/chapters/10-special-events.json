@@ -77,6 +77,10 @@
     {
      "click": "[role=dialog] button:has-text(\"Use details\")",
      "on": "tap Use details"
+    },
+    {
+     "run": "dialogEnd",
+     "on": "fills in"
     }
    ],
    "slide": "If your event is already in Rock, tap Use details to fill in the rest."

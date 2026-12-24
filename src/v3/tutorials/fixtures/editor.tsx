@@ -20,6 +20,7 @@ import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import '@/v3/templates/templates.css';
 import { Button, Dialog } from '@/v3/ui';
+import { Screen, SUNDAY } from '@/v3/workspace/fixtures/keyRolesStrip/screens';
 
 /** Services as Mara, who edits runsheets at Manila. Creates answer as if Rock took them: nothing leaves the browser. */
 const TYPES: ServiceType[] = ['sunday', 'youth', 'kids', 'events', 'grow'];
@@ -152,3 +153,6 @@ export function TutorialEditorServices({ suggested = false }: { suggested?: bool
 }
 
 export const TutorialSuggestedEvents = () => <TutorialEditorServices suggested />;
+
+/** A dated runsheet, so Delete service names its date and time as the live app does. */
+export const TutorialEditorRunsheet = () => <Screen {...SUNDAY} name="MNL Sunday Service // December 20, 2026 // 9AM" />;

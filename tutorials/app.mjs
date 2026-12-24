@@ -56,6 +56,7 @@ const words = [
   'Service Director', 'Service Producer', 'Assistant Service Producers', 'Stage Manager Captain', 'Assistant Stage Managers', 'Music Director', 'Offstage Director',
   'Worship Leaders', 'Host Core Cap', 'Security Lead', 'Sunday AM', 'Sunday PM', 'Grow Class', 'Session', 'Youth Night',
   'Christmas Outreach Prep', 'Youth Camp Send-off', 'Night Worship', 'Worship Rehearsal', 'Event Title', 'Session Times', 'Create Runsheet', 'Create Runsheets',
+  'Huddle Hype', 'Pre-roll Starts', 'Attach PDF', 'Export PDF', 'Download PDF', 'Rock Schedule', 'Browse Services', 'Team Leader', 'Assign',
 ];
 
 /** Scrolls the open dialog's body to a height, or to an element in it. */
@@ -96,6 +97,9 @@ export default {
     dialogEnd: page => scrollDialog(page, 1e6),
     dialogCreateFor: page => scrollDialog(page, '.v3-bt'),
     dialogNewSchedule: page => scrollDialog(page, '.v3-subform'),
+    // Panes that scroll on their own, beside the timeline.
+    showPreacherNotes: page => page.locator('section[aria-label="Preacher notes"]').evaluate(el => el.scrollIntoView({ block: 'center' })),
+    showConflict: page => page.locator('.v3-conflict').evaluate(el => el.scrollIntoView({ block: 'center' })),
     decideOfflineRest: async page => {
       for (const choice of ['Keep the activity with your change', 'Hannah Lim']) {
         await page.locator('[role=dialog] [role=radio]').filter({ hasText: choice }).click();

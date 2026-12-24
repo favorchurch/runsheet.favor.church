@@ -26,6 +26,7 @@ export const tutorialFixtures: Record<string, ComponentType> = {
   // Services for someone who edits runsheets.
   'TUT-editor': dynamic(() => editor().then((m) => m.TutorialEditorServices)),
   'TUT-editor-events': dynamic(() => editor().then((m) => m.TutorialSuggestedEvents)),
+  'TUT-editor-runsheet': dynamic(() => editor().then((m) => m.TutorialEditorRunsheet)),
   // The Tutorials page itself, with placeholder lengths and no files.
   'TUT-page': dynamic(() => page().then((m) => m.TutorialsEditor)),
   'TUT-page-volunteer': dynamic(() => page().then((m) => m.TutorialsVolunteer)),

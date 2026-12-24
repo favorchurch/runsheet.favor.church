@@ -22,6 +22,9 @@
    "setup": [
     {
      "goto": "/dev/v3/M24"
+    },
+    {
+     "waitFor": ".v3-off-strip"
     }
    ],
    "lower": {
@@ -59,6 +62,9 @@
    "setup": [
     {
      "goto": "/dev/v3/M25"
+    },
+    {
+     "waitFor": ".v3-off-strip-act:has-text(\"Review\")"
     }
    ],
    "do": [
@@ -109,6 +115,9 @@
    "setup": [
     {
      "goto": "/dev/v3/U318-unsaved-strip"
+    },
+    {
+     "waitFor": ".v3-off-strip-act:has-text(\"Restore unsaved changes\")"
     }
    ],
    "do": [

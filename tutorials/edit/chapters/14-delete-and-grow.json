@@ -20,7 +20,7 @@
    ],
    "setup": [
     {
-     "goto": "/dev/v3/R301-table-key-roles-open"
+     "goto": "/dev/v3/TUT-editor-runsheet"
     }
    ],
    "lower": {

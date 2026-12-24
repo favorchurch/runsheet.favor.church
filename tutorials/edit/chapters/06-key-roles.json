@@ -86,9 +86,10 @@
      "goto": "/dev/v3/M14"
     },
     {
-     "scroll": {
-      "target": "section[aria-label=\"Preacher notes\"]"
-     }
+     "waitFor": "section[aria-label=\"Preacher notes\"]"
+    },
+    {
+     "run": "showPreacherNotes"
     }
    ],
    "callout": {
