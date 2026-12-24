@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import '@/v3/actions/actions.css';
 import { ServiceActionsHost } from '@/v3/actions/ServiceActions';
 import { FIXTURE_NOW, fixtureServiceApi } from '@/v3/actions/fixtures/data';
@@ -72,7 +72,7 @@ async function confirmSaves(apply: ApplyController, changes: readonly SceneChang
 }
 
 /** Plays the scene: the saves, then the sheet as far as the scene shows it. */
-function useScene(apply: ApplyController, scene: SceneId) {
+function useScene(apply: ApplyController, scene: SceneId, mark: string) {
   const started = useRef(false);
   useEffect(() => {
     if (started.current) return;
@@ -87,7 +87,7 @@ function useScene(apply: ApplyController, scene: SceneId) {
         });
       });
     // The browser checks wait for this mark: the scene has been played as far as it goes.
-    const played = () => document.documentElement.setAttribute('data-apply-scene', scene);
+    const played = () => document.documentElement.setAttribute('data-apply-scene', mark);
     const play = async () => {
       await confirmSaves(apply, sceneChanges(scene), scene === 'long');
       await until(() => apply.getSnapshot().targets.length > 0);
@@ -112,10 +112,18 @@ function useScene(apply: ApplyController, scene: SceneId) {
       played();
     };
     void play();
-  }, [apply, scene]);
+  }, [apply, scene, mark]);
 }
 
-function Workspace({ scene }: { scene: SceneId }) {
+export interface ApplyScreenProps {
+  scene: SceneId;
+  /** What data-apply-scene says once played, when the fixture is not named for its scene. */
+  mark?: string;
+  /** The activity editor open on Sermon. */
+  editor?: boolean;
+}
+
+function Workspace({ scene, mark = scene, editor }: ApplyScreenProps) {
   const service = scene === 'phases' ? SUN_4 : scene === 'other-day' ? NEXT_WEEK : SUN_9;
   const canEdit = scene !== 'viewer';
   const offline = scene === 'offline';
@@ -143,7 +151,7 @@ function Workspace({ scene }: { scene: SceneId }) {
     songs: FIXTURE_SONGS,
     savedAt: '9:46 AM',
     offline,
-    initial: { layout: scene === 'bulk-edit' ? 'bulk' : undefined },
+    initial: { layout: scene === 'bulk-edit' ? 'bulk' : undefined, editingId: editor ? ACT.sermon : undefined },
   });
   const span = useMemo(() => serviceWindow(plan.activities, plan.serviceStartMinutes), [plan]);
   const live = useLiveService({
@@ -157,7 +165,7 @@ function Workspace({ scene }: { scene: SceneId }) {
   });
   const api = useMemo(() => fixtureServiceApi(), []);
   const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline, initial: scene === 'compare' ? [2292] : undefined });
-  useScene(apply, scene);
+  useScene(apply, scene, mark);
 
   return (
     <ApplyContext.Provider value={apply}>
@@ -201,10 +209,14 @@ function Workspace({ scene }: { scene: SceneId }) {
   );
 }
 
-export function ApplyScreen({ scene }: { scene: SceneId }) {
+export function ApplyScreen(props: ApplyScreenProps) {
+  // An editor open on the first commit pushes its history entry before the app router marks entries, so
+  // going back to it (closing the sheet over it) would reload the page: it opens one commit later.
+  const [shown, setShown] = useState(!props.editor);
+  useEffect(() => setShown(true), []);
   return (
-    <AppShell user={scene === 'viewer' ? BEA : MARA} rosterCount={1} current="services">
-      <Workspace scene={scene} />
+    <AppShell user={props.scene === 'viewer' ? BEA : MARA} rosterCount={1} current="services">
+      {shown ? <Workspace {...props} /> : null}
     </AppShell>
   );
 }

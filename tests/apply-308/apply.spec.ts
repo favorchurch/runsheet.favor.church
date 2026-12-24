@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
+import { LOOK_KEY } from '../../src/v3/type-controls/look';
 
-/** Issue 308 acceptance in the browser: the 20 stamped scenes, the 44px line, targets, sticky offset and closing the sheet. */
+/** Issue 308 acceptance in the browser: the 20 stamped scenes and the four made for the visual review, the 44px line, targets, sticky offset and closing the sheet. */
 
 const WIDTHS = [
   [360, 780],
@@ -9,7 +10,7 @@ const WIDTHS = [
   [1440, 900],
 ] as const;
 
-type Shows = { line: boolean; sheet?: boolean };
+type Shows = { line: boolean; sheet?: boolean; editor?: boolean; classic?: boolean };
 const SCENES: Record<string, Shows> = {
   timeline: { line: true },
   'bulk-edit': { line: true },
@@ -31,19 +32,25 @@ const SCENES: Record<string, Shows> = {
   dismissed: { line: false },
   offline: { line: false },
   viewer: { line: false },
+  editor: { line: true, editor: true },
+  'classic-line': { line: true, classic: true },
+  'classic-ticked': { line: true, sheet: true, classic: true },
+  'classic-failed': { line: true, sheet: true, classic: true },
 };
 
 const line = (page: Page) => page.locator('.v3-ap-line');
 const sheet = (page: Page) => page.getByRole('dialog', { name: 'Apply to other services' });
 const review = (page: Page) => page.getByRole('button', { name: 'Review' });
+const lookOf = (page: Page) => page.evaluate(() => document.documentElement.getAttribute('data-look'));
 
 async function openScene(page: Page, scene: string) {
   await page.goto(`/dev/v3/A308-${scene}`);
   await page.locator(`html[data-apply-scene="${scene}"]`).waitFor({ timeout: 120_000 });
   if (SCENES[scene].line) await expect(line(page)).toBeVisible();
-  if (SCENES[scene].sheet) {
-    await expect(sheet(page)).toBeVisible();
-    // The sheet slides in: measure it at rest.
+  if (SCENES[scene].sheet) await expect(sheet(page)).toBeVisible();
+  if (SCENES[scene].editor) await expect(page.getByLabel('Title')).toBeVisible();
+  if (SCENES[scene].sheet || SCENES[scene].editor) {
+    // The sheet and the editor slide in: measure them at rest.
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
   }
 }
@@ -77,6 +84,9 @@ for (const [width, height] of WIDTHS) {
       test(`${scene}: no sideways scroll, 44px line and targets`, async ({ page }) => {
         await openScene(page, scene);
         expect(await overflow(page)).toEqual({ page: 0, sheet: 0 });
+        expect(await lookOf(page)).toBe(shows.classic ? 'classic' : null);
+        // A fixture's look is for its own render: nothing is saved for the next one.
+        expect(await page.evaluate((key) => localStorage.getItem(key), LOOK_KEY)).toBeNull();
         await expect(line(page)).toHaveCount(shows.line ? 1 : 0);
         await expect(sheet(page)).toHaveCount(shows.sheet ? 1 : 0);
         if (shows.line) {
@@ -242,11 +252,25 @@ test.describe('focus once the sheet has read, as the stamped scenes show', () =>
     ['all-ticked', service],
     ['error', (page) => sheet(page).getByRole('button', { name: 'Try again' })],
     ['failed', service],
+    ['classic-ticked', service],
+    ['classic-failed', service],
   ];
   for (const [scene, focused] of SHOWN) {
     test(scene, async ({ page }) => {
       await openScene(page, scene);
       await expect(focused(page)).toBeFocused();
+    });
+  }
+
+  // These two open on the line alone: the sheet is opened by hand.
+  for (const scene of ['editor', 'classic-line']) {
+    test(`${scene}: from Review to the first service, and back on Escape`, async ({ page }) => {
+      await openScene(page, scene);
+      await review(page).click();
+      await expect(service(page)).toBeFocused();
+      await page.keyboard.press('Escape');
+      await expect(sheet(page)).toHaveCount(0);
+      await expect(review(page)).toBeFocused();
     });
   }
 });
@@ -292,12 +316,16 @@ test.describe('contrast in both looks', () => {
   ];
   for (const look of ['green', 'classic']) {
     for (const [scene, selectors] of CHECKS) {
-      test(`${look}: ${scene} text reads at 4.5:1`, async ({ page }) => {
+      test(`${look}: ${scene} text reads at 4.5:1`, async ({ page, browserName }) => {
+        // Saved before the page loads: the app puts the saved look back over one set afterwards.
+        if (look === 'classic') await page.addInitScript((key) => localStorage.setItem(key, 'classic'), LOOK_KEY);
         await openScene(page, scene);
-        if (look === 'classic') await page.evaluate(() => document.documentElement.setAttribute('data-look', 'classic'));
+        expect(await lookOf(page)).toBe(look === 'classic' ? 'classic' : null);
         for (const selector of selectors) {
           const found = await contrasts(page, selector);
           expect(found.length, selector).toBeGreaterThan(0);
+          // The figures docs/design/308-apply-to-day/CONTRAST.md lists.
+          console.log(`contrast|${browserName}|${look}|${scene}|${selector}|${[...new Set(found)].sort((a, b) => a - b).join(' ')}`);
           expect(Math.min(...found), `${look} ${selector}`).toBeGreaterThanOrEqual(4.5);
         }
       });
