@@ -279,7 +279,7 @@ describe('the sheet', () => {
     }));
     const { apply } = setup({
       apply: applyCall,
-      read: async (input) => ({ success: true, fits: ready(input, current ? { '11/6:LIGHTING': { fit: 'replace', current, seen: current } as Partial<ApplyFit> } : {}) }),
+      read: async (input) => ({ success: true, fits: ready(input, current ? { '11/6:LIGHTING': { fit: 'replace', current, seen: 'token-2' } as Partial<ApplyFit> } : {}) }),
     });
     await save(apply, 6, 'a', 'b');
     await opened(apply);
@@ -291,8 +291,34 @@ describe('the sheet', () => {
     expect(applyCall).not.toHaveBeenCalled();
     expect(apply.getSnapshot().sheet!.fits.get('6:LIGHTING')!.get(11)).toMatchObject({ fit: 'replace', current: 'theirs' });
     await apply.apply();
-    expect(applyCall.mock.calls.map(([input]) => input.selected[0].seen)).toContain('theirs');
+    expect(applyCall.mock.calls.map(([input]) => input.selected[0].seen)).toContain('token-2');
     expect(apply.getSnapshot().sheet).toBeNull();
+  });
+
+  it('writes each service to the row it read there, handing back what it read and not the shown name', async () => {
+    const read = jest.fn(async (input: ReadApplyTargetInput) => ({
+      success: true as const,
+      fits: input.changes.map(({ id, itemId }): ApplyFit => ({
+        id,
+        fit: 'replace',
+        targetItemId: input.targetChannelId * 1000 + itemId,
+        current: 'Sam Speaker',
+        seen: `token-${input.targetChannelId}`,
+      })),
+    }));
+    const { apply, sent } = setup({ read });
+    await save(apply, 6, 'a', 'b');
+    await opened(apply);
+    await apply.apply();
+    const change = { id: '6:LIGHTING', kind: 'field', itemId: 6, field: 'LIGHTING', before: 'a', after: 'b' };
+    const to = (target: number) => ({
+      sourceChannelId: 9,
+      targetChannelId: target,
+      changes: [change],
+      selected: [{ id: '6:LIGHTING', targetItemId: target * 1000 + 6, seen: `token-${target}` }],
+    });
+    expect(sent).toEqual([to(11), to(4)]);
+    expect(read.mock.calls.map(([input]) => input.sourceChannelId)).toEqual([9, 9]);
   });
 
   it('reads again, and writes nothing, when a listed value was saved again while the sheet was open', async () => {

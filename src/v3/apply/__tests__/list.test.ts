@@ -1,4 +1,5 @@
-import { chunkChanges, createChangeList, toApplyChange, type SavedValue } from '../list';
+import { matchApplyRows } from '@/lib/v3/apply/match';
+import { changesFor, chunkChanges, createChangeList, toApplyChange, type SavedValue } from '../list';
 import { snapshotOf } from '../fixtures/data';
 
 const edit = (over: Partial<SavedValue> = {}): SavedValue => ({ itemId: 1, field: 'LIGHTING', kind: 'richText', before: 'Red', after: 'Blue', title: 'Fast Songs', ...over });
@@ -133,6 +134,36 @@ describe('the list of one visit', () => {
     list.saved(edit({ before: 'Blue', after: 'Green' }));
     list.applied(read, new Map(), [2]);
     expect(only(list)).toEqual([['1:LIGHTING', 'Red', 'Green']]);
+  });
+
+  /** A rename unticked and another change left: service 3 still has the activity as 'MC2'. */
+  const renameLeftUnticked = () => {
+    const list = createChangeList();
+    list.saved(rename('MC2', 'Offering'));
+    list.saved(edit({ title: 'Offering' }));
+    list.applied(list.rows(), new Map([['1:LIGHTING', new Set([3])]]), [2, 3]);
+    return list;
+  };
+
+  it('still finds the activity under its old name after an unticked rename leaves a part-failed list', () => {
+    const list = renameLeftUnticked();
+    expect(only(list)).toEqual([['1:LIGHTING', 'Red', 'Blue']]);
+    const changes = changesFor(list.rows(), 3);
+    expect(changes.map((change) => change.id)).toEqual(['1:LIGHTING', '1:ACTIVITYTITLE']);
+    expect(matchApplyRows([{ id: 1, title: 'Offering' }], 3, [{ id: 30, title: 'MC2' }], changes).before.get(1)).toBe(30);
+    expect(changesFor(list.rows(), 2)).toEqual([]);
+  });
+
+  it('starts a second rename, and names a delete, from the name the other services still hold', () => {
+    const renamed = renameLeftUnticked();
+    renamed.saved(rename('Offering', 'Giving'));
+    expect(changesFor(renamed.rows(), 3).filter((change) => change.id === '1:ACTIVITYTITLE')).toEqual([
+      { id: '1:ACTIVITYTITLE', kind: 'field', itemId: 1, field: 'ACTIVITYTITLE', before: 'MC2', after: 'Giving' },
+    ]);
+
+    const deleted = renameLeftUnticked();
+    deleted.deleted(1, snapshotOf('Offering'), 'unused');
+    expect(toApplyChange(deleted.rows()[0], 3)).toMatchObject({ kind: 'delete', title: 'MC2' });
   });
 
   it('cuts a long list into calls of 200 without splitting an activity', () => {

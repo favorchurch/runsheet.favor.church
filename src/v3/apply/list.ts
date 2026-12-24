@@ -26,6 +26,8 @@ export interface ListedChange {
   took: ReadonlyMap<number, string>;
   /** Changes on every save, so a sheet never takes off a value saved after it was read. */
   version: number;
+  /** A rename of this activity that left the list while a service still holds the old name: matching needs it. */
+  unwrittenRename?: ListedChange;
 }
 
 export interface SavedValue {
@@ -71,10 +73,18 @@ export function createChangeList() {
       }
       const key = `${itemId}:${field}`;
       const prev = changes.get(key);
-      const from = prev ? prev.before : before;
+      const unwritten = [...changes.values()].find((change) => change.itemId === itemId && change.unwrittenRename)?.unwrittenRename;
+      // Renamed again after its rename left unwritten: the services still hold what that one started from.
+      const held = prev ?? (field === TITLE_FIELD_KEY ? unwritten : undefined);
+      const from = held ? held.before : before;
       // Put back, by hand or by Undo: nothing is left to apply.
       if (fieldValuesEqual(kind, from, after)) changes.delete(key);
-      else changes.set(key, { key, itemId, field, kind, before: from, after, title, done: new Set(), took: prev?.took ?? new Map(), version: ++version });
+      else {
+        changes.set(key, {
+          key, itemId, field, kind, before: from, after, title, done: new Set(), took: held?.took ?? new Map(), version: ++version,
+          unwrittenRename: field === TITLE_FIELD_KEY ? undefined : unwritten,
+        });
+      }
     },
 
     made(itemId: number) {
@@ -92,7 +102,7 @@ export function createChangeList() {
       }
       const edits = [...changes.values()].filter((change) => change.itemId === itemId);
       for (const edit of edits) changes.delete(edit.key);
-      const rename = edits.find((edit) => edit.field === TITLE_FIELD_KEY);
+      const rename = edits.find((edit) => edit.field === TITLE_FIELD_KEY) ?? edits.find((edit) => edit.unwrittenRename)?.unwrittenRename;
       const key = `${itemId}:`;
       changes.set(key, {
         key,
@@ -153,6 +163,7 @@ export function createChangeList() {
       targetIds: readonly number[],
       took: ReadonlyMap<string, ReadonlySet<number>> = new Map(),
     ) {
+      const renamesOff: ListedChange[] = [];
       for (const row of rows) {
         const current = changes.get(row.key);
         if (!current) continue;
@@ -161,7 +172,13 @@ export function createChangeList() {
         const wanted = left.get(row.key);
         if (current.version !== row.version) changes.set(row.key, { ...current, took: given });
         else if (wanted?.size) changes.set(row.key, { ...current, took: given, done: new Set(targetIds.filter((id) => !wanted.has(id))) });
-        else changes.delete(row.key);
+        else {
+          changes.delete(row.key);
+          if (row.field === TITLE_FIELD_KEY) renamesOff.push({ ...current, took: given });
+        }
+      }
+      for (const rename of renamesOff) {
+        for (const [key, change] of changes) if (change.itemId === rename.itemId) changes.set(key, { ...change, unwrittenRename: rename });
       }
       if (left.size === 0) counted.clear();
     },
@@ -182,9 +199,13 @@ export function toApplyChange(row: ListedChange, targetId: number): ApplyChange 
  * matching needs to find the activity under its old name even when the rename is not being written.
  */
 export function changesFor(rows: readonly ListedChange[], targetId: number): ApplyChange[] {
-  return rows
-    .filter((row) => !row.done.has(targetId) || (row.field === TITLE_FIELD_KEY && !row.took.has(targetId)))
-    .map((row) => toApplyChange(row, targetId));
+  const wanted = rows.filter((row) => !row.done.has(targetId) || (row.field === TITLE_FIELD_KEY && !row.took.has(targetId)));
+  const listed = new Set(wanted.map((row) => row.key));
+  const offList = new Map<string, ListedChange>();
+  for (const { unwrittenRename: rename } of wanted) {
+    if (rename && !listed.has(rename.key) && !rename.took.has(targetId)) offList.set(rename.key, rename);
+  }
+  return [...wanted, ...offList.values()].map((row) => toApplyChange(row, targetId));
 }
 
 /** At most one call's worth each, an activity's changes kept together because matching reads them together. */
