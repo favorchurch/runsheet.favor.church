@@ -252,6 +252,9 @@ describe('where recreated activities go, and which deletes count', () => {
     expect(words).toContain('1 field goes back');
     expect(words).not.toContain('deleted activity');
     cleanup();
+    // The sheet does not ask for this version; the server still has to refuse it on its own.
+    const { previewAppliedDeletes } = historyClient as Record<string, any>;
+    expect(await previewAppliedDeletes(FOUR, afterDelete)).toEqual({ success: true, comingBack: [], back: {} });
     await restoreVersion(point);
     onlyCopy('Offering');
   });
