@@ -52,8 +52,22 @@ export interface LiveCell {
   kind: PlanFieldKind;
   /** The stored value, as names for a person cell. */
   value: string;
-  /** What runSaveField recognises as this value when it is not `value` itself (a person cell stored as a key). */
-  stored: string;
+  /** What the sheet holds to tell this value apart: `value`, or a token of a stored person key. */
+  seen: string;
+  /** A person cell's stored attribute value (a key, text or ''), which only the server sees. A save compares it. */
+  raw?: string;
+}
+
+function personKeyToken(key: string): string {
+  return `person:${createHash('sha256').update(key).digest('hex')}`;
+}
+
+function liveCellOf(item: RockItem, kind: PlanFieldKind, key: string, shown: string): LiveCell {
+  const { display } = storedValue(item, kind, key);
+  if (kind !== 'person') return { kind, value: display, seen: display };
+  const value = personNames(looksLikePersonKey(display.trim()) ? shown : display);
+  const raw = storedRaw(item, key).trim();
+  return { kind, value, seen: personNames(raw) === raw ? value : personKeyToken(raw), raw };
 }
 
 export interface LiveActivity extends MatchRow {
@@ -93,10 +107,7 @@ export async function readLiveTarget(channelId: number): Promise<LiveTarget> {
     for (const key of Object.keys(activity.fields).sort()) {
       const kind = resolveFieldKind(key, plan.columns);
       if (!kind) continue;
-      const { display } = storedValue(item, kind, key);
-      let value = display;
-      if (kind === 'person') value = personNames(looksLikePersonKey(display.trim()) ? activity.fields[key] : display);
-      cells.set(key, { kind, value, stored: display });
+      cells.set(key, liveCellOf(item, kind, key, activity.fields[key]));
     }
     const fingerprint = fingerprintOf(activity.id, item, cells.keys());
     activities.set(activity.id, { id: activity.id, title: activity.title, siblingKey: rowLineage?.[activity.id], cells, fingerprint, item });
