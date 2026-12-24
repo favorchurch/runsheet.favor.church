@@ -138,6 +138,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const apply = useApplyController(channelId, serverApplyClient);
   apply.setSource(plan, songs);
   const editorServices = useMemo(() => apply.wrapServices(EDITOR_SERVICES), [apply]);
+  const history = useMemo(() => apply.wrapHistory(historyClient), [apply]);
 
   const actions = useMemo<WorkspaceActions | undefined>(
     () =>
@@ -336,7 +337,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
         open={historyOpen}
         onClose={() => setHistoryOpen(false)}
         plan={plan}
-        client={historyClient}
+        client={history}
         onRestored={router.refresh}
         readFirst={live.readFirst}
       />

@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode, type Ref } from 'react';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { CheckRow } from '@/v3/actions/CheckRow';
 import { Button, Dialog, Note, Spinner, Toast } from '@/v3/ui';
@@ -76,7 +76,7 @@ function ChangeRow({ apply, sheet, row, title }: { apply: ApplyController; sheet
   );
 }
 
-function Changes({ apply, sheet, added }: { apply: ApplyController; sheet: SheetState; added: number }) {
+function Changes({ apply, sheet, added, first }: { apply: ApplyController; sheet: SheetState; added: number; first: Ref<HTMLFieldSetElement> }) {
   const busy = sheet.phase === 'applying';
   /** The name the other services know: a listed rename's old one. */
   const titleOf = (row: ListedChange) => {
@@ -93,7 +93,7 @@ function Changes({ apply, sheet, added }: { apply: ApplyController; sheet: Sheet
           </Note>
         </div>
       ) : null}
-      <fieldset className="v3-ap-svcs" disabled={busy}>
+      <fieldset ref={first} className="v3-ap-svcs" disabled={busy}>
         <legend className="v3-vh">Services</legend>
         {sheet.targets.map((target) => {
           const phase = sheet.phases.get(target.channelId);
@@ -125,7 +125,24 @@ function Changes({ apply, sheet, added }: { apply: ApplyController; sheet: Sheet
   );
 }
 
+/**
+ * Once a read is back, focus moves to the first service, or to Try again, as the stamped scenes show. It
+ * moves from the close button, or from a control the read took away, never from where the person put it.
+ */
+function useFocusAfterReading(phase: SheetState['phase']) {
+  const services = useRef<HTMLFieldSetElement>(null);
+  const failed = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const next = phase === 'ready' ? services.current : phase === 'error' ? failed.current : null;
+    const active = document.activeElement;
+    if (active && active !== document.body && !active.closest('.v3-sheet-h')) return;
+    next?.querySelector<HTMLElement>('input, button')?.focus();
+  }, [phase]);
+  return { services, failed };
+}
+
 function Body({ apply, sheet, added }: { apply: ApplyController; sheet: SheetState; added: number }) {
+  const first = useFocusAfterReading(sheet.phase);
   if (sheet.phase === 'reading') {
     return (
       <p className="v3-act-status v3-ap-status" role="status">
@@ -135,7 +152,7 @@ function Body({ apply, sheet, added }: { apply: ApplyController; sheet: SheetSta
   }
   if (sheet.phase === 'error') {
     return (
-      <div className="v3-ap-status" role="alert">
+      <div ref={first.failed} className="v3-ap-status" role="alert">
         <Note tone="bad">Could not read the other services.{sheet.left ? '' : ' Nothing was changed.'}</Note>
         <div className="v3-act-gap">
           <Button onClick={apply.retry}>Try again</Button>
@@ -143,7 +160,7 @@ function Body({ apply, sheet, added }: { apply: ApplyController; sheet: SheetSta
       </div>
     );
   }
-  return <Changes apply={apply} sheet={sheet} added={added} />;
+  return <Changes apply={apply} sheet={sheet} added={added} first={first.services} />;
 }
 
 /** The review sheet and the applied toast. */

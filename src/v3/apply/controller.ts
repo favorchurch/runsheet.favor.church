@@ -3,6 +3,7 @@ import type { ApplyFit, ApplySelection, ApplyTarget } from '@/lib/v3/apply/types
 import { canonicalFieldKey, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
+import type { HistoryClient } from '@/v3/history/types';
 import type { OfflineServer } from '@/v3/offline/OfflineWorkspace';
 import type { FieldSaveTransport } from '@/v3/sync/fieldSync';
 import type { WorkspaceActions, WorkspaceSong } from '@/v3/workspace/types';
@@ -117,16 +118,22 @@ export function createApplyController({ channelId, client }: { channelId: number
     return renamed && (planned === undefined || renamed.from.has(planned)) ? renamed.to : (planned ?? '');
   };
 
-  const saved = (itemId: number, field: string, before: string, after: string) => {
+  const named = (itemId: number, before: string, after: string) =>
+    renames.set(itemId, { from: new Set([...(renames.get(itemId)?.from ?? []), before]), to: after });
+
+  /** Lists a confirmed value, or takes its field off when that is the value it had first. */
+  const record = (itemId: number, field: string, before: string, after: string) => {
     const key = canonicalFieldKey(field);
     const kind = resolveFieldKind(key, plan.columns);
-    if (!kind) return;
+    if (!kind) return false;
     const title = key === TITLE_FIELD_KEY ? before : titleOf(itemId);
-    if (key === TITLE_FIELD_KEY) {
-      renames.set(itemId, { from: new Set([...(renames.get(itemId)?.from ?? []), before]), to: after });
-    }
+    if (key === TITLE_FIELD_KEY) named(itemId, before, after);
     list.saved({ itemId, field: key, kind, before, after, title });
-    confirmed();
+    return true;
+  };
+
+  const saved = (itemId: number, field: string, before: string, after: string) => {
+    if (record(itemId, field, before, after)) confirmed();
   };
 
   const wrapSave =
@@ -181,6 +188,35 @@ export function createApplyController({ channelId, client }: { channelId: number
         if (title) renames.set(result.itemId, { from: new Set(), to: title });
         confirmed();
       } else if (result.reason === 'rock-error') unsure();
+      return result;
+    },
+  });
+
+  /**
+   * Version history's Restore. A listed field follows the value it now holds; a field not on the list stays
+   * off it, so a restore never raises an offer. One with no sure answer may hold either value: it is dropped.
+   */
+  const wrapHistory = (history: HistoryClient): HistoryClient => ({
+    ...history,
+    saveField: async (input) => {
+      const listed = (itemId: number, field: string) => `${itemId}:${canonicalFieldKey(field)}`;
+      const unsure = () => {
+        if (list.forget(listed(input.itemId, input.field))) emit();
+      };
+      let result;
+      try {
+        result = await history.saveField(input);
+      } catch (error) {
+        unsure();
+        throw error;
+      }
+      if (result.status === 'saved') {
+        const before = input.baseValue ?? '';
+        if (list.get(listed(result.itemId, result.field))) {
+          record(result.itemId, result.field, before, result.value);
+          emit();
+        } else if (canonicalFieldKey(result.field) === TITLE_FIELD_KEY) named(result.itemId, before, result.value);
+      } else if (result.status === 'failed' && result.reason === 'rock-error') unsure();
       return result;
     },
   });
@@ -432,6 +468,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     wrapSave,
     wrapActions,
     wrapServer,
+    wrapHistory,
     wrapServices,
     open: () => open(),
     close,

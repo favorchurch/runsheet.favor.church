@@ -8,6 +8,8 @@ import type { ApplyToTargetInput, ReadApplyTargetInput } from '@/lib/v3/apply/ty
 import { applyToTarget } from '@/server-actions/v3/apply/applyToTarget';
 import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
 import { saveField } from '@/server-actions/v3/plan/saveField';
+import { historyClient } from '@/v3/history/client';
+import type { HistoryClient } from '@/v3/history/types';
 import { ConnectedWorkspace, type ConnectedWorkspaceProps } from '@/v3/workspace/ConnectedWorkspace';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 
@@ -43,6 +45,15 @@ jest.mock('@/server-actions/v3/apply/readApplyTarget', () => ({
 jest.mock('@/server-actions/v3/apply/applyToTarget', () => ({ applyToTarget: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/getServicePlan', () => ({ getServicePlan: jest.fn(async () => ({ success: false, error: 'no' })) }));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
+// Version history's own server client, and the client the workspace hands it.
+jest.mock('@/v3/history/client', () => ({ historyClient: { listChanges: jest.fn(), saveField: jest.fn() } }));
+let mockHistory: HistoryClient;
+jest.mock('@/v3/history', () => ({
+  VersionHistory: ({ client }: { client: HistoryClient }) => {
+    mockHistory = client;
+    return null;
+  },
+}));
 jest.mock('next/navigation', () => ({
   useRouter: () => ({ refresh: jest.fn(), push: jest.fn(), replace: jest.fn() }),
   usePathname: () => '/services/2291',
@@ -352,4 +363,72 @@ it('shows what was left and why, and keeps the line when closed', async () => {
   fireEvent.click(button('Close', dialog));
   await waitFor(() => expect(sheet()).toBeNull());
   expect(line()).toHaveTextContent('Apply this change to the 4PM service');
+});
+
+describe('Restore in Version history', () => {
+  const planned = PROPS.plan.activities.find((activity) => activity.id === ACT.sermon)!.title;
+  const restore = (value: string, baseValue: string) =>
+    act(async () => {
+      await mockHistory.saveField({ channelId: 2291, itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue, value });
+    });
+
+  beforeEach(() => {
+    jest.mocked(historyClient.saveField)
+      .mockReset()
+      .mockImplementation(async (r) => ({ status: 'saved', itemId: r.itemId, field: r.field, value: r.value, history: HISTORY }));
+  });
+
+  it('updates a listed field to the value it now holds, and drops it once back at the first one', async () => {
+    render(workspace());
+    await settle();
+    await rename(ACT.sermon, 'Sermon part 3');
+    await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
+
+    await restore('Sermon part 2', 'Sermon part 3');
+    expect(historyClient.saveField).toHaveBeenCalledTimes(1);
+    await review();
+    expect(sheet()).toHaveTextContent(`Rename ${planned} to Sermon part 2`);
+    fireEvent.click(button('Close', sheet()!));
+
+    await restore(planned, 'Sermon part 2');
+    expect(line()).toBeNull();
+  });
+
+  it('never raises an offer by restoring a field that is not on the list', async () => {
+    render(workspace());
+    await settle();
+    await restore('Sermon part 2', planned);
+    await settle();
+    expect(listApplyTargets).not.toHaveBeenCalled();
+    expect(line()).toBeNull();
+
+    // A later listed change does not bring the restored field with it.
+    await rename(ACT.wrapUp, 'Send off');
+    await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
+  });
+
+  it.each([
+    ['is not answered', () => Promise.reject(new Error('offline'))],
+    ['gets an error from Rock', () => Promise.resolve({ status: 'failed' as const, reason: 'rock-error' as const, error: 'no' })],
+  ])('stops offering a listed field when its restore %s', async (_name, answer) => {
+    jest.mocked(historyClient.saveField).mockImplementation(answer);
+    render(workspace());
+    await settle();
+    await rename(ACT.sermon, 'Sermon part 3');
+    await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
+    await act(async () => {
+      await mockHistory.saveField({ channelId: 2291, itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon part 3', value: planned }).catch(() => undefined);
+    });
+    expect(line()).toBeNull();
+  });
+
+  it('keeps a listed field when its restore is refused', async () => {
+    jest.mocked(historyClient.saveField).mockResolvedValue({ status: 'failed', reason: 'rejected', error: 'no' });
+    render(workspace());
+    await settle();
+    await rename(ACT.sermon, 'Sermon part 3');
+    await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
+    await restore(planned, 'Sermon part 3');
+    expect(line()).toHaveTextContent('Apply this change');
+  });
 });

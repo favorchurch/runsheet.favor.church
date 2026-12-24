@@ -235,6 +235,22 @@ test.describe('closing the sheet', () => {
   }
 });
 
+test.describe('focus once the sheet has read, as the stamped scenes show', () => {
+  const service = (page: Page) => sheet(page).locator('.v3-ap-svcs input').first();
+  const SHOWN: [string, (page: Page) => Locator][] = [
+    ['loading', (page) => sheet(page).getByRole('button', { name: 'Close' })],
+    ['all-ticked', service],
+    ['error', (page) => sheet(page).getByRole('button', { name: 'Try again' })],
+    ['failed', service],
+  ];
+  for (const [scene, focused] of SHOWN) {
+    test(scene, async ({ page }) => {
+      await openScene(page, scene);
+      await expect(focused(page)).toBeFocused();
+    });
+  }
+});
+
 /** WCAG contrast of each match's text against what is painted behind it. */
 const contrasts = (page: Page, selector: string) =>
   page.evaluate((target) => {
