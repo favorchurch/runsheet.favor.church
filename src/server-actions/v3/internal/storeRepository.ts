@@ -135,6 +135,16 @@ function mapPresenceRow(row: RawPresenceRow): V3PresenceEntry {
   };
 }
 
+/** True when the store would drop or shorten part of this version snapshot (redaction, its value limit). */
+export function storeWouldAlter(snapshot: unknown): boolean {
+  if (sanitizeSnapshotWithRedactions(snapshot).redacted) return true;
+  const shortens = (value: unknown): boolean => {
+    if (typeof value === 'string') return sanitizeChangeEntry({ fieldKey: 'value', beforeValue: value }).beforeValue !== value;
+    return typeof value === 'object' && value !== null && Object.values(value).some(shortens);
+  };
+  return shortens(snapshot);
+}
+
 /**
  * Atomically appends one or more sanitized change log entries (and an optional sanitized
  * version snapshot) to the channel, allocating the next monotonic revision per channel.

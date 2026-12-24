@@ -1,0 +1,301 @@
+'use server';
+
+import { readableValue } from '@/lib/v3/apply/fit';
+import { matchApplyRows } from '@/lib/v3/apply/match';
+import {
+  APPLY_POINT_FIELD_KEY,
+  type ApplyChange,
+  type ApplyOutcome,
+  type ApplySelection,
+  type ApplyToTargetInput,
+  type ApplyToTargetResult,
+} from '@/lib/v3/apply/types';
+import { htmlToPlainText } from '@/lib/richText';
+import { extractChannelTime } from '@/lib/runsheetDate';
+import { serverLog } from '@/lib/serverLog';
+import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
+import { canonicalFieldKey, fieldValuesEqual } from '@/lib/v3/plan/fields';
+import type { DeleteActivityResult, SaveFieldResult } from '@/lib/v3/plan/types';
+import type { V3ApplyPointSnapshot } from '@/lib/v3/store/types';
+import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
+import { appendChannelChanges, fetchActiveChannelPresence, storeWouldAlter } from '@/server-actions/v3/internal/storeRepository';
+import {
+  FIELD_BUSY_ERROR,
+  readChannelRows,
+  recordDeleted,
+  recordPlanChanges,
+  runDeleteActivity,
+  runSaveField,
+  snapshotOf,
+  type PlanWriteContext,
+} from '@/server-actions/v3/plan/operations';
+import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readSourceRows, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { ApplyToTargetSchema } from './schemas';
+
+const log = serverLog('v3Apply');
+
+type FieldChange = Extract<ApplyChange, { kind: 'field' }>;
+
+/** One call's writes to one target. */
+interface Run {
+  ctx: PlanWriteContext;
+  /** The target's service time, as the reasons name it. */
+  time: string;
+  /** Records the way back before the first write. False when it cannot: then nothing is written. */
+  ensurePoint: () => Promise<boolean>;
+  /** Set once the caller may no longer edit: nothing more is tried. */
+  stopped?: string;
+}
+
+/** A selected change that has an activity to land on. */
+interface Ready {
+  index: number;
+  change: ApplyChange;
+  selection: ApplySelection;
+  activity: LiveActivity;
+}
+
+type Result = Omit<Extract<ApplyOutcome, { status: 'left' }>, 'id'> | { status: 'saved' | 'same' };
+
+const left = (reason: string, current?: string): Result => ({ status: 'left', reason, ...(current === undefined ? {} : { current }) });
+const editing = (run: Run, name = 'Someone') => left(`${name} is editing this in ${run.time}. Not applied.`);
+const noPoint = (run: Run) => left(`Could not save a way back, so nothing was changed in ${run.time}.`);
+const changed = (run: Run, current?: string) => left(`This changed in ${run.time} since you looked. Not applied.`, current);
+
+function reasonOf(error: unknown): unknown {
+  return error instanceof Error ? error.message : error;
+}
+
+/** Why someone else's open editor keeps this activity from being written, or null. */
+async function heldByPresence(run: Run, itemId: number): Promise<Result | null> {
+  const config = getV3StoreConfig();
+  // Without a store there is no presence, and no way back either, so nothing gets written.
+  if (!config) return null;
+  try {
+    const present = await fetchActiveChannelPresence(config, run.ctx.channelId);
+    const other = present.find(
+      (entry) => entry.personId !== run.ctx.actor.personId && entry.mode === 'editing' && entry.editingItemId === itemId,
+    );
+    return other ? editing(run, other.displayName) : null;
+  } catch (error) {
+    log.warn('Could not read presence:', reasonOf(error));
+    return left(`Could not check who is editing in ${run.time}. Not applied.`);
+  }
+}
+
+async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snapshot: V3ApplyPointSnapshot): Promise<boolean> {
+  const config = getV3StoreConfig();
+  if (!config) return false;
+  const summary = `Before changes from ${sourceTime}`;
+  try {
+    const { revision } = await appendChannelChanges(config, {
+      channelId: ctx.channelId,
+      actor: ctx.actor,
+      entries: [{ itemId: null, fieldKey: APPLY_POINT_FIELD_KEY, summary }],
+      snapshot,
+      snapshotSummary: summary,
+    });
+    return revision !== null;
+  } catch (error) {
+    log.warn('Could not record the way back before applying changes:', reasonOf(error));
+    return false;
+  }
+}
+
+async function liveCell(run: Run, activity: LiveActivity, key: string): Promise<LiveCell | undefined> {
+  return (await readLiveTarget(run.ctx.channelId)).activities.get(activity.id)?.cells.get(key);
+}
+
+/** After a save that did not answer: what Rock holds decides whether it is reported saved. */
+async function confirmField(run: Run, activity: LiveActivity, key: string, before: LiveCell, after: string, busy: boolean): Promise<Result> {
+  let now: LiveCell | undefined;
+  try {
+    now = await liveCell(run, activity, key);
+  } catch {
+    return left(`Could not confirm this change. Check ${run.time}.`);
+  }
+  if (!now || !fieldValuesEqual(before.kind, now.value, after)) {
+    return busy ? editing(run) : left(`Rock could not save this in ${run.time}. Not applied.`);
+  }
+  // A busy answer after a confirmed write has already recorded it.
+  if (!busy) {
+    await recordPlanChanges(run.ctx, [
+      { itemId: activity.id, fieldKey: key, beforeValue: before.value, afterValue: now.value, itemLabel: htmlToPlainText(activity.title) },
+    ]);
+  }
+  return { status: 'saved' };
+}
+
+async function writeField(run: Run, change: FieldChange, selection: ApplySelection, activity: LiveActivity): Promise<Result> {
+  const key = canonicalFieldKey(change.field);
+  const cell = activity.cells.get(key);
+  if (!cell) return left(`No matching activity in ${run.time}.`);
+  if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: 'same' };
+  if (!fieldValuesEqual(cell.kind, cell.value, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
+
+  const present = await heldByPresence(run, activity.id);
+  if (present) return present;
+  // Looked at before the way back is recorded, so a field that cannot be written leaves no revision.
+  const free = await acquireFieldLock(run.ctx.channelId, activity.id, key);
+  if (!free) return editing(run);
+  await free();
+  if (!(await run.ensurePoint())) return noPoint(run);
+
+  let saved: SaveFieldResult | null = null;
+  try {
+    // A person cell stored as a key is shown as a name, which the save would not recognise.
+    const baseValue = cell.value === cell.stored ? selection.seen : cell.stored;
+    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after });
+  } catch (error) {
+    log.warn('Applying a field did not answer:', reasonOf(error));
+  }
+  if (saved?.status === 'saved') return { status: saved.history.reason === 'unchanged' ? 'same' : 'saved' };
+  if (saved?.status === 'conflict') {
+    const theirs = cell.kind === 'person' ? (await liveCell(run, activity, key).catch(() => undefined))?.value : undefined;
+    return changed(run, readableValue(cell.kind, theirs ?? saved.theirs));
+  }
+  if (saved && saved.reason !== 'rock-error') {
+    if (saved.reason === 'unauthorized') run.stopped = saved.error;
+    return left(saved.reason === 'not-found' ? `This activity was deleted in ${run.time}.` : saved.error);
+  }
+  return confirmField(run, activity, key, cell, change.after, saved?.error === FIELD_BUSY_ERROR);
+}
+
+/** Deletes under the locks already held. An answer that does not confirm it is checked against Rock. */
+async function removeActivity(run: Run, activity: LiveActivity, checkLocks: () => Promise<void>): Promise<Result> {
+  let deleted: DeleteActivityResult | null = null;
+  try {
+    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks);
+  } catch (error) {
+    log.warn('Applying a delete did not answer:', reasonOf(error));
+  }
+  if (deleted?.status === 'saved') return { status: 'saved' };
+  if (deleted && deleted.reason !== 'rock-error') {
+    if (deleted.reason === 'unauthorized') run.stopped = deleted.error;
+    return left(deleted.error);
+  }
+  let rows;
+  try {
+    rows = await readChannelRows(run.ctx.channelId);
+  } catch {
+    return left(`Could not confirm the delete. Check ${run.time}.`);
+  }
+  if (rows.some((row) => row.Id === activity.id)) return left(`Rock could not delete this in ${run.time}. Not applied.`);
+  await recordDeleted(run.ctx, activity.id, activity.title);
+  return { status: 'saved' };
+}
+
+/** Deletes one activity while holding every one of its field locks, so no save can land in between. */
+async function deleteUnchanged(run: Run, selection: ApplySelection, activity: LiveActivity): Promise<Result> {
+  const present = await heldByPresence(run, activity.id);
+  if (present) return present;
+  const locks: FieldLock[] = [];
+  const checkLocks = async () => {
+    const held = await Promise.all(locks.map((lock) => lock.renew()));
+    if (held.includes(false)) throw new Error('A field lock was lost.');
+  };
+  try {
+    for (const key of activity.cells.keys()) {
+      const lock = await acquireFieldLock(run.ctx.channelId, activity.id, key);
+      if (!lock) return editing(run);
+      locks.push(lock);
+    }
+    const now = (await readLiveTarget(run.ctx.channelId)).activities.get(activity.id);
+    if (!now) return left(`This activity was already deleted in ${run.time}.`);
+    if (now.fingerprint !== selection.seen) return changed(run);
+    const stillPresent = await heldByPresence(run, activity.id);
+    if (stillPresent) return stillPresent;
+    if (!(await run.ensurePoint())) return noPoint(run);
+    try {
+      await checkLocks();
+    } catch {
+      return editing(run);
+    }
+    return await removeActivity(run, activity, checkLocks);
+  } finally {
+    await Promise.all(locks.map((release) => release()));
+  }
+}
+
+/**
+ * Writes the selected changes to one target. Each change stands alone: a refused or failed one is
+ * reported as left and the rest still go. Edit access, the pairing of the two services and the
+ * matching rows are all decided again here, from Rock.
+ */
+export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToTargetResult> {
+  const parsed = ApplyToTargetSchema.safeParse(input);
+  if (!parsed.success) return { success: false, error: 'Invalid changes.' };
+  const { sourceChannelId, targetChannelId, changes, selected } = parsed.data;
+  try {
+    const pair = await gateApplyPair(sourceChannelId, targetChannelId);
+    if (!pair) return { success: false, error: NOT_A_TARGET };
+    const [sourceRows, target] = await Promise.all([readSourceRows(sourceChannelId), readLiveTarget(targetChannelId)]);
+    const matches = matchApplyRows(sourceRows, targetChannelId, [...target.activities.values()], changes);
+    const time = extractChannelTime(pair.target.name) || 'that service';
+
+    const results: Result[] = [];
+    const ready: Ready[] = [];
+    const byId = new Map(changes.map((change) => [change.id, change]));
+    selected.forEach((selection, index) => {
+      const change = byId.get(selection.id)!;
+      const reason = refusal(change, target.columns, sourceRows);
+      if (reason) {
+        results[index] = left(reason);
+        return;
+      }
+      // A rename already saved here no longer matches by the old title: the row the sheet showed may.
+      const renamed = matches.renamed.get(change.itemId);
+      const matched = matches.before.get(change.itemId) ?? (renamed === selection.targetItemId ? renamed : undefined);
+      const activity = matched === undefined ? undefined : target.activities.get(matched);
+      if (!activity) results[index] = left(`No matching activity in ${time}.`);
+      else if (activity.id !== selection.targetItemId) results[index] = left(`The matching activity in ${time} changed. Not applied.`);
+      else ready.push({ index, change, selection, activity });
+    });
+
+    const deletes = ready.filter((item) => item.change.kind === 'delete');
+    const deleted = new Set(deletes.map((item) => item.change.itemId));
+    const snapshot: V3ApplyPointSnapshot = { activities: [] };
+    const deletable: Ready[] = [];
+    for (const item of deletes) {
+      if (item.activity.fingerprint !== item.selection.seen) {
+        results[item.index] = left(`This changed in ${time} since you looked. Not deleted.`);
+        continue;
+      }
+      const kept = { itemId: item.activity.id, ...snapshotOf(item.activity.item, target.rows) };
+      if (storeWouldAlter(kept)) {
+        results[item.index] = left(`This activity holds details that could not be brought back. Delete it in ${time}.`);
+        continue;
+      }
+      snapshot.activities.push(kept);
+      deletable.push(item);
+    }
+
+    let point: Promise<boolean> | undefined;
+    const sourceTime = extractChannelTime(pair.source.name) || 'another service';
+    const run: Run = {
+      ctx: pair.ctx,
+      time,
+      ensurePoint: () => (point ??= recordApplyPoint(pair.ctx, sourceTime, snapshot)),
+    };
+    const fields = ready.filter((item) => item.change.kind === 'field');
+    // Deletes go first; a row being deleted takes no field writes, which would change what was read.
+    for (const { index, change, selection, activity } of [...deletable, ...fields]) {
+      if (run.stopped) {
+        results[index] = left(run.stopped);
+        continue;
+      }
+      try {
+        if (change.kind === 'delete') results[index] = await deleteUnchanged(run, selection, activity);
+        else if (deleted.has(change.itemId)) results[index] = left('This activity is being deleted, so it was not edited.');
+        else results[index] = await writeField(run, change, selection, activity);
+      } catch (error) {
+        log.warn('Applying a change failed:', reasonOf(error));
+        results[index] = left(`Could not apply this in ${time}. Try again.`);
+      }
+    }
+    return { success: true, outcomes: selected.map(({ id }, index) => ({ id, ...results[index] })) };
+  } catch (error) {
+    log.warn('Could not apply changes:', reasonOf(error));
+    return { success: false, error: 'Could not read this service. Nothing was changed.' };
+  }
+}
