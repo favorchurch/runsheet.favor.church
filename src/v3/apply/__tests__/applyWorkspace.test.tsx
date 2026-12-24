@@ -7,6 +7,7 @@ import { readCampusClock } from '@/lib/runsheetLiveProgress';
 import type { ApplyToTargetInput, ReadApplyTargetInput } from '@/lib/v3/apply/types';
 import { applyToTarget } from '@/server-actions/v3/apply/applyToTarget';
 import { listApplyTargets } from '@/server-actions/v3/apply/listApplyTargets';
+import { readApplyTarget } from '@/server-actions/v3/apply/readApplyTarget';
 import { saveField } from '@/server-actions/v3/plan/saveField';
 import { historyClient } from '@/v3/history/client';
 import type { HistoryClient } from '@/v3/history/types';
@@ -407,28 +408,23 @@ describe('Restore in Version history', () => {
     await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
   });
 
-  it.each([
-    ['is not answered', () => Promise.reject(new Error('offline'))],
-    ['gets an error from Rock', () => Promise.resolve({ status: 'failed' as const, reason: 'rock-error' as const, error: 'no' })],
-  ])('stops offering a listed field when its restore %s', async (_name, answer) => {
-    jest.mocked(historyClient.saveField).mockImplementation(answer);
+  // The other services still know the activity by its first name: losing the rename would stop them matching it.
+  it('keeps the last confirmed value, and the rename to match by, when a later restore gets no answer', async () => {
     render(workspace());
     await settle();
     await rename(ACT.sermon, 'Sermon part 3');
     await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
-    await act(async () => {
-      await mockHistory.saveField({ channelId: 2291, itemId: ACT.sermon, field: 'ACTIVITYTITLE', baseValue: 'Sermon part 3', value: planned }).catch(() => undefined);
-    });
-    expect(line()).toBeNull();
+    await restore('Sermon part 2', 'Sermon part 3');
+
+    jest.mocked(historyClient.saveField).mockRejectedValueOnce(new Error('offline'));
+    await expect(restore(planned, 'Sermon part 2')).rejects.toThrow('offline');
+
+    jest.mocked(readApplyTarget).mockClear();
+    await review();
+    expect(sheet()).toHaveTextContent(`Rename ${planned} to Sermon part 2`);
+    expect(jest.mocked(readApplyTarget).mock.calls[0][0].changes).toEqual([
+      expect.objectContaining({ field: 'ACTIVITYTITLE', before: planned, after: 'Sermon part 2' }),
+    ]);
   });
 
-  it('keeps a listed field when its restore is refused', async () => {
-    jest.mocked(historyClient.saveField).mockResolvedValue({ status: 'failed', reason: 'rejected', error: 'no' });
-    render(workspace());
-    await settle();
-    await rename(ACT.sermon, 'Sermon part 3');
-    await waitFor(() => expect(line()).toHaveTextContent('Apply this change'));
-    await restore(planned, 'Sermon part 3');
-    expect(line()).toHaveTextContent('Apply this change');
-  });
 });

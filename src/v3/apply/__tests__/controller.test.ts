@@ -353,3 +353,18 @@ describe('the sheet', () => {
     expect(apply.getSnapshot().sheet).toBeNull();
   });
 });
+
+it('names a later change by the name a restore gave an activity whose rename is off the list', async () => {
+  const { apply } = setup();
+  const planned = fixturePlan({ canEdit: true }).activities.find((activity) => activity.id === 6)!.title;
+  const history = apply.wrapHistory({
+    listChanges: jest.fn(),
+    saveField: async (input) => ({ status: 'saved', itemId: input.itemId, field: input.field, value: input.value, history: HISTORY }),
+  });
+  await save(apply, 6, planned, 'Renamed', 'ACTIVITYTITLE');
+  apply.dismiss();
+  await history.saveField({ channelId: 9, itemId: 6, field: 'ACTIVITYTITLE', baseValue: 'Renamed', value: planned });
+  expect(keys(apply)).toEqual([]);
+  await save(apply, 6, 'a', 'b');
+  expect(apply.getSnapshot().rows[0].title).toBe(planned);
+});

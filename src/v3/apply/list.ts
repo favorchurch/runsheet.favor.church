@@ -77,9 +77,6 @@ export function createChangeList() {
       else changes.set(key, { key, itemId, field, kind, before: from, after, title, done: new Set(), took: prev?.took ?? new Map(), version: ++version });
     },
 
-    /** Takes a change off without applying it; false when it was not listed. */
-    forget: (key: string) => changes.delete(key),
-
     made(itemId: number) {
       added.add(itemId);
       counted.add(itemId);

@@ -194,29 +194,20 @@ export function createApplyController({ channelId, client }: { channelId: number
 
   /**
    * Version history's Restore. A listed field follows the value it now holds; a field not on the list stays
-   * off it, so a restore never raises an offer. One with no sure answer may hold either value: it is dropped.
+   * off it, so a restore never raises an offer. As with any save, only a confirmed write changes the list.
    */
   const wrapHistory = (history: HistoryClient): HistoryClient => ({
     ...history,
     saveField: async (input) => {
-      const listed = (itemId: number, field: string) => `${itemId}:${canonicalFieldKey(field)}`;
-      const unsure = () => {
-        if (list.forget(listed(input.itemId, input.field))) emit();
-      };
-      let result;
-      try {
-        result = await history.saveField(input);
-      } catch (error) {
-        unsure();
-        throw error;
-      }
+      const result = await history.saveField(input);
       if (result.status === 'saved') {
+        const key = canonicalFieldKey(result.field);
         const before = input.baseValue ?? '';
-        if (list.get(listed(result.itemId, result.field))) {
-          record(result.itemId, result.field, before, result.value);
+        if (list.get(`${result.itemId}:${key}`)) {
+          record(result.itemId, key, before, result.value);
           emit();
-        } else if (canonicalFieldKey(result.field) === TITLE_FIELD_KEY) named(result.itemId, before, result.value);
-      } else if (result.status === 'failed' && result.reason === 'rock-error') unsure();
+        } else if (key === TITLE_FIELD_KEY) named(result.itemId, before, result.value);
+      }
       return result;
     },
   });
