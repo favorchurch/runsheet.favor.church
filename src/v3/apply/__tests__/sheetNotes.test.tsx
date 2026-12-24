@@ -34,7 +34,11 @@ it('says why each change cannot go, locks its box and offers no Apply', async ()
     }),
     read: async ({ targetChannelId, changes }: ReadApplyTargetInput) => ({
       success: true,
-      fits: changes.map((change): ApplyFit => ({ id: change.id, targetItemId: change.itemId, seen: '', ...HELD[change.id.split(':')[1]][targetChannelId] })),
+      fits: changes.map((change): ApplyFit => {
+        const held = HELD[change.id.split(':')[1]][targetChannelId];
+        if (held.fit === 'same') return { id: change.id, fit: 'same', targetItemId: change.itemId, seen: '' };
+        return { id: change.id, ...held };
+      }),
     }),
     apply: async () => ({ success: false, error: 'not called' }),
     phase: async (target) => (target.channelId === 11 ? 'Live' : null),
