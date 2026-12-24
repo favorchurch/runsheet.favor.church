@@ -71,6 +71,16 @@ describe('a grid read and a save, in each order of arrival', () => {
     expect(r.names()).toEqual(['New', 'Migs Fernandez']);
   });
 
+  it('takes the grid down when a background read is refused', async () => {
+    const r = await rig();
+    await r.answer(0, gridWith('Old'));
+    await r.reload();
+    expect(r.names()).toEqual(['Old']);
+    await r.answer(1, { ok: false, kind: 'refused', call: 'GET /Attendances', status: 403, error: 'Refused' });
+    expect(r.view.result.current.gridState).toEqual({ status: 'error', refused: { call: 'GET /Attendances' } });
+    expect(r.names()).toBeUndefined();
+  });
+
   it('drops a background read that a save finished after', async () => {
     const r = await rig();
     await r.answer(0, gridWith('Old'));

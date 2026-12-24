@@ -16,13 +16,16 @@ import { ReadingRow } from '../../live-edit/WorkspaceBar';
 import { CompareTable } from '../../actions/CompareTable';
 import { diffServiceApi, diffSourcePlan } from '../../actions/fixtures/compareDiff';
 import { fixtureActions, fixturePlan } from '../../workspace/fixtures/data';
+import { OfflinePage } from '../../offline/OfflinePage';
 import { OfflineWorkspace } from '../../offline/OfflineWorkspace';
 import { fixtureServer, reviewDraft } from '../../offline/fixtures/data';
-import { OfflineStore, createMemoryArea } from '../../offline/store';
+import { OfflineStore, createMemoryArea, getOfflineStore } from '../../offline/store';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/offline/styles', () => ({}));
+jest.mock('../../offline/store', () => ({ ...jest.requireActual('../../offline/store'), getOfflineStore: jest.fn() }));
+jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 const mockPathname = jest.mocked(usePathname);
 
 const USER = { name: 'Bea Villanueva', initials: 'BV', campus: 'Manila', email: 'bea@example.test' };
@@ -717,6 +720,100 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     fireEvent.click(tab('Roster'));
     expect(matched(fadingOut('full'))).toEqual(body);
     expect(matched(fadingOut('reduced'))).toEqual(body);
+  });
+});
+
+// The saved offline copy: main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws, or a list of runsheets (#449).
+describe('the saved offline copy keeps its header and bars still (#449)', () => {
+  const inV3 = (page: React.ReactNode) => <div className="v3">{shell(page)}</div>;
+  const load = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+  const one = (selector: string) => {
+    const found = main().querySelector(selector);
+    expect(found).not.toBeNull();
+    return found as Element;
+  };
+  const all = (selector: string) => Array.from(main().querySelectorAll(selector));
+  const matched = (selectors: string[]) => all('*').filter((el) => selectors.some((selector) => el.matches(selector)));
+
+  /** Arrives at the offline copy from the Services list, with one runsheet kept on the device. */
+  async function arrive(path: string) {
+    const store = new OfflineStore(createMemoryArea());
+    await store.ensureIdentity(4021);
+    await store.savePlan(
+      { personId: 4021, campus: 'MNL' },
+      { channelId: 12, plan: fixturePlan({ canEdit: true }), title: 'Sunday Service', sub: 'Sun 13 Dec · Manila', songs: {}, confirmedAt: '2026-12-13T01:00:00.000Z' },
+    );
+    jest.mocked(getOfflineStore).mockResolvedValue(store);
+    const view = render(inV3(<Page title="Services" />));
+    goto(path);
+    view.rerender(inV3(<OfflinePage />));
+    await load();
+    expect(main().firstElementChild).toHaveClass('v3-off-page');
+  }
+
+  function leaveFadesOnly(content: () => Element[]) {
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    for (const motion of ['full', 'reduced'] as const) {
+      expect(content().length).toBeGreaterThan(0);
+      expect(matched(fadingOut(motion))).toEqual(content());
+    }
+  }
+
+  it('fades only the content of a kept runsheet, never its header, bars, strip or a wrapper', async () => {
+    await arrive('/services/12');
+    await load();
+    const still = [one('.v3-off-page'), one('.v3-off-ws'), one('.v3-off-ws > [data-motion]'), one('.v3-ws > header')];
+    expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    still.forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
+    expect(matched(fadingIn())).toEqual([]);
+    leaveFadesOnly(() => Array.from(one('.v3-ws').children).filter((el) => !el.matches('header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast')));
+  });
+
+  it('keeps the page header and offline strip of the list of kept runsheets', async () => {
+    await arrive('/offline');
+    const still = [one('.v3-off-page'), one('.v3-off-strip'), one('.v3-top')];
+    still.forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
+    expect(matched(fadingIn())).toEqual([]);
+    leaveFadesOnly(() => [one('.v3-off-list'), one('.v3-off-empty')]);
+  });
+
+  // OfflinePage fills its wrapper after it is in main, so a wrapper that arrives already full is built by hand.
+  it.each([
+    [
+      'a workspace',
+      <div className="v3-off-page" key="ws">
+        <div className="v3-off-ws">
+          <div data-motion="calm" className="contents">
+            <div className="v3-ws">
+              <header />
+              <div className="v3-ws-body" data-content="" />
+            </div>
+          </div>
+          <div className="v3-off-strips" />
+        </div>
+      </div>,
+    ],
+    [
+      'the list',
+      <div className="v3-off-page" key="list">
+        <div className="v3-off-strip" />
+        <header />
+        <ul className="v3-off-list" data-content="" />
+        <div className="v3-off-empty" data-content="" />
+      </div>,
+    ],
+  ])('marks only the content as %s arrives in the wrapper', async (_name, page) => {
+    const view = render(inV3(<Page title="Services" />));
+    view.rerender(inV3(page));
+    await act(async () => undefined);
+    expect(all('[data-fade]')).toEqual(all('[data-content]'));
+    for (const motion of ['full', 'reduced'] as const) {
+      expect(matched(fadingIn(motion))).toEqual(all('[data-content]'));
+    }
   });
 });
 

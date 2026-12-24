@@ -89,7 +89,7 @@ export interface SaveQueueOptions {
 const personIdOf = (change: Change) => (change.action === 'assign' ? change.person.personId : change.subject.personId);
 export const nameOf = (change: Change) => (change.action === 'assign' ? change.person.name : change.subject.name);
 /** Where the change lands; for the others, where the entry is. */
-const placeOfChange = (change: Change): Place => (change.action === 'assign' || change.action === 'move' ? change.to : change.at);
+export const placeOfChange = (change: Change): Place => (change.action === 'assign' || change.action === 'move' ? change.to : change.at);
 const placesOf = (change: Change): Place[] => (change.action === 'move' ? [change.from, change.to] : [placeOfChange(change)]);
 
 const cellKey = (p: Place) => `cell:${p.locationId}:${p.scheduleId}:${p.date}`;
@@ -524,6 +524,8 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     finished.set(groupId, seq);
     if (ops.length) confirmed.push({ groupId, seq, ops });
     items = items.filter((i) => i.key !== item.key);
+    // With nothing waiting, an old "Saving" line must not be left for a screen reader to find.
+    if (items.length === 0) announcement = null;
   }
 
   function land(item: SaveItem, attendanceId: number) {

@@ -415,7 +415,9 @@
    workspace wraps that again: main > .v3-off-ws > [data-motion] > .v3-ws. The rules reach .v3-ws
    through either chain and fade its body: the header, the workspace bars (the read-first row is
    .v3-ws-reading) and the wrappers never fade. Under .v3-off-ws the offline strips, and the sheets,
-   dialogs and toasts beside or inside the workspace, stay as they are too. */
+   dialogs and toasts beside or inside the workspace, stay as they are too. The saved offline copy
+   (OfflinePage) wraps all of that once more in .v3-off-page, which is looked through the same way,
+   whether it holds a workspace or the list of kept runsheets with its header and offline strip. */
 @keyframes v3-body-in {
   from {
     opacity: 0;
@@ -429,13 +431,17 @@
 .v3 .v3-main > [data-fade],
 .v3 .v3-main > .v3-ws > [data-fade],
 .v3 .v3-main > [data-motion] > .v3-ws > [data-fade],
-.v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
+.v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+.v3 .v3-main > .v3-off-page > [data-fade],
+.v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
   animation: v3-body-in var(--nav-in) var(--m-effects) var(--nav-in-delay) backwards;
 }
-.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-update),
+.v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update),
 .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
 .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
-.v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
+.v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+.v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
+.v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
 
@@ -448,13 +454,17 @@
   .v3 .v3-main > [data-fade],
   .v3 .v3-main > .v3-ws > [data-fade],
   .v3 .v3-main > [data-motion] > .v3-ws > [data-fade],
-  .v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
+  .v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+  .v3 .v3-main > .v3-off-page > [data-fade],
+  .v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
     animation: v3-body-in 100ms linear !important;
   }
-  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-update),
+  .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update),
   .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
   .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
-  .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
+  .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+  .v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
+  .v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
     animation: v3-body-out 100ms linear forwards !important;
   }
 }
