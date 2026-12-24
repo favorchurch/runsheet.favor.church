@@ -5,6 +5,7 @@ import { htmlToPlainText } from '@/lib/richText';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import type { CopyRowIdentity } from '@/v3/actions/copyRows';
 import { serverLog } from '@/lib/serverLog';
+import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import {
   canonicalFieldKey,
@@ -994,15 +995,21 @@ export async function runDuplicateActivity(
   return { status: 'saved', itemId: inserted.itemId, history: await recordMade(ctx, inserted.itemId, 'Duplicated', made.content.title) };
 }
 
-/** The change-log entry for a deleted activity. */
-export function recordDeleted(ctx: PlanWriteContext, itemId: number, title: string): Promise<PlanHistoryOutcome> {
+/** The change-log entry for a deleted activity, and for an apply's delete the link to its apply-point. */
+export function recordDeleted(ctx: PlanWriteContext, itemId: number, title: string, applyPoint?: number): Promise<PlanHistoryOutcome> {
   const label = htmlToPlainText(title);
-  return recordPlanChanges(ctx, [
-    { itemId, fieldKey: 'activity', beforeValue: label, afterValue: null, summary: `Deleted activity "${label}"` },
-  ]);
+  const summary = `Deleted activity "${label}"`;
+  const entries: V3ChangeEntryInput[] = [{ itemId, fieldKey: 'activity', beforeValue: label, afterValue: null, summary }];
+  if (applyPoint !== undefined) entries.push({ itemId, fieldKey: APPLY_DELETE_FIELD_KEY, afterValue: String(applyPoint), summary });
+  return recordPlanChanges(ctx, entries);
 }
 
-export async function runDeleteActivity(ctx: PlanWriteContext, input: { itemId: number }, checkLease?: () => Promise<void>): Promise<DeleteActivityResult> {
+export async function runDeleteActivity(
+  ctx: PlanWriteContext,
+  input: { itemId: number },
+  checkLease?: () => Promise<void>,
+  applyPoint?: number,
+): Promise<DeleteActivityResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
@@ -1011,7 +1018,7 @@ export async function runDeleteActivity(ctx: PlanWriteContext, input: { itemId: 
   const write = await bulkWrite(ctx, [], [owned.Id], checkLease);
   if (!write.ok) return write.failure;
 
-  const history = await recordDeleted(ctx, owned.Id, restore.title);
+  const history = await recordDeleted(ctx, owned.Id, restore.title, applyPoint);
   return { status: 'saved', itemId: owned.Id, restore, history };
 }
 
