@@ -1,0 +1,82 @@
+[
+ {
+  "name": "after-a-save-timeline",
+  "q": "s=offer"
+ },
+ {
+  "name": "after-a-save-bulk-edit",
+  "q": "s=offer&bulk=1"
+ },
+ {
+  "name": "after-a-save-compare",
+  "q": "s=offer&compare=1"
+ },
+ {
+  "name": "while-the-service-is-live",
+  "q": "s=offer-live"
+ },
+ {
+  "name": "one-change-one-other-service",
+  "q": "s=one"
+ },
+ {
+  "name": "a-service-on-another-day",
+  "q": "s=other-day"
+ },
+ {
+  "name": "all-ticked",
+  "q": "s=sheet"
+ },
+ {
+  "name": "one-change-and-one-service-unticked",
+  "q": "s=sheet&untick=1"
+ },
+ {
+  "name": "nothing-ticked",
+  "q": "s=sheet&untick=all"
+ },
+ {
+  "name": "many-changes-long-text-an-added-activity",
+  "q": "s=long"
+ },
+ {
+  "name": "another-service-is-live-one-has-ended",
+  "q": "s=sheet-phases"
+ },
+ {
+  "name": "no-other-service-has-the-activity",
+  "q": "s=none-fit"
+ },
+ {
+  "name": "reading-the-other-services",
+  "q": "s=loading"
+ },
+ {
+  "name": "could-not-read-them",
+  "q": "s=error"
+ },
+ {
+  "name": "applying",
+  "q": "s=applying"
+ },
+ {
+  "name": "applied",
+  "q": "s=done"
+ },
+ {
+  "name": "one-change-could-not-be-applied",
+  "q": "s=failed"
+ },
+ {
+  "name": "dismissed",
+  "q": "s=dismissed"
+ },
+ {
+  "name": "offline",
+  "q": "s=offline"
+ },
+ {
+  "name": "view-only-person",
+  "q": "s=viewer"
+ }
+]
