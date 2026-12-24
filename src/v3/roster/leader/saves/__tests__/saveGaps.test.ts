@@ -214,6 +214,18 @@ describe('Try again after an answer that was lost or unconfirmed', () => {
     expect(failures()).toEqual([expect.objectContaining(savedNotConfirmed)]);
   });
 
+  it('counts a move whose add could not be checked as unconfirmed', async () => {
+    const fake = fakeServices();
+    unreadable(fake);
+    confirm(fake, move('Camera 1', 'Camera 2'));
+    await flush();
+    await fake.answer({ ok: false, kind: 'refused', call: 'GET /x', status: 403, error: 'Refused.', move: { added: null, originalRemoved: false, addedAttendanceId: null } });
+    await retry();
+    holds(fake, ...moved());
+    await fake.answer(stale);
+    expect(failures()).toEqual([expect.objectContaining(savedNotConfirmed)]);
+  });
+
   it('keeps today’s words when Rock does not show the change', async () => {
     const fake = await lost(add(MIGS, 'Camera 2'));
     await retry();
