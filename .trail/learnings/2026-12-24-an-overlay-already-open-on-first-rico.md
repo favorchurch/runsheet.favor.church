@@ -30,4 +30,4 @@ Treating the failing focus check as a flaky dev server. It still reloaded about 
 ## Watch out
 The shared overlay history was left as it is. From reading the code, a hard load of a link that opens an activity's editor can do the same on the real route when a sheet is opened and closed over that editor. That was not tried on a signed-in page.
 
-In the code: src/v3/ui/overlayHistory.ts (useOverlayHistory, ownState strips __NA), next/dist/client/components/app-router.js (onPopState reloads without __NA), src/v3/apply/fixtures/screens.tsx.
+In the code: src/v3/ui/overlayHistory.ts (useOverlayHistory, ownState strips __NA), next/dist/client/components/app-router.js (onPopState reloads without __NA), src/v3/apply/fixtures/screens.tsx, guarded by src/v3/apply/__tests__/editorFixture.test.tsx.

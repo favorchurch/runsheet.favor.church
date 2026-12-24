@@ -368,3 +368,16 @@ it('names a later change by the name a restore gave an activity whose rename is 
   await save(apply, 6, 'a', 'b');
   expect(apply.getSnapshot().rows[0].title).toBe(planned);
 });
+
+it.each<[string, SaveFieldResult]>([
+  ['gets an error from Rock', { status: 'failed', reason: 'rock-error', error: 'no' }],
+  ['is refused', { status: 'failed', reason: 'rejected', error: 'no' }],
+  ['is in conflict', { status: 'conflict', itemId: 6, field: 'LIGHTING', theirs: 'x', by: null }],
+])('leaves a listed field as it was when its restore %s', async (_name, result) => {
+  const { apply } = setup();
+  const history = apply.wrapHistory({ listChanges: jest.fn(), saveField: async () => result });
+  await save(apply, 6, 'a', 'b');
+  const listed = apply.getSnapshot().rows;
+  await expect(history.saveField({ channelId: 9, itemId: 6, field: 'LIGHTING', baseValue: 'b', value: 'a' })).resolves.toBe(result);
+  expect(apply.getSnapshot().rows).toEqual(listed);
+});

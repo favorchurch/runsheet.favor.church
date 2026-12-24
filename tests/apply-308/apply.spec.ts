@@ -48,7 +48,7 @@ async function openScene(page: Page, scene: string) {
   await page.locator(`html[data-apply-scene="${scene}"]`).waitFor({ timeout: 120_000 });
   if (SCENES[scene].line) await expect(line(page)).toBeVisible();
   if (SCENES[scene].sheet) await expect(sheet(page)).toBeVisible();
-  if (SCENES[scene].editor) await expect(page.getByLabel('Title')).toBeVisible();
+  if (SCENES[scene].editor) await expect(page.getByLabel('Title')).toHaveValue('Sermon');
   if (SCENES[scene].sheet || SCENES[scene].editor) {
     // The sheet and the editor slide in: measure them at rest.
     await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
@@ -266,11 +266,19 @@ test.describe('focus once the sheet has read, as the stamped scenes show', () =>
   for (const scene of ['editor', 'classic-line']) {
     test(`${scene}: from Review to the first service, and back on Escape`, async ({ page }) => {
       await openScene(page, scene);
+      // A reload would take this mark, and whatever was open, with it.
+      await page.evaluate(() => Object.assign(window, { kept: true }));
+      const entry = () => page.evaluate(() => (history.state as { __runsheetOverlay?: string } | null)?.__runsheetOverlay ?? null);
+      const before = await entry();
       await review(page).click();
       await expect(service(page)).toBeFocused();
       await page.keyboard.press('Escape');
       await expect(sheet(page)).toHaveCount(0);
+      // The sheet steps back over its history entry a moment after it closes.
+      await expect.poll(entry).toBe(before);
       await expect(review(page)).toBeFocused();
+      expect(await page.evaluate(() => 'kept' in window)).toBe(true);
+      if (SCENES[scene].editor) await expect(page.getByLabel('Title')).toHaveValue('Sermon');
     });
   }
 });
