@@ -11,7 +11,7 @@ import { STORED_VALUE_MAX } from '@/v3/history/model';
  */
 export function canPutBack(kind: PlanFieldKind, value: string): boolean {
   if (readableValue(kind, value) === 'Blank') return true;
-  return value.length < STORED_VALUE_MAX && !findDisallowedMarkup(value);
+  return value.length < STORED_VALUE_MAX && validateFieldValue(kind, value) === null;
 }
 
 /** Whether runRestoreActivity would take this deleted activity back: the checks it makes first. */

@@ -930,6 +930,7 @@ describe('what history could not put back is left alone', () => {
   it.each([
     ['rich text a save would refuse', AUDIO, 'AUDIO', unsafe],
     ['longer than history keeps', AUDIO, 'AUDIO', 'x'.repeat(10_000)],
+    ['a duration longer than a day', { id: 'duration', kind: 'field', itemId: 1, field: 'DURATION', before: '5', after: '7' } as ApplyChange, 'DURATION', '2000'],
   ])('does not write over a value that is %s', async (_label, change, key, held) => {
     fakeRock.setValue(101, key, held);
     const selected = await sheet([change]);

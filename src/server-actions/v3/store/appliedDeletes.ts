@@ -3,10 +3,11 @@ import 'server-only';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
-import { canonicalFieldKey, normalizeDuration, validateFieldValue } from '@/lib/v3/plan';
+import { canonicalFieldKey, normalizeDuration } from '@/lib/v3/plan';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot } from '@/lib/v3/plan/types';
 import { buildV3StoreNames } from '@/lib/v3/store/config';
 import type { V3ApplyPointSnapshot, V3ChangeEntryInput, V3ChangeLogEntry, V3StoreConfig } from '@/lib/v3/store/types';
+import { canRecreate } from '@/server-actions/v3/apply/restorable';
 import { postgrestRequest } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
 import { opMarker, readChannelRows, storedRaw, type RockItem } from '@/server-actions/v3/plan/operations';
@@ -88,21 +89,24 @@ function madeAfter(mine: V3ChangeLogEntry[], revision: number): boolean {
   );
 }
 
-function withValues(activity: ActivitySnapshot, values: VersionValue[]): ActivitySnapshot {
-  let { title, durationMinutes, songItemId } = activity;
+function withValue(activity: ActivitySnapshot, field: string, value: string): ActivitySnapshot {
+  if (field === DURATION_FIELD_KEY) return { ...activity, durationMinutes: normalizeDuration(value) };
+  if (field === SONG_FIELD_KEY) return { ...activity, songItemId: Number(value) > 0 ? Number(value) : null };
   const attributeValues = { ...activity.attributeValues };
+  if (value) attributeValues[field] = value;
+  else delete attributeValues[field];
+  return { ...activity, title: field === TITLE_FIELD_KEY ? value : activity.title, attributeValues };
+}
+
+/** A value the recreate would refuse, a blank title among them, stays as the activity was deleted. */
+function withValues(activity: ActivitySnapshot, values: VersionValue[]): ActivitySnapshot {
+  let result = activity;
   for (const { field, value } of values) {
-    // A title that was blank then cannot be recreated blank: the one deleted stays.
-    if (value === null || (field === TITLE_FIELD_KEY && validateFieldValue('title', value))) continue;
-    if (field === DURATION_FIELD_KEY) durationMinutes = normalizeDuration(value);
-    else if (field === SONG_FIELD_KEY) songItemId = Number(value) > 0 ? Number(value) : null;
-    else {
-      if (field === TITLE_FIELD_KEY) title = value;
-      if (value) attributeValues[field] = value;
-      else delete attributeValues[field];
-    }
+    if (value === null) continue;
+    const next = withValue(result, field, value);
+    if (canRecreate(next)) result = next;
   }
-  return { ...activity, title, durationMinutes, songItemId, attributeValues };
+  return result;
 }
 
 function fieldValues({ title, durationMinutes, songItemId, attributeValues }: ActivitySnapshot): Record<string, string> {

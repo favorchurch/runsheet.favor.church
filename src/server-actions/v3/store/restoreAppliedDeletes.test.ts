@@ -149,6 +149,27 @@ describe('restoreAppliedDeletes', () => {
     expect([fakeRock.value(made, 'ACTIVITYTITLE'), fakeRock.value(made, 'DESCRIPTION')]).toEqual(['<p>Offering</p>', '<p>Bags</p>']);
   });
 
+  it('leaves blank what was blank at the chosen version and filled afterwards', async () => {
+    await save(104, 'SONGITEMID', '77', '');
+    const chosen = newest();
+    await save(104, 'SONGITEMID', '', '88');
+    await save(104, 'AUDIO', '', '<p>Off</p>');
+    await deleteOffering();
+    expect(await restore(chosen)).toEqual(restoredOne);
+    const made = only('Offering').Id;
+    expect([fakeRock.value(made, 'AUDIO') ?? '', fakeRock.value(made, 'SONGITEMID') ?? '']).toEqual(['', '']);
+  });
+
+  it('keeps the deleted value where the one at the chosen version could not be saved', async () => {
+    fakeRock.setValue(104, 'DURATION', '2000');
+    await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
+    const chosen = newest();
+    await save(104, 'DURATION', '2000', '4');
+    await deleteOffering();
+    expect(await restore(chosen)).toEqual(restoredOne);
+    expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('4');
+  });
+
   it('gives the song the chosen version had, and keeps a value the store may have cut short', async () => {
     await save(104, 'DURATION', '4', '5');
     const chosen = newest();
@@ -202,6 +223,36 @@ describe('restoreAppliedDeletes', () => {
     const [first, second] = await Promise.all([restore(), restore()]);
     expect([first, second].every((r) => r.success && r.failed.length === 0)).toBe(true);
     only('Offering');
+  });
+
+  it('logs the values of a recreated activity once when two people ask at once', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const chosen = newest();
+    await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
+    await deleteOffering();
+    await Promise.all([restore(chosen), restore(chosen)]);
+    const made = only('Offering').Id;
+    expect(store.log.filter((row) => row.item_id === made && row.field_key === 'DESCRIPTION')).toHaveLength(1);
+  });
+
+  it('does not take a row that already had the sibling key for the restored copy', async () => {
+    await deleteOffering();
+    fakeRock.addItem(FOUR, 105, 5, { ACTIVITYTITLE: '<p>Notices</p>', SIBLINGKEY: 'sib-4' }, 'Notices');
+    expect(await preview()).toEqual({ success: true, comingBack: [104], back: {} });
+  });
+
+  it('says so when what an apply deleted cannot be read, and writes nothing', async () => {
+    await deleteOffering();
+    const readStore = global.fetch;
+    global.fetch = (async (url: string, init?: RequestInit) =>
+      String(url).includes('version_snapshots')
+        ? ({ ok: false, status: 503, text: async () => '' } as Response)
+        : readStore(url, init)) as typeof fetch;
+    fakeRock.writes = [];
+    const failure = { success: false, error: 'Could not check for deleted activities.' };
+    expect(await preview()).toEqual(failure);
+    expect(await restore()).toEqual(failure);
+    expect(fakeRock.writes).toEqual([]);
   });
 
   it('brings back only what is really gone when an apply left one of two deletes', async () => {
