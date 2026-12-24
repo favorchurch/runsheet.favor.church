@@ -448,14 +448,19 @@ async function writeCopiedField(w: {
   return { ok: true };
 }
 
+export interface SaveFieldOptions {
+  /** `baseValue` is a person cell's stored attribute value: the name Rock keeps beside a key does not match it. */
+  rawPersonBase?: boolean;
+}
+
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
 /** Cross-service copies also re-check the unique title before saving to the reviewed item. */
-export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace): Promise<SaveFieldResult> {
+export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace, options?: SaveFieldOptions): Promise<SaveFieldResult> {
   const key = canonicalFieldKey(input.field);
   const release = await acquireFieldLock(ctx.channelId, input.itemId, key);
   if (!release) return failure('rock-error', FIELD_BUSY_ERROR);
   try {
-    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace);
+    return await saveFieldLocked(ctx, input, key, release, expectedCopyIdentity, trace, options);
   } catch (error) {
     // A failed renewal stops the save: no further Rock write, and at most one read to name their value.
     if (error instanceof FieldLeaseLost) {
@@ -475,7 +480,7 @@ export async function runSaveField(ctx: PlanWriteContext, input: Omit<SaveFieldI
   }
 }
 
-async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace): Promise<SaveFieldResult> {
+async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput, 'channelId'>, key: string, lease: FieldLock, expectedCopyIdentity?: CopyRowIdentity, trace?: SaveTrace, options?: SaveFieldOptions): Promise<SaveFieldResult> {
   let kind: PlanFieldKind | null = null;
   const checkLease = async () => { if (!(await lease.renew())) throw new FieldLeaseLost(kind); };
   await checkLease();
@@ -507,8 +512,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   /** Null when Rock still holds the value the client loaded; otherwise the result to return without writing. */
   const staleness = async (row: RockItem): Promise<SaveFieldResult | null> => {
     const stored = storedValue(row, kind, key);
-    const matches = (value: string | null) => stored.candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
-    if (matches(input.baseValue)) return null;
+    const matches = (value: string | null, candidates = stored.candidates) => candidates.some((candidate) => fieldValuesEqual(kind, value, candidate));
+    const baseCandidates = options?.rawPersonBase && kind === 'person' ? [storedRaw(row, key)] : stored.candidates;
+    if (matches(input.baseValue, baseCandidates)) return null;
     // This exact change is already in Rock: a retry of the caller's own save that landed (even if Rock
     // re-encoded the markup), or someone else making the same edit. Nothing to write or resolve.
     if (matches(input.value)) {

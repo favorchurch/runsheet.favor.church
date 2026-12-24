@@ -54,8 +54,8 @@ export interface LiveCell {
   value: string;
   /** What the sheet holds to tell this value apart: `value`, or a token of a stored person key. */
   seen: string;
-  /** A stored value holding a person key, which only the server sees: two keys can show the same name. */
-  personKey?: string;
+  /** A person cell's stored attribute value (a key, text or ''), which only the server sees. A save compares it. */
+  raw?: string;
 }
 
 function personKeyToken(key: string): string {
@@ -67,7 +67,7 @@ function liveCellOf(item: RockItem, kind: PlanFieldKind, key: string, shown: str
   if (kind !== 'person') return { kind, value: display, seen: display };
   const value = personNames(looksLikePersonKey(display.trim()) ? shown : display);
   const raw = storedRaw(item, key).trim();
-  return personNames(raw) === raw ? { kind, value, seen: value } : { kind, value, seen: personKeyToken(raw), personKey: raw };
+  return { kind, value, seen: personNames(raw) === raw ? value : personKeyToken(raw), raw };
 }
 
 export interface LiveActivity extends MatchRow {

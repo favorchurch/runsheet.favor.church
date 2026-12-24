@@ -318,8 +318,11 @@ describe('readApplyTarget', () => {
     expect(fakeRock.value(101, 'PLATFORM')).toBe('Alex');
   });
 
-  it('leaves a person cell whose key changes to one of the same name during the save', async () => {
-    fakeRock.setValue(101, 'PLATFORM', FIRST, 'Sam Speaker');
+  it.each([
+    ['another key', FIRST],
+    ['text', 'Sam Speaker'],
+  ])('leaves a person cell that changes from %s to a key of the same name during the save', async (_label, first) => {
+    fakeRock.setValue(101, 'PLATFORM', first, 'Sam Speaker');
     const fits = await read([WHO]);
     let itemReads = 0;
     fakeRock.get = async (url, params) => {

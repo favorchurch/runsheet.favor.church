@@ -40,7 +40,7 @@ afterEach(() => {
 });
 
 import { saveField } from './saveField';
-import type { SaveTrace } from './operations';
+import type { SaveFieldOptions, SaveTrace } from './operations';
 import { applyOfflineBatch } from './applyOfflineBatch';
 
 describe('saveField authorization', () => {
@@ -1041,11 +1041,11 @@ describe('runSaveField trace for a copy', () => {
     });
     return { expire: () => { holder = ''; } };
   }
-  async function run(input: { itemId: number; field: string; baseValue: string | null; value: string }, trace: SaveTrace) {
+  async function run(input: { itemId: number; field: string; baseValue: string | null; value: string }, trace: SaveTrace, options?: SaveFieldOptions) {
     const { gateEdit, runSaveField } = await import('./operations');
     const gate = await gateEdit(MNL_CHANNEL);
     if (!gate.ok) throw new Error(gate.failure.error);
-    return runSaveField(gate.ctx, input, undefined, trace);
+    return runSaveField(gate.ctx, input, undefined, trace, options);
   }
 
   it('records the stored value a write replaced: a person alias GUID, not the name it displays', async () => {
@@ -1096,6 +1096,21 @@ describe('runSaveField trace for a copy', () => {
     expect(trace.attempt).toBeUndefined();
     expect(fakeRock.dataWrites()).toEqual([]);
     expect(fakeRock.value(3, 'DURATION')).toBe('30');
+  });
+
+  it('with a raw person base, refuses a key that appears just before the write under the same shown name', async () => {
+    fakeRock.setValue(2, 'PLATFORM', 'Jo Leader');
+    const restore = editAfterFirstRead(2, () => fakeRock.setValue(2, 'PLATFORM', GUID, 'Jo Leader'));
+    const trace: SaveTrace = {};
+    try {
+      const input = { itemId: 2, field: 'PLATFORM', baseValue: 'Jo Leader', value: 'Sam Leader' };
+      expect(await run(input, trace, { rawPersonBase: true })).toMatchObject({ status: 'conflict', theirs: 'Jo Leader' });
+    } finally {
+      restore();
+    }
+    expect(trace.attempt).toBeUndefined();
+    expect(fakeRock.dataWrites()).toEqual([]);
+    expect(fakeRock.value(2, 'PLATFORM')).toBe(GUID);
   });
 
   it('keeps a Rock write error when the read-back shows another editor\'s value, and marks the write as unconfirmed', async () => {

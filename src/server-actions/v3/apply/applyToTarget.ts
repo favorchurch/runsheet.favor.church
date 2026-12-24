@@ -141,9 +141,9 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
 
   let saved: SaveFieldResult | null = null;
   try {
-    // The save compares stored values, and for a person the name the sheet showed does not identify one.
-    const baseValue = cell.personKey ?? selection.seen;
-    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after });
+    // A name does not identify a person, so their cell is saved against what Rock stored.
+    const baseValue = cell.raw ?? selection.seen;
+    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after }, undefined, undefined, { rawPersonBase: true });
   } catch (error) {
     log.warn('Applying a field did not answer:', reasonOf(error));
   }
