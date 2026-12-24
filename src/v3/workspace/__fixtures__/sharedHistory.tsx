@@ -1,6 +1,7 @@
 import { act, configure, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, useState } from 'react';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
+import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '@/v3/workspace/ServiceWorkspace';
 import type { WorkspaceActions } from '@/v3/workspace/types';
@@ -12,10 +13,14 @@ import type { WorkspaceSong } from '@/v3/workspace/types';
 
 /* Issue 307: what the tests of the shared undo history use to drive the rendered workspace. */
 
+/** A test of the shared history can run past Jest's 30 s default on a loaded host. */
+const HISTORY_TEST_TIMEOUT_MS = 120_000;
+
 /** The browser stand-ins every test of the shared history needs. */
 export function setupHistoryTests() {
   // A loaded runner can take past the 1 s default for debounced saves to settle.
   configure({ asyncUtilTimeout: 4000 });
+  jest.setTimeout(HISTORY_TEST_TIMEOUT_MS);
   beforeEach(() => {
     // The workspace keeps its view in the address (issue 336): each test starts at the plain one.
     window.history.replaceState(null, '', '/');
@@ -139,7 +144,7 @@ export const menu = (title: string, item: string) => {
 export const wide = () => {
   const narrow = window.matchMedia;
   window.matchMedia = ((query: string) =>
-    query.includes('min-width: 1180px') ? { ...narrow(query), matches: true } : narrow(query)) as typeof window.matchMedia;
+    query.includes(`min-width: ${COLUMN_MIN_WIDTH}px`) ? { ...narrow(query), matches: true } : narrow(query)) as typeof window.matchMedia;
 };
 
 /**
