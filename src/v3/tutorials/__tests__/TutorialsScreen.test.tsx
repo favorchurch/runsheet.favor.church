@@ -41,6 +41,11 @@ describe('TutorialsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Short clips' }));
     expect(sources()[1]).toBe('/api/tutorials/media/follow-2-hd.mp4');
     expect(screen.getByRole('button', { name: /Say yes or no/ })).toHaveTextContent('1:05');
+    // Switching over only loads the clip. Picking one starts it.
+    expect(video().autoplay).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: /Sign in/ }));
+    expect(sources()[1]).toBe('/api/tutorials/media/follow-1-hd.mp4');
+    expect(video().autoplay).toBe(true);
   });
 
   it('shows no tabs to someone with one tutorial, and opens the last one for someone with more', () => {

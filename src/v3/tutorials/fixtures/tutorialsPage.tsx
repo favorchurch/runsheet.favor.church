@@ -8,7 +8,7 @@ import '@/v3/shell/shell.css';
 import { TutorialsScreen } from '@/v3/tutorials/TutorialsScreen';
 import '@/v3/tutorials/tutorials.css';
 
-/** Placeholder lengths and no files: the screen before any video exists. */
+/** Placeholder lengths. The gallery serves no files, so the player stays empty. */
 const files = (id: string) => ({ hd: `${id}-1080.mp4`, sd: `${id}-720.mp4`, captions: `${id}.vtt`, poster: `${id}.jpg` });
 
 function tutorial(audience: TutorialAudience, title: string, summary: string, rows: [string, string, number, boolean?][]): Tutorial {
@@ -38,12 +38,10 @@ export const SAMPLE_TUTORIALS: Tutorial[] = [
   ]),
 ];
 
-const POSTER = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 9'/%3E";
-
 function Screen({ tutorials, openChapter }: { tutorials: Tutorial[]; openChapter?: string }) {
   return (
     <AppShell user={VOLUNTEER} current={null} connectAi tutorials>
-      <TutorialsScreen tutorials={tutorials} openChapter={openChapter} hrefOf={() => POSTER} />
+      <TutorialsScreen tutorials={tutorials} openChapter={openChapter} />
     </AppShell>
   );
 }

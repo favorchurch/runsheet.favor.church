@@ -156,7 +156,7 @@
   {
    "say": [
     "Looking for one day? Tap it in the calendar.",
-    "Tap the date chip below to see everything again."
+    "Then tap the date chip below to see everything again."
    ],
    "setup": [
     {
@@ -177,7 +177,7 @@
    "callout": {
     "target": "button.v3-day-chip",
     "text": "Tap to clear",
-    "on": "Tap the date chip",
+    "on": "tap the date chip",
     "until": "to see everything",
     "side": "left"
    },

@@ -19,18 +19,18 @@ export interface TutorialsScreenProps {
   tutorials: Tutorial[];
   /** A chapter id from the address: its clip opens first. */
   openChapter?: string;
-  /** Where a file key is served from. Fixtures pass their own. */
-  hrefOf?: (key: string) => string;
 }
 
 /** Tutorials: one player, and the chapters beside it (under it on a phone). Subtitles are on until switched off in the player. */
-export function TutorialsScreen({ tutorials, openChapter, hrefOf = tutorialMediaHref }: TutorialsScreenProps) {
+export function TutorialsScreen({ tutorials, openChapter }: TutorialsScreenProps) {
   const asked = tutorials.find(({ chapters }) => chapters.some(({ id }) => id === openChapter));
   // The last one is for what the person can do most: an editor's own tutorial opens before the one for everyone.
   const [audience, setAudience] = useState<TutorialAudience | undefined>((asked ?? tutorials[tutorials.length - 1])?.audience);
   const [mode, setMode] = useState<Mode>(asked ? 'clips' : 'full');
   const [chapterId, setChapterId] = useState<string | null>(asked && openChapter ? openChapter : null);
   const [phoneOnly, setPhoneOnly] = useState(false);
+  /** Someone picked a chapter, so a clip that loads next starts by itself. */
+  const [picked, setPicked] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
 
   const tutorial = tutorials.find((item) => item.audience === audience);
@@ -51,6 +51,7 @@ export function TutorialsScreen({ tutorials, openChapter, hrefOf = tutorialMedia
 
   const pick = (id: string) => {
     setChapterId(id);
+    setPicked(true);
     if (mode === 'clips') return;
     const video = player.current;
     const start = tutorial.chapters.find((item) => item.id === id)?.start;
@@ -89,25 +90,34 @@ export function TutorialsScreen({ tutorials, openChapter, hrefOf = tutorialMedia
               ref={player}
               className="v3-tut-video"
               controls
+              autoPlay={mode === 'clips' && picked}
               playsInline
               preload="metadata"
-              poster={hrefOf(showing.files.poster)}
+              poster={tutorialMediaHref(showing.files.poster)}
               aria-label={showing.title}
             >
-              <source media={`(max-width: ${NARROW_MAX_WIDTH}px)`} src={hrefOf(showing.files.sd)} type="video/mp4" />
-              <source src={hrefOf(showing.files.hd)} type="video/mp4" />
-              <track default kind="captions" srcLang="en" label="English" src={hrefOf(showing.files.captions)} />
+              <source media={`(max-width: ${NARROW_MAX_WIDTH}px)`} src={tutorialMediaHref(showing.files.sd)} type="video/mp4" />
+              <source src={tutorialMediaHref(showing.files.hd)} type="video/mp4" />
+              <track default kind="captions" srcLang="en" label="English" src={tutorialMediaHref(showing.files.captions)} />
             </video>
             <h2 className="v3-tut-title">{showing.title}</h2>
             <p className="v3-tut-sum">{mode === 'full' ? tutorial.summary : chapter.summary}</p>
-            <a className="v3-btn" href={hrefOf(tutorial.slides)} target="_blank" rel="noreferrer">
+            <a className="v3-btn" href={tutorialMediaHref(tutorial.slides)} target="_blank" rel="noreferrer">
               <DocumentArrowDownIcon aria-hidden="true" className="v3-ic" />
               Slides (PDF)
             </a>
           </section>
           <section aria-label="Chapters">
             <div className="v3-tut-tools">
-              <SegmentedSwitch label="What to play" options={MODES} value={mode} onChange={setMode} />
+              <SegmentedSwitch
+                label="What to play"
+                options={MODES}
+                value={mode}
+                onChange={(next) => {
+                  setMode(next);
+                  setPicked(false);
+                }}
+              />
               <label className="v3-tut-phone">
                 <input type="checkbox" checked={phoneOnly} onChange={(event) => setPhoneOnly(event.target.checked)} />
                 Phone tips only
