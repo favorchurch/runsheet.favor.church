@@ -376,6 +376,55 @@ describe('restoreAppliedDeletes', () => {
     only('Sermon');
   });
 
+  /** Restores `revision` and stops after the values are saved, before the copy is marked done. */
+  async function halfRestore(revision: number) {
+    let crashed = false;
+    fakeRock.patch = async (url, body: any) => {
+      if (body && 'ForeignKey' in body) { crashed = true; throw new Error('Rock is down'); }
+      return originals.patch(url, body);
+    };
+    fakeRock.get = async (url, params) => {
+      if (crashed) throw new Error('Rock is down');
+      return originals.get(url, params);
+    };
+    expect(await restore(revision)).toMatchObject({ restored: 0 });
+    Object.assign(fakeRock, originals);
+  }
+
+  const KEY = '0f8fad5b-d9cb-469f-a165-70867728950e';
+
+  it.each([
+    ['a stored key with a name', () => fakeRock.setValue(104, 'PLATFORM', KEY, 'Jo Leader'), 'latest first', 'Sam Giver'],
+    ['a name with a stored key', () => fakeRock.setValue(104, 'PLATFORM', KEY, 'Jo Leader'), 'older first', KEY],
+    ['a stored key with no name', () => fakeRock.setValue(104, 'PLATFORM', KEY), 'latest first', 'Sam Giver'],
+    ['a name with a blank', () => fakeRock.setValue(104, 'PLATFORM', ''), 'older first', ''],
+  ])('writes a person cell of a half-made copy: %s', async (_label, deletedWith, order, expected) => {
+    await save(101, 'DURATION', '5', '6');
+    const older = newest();
+    await save(104, 'PLATFORM', 'Sam Giver', 'Temp');
+    deletedWith();
+    await deleteOffering();
+    const latest = point();
+    const [first, second] = order === 'latest first' ? [latest, older] : [older, latest];
+    await halfRestore(first);
+    expect(await restore(second)).toEqual(restoredOne);
+    expect(fakeRock.value(only('Offering').Id, 'PLATFORM') ?? '').toBe(expected);
+  });
+
+  it('writes nothing more once a restored copy is marked done', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const older = newest();
+    await save(104, 'DURATION', '4', '10');
+    await save(104, 'DESCRIPTION', '<p>Buckets</p>', '<p>Bags</p>');
+    await deleteOffering();
+    fakeRock.writes = [];
+    expect(await restore(older)).toEqual(restoredOne);
+    const writes = fakeRock.dataWrites();
+    const done = writes.findIndex((w) => w.method === 'PATCH' && Boolean((w.body as { ForeignKey?: string }).ForeignKey));
+    expect(done).toBeGreaterThan(0);
+    expect(writes.slice(done + 1)).toEqual([]);
+  });
+
   it('gives a half-made copy the values of the version restored next', async () => {
     await save(101, 'DURATION', '5', '6');
     const older = newest();

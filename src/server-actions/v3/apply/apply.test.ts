@@ -657,6 +657,23 @@ describe('applyToTarget', () => {
     expect(fakeRock.writes).toEqual([]);
   });
 
+  it('takes a delete seen that names many identical activities', async () => {
+    for (let id = 300; id < 340; id++) fakeRock.addItem(FOUR, id, id, TWIN, 'Offering');
+    const selected = await sheet([DELETE]);
+    expect(selected[0].seen.split(',')).toHaveLength(40);
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'saved' }]);
+    expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'same' }]);
+  });
+
+  it.each(['0x6a', ' 106', '106~junk', 'junk,106', '106,', '1.06e2'])('excuses no activity put back for a malformed list of identical ones: %j', async (list) => {
+    const [selection] = await sheet([DELETE]);
+    fakeRock.items.delete(104);
+    fakeRock.addItem(FOUR, 106, 3, { ...TWIN, SIBLINGKEY: 'sib-4' }, 'Offering');
+    expect(await apply([{ ...selection, seen: `${selection.seen}~${list}` }], [DELETE])).toEqual([
+      { id: 'delete', status: 'left', reason: 'The matching activity in 4PM changed. Not applied.' },
+    ]);
+  });
+
   it.each([
     ['the store is not configured', () => unconfigureStore()],
     ['the way back cannot be recorded', () => useStore({ failAppend: true })],

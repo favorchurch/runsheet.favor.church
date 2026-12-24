@@ -176,7 +176,6 @@ function standIn(
 ): RockItem | undefined {
   const siblingKey = activity.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY];
   return (
-    rows.find((row) => row.ForeignKey === marker) ??
     rows.find((row) => isCopyOf(row, family, channelId) && !isHalfMade(row, marker)) ??
     rows.find(
       (row) =>

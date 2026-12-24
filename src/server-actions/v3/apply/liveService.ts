@@ -98,9 +98,11 @@ export function deleteSeen(activity: LiveActivity, activities: LiveTarget['activ
   return twins.length > 0 ? `${activity.fingerprint}~${twins.join(',')}` : activity.fingerprint;
 }
 
+/** A list that is not exactly what deleteSeen writes names no one, so it excuses nothing. */
 export function parseDeleteSeen(seen: string): { fingerprint: string; twins: Set<number> } {
-  const [fingerprint, twins = ''] = seen.split('~');
-  return { fingerprint, twins: new Set(twins.split(',').filter(Boolean).map(Number)) };
+  const [fingerprint] = seen.split('~', 1);
+  const list = seen.slice(fingerprint.length);
+  return { fingerprint, twins: new Set(/^~\d+(,\d+)*$/.test(list) ? list.slice(1).split(',').map(Number) : []) };
 }
 
 export interface LiveTarget {
