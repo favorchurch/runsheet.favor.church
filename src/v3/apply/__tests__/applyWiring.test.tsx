@@ -132,7 +132,13 @@ it('offers an edit made offline only once the reconnect batch confirms it', asyn
   online.mockRestore();
 });
 
-it('lists a delete made through the workspace, and takes it off when undone', async () => {
+// The signed-in route takes its actions from the offline server bindings, the other from the workspace's own.
+const ROUTES: [string, ConnectedWorkspaceProps['identity']][] = [
+  ['signed in', PROPS.identity],
+  ['without an identity', undefined],
+];
+
+it.each(ROUTES)('lists a delete made %s, and takes it off when undone', async (_route, identity) => {
   jest.mocked(deleteActivity).mockResolvedValue({
     status: 'saved',
     itemId: ACT.justAMinute,
@@ -140,7 +146,7 @@ it('lists a delete made through the workspace, and takes it off when undone', as
     restore: { title: 'Just A Minute', durationMinutes: 1, songItemId: null, attributeValues: {}, afterItemId: ACT.mc2, position: 7 },
   });
   jest.mocked(restoreActivity).mockResolvedValue({ status: 'saved', itemId: 500, history: HISTORY });
-  render(<ConnectedWorkspace {...PROPS} />);
+  render(<ConnectedWorkspace {...PROPS} identity={identity} />);
   await settle();
   fireEvent.click(row(ACT.justAMinute).querySelector('button[aria-expanded]')!);
   fireEvent.click(row(ACT.justAMinute).querySelector<HTMLElement>('[data-action="delete"]')!);
@@ -153,9 +159,9 @@ it('lists a delete made through the workspace, and takes it off when undone', as
   await waitFor(() => expect(line()).toBeNull());
 });
 
-it('counts an activity added through the workspace without listing it', async () => {
+it.each(ROUTES)('counts an activity added %s without listing it', async (_route, identity) => {
   jest.mocked(addActivity).mockResolvedValue({ status: 'saved', itemId: 900, history: HISTORY });
-  render(<ConnectedWorkspace {...PROPS} />);
+  render(<ConnectedWorkspace {...PROPS} identity={identity} />);
   await settle();
   await act(async () => {
     fireEvent.click(button('Add activity'));
