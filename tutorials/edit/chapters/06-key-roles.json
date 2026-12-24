@@ -1,0 +1,127 @@
+{
+ "id": "edit-06-key-roles",
+ "number": 6,
+ "title": "Key roles and preacher notes",
+ "role": "edit",
+ "learn": [
+  "Fill a key role",
+  "Undo a wrong pick",
+  "Add preacher notes"
+ ],
+ "recap": "Tap a role to fill it, and it saves to the Rock roster. Preacher notes stay with editors.",
+ "wrong": {
+  "oops": "You picked the wrong person.",
+  "fix": "Tap Undo in the same box."
+ },
+ "steps": [
+  {
+   "say": [
+    "Key roles shows who's leading this service.",
+    "A role marked Unfilled still needs someone."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/R301-table-key-roles-open"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Service Producer at MNL"
+   },
+   "callout": {
+    "target": "button[aria-label^=\"Security Lead: \"]",
+    "text": "Still needs someone",
+    "on": "marked Unfilled",
+    "side": "left"
+   },
+   "slide": "Key roles shows who's leading this service. Unfilled means it still needs someone."
+  },
+  {
+   "say": "Tap the role, then pick a name from the list.",
+   "do": [
+    {
+     "click": "button[aria-label^=\"Security Lead: \"]",
+     "on": "Tap the role",
+     "then": "[role=dialog][aria-label=\"Security Lead\"] .v3-rp-opts button"
+    },
+    {
+     "click": "[role=dialog][aria-label=\"Security Lead\"] .v3-rp-opts button:has-text(\"Carlo Mendoza\")",
+     "on": "pick a name",
+     "then": "[role=dialog][aria-label=\"Security Lead\"] button:has-text(\"Undo\")"
+    }
+   ],
+   "slide": "Tap the role, then pick a name from the list."
+  },
+  {
+   "say": [
+    "It saves to the Rock roster right away.",
+    "Picked the wrong person? Tap Undo."
+   ],
+   "do": [
+    {
+     "click": "[role=dialog][aria-label=\"Security Lead\"] button:has-text(\"Undo\")",
+     "on": "Tap Undo"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog][aria-label=\"Security Lead\"] button:has-text(\"Undo\")",
+    "text": "Takes it back",
+    "on": "Picked the wrong",
+    "until": "Tap Undo",
+    "side": "left"
+   },
+   "slide": "It saves to the Rock roster right away. Wrong person? Tap Undo."
+  },
+  {
+   "say": "The huddle, MC, and preacher come from their own rows in the runsheet, so change those there.",
+   "slide": "The huddle, MC, and preacher come from their own rows. Change them there."
+  },
+  {
+   "say": [
+    "Preacher notes are restricted.",
+    "Only people who can edit this runsheet can see them."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/M14"
+    },
+    {
+     "scroll": {
+      "target": "section[aria-label=\"Preacher notes\"]"
+     }
+    }
+   ],
+   "callout": {
+    "target": "section[aria-label=\"Preacher notes\"] h2",
+    "text": "Editors only",
+    "on": "Only people",
+    "side": "left"
+   },
+   "slide": "Preacher notes are restricted. Only people who can edit this runsheet can see them."
+  },
+  {
+   "say": [
+    "Tap Attach PDF to add one, up to 4.4 megabytes.",
+    "Notes are never part of the runsheet PDF you share."
+   ],
+   "do": [
+    {
+     "point": "section[aria-label=\"Preacher notes\"] button:has-text(\"Attach PDF\")",
+     "on": "Tap Attach PDF"
+    }
+   ],
+   "slide": "Tap Attach PDF to add one, up to 4.4 MB. Notes are never in the runsheet PDF you share."
+  },
+  {
+   "say": "To take one off, tap the trash icon and confirm. The file itself stays in Rock.",
+   "do": [
+    {
+     "click": "section[aria-label=\"Preacher notes\"] button[aria-label^=\"Remove \"]",
+     "on": "the trash icon",
+     "then": "section[aria-label=\"Preacher notes\"] .v3-ws-confirm"
+    }
+   ],
+   "slide": "To take one off, tap the trash icon and confirm. The file stays in Rock."
+  }
+ ]
+}

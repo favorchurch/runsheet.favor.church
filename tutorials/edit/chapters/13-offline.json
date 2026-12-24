@@ -1,0 +1,123 @@
+{
+ "id": "edit-13-offline",
+ "number": 13,
+ "title": "Edit without signal",
+ "role": "edit",
+ "learn": [
+  "Know what still works offline",
+  "Settle edits when you reconnect",
+  "Get unsaved changes back"
+ ],
+ "recap": "Your edits stay on this device and sync when you reconnect. You choose when two edits clash.",
+ "wrong": {
+  "oops": "You closed the page before a save finished.",
+  "fix": "Open the runsheet again and tap Restore unsaved changes."
+ },
+ "steps": [
+  {
+   "say": [
+    "Lost your signal? You can still edit words, durations, and the order.",
+    "Your edits stay on this device until you're back online."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/M24"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Service Producer at MNL"
+   },
+   "callout": {
+    "target": ".v3-off-strip",
+    "text": "You can keep editing",
+    "on": "You can still",
+    "until": "Your edits stay",
+    "side": "below"
+   },
+   "slide": "Offline, you can still edit words, durations, and the order."
+  },
+  {
+   "say": "The top of the page shows how many edits are waiting.",
+   "callout": {
+    "target": ".v3-sync:has-text(\"waiting\")",
+    "text": "3 edits to send",
+    "on": "how many edits",
+    "side": "left"
+   },
+   "slide": "The top of the page shows how many edits are waiting."
+  },
+  {
+   "say": "Adding, deleting, and searching for people or songs have to wait for a connection.",
+   "slide": "Adding, deleting, and searching for people or songs need a connection."
+  },
+  {
+   "say": [
+    "When you reconnect, your edits sync by themselves.",
+    "If someone changed the same thing, tap Review."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/M25"
+    }
+   ],
+   "do": [
+    {
+     "click": ".v3-off-strip-act:has-text(\"Review\")",
+     "on": "tap Review",
+     "then": "[role=dialog]"
+    }
+   ],
+   "slide": "When you reconnect, your edits sync. If someone changed the same thing, tap Review."
+  },
+  {
+   "say": "For each one, keep your edit or theirs.",
+   "do": [
+    {
+     "click": "[role=dialog] [role=radio]:has-text(\"Your offline edit\")",
+     "on": "keep your edit"
+    }
+   ],
+   "callout": {
+    "target": "[role=dialog] .v3-cf-o:has-text(\"Your offline edit\")",
+    "text": "Your version",
+    "on": "keep your",
+    "side": "left"
+   },
+   "slide": "For each one, keep your edit or theirs."
+  },
+  {
+   "say": "Once you've decided on all of them, tap Apply and sync.",
+   "setup": [
+    {
+     "run": "decideOfflineRest"
+    }
+   ],
+   "do": [
+    {
+     "click": "[role=dialog] button:text-is(\"Apply and sync\")",
+     "on": "tap Apply"
+    }
+   ],
+   "slide": "Decide on all of them, then tap Apply and sync."
+  },
+  {
+   "say": [
+    "Closed the page before a save finished?",
+    "Next time you open it, tap Restore unsaved changes."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/U318-unsaved-strip"
+    }
+   ],
+   "do": [
+    {
+     "click": ".v3-off-strip-act:has-text(\"Restore unsaved changes\")",
+     "on": "tap Restore"
+    }
+   ],
+   "slide": "Closed the page too soon? Open it again and tap Restore unsaved changes."
+  }
+ ]
+}

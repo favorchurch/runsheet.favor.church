@@ -54,8 +54,15 @@ const words = [
   'Sunday Service', 'Favor Youth Night', 'Christmas Eve Candlelight Service', 'Kids Church', 'Kids Tech', 'Kids Production', 'Runsheet Studio', 'Connect AI',
   'Main Auditorium', 'Level Hall', 'Audio Assistant', 'Monitor Engineer', 'Fast Songs', 'Slow Songs', 'Just A Minute', 'Doors Open', 'Runsheet Huddle', 'All-In',
   'Service Director', 'Service Producer', 'Assistant Service Producers', 'Stage Manager Captain', 'Assistant Stage Managers', 'Music Director', 'Offstage Director',
-  'Worship Leaders', 'Host Core Cap', 'Security Lead', 'Sunday AM', 'Sunday PM', 'Grow Class', 'Session',
+  'Worship Leaders', 'Host Core Cap', 'Security Lead', 'Sunday AM', 'Sunday PM', 'Grow Class', 'Session', 'Youth Night',
+  'Christmas Outreach Prep', 'Youth Camp Send-off', 'Night Worship', 'Worship Rehearsal', 'Event Title', 'Session Times', 'Create Runsheet', 'Create Runsheets',
 ];
+
+/** Scrolls the open dialog's body to a height, or to an element in it. */
+const scrollDialog = (page, to) => page.locator('.v3-sheet-b').last().evaluate((body, target) => {
+  const el = typeof target === 'string' ? body.querySelector(target) : null;
+  body.scrollTop = el ? el.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 8 : Number(target);
+}, to);
 
 export default {
   name: 'Runsheet',
@@ -81,6 +88,19 @@ export default {
     pickEventDate: page => page.locator('[role=dialog] input[type=date]').fill('2026-12-19'),
     slideTeamGrid: page => page.locator('.v3-lr-table').first().evaluate(el => el.scrollTo({ left: 420, behavior: 'instant' })),
     resetLook: page => page.evaluate(() => ['runsheet.typeControls.v1', 'runsheet.look.v1'].forEach(key => localStorage.removeItem(key))),
+    pickServiceDate: page => page.locator('[role=dialog] input[type=date]').first().fill('2026-12-20'),
+    pickGrowType: page => page.locator('[role=dialog] select').nth(2).selectOption('grow'),
+    pickGrowDate: page => page.locator('[role=dialog] input[type=date]').first().fill('2026-12-19'),
+    // Inside an open dialog: the recorder itself only scrolls the page.
+    dialogTop: page => scrollDialog(page, 0),
+    dialogEnd: page => scrollDialog(page, 1e6),
+    dialogCreateFor: page => scrollDialog(page, '.v3-bt'),
+    dialogNewSchedule: page => scrollDialog(page, '.v3-subform'),
+    decideOfflineRest: async page => {
+      for (const choice of ['Keep the activity with your change', 'Hannah Lim']) {
+        await page.locator('[role=dialog] [role=radio]').filter({ hasText: choice }).click();
+      }
+    },
     showNeedsResponse: page => page.locator('select.v3-filter-select').selectOption('needs-response'),
   },
 

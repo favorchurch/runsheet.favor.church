@@ -5,6 +5,7 @@ import type { ComponentType } from 'react';
 const load = () => import('./screens');
 const services = () => import('./services');
 const offline = () => import('./offline');
+const editor = () => import('./editor');
 const page = () => import('./tutorialsPage');
 
 /**
@@ -22,6 +23,9 @@ export const tutorialFixtures: Record<string, ComponentType> = {
   'TUT-no-access': dynamic(() => offline().then((m) => m.TutorialNoAccess)),
   'TUT-page-error': dynamic(() => offline().then((m) => m.TutorialPageError)),
   'TUT-updated': dynamic(() => services().then((m) => m.TutorialUpdated)),
+  // Services for someone who edits runsheets.
+  'TUT-editor': dynamic(() => editor().then((m) => m.TutorialEditorServices)),
+  'TUT-editor-events': dynamic(() => editor().then((m) => m.TutorialSuggestedEvents)),
   // The Tutorials page itself, with placeholder lengths and no files.
   'TUT-page': dynamic(() => page().then((m) => m.TutorialsEditor)),
   'TUT-page-volunteer': dynamic(() => page().then((m) => m.TutorialsVolunteer)),

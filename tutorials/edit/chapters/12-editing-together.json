@@ -1,0 +1,122 @@
+{
+ "id": "edit-12-editing-together",
+ "number": 12,
+ "title": "Edit together, and on the day",
+ "role": "edit",
+ "learn": [
+  "See who's in the runsheet with you",
+  "Settle two edits to the same thing",
+  "Know when your work is saved"
+ ],
+ "recap": "Look at the top of the page. It shows who else is here, and if your work is saved.",
+ "wrong": {
+  "oops": "You see Not saved at the top.",
+  "fix": "Tap Retry. Your change is still on the page."
+ },
+ "steps": [
+  {
+   "say": [
+    "You're often not the only one in a runsheet.",
+    "The circles at the top show who else is here."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/D14"
+    }
+   ],
+   "lower": {
+    "name": "Mara Santos",
+    "role": "Service Producer at MNL"
+   },
+   "callout": {
+    "target": ".v3-presence",
+    "text": "Here right now",
+    "on": "The circles",
+    "side": "left"
+   },
+   "slide": "The circles at the top show who else is in the runsheet."
+  },
+  {
+   "say": "A row tells you when someone is editing it, so leave that one for now.",
+   "callout": {
+    "target": ".v3-tag:has-text(\"is editing\")",
+    "text": "Hannah is on this row",
+    "on": "is editing it",
+    "side": "right"
+   },
+   "slide": "A row tells you when someone is editing it."
+  },
+  {
+   "say": [
+    "If you both change the same thing, Runsheet asks which one to keep.",
+    "Nothing is overwritten until you choose."
+   ],
+   "setup": [
+    {
+     "goto": "/dev/v3/D12"
+    },
+    {
+     "waitFor": ".v3-conflict"
+    }
+   ],
+   "callout": {
+    "target": ".v3-conflict .v3-btns",
+    "text": "You choose",
+    "on": "asks which one",
+    "side": "left"
+   },
+   "slide": "If you both change the same thing, choose Keep mine or use theirs."
+  },
+  {
+   "say": "Runsheet saves as you type, so watch the top of the page. Saving means it's on its way.",
+   "setup": [
+    {
+     "goto": "/dev/v3/D06"
+    },
+    {
+     "waitFor": ".v3-sync:has-text(\"Saving\")"
+    }
+   ],
+   "callout": {
+    "target": ".v3-sync:has-text(\"Saving\")",
+    "text": "On its way",
+    "on": "Saving means",
+    "side": "left"
+   },
+   "slide": "Runsheet saves as you type. The top of the page shows Saving, then Saved."
+  },
+  {
+   "say": "If you see Not saved, your change didn't go through yet. Tap Retry to send it again.",
+   "setup": [
+    {
+     "goto": "/dev/v3/D08"
+    },
+    {
+     "waitFor": "button.v3-sync-btn"
+    }
+   ],
+   "do": [
+    {
+     "point": "button.v3-sync-btn",
+     "on": "Tap Retry"
+    }
+   ],
+   "callout": {
+    "target": "button.v3-sync-btn",
+    "text": "Send it again",
+    "on": "Tap Retry",
+    "side": "left"
+   },
+   "slide": "Not saved means your change didn't go through yet. Tap Retry."
+  },
+  {
+   "say": "You can keep editing while the service is running, so tell your team about the changes that matter.",
+   "setup": [
+    {
+     "goto": "/dev/v3/R301-live-service-table"
+    }
+   ],
+   "slide": "You can edit while the service is running. Tell your team about the changes that matter."
+  }
+ ]
+}
