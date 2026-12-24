@@ -15,7 +15,7 @@ import {
   SignalSlashIcon,
   TrashIcon,
 } from '@heroicons/react/24/outline';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { formatShift } from '@/lib/v3/plan/duration';
 import {
   DURATION_FIELD_KEY,
@@ -43,6 +43,8 @@ import { ReadingRow, WorkspaceBar, type ReorderBarProps, type WorkspaceBarState 
 import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v3/motion';
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
+import { ApplyLine, dayWords } from '@/v3/apply/ApplyLine';
+import { ApplyContext } from '@/v3/apply/useApply';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
 import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import { ActivityBody } from './ActivityBody';
@@ -479,6 +481,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const swipe = useSwipeRows(canEdit, initial?.swiped);
   const motion = useMotion();
   const personFromRoute = usePersonId();
+  const applyDay = useContext(ApplyContext);
 
   const [notes, setNotes] = usePreacherNotes(plan.preacherNotes);
   const [rows, setRows] = useState<PlanActivity[]>(plan.activities);
@@ -869,7 +872,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
   const editorIsSheet = () =>
     announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
-  const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: editorIsSheet });
+  const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: () => editorIsSheet() || Boolean(applyDay?.isOpen()) });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
     for (const change of changes?.items ?? []) if (change.itemId !== undefined && !map.has(change.itemId)) map.set(change.itemId, change);
@@ -1445,6 +1448,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           ) : null}
         </div>
       </div>
+      {applyDay && canEdit && !offline && !reorder.active && phase !== 'template' ? (
+        <ApplyLine apply={applyDay} day={dayWords(live?.schedule.dateKey, live?.clock?.dateKey)} />
+      ) : null}
       {reorder.dragging ? (
         <div className="v3-ws-cancel" data-over={reorder.overCancel || undefined} aria-hidden="true">
           {reorder.overCancel ? RELEASE_TO_CANCEL : DROP_TO_CANCEL}

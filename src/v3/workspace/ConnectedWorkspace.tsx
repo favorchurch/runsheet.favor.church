@@ -39,6 +39,10 @@ import { VersionHistory } from '@/v3/history';
 import { historyClient } from '@/v3/history/client';
 import { Toast, type MenuItem } from '@/v3/ui';
 // end T12
+// Issue 308: apply this visit's saves to the day's other services.
+import { ApplySheet } from '@/v3/apply/ApplySheet';
+import { serverApplyClient } from '@/v3/apply/client';
+import { ApplyContext, useApplyController } from '@/v3/apply/useApply';
 
 /** "9:46 AM" in the viewer's own clock. Read after mount so the server and first paint agree. */
 function useLocalTime(iso: string): string | undefined {
@@ -130,20 +134,24 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
   const channelId = plan.channelId;
   const workspacePath = entry === 'tab' ? '/runsheet' : '/services/' + channelId;
   useShellLiveNavScope(workspacePath, extractRunsheetCampus(plan.name), schedule.dateKey && !schedule.template && (entry === 'link' || explicitSelection) ? channelId : undefined);
+  // Issue 308: every confirmed save and activity action goes through this, whatever view made it.
+  const apply = useApplyController(channelId, serverApplyClient);
+  apply.setSource(plan, songs);
+  const editorServices = useMemo(() => apply.wrapServices(EDITOR_SERVICES), [apply]);
 
   const actions = useMemo<WorkspaceActions | undefined>(
     () =>
       plan.canEdit
-        ? {
+        ? apply.wrapActions({
             addActivity: (input) => addActivity({ channelId, ...input }),
             moveActivity: (input) => moveActivity({ channelId, ...input }),
             duplicateActivity: (input) => duplicateActivity({ channelId, ...input }),
             deleteActivity: (input) => deleteActivity({ channelId, ...input }),
             restoreActivity: (input) => restoreActivity({ channelId, ...input }),
             refresh: () => router.refresh(),
-          }
+          })
         : undefined,
-    [plan.canEdit, channelId, router],
+    [plan.canEdit, channelId, router, apply],
   );
 
   // T21: lifecycle by campus time and the edit visit. A new campus day sends the tab looking for
@@ -204,16 +212,17 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
 
   // T11: field saves go through saveField with rich text sanitised in the browser first.
   const { columns } = plan;
-  const save = useCallback<FieldSaveTransport>(
-    async (request) => {
-      const { saveField } = await import('@/server-actions/v3/plan/saveField');
-      return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
-    },
-    [channelId, columns],
+  const save = useMemo<FieldSaveTransport>(
+    () =>
+      apply.wrapSave(async (request) => {
+        const { saveField } = await import('@/server-actions/v3/plan/saveField');
+        return saveField(prepareSaveFieldInput({ columns }, { channelId, ...request }));
+      }),
+    [channelId, columns, apply],
   );
   const server = useMemo(
-    () => (identity ? createServerBindings({ channelId, columns, refresh: () => router.refresh() }) : null),
-    [identity, channelId, columns, router],
+    () => (identity ? apply.wrapServer(createServerBindings({ channelId, columns, refresh: () => router.refresh() })) : null),
+    [identity, channelId, columns, router, apply],
   );
 
   // T12: poll for others' changes and presence while open; a landed change reloads the plan.
@@ -260,6 +269,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
 
   return (
     <PersonContext.Provider value={identity?.personId}>
+    <ApplyContext.Provider value={apply}>
     <ReorderingContext.Provider value={setReordering}>
     <KeyRoleSourceContext.Provider value={roleSource}>
       <ServiceActionsHost
@@ -310,13 +320,13 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
             <OfflineWorkspace
               {...workspace}
               todayServices={services}
-              services={EDITOR_SERVICES}
+              services={editorServices}
               identity={identity}
               server={server}
               flushRef={flushRef}
             />
           ) : (
-            <LiveEditingWorkspace workspace={workspace} options={{ plan, save, songs, savedAt, services: EDITOR_SERVICES }} flushRef={flushRef} />
+            <LiveEditingWorkspace workspace={workspace} options={{ plan, save, songs, savedAt, services: editorServices }} flushRef={flushRef} />
           );
         }}
       </ServiceActionsHost>
@@ -331,8 +341,10 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
         readFirst={live.readFirst}
       />
       {/* end T12 */}
+      <ApplySheet apply={apply} />
     </KeyRoleSourceContext.Provider>
     </ReorderingContext.Provider>
+    </ApplyContext.Provider>
     </PersonContext.Provider>
   );
 }
