@@ -833,6 +833,7 @@ describe('what history could not put back is left alone', () => {
   it.each([
     ['rich text a save would refuse', () => fakeRock.setValue(104, 'DESCRIPTION', unsafe)],
     ['no title', () => { fakeRock.setValue(104, 'ACTIVITYTITLE', ''); fakeRock.items.get(104)!.Title = ''; }],
+    ['a duration longer than a day', () => fakeRock.setValue(104, 'DURATION', '2000')],
   ])('does not delete an activity with %s', async (_label, spoil) => {
     spoil();
     const selected = await sheet([DELETE]);
