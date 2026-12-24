@@ -52,6 +52,36 @@ describe('redactRockUrl: searched names in OData literals', () => {
       "/People?$filter=substringof('***')",
     );
   });
+
+  it('hides a name that was percent-encoded too many times to decode', () => {
+    expect(redactRockUrl('/People?$filter=%25252527Jane%25252527')).toBe('/People?$filter=***');
+  });
+
+  it('hides a value whose apostrophes do not pair up, even when a literal closes before a space', () => {
+    const redacted = redactRockUrl("/People?$filter=substringof('O' Malley', Title)");
+
+    expect(redacted).not.toContain('Malley');
+    expect(redacted).toBe('/People?$filter=***');
+  });
+
+  it('hides a value that decodes to a control character, so it cannot forge a log line', () => {
+    expect(redactRockUrl('/People?$filter=Id%20eq%201%0AWARN%20forged')).toBe('/People?$filter=***');
+    expect(redactRockUrl('/People/%0Aforged')).toBe('***');
+  });
+
+  it('hides a name with an unescaped apostrophe, which breaks the quoting', () => {
+    const redacted = redactRockUrl("/People?$filter=substringof('O'Brien', Title)");
+
+    expect(redacted).not.toContain('Brien');
+    expect(redacted).toBe('/People?$filter=***');
+  });
+
+  it('hides everything after a literal whose quote does not close cleanly', () => {
+    const redacted = redactRockUrl("/People?$filter=substringof('Don't Can't', Title)");
+
+    expect(redacted).not.toMatch(/Don|Can/);
+    expect(redacted).toBe("/People?$filter=substringof('***'");
+  });
 });
 
 describe('redactRockUrl: plain parameters', () => {
@@ -95,14 +125,14 @@ describe('redactRockUrl: what stays readable', () => {
 
 describe('redactRockUrl: cut-off and unusual URLs', () => {
   it.each([
-    ["/People?$filter=substringof('Jan", "/People?$filter=substringof('***'"],
-    ['/People?$filter=substringof(%27Jan', "/People?$filter=substringof('***'"],
+    ["/People?$filter=substringof('Jan", '/People?$filter=***'],
+    ['/People?$filter=substringof(%27Jan', '/People?$filter=***'],
     ['/People?$filter=substringof(%27Jan%2', '/People?$filter=***'],
     ["/People?$filter=substringof('Jan%C3", '/People?$filter=***'],
     ['/People?name=Ja%', '/People?name=***'],
     ['/People?=Jane', '/People?***'],
     ['/People?%', '/People?***'],
-    ["/People?$filter=substringof('Ren & Kai',Name)", "/People?$filter=substringof('***'&***"],
+    ["/People?$filter=substringof('Ren & Kai',Name)", '/People?$filter=***&***'],
     ['/People?', '/People?'],
     ['/People?$filter=', '/People?$filter='],
   ])('does not throw and hides the name in %s', (input, expected) => {

@@ -42,19 +42,91 @@ export function serverLog(namespace: string): ServerLogger {
   };
 }
 
+/** Params whose values are OData or a load flag. Only their quoted literals are hidden. */
+function isODataParam(key: string): boolean {
+  return key.startsWith('$') || key === 'loadAttributes';
+}
+
+/** Param names are short identifiers. Anything else, such as a fragment split by a raw `&`, is hidden. */
+const PARAM_KEY = /^[\w$.-]+$/;
+
+/** How many layers of percent-encoding are decoded. Deeper layers are hidden. */
+const MAX_DECODE_PASSES = 3;
+
 /**
- * Redact OData single-quoted string literals in a Rock URL so user-supplied
- * values (e.g. searched contact names in `substringof('Jane',LastName)`) never
- * land in logs, while preserving everything needed to diagnose a Rock 400:
- * field names, operators, `$select`, `$top`, and overall filter structure.
+ * Percent-decodes `+` and `%XX` escapes, repeating for layered encoding.
+ * Returns null when the text cannot be decoded in full, or decodes to a control
+ * character that could forge a log line.
+ */
+function decodeFully(text: string): string | null {
+  let decoded = text.replace(/\+/g, ' ');
+  for (let pass = 0; /%[\da-f]{2}/i.test(decoded); pass++) {
+    if (pass === MAX_DECODE_PASSES) return null;
+    try {
+      decoded = decodeURIComponent(decoded);
+    } catch {
+      return null;
+    }
+  }
+  return /\p{Cc}/u.test(decoded) ? null : decoded;
+}
+
+/**
+ * Replaces each OData string literal with `'***'`. Inside a literal, `''` is an
+ * escaped apostrophe. Broken quoting hides the rest of the value: an odd number of
+ * apostrophes, or a literal that does not close before `,`, `)`, a space or the end.
+ */
+function redactLiterals(text: string): string {
+  if ((text.split("'").length - 1) % 2 === 1) return '***';
+  let out = '';
+  let from = 0;
+  let open = text.indexOf("'");
+  while (open !== -1) {
+    let close = open + 1;
+    while (close < text.length && !(text[close] === "'" && text[close + 1] !== "'")) {
+      close += text[close] === "'" ? 2 : 1;
+    }
+    out += `${text.slice(from, open)}'***'`;
+    const after = text.charAt(close + 1);
+    if (after !== '' && !' ,)'.includes(after)) return out;
+    from = close + 1;
+    open = text.indexOf("'", from);
+  }
+  return out + text.slice(from);
+}
+
+function redactPath(path: string): string {
+  const decoded = decodeFully(path);
+  return decoded === null ? '***' : redactLiterals(decoded);
+}
+
+function redactParam(param: string): string {
+  const eq = param.indexOf('=');
+  const key = decodeFully(eq === -1 ? param : param.slice(0, eq));
+  if (key === null || !PARAM_KEY.test(key)) return '***';
+  if (!isODataParam(key)) return `${key}=***`;
+  const value = decodeFully(eq === -1 ? '' : param.slice(eq + 1));
+  return `${key}=${value === null ? '***' : redactLiterals(value)}`;
+}
+
+/**
+ * Redact a Rock URL before it is logged, so searched text never reaches the logs.
+ * The request stays diagnosable: the path, field names, operators and unquoted
+ * values such as numeric ids (`PersonId eq 12345`) are kept, and so are `$select`,
+ * `$orderby`, `$top` and `loadAttributes`.
  *
- *   /People?$filter=substringof('Jane',LastName)  →  …substringof('***',LastName)
+ * - In `$` params and `loadAttributes`, each OData string literal becomes `'***'`:
+ *   `/People?$filter=substringof('Jane',LastName)` is logged as `…substringof('***',LastName)`.
+ * - Any other param value becomes `***`, so a new param is safe by default.
  *
- * Numeric identifiers (e.g. `PersonId eq 12345`) are deliberately left intact:
- * they are pseudonymous and materially useful when debugging.
+ * Takes the percent-encoded URL that rockFetch sends, and hand-written forms. It
+ * never throws. A part that cannot be decoded in full is hidden.
  */
 export function redactRockUrl(url: string): string {
-  return url.replace(/'[^']*'/g, "'***'");
+  const cut = url.indexOf('?');
+  if (cut === -1) return redactPath(url);
+  const params = url.slice(cut + 1).split('&').filter(Boolean).map(redactParam);
+  return `${redactPath(url.slice(0, cut))}?${params.join('&')}`;
 }
 
 /** Truncate a long string for logging, appending an elision marker. */
