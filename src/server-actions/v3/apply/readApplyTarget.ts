@@ -34,7 +34,9 @@ export async function readApplyTarget(input: ReadApplyTargetInput): Promise<Read
       success: true,
       fits: changes.map((change) => {
         const reason = refusal(change, target.columns, sourceRows);
-        return reason ? { id: change.id, fit: 'refused', reason } : fitOf(change, matches.before.get(change.itemId), target);
+        if (reason) return { id: change.id, fit: 'refused', reason };
+        // A target that already took a rename, as after an apply whose answer was lost, matches by the new title.
+        return fitOf(change, matches.before.get(change.itemId) ?? matches.renamed.get(change.itemId), target);
       }),
     };
   } catch (error) {

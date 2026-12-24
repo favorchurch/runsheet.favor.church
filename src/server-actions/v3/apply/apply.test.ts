@@ -490,6 +490,20 @@ describe('applyToTarget', () => {
     expect(fakeRock.value(102, 'DESCRIPTION')).toBe('<p>Two songs</p>');
   });
 
+  it('reads a renamed activity again after an apply whose answer was lost, and writes what is left', async () => {
+    const detail: ApplyChange = { id: 'detail', kind: 'field', itemId: 2, field: 'DESCRIPTION', before: '', after: '<p>Two songs</p>' };
+    const changes = [RENAME, detail];
+    // The rename lands and the sheet never hears, so it reads the target afresh.
+    await apply((await sheet(changes)).slice(0, 1), changes);
+    const fits = await read(changes);
+    expect(fits).toEqual([
+      { id: 'rename', fit: 'same', targetItemId: 102, seen: '<p>Praise</p>' },
+      { id: 'detail', fit: 'ready', targetItemId: 102, seen: '' },
+    ]);
+    expect(await apply(selectionOf(fits), changes)).toEqual([{ id: 'rename', status: 'same' }, { id: 'detail', status: 'saved' }]);
+    expect(fakeRock.value(102, 'DESCRIPTION')).toBe('<p>Two songs</p>');
+  });
+
   it('does not write the edits of an activity it is deleting', async () => {
     const edit: ApplyChange = { id: 'last', kind: 'field', itemId: 4, field: 'AUDIO', before: '', after: '<p>Off</p>' };
     expect(await apply(await sheet([edit, DELETE]), [edit, DELETE])).toEqual([
