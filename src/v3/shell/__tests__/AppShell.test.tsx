@@ -10,6 +10,8 @@ import { PageHeader } from '../PageHeader';
 import { RAIL_COOKIE } from '../railPreference';
 import { useShellDestination } from '../ShellContext';
 
+// jsdom has no constructable stylesheets, so the element itself is left out: these tests are about where it goes.
+jest.mock('@/connect-ai/connect-ai.js', () => ({}));
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
 const mockPathname = jest.mocked(usePathname);
 
@@ -31,6 +33,32 @@ function clearRailCookie() {
 beforeEach(() => {
   mockPathname.mockReturnValue('/');
   clearRailCookie();
+});
+
+describe('Connect AI in the shell', () => {
+  const controls = () => [...document.querySelectorAll('favor-connect-ai')];
+
+  it('is offered only when the app says so', () => {
+    renderShell();
+    expect(controls()).toHaveLength(0);
+  });
+
+  it('sits in the rail beside the destinations, never inside a navigation, and shrinks with it', () => {
+    renderShell({ connectAi: true });
+    const [rail] = controls();
+    expect(controls()).toHaveLength(1);
+    expect(rail.closest('aside')).toHaveAccessibleName('Sidebar');
+    expect(rail.closest('nav')).toBeNull();
+    expect(rail).toHaveAttribute('variant', 'nav');
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse sidebar' }));
+    expect(rail).toHaveAttribute('variant', 'icon');
+  });
+
+  it('is on the account sheet too, for phones, where there is no rail', () => {
+    renderShell({ connectAi: true });
+    fireEvent.click(screen.getAllByRole('button', { name: 'Account: Bea Villanueva' })[0]);
+    expect(screen.getByRole('dialog', { name: 'Account' }).querySelector('favor-connect-ai')).toHaveAttribute('surface', 'sheet');
+  });
 });
 
 describe('AppShell navigation', () => {

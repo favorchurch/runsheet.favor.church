@@ -23,6 +23,7 @@ Required environment variables (`.env.local`):
 | `REDIS_URL` | Optional; the Rock object cache is skipped when unset |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Server-only access to the shared-apps Supabase project that stores event suggestions. **Never commit the key or expose it as `NEXT_PUBLIC_`.** |
 | `RSVP_LINK_ENABLED` | Off by default, and on only when it is exactly `true`. On, it shows **Check in team** (RSVP's team check-in) on the service page, Team grid and My roster. The link opens `rsvp.favor.church` only when `VERCEL_ENV` is exactly `production`, and `preview.rsvp.favor.church` otherwise. With the flag on, `/services?campus&date&time&type` also opens the matching runsheet. It is read on the server and never `NEXT_PUBLIC_`. Any change, including turning it off (the first rollback), takes effect only after a redeploy |
+| `RUNSHEET_MCP_ENABLED` | Off by default, and on only when it is exactly `true`. On, `/mcp` answers AI assistants with two read-only tools, and the sidebar and account sheet show **Connect AI**. A caller sends their own sign-in token, Rock says who they are, and the app's own access rules decide each message. Item titles, starts and lengths are all it returns: never notes, columns or rosters. Off, `/mcp` answers 404. Any change takes effect only after a redeploy |
 | `SUPABASE_PREFIX` | Table prefix: `runsheet_` in production, `runsheet_preview_` on preview. Suggestions are disabled (fail closed) when it is unset or invalid |
 
 ```bash
@@ -114,6 +115,13 @@ Suggestions live in the shared-apps Supabase project, in
 `<SUPABASE_PREFIX>event_suggestions` (DDL in `supabase/`). Row-level
 security is on with no anon or authenticated access; only the server, with the
 service-role key, reads or writes it.
+
+## Assistants (`/mcp`)
+
+`src/mcp/app.ts` holds the tools, `identity.ts` works out who is calling and `order.ts` decides what leaves the app. Each
+message runs as that person (`runAsCaller`), so the same access rules apply as in the browser, and Rock writes are refused.
+
+`src/connect-ai/` and `src/mcp/chat-app.*` are generated from a shared source. Do not edit them: a test compares their hash.
 
 ## Known gaps
 

@@ -4,6 +4,7 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { rsvpTeamUrl } from '@/lib/v3/bridge/flag';
+import { mcpEnabled } from '@/mcp/enabled';
 import { RsvpLinkProvider } from '@/v3/bridge/RsvpLinkContext';
 import { OfflineSupport } from '@/v3/offline/OfflineSupport';
 import { UpdatePrompt } from '@/v3/recovery/UpdatePrompt';
@@ -41,7 +42,7 @@ export default async function V3Layout({ children }: { children: ReactNode }) {
   const collapsed = isRailCollapsed((await cookies()).get(RAIL_COOKIE)?.value);
   return (
     <V3Root>
-      <AppShell user={toShellUser(gate.user)} initialCollapsed={collapsed} homeCampus={runsheetHomeCampus(gate.user)} readLiveNav={readLiveNavigation}>
+      <AppShell user={toShellUser(gate.user)} initialCollapsed={collapsed} homeCampus={runsheetHomeCampus(gate.user)} readLiveNav={readLiveNavigation} connectAi={mcpEnabled()}>
         {/* A16: the device copy belongs to the signed-in person; the service worker serves the shell offline. */}
         <OfflineSupport personId={gate.user.contact?.id ?? null} />
         <RsvpLinkProvider teamUrl={rsvpTeamUrl()}>{children}</RsvpLinkProvider>

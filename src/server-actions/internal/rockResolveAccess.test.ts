@@ -68,6 +68,17 @@ describe('rockResolveAccess', () => {
     global.fetch = mockFetch;
   });
 
+  it('reads everything about the person from Rock itself when asked to, and only shared lists from the cache', async () => {
+    mockReadRockObjectCache.mockResolvedValue({ hit: false });
+    await rockResolveAccess([101], undefined, { noCache: true });
+    const cached = mockFetch.mock.calls
+      .filter(([, init]) => init?.cache !== 'no-store')
+      .map(([input]) => new URL(String(input)).pathname.replace(/^\/api/, ''));
+    expect(cached.length).toBeGreaterThan(0);
+    for (const path of cached) expect(['/Groups', '/GroupTypeRoles', '/Schedules', '/Categories']).toContain(path);
+    expect(mockReadRockObjectCache.mock.calls.map(([path]) => path)).toEqual(expect.not.arrayContaining(['/People', '/GroupMembers', '/PersonAlias']));
+  });
+
   it('resolves GroupType 1 global roles and gives them all-campus scope', async () => {
     const result = await rockResolveAccess([101]);
     // 19109 is the MNL Events Team: every member edits its campus (Rico, 2026-12-20).

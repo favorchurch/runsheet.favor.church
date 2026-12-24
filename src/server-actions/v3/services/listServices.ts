@@ -30,6 +30,8 @@ export interface ListServicesInput {
   archived?: boolean;
   /** Runsheets with unseen changes, from the caller's seen markers; sets the Changed flag. */
   unseenChannelIds?: number[];
+  /** False skips the key-role flag, which reads each upcoming runsheet the caller may edit. */
+  keyRoles?: boolean;
 }
 
 export type ListServicesResult =
@@ -102,7 +104,7 @@ async function loadServices(input: ListServicesInput): Promise<ListServicesResul
 
     // Groups hold the row objects, so flags set below show in them.
     const grouped = groupServices(visible);
-    const toCheck = grouped
+    const toCheck = (input.keyRoles === false ? [] : grouped)
       .filter((group) => group.key === 'today' || group.key === 'week')
       .flatMap((group) => group.services)
       .filter((row) => row.canEdit)
