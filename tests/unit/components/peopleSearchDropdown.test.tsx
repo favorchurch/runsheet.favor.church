@@ -2,8 +2,8 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { PeopleSearchDropdown } from '@/components/runsheet/PeopleSearchDropdown';
 import { searchRockPeople } from '@/server-actions/searchRockPeople';
 
@@ -16,13 +16,27 @@ async function search() {
   const onSelectPerson = jest.fn();
   render(<PeopleSearchDropdown initialValue="Ana Testcruz" onSelectPerson={onSelectPerson} onClose={() => {}} />);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'test' } });
-  await waitFor(() => expect(mockSearch).toHaveBeenCalledWith('test'));
-  await waitFor(() => expect(screen.queryByText(/searching rock/i)).not.toBeInTheDocument());
+  // One tick short of the component's 250ms search delay, then the last tick.
+  act(() => {
+    jest.advanceTimersByTime(249);
+  });
+  expect(mockSearch).not.toHaveBeenCalled();
+  await act(async () => {
+    jest.advanceTimersByTime(1);
+  });
+  expect(mockSearch).toHaveBeenCalledWith('test');
+  expect(screen.queryByText(/searching rock/i)).not.toBeInTheDocument();
   return onSelectPerson;
 }
 
 describe('PeopleSearchDropdown', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
 
   it.each([
     ['a campus-limited', 2],
