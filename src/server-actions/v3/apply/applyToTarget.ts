@@ -28,7 +28,7 @@ import {
   snapshotOf,
   type PlanWriteContext,
 } from '@/server-actions/v3/plan/operations';
-import { gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
+import { fingerprintOf, gateApplyPair, NOT_A_TARGET, readLiveTarget, readPair, refusal, type LiveActivity, type LiveCell } from './liveService';
 import { canPutBack, canRecreate } from './restorable';
 import { ApplyToTargetSchema } from './schemas';
 
@@ -41,8 +41,8 @@ interface Run {
   ctx: PlanWriteContext;
   /** The target's service time, as the reasons name it. */
   time: string;
-  /** Records the way back before the first write. False when it cannot: then nothing is written. */
-  ensurePoint: () => Promise<boolean>;
+  /** Records the way back before the first write: its revision, or null, and then nothing is written. */
+  ensurePoint: () => Promise<number | null>;
 }
 
 /** A selected change that has an activity to land on. */
@@ -58,6 +58,7 @@ type Result = Omit<Extract<ApplyOutcome, { status: 'left' }>, 'id'> | { status: 
 const left = (reason: string, current?: string): Result => ({ status: 'left', reason, ...(current === undefined ? {} : { current }) });
 const editing = (run: Run, name = 'Someone') => left(`${name} is editing this in ${run.time}. Not applied.`);
 const noPoint = (run: Run) => left(`Could not save a way back, so nothing was changed in ${run.time}.`);
+const otherMatch = (time: string) => left(`The matching activity in ${time} changed. Not applied.`);
 const changed = (run: Run, current?: string) => left(`This changed in ${run.time} since you looked. Not applied.`, current);
 
 function reasonOf(error: unknown): unknown {
@@ -81,9 +82,9 @@ async function heldByPresence(run: Run, itemId: number): Promise<Result | null> 
   }
 }
 
-async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snapshot: V3ApplyPointSnapshot): Promise<boolean> {
+async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snapshot: V3ApplyPointSnapshot): Promise<number | null> {
   const config = getV3StoreConfig();
-  if (!config) return false;
+  if (!config) return null;
   const summary = `Before changes from ${sourceTime}`;
   try {
     const { revision } = await appendChannelChanges(config, {
@@ -93,10 +94,10 @@ async function recordApplyPoint(ctx: PlanWriteContext, sourceTime: string, snaps
       snapshot,
       snapshotSummary: summary,
     });
-    return revision !== null;
+    return revision;
   } catch (error) {
     log.warn('Could not record the way back before applying changes:', reasonOf(error));
-    return false;
+    return null;
   }
 }
 
@@ -139,7 +140,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   const free = await acquireFieldLock(run.ctx.channelId, activity.id, key);
   if (!free) return editing(run);
   await free();
-  if (!(await run.ensurePoint())) return noPoint(run);
+  if ((await run.ensurePoint()) === null) return noPoint(run);
 
   let saved: SaveFieldResult | null = null;
   try {
@@ -161,10 +162,10 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
 }
 
 /** Deletes under the locks already held. An answer that does not confirm it is checked against Rock. */
-async function removeActivity(run: Run, activity: LiveActivity, checkLocks: () => Promise<void>): Promise<Result> {
+async function removeActivity(run: Run, activity: LiveActivity, point: number, checkLocks: () => Promise<void>): Promise<Result> {
   let deleted: DeleteActivityResult | null = null;
   try {
-    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks);
+    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks, point);
   } catch (error) {
     log.warn('Applying a delete did not answer:', reasonOf(error));
   }
@@ -177,7 +178,7 @@ async function removeActivity(run: Run, activity: LiveActivity, checkLocks: () =
     return left(`Could not confirm the delete. Check ${run.time}.`);
   }
   if (rows.some((row) => row.Id === activity.id)) return left(`Rock could not delete this in ${run.time}. Not applied.`);
-  await recordDeleted(run.ctx, activity.id, activity.title);
+  await recordDeleted(run.ctx, activity.id, activity.title, point);
   return { status: 'saved' };
 }
 
@@ -201,13 +202,14 @@ async function deleteUnchanged(run: Run, selection: ApplySelection, activity: Li
     if (now.fingerprint !== selection.seen) return changed(run);
     const stillPresent = await heldByPresence(run, activity.id);
     if (stillPresent) return stillPresent;
-    if (!(await run.ensurePoint())) return noPoint(run);
+    const point = await run.ensurePoint();
+    if (point === null) return noPoint(run);
     try {
       await checkLocks();
     } catch {
       return editing(run);
     }
-    return await removeActivity(run, activity, checkLocks);
+    return await removeActivity(run, activity, point, checkLocks);
   } finally {
     await Promise.all(locks.map((release) => release()));
   }
@@ -239,9 +241,13 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
         return;
       }
       // The activity the sheet showed is gone already, as after a delete whose answer was lost. Matching
-      // again could land on another activity with the same title.
+      // again could land on another activity with the same title. One holding exactly what was read was put
+      // back, as by Undo, so the delete is not done.
       if (change.kind === 'delete' && !target.rows.some((row) => row.Id === selection.targetItemId)) {
-        results[index] = { status: 'same' };
+        const putBack = [...target.activities.values()].some(
+          (live) => fingerprintOf(selection.targetItemId, live.item, live.cells.keys()) === selection.seen,
+        );
+        results[index] = putBack ? otherMatch(time) : { status: 'same' };
         return;
       }
       // A rename already saved here no longer matches by the old title: the row the sheet showed may.
@@ -249,7 +255,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       const matched = matches.before.get(change.itemId) ?? (renamed === selection.targetItemId ? renamed : undefined);
       const activity = matched === undefined ? undefined : target.activities.get(matched);
       if (!activity) results[index] = left(`No matching activity in ${time}.`);
-      else if (activity.id !== selection.targetItemId) results[index] = left(`The matching activity in ${time} changed. Not applied.`);
+      else if (activity.id !== selection.targetItemId) results[index] = otherMatch(time);
       else ready.push({ index, change, selection, activity });
     });
 
@@ -271,7 +277,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       deletable.push(item);
     }
 
-    let point: Promise<boolean> | undefined;
+    let point: Promise<number | null> | undefined;
     const sourceTime = extractChannelTime(pair.source.name) || 'another service';
     const run: Run = {
       ctx: pair.ctx,

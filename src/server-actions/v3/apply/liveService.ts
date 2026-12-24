@@ -64,6 +64,13 @@ export interface LiveActivity extends MatchRow {
   item: RockItem;
 }
 
+/** The fingerprint these values have under `itemId`, so a copy made under a new id can be recognised. */
+export function fingerprintOf(itemId: number, item: RockItem, keys: Iterable<string>): string {
+  return createHash('sha256')
+    .update(JSON.stringify([itemId, item.Title ?? '', [...keys].map((key) => [key, storedRaw(item, key)])]))
+    .digest('hex');
+}
+
 export interface LiveTarget {
   columns: PlanColumn[];
   activities: Map<number, LiveActivity>;
@@ -91,9 +98,7 @@ export async function readLiveTarget(channelId: number): Promise<LiveTarget> {
       if (kind === 'person') value = personNames(looksLikePersonKey(display.trim()) ? activity.fields[key] : display);
       cells.set(key, { kind, value, stored: display });
     }
-    const fingerprint = createHash('sha256')
-      .update(JSON.stringify([item.Id, item.Title ?? '', [...cells.keys()].map((key) => [key, storedRaw(item, key)])]))
-      .digest('hex');
+    const fingerprint = fingerprintOf(activity.id, item, cells.keys());
     activities.set(activity.id, { id: activity.id, title: activity.title, siblingKey: rowLineage?.[activity.id], cells, fingerprint, item });
   }
   return { columns: plan.columns, activities, rows };
