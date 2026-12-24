@@ -54,10 +54,8 @@ afterEach(() => {
 
 const apply = (...changes: Parameters<typeof applyToFour>[0]) => applyToFour(changes);
 
-async function deleteOffering() {
-  removeFromSource();
-  await apply(DELETE_OFFERING);
-}
+/** 9AM never had the offering, so applying its delete needs nothing else. */
+const deleteOffering = () => apply(DELETE_OFFERING);
 
 /** The revision of the newest apply-point at 4PM. */
 const point = () => Math.max(...store.log.filter((row) => row.field_key === 'apply-point').map((row) => row.revision));
@@ -132,7 +130,6 @@ describe('restoreAppliedDeletes', () => {
     await save(104, 'DESCRIPTION', '<p>Bags</p>', '<p>Envelopes</p>');
     await save(104, 'DURATION', '4', '9');
     await save(104, 'ACTIVITYTITLE', '<p>Offering</p>', '<p>Giving</p>');
-    removeFromSource();
     await apply({ id: 'offering', kind: 'delete', itemId: 4, title: '<p>Giving</p>', siblingKey: 'sib-4' });
     expect(await restore(chosen)).toEqual(restoredOne);
     const made = only('Offering');

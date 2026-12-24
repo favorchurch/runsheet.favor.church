@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { editorSession, fakeRock, MNL_CHANNEL, seedRunsheets } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
+import { editorSession, MNL_CHANNEL, seedRunsheets } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
 import { appendChannelChanges } from '@/server-actions/v3/internal/storeRepository';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
 import { configureMemoryStore } from './__fixtures__/memoryStore';
@@ -16,7 +16,6 @@ const originalFetch = global.fetch;
 
 beforeEach(() => {
   seedRunsheets();
-  expect(fakeRock.channels.has(MNL_CHANNEL)).toBe(true);
   configureMemoryStore();
   jest.mocked(getRockSession).mockResolvedValue(editorSession('MNL'));
 });

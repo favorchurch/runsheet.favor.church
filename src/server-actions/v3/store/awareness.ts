@@ -330,6 +330,9 @@ export async function v3GetSeenMarker(channelId: number): Promise<V3SeenMarkerAc
   }
 }
 
+/** How many of the newest changes are looked through for one that is not an apply-point. */
+const UNSEEN_LOOKBACK = 10;
+
 /**
  * Whether a change was saved after `seen`. A revision that only holds an apply-point (the way back
  * an apply records before writing) is none. When the log cannot be read, a newer revision counts.
@@ -337,8 +340,8 @@ export async function v3GetSeenMarker(channelId: number): Promise<V3SeenMarkerAc
 async function hasChangesSince(config: V3StoreConfig, channelId: number, current: number, seen: number): Promise<boolean> {
   if (current <= seen) return false;
   try {
-    const newer = await fetchChannelChangeLog(config, channelId, { sinceRevision: seen, limit: CHANGE_LOG_PAGE });
-    const onlyPoints = newer.length > 0 && newer.length < CHANGE_LOG_PAGE && newer.every((e) => e.fieldKey === APPLY_POINT_FIELD_KEY);
+    const newer = await fetchChannelChangeLog(config, channelId, { sinceRevision: seen, limit: UNSEEN_LOOKBACK });
+    const onlyPoints = newer.length > 0 && newer.length < UNSEEN_LOOKBACK && newer.every((e) => e.fieldKey === APPLY_POINT_FIELD_KEY);
     return !onlyPoints;
   } catch (error) {
     log.warn('Could not read the changes since the last visit:', error instanceof Error ? error.message : error);

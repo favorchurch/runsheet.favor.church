@@ -7,7 +7,7 @@ import { buildV3StoreNames } from '@/lib/v3/store/config';
 import type { V3ApplyPointSnapshot, V3ChangeLogEntry, V3StoreConfig } from '@/lib/v3/store/types';
 import { postgrestRequest } from '@/server-actions/v3/internal/postgrestClient';
 import { fetchChannelChangeLog } from '@/server-actions/v3/internal/storeRepository';
-import { opMarker, readChannelRows, type RockItem } from '@/server-actions/v3/plan/operations';
+import { opMarker, readChannelRows } from '@/server-actions/v3/plan/operations';
 import { readAllChanges } from '@/v3/awareness/changeLogPages';
 import { valuesAtVersion, type VersionValue } from '@/v3/history/model';
 
@@ -116,7 +116,7 @@ export async function findAppliedDeletes(config: V3StoreConfig, channelId: numbe
 
   const [listings, rows] = await Promise.all([
     readListings(config, channelId, points),
-    readChannelRows(channelId) as Promise<RockItem[]>,
+    readChannelRows(channelId),
   ]);
   const live = new Set(rows.map((row) => row.Id));
   const values = [...valuesAtVersion(entries, revision).values()];
