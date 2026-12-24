@@ -296,6 +296,28 @@ describe('readApplyTarget', () => {
     expect(JSON.stringify([fits, outcomes])).not.toMatch(new RegExp(`${FIRST}|${SECOND}`));
   });
 
+  it('keeps comparing the text of a person cell stored as text', async () => {
+    fakeRock.setValue(101, 'PLATFORM', 'Jo Leader');
+    const fits = await read([WHO]);
+    expect(fits).toEqual([{ id: 'who', fit: 'replace', targetItemId: 101, seen: 'Jo Leader', current: 'Jo Leader' }]);
+    fakeRock.setValue(101, 'PLATFORM', 'Max Leader');
+    expect(await apply(selectionOf(fits), [WHO])).toEqual(keptAsTheirs('Max Leader'));
+    expect(fakeRock.writes).toEqual([]);
+    expect(await apply(await sheet([WHO]), [WHO])).toEqual([{ id: 'who', status: 'saved' }]);
+    expect(fakeRock.value(101, 'PLATFORM')).toBe('Alex');
+  });
+
+  it('tells a cell holding two keys apart by both, and writes it when unchanged', async () => {
+    fakeRock.setValue(101, 'PLATFORM', `${FIRST},${SECOND}`);
+    const fits = await read([WHO]);
+    expect(fits).toEqual([expect.objectContaining({ seen: PERSON_TOKEN, current: 'Unknown person,Unknown person' })]);
+    fakeRock.setValue(101, 'PLATFORM', `${SECOND},${FIRST}`);
+    expect(await apply(selectionOf(fits), [WHO])).toEqual(keptAsTheirs('Unknown person,Unknown person'));
+    expect(fakeRock.writes).toEqual([]);
+    expect(await apply(await sheet([WHO]), [WHO])).toEqual([{ id: 'who', status: 'saved' }]);
+    expect(fakeRock.value(101, 'PLATFORM')).toBe('Alex');
+  });
+
   it('leaves a person cell whose key changes to one of the same name during the save', async () => {
     fakeRock.setValue(101, 'PLATFORM', FIRST, 'Sam Speaker');
     const fits = await read([WHO]);
