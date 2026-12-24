@@ -2,6 +2,7 @@
 
 import { DevicePhoneMobileIcon, DocumentArrowDownIcon, PlayIcon } from '@heroicons/react/24/outline';
 import { useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { clockLabel, tutorialMediaHref, type Tutorial, type TutorialAudience, type TutorialFiles } from '@/lib/v3/tutorials/manifest';
 import { NARROW_MAX_WIDTH } from '@/v3/live-edit/useViewport';
 import { PageHeader } from '@/v3/shell/PageHeader';
@@ -29,8 +30,6 @@ export function TutorialsScreen({ tutorials, openChapter }: TutorialsScreenProps
   const [mode, setMode] = useState<Mode>(asked ? 'clips' : 'full');
   const [chapterId, setChapterId] = useState<string | null>(asked && openChapter ? openChapter : null);
   const [phoneOnly, setPhoneOnly] = useState(false);
-  /** Someone picked a chapter, so a clip that loads next starts by itself. */
-  const [picked, setPicked] = useState(false);
   const player = useRef<HTMLVideoElement>(null);
 
   const tutorial = tutorials.find((item) => item.audience === audience);
@@ -50,14 +49,13 @@ export function TutorialsScreen({ tutorials, openChapter }: TutorialsScreenProps
   const chapters = phoneOnly ? tutorial.chapters.filter(({ phone }) => phone) : tutorial.chapters;
 
   const pick = (id: string) => {
-    setChapterId(id);
-    setPicked(true);
-    if (mode === 'clips') return;
+    // Another clip is another element. It has to be there before this tap ends, or a phone refuses to play it with sound.
+    flushSync(() => setChapterId(id));
     const video = player.current;
+    if (!video) return;
     const start = tutorial.chapters.find((item) => item.id === id)?.start;
-    if (!video || start === undefined) return;
-    video.currentTime = start;
-    // A browser may refuse to start by itself. The video then waits at the chapter with its play button.
+    if (mode === 'full' && start !== undefined) video.currentTime = start;
+    // When a browser still refuses, the video waits with its play button.
     void video.play()?.catch(() => undefined);
   };
 
@@ -90,7 +88,6 @@ export function TutorialsScreen({ tutorials, openChapter }: TutorialsScreenProps
               ref={player}
               className="v3-tut-video"
               controls
-              autoPlay={mode === 'clips' && picked}
               playsInline
               preload="metadata"
               poster={tutorialMediaHref(showing.files.poster)}
@@ -115,7 +112,8 @@ export function TutorialsScreen({ tutorials, openChapter }: TutorialsScreenProps
                 value={mode}
                 onChange={(next) => {
                   setMode(next);
-                  setPicked(false);
+                  // The full video starts from the beginning again, so no chapter is the current one.
+                  if (next === 'full') setChapterId(null);
                 }}
               />
               <label className="v3-tut-phone">
@@ -126,7 +124,7 @@ export function TutorialsScreen({ tutorials, openChapter }: TutorialsScreenProps
             <ol className="v3-tut-list">
               {chapters.map((item) => (
                 <li key={item.id}>
-                  <button type="button" className="v3-tut-row" aria-current={item.id === chapterId ? 'true' : undefined} onClick={() => pick(item.id)}>
+                  <button type="button" className="v3-tut-row" aria-current={item.id === (mode === 'clips' ? chapter.id : chapterId) ? 'true' : undefined} onClick={() => pick(item.id)}>
                     <PlayIcon aria-hidden="true" className="v3-ic" />
                     <span className="v3-tut-text">
                       <span className="v3-tut-name">{item.title}</span>

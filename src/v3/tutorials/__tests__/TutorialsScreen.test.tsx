@@ -41,11 +41,35 @@ describe('TutorialsScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Short clips' }));
     expect(sources()[1]).toBe('/api/tutorials/media/follow-2-hd.mp4');
     expect(screen.getByRole('button', { name: /Say yes or no/ })).toHaveTextContent('1:05');
-    // Switching over only loads the clip. Picking one starts it.
-    expect(video().autoplay).toBe(false);
+    // Switching over only loads the clip. Picking one starts it, also when it is the clip already there.
+    expect(play).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: /Say yes or no/ }));
+    expect(play).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: /Sign in/ }));
     expect(sources()[1]).toBe('/api/tutorials/media/follow-1-hd.mp4');
-    expect(video().autoplay).toBe(true);
+    expect(play).toHaveBeenCalledTimes(3);
+    expect(play.mock.contexts[2]).toBe(video());
+  });
+
+  it('marks the clip that is loaded, and no chapter once the full video starts over', () => {
+    render(<TutorialsScreen tutorials={[FOLLOW]} />);
+    const current = () => document.querySelector('.v3-tut-row[aria-current]')?.textContent ?? null;
+    expect(current()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Short clips' }));
+    expect(current()).toContain('Sign in');
+    fireEvent.click(screen.getByRole('button', { name: /Say yes or no/ }));
+    expect(current()).toContain('Say yes or no');
+    fireEvent.click(screen.getByRole('button', { name: 'Full video' }));
+    expect(current()).toBeNull();
+  });
+
+  it('starts nothing when someone only changes tab', () => {
+    render(<TutorialsScreen tutorials={[FOLLOW, EDIT]} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Short clips' }));
+    fireEvent.click(screen.getByRole('button', { name: /Create a service/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'For everyone' }));
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(video().autoplay).toBe(false);
   });
 
   it('shows no tabs to someone with one tutorial, and opens the last one for someone with more', () => {
