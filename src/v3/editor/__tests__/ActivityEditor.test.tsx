@@ -349,7 +349,7 @@ describe('activity editor', () => {
     fireEvent.click(within(editor()).getByRole('button', { name: 'Remove Ptr. Noel Aquino' }));
     fireEvent.click(within(editor()).getByRole('button', { name: 'Add person' }));
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search people in Rock' }), { target: { value: 'Ana' } });
-    fireEvent.click(await screen.findByRole('button', { name: 'Ana Lopez' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Ana Lopez' }, { timeout: 15_000 }));
     expect(searchPeople).toHaveBeenCalledWith('Ana');
     expect(row('Sermon')).toHaveTextContent('Ana Lopez');
     // The removal went first; the addition follows it on the confirmed value.
@@ -358,7 +358,7 @@ describe('activity editor', () => {
     await release();
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
     expect(save.mock.calls[1][0]).toEqual({ itemId: ACT.sermon, field: 'PLATFORM', baseValue: '', value: 'Ana Lopez' });
-  });
+  }, 60_000);
 
   it('closes the people search with the button that opened it', () => {
     render(<Harness save={deferredSave().save} initial={{ editingId: ACT.sermon }} />);

@@ -260,9 +260,14 @@ export function fixtureActions(plan: Pick<ServicePlan, 'activities'>): Workspace
       insertAt(afterItemId === null ? 0 : order.indexOf(afterItemId) + 1 || order.length, id);
       return saved(id);
     },
-    moveActivity: ({ itemId, direction }) => {
+    moveActivity: ({ itemId, direction, passing }) => {
       const i = order.indexOf(itemId);
       const j = direction === 'up' ? i - 1 : i + 1;
+      // As the server: nothing is written when the activities to be passed are not there.
+      const step = direction === 'up' ? -1 : 1;
+      if (passing?.some((id, n) => i < 0 || order[i + step * (n + 1)] !== id)) {
+        return Promise.resolve({ status: 'failed' as const, reason: 'conflict' as const, error: 'The order changed since this move was made, so it was not applied.' });
+      }
       if (i >= 0 && j >= 0 && j < order.length) [order[i], order[j]] = [order[j], order[i]];
       return saved(itemId);
     },

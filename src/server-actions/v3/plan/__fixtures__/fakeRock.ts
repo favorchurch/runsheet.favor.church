@@ -23,6 +23,7 @@ interface FakeItem {
   ContentChannelTypeId: number;
   Title: string;
   Order: number;
+  ForeignKey?: string;
 }
 
 interface FakeAttributeValue {
@@ -147,6 +148,7 @@ class FakeRock {
         ContentChannelTypeId: body.ContentChannelTypeId,
         Title: body.Title,
         Order: body.Order,
+        ...(body.ForeignKey ? { ForeignKey: body.ForeignKey } : {}),
       });
       return id;
     }

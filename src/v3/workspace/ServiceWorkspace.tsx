@@ -44,6 +44,7 @@ import { HINT_TIPS, MotionProvider, useMotion, type MotionPreference } from '@/v
 import { Button, Dialog, Dot, LiveRegion, Menu, PanelRightIcon, Tag, Toast, VisuallyHidden, type MenuItem, type RowSyncState } from '@/v3/ui';
 import { isOverlayStep, useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { restoreScroll } from '@/v3/shell/scrollMemory';
+import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
 import { ActivityBody } from './ActivityBody';
 import { BulkBarTools } from './BulkBarTools';
 import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
@@ -673,7 +674,10 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   useEffect(() => {
     prune(new Set(bulk ? [] : (hideEarlier ? shownRows.slice(elapsed) : shownRows).map((row) => row.id)));
   }, [prune, bulk, hideEarlier, shownRows, elapsed]);
+  /** Rock's order is not the one on screen, as it said to a step of Undo or Redo: the next plan clears it. */
+  const outdatedRows = useRef(false);
   const applyIncoming = (activities: PlanActivity[]) => {
+    outdatedRows.current = false;
     if (awareness) {
       // The reader's place is read from the rows on screen now, as late as possible.
       const onScreen = Array.from(rowRefs.current, ([id, el]) => ({ id, el: el.closest('li') }))
@@ -864,7 +868,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     fail(`Could not ${way} ${what} (${fieldName(plan.columns, field)}). ${error ?? 'Rock refused it.'}`);
   };
   const editorIsSheet = () =>
-    announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia('(min-width: 1180px)').matches);
+    announcedId !== null && !(typeof window.matchMedia === 'function' && window.matchMedia(`(min-width: ${COLUMN_MIN_WIDTH}px)`).matches);
   const tableUndo = useBulkUndo(history, bulk ? tools : null, historyShown, report, { page: !bulk, blocked: editorIsSheet });
   const changeByItem = useMemo(() => {
     const map = new Map<number, WorkspaceChange>();
@@ -961,9 +965,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
    * that is no longer open is dropped.
    */
   const write = async (
-    work: () => Promise<{ status: string; error?: string }>,
+    work: () => Promise<{ status: string; reason?: string; error?: string }>,
     failText: string,
-    { row = false, unconfirmed }: { row?: boolean; unconfirmed?: () => void } = {},
+    { row = false, unconfirmed, conflict }: { row?: boolean; unconfirmed?: () => void; conflict?: () => void } = {},
   ) => {
     if (!actions || busyRef.current) return null;
     busyRef.current = true;
@@ -973,8 +977,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const result = await work();
       if (channelRef.current !== channel) return null;
       if (result.status !== 'saved') {
-        fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
-        rowFailure();
+        // A caller that takes the conflict has its own words for it.
+        if (conflict && result.reason === 'conflict') conflict();
+        else {
+          fail(`${failText} ${result.error ?? 'Nothing was changed.'}`);
+          rowFailure();
+        }
         if (row) actions.refresh?.();
         return null;
       }
@@ -1115,12 +1123,24 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   /** Moves an activity one place for Bulk edit (the menu's Move up and Move down, and each place of a drag). */
-  const moveRow = async ({ itemId, direction }: Parameters<BulkRowOperations['moveRow']>[0]) => {
+  const moveRow = async ({ itemId, direction, passing }: Parameters<BulkRowOperations['moveRow']>[0]) => {
     const activity = rowsRef.current.find((row) => row.id === itemId);
     const expectedNeighbour = neighbourId(rowsRef.current, itemId, direction);
     if (!activity || expectedNeighbour === undefined) return false;
-    const result = await write(() => actions!.moveActivity({ itemId, direction }), `Could not move "${label(activity)}".`, { row: true });
-    if (!result) return false;
+    let changed = false;
+    const result = await write(() => actions!.moveActivity({ itemId, direction, ...(passing && { passing }) }), `Could not move "${label(activity)}".`, {
+      row: true,
+      // The step's own "changed since" message is the one the person reads.
+      conflict:
+        passing &&
+        (() => {
+          changed = true;
+          outdatedRows.current = true;
+          // The steps behind this one wait for the reload, without "Waiting for the last change".
+          rowFailure();
+        }),
+    });
+    if (!result) return changed ? 'changed' : false;
     apply((prev) => (neighbourId(prev, itemId, direction) === expectedNeighbour ? moveLocal(prev, itemId, direction) : prev));
     actions?.refresh?.();
     return true;
@@ -1135,13 +1155,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     const here = () => channelRef.current === visit.channelId;
     return {
       insertRow: async (input) => (here() ? rowWork.current.insertRow(input) : null),
-      moveRow: async (input) => here() && rowWork.current.moveRow(input),
+      moveRow: async (input) => (here() ? rowWork.current.moveRow(input) : false),
       deleteRow: async ({ itemId }) => (here() ? rowWork.current.dropRow(itemId) : null),
       restoreRow: async ({ snapshot }) => (here() ? rowWork.current.bringBack(snapshot) : null),
       refresh: () => actions.refresh?.(),
       hasRow: (itemId) => rowsRef.current.some((row) => row.id === itemId),
       neighbour: (itemId, direction) => neighbourId(rowsRef.current, itemId, direction),
       untouched: (itemId) => rowWork.current.untouched(itemId),
+      outdated: () => outdatedRows.current,
     };
   }, [actions, visit]);
   const commands = useMemo(() => (bulkRows ? createRowCommands(bulkRows, history) : null), [bulkRows, history]);

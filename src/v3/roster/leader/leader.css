@@ -544,6 +544,10 @@
   gap: var(--s3);
   padding: var(--s3) var(--s4);
 }
+/* Inside the scrolling list, where an outline outside the entry would be cut off. */
+.v3 .v3-lr-fails li:focus-visible {
+  outline-offset: calc(var(--ring) * -1);
+}
 .v3 .v3-lr-fails li + li {
   border-top: 1px solid var(--rule);
 }

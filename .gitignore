@@ -226,6 +226,12 @@ dist
 
 # Ignore dotfiles and dot-directories
 .*
+# Team learnings: only the .md notes directly in .trail/learnings/ are committed.
+!.trail/
+.trail/*
+!.trail/learnings/
+.trail/learnings/*
+!.trail/learnings/[!.]*.md
 
 ext/connect-groups-rock-preview-backup-*.json
 ext/connect-reset/reports/*.json

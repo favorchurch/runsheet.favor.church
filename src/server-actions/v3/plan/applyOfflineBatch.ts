@@ -71,7 +71,7 @@ async function applyOp(ctx: PlanWriteContext, op: OfflineOp, created: Map<string
  * someone else changed meanwhile comes back as a conflict instead of being overwritten. Rows added
  * earlier in the batch can be referred to by their `clientId`. One failed op does not stop the rest.
  * Replaying a batch whose response was lost is safe: field saves resolve as unchanged, rows created
- * by add or duplicate are found by their op marker, and moves carrying `baseAfterItemId` are skipped
+ * by add or duplicate are found, or finished, by their op marker, and moves carrying `baseAfterItemId` are skipped
  * as conflicts once the order no longer matches. Successive edits to one field are folded into one
  * save (first base, last value), so replaying them does not conflict with the user's own last edit.
  * Each op writes through rockBulkSaveRunsheetItems, which drops the channel's shared plan cache.
