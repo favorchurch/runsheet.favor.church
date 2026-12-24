@@ -1,0 +1,127 @@
+/* Tutorials: the player on the left and its chapters on the right, stacked under 1180. Values come from tokens.css. */
+.v3 .v3-tut {
+  padding-top: var(--s4);
+}
+.v3 .v3-tut-cols {
+  display: grid;
+  gap: var(--s5);
+  align-items: start;
+}
+.v3 .v3-tut-video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: var(--nav-bg);
+  border-radius: var(--r2);
+}
+.v3 .v3-tut-title {
+  font-size: var(--t-xl);
+  font-weight: 700;
+  line-height: 1.25;
+  margin-top: var(--s4);
+}
+.v3 .v3-tut-sum {
+  color: var(--muted);
+  margin: var(--s1) 0 var(--s4);
+}
+.v3 .v3-tut-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2) var(--s4);
+  margin-bottom: var(--s3);
+}
+.v3 .v3-tut-phone {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--touch);
+  font-size: var(--t-m);
+}
+.v3 .v3-tut-phone input {
+  width: var(--ic);
+  height: var(--ic);
+}
+.v3 .v3-tut-list {
+  background: var(--surface);
+  border: 1px solid var(--rule);
+  border-radius: var(--r2);
+  overflow: hidden;
+}
+.v3 .v3-tut-list li + li {
+  border-top: 1px solid var(--rule);
+}
+.v3 .v3-tut-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s3);
+  width: 100%;
+  min-height: var(--row-min);
+  padding: var(--s3) var(--s4);
+  text-align: left;
+}
+.v3 .v3-tut-row[aria-current] {
+  background: var(--sunk);
+}
+@media (hover: hover) {
+  .v3 .v3-tut-row:hover {
+    background: var(--sunk);
+  }
+}
+.v3 .v3-tut-text {
+  flex: 1;
+  min-width: 0;
+}
+.v3 .v3-tut-name {
+  display: block;
+  font-size: var(--t-m);
+  font-weight: 700;
+  line-height: 1.35;
+}
+.v3 .v3-tut-about,
+.v3 .v3-tut-tip,
+.v3 .v3-tut-time {
+  color: var(--muted);
+  font-size: var(--t-s);
+  line-height: 1.45;
+}
+.v3 .v3-tut-about {
+  display: block;
+}
+.v3 .v3-tut-tip {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+}
+.v3 .v3-tut-tip-ic {
+  width: var(--ic-s);
+  height: var(--ic-s);
+}
+.v3 .v3-tut-time {
+  font-variant-numeric: tabular-nums;
+}
+.v3 .v3-tut-none {
+  color: var(--muted);
+  padding: var(--s4) 0;
+}
+
+/* Phones: the player and the list run edge to edge. */
+@media (max-width: 599px) {
+  .v3 .v3-tut-video,
+  .v3 .v3-tut-list {
+    margin: 0 calc(var(--s4) * -1);
+    border-radius: 0;
+    border-left: 0;
+    border-right: 0;
+  }
+  .v3 .v3-tut-video {
+    width: calc(100% + var(--s4) * 2);
+    max-width: none;
+  }
+}
+@media (min-width: 1180px) {
+  .v3 .v3-tut-cols {
+    grid-template-columns: minmax(0, 1fr) var(--side);
+  }
+}
