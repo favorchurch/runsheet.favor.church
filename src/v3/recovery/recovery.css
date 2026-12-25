@@ -8,6 +8,16 @@
   color: var(--bg);
   border-color: var(--bg);
 }
+/* Hover uses the chrome's dark hover colour, so the light text keeps its contrast (SPEC 4.5 to 1). */
+@media (hover: hover) {
+  .v3 .v3-update .v3-btn:hover:not(:disabled):not([aria-disabled='true']) {
+    background: var(--nav-cur);
+  }
+}
+/* The default focus blue is under 3 to 1 on the ink toast; the on-dark focus colour is not. */
+.v3 .v3-update .v3-btn:focus-visible {
+  outline-color: var(--focus-on-dark);
+}
 @media (max-width: 899px) {
   .v3 .v3-recovery-note {
     margin-top: var(--s4);
