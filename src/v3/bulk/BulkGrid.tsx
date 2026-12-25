@@ -32,6 +32,7 @@ import { titleToStored } from '@/v3/sync/values';
 import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
 import { formatClock, peopleNames } from '@/v3/workspace/model';
 import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
+import { caretPlace, caretScroll } from './caretInView';
 import { useBulkGridContext } from './context';
 import { markEditorOpened } from './history';
 import type { StepResult } from './history/tableHistory';
@@ -96,8 +97,6 @@ export function gridColumns(plan: Pick<ServicePlan, 'columns'>): GridColumn[] {
 type CellRef = { id: number; col: number };
 type At = CellAt;
 const cellId = (row: number, col: number) => `${row}:${col}`;
-/** The end of a growing cell stays this far above the keyboard (or the grid's bottom edge). */
-const CARET_GAP = 8;
 /** Long enough for a text cell's editor to mount and take focus. */
 const CARET_SETTLE_MS = 50;
 /** Two taps this close on one cell open it (a double-tap; touch screens send no double-click). */
@@ -475,13 +474,23 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return () => window.clearTimeout(timer);
   }, [selKey, editing]);
 
-  /** A cell growing as it is typed in keeps its end above the keyboard. */
+  /** A cell growing as it is typed in, or a line break, keeps the caret's line in view (issue 504). */
   const keepCaretInView = () => {
     const wrap = wrapRef.current;
     const cell = document.activeElement?.closest('td, th');
     if (!wrap || !cell || !wrap.contains(cell)) return;
-    const below = cell.getBoundingClientRect().bottom - (wrap.getBoundingClientRect().bottom - CARET_GAP);
-    if (below > 0) wrap.scrollTop += below;
+    const box = wrap.getBoundingClientRect();
+    const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
+    const pinnedBar = !keyboard && bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
+    const header = wrap.querySelector('.v3-bk-grid thead th')?.getBoundingClientRect().bottom ?? box.top;
+    const place = caretPlace();
+    const by = caretScroll(
+      cell.getBoundingClientRect(),
+      place?.line ?? null,
+      { head: Math.max(header, box.top), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
+      place?.lastLine ?? false,
+    );
+    if (by) wrap.scrollTop += by;
   };
 
   // ---- editing ------------------------------------------------------------------------------
@@ -791,6 +800,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       if (!go(at, 'Enter')) close(true);
       return true;
     }
+    // A line break is no input event, so the table's input handler does not see it: keep the caret's line in view here.
+    if (event.key === 'Enter') window.requestAnimationFrame?.(keepCaretInView);
     return false;
   };
 
