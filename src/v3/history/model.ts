@@ -1,5 +1,6 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { readableValue } from '@/lib/v3/apply/fit';
+import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
@@ -181,8 +182,24 @@ export interface RestorePlan {
  */
 function answeredByRestore(entry: V3ChangeLogEntry, comingBack: ReadonlySet<number>, back: ReadonlyMap<number, number>): boolean {
   if (entry.fieldKey !== 'activity' || entry.itemId === null) return false;
-  if (entry.afterValue === null) return comingBack.has(entry.itemId) || back.has(entry.itemId);
-  return entry.beforeValue === null && [...back.values()].includes(entry.itemId);
+  const gone = comingBack.has(entry.itemId) || back.has(entry.itemId);
+  if (entry.afterValue === null) return gone;
+  return entry.beforeValue === null && (gone || [...back.values()].includes(entry.itemId));
+}
+
+/** `ids` and every copy of them, or original, that an apply recorded before deleting a restored copy. */
+function withCopies(entries: readonly V3ChangeLogEntry[], ids: readonly number[]): Set<number> {
+  const all = new Set(ids);
+  const links = entries.flatMap(({ fieldKey, itemId, beforeValue }) =>
+    fieldKey === APPLY_DELETE_FIELD_KEY && itemId !== null && beforeValue !== null ? [[itemId, Number(beforeValue)]] : [],
+  );
+  for (let size = -1; size < all.size; ) {
+    size = all.size;
+    for (const [copy, from] of links) {
+      if (all.has(copy) || all.has(from)) all.add(copy).add(from);
+    }
+  }
+  return all;
 }
 
 /**
@@ -201,7 +218,7 @@ export function planRestore(
   deletes?: AppliedDeletes,
 ): RestorePlan {
   const loadedAt = Date.parse(plan.loadedAt);
-  const comingBack = new Set(deletes?.comingBack);
+  const comingBack = withCopies(entries, deletes?.comingBack ?? []);
   const back = new Map(Object.entries(deletes?.back ?? {}).map(([oldId, newId]) => [Number(oldId), newId]));
   const latest = new Map<string, V3ChangeLogEntry>();
   let skipped = 0;

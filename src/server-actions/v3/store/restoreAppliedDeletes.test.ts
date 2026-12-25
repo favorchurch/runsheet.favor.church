@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { acquireFieldLock } from '@/lib/v3/fieldLock';
-import { deleteActivity } from '@/server-actions/v3/plan/activities';
+import { deleteActivity, restoreActivity } from '@/server-actions/v3/plan/activities';
 import { editorSession, fakeRock, viewerSession } from '@/server-actions/v3/plan/__fixtures__/fakeRock';
 import { fakeDataCache } from '@/server-actions/v3/plan/__fixtures__/fakeDataCache';
 import { saveField } from '@/server-actions/v3/plan/saveField';
@@ -443,7 +443,13 @@ describe('restoreAppliedDeletes', () => {
     Object.assign(fakeRock, originals);
     expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('4');
     expect(await restore()).toEqual(restoredOne);
-    expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('10');
+    const made = only('Offering').Id;
+    expect(fakeRock.value(made, 'DURATION')).toBe('10');
+    // The log says what the copy held before the write, so a later version knows it.
+    expect(store.log.filter((row) => row.item_id === made && row.field_key === 'DURATION').map((row) => [row.before_value, row.after_value])).toEqual([
+      ['10', '4'],
+      ['4', '10'],
+    ]);
   });
 
   it('does not take a row made before the apply, under the same sibling key, for the restored copy', async () => {
@@ -484,6 +490,33 @@ describe('restoreAppliedDeletes', () => {
     Object.assign(fakeRock, originals);
     expect(await deleteActivity({ channelId: FOUR, itemId: copy })).toMatchObject({ status: 'saved' });
     expect(await preview(between)).toEqual({ success: true, comingBack: [], back: {} });
+  });
+
+  it('takes an activity Undo put back, under its sibling key, for the one to restore', async () => {
+    await deleteOffering();
+    const snapshot = {
+      title: '<p>Offering</p>', durationMinutes: 4, songItemId: 77, afterItemId: 102, position: 2,
+      attributeValues: { ACTIVITYTITLE: '<p>Offering</p>', SIBLINGKEY: 'sib-4' },
+    };
+    expect(await restoreActivity({ channelId: FOUR, snapshot })).toMatchObject({ status: 'saved' });
+    const putBack = only('Offering').Id;
+    expect(await preview()).toEqual({ success: true, comingBack: [], back: { 104: putBack } });
+    expect(await restore()).toEqual({ success: true, restored: 0, failed: [] });
+    expect(only('Offering').Id).toBe(putBack);
+  });
+
+  it('says a half-made copy did not come back when a value of the chosen version cannot be written', async () => {
+    await save(101, 'DURATION', '5', '6');
+    const older = newest();
+    await save(104, 'DURATION', '4', '10');
+    await deleteOffering();
+    await halfRestore(older);
+    fakeRock.patch = async (url, body) => {
+      if (url.startsWith('/AttributeValues/')) throw new Error('Rock API error: 500');
+      return originals.patch(url, body);
+    };
+    expect(await restore()).toEqual({ success: true, restored: 0, failed: [{ title: 'Offering', error: expect.any(String) }] });
+    expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('4');
   });
 
   it('says which activity did not come back', async () => {

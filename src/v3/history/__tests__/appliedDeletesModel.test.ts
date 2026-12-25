@@ -106,3 +106,23 @@ describe('the origin an apply-point records for a restored copy', () => {
     expect(groupVersions([marker, origin]).map((v) => v.summary)).toEqual(['Before changes from 9AM.']);
   });
 });
+
+describe('a restored copy that a later apply deleted again', () => {
+  const COPY = 9002;
+  const origin = entry(6, { entryIndex: 1, itemId: COPY, fieldKey: APPLY_DELETE_FIELD_KEY, beforeValue: String(GONE), summary: 'Before changes from 9AM' });
+  const cycle = [point(2), deleted(3, GONE), restored(4, COPY), change(5, COPY, '4', '9'), point(6), origin, deleted(7, COPY)];
+
+  it('is not counted as skipped when the activity it stood for comes back', () => {
+    expect(planRestore(cycle, 2, plan, { comingBack: [GONE], back: {} })).toEqual({ writes: [], skipped: 0 });
+  });
+
+  it('is not counted as skipped once another copy stands in', () => {
+    const log = [...cycle, restored(8, ACT.sermon)];
+    expect(planRestore(log, 2, plan, { comingBack: [], back: { [GONE]: ACT.sermon, [COPY]: ACT.sermon } }).skipped).toBe(0);
+  });
+
+  it('is still counted when no apply recorded where it came from', () => {
+    const byHand = cycle.filter((e) => e !== origin);
+    expect(planRestore(byHand, 2, plan, { comingBack: [GONE], back: {} }).skipped).toBe(3);
+  });
+});
