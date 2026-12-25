@@ -627,9 +627,16 @@
     right: 0;
     transform: none;
   }
-  /* A toast rises above the bar line, clear of the buttons. */
-  .v3 .v3-ws-bulk .v3-toast {
+  /* A message drawn anywhere in the app, the update prompt included, rises above the bar line, clear of the buttons. */
+  .v3:has(.v3-ws-bulk) .v3-toast {
     bottom: calc(var(--touch) + var(--s3) * 3 + var(--v3-bk-hair));
+  }
+  /* An opened View menu or Aa sheet lies above any message: only the opened control rises over --z-toast. */
+  .v3:has(.v3-ws-bulk) .v3-ws-fab:has([aria-expanded='true']) {
+    z-index: calc(var(--z-toast) + 1);
+  }
+  .v3:has(.v3-ws-bulk) .tc-float[data-open] {
+    z-index: calc(var(--z-toast) + 1);
   }
 }
 /* The hint is left out where the bar has no room for it on one line: under 1180 px at every text size. */

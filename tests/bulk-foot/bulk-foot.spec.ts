@@ -270,6 +270,57 @@ async function windowSize(page: Page): Promise<{ vw: number; vh: number }> {
   return page.evaluate(() => ({ vw: window.innerWidth, vh: window.innerHeight }));
 }
 
+/** The Timeline route: its View and Aa are the ones the table's message rule must not move (issue 507, A1). */
+const TIMELINE = '/dev/v3/A308-timeline';
+
+/** Where the app draws a message: inside the table's frame, beside the workspace (offline and connected), or at the update prompt's place. */
+const MESSAGE_PLACES = ['workspace', 'beside the workspace', 'update prompt'] as const;
+type MessagePlace = (typeof MESSAGE_PLACES)[number];
+
+/** Draws a message where the app draws it; the update prompt gets its real text and Reload button, inside .v3-update in .v3-main. */
+async function drawMessage(page: Page, where: MessagePlace) {
+  await page.evaluate((place) => {
+    const toast = document.createElement('div');
+    toast.className = 'v3-toast';
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('data-message', place);
+    if (place === 'update prompt') {
+      const prompt = document.createElement('div');
+      prompt.className = 'v3-update';
+      toast.innerHTML = '<span>Runsheet Studio was updated. Copy any unsaved text, then reload.</span><button type="button" class="v3-btn">Reload</button>';
+      prompt.appendChild(toast);
+      document.querySelector('.v3-main')!.appendChild(prompt);
+      return;
+    }
+    toast.innerHTML = '<span>Changes copied as text.</span>';
+    if (place === 'workspace') document.querySelector('.v3-ws-bulk')!.appendChild(toast);
+    else document.querySelector('.v3-ws')!.insertAdjacentElement('afterend', toast);
+  }, where);
+}
+
+/** Each item shown inside the container is the top element at its centre, so a press there reaches it. Returns how many were checked and which are covered. */
+async function topAtCentre(page: Page, container: string, items: string) {
+  return page.evaluate(
+    ([box, sel]) => {
+      const frame = document.querySelector(box)?.getBoundingClientRect();
+      const covered: number[] = [];
+      let checked = 0;
+      document.querySelectorAll<HTMLElement>(sel).forEach((el, i) => {
+        const r = el.getBoundingClientRect();
+        const x = r.left + r.width / 2;
+        const y = r.top + r.height / 2;
+        const shown = !!frame && x >= frame.left && x <= frame.right && y >= frame.top && y <= frame.bottom;
+        if (!shown || x < 0 || y < 0 || x > window.innerWidth || y > window.innerHeight) return;
+        checked++;
+        const hit = document.elementFromPoint(x, y);
+        if (!hit || (hit !== el && !el.contains(hit))) covered.push(i);
+      });
+      return { checked, covered };
+    },
+    [container, items] as [string, string],
+  );
+}
+
 test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
   for (const size of WIDE) {
     test(`key roles table at ${size.width}x${size.height}: ${size.rows} full rows above a ${BAR_PX} px bar on the window bottom`, async ({ page }) => {
@@ -431,23 +482,45 @@ test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
   }
 
   for (const size of SIX) {
-    test(`toast at ${size.width}x${size.height}: sits above the bar line and covers neither button`, async ({ page }) => {
-      await open(page, EDITOR, size.width, size.height);
-      await page.evaluate(() => {
-        const toast = document.createElement('div');
-        toast.className = 'v3-toast';
-        toast.setAttribute('role', 'status');
-        toast.innerHTML = '<span>Changes copied as text.</span>';
-        document.querySelector('.v3-ws-bulk')!.appendChild(toast);
+    for (const where of MESSAGE_PLACES) {
+      test('a message ' + where + ' at ' + size.width + 'x' + size.height + ': above the bar line, over neither View nor Aa', async ({ page }) => {
+        await open(page, EDITOR, size.width, size.height);
+        await drawMessage(page, where);
+        await settleMotion(page);
+        const sel = '.v3-toast[data-message="' + where + '"]';
+        // The table view's rule reaches the message wherever it is drawn: .v3 is an ancestor of the prompt and of the table.
+        await expect(page.locator('.v3:has(.v3-ws-bulk) ' + sel)).toHaveCount(1);
+        if (where === 'update prompt') await expect(page.locator('.v3-update > ' + sel)).toHaveCount(1);
+        const toast = (await boxOf(page, sel))!;
+        const bar = (await boxOf(page, '.v3-bk-foot'))!;
+        const view = (await boxOf(page, '.v3-ws-fab .v3-fab-btn'))!;
+        const aa = (await boxOf(page, '.tc-aa'))!;
+        expect(toast.bottom, 'the message ends above the bar').toBeLessThanOrEqual(bar.top + 0.5);
+        expect(overlaps(toast, view), 'the message over View').toBe(false);
+        expect(overlaps(toast, aa), 'the message over Aa').toBe(false);
       });
+    }
+  }
+
+  for (const size of SIX) {
+    test('with the update prompt on screen at ' + size.width + 'x' + size.height + ': every View option and every Aa control is the top element where it is pressed', async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      await drawMessage(page, 'update prompt');
       await settleMotion(page);
-      const toast = (await boxOf(page, '.v3-ws-bulk > .v3-toast'))!;
-      const bar = (await boxOf(page, '.v3-bk-foot'))!;
-      const view = (await boxOf(page, '.v3-ws-fab .v3-fab-btn'))!;
-      const aa = (await boxOf(page, '.tc-aa'))!;
-      expect(toast.bottom, 'the toast ends above the bar').toBeLessThanOrEqual(bar.top + 0.5);
-      expect(overlaps(toast, view), 'the toast over View').toBe(false);
-      expect(overlaps(toast, aa), 'the toast over Aa').toBe(false);
+      await page.locator('.v3-ws-fab .v3-fab-btn').click();
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+      await settleMotion(page);
+      const view = await topAtCentre(page, '.v3-ws-fab .v3-pop', '.v3-ws-fab .v3-pop .v3-opt');
+      expect(view.checked, 'View options checked').toBeGreaterThan(0);
+      expect(view.covered, 'View options under the message').toEqual([]);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
+      await page.locator('.tc-aa').click();
+      await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
+      await settleMotion(page);
+      const aa = await topAtCentre(page, '.tc-float .tc-sheet', '.tc-float .tc-sheet button');
+      expect(aa.checked, 'Aa controls checked').toBeGreaterThan(0);
+      expect(aa.covered, 'Aa controls under the message').toEqual([]);
     });
   }
 
@@ -619,5 +692,27 @@ test.describe('Bulk edit under 900 (issue 502)', () => {
     expect(phoneEnd.buttons.view!.top).toBeCloseTo(728, 0);
     expect(phoneEnd.buttons.view!.bottom).toBeCloseTo(772, 0);
     expect(sig(phoneEnd)).toEqual(MAIN_ROWS_390_END);
+  });
+});
+
+test.describe('Messages at the Timeline and under 900 (issue 507, A1)', () => {
+  test('on the Timeline a message keeps its place: 24 px from the bottom and right edges at 1440x780', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 780 });
+    await page.goto(TIMELINE);
+    await page.locator('.v3-ws-fab').waitFor({ state: 'visible' });
+    await settle(page);
+    await drawMessage(page, 'beside the workspace');
+    await settleMotion(page);
+    const toast = (await boxOf(page, '.v3-toast[data-message="beside the workspace"]'))!;
+    expect(Math.abs(toast.bottom - (780 - 24))).toBeLessThanOrEqual(1);
+    expect(Math.abs(toast.right - (1440 - 24))).toBeLessThanOrEqual(1);
+  });
+
+  test('under 900 the update prompt keeps its place above the tab bar: 72 px from the bottom (820x1180)', async ({ page }) => {
+    await open(page, EDITOR, 820, 1180);
+    await drawMessage(page, 'update prompt');
+    await settleMotion(page);
+    const toast = (await boxOf(page, '.v3-toast[data-message="update prompt"]'))!;
+    expect(Math.abs(1180 - 72 - toast.bottom)).toBeLessThanOrEqual(1);
   });
 });
