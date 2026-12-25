@@ -141,6 +141,8 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
   }, [toast]);
 
   const canEdit = plan.canEdit;
+  // Section headings are not activities: the Duplicate and Delete sheets leave them out of the count.
+  const activityCount = plan.activities.filter((activity) => !activity.section).length;
   const readFirst = canEdit && Boolean(props.readFirst);
   const open = (next: ActionSheet) => () => setSheet(next);
   const close = () => setSheet(null);
@@ -204,7 +206,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         <DuplicateSheet
           channelId={plan.channelId}
           sourceName={plan.name}
-          activityCount={plan.activities.length}
+          activityCount={activityCount}
           api={api}
           onClose={close}
           onDuplicated={(id) => leave(`/services/${id}`)}
@@ -216,7 +218,7 @@ export function ServiceActionsHost(props: ServiceActionsHostProps) {
         <DeleteServiceSheet
           channelId={plan.channelId}
           label={label || plan.name}
-          activityCount={plan.activities.length}
+          activityCount={activityCount}
           api={api}
           onClose={close}
           onDeleted={() => leave('/services')}

@@ -10,7 +10,6 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { CompareTable } from '../CompareTable';
 import type { CompareService, CompareSlot } from '../compareModel';
 import { diffServiceApi, diffSourcePlan } from '../fixtures/compareDiff';
-
 const svc = (channelId: number, time: string): CompareService => ({ channelId, title: 'MNL Sunday Service', time, day: 'today', campus: 'MNL' });
 const NINE = svc(3301, '9:00 AM');
 const OTHERS = [svc(3302, '11:00 AM'), svc(3303, '4:00 PM'), svc(3304, '6:30 PM')];
@@ -351,5 +350,95 @@ describe('compare on a phone (actions.css)', () => {
     for (const declaration of ['position: sticky;', 'height: 0;', 'visibility: hidden;']) expect(pin).toContain(declaration);
     expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin[data-on]')).toContain('visibility: visible;');
     expect(rule(phone, '.v3 .v3-cmp-t .v3-cmp-pin-r')).toContain('overflow: hidden;');
+  });
+});
+
+// Read when a test runs, so this file still loads where that fixture module does not exist.
+const sectionsComparePlan = (channelId: number): ServicePlan =>
+  jest.requireActual<typeof import('@/v3/sections/compare/data')>('@/v3/sections/compare/data').sectionsComparePlan(channelId);
+
+describe('section headings in the compare table (issue 255)', () => {
+  const nine = () => sectionsComparePlan(2291);
+  const eleven = () => sectionsComparePlan(2292);
+  const table = (first: ServicePlan, second: ServicePlan) => {
+    const slots: CompareSlot[] = [
+      { service: NINE, status: 'ready', plan: first },
+      { service: OTHERS[0], status: 'ready', plan: second },
+    ];
+    render(<CompareTable slots={slots} self={NINE} viewId="all" songTitle={() => ''} onOpen={() => undefined} onRetry={() => undefined} />);
+  };
+  const setTimes = (title: string) => activityRows(title).find((tr) => tr.classList.contains('v3-cmp-secat'));
+  const texts = (tr: HTMLTableRowElement) => [...tr.cells].map((cell) => cell.textContent);
+  const strip = () => document.querySelector('.v3-cmp-strip')!;
+
+  it('draws each heading as a band across every column, with no length and no start times', () => {
+    table(nine(), eleven());
+    const bands = [...document.querySelectorAll<HTMLTableRowElement>('tr.v3-cmp-sec')];
+    expect(bands.map((tr) => tr.querySelector('.v3-cmp-tt')?.textContent)).toEqual(['Pre-service', 'Fast Songs', 'Welcome', 'Slow Songs', 'Message']);
+    for (const band of bands) {
+      expect(band).toHaveClass('v3-cmp-band');
+      expect(band.cells).toHaveLength(1);
+      expect(band.cells[0].colSpan).toBe(3);
+      for (const tr of activityRows(band.querySelector('.v3-cmp-tt')!.textContent!)) {
+        expect(tr.querySelector('a.v3-cmp-at-a')).toBeNull();
+        expect(tr).not.toHaveTextContent('Length');
+      }
+    }
+  });
+
+  it('puts each service\'s set time under the band, marking only the one that differs, and no row without one', () => {
+    table(nine(), eleven());
+    expect(setTimes('Pre-service')).toBeUndefined();
+    expect(texts(setTimes('Fast Songs')!)).toEqual(['', 'Ends 9:15 AM', 'Ends 11:15 AM']);
+    expect(setTimes('Fast Songs')!.querySelector('ins')).toBeNull();
+    expect(texts(setTimes('Slow Songs')!)).toEqual(['', '20 min', 'Differs: 25 min']);
+    expect(setTimes('Slow Songs')!.querySelector('ins.v3-cmp-n')).toHaveTextContent('25 min');
+    expect(activityRows('Slow Songs')[0]).toHaveTextContent('Differs');
+    expect(activityRows('Fast Songs')[0]).not.toHaveTextContent('Differs');
+  });
+
+  it('says "No set time" beside a service that has one', () => {
+    const second = eleven();
+    table(nine(), { ...second, activities: second.activities.map((a) => (a.titleText === 'Slow Songs' ? { ...a, section: { kind: 'none' as const } } : a)) });
+    expect(texts(setTimes('Slow Songs')!)).toEqual(['', '20 min', 'Differs: No set time']);
+  });
+
+  it('says where a moved heading with no set time now runs', () => {
+    const plan = diffSourcePlan();
+    const [first, next] = plan.activities;
+    const heading = { ...first, id: 1, title: 'Part two', titleText: 'Part two', durationMinutes: 0, detail: '', people: [], teamNotes: [], section: { kind: 'none' as const } };
+    table({ ...plan, activities: [heading, first, next] }, { ...plan, activities: [first, heading, next] });
+    expect(activityRows('Part two')[0]).toHaveTextContent('Moved');
+    expect(texts(setTimes('Part two')!)).toEqual(['', '', 'Runs before ' + next.titleText]);
+  });
+
+  it('counts activities only in the strip', () => {
+    table(nine(), eleven());
+    expect(strip()).toHaveTextContent('3 of 15 activities differ from 9AM');
+  });
+
+  it('does not say "No differences" when only a set time differs', () => {
+    const first = nine();
+    table(first, { ...first, activities: first.activities.map((a) => (a.titleText === 'Slow Songs' ? { ...a, section: { kind: 'length' as const, minutes: 25 } } : a)) });
+    expect(strip()).toHaveTextContent('No activities differ. Section headings do.');
+    expect(strip()).not.toHaveTextContent('No differences');
+    expect(strip()).toHaveTextContent('Highlighted = different in 11AM');
+  });
+
+  it('says a heading a service does not have is not in it', () => {
+    const second = eleven();
+    table(nine(), { ...second, activities: second.activities.filter((a) => a.titleText !== 'Slow Songs') });
+    expect(activityRows('Slow Songs')[0]).toHaveTextContent('Only in 9AM');
+    expect(texts(setTimes('Slow Songs')!)).toEqual(['', '20 min', 'Not in 11AM']);
+  });
+
+  it('leaves a table with no sections with the markup it had', () => {
+    table(diffSourcePlan(), diffSourcePlan());
+    expect(document.querySelector('.v3-cmp-sec, .v3-cmp-secat')).toBeNull();
+    for (const band of document.querySelectorAll('tr.v3-cmp-band')) {
+      expect(band.className).toBe('v3-cmp-band');
+      expect(band.nextElementSibling).toHaveClass('v3-cmp-when');
+    }
+    expect(strip()).toHaveTextContent('No differences. These 2 services match.');
   });
 });

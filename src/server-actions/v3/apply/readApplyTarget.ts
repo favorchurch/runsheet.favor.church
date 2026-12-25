@@ -18,7 +18,7 @@ function fitOf(change: ApplyChange, targetItemId: number | undefined, target: Li
   if (!cell) return { id, fit: 'missing' };
   const fit = fieldFit(cell.kind, cell.value, change.before, change.after);
   const found = { id, targetItemId: activity.id, seen: cell.seen };
-  return fit === 'replace' ? { ...found, fit, current: readableValue(cell.kind, cell.value) } : { ...found, fit };
+  return fit === 'replace' ? { ...found, fit, current: readableValue(cell.kind, cell.value, target.startMinutes) } : { ...found, fit };
 }
 
 /** How each change listed in the sheet fits one target. Reads only. */
@@ -33,7 +33,7 @@ export async function readApplyTarget(input: ReadApplyTargetInput): Promise<Read
     return {
       success: true,
       fits: changes.map((change) => {
-        const reason = refusal(change, target.columns, sourceRows);
+        const reason = refusal(change, target, sourceRows);
         if (reason) return { id: change.id, fit: 'refused', reason };
         // A target that already took a rename, as after an apply whose answer was lost, matches by the new title.
         return fitOf(change, matches.before.get(change.itemId) ?? matches.renamed.get(change.itemId), target);

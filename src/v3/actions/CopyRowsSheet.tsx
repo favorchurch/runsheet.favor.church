@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import type { ServicePlan } from '@/lib/v3/plan/types';
+import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { DURATION_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { Button, Dialog, Note, Spinner } from '@/v3/ui';
 import { CheckRow } from './CheckRow';
 import { COPY_ROWS_LABEL, COPY_ROWS_LIMIT, copyPreviewHasWrites, type CopyRowsApplyResult, type CopyRowsInput, type CopyRowsPreviewResult } from './copyRows';
@@ -28,6 +29,17 @@ interface Receipt {
 }
 
 const statusLabels = { add: 'Add', update: 'Update', conflict: 'Conflict', same: 'Already matches' };
+
+type PreviewFields = Extract<CopyRowsPreviewResult, { success: true }>['preview']['rows'][number]['addFields'];
+
+/** A new row's values in one line. A heading takes no time, so its 0 minutes are left out. */
+function addedSummary(fields: PreviewFields): string {
+  const heading = fields.some((field) => field.key === SECTION_FIELD_KEY);
+  return fields
+    .filter((field) => !(heading && field.key === DURATION_FIELD_KEY))
+    .map((field) => `${field.label}: ${field.text || 'Blank'}`)
+    .join(' · ');
+}
 
 export function CopyRowsSheet({
   plan, api, now, thisTime, onClose, onDone,
@@ -126,7 +138,7 @@ export function CopyRowsSheet({
             <ul className="v3-act-diffs">
               {result.preview.rows.map((row) => <li key={row.sourceId}>
                 <p><b>{statusLabels[row.kind]}</b> · #{row.number} {row.title || 'Untitled activity'}</p>
-                {row.addFields.length && row.kind === 'add' ? <p className="v3-act-check-hint">{row.addFields.map((field) => `${field.label}: ${field.text || 'Blank'}`).join(' · ')}</p> : null}
+                {row.addFields.length && row.kind === 'add' ? <p className="v3-act-check-hint">{addedSummary(row.addFields)}</p> : null}
                 {row.notes.map((note, index) => <p className="v3-act-check-hint" key={index}>{note}</p>)}
                 {row.updates.map(({ id, field, base, conflict }) => {
                   const key = `${input.targetId}/${id}`;
@@ -158,7 +170,7 @@ export function CopyRowsSheet({
         {plan.activities.length === 0 ? <p className="v3-muted">There are no activities to copy.</p> : null}
         {plan.activities.map((row, index) => (
           <CheckRow key={row.id} checked={rowPick.has(row.id)} disabled={rowPick.size >= COPY_ROWS_LIMIT && !rowPick.has(row.id)} onChange={(on) => setRowPick(toggled(rowPick, row.id, on))}>
-            #{index + 1} {row.titleText || 'Untitled activity'}
+            #{index + 1} {row.titleText || 'Untitled activity'}{row.section ? ' · Section' : ''}
           </CheckRow>
         ))}
         {rowPick.size >= COPY_ROWS_LIMIT ? <p className="v3-muted">Copy up to {COPY_ROWS_LIMIT} rows at a time.</p> : null}

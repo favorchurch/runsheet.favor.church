@@ -15,6 +15,8 @@ import { extractChannelTime } from '@/lib/runsheetDate';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
 import { canonicalFieldKey, fieldValuesEqual } from '@/lib/v3/plan/fields';
+import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { DURATION_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { DeleteActivityResult, SaveFieldResult } from '@/lib/v3/plan/types';
 import type { V3ApplyPointSnapshot } from '@/lib/v3/store/types';
 import { getV3StoreConfig } from '@/server-actions/v3/internal/postgrestClient';
@@ -42,6 +44,8 @@ interface Run {
   ctx: PlanWriteContext;
   /** The target's service time, as the reasons name it. */
   time: string;
+  /** The target's start, for a section's end as its own clock time. */
+  startMinutes: number;
   /** Records the way back before the first write: its revision, or null, and then nothing is written. */
   ensurePoint: () => Promise<number | null>;
 }
@@ -142,7 +146,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   const cell = activity.cells.get(key);
   if (!cell) return left(`No matching activity in ${run.time}.`);
   if (fieldValuesEqual(cell.kind, cell.value, change.after)) return { status: 'same' };
-  if (!fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value));
+  if (!fieldValuesEqual(cell.kind, cell.seen, selection.seen)) return changed(run, readableValue(cell.kind, cell.value, run.startMinutes));
   // The stored value is what the change log records as "before".
   if (!canPutBack(cell.kind, cell.stored)) return left(`What ${run.time} holds now could not be brought back. Change it there.`);
 
@@ -169,7 +173,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   if (saved?.status === 'saved') return { status: saved.history.reason === 'unchanged' ? 'same' : 'saved' };
   if (saved?.status === 'conflict') {
     const theirs = cell.kind === 'person' ? (await liveCell(run, activity, key).catch(() => undefined))?.value : undefined;
-    return changed(run, readableValue(cell.kind, theirs ?? saved.theirs));
+    return changed(run, readableValue(cell.kind, theirs ?? saved.theirs, run.startMinutes));
   }
   if (saved && saved.reason !== 'rock-error') {
     return left(saved.reason === 'not-found' ? `This activity was deleted in ${run.time}.` : saved.error);
@@ -194,7 +198,7 @@ async function removeActivity(run: Run, activity: LiveActivity, point: number, c
     return left(`Could not confirm the delete. Check ${run.time}.`);
   }
   if (rows.some((row) => row.Id === activity.id)) return left(`Rock could not delete this in ${run.time}. Not applied.`);
-  await recordDeleted(run.ctx, activity.id, activity.title, point);
+  await recordDeleted(run.ctx, activity.id, activity.title, point, activity.section ? { [SECTION_FIELD_KEY]: 'none' } : {});
   return { status: 'saved' };
 }
 
@@ -231,6 +235,16 @@ async function deleteUnchanged(run: Run, selection: ApplySelection, activity: Li
   }
 }
 
+/** Whether this change makes an activity into a section heading. */
+function isConvert(change: ApplyChange): boolean {
+  return change.kind === 'field' && canonicalFieldKey(change.field) === SECTION_FIELD_KEY && !parseSection(change.before) && Boolean(parseSection(change.after));
+}
+
+/** Whether this is the 0 minutes a convert gives its heading. */
+function isHeadingDuration(change: ApplyChange): boolean {
+  return change.kind === 'field' && canonicalFieldKey(change.field) === DURATION_FIELD_KEY && Number(change.after) === 0;
+}
+
 /**
  * Writes the selected changes to one target. Each change stands alone: a refused or failed one is
  * reported as left and the rest still go. Edit access, the pairing of the two services and the
@@ -251,7 +265,7 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
     const byId = new Map(changes.map((change) => [change.id, change]));
     selected.forEach((selection, index) => {
       const change = byId.get(selection.id)!;
-      const reason = refusal(change, target.columns, sourceRows);
+      const reason = refusal(change, target, sourceRows);
       if (reason) {
         results[index] = left(reason);
         return;
@@ -299,14 +313,26 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
     const run: Run = {
       ctx: pair.ctx,
       time,
+      startMinutes: target.startMinutes,
       ensurePoint: () => (point ??= recordApplyPoint(pair.ctx, sourceTime, snapshot, deletable.map((item) => item.activity))),
     };
-    const fields = ready.filter((item) => item.change.kind === 'field');
+    const converting = new Set(changes.filter(isConvert).map((change) => change.itemId));
+    const headingMinutes = (change: ApplyChange) => isHeadingDuration(change) && converting.has(change.itemId);
+    /** Other minutes first, so a set end is checked against the times it will have; a heading's own 0 last. */
+    const rank = (change: ApplyChange) =>
+      change.kind === 'field' && canonicalFieldKey(change.field) === SECTION_FIELD_KEY ? 1 : headingMinutes(change) ? 2 : 0;
+    const fields = ready.filter((item) => item.change.kind === 'field').sort((a, b) => rank(a.change) - rank(b.change));
+    const became = (itemId: number) => selected.some((selection, index) => {
+      const change = byId.get(selection.id)!;
+      return change.itemId === itemId && isConvert(change) && (results[index]?.status === 'saved' || results[index]?.status === 'same');
+    });
     // Deletes go first; a row being deleted takes no field writes, which would change what was read.
     for (const { index, change, selection, activity } of [...deletable, ...fields]) {
       try {
         if (change.kind === 'delete') results[index] = await deleteUnchanged(run, selection, activity);
         else if (deleted.has(change.itemId)) results[index] = left('This activity is being deleted, so it was not edited.');
+        // An activity that did not become a heading, refused or not ticked, keeps its minutes.
+        else if (headingMinutes(change) && !activity.section && !became(change.itemId)) results[index] = left(`Not applied, because this did not become a section in ${time}.`);
         else results[index] = await writeField(run, change, selection, activity);
       } catch (error) {
         log.warn('Applying a change failed:', reasonOf(error));
