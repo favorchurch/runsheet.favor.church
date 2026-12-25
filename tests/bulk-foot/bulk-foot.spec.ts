@@ -507,7 +507,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
       await open(page, EDITOR, size.width, size.height);
       await drawMessage(page, 'update prompt');
       await settleMotion(page);
-      await page.locator('.v3-ws-fab .v3-fab-btn').click();
+      await page.locator('.v3-ws-fab .v3-fab-btn').click({ timeout: 5_000 });
       await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
       await settleMotion(page);
       const view = await topAtCentre(page, '.v3-ws-fab .v3-pop', '.v3-ws-fab .v3-pop .v3-opt');
@@ -515,7 +515,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
       expect(view.covered, 'View options under the message').toEqual([]);
       await page.keyboard.press('Escape');
       await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
-      await page.locator('.tc-aa').click();
+      await page.locator('.tc-aa').click({ timeout: 5_000 });
       await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
       await settleMotion(page);
       const aa = await topAtCentre(page, '.tc-float .tc-sheet', '.tc-float .tc-sheet button');
@@ -714,5 +714,90 @@ test.describe('Messages at the Timeline and under 900 (issue 507, A1)', () => {
     await settleMotion(page);
     const toast = (await boxOf(page, '.v3-toast[data-message="update prompt"]'))!;
     expect(Math.abs(1180 - 72 - toast.bottom)).toBeLessThanOrEqual(1);
+  });
+});
+
+/** The computed z-index of the first element a selector finds. */
+async function zOf(page: Page, selector: string): Promise<number> {
+  return page.evaluate((s) => Number(getComputedStyle(document.querySelector(s)!).zIndex), selector);
+}
+
+/** A token of the app's z scale, read from the .v3 root. */
+async function zToken(page: Page, name: string): Promise<number> {
+  return page.evaluate((n) => Number(getComputedStyle(document.querySelector('.v3')!).getPropertyValue(n).trim()), name);
+}
+
+/** The People and Song pickers' z-index (bulk.css, 65): the value the View and Aa controls must stay under. */
+const PICKER_Z = 65;
+
+test.describe('View and Aa against the scrim, the sheets, the pickers and the messages at 900 and up (issues 507, A2)', () => {
+  for (const size of SIX) {
+    test(`View and Aa at ${size.width}x${size.height}: each control lies under the scrim, the sheets and the pickers`, async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      const scrim = await zToken(page, '--z-scrim');
+      const sheet = await zToken(page, '--z-sheet');
+      await page.locator('.v3-ws-fab .v3-fab-btn').click({ timeout: 5_000 });
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+      const view = await zOf(page, '.v3-ws-fab');
+      expect(view, 'View is under the scrim').toBeLessThan(scrim);
+      expect(view, 'View is under the sheets').toBeLessThan(sheet);
+      expect(view, 'View is under the pickers').toBeLessThan(PICKER_Z);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
+      await page.locator('.tc-aa').click({ timeout: 5_000 });
+      await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
+      const aa = await zOf(page, '.tc-float');
+      expect(aa, 'Aa is under the scrim').toBeLessThan(scrim);
+      expect(aa, 'Aa is under the sheets').toBeLessThan(sheet);
+      expect(aa, 'Aa is under the pickers').toBeLessThan(PICKER_Z);
+    });
+  }
+
+  for (const where of MESSAGE_PLACES) {
+    test(`a message ${where} at 1280x680: one step under an open View or Aa, and back at --z-toast when each closes`, async ({ page }) => {
+      await open(page, EDITOR, 1280, 680);
+      await drawMessage(page, where);
+      await settleMotion(page);
+      const sel = `.v3-toast[data-message="${where}"]`;
+      const toastZ = await zToken(page, '--z-toast');
+      const fabZ = await zToken(page, '--z-fab');
+      expect(await zOf(page, sel), 'before a control opens').toBe(toastZ);
+      await page.locator('.v3-ws-fab .v3-fab-btn').click({ timeout: 5_000 });
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+      expect(await zOf(page, sel), 'under an open View menu').toBe(fabZ - 1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
+      expect(await zOf(page, sel), 'after View closes').toBe(toastZ);
+      await page.locator('.tc-aa').click({ timeout: 5_000 });
+      await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
+      expect(await zOf(page, sel), 'under an open Aa sheet').toBe(fabZ - 1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.tc-float')).not.toHaveAttribute('data-open');
+      expect(await zOf(page, sel), 'after Aa closes').toBe(toastZ);
+    });
+  }
+
+  test('the People picker open at 1280x680, View opened from the keyboard: the picker is the top element where the two overlap', async ({ page }) => {
+    await open(page, EDITOR, 1280, 680);
+    const picker = page.locator('.v3-bk-people');
+    await page.locator('.v3-bk-ppl').first().click({ timeout: 5_000 });
+    await expect(picker).toBeVisible();
+    // Focus goes to View by script, not by a pointer press: Tab from inside the picker stays in the picker.
+    await page.locator('.v3-ws-fab .v3-fab-btn').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+    await expect(picker).toBeVisible();
+    await settleMotion(page);
+    expect(await zOf(page, '.v3-bk-people'), 'the picker is above View by z-index').toBeGreaterThan(await zOf(page, '.v3-ws-fab'));
+    const p = await boxOf(page, '.v3-bk-people');
+    const m = await boxOf(page, '.v3-ws-fab .v3-pop');
+    if (!overlaps(p, m)) {
+      test.info().annotations.push({ type: 'note', description: 'the People picker and the View menu do not overlap at 1280x680: checked at the z-index level only' });
+      return;
+    }
+    const x = (Math.max(p!.left, m!.left) + Math.min(p!.right, m!.right)) / 2;
+    const y = (Math.max(p!.top, m!.top) + Math.min(p!.bottom, m!.bottom)) / 2;
+    const onPicker = await page.evaluate(([px, py]) => Boolean(document.elementFromPoint(px, py)?.closest('.v3-bk-people')), [x, y]);
+    expect(onPicker, 'the picker is the top element where it overlaps the View menu').toBe(true);
   });
 });
