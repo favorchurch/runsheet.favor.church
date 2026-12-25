@@ -424,6 +424,20 @@ export const R7_ALL_SCENES = [
   ...R7_T6_SCENES,
 ] as const;
 
+/**
+ * Issue 520: Key roles stays while a cell is edited under 900, so these scenes differ from the stamped R7 captures on purpose.
+ * They are compared with captures of the 520 build, kept in the repo; the stamped originals stay where they are, unchanged.
+ */
+export const R7_520_REFERENCE_DIR = join(__dirname, '../../docs/v3/520-table-scroll/r7');
+export const R7_520_SCENES: readonly string[] = ['text-editor', 'duration', 'text-colour', 'highlight', 'attach-link', 'long-content'];
+export const R7_520_SIZES: ReadonlyArray<keyof typeof R7_SIZES> = ['tablet', 'mobile'];
+
+export const hasR7520Reference = (target: Pick<R7Target, 'scene' | 'size'>) => R7_520_SCENES.includes(target.scene) && R7_520_SIZES.includes(target.size);
+
+/** The picture a target is compared with: in `dir` when one is given, else the 520 capture for its scenes and the stamped one for the rest. */
+export const r7ReferencePath = (target: Pick<R7Target, 'scene' | 'size' | 'refFile'>, dir?: string) =>
+  join(dir ?? (hasR7520Reference(target) ? R7_520_REFERENCE_DIR : R7_REFERENCE_DIR), target.refFile);
+
 /** Baseline is today's Bulk edit: it is compared for footprint only (R7 DESIGN W1), never as a visual target. */
 export const R7_FOOTPRINT_SCENE = 'baseline';
 

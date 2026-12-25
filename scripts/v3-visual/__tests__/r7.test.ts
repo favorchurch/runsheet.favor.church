@@ -4,7 +4,7 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 import sharp from 'sharp';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
-import { R7_ALL_SCENES, R7_FOOTPRINT_SCENE, R7_TARGET_SCENES, buildR7Targets } from '../renders';
+import { R7_520_REFERENCE_DIR, R7_ALL_SCENES, R7_FOOTPRINT_SCENE, R7_REFERENCE_DIR, R7_TARGET_SCENES, buildR7Targets, hasR7520Reference, r7ReferencePath } from '../renders';
 import { clearR7Results, compareR7Capture, maskFor, r7ScenePasses, type R7Capture, type R7SceneRecord } from '../r7';
 import {
   BASELINE_HEADER_PX,
@@ -52,6 +52,20 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
     // A scene nobody listed is held to anti-aliasing noise.
     expect(r7ToleranceFor({ size: 'desktop', scene: 'not-a-scene' })).toEqual({ ratio: 0.001, notes: [] });
     for (const cause of R7_CAUSES) expect(cause.source).not.toBe('');
+  });
+
+  it('compares the 12 scenes issue 520 changed with the 520 pictures in the repo, at the strict ratio, and every other scene with the stamped capture', () => {
+    const targets = buildR7Targets(R7_ALL_SCENES);
+    const moved = targets.filter(hasR7520Reference);
+    expect(moved.map((t) => t.refFile).sort()).toEqual(
+      ['attach-link', 'duration', 'highlight', 'long-content', 'text-colour', 'text-editor'].flatMap((scene) => ['phone-390-' + scene + '.png', 'tablet-820-' + scene + '.png']).sort(),
+    );
+    expect(readdirSync(R7_520_REFERENCE_DIR).filter((name) => name.endsWith('.png')).sort()).toEqual(moved.map((t) => t.refFile).sort());
+    for (const target of targets) {
+      expect(r7ReferencePath(target)).toBe(join(hasR7520Reference(target) ? R7_520_REFERENCE_DIR : R7_REFERENCE_DIR, target.refFile));
+      expect(r7ReferencePath(target, '/elsewhere')).toBe(join('/elsewhere', target.refFile));
+    }
+    for (const target of moved) expect(r7ToleranceFor(target)).toEqual({ ratio: 0.001, notes: [] });
   });
 
   it('states a measured cause, with a source and a defect, for every scene that differs beyond the Grid scene at its size (no unexplained difference, A20)', () => {

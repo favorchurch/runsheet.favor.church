@@ -1,0 +1,638 @@
+[
+ {
+  "name": "today-open",
+  "q": "fx=R301-table-key-roles-open&scroll=today&names=0",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-open",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "today-folded",
+  "q": "fx=R301-table-key-roles-closed-default&scroll=today&names=0",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-folded",
+  "q": "fx=R301-table-key-roles-closed-default",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "today-viewer",
+  "q": "fx=R301-view-only-person-table&scroll=today&names=0",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-viewer",
+  "q": "fx=R301-view-only-person-table",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "today-live",
+  "q": "fx=R301-live-service-table&scroll=today&names=0",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-live",
+  "q": "fx=R301-live-service-table",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "today-small",
+  "q": "fx=R301-table-key-roles-open&size=-3&scroll=today&names=0",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-small",
+  "q": "fx=R301-table-key-roles-open&size=-3",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "today-large",
+  "q": "fx=R301-table-key-roles-open&size=3&scroll=today&names=0",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "sizes": [
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   }
+  ]
+ },
+ {
+  "name": "new-open",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   320
+  ]
+ },
+ {
+  "name": "new-large",
+  "q": "fx=R301-table-key-roles-open&size=3",
+  "sizes": [
+   320
+  ]
+ },
+ {
+  "name": "today-cards",
+  "q": "state=timeline&names=0",
+  "sizes": [
+   320,
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "wait": ".v3-wsbar"
+ },
+ {
+  "name": "new-cards",
+  "q": "state=timeline",
+  "sizes": [
+   320,
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "wait": ".v3-wsbar"
+ },
+ {
+  "name": "today-cards-toggles",
+  "q": "fx=R307-timeline-toggles&names=0",
+  "sizes": [
+   320,
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "wait": ".v3-wsbar"
+ },
+ {
+  "name": "new-cards-toggles",
+  "q": "fx=R307-timeline-toggles",
+  "sizes": [
+   320,
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "wait": ".v3-wsbar"
+ },
+ {
+  "name": "today-cards-viewer",
+  "q": "state=timeline-viewer&names=0",
+  "sizes": [
+   320,
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "wait": ".v3-wsbar"
+ },
+ {
+  "name": "new-cards-viewer",
+  "q": "state=timeline-viewer",
+  "sizes": [
+   320,
+   390,
+   820,
+   900,
+   1280,
+   1440
+  ],
+  "wait": ".v3-wsbar"
+ },
+ {
+  "name": "scroll-wheel-side",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   900,
+   1440
+  ],
+  "actions": [
+   {
+    "wheel": [
+     300,
+     0
+    ],
+    "times": 2,
+    "measure": "side-at-top",
+    "shot": "side-top"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down-after-side",
+    "shot": "side-down"
+   },
+   {
+    "wheel": [
+     0,
+     -2000
+    ],
+    "times": 2,
+    "measure": "back-up",
+    "shot": "back-up"
+   }
+  ]
+ },
+ {
+  "name": "scroll-touch",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   390,
+   820
+  ],
+  "actions": [
+   {
+    "swipe": [
+     0,
+     -600
+    ],
+    "at": [
+     200,
+     500
+    ],
+    "measure": "swipe-up",
+    "shot": "swiped"
+   },
+   {
+    "swipe": [
+     -250,
+     0
+    ],
+    "at": [
+     250,
+     400
+    ],
+    "measure": "swipe-side",
+    "shot": "side"
+   },
+   {
+    "swipe": [
+     0,
+     1500
+    ],
+    "at": [
+     200,
+     400
+    ],
+    "measure": "swipe-back",
+    "shot": "back"
+   }
+  ]
+ },
+ {
+  "name": "scroll-keys",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   900,
+   390
+  ],
+  "actions": [
+   {
+    "click": ".v3-bk-grid tbody tr[data-row] td:nth-child(2)"
+   },
+   {
+    "press": "ArrowDown",
+    "times": 14,
+    "measure": "arrow-down",
+    "shot": "arrow-down"
+   },
+   {
+    "press": "ArrowUp",
+    "times": 14,
+    "measure": "arrow-up",
+    "shot": "arrow-up"
+   }
+  ]
+ },
+ {
+  "name": "return-row",
+  "q": "fx=R301-table-key-roles-open&back=1",
+  "sizes": [
+   390,
+   900,
+   1440
+  ],
+  "actions": [
+   {
+    "eval": "1",
+    "wait": 50,
+    "measure": "rest",
+    "shot": "rest"
+   },
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3,
+    "measure": "down",
+    "shot": "down"
+   },
+   {
+    "wheel": [
+     0,
+     -40
+    ],
+    "times": 2,
+    "measure": "up-a-bit",
+    "shot": "return-row"
+   },
+   {
+    "wheel": [
+     0,
+     200
+    ],
+    "measure": "down-again",
+    "shot": "gone"
+   }
+  ]
+ },
+ {
+  "name": "menu",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   390,
+   900
+  ],
+  "actions": [
+   {
+    "click": ".v3-bk-lead .v3-svc-top [aria-haspopup]:last-of-type, .v3-bk-lead .v3-svc-top button:last-of-type",
+    "shot": "open"
+   }
+  ]
+ },
+ {
+  "name": "more-cols",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   390,
+   900
+  ],
+  "actions": [
+   {
+    "wheel": [
+     0,
+     400
+    ],
+    "times": 3
+   },
+   {
+    "click": ".v3-bk-more",
+    "measure": "after-more",
+    "shot": "after"
+   }
+  ]
+ },
+ {
+  "name": "home-key",
+  "q": "fx=R301-table-key-roles-open",
+  "sizes": [
+   900
+  ],
+  "actions": [
+   {
+    "click": ".v3-bk-grid tbody tr[data-row] td:nth-child(2)"
+   },
+   {
+    "press": "ArrowDown",
+    "times": 12
+   },
+   {
+    "press": "Control+Home",
+    "measure": "ctrl-home",
+    "shot": "ctrl-home"
+   }
+  ]
+ }
+]
