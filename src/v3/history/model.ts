@@ -268,8 +268,10 @@ export function planRestore(
       continue;
     }
     const newest = latest.get(key);
-    const planIsCurrent = Object.hasOwn(activity.fields, target.field) && !(newest && Date.parse(newest.changedAt) > loadedAt);
-    let current = planIsCurrent ? activity.fields[target.field] : (newest?.afterValue ?? null);
+    // Only a heading has a set time among its fields: on any other activity it is empty, not unknown.
+    const inPlan = Object.hasOwn(activity.fields, target.field) || target.field === SECTION_FIELD_KEY;
+    const planIsCurrent = inPlan && !(newest && Date.parse(newest.changedAt) > loadedAt);
+    let current = planIsCurrent ? (activity.fields[target.field] ?? '') : (newest?.afterValue ?? null);
     // The plan shows Rock's "0" (music, no song yet) as empty: the log says which of the two Rock holds.
     if (kind === 'song' && current === '' && newest?.afterValue === '0' && !notMusic?.has(target.itemId)) current = '0';
     // A newer value the store may have cut short is no safe base: leave the field as it is.

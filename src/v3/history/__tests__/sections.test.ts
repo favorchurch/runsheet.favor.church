@@ -36,8 +36,16 @@ describe('a section in version history', () => {
     expect(fieldLabel('SECTION', plan)).toBe('Section time');
   });
 
+  const change = [entry({ beforeValue: 'end:30', afterValue: 'length:20' })];
+
   it('restores an old set time as it was, whatever has moved above it since', () => {
-    const { writes } = planRestore([entry({ beforeValue: 'end:30', afterValue: 'length:20' })], 1, plan);
-    expect(writes).toEqual([expect.objectContaining({ field: 'SECTION', value: 'end:30', baseValue: 'length:20', restoring: true })]);
+    const heading = { ...plan, activities: [{ ...sermon, fields: { ...sermon.fields, SECTION: 'length:20' } }] };
+    expect(planRestore(change, 1, heading).writes).toEqual([
+      expect.objectContaining({ field: 'SECTION', value: 'end:30', baseValue: 'length:20', restoring: true }),
+    ]);
+  });
+
+  it('takes a row the plan shows as an activity to hold no set time, whatever the log last said', () => {
+    expect(planRestore(change, 1, plan).writes).toEqual([expect.objectContaining({ baseValue: '', value: 'end:30' })]);
   });
 });

@@ -3,6 +3,7 @@ import { isRosterRow } from '@/lib/v3/plan/planModel';
 import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { sectionWords } from '@/lib/v3/sections/change/words';
 import { matchTitle, pairKey, planFieldValues, plainText, type PlanFieldValue } from './fieldModel';
 
 export const COPY_ROWS_LABEL = 'Copy rows to another service';
@@ -87,6 +88,11 @@ function missingBase(field: PlanFieldValue, target: ServicePlan): PlanFieldValue
   return field.key === SECTION_FIELD_KEY && target.sectionsEnabled ? { ...field, raw: '', text: '' } : undefined;
 }
 
+/** A set time as the destination will read it: its end is a clock time there. */
+function inTarget(field: PlanFieldValue, target: ServicePlan): PlanFieldValue {
+  return field.kind === 'section' ? { ...field, text: sectionWords(field.raw, target.serviceStartMinutes) } : field;
+}
+
 /** The normalized title is for matching; the displayed row number is never a write key. */
 export function planCopyRows(
   source: ServicePlan,
@@ -145,8 +151,13 @@ export function planCopyRows(
     if (match) preview.targetId = match.id;
     const targetFields = new Map(match ? planFieldValues(target, match).map((field) => [field.key, field]) : []);
     const offered = planFieldValues(source, activity).filter((field) => resolveFieldKind(field.key, source.columns) === field.kind);
+    // Matched by lineage to a row that is still a heading: copying this activity takes its set time off.
+    const unsets: PlanFieldValue | undefined = match?.section && !activity.section
+      ? { key: SECTION_FIELD_KEY, label: 'Section time', kind: 'section', raw: '', text: '' }
+      : undefined;
+    if (unsets) offered.push(unsets);
     for (const field of offered) {
-      if ((!includePeople && field.kind === 'person') || emptyField(field)) continue;
+      if ((!includePeople && field.kind === 'person') || (field !== unsets && emptyField(field))) continue;
       const compatible = resolveFieldKind(field.key, target.columns) === field.kind &&
         (field.key !== SONG_FIELD_KEY || targetHasSong) && (field.key !== SECTION_FIELD_KEY || Boolean(target.sectionsEnabled));
       const base = targetFields.get(field.key) ?? (match ? missingBase(field, target) : undefined);
@@ -160,11 +171,11 @@ export function planCopyRows(
         preview.notes.push(`${field.label} cannot be copied in its current format.`);
         continue;
       }
-      if (!match) preview.addFields.push(field);
+      if (!match) preview.addFields.push(inTarget(field, target));
       else if (base) {
         // Making an activity into a heading is a replacement even though it holds no set time yet.
         const converts = field.key === SECTION_FIELD_KEY && !match.section;
-        preview.updates.push({ id: `${activity.id}:${field.key}`, field, base, conflict: converts || !emptyField(base) });
+        preview.updates.push({ id: `${activity.id}:${field.key}`, field: inTarget(field, target), base: inTarget(base, target), conflict: converts || !emptyField(base) });
       }
     }
     if (!match) {

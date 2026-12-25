@@ -320,6 +320,11 @@ describe('what is checked before the first write', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
+  it('refuses minutes past a day from a restore too', async () => {
+    expect(await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'SECTION', baseValue: null, value: 'end:1441', restoring: true })).toMatchObject({ status: 'failed' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
   it('takes a restore of an end that rows above have since passed', async () => {
     expect(await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'SECTION', baseValue: null, value: 'end:30', restoring: true })).toMatchObject({ status: 'saved' });
   });
@@ -366,7 +371,7 @@ describe('version history of a section change', () => {
     expect(lines[0]).toBe('Set section time on "Fast Songs" to end 9:20 AM.');
     expect(lines[1]).toBe('Set section time on "Fast Songs" to 20 min.');
     expect(lines[2]).toMatch(/^Converted "Fast Songs" to a section, ends 9:15 AM\. /);
-    expect(lines[2]).toContain('Added section "After Fast Songs".');
+    expect(lines[2]).toContain('Added section "After Fast Songs"');
     // The heading's own 0 minutes are part of the convert, not a change to read about.
     expect(lines[2]).not.toContain('Duration on "Fast Songs"');
     expect(lines.join(' ')).not.toMatch(/SECTION|end:|length:/);

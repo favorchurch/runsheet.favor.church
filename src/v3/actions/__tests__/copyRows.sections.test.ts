@@ -89,6 +89,26 @@ describe('Copy rows with a section', () => {
     expect(elevenTitles()).toEqual(['Pre-service', 'Fast Songs']);
   });
 
+  it('reads the set time as the other service will', async () => {
+    seed((row) => row(101, 1, 'Pre-service', '60'));
+
+    expect((await preview()).rows[0].addFields).toEqual(
+      expect.arrayContaining([expect.objectContaining({ key: 'SECTION', raw: 'end:75', text: 'Ends 11:15 AM' })]),
+    );
+  });
+
+  it('takes the set time off a heading matched by lineage to an activity here', async () => {
+    seed((row) => row(102, 1, 'Fast Songs', '0', { SECTION: 'end:75', SIBLINGKEY: 'k' }));
+    add(NINE, 4, 4, 'Fast Songs', '7', { SIBLINGKEY: 'k' });
+
+    const [row] = (await preview([4])).rows;
+
+    expect(row.updates.map((update) => update.id)).toEqual(['4:DURATION', '4:SECTION']);
+    expect(await copy(['4:DURATION', '4:SECTION'], [4])).toEqual({ added: 0, updated: 1, failures: [] });
+    expect(fakeRock.value(102, 'SECTION') ?? '').toBe('');
+    expect(fakeRock.value(102, 'DURATION')).toBe('7');
+  });
+
   it('pairs a heading and an activity of the same title each with its own', async () => {
     seed((row) => {
       row(101, 1, 'Fast Songs', '7');

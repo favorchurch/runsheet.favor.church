@@ -6,7 +6,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import type { CopyRowIdentity } from '@/v3/actions/copyRows';
 import { serverLog } from '@/lib/serverLog';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
-import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { isStoredSection, parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { invalidatePlanCache } from '@/server-actions/v3/internal/planCache';
 import {
@@ -534,6 +534,8 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   const early = await staleness(item);
   if (early) return early;
 
+  // A restore may not write minutes outside a day either.
+  if (kind === 'section' && input.value && !isStoredSection(input.value)) return failure('rejected', 'Invalid section time.');
   // A restore puts back what was there, whatever has moved above it since.
   if (kind === 'section' && input.value && !input.restoring) {
     const section = parseSection(input.value);

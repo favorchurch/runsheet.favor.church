@@ -198,7 +198,7 @@ async function removeActivity(run: Run, activity: LiveActivity, point: number, c
     return left(`Could not confirm the delete. Check ${run.time}.`);
   }
   if (rows.some((row) => row.Id === activity.id)) return left(`Rock could not delete this in ${run.time}. Not applied.`);
-  await recordDeleted(run.ctx, activity.id, activity.title, point);
+  await recordDeleted(run.ctx, activity.id, activity.title, point, activity.section ? { [SECTION_FIELD_KEY]: 'none' } : {});
   return { status: 'saved' };
 }
 
