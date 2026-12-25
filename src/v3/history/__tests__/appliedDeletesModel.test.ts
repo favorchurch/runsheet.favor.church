@@ -116,9 +116,23 @@ describe('a restored copy that a later apply deleted again', () => {
     expect(planRestore(cycle, 2, plan, { comingBack: [GONE], back: {} })).toEqual({ writes: [], skipped: 0 });
   });
 
-  it('is not counted as skipped once another copy stands in', () => {
+  it('is not counted as skipped once another copy stands in, and its old value goes there', () => {
     const log = [...cycle, restored(8, ACT.sermon)];
-    expect(planRestore(log, 2, plan, { comingBack: [], back: { [GONE]: ACT.sermon, [COPY]: ACT.sermon } }).skipped).toBe(0);
+    const reloaded = {
+      ...plan,
+      activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, fields: { ...a.fields, DURATION: '45' } } : a)),
+    };
+    expect(planRestore(log, 2, reloaded, { comingBack: [], back: { [GONE]: ACT.sermon, [COPY]: ACT.sermon } })).toEqual({
+      writes: [{ channelId: plan.channelId, itemId: ACT.sermon, field: 'DURATION', baseValue: '45', value: '4' }],
+      skipped: 0,
+    });
+  });
+
+  it('is followed through a second cycle, whichever order the records are read in', () => {
+    const SECOND = 9003;
+    const next = entry(10, { entryIndex: 1, itemId: SECOND, fieldKey: APPLY_DELETE_FIELD_KEY, beforeValue: String(COPY), summary: 'Before changes from 9AM' });
+    const log = [next, deleted(11, SECOND), restored(9, SECOND), point(10), ...cycle];
+    expect(planRestore(log, 2, plan, { comingBack: [GONE], back: {} })).toEqual({ writes: [], skipped: 0 });
   });
 
   it('is still counted when no apply recorded where it came from', () => {
