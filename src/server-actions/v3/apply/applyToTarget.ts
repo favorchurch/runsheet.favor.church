@@ -57,7 +57,8 @@ interface Ready {
 type Result = Omit<Extract<ApplyOutcome, { status: 'left' }>, 'id'> | { status: 'saved' | 'same' };
 
 const left = (reason: string, current?: string): Result => ({ status: 'left', reason, ...(current === undefined ? {} : { current }) });
-const editing = (run: Run, name = 'Someone') => left(`${name} is editing this in ${run.time}. Not applied.`);
+const editingReason = (run: Run, name = 'Someone') => `${name} is editing this in ${run.time}. Not applied.`;
+const editing = (run: Run) => left(editingReason(run));
 const noPoint = (run: Run) => left(`Could not save a way back, so nothing was changed in ${run.time}.`);
 const otherMatch = (time: string) => left(`The matching activity in ${time} changed. Not applied.`);
 const changed = (run: Run, current?: string) => left(`This changed in ${run.time} since you looked. Not applied.`, current);
@@ -67,7 +68,7 @@ function reasonOf(error: unknown): unknown {
 }
 
 /** Why someone else's open editor keeps this activity from being written, or null. */
-async function heldByPresence(run: Run, itemId: number): Promise<Result | null> {
+async function presenceRefusal(run: Run, itemId: number): Promise<string | null> {
   const config = getV3StoreConfig();
   // Without a store there is no presence, and no way back either, so nothing gets written.
   if (!config) return null;
@@ -76,10 +77,10 @@ async function heldByPresence(run: Run, itemId: number): Promise<Result | null> 
     const other = present.find(
       (entry) => entry.personId !== run.ctx.actor.personId && entry.mode === 'editing' && entry.editingItemId === itemId,
     );
-    return other ? editing(run, other.displayName) : null;
+    return other ? editingReason(run, other.displayName) : null;
   } catch (error) {
     log.warn('Could not read presence:', reasonOf(error));
-    return left(`Could not check who is editing in ${run.time}. Not applied.`);
+    return `Could not check who is editing in ${run.time}. Not applied.`;
   }
 }
 
@@ -145,8 +146,8 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   // The stored value is what the change log records as "before".
   if (!canPutBack(cell.kind, cell.stored)) return left(`What ${run.time} holds now could not be brought back. Change it there.`);
 
-  const present = await heldByPresence(run, activity.id);
-  if (present) return present;
+  const present = await presenceRefusal(run, activity.id);
+  if (present) return left(present);
   // Looked at before the way back is recorded, so a field that cannot be written leaves no revision.
   const free = await acquireFieldLock(run.ctx.channelId, activity.id, key);
   if (!free) return editing(run);
@@ -157,7 +158,11 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
   try {
     // A name does not identify a person, so their cell is saved against what Rock stored.
     const baseValue = cell.raw ?? selection.seen;
-    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after }, undefined, undefined, { rawPersonBase: true });
+    saved = await runSaveField(run.ctx, { itemId: activity.id, field: key, baseValue, value: change.after }, undefined, undefined, {
+      rawPersonBase: true,
+      // Someone may have opened it while the way back was being recorded.
+      beforeWrite: () => presenceRefusal(run, activity.id),
+    });
   } catch (error) {
     log.warn('Applying a field did not answer:', reasonOf(error));
   }
@@ -176,7 +181,7 @@ async function writeField(run: Run, change: FieldChange, selection: ApplySelecti
 async function removeActivity(run: Run, activity: LiveActivity, point: number, checkLocks: () => Promise<void>): Promise<Result> {
   let deleted: DeleteActivityResult | null = null;
   try {
-    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks, point);
+    deleted = await runDeleteActivity(run.ctx, { itemId: activity.id }, checkLocks, point, () => presenceRefusal(run, activity.id));
   } catch (error) {
     log.warn('Applying a delete did not answer:', reasonOf(error));
   }
@@ -195,8 +200,8 @@ async function removeActivity(run: Run, activity: LiveActivity, point: number, c
 
 /** Deletes one activity while holding every one of its field locks, so no save can land in between. */
 async function deleteUnchanged(run: Run, selection: ApplySelection, activity: LiveActivity): Promise<Result> {
-  const present = await heldByPresence(run, activity.id);
-  if (present) return present;
+  const present = await presenceRefusal(run, activity.id);
+  if (present) return left(present);
   const locks: FieldLock[] = [];
   const checkLocks = async () => {
     const held = await Promise.all(locks.map((lock) => lock.renew()));
@@ -211,8 +216,8 @@ async function deleteUnchanged(run: Run, selection: ApplySelection, activity: Li
     const now = (await readLiveTarget(run.ctx.channelId)).activities.get(activity.id);
     if (!now) return { status: 'same' };
     if (now.fingerprint !== parseDeleteSeen(selection.seen).fingerprint) return changed(run);
-    const stillPresent = await heldByPresence(run, activity.id);
-    if (stillPresent) return stillPresent;
+    const stillPresent = await presenceRefusal(run, activity.id);
+    if (stillPresent) return left(stillPresent);
     const point = await run.ensurePoint();
     if (point === null) return noPoint(run);
     try {
