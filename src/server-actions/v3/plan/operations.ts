@@ -451,6 +451,8 @@ async function writeCopiedField(w: {
 export interface SaveFieldOptions {
   /** `baseValue` is a person cell's stored attribute value: the name Rock keeps beside a key does not match it. */
   rawPersonBase?: boolean;
+  /** Runs under the cell lock, right before the Rock write. A returned reason refuses the save. */
+  beforeWrite?: () => Promise<string | null>;
 }
 
 /** Field-level optimistic concurrency: writes only when Rock still holds the value the client loaded. */
@@ -538,6 +540,8 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   const noteWrote = (row: RockItem) => {
     if (trace?.attempt) attempt.wrote = storedRaw(row, attributeKey);
   };
+  const refused = await options?.beforeWrite?.();
+  if (refused) return failure('rejected', refused);
   try {
     await checkLease();
     let writeFailure: PlanActionFailure | null = null;
@@ -1015,12 +1019,16 @@ export async function runDeleteActivity(
   input: { itemId: number },
   checkLease?: () => Promise<void>,
   applyPoint?: number,
+  /** Runs right before the Rock delete. A returned reason refuses it. */
+  beforeDelete?: () => Promise<string | null>,
 ): Promise<DeleteActivityResult> {
   const owned = await resolveOwnedItem(ctx.channelId, input.itemId);
   if (isFailure(owned)) return owned;
 
   const rows = await readChannelRows(ctx.channelId);
   const restore = snapshotOf(owned, rows);
+  const refused = await beforeDelete?.();
+  if (refused) return failure('rejected', refused);
   const write = await bulkWrite(ctx, [], [owned.Id], checkLease);
   if (!write.ok) return write.failure;
 
