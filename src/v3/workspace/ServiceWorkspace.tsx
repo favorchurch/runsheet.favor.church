@@ -405,6 +405,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   );
 }
 
+/** What a control is called, to find it again on a header drawn anew: its words, else its spoken name. */
+const controlName = (el: Element) => el.textContent?.trim() || el.getAttribute('aria-label') || null;
+
 function WorkspaceView(props: ServiceWorkspaceProps) {
   const { plan, actions, songs, renderEditor, initial, live } = props;
   const online = useOnline();
@@ -534,7 +537,6 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const readingToggleRef = useRef<HTMLButtonElement>(null);
   const focusToggle = useRef(false);
-  const focusView = useRef<WorkspaceLayout | null>(null);
   const nowRef = useRef<HTMLLIElement>(null);
   const earlierRef = useRef<HTMLLIElement>(null);
   const timelineY = useRef(0);
@@ -898,15 +900,26 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // A compare an address named is still waiting for the service list: choosing a layout cancels it (issue 336).
     cancelRestore();
     if (compare?.settling) compare.clear();
-    // Issue 520: the Table view draws the header inside the table's scroller, so a change of view mounts it anew.
-    // A view button that had the focus gets it back, on the header then on screen.
-    if (document.activeElement?.closest('.v3-wsbar-lay')) focusView.current = next;
     props.onLayoutChange?.(next);
   };
+
+  // Issue 520: the Table view draws the header inside the table's scroller, so moving to or from it (a view button, a
+  // compare toggle) mounts the header anew. A control of the header that had the focus gets it back on the new one.
+  const inGrid = bulk && !comparing && !(viewer && rows.length === 0);
+  const wasInGrid = useRef(inGrid);
+  const heldControl = useRef<string | null>(null);
+  // Read while rendering: the old header is still on screen, and is gone by the time an effect runs.
+  if (wasInGrid.current !== inGrid) {
+    const active = document.activeElement;
+    heldControl.current = active && headerRef.current?.contains(active) ? controlName(active) : null;
+  }
   useLayoutEffect(() => {
-    if (focusView.current !== (bulk ? 'bulk' : 'timeline')) return;
-    focusView.current = null;
-    headerRef.current?.querySelector<HTMLElement>('.v3-wsbar-li[aria-pressed="true"]')?.focus({ preventScroll: true });
+    if (wasInGrid.current === inGrid) return;
+    wasInGrid.current = inGrid;
+    const name = heldControl.current;
+    if (name === null || document.activeElement !== document.body) return;
+    const controls = headerRef.current?.querySelectorAll<HTMLElement>('button, a[href]') ?? [];
+    Array.from(controls).find((el) => controlName(el) === name)?.focus({ preventScroll: true });
   });
 
   // T21: Edit is one tap with no dialog; the timeline keeps its shape and the reader's place, and

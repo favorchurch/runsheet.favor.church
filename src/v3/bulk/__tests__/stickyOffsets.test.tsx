@@ -22,6 +22,8 @@ type Box = { top: number; bottom: number };
 /** Where the cell being worked on is on the screen, with its editor. */
 let cell: Box = { top: 300, bottom: 320 };
 let panelHeight = 0;
+/** Where the heading row is: at the top once it sticks, lower while the header above it still shows. */
+let headAt = 0;
 let wide = true;
 const frames: FrameRequestCallback[] = [];
 
@@ -42,6 +44,7 @@ const picker = () => {
 beforeEach(() => {
   cell = { top: 300, bottom: 320 };
   panelHeight = 0;
+  headAt = 0;
   wide = true;
   frames.length = 0;
   window.matchMedia = ((query: string) => ({
@@ -59,10 +62,10 @@ beforeEach(() => {
     return this.matches('.v3-bk-people, .v3-bk-menu') ? panelHeight : 0;
   });
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    const sticky = this.classList.contains('v3-bk-strip') ? STRIP : this.classList.contains('v3-bk-top') ? BAR : this.tagName === 'THEAD' ? HEAD : null;
+    const sticky = this.classList.contains('v3-bk-strip') ? STRIP : this.classList.contains('v3-bk-top') ? BAR : this.tagName === 'THEAD' || this.closest('thead') ? HEAD : null;
     const at: Box =
       sticky !== null
-        ? { top: 0, bottom: sticky }
+        ? { top: this.tagName === 'THEAD' || this.closest('thead') ? headAt : 0, bottom: (this.tagName === 'THEAD' || this.closest('thead') ? headAt : 0) + sticky }
         : this.classList.contains('v3-bk-wrap')
           ? { top: 0, bottom: 600 }
           : this.closest('tbody')
@@ -95,6 +98,20 @@ describe('what keeps clear of the top of the table counts all that sticks there 
     fireEvent.input(input, { target: { value: '12' } });
     nextFrame();
     expect(wrap().scrollTop).toBe(300 + 60 - (COVER + 8));
+  });
+
+  it('brings the typed line above the bottom edge while the headings have not stuck yet', () => {
+    render(<Harness />);
+    const input = duration();
+    act(() => input.focus());
+    fireEvent.doubleClick(input.closest('td')!);
+    wrap().scrollTop = 0;
+    // The header still shows: the headings are low, right above the first row, and will ride up with it.
+    headAt = 540;
+    cell = { top: 590, bottom: 610 };
+    fireEvent.input(input, { target: { value: '12' } });
+    nextFrame();
+    expect(wrap().scrollTop).toBe(610 - (600 - 8));
   });
 
   it('scrolls a dragged row up from just below what sticks, and not from lower', () => {

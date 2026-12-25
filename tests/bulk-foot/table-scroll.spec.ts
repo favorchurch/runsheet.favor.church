@@ -185,6 +185,11 @@ test.describe('one scroll (A1)', () => {
         await open(page, route, size);
         const rest = await measure(page);
         pageStays(rest, 'at rest');
+        await expect(page.locator('.v3-bk-wrap .v3-kr')).toHaveCount(1);
+        if (route === REVIEW) {
+          await expect(page.locator('.v3-bk-wrap .v3-chg-bar')).toHaveCount(1);
+          await expect(page.locator('.v3-bk-wrap .v3-off-strip')).toBeVisible();
+        }
         for (const block of ['.v3-ws-top', '.v3-kr', '.v3-chg-bar']) {
           const outside = await page.evaluate((s) => [...document.querySelectorAll(s)].filter((el) => !el.closest('.v3-bk-wrap')).length, block);
           expect(outside, block + ' outside the scroller').toBe(0);
@@ -276,6 +281,24 @@ async function zoomTo(page: Page, target: number, point?: { x: number; y: number
   return now;
 }
 
+/**
+ * The table's rows twice over again, as plain copies, so it is long enough for the headings to stick at the smallest
+ * scale and text. The copies carry no cell or row addresses.
+ */
+async function lengthen(page: Page) {
+  await page.evaluate(() => {
+    const body = document.querySelector('.v3-bk-grid tbody')!;
+    const rows = [...body.querySelectorAll('tr[data-row]')];
+    for (const row of [...rows, ...rows]) {
+      const copy = row.cloneNode(true) as HTMLElement;
+      copy.removeAttribute('data-row');
+      copy.querySelectorAll('[data-cell]').forEach((cell) => cell.removeAttribute('data-cell'));
+      body.appendChild(copy);
+    }
+  });
+  await settle(page);
+}
+
 function headingsStick(m: Measure, label: string) {
   expect(m.posBar, label + ': a position bar in the scroller').not.toBeNull();
   near(m.posBar!.top, m.wrap.top, label + ': the position bar is at the top');
@@ -307,6 +330,7 @@ test.describe('headings (A2)', () => {
   ] as const) {
     test('no gap and no overlap under the position bar at ' + targets.join(', ') + 'x, ' + at(size), async ({ page }) => {
       await open(page, OPEN, size);
+      await lengthen(page);
       await scrollDown(page);
       for (const target of targets) {
         near(await zoomTo(page, target), target, 'the scale', 0.02);
@@ -362,6 +386,7 @@ test.describe('text size (A4)', () => {
         const page = await context.newPage();
         await open(page, OPEN, size, textSize);
         const sizes = await fontSizes(page);
+        await lengthen(page);
         await scrollDown(page);
         headingsStick(await measure(page), 'at text size ' + textSize);
         await context.close();
@@ -409,13 +434,19 @@ test.describe('offsets (A5)', () => {
     [LAPTOP, 0, 1],
     [LAPTOP, LARGEST, 1],
     [WIDE, 0, 2],
-    [TABLET, 0, 0.5],
+    [PHONE, LARGEST, 1],
   ] as const) {
     test('Arrow Down and Up keep the selected cell below the headings, ' + at(size) + ', text ' + textSize + ', ' + scale + 'x', async ({ page }) => {
       await open(page, OPEN, size, textSize);
       if (scale !== 1) await zoomTo(page, scale);
+      // With a notice more sticks than a margin for the heading row alone would clear.
+      await notice(page, 80);
       await page.locator('[data-cell="0:1"]').click();
-      for (const key of [...Array(14).fill('ArrowDown'), ...Array(14).fill('ArrowUp')] as string[]) {
+      for (const [index, key] of ([...Array(14).fill('ArrowDown'), ...Array(14).fill('ArrowUp')] as string[]).entries()) {
+        if (index === 14) {
+          const m = await measure(page);
+          expect(m.header!.bottom, 'the way down went past the header').toBeLessThanOrEqual(m.wrap.top + 0.5);
+        }
         await page.keyboard.press(key);
         await page.waitForTimeout(100);
         const s = await selection(page);
@@ -441,6 +472,8 @@ test.describe('offsets (A5)', () => {
   test('a row dragged just below the headings scrolls the table up, at ' + at(WIDE), async ({ page }) => {
     await open(page, OPEN, WIDE);
     await scrollDown(page, 300);
+    // Under a notice the headings end far lower than the heading row is tall.
+    await notice(page, 80);
     const { row, head } = await firstShowing(page, 0);
     const cell = page.locator('[data-cell="' + (row + 2) + ':0"]');
     await cell.hover();
@@ -448,54 +481,88 @@ test.describe('offsets (A5)', () => {
     await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
     await page.mouse.down();
     const before = (await measure(page)).scrollTop;
-    await page.mouse.move(grip.x + grip.width / 2, head + 10, { steps: 6 });
+    await page.mouse.move(grip.x + grip.width / 2, head + 20, { steps: 6 });
     await expect.poll(async () => (await measure(page)).scrollTop).toBeLessThan(before);
     await page.keyboard.press('Escape');
     await page.mouse.up();
   });
 
-  for (const size of [LAPTOP, WIDE]) {
-    for (const [name, route, column, openIt, popover] of [
-      ['People picker', OPEN, 2, async (page: Page, cell: string) => page.locator(cell).dblclick(), '.v3-bk-people'],
-      [
-        'Song picker',
-        SONGS,
-        0,
-        async (page: Page, cell: string) => {
-          await page.locator(cell).click({ button: 'right' });
-          await page.locator('.v3-bk-menu .v3-bk-mi', { hasText: /(Add|Change) song/ }).click();
-        },
-        '.v3-bk-song-pop',
-      ],
-      ['cell menu', OPEN, 3, async (page: Page, cell: string) => page.locator(cell).click({ button: 'right' }), '.v3-bk-menu'],
-    ] as const) {
-      test('the ' + name + ' goes no higher than the headings, at ' + at(size), async ({ page }) => {
-        await open(page, route, size);
-        await scrollDown(page, 200);
-        const { row, head } = await firstShowing(page, column);
-        await openIt(page, '[data-cell="' + row + ':' + column + '"]');
-        await page.locator(popover).waitFor();
-        await settle(page);
-        expect((await boxOf(page, popover)).top).toBeGreaterThanOrEqual(head - 0.5);
-      });
-    }
+  /** Scrolls until this row's cell of a column starts at a height on the screen. */
+  const placeRow = async (page: Page, cell: string, top: number) => {
+    await page.evaluate(
+      ([selector, to]) => {
+        document.querySelector<HTMLElement>('.v3-bk-wrap')!.scrollTop += document.querySelector(selector as string)!.getBoundingClientRect().top - (to as number);
+      },
+      [cell, top] as const,
+    );
+    await settle(page);
+  };
+
+  for (const [name, route, column, openIt, popover] of [
+    ['People picker', OPEN, 2, async (page: Page, cell: string) => page.locator(cell).dblclick(), '.v3-bk-people'],
+    [
+      'Song picker',
+      SONGS,
+      0,
+      async (page: Page, cell: string) => {
+        await page.locator(cell).click({ button: 'right' });
+        await page.locator('.v3-bk-menu .v3-bk-mi', { hasText: /(Add|Change) song/ }).click();
+      },
+      '.v3-bk-song-pop',
+    ],
+    ['cell menu', OPEN, 3, async (page: Page, cell: string) => page.locator(cell).click({ button: 'right' }), '.v3-bk-menu'],
+  ] as const) {
+    test('the ' + name + ' goes no higher than the headings', async ({ page }) => {
+      const cell = '[data-cell="6:' + column + '"]';
+      await open(page, route, DESKTOP);
+      await notice(page, 80);
+      await placeRow(page, cell, 300);
+      await openIt(page, cell);
+      await page.locator(popover).waitFor();
+      await page.waitForTimeout(500);
+      const height = await page.locator(popover).evaluate((el) => el.getBoundingClientRect().height);
+      await page.keyboard.press('Escape');
+      await expect(page.locator(popover)).toHaveCount(0);
+      // A window with no room for it under the cell, and room over the cell only up into what sticks.
+      await page.setViewportSize({ width: DESKTOP.width, height: Math.ceil(2 * height + 120) });
+      await settle(page);
+      await placeRow(page, cell, height + 80);
+      near((await boxOf(page, cell)).top, height + 80, 'the cell is placed', 2);
+      const m = await measure(page);
+      expect(m.header!.bottom, 'the header has left').toBeLessThanOrEqual(m.wrap.top + 0.5);
+      await openIt(page, cell);
+      await page.locator(popover).waitFor();
+      await page.waitForTimeout(500);
+      expect((await boxOf(page, popover)).top).toBeGreaterThanOrEqual(m.head.bottom - 0.5);
+    });
   }
 });
 
 test.describe('zoom point (A6)', () => {
-  /** The point of the table at a place on the screen, in the table's own lengths, and where such a point is now. */
+  /** Where the table is on the screen, its scale, and the scroll with how far it can go. */
   const tableAt = (page: Page) =>
     page.evaluate(() => {
       const table = document.querySelector<HTMLElement>('.v3-bk-grid')!;
       const b = table.getBoundingClientRect();
       const wrap = document.querySelector<HTMLElement>('.v3-bk-wrap')!;
-      return { left: b.left, top: b.top, scale: Number(table.style.zoom || 1), x: wrap.scrollLeft, y: wrap.scrollTop };
+      return {
+        left: b.left,
+        top: b.top,
+        scale: Number(table.style.zoom || 1),
+        x: wrap.scrollLeft,
+        y: wrap.scrollTop,
+        maxX: wrap.scrollWidth - wrap.clientWidth,
+        maxY: wrap.scrollHeight - wrap.clientHeight,
+      };
     });
+  /** The scroll that keeps the point, held to what the browser can scroll. */
+  const kept = (scroll: number, off: number, max: number) => Math.min(max, Math.max(0, scroll + off));
 
-  for (const [name, past] of [['at rest', null], ['scrolled', 400]] as const) {
+  for (const [name, past] of [['at rest', null], ['scrolled', 1500]] as const) {
     test('the point of the table under the pointer stays under it ' + name + ', 100% to 200% and down to 50%', async ({ page }) => {
       await open(page, FOLDED, TABLET);
       if (past !== null) {
+        await lengthen(page);
         await scrollDown(page, past);
         await scrollTo(page, { left: 300 });
       }
@@ -506,9 +573,9 @@ test.describe('zoom point (A6)', () => {
         const v = (point.y - before.top) / before.scale;
         await zoomTo(page, target, point);
         const after = await tableAt(page);
-        // A scroll cannot go below zero: there the table is at its start, and the point moves toward the frame's edge.
-        if (after.x > 0) near(after.left + u * after.scale, point.x, target + 'x, across', 2);
-        if (after.y > 0) near(after.top + v * after.scale, point.y, target + 'x, down', 2);
+        near(after.scale, target, 'the scale', 0.02);
+        near(after.x, kept(after.x, after.left + u * after.scale - point.x, after.maxX), target + 'x, across', 2);
+        near(after.y, kept(after.y, after.top + v * after.scale - point.y, after.maxY), target + 'x, down', 2);
       }
     });
   }
@@ -637,9 +704,19 @@ test.describe('keyboard up (A9)', () => {
     test('the caret line is between the headings and the cell bar at ' + at(size), async ({ page }) => {
       await fakeKeyboard(page);
       await open(page, OPEN, size);
-      await twice(page, '[data-cell="0:3"]');
-      await expect(page.locator('[data-cell="0:3"] .ProseMirror')).toBeFocused({ timeout: 20_000 });
+      await scrollDown(page);
+      // A cell 10 px under where the keyboard's top will be, so the keyboard covers it whole.
+      await page.evaluate((top) => {
+        document.querySelector<HTMLElement>('.v3-bk-wrap')!.scrollTop += document.querySelector('[data-cell="6:3"]')!.getBoundingClientRect().top - top;
+      }, size.height - height + 10);
+      await settle(page);
+      await twice(page, '[data-cell="6:3"]');
+      await expect(page.locator('[data-cell="6:3"] .ProseMirror')).toBeFocused({ timeout: 20_000 });
       await keyboard(page, height);
+      // The keyboard alone brings the line up: nothing is typed yet.
+      const opened = await caretRoom(page);
+      expect(opened.top, 'below the headings').toBeGreaterThanOrEqual(opened.head - 0.5);
+      expect(opened.bottom, 'above the cell bar').toBeLessThanOrEqual(opened.bar + 0.5);
       for (let i = 0; i < 12; i++) {
         await page.keyboard.type('line ' + i);
         await page.keyboard.press('Enter');

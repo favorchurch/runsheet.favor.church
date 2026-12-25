@@ -40,7 +40,8 @@ const gapBetween = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.c
  * from the whole table fitting the screen to 200%; the header, nav, tools and bottom bar are outside it and keep
  * their size. The table is scaled with CSS zoom, so its sticky header row and Activity column stay pinned at every
  * scale. The point under the fingers or the pointer stays under them. The header and Key roles are inside the same
- * scroller (issue 520): they are not scaled, and a pinch or Ctrl+scroll over them is left to the browser.
+ * scroller (issue 520): they are not scaled. Ctrl+scroll over them is the browser's; a pinch over them does nothing,
+ * since the scroller takes pans only.
  *
  * Scale and the pin live in the visit's store; the grid is the only thing that changes the table, so what the
  * pill asks for through the store is applied here too. onChange runs after the table's size or scroll changed.

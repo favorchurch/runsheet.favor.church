@@ -51,7 +51,7 @@ describe('one scroll in the Table view (issue 520, A1, reading order)', () => {
   });
 
   it('gives a pressed view button its focus back on the header of the view it opens', () => {
-    render(<Harness initial={{}} />);
+    render(<Harness />);
     // A planner's harness starts in the Table view.
     for (const name of ['Cards', 'Table']) {
       const button = viewButton(name);
@@ -67,6 +67,22 @@ describe('one scroll in the Table view (issue 520, A1, reading order)', () => {
     fireEvent.click(viewButton('Cards'));
     expect(viewButton('Cards')).toHaveAttribute('aria-pressed', 'true');
     expect(document.activeElement).toBe(document.body);
+  });
+
+  it('takes no focus later for a press on the view button already chosen', () => {
+    render(<Harness />);
+    const chosen = viewButton('Table');
+    expect(chosen).toHaveAttribute('aria-pressed', 'true');
+    act(() => chosen.focus());
+    // The second press changes no state at all, so nothing is drawn for it.
+    fireEvent.click(chosen);
+    fireEvent.click(chosen);
+    // Work goes on in the table: a cell opens, which draws the workspace again.
+    const duration = within(screen.getByRole('table', { name: 'Table grid' })).getByRole('textbox', { name: 'Duration, MC2' });
+    act(() => duration.focus());
+    fireEvent.doubleClick(duration.closest('td')!);
+    expect(duration.closest('td')).toHaveAttribute('data-editing');
+    expect(document.activeElement).toBe(duration);
   });
 
   it('keys no rule on a direct child of the Table view that is no longer there (A8)', () => {

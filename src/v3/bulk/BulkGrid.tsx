@@ -491,14 +491,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const box = wrap.getBoundingClientRect();
     const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
     const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
-    const header = wrap.querySelector('.v3-bk-grid thead th')?.getBoundingClientRect().bottom ?? box.top;
     const place = caretPlace();
     // A title or Duration box is its own line, and its cell's end still clears the edge below.
     const field = fieldLine();
     const by = caretScroll(
       cell.getBoundingClientRect(),
       place?.line ?? field,
-      { head: Math.max(header, stickyBottom(wrap)), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
+      // Where the headings stick. Until they do, they ride down the scroll with the line and never close on it.
+      { head: stickyBottom(wrap), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
       place?.lastLine ?? field !== null,
     );
     if (by) wrap.scrollTop += by;

@@ -90,6 +90,19 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     expect(screen.queryByRole('group', { name: 'Table tools' })).not.toBeInTheDocument();
   });
 
+  it('keeps the focus on a toggle as the header moves out of the table into compare and back (issue 520)', async () => {
+    setup({ layout: 'bulk' });
+    const toggle = async (name: string) => within(await toggles()).findByRole('button', { name });
+    const on = await toggle('Compare with ' + ELEVEN);
+    act(() => on.focus());
+    fireEvent.click(on);
+    const off = await toggle('Remove ' + ELEVEN + ' from compare');
+    expect(document.querySelector('.v3-bk-wrap')).toBeNull();
+    expect(document.activeElement).toBe(off);
+    fireEvent.click(off);
+    expect(await toggle('Compare with ' + ELEVEN)).toHaveFocus();
+  });
+
   it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
     const group = await toggles();
