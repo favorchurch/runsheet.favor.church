@@ -11,13 +11,19 @@ Runsheet Studio (`package.json` `2.0.0`) replaces the legacy single-page editor 
 | `/` | `src/app/(v3)/page.tsx` | Home (serving assignments, upcoming services you plan, recent changes) |
 | `/roster` | `src/app/(v3)/roster/page.tsx` | Volunteer calendar and accept/decline assignment responses |
 | `/services` | `src/app/(v3)/services/page.tsx` | Campus services list, New service / batch create, and Templates |
-| `/services/[channelId]` | `src/app/(v3)/services/[channelId]/page.tsx` | Unified service workspace (read-first while live, Timeline, Bulk edit, Activity editor, Version history) |
+| `/services/[channelId]` | `src/app/(v3)/services/[channelId]/page.tsx` | Unified service workspace (read-first while live, Cards view, Table view, Activity editor, Version history) |
 | `/runsheet` | `src/app/(v3)/runsheet/page.tsx` | Runsheet tab: opens the running service (or next/last service today) in the same workspace |
 | `/offline` | `src/app/(v3)/offline/page.tsx` | Offline fallback shell served by the service worker at `/v3-sw.js` (`src/app/v3-sw.js/route.ts`, source in `src/v3/offline/serviceWorkerSource.ts`) |
 | `/signin` | `src/app/signin/page.tsx` | Sign-in and Rock access-gate screen (`signedOut`, `failed`, `ineligible`) |
 | `/[channelId]` | `src/app/legacy-link/[channelId]/page.tsx` | Legacy link redirect to `/services/[channelId]` after `requireServerSession()`. The middleware rewrites one-part channel-id addresses here, because a root `[channelId]` route would catch every unknown one-part address. |
 | `/create` | `src/app/create/page.tsx` | Legacy runsheet create route (`RunsheetManager`) |
 | `/dev/v3/[render]` | `src/app/dev/v3/[render]/page.tsx` | Local-only fixture gallery for visual parity review (guarded) |
+
+### View buttons: Cards and Table
+
+The service workspace has two views, Cards and Table (`?view=bulk`), chosen with two buttons that show their names.
+
+**Exception: rule C3 of the stamped R7 design (issue 351).** The view buttons are hidden while a text cell is open under 900 px, and this stays. They are back as soon as the cell closes.
 
 `src/app/(v3)/layout.tsx` (`force-dynamic`) enforces `resolveV3Gate()` per request, redirects signed-out visitors to `/signin`, renders `SignInScreen` in place for `failed`/`ineligible` states, mounts `AppShell` (`src/v3/shell/AppShell.tsx`) with `RAIL_COOKIE` preference, and mounts `OfflineSupport` (`src/v3/offline/OfflineSupport.tsx`) scoped to the signed-in `personId`.
 
