@@ -200,6 +200,26 @@ describe('a row that fails part way', () => {
     expect(fakeRock.value(23, 'SONGITEMID')).toBe(before ?? '');
   });
 
+  it('puts a music row with no song picked back to "0" on a Version history restore, and it can be copied to again', async () => {
+    configureStore();
+    seed({ responseSong: '0' });
+    await copy(ELEVEN);
+    expect(fakeRock.value(23, 'SONGITEMID')).toBe('603');
+
+    const entries = await fetchChannelChangeLog(getV3StoreConfig()!, ELEVEN, { limit: 100 });
+    expect(entries).toContainEqual(expect.objectContaining({ itemId: 23, fieldKey: 'SONGITEMID', beforeValue: '0', afterValue: '603' }));
+
+    const loaded = await getServicePlan(ELEVEN);
+    if (!loaded.success) throw new Error(loaded.error);
+    const restore = planRestore(entries, 0, loaded.plan).writes.filter((write) => write.itemId === 23 && write.field === 'SONGITEMID');
+    expect(restore).toEqual([expect.objectContaining({ baseValue: '603', value: '0', restoring: true })]);
+    expect(await saveField(restore[0])).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value(23, 'SONGITEMID')).toBe('0');
+
+    expect((await copy(ELEVEN)).failures).toEqual([]);
+    expect(fakeRock.value(23, 'SONGITEMID')).toBe('603');
+  });
+
   it('records the earlier song id, and Version history restore brings it back', async () => {
     configureStore();
     await copy(ELEVEN, { replace: true });
