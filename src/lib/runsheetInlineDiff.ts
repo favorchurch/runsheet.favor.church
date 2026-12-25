@@ -1,6 +1,7 @@
 import { readRunsheetCellValue } from '@/constants/runsheetColumns';
 import { extractCellUrl, htmlToPlainText } from '@/lib/richText';
 import { matchRows } from '@/lib/runsheetMatch';
+import { classicTimes, setTimeText } from '@/v3/sections/read/classicTimes';
 import {
   formatDurationToHMS,
   formatMinutesToTimeWithSeconds,
@@ -50,36 +51,24 @@ function titleValue(row: RunsheetItemRow): string {
 
 type TimingEntry = { start: string; end: string; duration: string };
 
+/** A heading has no start or end of its own; its Duration cell holds its set time. */
 function buildTimingMap(rows: RunsheetItemRow[], startTime: string) {
-  const map = new Map<string, TimingEntry>();
-  let currentMinutes = parseTimeToMinutes(startTime || '08:00:00 AM');
+  const startMinutes = parseTimeToMinutes(startTime || '08:00:00 AM');
   const rowsToDisplay = visibleRows(rows);
-
-  let index = 0;
-  while (index < rowsToDisplay.length) {
-    const start = formatMinutesToTimeWithSeconds(currentMinutes);
-    const duration = Number(rowsToDisplay[index].duration) || 0;
-
-    if (duration > 0) {
-      currentMinutes += duration;
-      const end = formatMinutesToTimeWithSeconds(currentMinutes);
-      const formattedDuration = formatDurationToHMS(duration);
-      map.set(rowIdentity(rowsToDisplay[index]), { start, end, duration: formattedDuration });
-      index++;
-
-      while (index < rowsToDisplay.length && (Number(rowsToDisplay[index].duration) || 0) === 0) {
-        map.set(rowIdentity(rowsToDisplay[index]), { start, end, duration: '' });
-        index++;
-      }
-    } else {
-      while (index < rowsToDisplay.length && (Number(rowsToDisplay[index].duration) || 0) === 0) {
-        map.set(rowIdentity(rowsToDisplay[index]), { start, end: start, duration: '' });
-        index++;
-      }
-    }
-  }
-
-  return map;
+  const times = classicTimes(rowsToDisplay, startMinutes).rows;
+  return new Map<string, TimingEntry>(
+    rowsToDisplay.map((row, index) => {
+      const own = times[index];
+      const entry = own.section
+        ? { start: '', end: '', duration: setTimeText(own.section, startMinutes) }
+        : {
+            start: formatMinutesToTimeWithSeconds(own.startMinutes),
+            end: formatMinutesToTimeWithSeconds(own.endMinutes),
+            duration: own.duration > 0 ? formatDurationToHMS(own.duration) : '',
+          };
+      return [rowIdentity(row), entry];
+    }),
+  );
 }
 
 /**

@@ -6,6 +6,7 @@ import {
   runsheetHomeCampus,
 } from '@/lib/runsheetChannelAccess';
 import type { GlobalEventOccurrence } from '@/lib/v3/global';
+import { SECTION_FIELD_KEY, parseSection, walkRows } from '@/lib/v3/plan/sections';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { listGlobalEvents } from '@/server-actions/v3/global/listGlobalEvents';
@@ -55,8 +56,10 @@ async function runsheetFacts(event: GlobalEventOccurrence): Promise<Pick<GlobalE
     const details = await rockGetRunsheetDetails(event.runsheetId);
     if (!details.success || !details.data) return {};
     const items = details.data.items.filter((item) => !item.isDeleted && !(item.title && item.title.startsWith('Roster:')));
-    const minutes = items.reduce((sum, item) => sum + (Number.isFinite(item.duration) && item.duration > 0 ? item.duration : 0), 0);
-    return { activityCount: items.length, plannedEnd: plannedEndInstant(event.manilaDate, event.manilaTime24, minutes) };
+    const rows = items.map((item) => ({ durationMinutes: item.duration, section: parseSection(item.attributeValues?.[SECTION_FIELD_KEY]) }));
+    // Walked from 0: minutes after the event's start.
+    const minutes = walkRows(rows, 0).plannedEndMinutes;
+    return { activityCount: rows.filter((row) => !row.section).length, plannedEnd: plannedEndInstant(event.manilaDate, event.manilaTime24, minutes) };
   } catch {
     return {};
   }

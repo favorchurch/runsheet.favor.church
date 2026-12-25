@@ -84,7 +84,7 @@ export async function readTemplateAttributes(rock: TemplateRock): Promise<Templa
   });
 }
 
-async function resolveFieldTypeId(rock: TemplateRock, fieldTypeClass: string): Promise<number> {
+export async function resolveFieldTypeId(rock: TemplateRock, fieldTypeClass: string): Promise<number> {
   const rows = asArray<{ Id: number }>(
     await rock.get('/FieldTypes', { $filter: `Class eq '${fieldTypeClass}'`, $select: 'Id' }),
   );

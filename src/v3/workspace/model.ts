@@ -160,11 +160,10 @@ export function rosterLink(roles: readonly Pick<PlanKeyRole, 'state'>[]): Roster
 /** Re-walks planned times after a local structural change (move, add, delete, restore). */
 export function retime(activities: readonly PlanActivity[], serviceStartMinutes: number): PlanActivity[] {
   const times = computePlannedTimes(activities, serviceStartMinutes);
-  return activities.map((activity, index) => ({
-    ...activity,
-    plannedStartMinutes: times[index].plannedStartMinutes,
-    plannedEndMinutes: times[index].plannedEndMinutes,
-  }));
+  return activities.map(({ liveEndMinutes: _stale, ...activity }, index) => {
+    const { id: _id, ...own } = times[index];
+    return { ...activity, ...own };
+  });
 }
 
 /** Swaps an activity with its neighbour; unchanged when it is already at that end. */

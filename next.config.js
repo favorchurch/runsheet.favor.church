@@ -38,6 +38,7 @@ const nextConfig = {
     // Next matches these keys unanchored, so '/runsheet' also adds the fonts to /api/runsheet-notes*.
     // No glob can match /runsheet without matching inside those routes; the cost is bundle size only.
     '/runsheet': PDF_EXPORT_TRACE_INCLUDES,
+    '/dev/v3/**/*': PDF_EXPORT_TRACE_INCLUDES,
   },
   experimental: {
     // A tab revisited within 2 minutes renders from the client router cache. Own edits
