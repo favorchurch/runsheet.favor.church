@@ -629,6 +629,8 @@ describe('a co-editor', () => {
     };
     expect(await apply(selected, [DELETE])).toMatchObject([{ status: 'left', reason: 'Bea Cruz is editing this in 4PM. Not applied.' }]);
     expect(fakeRock.items.has(104)).toBe(true);
+    // Refused before the way back, so no revision for a delete that never ran.
+    expect(store.appended).toEqual([]);
   });
 
   it('stops a delete when the activity changed since the sheet read it', async () => {
