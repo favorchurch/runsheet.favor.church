@@ -35,7 +35,7 @@ export default function HeadingEdit() {
     if (!row || !cell) return false;
     // Counted a tick after the click, when the editor has had time to answer it.
     if (clicked) {
-      setInputs(row.querySelectorAll('input, textarea, [contenteditable="true"]').length);
+      setInputs(row.parentElement!.querySelectorAll('input, textarea, [contenteditable="true"]').length);
       return true;
     }
     cell.click();
@@ -50,7 +50,7 @@ export default function HeadingEdit() {
       note={
         inputs === null ? null : (
           <p data-testid="fixture-note" className="mb-2 rounded-md border border-pink-600 px-2 py-1 text-xs font-semibold text-slate-800">
-            Test note: the outlined duration cell of Fast Songs was clicked. Inputs opened in its row: {inputs}.
+            Test note: the outlined duration cell of Fast Songs was clicked. Inputs opened in the table: {inputs}.
           </p>
         )
       }

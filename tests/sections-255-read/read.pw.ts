@@ -74,6 +74,15 @@ for (const id of ['S255-classic-compare', 'S255-classic-compare-full']) {
   }
 }
 
+test('S255-classic-compare-full: the frame grows with its list, so the page scrolls instead', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, 'S255-classic-compare-full');
+  await expect(page.locator('[data-section]')).toHaveCount(5);
+  const list = page.getByTestId('classic-fixture').locator('.flex-1.overflow-auto');
+  expect(await list.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(0);
+  expect(await page.evaluate(() => document.documentElement.scrollHeight)).toBeGreaterThan(900);
+});
+
 for (const id of ['S255-classic-diff', 'S255-classic-live', 'S255-classic-heading-edit']) {
   for (const [width, height] of WIDTHS) {
     test(`${id} at ${width} does not scroll sideways`, async ({ page }) => {

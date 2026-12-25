@@ -13,7 +13,7 @@ export function setUpState(page: Page, id: string, width: number): Locator | und
     case 'S255-classic-live':
       return page.locator('[data-progress="current"]').filter({ visible: true }).first();
     case 'S255-classic-heading-edit':
-      return width < 768 ? page.getByText('Section heading · Ends 9:15 AM') : page.getByTestId('fixture-note');
+      return width < 768 ? page.getByText('Section heading · Ends 9:15 AM') : page.getByTestId('fixture-note').filter({ hasText: 'Inputs opened in the table: 0.' });
     default:
       return undefined;
   }

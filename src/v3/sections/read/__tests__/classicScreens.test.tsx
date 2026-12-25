@@ -26,7 +26,7 @@ jest.mock('@/server-actions/rockSaveRunsheetItemsFromTable');
 /** Runsheet 255: the Classic fixture screens draw their made-up rows and call no server action. */
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { STORAGE_KEY_VIEW_MODE } from '@/lib/userPreferences';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
@@ -40,6 +40,9 @@ beforeEach(() => {
   window.localStorage.clear();
   window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'grid');
 });
+
+/** A screen that clicks for itself does so on a 100 ms timer, after its first render of the whole editor. */
+const SLOW = { timeout: 10_000 };
 
 const headings = () =>
   Array.from(document.querySelectorAll('tbody tr[data-section]')).map(
@@ -95,7 +98,11 @@ describe('runsheet 255: Classic fixture screens', () => {
     await waitFor(() => expect(screen.getAllByText('9AM')).not.toHaveLength(0));
     const list = document.querySelector('[data-testid="classic-fixture"] .flex-1.overflow-auto')!;
     expect(list.querySelectorAll('[data-section]')).toHaveLength(5);
-    expect(getComputedStyle(list).overflow).toBe('visible');
+    const style = (element: Element) => getComputedStyle(element);
+    expect([style(list).overflow, style(list).flex]).toEqual(['visible', '0 0 auto']);
+    const overlay = document.querySelector('[data-testid="classic-fixture"] .fixed.inset-0')!;
+    expect(style(overlay).position).toBe('static');
+    expect([style(overlay.firstElementChild!).height, style(overlay.firstElementChild!).overflow]).toEqual(['auto', 'visible']);
     expect(rockGetRunsheetDetailsBatch).not.toHaveBeenCalled();
     view.unmount();
     expect(document.head.innerHTML + document.body.innerHTML).not.toContain('overflow: visible');
@@ -104,7 +111,7 @@ describe('runsheet 255: Classic fixture screens', () => {
   it('SectionsDiff opens the diff by itself, with one set time changed, and calls no server action', async () => {
     const { default: Screen } = await import('../screens/SectionsDiff');
     render(<Screen />);
-    const diff = await screen.findByTestId('inline-service-diff-container');
+    const diff = await screen.findByTestId('inline-service-diff-container', {}, SLOW);
     const changed = Array.from(diff.querySelectorAll<HTMLTableRowElement>('tbody tr[data-section]')).map((tr) => [
       tr.cells[2].textContent,
       tr.cells[1].textContent,
@@ -141,19 +148,28 @@ describe('runsheet 255: Classic fixture screens', () => {
   });
 
   it('HeadingEdit clicks the duration cell of the table, which opens no input', async () => {
+    const clicks: Element[] = [];
+    const record = (event: Event) => clicks.push(event.target as Element);
+    document.addEventListener('click', record, true);
     const { default: Screen } = await import('../screens/HeadingEdit');
     render(<Screen />);
-    expect(await screen.findByTestId('fixture-note')).toHaveTextContent('Inputs opened in its row: 0.');
+    expect(await screen.findByTestId('fixture-note', {}, SLOW)).toHaveTextContent('Inputs opened in the table: 0.');
+    document.removeEventListener('click', record, true);
     const outlined = Array.from(document.querySelectorAll<HTMLElement>('tbody td')).filter((td) => td.style.outline);
     expect(outlined.map((td) => [td.dataset.testid, td.textContent])).toEqual([['section-set-time', 'Ends 9:15 AM']]);
+    expect(clicks).toEqual(outlined);
+    expect(document.querySelector('tbody input, tbody textarea')).toBeNull();
     expect(screen.queryByText(/Edit Card #/)).toBeNull();
+    // The same click on a song's duration does open one, so none here means the heading refused it.
+    fireEvent.click(document.querySelector('tbody td[title="Click to edit duration"]')!);
+    expect(document.querySelector('tbody input')).not.toBeNull();
   });
 
   it('HeadingEdit opens the card editor of Fast Songs on a phone', async () => {
     window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'cards');
     const { default: Screen } = await import('../screens/HeadingEdit');
     render(<Screen />);
-    expect(await screen.findByText('Section heading · Ends 9:15 AM')).toBeInTheDocument();
+    expect(await screen.findByText('Section heading · Ends 9:15 AM', {}, SLOW)).toBeInTheDocument();
     expect(screen.queryByText('Segment Duration (HH:MM:SS)')).toBeNull();
     expect(screen.queryByTestId('fixture-note')).toBeNull();
   });
@@ -166,6 +182,6 @@ describe('runsheet 255: Classic fixture screens', () => {
     await new Promise((resolve) => setTimeout(resolve, 400));
     expect(screen.queryByText(/Edit Card #/)).toBeNull();
     window.history.replaceState({ __NA: true }, '');
-    expect(await screen.findByText(/Edit Card #/)).toBeInTheDocument();
+    expect(await screen.findByText(/Edit Card #/, {}, SLOW)).toBeInTheDocument();
   });
 });
