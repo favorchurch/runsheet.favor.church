@@ -102,15 +102,16 @@ export async function restoreAppliedDeletes(input: Input): Promise<RestoreApplie
 
   const newIds = new Map(Object.entries(found.back).map(([oldId, newId]) => [Number(oldId), newId]));
   const failed: Array<{ title: string; error: string }> = [];
-  let restored = 0;
+  const came: string[] = [];
   for (const item of found.gone) {
+    const title = htmlToPlainText(item.snapshot.title);
     const { afterItemId } = item.snapshot;
     const made = await remake(found.ctx, item, afterItemId === null ? null : (newIds.get(afterItemId) ?? afterItemId));
-    if ('error' in made) failed.push({ title: htmlToPlainText(item.snapshot.title), error: made.error });
+    if ('error' in made) failed.push({ title, error: made.error });
     else {
-      restored += 1;
+      came.push(title);
       newIds.set(item.itemId, made.itemId);
     }
   }
-  return { success: true, restored, failed };
+  return { success: true, restored: came.length, came, failed };
 }

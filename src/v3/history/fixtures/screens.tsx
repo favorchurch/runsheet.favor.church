@@ -1,7 +1,7 @@
 'use client';
 
 import { ClockIcon } from '@heroicons/react/24/outline';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { AppShell } from '@/v3/shell/AppShell';
 import '@/v3/shell/shell.css';
 import type { MenuItem } from '@/v3/ui';
@@ -9,15 +9,16 @@ import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePlan } from '@/v3/workspace/fixtures/data';
 import '@/v3/workspace/workspace.css';
 import { VersionHistory } from '../VersionHistory';
-import { HISTORY_NOW, HISTORY_TIME_ZONE, RAW_HISTORY_ENTRIES, fixtureHistoryClient } from './data';
+import type { HistoryClient } from '../types';
+import { HISTORY_NOW, HISTORY_TIME_ZONE, RAW_HISTORY_ENTRIES, fixtureHistoryClient, resultHistoryClient } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
 /** D10 and M40 "Version history": the planner's workspace with the history dialog open. */
-export function D10VersionHistory({ raw = false }: { raw?: boolean } = {}) {
+export function D10VersionHistory({ raw = false, history }: { raw?: boolean; history?: HistoryClient } = {}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const client = useMemo(() => fixtureHistoryClient(raw ? RAW_HISTORY_ENTRIES : undefined), [raw]);
+  const client = useMemo(() => history ?? fixtureHistoryClient(raw ? RAW_HISTORY_ENTRIES : undefined), [raw, history]);
   const [open, setOpen] = useState(true);
   const [seen, setSeen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
@@ -54,4 +55,51 @@ export function D10VersionHistory({ raw = false }: { raw?: boolean } = {}) {
 /** Runsheet#357: entries stored with database keys and HTML, shown readably. */
 export function D10RawHistory() {
   return <D10VersionHistory raw />;
+}
+
+/**
+ * Restores the oldest version by pressing the sheet's own two buttons, and marks the page
+ * (`data-history-ready`) once the result shows.
+ */
+function useRestoreOldest() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const buttons = () => Array.from(document.querySelectorAll<HTMLButtonElement>('button'));
+    let asked = false;
+    let confirmed = false;
+    const timer = setInterval(() => {
+      if (!asked) {
+        const oldest = buttons().filter((b) => b.textContent?.startsWith('Restore the version from')).pop();
+        oldest?.click();
+        asked = Boolean(oldest);
+      } else if (!confirmed) {
+        const confirm = buttons().find((b) => b.textContent === 'Restore version' && !b.disabled);
+        confirm?.click();
+        confirmed = Boolean(confirm);
+      } else if (document.querySelector('[aria-label="Restore result"] p')) {
+        root.setAttribute('data-history-ready', '');
+        clearInterval(timer);
+      }
+    }, 50);
+    return () => {
+      clearInterval(timer);
+      root.removeAttribute('data-history-ready');
+    };
+  }, []);
+}
+
+function RestoreResultRender({ result }: { result: 'partly' | 'stopped' }) {
+  const history = useMemo(() => resultHistoryClient(result), [result]);
+  useRestoreOldest();
+  return <D10VersionHistory history={history} />;
+}
+
+/** The result of a restore with one refused field, one changed by someone else and two activities back. */
+export function D10PartlyRestored() {
+  return <RestoreResultRender result="partly" />;
+}
+
+/** The result of a restore that stopped early. */
+export function D10StoppedRestore() {
+  return <RestoreResultRender result="stopped" />;
 }

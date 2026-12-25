@@ -1,5 +1,6 @@
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { ACT } from '@/v3/workspace/fixtures/data';
+import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { HistoryClient } from '../types';
 
 /** 8:00 AM on Sun 13 Dec in Manila: the clock the D10 and M40 renders read their times against. */
@@ -52,6 +53,40 @@ export const RAW_HISTORY_ENTRIES: V3ChangeLogEntry[] = [
   entry(6, '2026-12-12T23:30:00.000Z', 'Mara Santos', ACT.sermon, 'ACTIVITYTITLE', 'Updated ACTIVITYTITLE on "Sermon"', '<p>Sermon</p>', '<p>The Sermon</p>'),
   ...HISTORY_ENTRIES.slice(2),
 ];
+
+const DELETED = [
+  { id: 9001, title: 'Offering' },
+  { id: 9002, title: 'Ministry spotlight: the Hospitality team welcomes first-time guests and shares how to join the Sunday crew' },
+];
+
+/** An apply that deleted two activities, then the newest three versions above: what the result renders restore. */
+const APPLIED_ENTRIES: V3ChangeLogEntry[] = [
+  ...HISTORY_ENTRIES.slice(0, 3),
+  ...DELETED.map(({ id, title }) => entry(2, '2026-12-11T09:00:00.000Z', 'Mara Santos', id, 'activity', `Deleted activity "${title}"`, title)),
+  entry(1, '2026-12-11T09:00:00.000Z', 'Mara Santos', null, APPLY_POINT_FIELD_KEY, 'Before changes from the 9 AM service'),
+];
+
+/**
+ * The history behind D10-partly and D10-stopped, one answer per field write in turn. Partly: one
+ * saved, one changed by someone else, one refused. Stopped: one saved, then no answer.
+ */
+export function resultHistoryClient(result: 'partly' | 'stopped'): HistoryClient {
+  const saving = fixtureHistoryClient(APPLIED_ENTRIES);
+  let writes = 0;
+  return {
+    ...saving,
+    saveField: async (input) => {
+      const write = writes++;
+      if (write === 0) return saving.saveField(input);
+      if (result === 'stopped') throw new Error('No answer.');
+      return write === 1
+        ? { status: 'conflict', itemId: input.itemId, field: input.field, theirs: '', by: null }
+        : { status: 'failed', reason: 'rejected', error: 'Refused.' };
+    },
+    previewAppliedDeletes: async () => ({ success: true, comingBack: DELETED.map((d) => d.id), back: {} }),
+    restoreAppliedDeletes: async () => ({ success: true, restored: DELETED.length, came: DELETED.map((d) => d.title), failed: [] }),
+  };
+}
 
 /** In-memory history: the log above, and every restore write succeeds. Nothing leaves the browser. */
 export function fixtureHistoryClient(entries: V3ChangeLogEntry[] = HISTORY_ENTRIES): HistoryClient {

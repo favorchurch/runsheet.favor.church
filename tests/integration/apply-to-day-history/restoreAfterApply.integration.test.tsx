@@ -106,7 +106,7 @@ describe('restoring the version from before an apply', () => {
     expect(confirm).not.toHaveTextContent('moved or deleted activities');
 
     fireEvent.click(within(confirm).getByRole('button', { name: 'Restore version' }));
-    expect(await screen.findByText(/Restored the version from .* 1 deleted activity came back\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Restored the version from .* 1 deleted activity came back: “Offering”\./)).toBeInTheDocument();
     expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
     expect(fakeRock.value(101, 'AUDIO')).toBe('<p>Mics on</p>');
     expect(fakeRock.value(102, 'ACTIVITYTITLE')).toBe('<p>Worship</p>');

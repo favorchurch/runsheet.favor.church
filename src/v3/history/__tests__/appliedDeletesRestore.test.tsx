@@ -40,7 +40,7 @@ const ONE: PreviewAppliedDeletesResult = { success: true, comingBack: [GONE], ba
 function setup({
   entries = [CHANGED, DELETED, POINT],
   preview = async () => ONE,
-  restore = async () => ({ success: true, restored: 1, failed: [] }),
+  restore = async () => ({ success: true, restored: 1, came: ['Offering'], failed: [] }),
   saveField = async (input: SaveFieldInput): Promise<SaveFieldResult> => ({
     status: 'saved',
     itemId: input.itemId,
@@ -148,61 +148,61 @@ describe('restoring with deleted activities', () => {
   it('writes the fields, then recreates, and says both', async () => {
     const { client, onRestored } = setup();
     await press();
-    expect(await screen.findByText(/1 deleted activity came back. It is saved as a new version on top./)).toBeInTheDocument();
+    expect(await screen.findByText(/1 deleted activity came back: “Offering”. It is saved as a new version on top./)).toBeInTheDocument();
     expect(client.saveField).toHaveBeenCalledTimes(1);
     expect(client.restoreAppliedDeletes).toHaveBeenCalledWith(plan.channelId, 1);
     expect(onRestored).toHaveBeenCalled();
   });
 
+  const result = () => screen.getByRole('status', { name: 'Restore result' });
+  const listed = (title: string) => within(within(result()).getByRole('list', { name: title })).getAllByRole('listitem').map((li) => li.textContent);
+
   it('says what came back and what did not', async () => {
     const { onRestored } = setup({
       preview: async () => ({ success: true, comingBack: [GONE, 9002], back: {} }),
-      restore: async () => ({ success: true, restored: 1, failed: [{ title: 'Sermon', error: 'Rock could not be reached.' }] }),
+      restore: async () => ({ success: true, restored: 1, came: ['Offering'], failed: [{ title: 'Sermon', error: 'Rock could not be reached.' }] }),
     });
     await press();
-    expect(
-      await screen.findByText('1 of 1 field was restored. 1 deleted activity came back. “Sermon” did not come back: Rock could not be reached.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('1 of 1 field was restored.')).toBeInTheDocument();
+    expect(listed('Came back')).toEqual(['“Offering”']);
+    expect(listed('Did not come back')).toEqual(['“Sermon”: Rock could not be reached.']);
     expect(onRestored).toHaveBeenCalled();
   });
 
   it.each([
-    ['no answer', async (): Promise<RestoreAppliedDeletesResult> => Promise.reject(new Error('offline')), 'Could not confirm that 1 deleted activity came back.'],
-    ['a refusal', async (): Promise<RestoreAppliedDeletesResult> => ({ success: false, error: 'No access.' }), '1 deleted activity did not come back: No access.'],
-  ])('reports %s and reloads', async (_label, restore, message) => {
+    ['no answer', async (): Promise<RestoreAppliedDeletesResult> => Promise.reject(new Error('offline')), 'May not have come back. Restore this version again to check: no second copy is made', '“Offering”'],
+    ['a refusal', async (): Promise<RestoreAppliedDeletesResult> => ({ success: false, error: 'No access.' }), 'Did not come back', '“Offering”: No access.'],
+  ])('reports %s and reloads', async (_label, restore, title, item) => {
     const { onRestored } = setup({ entries: [DELETED, POINT], restore });
     await press();
-    expect(await screen.findByText((text) => text.startsWith(message))).toBeInTheDocument();
+    await waitFor(() => expect(listed(title)).toEqual([item]));
     expect(onRestored).toHaveBeenCalled();
   });
 
   const conflict = async (): Promise<SaveFieldResult> => ({ status: 'conflict', itemId: ACT.sermon, field: 'DURATION', theirs: '50', by: null });
+  const CHANGED_AGAIN = 'Changed again while restoring and left as it is';
 
   it('still recreates when a field changed again, and says both', async () => {
     const { client } = setup({ saveField: conflict });
     await press();
-    expect(
-      await screen.findByText('Restored 0 of 1 fields. 1 changed again while restoring and were left as they are. 1 deleted activity came back.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('0 of 1 field was restored.')).toBeInTheDocument();
+    expect(listed(CHANGED_AGAIN)).toEqual(['Duration on “Sermon”']);
+    expect(listed('Came back')).toEqual(['“Offering”']);
     expect(client.restoreAppliedDeletes).toHaveBeenCalledWith(plan.channelId, 1);
   });
 
   it('says a field changed again and an activity did not come back', async () => {
-    setup({ saveField: conflict, restore: async () => ({ success: true, restored: 0, failed: [{ title: 'Offering', error: 'Rock could not be reached.' }] }) });
+    setup({ saveField: conflict, restore: async () => ({ success: true, restored: 0, came: [], failed: [{ title: 'Offering', error: 'Rock could not be reached.' }] }) });
     await press();
-    expect(
-      await screen.findByText(
-        '0 of 1 field was restored. 1 changed again while restoring and were left as they are. “Offering” did not come back: Rock could not be reached.',
-      ),
-    ).toBeInTheDocument();
+    await waitFor(() => expect(listed('Did not come back')).toEqual(['“Offering”: Rock could not be reached.']));
+    expect(listed(CHANGED_AGAIN)).toEqual(['Duration on “Sermon”']);
   });
 
-  it('does not try the activities after a field write failed, and says they did not come back', async () => {
+  it('does not try the activities after edit access is gone, and names them', async () => {
     const { client } = setup({ saveField: async () => ({ status: 'failed', reason: 'unauthorized', error: 'No access.' }) });
     await press();
-    expect(
-      await screen.findByText('Restore stopped: No access. 0 of 1 field was restored. Nothing else changed. 1 deleted activity did not come back.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('Restore stopped: You no longer have edit access. 0 of 1 field was restored.')).toBeInTheDocument();
+    expect(listed('Deleted activities not tried')).toEqual(['“Offering”']);
     expect(client.restoreAppliedDeletes).not.toHaveBeenCalled();
   });
 });
