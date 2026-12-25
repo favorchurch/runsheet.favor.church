@@ -20,7 +20,7 @@ configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 
 const PLAN = fixturePlan({ canEdit: true });
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const box = (name: string) => within(grid()).getByRole('textbox', { name });
 const cellOf = (el: HTMLElement) => el.closest('td, th') as HTMLElement;
 const detail = (title: string) => cellOf(box('Detail, ' + title));

@@ -405,6 +405,9 @@ export function ServiceWorkspace(props: ServiceWorkspaceProps) {
   );
 }
 
+/** What a control is called, to find it again on a header drawn anew: its words, else its spoken name. */
+const controlName = (el: Element) => el.textContent?.trim() || el.getAttribute('aria-label') || null;
+
 function WorkspaceView(props: ServiceWorkspaceProps) {
   const { plan, actions, songs, renderEditor, initial, live } = props;
   const online = useOnline();
@@ -899,6 +902,25 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
+
+  // Issue 520: the Table view draws the header inside the table's scroller, so moving to or from it (a view button, a
+  // compare toggle) mounts the header anew. A control of the header that had the focus gets it back on the new one.
+  const inGrid = bulk && !comparing && !(viewer && rows.length === 0);
+  const wasInGrid = useRef(inGrid);
+  const heldControl = useRef<string | null>(null);
+  // Read while rendering: the old header is still on screen, and is gone by the time an effect runs.
+  if (wasInGrid.current !== inGrid) {
+    const active = document.activeElement;
+    heldControl.current = active && headerRef.current?.contains(active) ? controlName(active) : null;
+  }
+  useLayoutEffect(() => {
+    if (wasInGrid.current === inGrid) return;
+    wasInGrid.current = inGrid;
+    const name = heldControl.current;
+    if (name === null || document.activeElement !== document.body) return;
+    const controls = headerRef.current?.querySelectorAll<HTMLElement>('button, a[href]') ?? [];
+    Array.from(controls).find((el) => controlName(el) === name)?.focus({ preventScroll: true });
+  });
 
   // T21: Edit is one tap with no dialog; the timeline keeps its shape and the reader's place, and
   // focus stays on the same spot, now Finish editing.
@@ -1536,13 +1558,20 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
   // #305: a viewer on an empty runsheet gets the empty state below, not an empty table.
   if (bulk && props.renderBulk && !(viewer && rows.length === 0)) {
+    const lead = {
+      header,
+      below: (
+        <>
+          <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
+          {changes ? <ChangeBar changes={changes} /> : null}
+        </>
+      ),
+    };
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
-        {header}
-        <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
-        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
-        {changes ? <ChangeBar changes={changes} /> : null}
-        <BulkGridContext.Provider value={gridContext}>
+        {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
+            above the table, so they scroll away with it. */}
+        <BulkGridContext.Provider value={{ ...gridContext, lead }}>
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />
@@ -1559,7 +1588,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {readingRow}
         {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
         <div className="v3-svc-body v3-ws-body">
-          <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <section className="v3-tl v3-ws-tl" aria-label="Cards">
           <div className="v3-ws-inline">
             <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
@@ -1744,7 +1773,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {header}
       {readingRow}
       <div className="v3-svc-body v3-ws-body">
-        <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+        <section className="v3-tl v3-ws-tl" aria-label="Cards">
           <div className="v3-ws-inline">
             <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (

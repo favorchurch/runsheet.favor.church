@@ -13,7 +13,7 @@ jest.mock('@/v3/editor/styles', () => ({}));
 
 const entry = (state: FieldEntry['state']) => ({ state }) as FieldEntry;
 const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 /** jsdom has no PointerEvent: a pointer event of the given type, as a browser sends it. */
 const pointer = (target: Element, type: 'pointerdown' | 'pointerup', pointerType: string) => {
@@ -117,9 +117,11 @@ describe('C9 the cell bar in the grid', () => {
     expect(frame()).not.toHaveAttribute('data-kb');
   });
 
-  it('hides the tab bar and the View button while the keyboard is up, and the header on a short screen', () => {
+  it('hides the tab bar and the View button while the keyboard is up, and nothing above the table (issue 520)', () => {
     const css = fs.readFileSync(path.join(__dirname, '../../bulk/bulk.css'), 'utf8');
-    expect(css).toMatch(/\.v3-shell:has\(\.v3-bk\[data-kb\]\) \.v3-tabbar,\s*\.v3 \.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) \.v3-ws-fab,\s*\.v3 \.v3-ws-bulk\[data-landscape\]:has\(\.v3-bk\[data-kb\]\) > \.v3-ws-top \{\s*display: none;/);
+    expect(css).toMatch(/\.v3-shell:has\(\.v3-bk\[data-kb\]\) \.v3-tabbar,\s*\.v3 \.v3-ws-bulk:has\(\.v3-bk\[data-kb\]\) \.v3-ws-fab \{\s*display: none;/);
+    // The header scrolls with the table: hiding it under the keyboard would move the table by its height.
+    expect(css).not.toMatch(/\[data-kb\][^{}]*(\.v3-ws-top|\.v3-bk-lead)/);
     expect(css).toMatch(/\.v3-cb \{[^}]*height: var\(--row-quiet\);/);
   });
 

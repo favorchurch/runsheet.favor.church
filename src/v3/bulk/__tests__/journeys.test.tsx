@@ -15,7 +15,7 @@ import { Harness, MANILA, UPCOMING, clearMedia, mockMedia, never } from '../__fi
 
 jest.mock('@/v3/editor/styles', () => ({}));
 
-const grid = () => screen.queryByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.queryByRole('table', { name: 'Table grid' });
 const cell = (name: string) => within(grid()!).getByRole('textbox', { name });
 const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
 const chip = () => document.querySelector('.v3-svc-tools .v3-sync');
@@ -65,12 +65,12 @@ it('J11 and J12: switching to Timeline while saving keeps the change, which then
   );
   render(<Harness schedule={MANILA} editing save={save} initial={{ layout: 'bulk', edits: AUDIO_EDIT }} />);
   await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ itemId: 7, field: 'AUDIO', value: '<p>Handheld 2, lectern mic muted</p>' })));
-  fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
   expect(grid()).toBeNull();
   expect(chip()).toHaveTextContent('Saving');
   await act(async () => release());
   await waitFor(() => expect(chip()).toHaveTextContent('Saved'));
-  fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
   expect(cell('Audio, MC1')).toHaveTextContent('Handheld 2, lectern mic muted');
   expect(cell('Audio, MC1').closest('td')).not.toHaveClass('v3-bk-pend');
 });

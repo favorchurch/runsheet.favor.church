@@ -51,6 +51,17 @@ describe('zoom model (issue 351 Z1, Z5)', () => {
     expect(scrollAfterZoom(40, 0, 2, 1)).toBe(20);
   });
 
+  it('keeps the point of the table under the pointer with a block above the table that does not scale (issue 520)', () => {
+    // 200 of header above; 500 scrolled and 100 down the frame is 400 into the table, which is 800 into it at twice the size.
+    expect(scrollAfterZoom(500, 100, 1, 2, 200)).toBe(900);
+    expect(scrollAfterZoom(900, 100, 2, 1, 200)).toBe(500);
+    // The block itself changes height with the scale (the position bar): the table is found where it starts now.
+    expect(scrollAfterZoom(500, 100, 1, 2, 200, 193)).toBe(893);
+    // Without a block it is the plain arithmetic.
+    expect(scrollAfterZoom(500, 100, 1, 2, 0)).toBe(scrollAfterZoom(500, 100, 1, 2));
+    expect(scrollAfterZoom(500, 100, 1, 2)).toBe(1100);
+  });
+
   it('puts Activity away only with the pin off and its width scrolled past', () => {
     expect(activityAway(true, 900, 220)).toBe(false);
     expect(activityAway(false, 0, 220)).toBe(false);

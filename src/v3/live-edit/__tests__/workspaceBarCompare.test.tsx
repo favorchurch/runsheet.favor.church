@@ -35,37 +35,37 @@ function set(active: boolean): CompareSet {
 describe('WorkspaceBar compare toggles (issue 303, Rico compare R4)', () => {
   const base = { state: 'edit' as const, layout: 'timeline' as const, onEdit: () => undefined, onFinish: () => undefined };
 
-  it('leads with "10AM with" and a toggle per service, then Timeline and Bulk edit as icons; there is no Compare button', () => {
+  it('leads with "10AM with" and a toggle per service, then the Cards and Table buttons; there is no Compare button', () => {
     const onLayoutChange = jest.fn();
     const compare = set(false);
     render(<WorkspaceBar {...base} onLayoutChange={onLayoutChange} compare={compare} />);
     const toggles = screen.getByRole('group', { name: 'Services on the same day' });
     expect(toggles).toHaveTextContent(/^10AM with4PM$/);
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    expect(within(layout).getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['Timeline', 'Bulk edit']);
-    expect(within(layout).getByRole('button', { name: 'Timeline' })).toHaveAttribute('aria-pressed', 'true');
+    const layout = screen.getByRole('group', { name: 'View' });
+    expect(within(layout).getAllByRole('button').map((b) => b.textContent)).toEqual(['Cards', 'Table']);
+    expect(within(layout).getByRole('button', { name: 'Cards' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.queryByRole('button', { name: 'Compare' })).not.toBeInTheDocument();
 
     fireEvent.click(within(toggles).getByRole('button', { name: 'Compare with MNL Crowne · 4:00 PM · today' }));
     expect(compare.toggle).toHaveBeenCalledWith(2);
-    fireEvent.click(within(layout).getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(within(layout).getByRole('button', { name: 'Table' }));
     expect(onLayoutChange).toHaveBeenCalledWith('bulk');
     expect(compare.clear).not.toHaveBeenCalled();
   });
 
-  it('while comparing presses neither layout icon, and a layout icon leaves compare', () => {
+  it('while comparing presses neither view button, and a view button leaves compare', () => {
     const onLayoutChange = jest.fn();
     const compare = set(true);
     render(<WorkspaceBar {...base} onLayoutChange={onLayoutChange} compare={compare} />);
     expect(screen.getByRole('button', { name: 'Remove MNL Crowne · 4:00 PM · today from compare' })).toHaveAttribute('aria-pressed', 'true');
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
+    const layout = screen.getByRole('group', { name: 'View' });
     for (const button of within(layout).getAllByRole('button')) expect(button).toHaveAttribute('aria-pressed', 'false');
-    fireEvent.click(within(layout).getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(within(layout).getByRole('button', { name: 'Cards' }));
     expect(compare.clear).toHaveBeenCalledTimes(1);
     expect(onLayoutChange).toHaveBeenCalledWith('timeline');
   });
 
-  it('shows every same-day service as its own toggle in one scrolling part, with Finish editing outside it', () => {
+  it('shows every same-day service as its own toggle in one scrolling part, with the view buttons and Finish editing outside it', () => {
     const svc = (channelId: number, time: string, text: string, on: boolean) => ({
       service: { ...FOUR, channelId, time },
       text,
@@ -86,7 +86,10 @@ describe('WorkspaceBar compare toggles (issue 303, Rico compare R4)', () => {
     ]);
     const scroller = document.querySelector('.v3-wsbar-scroll')!;
     expect(scroller).toContainElement(group);
-    expect(scroller).toContainElement(screen.getByRole('group', { name: 'Workspace layout' }));
+    // Issue 520 (#482): the view buttons never scroll off the screen.
+    const views = screen.getByRole('group', { name: 'View' });
+    expect(scroller).not.toContainElement(views);
+    expect(views.parentElement).toBe(scroller.parentElement);
     const finish = screen.getByRole('button', { name: 'Finish editing and return to reading' });
     expect(scroller).not.toContainElement(finish);
     expect(finish.parentElement).toBe(scroller.parentElement);

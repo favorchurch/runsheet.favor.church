@@ -61,5 +61,5 @@ it('shows who else is on the service in the workspace bar, next to the Timeline 
   expect(within(presence).getByText('PR')).toBeInTheDocument();
   const bar = presence.closest('.v3-wsbar');
   expect(bar).not.toBeNull();
-  expect(within(bar as HTMLElement).getByRole('button', { name: 'Bulk edit' })).toBeInTheDocument();
+  expect(within(bar as HTMLElement).getByRole('button', { name: 'Table' })).toBeInTheDocument();
 });

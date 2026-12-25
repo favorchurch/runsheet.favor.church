@@ -271,7 +271,7 @@ describe('a step of two fields Rock refuses one of', () => {
       refuse && request.field === 'HOST' ? { status: 'failed' as const, reason: 'rock-error' as const, error: 'Failed to save changes to Rock.' } : ok(request),
     );
     render(<Harness plan={twoRoles()} save={save} />);
-    const people = () => screen.getByRole('table', { name: 'Bulk edit grid' }).querySelector('[data-cell="0:2"]') as HTMLElement;
+    const people = () => screen.getByRole('table', { name: 'Table grid' }).querySelector('[data-cell="0:2"]') as HTMLElement;
     const held = people().textContent;
     fireEvent.click(people());
     fireEvent.keyDown(people(), { key: 'Delete' });

@@ -167,8 +167,11 @@ for (const size of SIZES) {
     if (size.width >= 900) {
       expect.soft(last.cell!.bottom, 'on the last line the end of the cell is 4 px above the bar').toBeLessThanOrEqual(last.edge - 4);
     }
-    if (size.width === 820) expect.soft(last.scrollTop, 'scroll after the last letter, as on main').toBe(215);
-    if (size.width === 390) expect.soft(last.scrollTop, 'scroll after the last letter, as on main').toBe(71);
+    // Issue 520: the header and Key roles are in the table's scroll and no longer hidden with the keyboard up, so the
+    // scroll is not main's number. The place on screen is what counts: the cell ends 8 px above the edge.
+    if (size.width < 900) {
+      expect.soft(Math.abs(last.cell!.bottom - (last.edge - 8)), 'after the last letter the end of the cell is 8 px above the edge').toBeLessThanOrEqual(1);
+    }
   });
 }
 

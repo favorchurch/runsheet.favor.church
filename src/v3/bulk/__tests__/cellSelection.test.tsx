@@ -15,7 +15,7 @@ import { Harness, clearMedia, mockMedia, ok } from '../__fixtures__/harness';
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const box = (name: string) => within(grid()).getByRole('textbox', { name });
 const minutes = (title: string) => box('Duration, ' + title);
 const detail = (title: string) => box('Detail, ' + title);
@@ -343,7 +343,7 @@ describe('A3 editing keys', () => {
     await editorOf('Detail, MC1');
     act(() => within(formatBar()!).getByRole('button', { name: 'Bold' }).focus());
     expect(isOpen(detail('MC1'))).toBe(true);
-    act(() => screen.getByRole('button', { name: 'Timeline' }).focus());
+    act(() => screen.getByRole('button', { name: 'Cards' }).focus());
     expect(isOpen(detail('MC1'))).toBe(false);
   });
 });
