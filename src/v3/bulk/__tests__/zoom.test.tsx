@@ -293,6 +293,77 @@ describe('Z1 zoom scales only the table', () => {
   });
 });
 
+describe('a table that starts below the header in its own scroller (issue 520)', () => {
+  /** The header 120, Key roles 80 and the position bar 8, or 1 once every column fits. */
+  const HEADER = 120;
+  const ROLES = 80;
+  const bar = () => (document.querySelector('.v3-bk')!.hasAttribute('data-fits') ? 1 : 8);
+  const above = () => HEADER + ROLES + bar();
+
+  beforeEach(() => {
+    jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('v3-bk-top')) return bar();
+      if (!this.classList.contains('v3-bk-lead')) return 0;
+      return this.classList.contains('v3-bk-lead-head') ? HEADER : ROLES;
+    });
+  });
+
+  it.each([
+    ['at rest', 0, 300],
+    ['scrolled', 900, 300],
+  ])('keeps the point of the table under the pointer %s, from 100% to 200% and back', (_, from, down) => {
+    render(<Harness />);
+    wrap().scrollTop = from;
+    const start = above();
+    const point = from + down - start;
+    wheel(-25, { clientX: ORIGIN.left + 300, clientY: ORIGIN.top + down });
+    const next = scale();
+    expect(wrap().scrollTop).toBeCloseTo(above() + point * next - down, 6);
+    wheel(25, { clientX: ORIGIN.left + 300, clientY: ORIGIN.top + down });
+    expect(wrap().scrollTop).toBeCloseTo(from, 6);
+  });
+
+  it('tells the headings the scale, so they stick right under what is outside the table', () => {
+    render(<Harness />);
+    zoomAll(-25);
+    expect(table().style.getPropertyValue('--v3-bk-inv')).toBe('0.5');
+    wheel(25);
+    expect(Number(table().style.getPropertyValue('--v3-bk-inv'))).toBeCloseTo(1 / scale(), 6);
+  });
+
+  it('leaves a header that still shows where it is when the scale changes without a pointer', () => {
+    render(<Harness />);
+    zoomAll(-25);
+    wrap().scrollTop = 50;
+    fireEvent.click(zoomPill()!);
+    expect(scale()).toBe(1);
+    expect(wrap().scrollTop).toBeCloseTo(50, 6);
+    // Scrolled past the header, the table's top row stays at the top.
+    zoomAll(-25);
+    wrap().scrollTop = above() + 400;
+    fireEvent.click(zoomPill()!);
+    expect(wrap().scrollTop).toBeCloseTo(above() + 200, 6);
+  });
+
+  it('does not zoom from a Ctrl+scroll, a pinch or a gesture over the header, which the browser keeps', () => {
+    render(<Harness />);
+    const header = document.querySelector('.v3-bk-lead-head header') as HTMLElement;
+    expect(fireEvent.wheel(header, { ctrlKey: true, deltaY: -25 })).toBe(true);
+    touch('touchstart', [[100, 100], [200, 100]], header);
+    expect(wrap()).not.toHaveAttribute('data-pinch');
+    expect(touch('touchmove', [[50, 100], [250, 100]], header).defaultPrevented).toBe(false);
+    for (const type of ['gesturestart', 'gesturechange']) {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.assign(event, { scale: 1.5, clientX: 0, clientY: 0 });
+      act(() => {
+        header.dispatchEvent(event);
+      });
+      expect(event.defaultPrevented).toBe(false);
+    }
+    expect(scale()).toBe(1);
+  });
+});
+
 describe('Z2 the header row stays pinned at every scale', () => {
   const rule = (selector: string) => {
     const at = css.indexOf(selector + ' {');
@@ -304,7 +375,7 @@ describe('Z2 the header row stays pinned at every scale', () => {
     // Issue 520: the position bar is at the top of the frame, under the notice strip if there is one, and the headings
     // stick right under it.
     expect(css).toMatch(/\.v3 \.v3-bk-top \{\s*top: var\(--v3-bk-notice\);[^}]*height: var\(--v3-bk-pos-h\);/);
-    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;\s*top: calc\(var\(--v3-bk-notice\) \+ var\(--v3-bk-pos-h\)\);/);
+    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;[^;]*top: calc\(\(var\(--v3-bk-notice\) \+ var\(--v3-bk-pos-h\)\) \* var\(--v3-bk-inv, 1\)\);/);
     render(<Harness />);
     zoomAll(-25);
     expect(scale()).toBe(2);
