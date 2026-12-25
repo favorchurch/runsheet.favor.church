@@ -270,7 +270,8 @@ async function zoomTo(page: Page, target: number, point?: { x: number; y: number
   const step = (100 * Math.LN2) / 3;
   let now = await scale();
   for (let i = 0; i < 40 && Math.abs(now - target) > 0.01; i++) {
-    await page.mouse.wheel(0, target > now ? -step : step);
+    // The last step is only as long as it has to be, so it lands on the target and does not jump over it.
+    await page.mouse.wheel(0, Math.sign(now - target) * Math.min(step, Math.abs(100 * Math.log(target / now))));
     await settle(page);
     const next = await scale();
     if (next === now) break;
