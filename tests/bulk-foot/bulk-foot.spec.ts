@@ -174,7 +174,15 @@ const ZOOM_SIZES = [
   { width: 1440, height: 780 },
   { width: 900, height: 700 },
 ];
-const TEXT_SIZE_WIDTHS = [900, 1100, 1200];
+/** At text size 3 the hint is left out below 1440 px and shown from there. */
+const TEXT_SIZE_WIDTHS = [
+  { width: 900, hint: false },
+  { width: 1100, hint: false },
+  { width: 1200, hint: false },
+  { width: 1230, hint: false },
+  { width: 1439, hint: false },
+  { width: 1440, hint: true },
+];
 const WIDE = [
   { width: 1280, height: 680, rows: 2 },
   { width: 1440, height: 780, rows: 4 },
@@ -319,7 +327,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
     });
   }
 
-  for (const width of TEXT_SIZE_WIDTHS) {
+  for (const { width, hint } of TEXT_SIZE_WIDTHS) {
     test(`text size 3 at ${width}x700: the bar stays ${BAR_PX} px, the buttons clear it and Add activity is not squeezed`, async ({ page }) => {
       await openSized(page, EDITOR, width, 700, 3);
       const m = await measure(page, `editor ${width}x700 text size 3`);
@@ -342,7 +350,8 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
       expect(addActivity, 'the Add activity button').not.toBeNull();
       expect(addActivity!.scrollWidth, 'Add activity content fits its button').toBeLessThanOrEqual(addActivity!.clientWidth + 0.5);
       const noteDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('.v3-bk-note')!).display);
-      expect(noteDisplay, 'the hint is hidden at this width').toBe('none');
+      if (hint) expect(noteDisplay, 'the hint is shown at this width').not.toBe('none');
+      else expect(noteDisplay, 'the hint is hidden at this width').toBe('none');
     });
   }
 

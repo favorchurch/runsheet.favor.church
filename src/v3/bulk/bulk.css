@@ -611,13 +611,17 @@
     bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair));
   }
 }
-/* Text size 3 (150%) between 900 and 1219.98 px: the hint is left out, so the count and the planned end stay on one line and Add activity keeps its width. */
-@media (min-width: 900px) and (max-width: 1219.98px) {
+/* Text size 3 (150%) from 900 and below 1440 px: the hint is left out, so the count and the planned end stay on one line and Add activity keeps its width. */
+@media (min-width: 900px) {
   html[data-tc-size='3'] .v3 .v3-bk-note {
     display: none;
   }
 }
-
+@media (min-width: 1440px) {
+  html[data-tc-size='3'] .v3 .v3-bk-note {
+    display: block;
+  }
+}
 
 /* ---------- the cell bar on the on-screen keyboard (positioned from the visual viewport) ---------- */
 .v3 .v3-cb-layer {
