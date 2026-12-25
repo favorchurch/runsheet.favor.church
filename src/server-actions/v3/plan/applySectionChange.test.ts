@@ -331,9 +331,17 @@ describe('what is checked before the first write', () => {
     expect(fakeRock.dataWrites()).toEqual([]);
   });
 
-  it('refuses minutes past a day from a restore too', async () => {
-    expect(await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'SECTION', baseValue: null, value: 'end:1441', restoring: true })).toMatchObject({ status: 'failed' });
+  it.each(['end:1441', 'end:2000', 'length:2000'])('refuses %s from a restore too', async (value) => {
+    fakeRock.setValue(2, 'SECTION', 'end:75');
+
+    expect(await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'SECTION', baseValue: 'end:75', value, restoring: true })).toMatchObject({ status: 'failed', reason: 'rejected' });
+    expect(fakeRock.value(2, 'SECTION')).toBe('end:75');
     expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('restores an unknown section value exactly as Rock held it', async () => {
+    expect(await saveField({ channelId: MNL_CHANNEL, itemId: 2, field: 'SECTION', baseValue: null, value: 'someday', restoring: true })).toMatchObject({ status: 'saved' });
+    expect(fakeRock.value(2, 'SECTION')).toBe('someday');
   });
 
   it('takes a restore of an end that rows above have since passed', async () => {

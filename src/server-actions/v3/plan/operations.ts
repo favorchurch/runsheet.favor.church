@@ -534,8 +534,9 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
   const early = await staleness(item);
   if (early) return early;
 
-  // A restore may not write minutes outside a day either.
-  if (kind === 'section' && input.value && !isStoredSection(input.value)) return failure('rejected', 'Invalid section time.');
+  // A timed value must be in its stored form, so a restore cannot write minutes outside a day either.
+  // Any other value a restore brings goes back exactly as Rock held it.
+  if (kind === 'section' && /^(end|length):/.test(input.value) && !isStoredSection(input.value)) return failure('rejected', 'Invalid section time.');
   // A restore puts back what was there, whatever has moved above it since.
   if (kind === 'section' && input.value && !input.restoring) {
     const section = parseSection(input.value);
