@@ -112,3 +112,19 @@ test('S255-compare-differs: only headings differ, and each way is shown on its b
   await expect(setTimes(page, 'Welcome').locator('td').nth(2)).toHaveText('Runs before Steadfast');
   await expect(setTimes(page, 'Slow Songs').locator('td')).toHaveText(['', '20 min', 'Differs: 25 min']);
 });
+
+for (const [id, words] of [
+  ['S255-sheet-duplicate', 'Copies all 15 activities.'],
+  ['S255-sheet-delete', 'its 15 activities are removed'],
+] as const) {
+  for (const [width, height] of [
+    [390, 844],
+    [1440, 900],
+  ] as const) {
+    test(`${id} at ${width}: the sheet counts the 15 activities and not the 5 headings`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto(`/dev/v3/${id}`);
+      await expect(page.getByRole('dialog')).toContainText(words);
+    });
+  }
+}

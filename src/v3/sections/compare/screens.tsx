@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 import { SOURCE_ID, FIXTURE_NOW } from '@/v3/actions/fixtures/data';
+import { ServiceActionsHost, type ActionSheet } from '@/v3/actions/ServiceActions';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { AppShell } from '@/v3/shell/AppShell';
 import { fixtureActions } from '@/v3/workspace/fixtures/data';
@@ -28,6 +29,30 @@ function Screen({ others, planFor }: { others: readonly number[]; planFor?: type
       <ServiceWorkspace compare={compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} navigate={noNavigation} />
     </AppShell>
   );
+}
+
+/** The Duplicate or Delete service sheet, open on the runsheet with section headings. */
+function SheetScreen({ sheet }: { sheet: ActionSheet }) {
+  const plan = useMemo(() => sectionsComparePlan(SOURCE_ID), []);
+  const api = useMemo(() => sectionsCompareApi(), []);
+  const actions = useMemo(() => fixtureActions(plan), [plan]);
+  return (
+    <AppShell user={MARA} rosterCount={1} current="services">
+      <ServiceActionsHost plan={plan} api={api} now={FIXTURE_NOW} offline={false} navigate={noNavigation} initialSheet={sheet}>
+        {({ moreItems, headerTools, compare }) => (
+          <ServiceWorkspace compare={compare} plan={plan} {...HEADING} savedAt="9:46 AM" actions={actions} offline={false} moreItems={moreItems} headerTools={headerTools} />
+        )}
+      </ServiceActionsHost>
+    </AppShell>
+  );
+}
+
+export function SectionsDuplicateSheet() {
+  return <SheetScreen sheet="duplicate" />;
+}
+
+export function SectionsDeleteSheet() {
+  return <SheetScreen sheet="delete" />;
 }
 
 export function SectionsCompareTwo() {
