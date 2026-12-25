@@ -71,6 +71,42 @@ describe('RunsheetCompareView', () => {
     expect(screen.getByText(formatMinutesToTimeWithSeconds(plan.activities[0].plannedStartMinutes))).toBeInTheDocument();
   });
 
+  it('uses the stored start instead of the name or subtitle for the label and rows', async () => {
+    const sheet = {
+      channelId: 1,
+      name: 'Example // Aug 16, 2026 // 10:00 AM',
+      subtitle: '11:00 AM',
+      startTime: '08:30:00 AM',
+      contentChannelTypeId: 13,
+      columns: [{ id: 1, key: 'NOTES', name: 'Notes' }],
+      items: [{ id: 10, title: 'Welcome', order: 1, duration: 5, attributeValues: { NOTES: 'Example' } }],
+    };
+    const plan = buildServicePlan({ details: sheet, canEdit: false, roster: null });
+    (rockGetRunsheetDetailsBatch as jest.Mock).mockResolvedValue([{ channelId: 1, success: true, data: sheet }]);
+
+    render(<RunsheetCompareView channelIds={[1]} onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText('Start: 08:30:00 AM')).toBeInTheDocument());
+    expect(screen.getByText(formatMinutesToTimeWithSeconds(plan.activities[0].plannedStartMinutes))).toHaveTextContent('8:30:00 AM');
+  });
+
+  it('uses the plan fallback for a blank stored start and an unparseable name', async () => {
+    const sheet = {
+      channelId: 1,
+      name: 'Example service',
+      subtitle: '11:00 AM',
+      startTime: '  ',
+      contentChannelTypeId: 13,
+      columns: [{ id: 1, key: 'NOTES', name: 'Notes' }],
+      items: [{ id: 10, title: 'Welcome', order: 1, duration: 5, attributeValues: { NOTES: 'Example' } }],
+    };
+    const plan = buildServicePlan({ details: sheet, canEdit: false, roster: null });
+    (rockGetRunsheetDetailsBatch as jest.Mock).mockResolvedValue([{ channelId: 1, success: true, data: sheet }]);
+
+    render(<RunsheetCompareView channelIds={[1]} onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText(`Start: ${plan.serviceStart}`)).toBeInTheDocument());
+    expect(screen.getByText(formatMinutesToTimeWithSeconds(plan.activities[0].plannedStartMinutes))).toBeInTheDocument();
+  });
+
   it('renders one column per channel and shows differing cells with full contrast', async () => {
     render(<RunsheetCompareView channelIds={[1, 2]} onClose={jest.fn()} />);
     await waitFor(() => expect(screen.getByText('9AM')).toBeInTheDocument());

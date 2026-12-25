@@ -6,7 +6,7 @@ import { isPersonColumn } from '@/constants/runsheetColumns';
 import { PeopleSearchDropdown, parsePeopleString } from './PeopleSearchDropdown';
 import { htmlToPlainText, legacyValueToHtml } from '@/lib/richText';
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
-import { formatDurationToHMS, formatMinutesToTimeWithSeconds, parseTimeToMinutes } from '@/lib/runsheetTime';
+import { formatDurationToHMS, formatMinutesToTimeWithSeconds, parseStartTimeFromRunsheetName, parseTimeToMinutes } from '@/lib/runsheetTime';
 import { rowSection, setTimeText, walkClassicRows } from '@/v3/sections/read/classicTimes';
 import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
@@ -167,7 +167,7 @@ export function RunsheetCompareView({
         channelId: r.channelId,
         name: r.data!.name,
         time: r.data!.name.split('//').pop()?.trim() || `Channel ${r.channelId}`,
-        startTime: r.data!.startTime || r.data!.subtitle || r.data!.name.split('//').pop()?.trim() || '',
+        startTime: r.data!.startTime?.trim() || parseStartTimeFromRunsheetName(r.data!.name),
         columns: r.data!.columns,
         items: r.data!.items,
       }));
