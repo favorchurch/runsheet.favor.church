@@ -41,18 +41,32 @@ export function RockRosterRolePicker({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Number of the newest search fired or dropped. An answer for an older number is ignored.
+  const latestSearch = useRef(0);
+
+  // Stops a search still waiting on its delay and ignores an answer still on its way.
+  const cancelSearch = () => {
+    if (timer.current) clearTimeout(timer.current);
+    latestSearch.current += 1;
+  };
 
   const runSearch = (term: string) => {
     setSearchTerm(term);
-    if (timer.current) clearTimeout(timer.current);
     if (term.trim().length < MIN_QUERY_LENGTH) {
+      cancelSearch();
       setResults([]);
       return;
     }
-    timer.current = setTimeout(async () => setResults(await searchRockPeople(term)), SEARCH_DEBOUNCE_MS);
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(async () => {
+      const request = ++latestSearch.current;
+      const matches = await searchRockPeople(term);
+      if (request === latestSearch.current) setResults(matches);
+    }, SEARCH_DEBOUNCE_MS);
   };
 
   const addPerson = (match: RockPersonSearchResult) => {
+    cancelSearch();
     setPeople((prev) =>
       prev.some((p) => p.personId === match.id) ? prev : [...prev, { personId: match.id, name: match.name }],
     );
