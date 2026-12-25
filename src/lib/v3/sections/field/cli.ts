@@ -17,17 +17,21 @@ import {
   type Target,
 } from '../../templates/cli';
 import { RUNSHEET_CONTENT_CHANNEL_TYPE_ID } from '../../templates/model';
-import { attributeHasValues, getTemplateChannel, resolveFieldTypeId, type TemplateRock } from '../../templates/rock';
+import { getTemplateChannel, resolveFieldTypeId, type RockParams, type TemplateRock } from '../../templates/rock';
 
 export const SECTION_ATTRIBUTE_GUID = 'c57e8f40-9f6e-4f60-a658-6afce1b3d472';
 
 const ITEM_ENTITY_TYPE_NAME = 'Rock.Model.ContentChannelItem';
 const TEXT_FIELD_TYPE_CLASS = 'Rock.Field.Types.TextFieldType';
 const TYPE_ID = String(RUNSHEET_CONTENT_CHANNEL_TYPE_ID);
+/** Ids per `Id eq … or …` read: Rock refuses a filter past 100 nodes. */
+const ID_BATCH = 10;
 
 const USAGE = `Usage: scripts/v3-section-field.ts --env preview|prod [--remove] [--apply] [--backup-dir DIR]
-Creates the SECTION field on runsheet activities, or with --remove deletes it while no activity
-holds a value. Dry run unless --apply. Production writes need --env prod and --apply.`;
+Creates the SECTION field on runsheet activities, or with --remove deletes it while its settings are
+as created and it holds no value. Dry run unless --apply. Production writes need --env prod and --apply.
+Nobody may edit runsheets while --remove --apply runs: the values are counted again right before the
+delete, but a small gap remains, and a value saved in it is lost.`;
 
 interface Attribute {
   Id: number;
@@ -39,12 +43,49 @@ interface Attribute {
   EntityTypeQualifierColumn?: string;
   EntityTypeQualifierValue?: string;
   Order?: number;
+  IsGridColumn?: boolean;
+  IsMultiValue?: boolean;
+  IsRequired?: boolean;
 }
 
-async function list(rock: TemplateRock, filter: string): Promise<Attribute[]> {
-  const rows = await rock.get('/Attributes', { $filter: filter });
-  if (!Array.isArray(rows)) throw new Error('Rock did not return an attribute list.');
-  return rows as Attribute[];
+/** A list read. Anything else from Rock is an error, never an empty list. */
+async function read<T>(rock: TemplateRock, path: string, params: RockParams): Promise<T[]> {
+  const rows = await rock.get(path, params);
+  if (!Array.isArray(rows)) throw new Error(`Rock did not return a list from ${path}.`);
+  return rows as T[];
+}
+
+const list = (rock: TemplateRock, filter: string) => read<Attribute>(rock, '/Attributes', { $filter: filter });
+
+/** The field's stored values: on activities that still exist, left by deleted ones, or naming none. */
+async function countValues(rock: TemplateRock, attributeId: number): Promise<{ live: number; deleted: number; unknown: number }> {
+  const values = await read<{ EntityId?: number }>(rock, '/AttributeValues', {
+    $filter: `AttributeId eq ${attributeId} and Value ne ''`,
+    $select: 'Id,EntityId',
+  });
+  const entities = values.map((value) => Number(value.EntityId)).filter((id) => Number.isSafeInteger(id) && id > 0);
+  const ids = Array.from(new Set(entities));
+  const existing = new Set<number>();
+  for (let start = 0; start < ids.length; start += ID_BATCH) {
+    const rows = await read<{ Id: number }>(rock, '/ContentChannelItems', {
+      $filter: ids.slice(start, start + ID_BATCH).map((id) => `Id eq ${id}`).join(' or '),
+      $select: 'Id',
+    });
+    for (const row of rows) existing.add(row.Id);
+  }
+  const live = entities.filter((id) => existing.has(id)).length;
+  return { live, deleted: entities.length - live, unknown: values.length - entities.length };
+}
+
+/** The refusal for the values stored now, or null when there are none. */
+async function refusalForValues(rock: TemplateRock, attributeId: number): Promise<string | null> {
+  const { live, deleted, unknown } = await countValues(rock, attributeId);
+  if (!live && !deleted && !unknown) return null;
+  return (
+    `Refused: attribute ${attributeId} still holds SECTION values: ${live} on activities that exist, ${deleted} on deleted activities` +
+    `${unknown ? `, ${unknown} with no usable activity id` : ''}.` +
+    (live ? ' Turn the headings that still exist back into activities first.' : '')
+  );
 }
 
 /** What the field must be, resolved against this Rock. */
@@ -68,7 +109,18 @@ async function wanted(rock: TemplateRock) {
 }
 type Wanted = Awaited<ReturnType<typeof wanted>>;
 
-const CHECKED = ['Key', 'Name', 'FieldTypeId', 'EntityTypeId', 'EntityTypeQualifierColumn', 'EntityTypeQualifierValue', 'Order'] as const;
+const CHECKED = [
+  'Key',
+  'Name',
+  'FieldTypeId',
+  'EntityTypeId',
+  'EntityTypeQualifierColumn',
+  'EntityTypeQualifierValue',
+  'Order',
+  'IsGridColumn',
+  'IsMultiValue',
+  'IsRequired',
+] as const;
 
 /** How the attribute differs from the one this script creates. */
 function differences(found: Attribute, want: Wanted): string[] {
@@ -166,15 +218,27 @@ export async function runSectionFieldCli(argv: string[], deps: CliDeps): Promise
         deps.log('There is no SECTION field to remove. Nothing to do.');
         return EXIT_OK;
       }
-      if (await attributeHasValues(rock, existing.Id)) {
-        deps.log(`Refused: activities still hold a SECTION value (attribute ${existing.Id}). Turn those headings back into activities first.`);
+      const wrong = differences(existing, want);
+      if (wrong.length) {
+        deps.log(`Refused: the SECTION field (attribute ${existing.Id}) is not as this script creates it: ${wrong.join('; ')}.`);
+        return EXIT_REFUSED;
+      }
+      const held = await refusalForValues(rock, existing.Id);
+      if (held) {
+        deps.log(held);
         return EXIT_REFUSED;
       }
       if (!apply) {
-        deps.log(`Would delete attribute ${existing.Id}. No activity holds a value.`);
+        deps.log(`Would delete attribute ${existing.Id}. It holds no value.`);
         return EXIT_OK;
       }
       await save(await typeFields(rock, want));
+      // Counted again as close to the delete as it can be: the delete takes any value saved since.
+      const since = await refusalForValues(rock, existing.Id);
+      if (since) {
+        deps.log(since);
+        return EXIT_REFUSED;
+      }
       await rock.delete(`/Attributes/${existing.Id}`);
       if (await byGuid(rock)) {
         deps.log('Read-back failed: the field is still there.');
