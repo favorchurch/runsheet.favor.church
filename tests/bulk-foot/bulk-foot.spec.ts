@@ -74,6 +74,8 @@ async function open(page: Page, route: string, width: number, height: number) {
   await page.goto(route);
   await page.locator('.v3-bk-foot').waitFor({ state: 'visible', timeout: 120_000 });
   await page.locator('.v3-ws-fab').waitFor({ state: 'visible' });
+  // The server's HTML is visible before React takes it over. A row removed before that is drawn again by React.
+  await page.waitForFunction(() => Object.keys(document.querySelector('.v3-bk-foot') ?? {}).some((key) => key.startsWith('__reactProps$')));
   await settle(page);
 }
 
@@ -507,7 +509,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
       await open(page, EDITOR, size.width, size.height);
       await drawMessage(page, 'update prompt');
       await settleMotion(page);
-      await page.locator('.v3-ws-fab .v3-fab-btn').click();
+      await page.locator('.v3-ws-fab .v3-fab-btn').click({ timeout: 5_000 });
       await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
       await settleMotion(page);
       const view = await topAtCentre(page, '.v3-ws-fab .v3-pop', '.v3-ws-fab .v3-pop .v3-opt');
@@ -515,7 +517,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
       expect(view.covered, 'View options under the message').toEqual([]);
       await page.keyboard.press('Escape');
       await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
-      await page.locator('.tc-aa').click();
+      await page.locator('.tc-aa').click({ timeout: 5_000 });
       await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
       await settleMotion(page);
       const aa = await topAtCentre(page, '.tc-float .tc-sheet', '.tc-float .tc-sheet button');
@@ -715,4 +717,115 @@ test.describe('Messages at the Timeline and under 900 (issue 507, A1)', () => {
     const toast = (await boxOf(page, '.v3-toast[data-message="update prompt"]'))!;
     expect(Math.abs(1180 - 72 - toast.bottom)).toBeLessThanOrEqual(1);
   });
+});
+
+/** The computed z-index of the first element a selector finds. */
+async function zOf(page: Page, selector: string): Promise<number> {
+  return page.evaluate((s) => Number(getComputedStyle(document.querySelector(s)!).zIndex), selector);
+}
+
+/** A token of the app's z scale, read from the .v3 root. */
+async function zToken(page: Page, name: string): Promise<number> {
+  return page.evaluate((n) => Number(getComputedStyle(document.querySelector('.v3')!).getPropertyValue(n).trim()), name);
+}
+
+/** The People and Song pickers' z-index (bulk.css, 65): the value the View and Aa controls must stay under. */
+const PICKER_Z = 65;
+
+test.describe('View and Aa against the scrim, the sheets, the pickers and the messages at 900 and up (issues 507, A2)', () => {
+  for (const size of SIX) {
+    test(`View and Aa at ${size.width}x${size.height}: each control lies under the scrim, the sheets and the pickers`, async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      const scrim = await zToken(page, '--z-scrim');
+      const sheet = await zToken(page, '--z-sheet');
+      await page.locator('.v3-ws-fab .v3-fab-btn').click({ timeout: 5_000 });
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+      const view = await zOf(page, '.v3-ws-fab');
+      expect(view, 'View is under the scrim').toBeLessThan(scrim);
+      expect(view, 'View is under the sheets').toBeLessThan(sheet);
+      expect(view, 'View is under the pickers').toBeLessThan(PICKER_Z);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
+      await page.locator('.tc-aa').click({ timeout: 5_000 });
+      await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
+      const aa = await zOf(page, '.tc-float');
+      expect(aa, 'Aa is under the scrim').toBeLessThan(scrim);
+      expect(aa, 'Aa is under the sheets').toBeLessThan(sheet);
+      expect(aa, 'Aa is under the pickers').toBeLessThan(PICKER_Z);
+    });
+  }
+
+  for (const where of MESSAGE_PLACES) {
+    test(`a message ${where} at 1280x680: one step under an open View or Aa, and back at --z-toast when each closes`, async ({ page }) => {
+      await open(page, EDITOR, 1280, 680);
+      await drawMessage(page, where);
+      await settleMotion(page);
+      const sel = `.v3-toast[data-message="${where}"]`;
+      const toastZ = await zToken(page, '--z-toast');
+      const fabZ = await zToken(page, '--z-fab');
+      expect(await zOf(page, sel), 'before a control opens').toBe(toastZ);
+      await page.locator('.v3-ws-fab .v3-fab-btn').click({ timeout: 5_000 });
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+      expect(await zOf(page, sel), 'under an open View menu').toBe(fabZ - 1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
+      expect(await zOf(page, sel), 'after View closes').toBe(toastZ);
+      await page.locator('.tc-aa').click({ timeout: 5_000 });
+      await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
+      expect(await zOf(page, sel), 'under an open Aa sheet').toBe(fabZ - 1);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.tc-float')).not.toHaveAttribute('data-open');
+      expect(await zOf(page, sel), 'after Aa closes').toBe(toastZ);
+    });
+  }
+
+  test('the People picker at 1280x680: it lies above View and Aa, and it closes when View opens from the keyboard', async ({ page }) => {
+    await open(page, EDITOR, 1280, 680);
+    const picker = page.locator('.v3-bk-people');
+    // One click selects the cell, a double click opens the picker.
+    await page.locator('.v3-bk-ppl').first().dblclick({ timeout: 5_000 });
+    await expect(picker).toBeVisible();
+    expect(await zOf(page, '.v3-bk-people'), 'the picker z-index').toBe(PICKER_Z);
+    expect(await zOf(page, '.v3-ws-fab'), 'View under the picker').toBeLessThan(PICKER_Z);
+    expect(await zOf(page, '.tc-float'), 'Aa under the picker').toBeLessThan(PICKER_Z);
+    // Focus goes to View by script, not by a pointer press: Tab from inside the picker stays in the picker.
+    await page.locator('.v3-ws-fab .v3-fab-btn').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+    await expect(picker, 'the picker and the View menu are never open together').toHaveCount(0);
+  });
+
+  for (const size of [{ width: 900, height: 700 }, { width: 1280, height: 680 }]) {
+    for (const [name, button] of [['View menu', '.v3-ws-fab .v3-fab-btn'], ['Aa sheet', '.tc-aa']] as const) {
+      for (const how of ['keyboard', 'pointer'] as const) {
+        test(`the ${name} open and a message on screen at ${size.width}x${size.height}, then the Share dialog by ${how}: the dialog is on top and its buttons can be pressed`, async ({ page }) => {
+          await open(page, EDITOR, size.width, size.height);
+          await drawMessage(page, 'update prompt');
+          await page.locator(button).click({ timeout: 5_000 });
+          await expect(page.locator(button)).toHaveAttribute('aria-expanded', 'true');
+          const share = page.getByRole('button', { name: 'Share', exact: true });
+          if (how === 'keyboard') {
+            // Focus by script and Enter: no pointer press, so the opened control stays open under the dialog.
+            await share.focus();
+            await page.keyboard.press('Enter');
+          } else await share.click({ timeout: 5_000 });
+          const dialog = page.locator('.v3-sheet[role="dialog"]');
+          await expect(dialog).toBeVisible();
+          await expect(page.locator(button)).toHaveAttribute('aria-expanded', how === 'keyboard' ? 'true' : 'false');
+          await expect(page.locator('.v3-toast[data-message="update prompt"]')).toBeVisible();
+          await settleMotion(page);
+          const inDialog = await topAtCentre(page, '.v3-sheet[role="dialog"]', '.v3-sheet[role="dialog"] button');
+          expect(inDialog.checked, 'dialog buttons checked').toBeGreaterThanOrEqual(2);
+          expect(inDialog.covered, 'dialog buttons under something else').toEqual([]);
+          const behind = await page.evaluate((selector) => {
+            const box = document.querySelector(selector)!.getBoundingClientRect();
+            return Boolean(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)?.closest('.v3-scrim, .v3-sheet'));
+          }, button);
+          expect(behind, `${name} button behind the dialog's scrim`).toBe(true);
+          await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5_000 });
+          await expect(dialog).toHaveCount(0);
+        });
+      }
+    }
+  }
 });

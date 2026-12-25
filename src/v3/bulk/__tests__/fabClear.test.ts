@@ -19,6 +19,7 @@ const tokens = read('../../styles/tokens.css') + read('../bulk.css');
 const bulk = read('../bulk.css');
 const typeControls = read('../../type-controls/type-controls.css');
 const workspace = read('../../workspace/workspace.css');
+const v3Css = read('../../styles/v3.css');
 
 /** A px length from a declaration value: var(--token), calc(), + - * and nothing else. */
 function px(value: string): number {
@@ -50,6 +51,38 @@ function ruleBody(css: string, selector: string, from = 0): string {
   const at = css.indexOf(selector + ' {', from);
   if (at < 0) throw new Error(`no rule ${selector}`);
   return css.slice(at, css.indexOf('}', at));
+}
+
+/** Splits at a separator outside parentheses and brackets, so a :has() list stays whole. */
+function splitTop(text: string, separator: RegExp): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let current = '';
+  for (const ch of text) {
+    if (ch === '(' || ch === '[') depth++;
+    if (ch === ')' || ch === ']') depth--;
+    if (depth === 0 && separator.test(ch)) {
+      parts.push(current);
+      current = '';
+    } else current += ch;
+  }
+  parts.push(current);
+  return parts.map((part) => part.trim()).filter(Boolean);
+}
+
+/** The z-index rules of a stylesheet whose subject (the last compound of a selector) names one of the classes. */
+function zIndexRules(css: string, classes: string[]): { selector: string; z: string }[] {
+  const clean = css.replace(/\/\*[\s\S]*?\*\//g, '');
+  const rules: { selector: string; z: string }[] = [];
+  for (const [, selector, body] of Array.from(clean.matchAll(/([^{}]+)\{([^{}]*)\}/g))) {
+    const z = body.match(/(?:^|[\s;])z-index\s*:\s*([^;]+);/);
+    if (!z) continue;
+    const subjects = splitTop(selector, /,/).map((part) => splitTop(part, /\s/).pop() ?? '');
+    if (subjects.some((subject) => classes.some((name) => subject.includes(name)))) {
+      rules.push({ selector: selector.trim(), z: z[1].trim() });
+    }
+  }
+  return rules;
 }
 
 const desktop = bulk.indexOf('@media (min-width: 900px)');
@@ -108,10 +141,24 @@ describe('floating buttons keep clear of the content (issue 360)', () => {
     expect(bulk).not.toContain('.v3 .v3-ws-bulk .v3-toast');
   });
 
-  it('Bulk edit at 900 and up: an opened View menu or Aa sheet lies above any message, and only the opened control rises (issue 507, A1)', () => {
-    const toastZ = px('var(--z-toast)');
-    expect(px(declaration(bulk, ".v3:has(.v3-ws-bulk) .v3-ws-fab:has([aria-expanded='true'])", 'z-index', desktop))).toBeGreaterThan(toastZ);
-    expect(px(declaration(bulk, '.v3:has(.v3-ws-bulk) .tc-float[data-open]', 'z-index', desktop))).toBeGreaterThan(toastZ);
+  it('Bulk edit at 900 and up: while the View menu or the Aa sheet is open, a message lies under --z-fab, so the control lies above it (issues 507, A2)', () => {
+    const selector = ".v3:has(.v3-ws-bulk .v3-ws-fab [aria-expanded='true'], .v3-ws-bulk .tc-float[data-open]) .v3-toast";
+    expect(px(declaration(bulk, selector, 'z-index', desktop))).toBe(px('var(--z-fab)') - 1);
+  });
+
+  it('the message is back at --z-toast once the View menu or the Aa sheet closes (issue 507, A2)', () => {
+    expect(px(declaration(v3Css, '.v3-toast', 'z-index'))).toBe(px('var(--z-toast)'));
+  });
+
+  it('Bulk edit at 900 and up: no rule raises the View or Aa control, so it stays at --z-fab and passes nothing between --z-fab and the scrim (issues 507, A2)', () => {
+    const fabZ = px('var(--z-fab)');
+    const found = [
+      ...zIndexRules(bulk, ['.v3-ws-fab', '.tc-float']),
+      ...zIndexRules(typeControls, ['.v3-ws-fab', '.tc-float']),
+      ...zIndexRules(v3Css, ['.v3-ws-fab', '.tc-float']),
+    ];
+    expect(found.length).toBeGreaterThan(0);
+    for (const rule of found) expect(px(rule.z)).toBeLessThanOrEqual(fabZ);
   });
 
   it('the arrow keys scroll the selected cell above the one-line bar (issue 502)', () => {
