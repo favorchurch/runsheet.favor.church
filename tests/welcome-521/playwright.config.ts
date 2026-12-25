@@ -15,7 +15,7 @@ import { choosePort as choose, devServerCommand } from '../../scripts/v3-visual/
 function choosePort(): number {
   const set = process.env.WELCOME_PORT;
   // Checked here so the error names the variable this config reads, not the shared helper's.
-  if (set && !/^\d+$/.test(set)) throw new Error('WELCOME_PORT must be a port number, got "' + set + '"');
+  if (set && (!/^\d+$/.test(set) || Number(set) < 1 || Number(set) > 65535)) throw new Error('WELCOME_PORT must be a port number from 1 to 65535, got "' + set + '"');
   const probe = (preferred: number) => {
     const script =
       "const net=require('net');const free=(p)=>new Promise((r)=>{const s=net.createServer();s.once('error',()=>r(0));s.listen(p,()=>{const a=s.address().port;s.close(()=>r(a));});});" +

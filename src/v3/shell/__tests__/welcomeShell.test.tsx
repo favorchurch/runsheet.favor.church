@@ -149,10 +149,21 @@ describe('useLiveNavigation answers', () => {
 
   it("does not carry one page's failure to the next arrival", async () => {
     const read = jest.fn().mockRejectedValueOnce(new Error('down')).mockReturnValue(new Promise(() => undefined));
-    const hook = renderHook(({ path }) => useLiveNavigation(read, 'MNL', undefined, path, true), { initialProps: { path: '/roster' } });
+    const seen: string[] = [];
+    const hook = renderHook(
+      ({ path }) => {
+        const { answer } = useLiveNavigation(read, 'MNL', undefined, path, true);
+        seen.push(answer);
+        return answer;
+      },
+      { initialProps: { path: '/roster' } },
+    );
     await settle();
-    expect(hook.result.current.answer).toBe('failed');
+    expect(hook.result.current).toBe('failed');
+    seen.length = 0;
     hook.rerender({ path: '/services' });
-    expect(hook.result.current.answer).toBe('unknown');
+    // Also on the first render at the new path, before any effect has run.
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen).not.toContain('failed');
   });
 });

@@ -61,7 +61,8 @@ export function Welcome({ path, live }: { path: string | null; live: LiveAnswer 
 
   // One tab stop for the looks; the arrows move and choose, as radios do.
   const onLookKey = (event: KeyboardEvent<HTMLDivElement>) => {
-    if (!ARROWS.includes(event.key)) return;
+    // With a modifier the arrows are the browser's (Back and Forward).
+    if (!ARROWS.includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
     event.preventDefault();
     const step = event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 1;
     const next = LOOKS[(LOOKS.indexOf(look) + step + LOOKS.length) % LOOKS.length];

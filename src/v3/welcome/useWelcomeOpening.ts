@@ -25,15 +25,24 @@ interface Arrival {
   decided: boolean;
 }
 
-/** When the document's first byte arrived: a page load is an arrival from then, not from hydration. */
-function pageArrivedAt(): number {
-  const [entry] = performance.getEntriesByType?.('navigation') ?? [];
-  return (entry as PerformanceNavigationTiming | undefined)?.responseStart ?? 0;
+function pageLoad(): PerformanceNavigationTiming | undefined {
+  return (performance.getEntriesByType?.('navigation') ?? [])[0] as PerformanceNavigationTiming | undefined;
 }
 
-/** Another dialog is open (a closed one stays mounted but inert or hidden), or the page failed to load. */
+/**
+ * Use of a page load before hydration, when nothing was listening yet: a press or a key shows in
+ * userActivation, a scroll in the position of a fresh visit (a reload or Back restores one by itself).
+ */
+function usedBeforeHydration(): boolean {
+  return navigator.userActivation?.hasBeenActive === true || (window.scrollY > 0 && pageLoad()?.type === 'navigate');
+}
+
+/**
+ * Another dialog is open (a closed one stays mounted but inert or hidden), or something on the page
+ * failed to load: the error page, and the load errors of Home, Services and Roster, are all alerts.
+ */
 function pageTaken(): boolean {
-  if (document.querySelector('.v3-recovery-note')) return true;
+  if (document.querySelector('main [role="alert"]:not(:empty)')) return true;
   return [...document.querySelectorAll(OPEN_DIALOG)].some((el) => !el.closest('[inert], [aria-hidden="true"]'));
 }
 
@@ -52,9 +61,9 @@ export function useWelcomeOpening(path: string | null, live: LiveAnswer): { open
       const load = arrival.current === null;
       arrival.current = {
         path,
-        at: load ? pageArrivedAt() : performance.now(),
-        // A press or key before hydration is only visible through userActivation.
-        spoiled: !navigator.onLine || (load && navigator.userActivation?.hasBeenActive === true),
+        // A page load is an arrival from the document's first byte, not from hydration.
+        at: load ? (pageLoad()?.responseStart ?? 0) : performance.now(),
+        spoiled: !navigator.onLine || (load && usedBeforeHydration()),
         decided: false,
       };
       setShown(null);

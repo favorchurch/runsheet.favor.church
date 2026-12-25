@@ -50,6 +50,12 @@ async function visit(page: Page, id: string, saved: { look?: Look; size?: number
   await page.locator('h1').first().waitFor();
 }
 
+/** The welcome has mounted and had its chance to decide; then give it time past the four seconds. */
+async function decided(page: Page) {
+  await page.locator('html[data-welcome-ready]').waitFor({ timeout: 60_000 });
+  await page.waitForTimeout(SETTLED_MS);
+}
+
 async function open(page: Page, id = 'W521-home', saved: { look?: Look; size?: number } = {}) {
   await visit(page, id, saved);
   await expect(dialog(page)).toBeVisible();
@@ -117,8 +123,7 @@ async function closes(page: Page, close: () => Promise<unknown>) {
   expect(await stored(page, LOOK_KEY)).toBe('classic');
   expect(await stored(page, TYPE_PREFS_KEY)).toBe('{"v":2,"size":1}');
   await page.reload();
-  await page.locator('h1').first().waitFor();
-  await page.waitForTimeout(SETTLED_MS);
+  await decided(page);
   await expect(dialog(page)).toHaveCount(0);
 }
 
@@ -183,8 +188,7 @@ test.describe('storage blocked', () => {
         });
       }, method);
       await page.reload();
-      await page.locator('h1').first().waitFor();
-      await page.waitForTimeout(SETTLED_MS);
+      await decided(page);
       await expect(dialog(page)).toHaveCount(0);
       expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
     });
@@ -199,7 +203,7 @@ test.describe('waits', () => {
   ]) {
     test(`no welcome when ${why}, and nothing recorded`, async ({ page }) => {
       await visit(page, id);
-      await page.waitForTimeout(SETTLED_MS);
+      await decided(page);
       await expect(dialog(page)).toHaveCount(0);
       expect(await stored(page, WELCOME_KEY)).toBeNull();
     });
@@ -218,25 +222,26 @@ test.describe('waits', () => {
       await route.continue();
     });
 
-  test('a key pressed before the decision keeps it closed', async ({ page }) => {
-    await visit(page, 'W521-roster');
-    await page.evaluate(() => window.localStorage.clear());
-    await slowScripts(page, 1_000);
-    await page.reload({ waitUntil: 'commit' });
-    await page.locator('h1').first().waitFor();
-    await page.keyboard.press('a');
-    await page.waitForLoadState('load');
-    await page.waitForTimeout(SETTLED_MS);
-    await expect(dialog(page)).toHaveCount(0);
-    expect(await stored(page, WELCOME_KEY)).toBeNull();
-  });
+  for (const pressed of [true, false]) {
+    test(pressed ? 'a key pressed before the decision keeps it closed' : 'the same slow load with no key opens it', async ({ page }) => {
+      await visit(page, 'W521-roster');
+      await page.evaluate(() => window.localStorage.clear());
+      await slowScripts(page, 700);
+      await page.reload({ waitUntil: 'commit' });
+      await page.locator('h1').first().waitFor();
+      if (pressed) await page.keyboard.press('a');
+      await decided(page);
+      await expect(dialog(page)).toHaveCount(pressed ? 0 : 1);
+      expect(await stored(page, WELCOME_KEY)).toBeNull();
+    });
+  }
 
   test('a decision more than four seconds after the arrival keeps it closed', async ({ page }) => {
     await visit(page, 'W521-roster');
     await page.evaluate(() => window.localStorage.clear());
     await slowScripts(page, SETTLED_MS);
     await page.reload();
-    await page.waitForTimeout(SETTLED_MS);
+    await decided(page);
     await expect(dialog(page)).toHaveCount(0);
     expect(await stored(page, WELCOME_KEY)).toBeNull();
   });

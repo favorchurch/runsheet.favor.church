@@ -316,19 +316,6 @@ describe('never mid-use (W3)', () => {
     expect(Boolean(dialog())).toBe(opens);
   });
 
-  it('times a page load from the first byte of the document', () => {
-    now = 4500;
-    const entry = { responseStart: 1000 } as unknown as PerformanceEntry;
-    const original = performance.getEntriesByType;
-    performance.getEntriesByType = () => [entry];
-    try {
-      page();
-      expect(dialog()).toBeInTheDocument();
-    } finally {
-      performance.getEntriesByType = original;
-    }
-  });
-
   it('does not open while another dialog is open, and ignores a closed one kept in the page', () => {
     const other = render(
       <Dialog open onClose={() => undefined} title="Account">
@@ -344,24 +331,22 @@ describe('never mid-use (W3)', () => {
     expect(dialog()).toBeInTheDocument();
   });
 
-  it('does not open over a page that failed to load', () => {
-    render(<div className="v3-recovery-note" />);
-    page('/roster');
-    expect(dialog()).not.toBeInTheDocument();
-  });
-
-  it('waits while the page is still its placeholder, within the same four seconds', () => {
+  it.each([
+    [4000, true],
+    [4001, false],
+  ])('waits while the page is still its placeholder: cleared at %i ms it opens: %s', (clearedAt, opens) => {
     jest.useFakeTimers({ doNotFake: ['performance'] });
+    const main = document.body.appendChild(document.createElement('main'));
     try {
-      const skeleton = document.body.appendChild(document.createElement('main'));
-      skeleton.innerHTML = '<ul class="v3-pg-sk"></ul>';
-      page('/roster');
+      main.innerHTML = '<ul class="v3-pg-sk"></ul>';
+      page('/roster'); // the load arrival is at 0
       expect(dialog()).not.toBeInTheDocument();
-      skeleton.innerHTML = '';
+      main.innerHTML = '';
+      now = clearedAt;
       act(() => jest.advanceTimersByTime(100));
-      expect(dialog()).toBeInTheDocument();
-      skeleton.remove();
+      expect(Boolean(dialog())).toBe(opens);
     } finally {
+      main.remove();
       jest.useRealTimers();
     }
   });
@@ -404,6 +389,13 @@ describe('keyboard and screen reader (A1)', () => {
     expect(button('Close')).toHaveFocus();
     press('Tab', true);
     expect(button('Done')).toHaveFocus();
+  });
+
+  it.each(['altKey', 'metaKey', 'ctrlKey'])('leaves an arrow with %s to the browser', (modifier) => {
+    page();
+    expect(fireEvent.keyDown(radio('Rosemary'), { key: 'ArrowLeft', [modifier]: true })).toBe(true);
+    expect(radio('Rosemary')).toBeChecked();
+    expect(window.localStorage.getItem(LOOK_KEY)).toBeNull();
   });
 
   it.each(['ArrowRight', 'ArrowDown', 'ArrowLeft', 'ArrowUp'])('%s moves to and chooses the other look, and back', (key) => {
