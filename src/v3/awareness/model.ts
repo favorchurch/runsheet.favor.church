@@ -1,3 +1,4 @@
+import { APPLY_DELETE_FIELD_KEY, APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry, V3PresenceEntry } from '@/lib/v3/store/types';
 import type { WorkspaceChange, WorkspaceChanges } from '@/v3/workspace/types';
@@ -45,10 +46,15 @@ export function newestFirst(a: V3ChangeLogEntry, b: V3ChangeLogEntry): number {
   return b.revision - a.revision || b.entryIndex - a.entryIndex;
 }
 
-/** Entries made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. */
+/** What an apply logs about itself, not about the runsheet: its way back, and the link on each delete. */
+export function isApplyRecord({ fieldKey }: Pick<V3ChangeLogEntry, 'fieldKey'>): boolean {
+  return fieldKey === APPLY_POINT_FIELD_KEY || fieldKey === APPLY_DELETE_FIELD_KEY;
+}
+
+/** Changes made by someone other than `selfPersonId`. Unknown self: nothing counts as remote. */
 export function remoteEntries(entries: readonly V3ChangeLogEntry[], selfPersonId: number | null): V3ChangeLogEntry[] {
   if (selfPersonId === null) return [];
-  return entries.filter((entry) => entry.actorPersonId !== selfPersonId);
+  return entries.filter((entry) => entry.actorPersonId !== selfPersonId && !isApplyRecord(entry));
 }
 
 /** Merges two entry lists without duplicates, newest first. */

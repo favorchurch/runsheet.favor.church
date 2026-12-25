@@ -1,8 +1,12 @@
 import { htmlToPlainText } from '@/lib/richText';
-import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind } from '@/lib/v3/plan/fields';
+import { readableValue } from '@/lib/v3/apply/fit';
+import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
+import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
+import { isApplyRecord } from '@/v3/awareness/model';
+import type { AppliedDeletes } from './types';
 
 /** One saved version: every change recorded by one save (one revision). */
 export interface HistoryVersion {
@@ -13,7 +17,7 @@ export interface HistoryVersion {
 }
 
 /** The store keeps at most this many characters of a value: a value this long may be cut short. */
-const STORED_VALUE_MAX = 10_000;
+export const STORED_VALUE_MAX = 10_000;
 
 /** Changes to the activity list itself: Restore leaves these alone (Undo and Restore activity own them). */
 const STRUCTURAL_FIELDS = new Set(['activity', 'order']);
@@ -123,11 +127,79 @@ export function formatVersionTime(iso: string, now: Date, timeZone?: string): st
   return `${day} ${time}`;
 }
 
+type FieldChange = V3ChangeLogEntry & { itemId: number };
+
+/** A change to a value, as opposed to the activity list, an apply's own records or a restricted note. */
+function isFieldChange(entry: V3ChangeLogEntry): entry is FieldChange {
+  return entry.itemId !== null && !STRUCTURAL_FIELDS.has(entry.fieldKey) && !isApplyRecord(entry) && !isRestrictedPreacherNoteField(entry.fieldKey);
+}
+
+function changesAfter(entries: readonly V3ChangeLogEntry[], revision: number): V3ChangeLogEntry[] {
+  return entries.filter((e) => e.revision > revision).sort((a, b) => a.revision - b.revision || a.entryIndex - b.entryIndex);
+}
+
+export interface VersionValue {
+  itemId: number;
+  field: string;
+  /** Null when the store may have cut the value short, so it cannot be restored faithfully. */
+  value: string | null;
+}
+
+/**
+ * For every field changed after `revision`, the value it had then: the "before" of its first later
+ * change. `idOf` folds the changes of a deleted activity into the one that replaced it.
+ */
+export function valuesAtVersion(
+  entries: readonly V3ChangeLogEntry[],
+  revision: number,
+  idOf: (itemId: number) => number = (itemId) => itemId,
+): Map<string, VersionValue> {
+  const values = new Map<string, VersionValue>();
+  for (const entry of changesAfter(entries, revision)) {
+    if (!isFieldChange(entry)) continue;
+    const field = canonicalFieldKey(entry.fieldKey);
+    const itemId = idOf(entry.itemId);
+    const key = `${itemId}:${field}`;
+    if (values.has(key)) continue;
+    const value = entry.beforeValue ?? '';
+    values.set(key, { itemId, field, value: value.length >= STORED_VALUE_MAX ? null : value });
+  }
+  return values;
+}
+
 export interface RestorePlan {
   /** Field writes that bring the runsheet back to the chosen version. */
   writes: SaveFieldInput[];
   /** Later changes Restore cannot undo: added, moved or deleted activities, restricted notes, gone activities. */
   skipped: number;
+  /** Fields that were blank and cannot be saved blank (a title, a duration): they stay filled. */
+  blankKept?: number;
+}
+
+/**
+ * True for the two entries an apply's delete leaves that a restore answers for: the delete of an
+ * activity it brings back (or already has), and the creation of the copy an earlier restore made.
+ */
+function answeredByRestore(entry: V3ChangeLogEntry, comingBack: ReadonlySet<number>, back: ReadonlyMap<number, number>): boolean {
+  if (entry.fieldKey !== 'activity' || entry.itemId === null) return false;
+  const gone = comingBack.has(entry.itemId) || back.has(entry.itemId);
+  if (entry.afterValue === null) return gone;
+  return entry.beforeValue === null && (gone || [...back.values()].includes(entry.itemId));
+}
+
+/** `ids` and every copy of them, or original, that an apply recorded before deleting a restored copy. */
+function withCopies(entries: readonly V3ChangeLogEntry[], ids: readonly number[]): Set<number> {
+  const all = new Set(ids);
+  const links = entries.flatMap(({ fieldKey, itemId, beforeValue }) =>
+    fieldKey === APPLY_DELETE_FIELD_KEY && itemId !== null && beforeValue !== null ? [[itemId, Number(beforeValue)]] : [],
+  );
+  for (let size = -1; size < all.size; ) {
+    size = all.size;
+    for (const [copy, from] of links) {
+      if (all.has(copy) || all.has(from)) all.add(copy).add(from);
+    }
+  }
+  return all;
 }
 
 /**
@@ -136,40 +208,39 @@ export interface RestorePlan {
  * restore never overwrites an edit made since the history was read, and saved as a new version.
  * The current value is the plan's, unless the log holds a change saved after the plan loaded (an
  * edit made in this tab, which does not reload the plan): then it is that change's value.
+ * `deletes` names the activities an apply deleted: those come back whole, so they are not written
+ * field by field, and one that is back already takes its old values on its new id.
  */
 export function planRestore(
   entries: readonly V3ChangeLogEntry[],
   revision: number,
   plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'loadedAt'>,
+  deletes?: AppliedDeletes,
 ): RestorePlan {
   const loadedAt = Date.parse(plan.loadedAt);
-  const later = entries
-    .filter((e) => e.revision > revision)
-    .sort((a, b) => a.revision - b.revision || a.entryIndex - b.entryIndex);
-  const targets = new Map<string, { itemId: number; field: string; value: string } | null>();
+  const comingBack = withCopies(entries, deletes?.comingBack ?? []);
+  const back = new Map(Object.entries(deletes?.back ?? {}).map(([oldId, newId]) => [Number(oldId), newId]));
   const latest = new Map<string, V3ChangeLogEntry>();
   let skipped = 0;
-  for (const entry of later) {
-    const field = canonicalFieldKey(entry.fieldKey);
-    if (entry.itemId === null || STRUCTURAL_FIELDS.has(entry.fieldKey) || isRestrictedPreacherNoteField(entry.fieldKey)) {
-      skipped += 1;
-      continue;
+  let blankKept = 0;
+  for (const entry of changesAfter(entries, revision)) {
+    if (isApplyRecord(entry)) continue;
+    if (!isFieldChange(entry)) {
+      if (!answeredByRestore(entry, comingBack, back)) skipped += 1;
+    } else if (!back.has(entry.itemId)) {
+      // A replaced activity's changes say nothing about what its replacement holds now.
+      latest.set(`${entry.itemId}:${canonicalFieldKey(entry.fieldKey)}`, entry);
     }
-    const key = `${entry.itemId}:${field}`;
-    if (!targets.has(key)) {
-      // A value the store may have cut short cannot be restored faithfully: leave the field as it is.
-      const value = entry.beforeValue ?? '';
-      targets.set(key, value.length >= STORED_VALUE_MAX ? null : { itemId: entry.itemId, field, value });
-    }
-    latest.set(key, entry);
   }
 
   const writes: SaveFieldInput[] = [];
-  for (const [key, target] of targets) {
-    if (!target) {
+  for (const [key, target] of valuesAtVersion(entries, revision, (id) => back.get(id) ?? id)) {
+    const { value } = target;
+    if (value === null) {
       skipped += 1;
       continue;
     }
+    if (comingBack.has(target.itemId)) continue;
     const activity = plan.activities.find((a) => a.id === target.itemId);
     const kind = resolveFieldKind(target.field, plan.columns);
     if (!activity || !kind) {
@@ -184,8 +255,13 @@ export function planRestore(
       skipped += 1;
       continue;
     }
-    if (fieldValuesEqual(kind, current, target.value)) continue;
-    writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value: target.value });
+    if (fieldValuesEqual(kind, current, value)) continue;
+    // saveField would refuse the blank and stop the restore there.
+    if (readableValue(kind, value) === 'Blank' && validateFieldValue(kind, value)) {
+      blankKept += 1;
+      continue;
+    }
+    writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value });
   }
-  return { writes, skipped };
+  return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}) };
 }

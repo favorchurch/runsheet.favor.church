@@ -52,6 +52,8 @@ export interface LiveCell {
   kind: PlanFieldKind;
   /** The stored value, as names for a person cell. */
   value: string;
+  /** What the change log records as "before": the stored value as displayed. Never sent to the client. */
+  stored: string;
   /** What the sheet holds to tell this value apart: `value`, or a token of a stored person key. */
   seen: string;
   /** A person cell's stored attribute value (a key, text or ''), which only the server sees. A save compares it. */
@@ -64,10 +66,10 @@ function personKeyToken(key: string): string {
 
 function liveCellOf(item: RockItem, kind: PlanFieldKind, key: string, shown: string): LiveCell {
   const { display } = storedValue(item, kind, key);
-  if (kind !== 'person') return { kind, value: display, seen: display };
+  if (kind !== 'person') return { kind, value: display, stored: display, seen: display };
   const value = personNames(looksLikePersonKey(display.trim()) ? shown : display);
   const raw = storedRaw(item, key).trim();
-  return { kind, value, seen: personNames(raw) === raw ? value : personKeyToken(raw), raw };
+  return { kind, value, stored: display, seen: personNames(raw) === raw ? value : personKeyToken(raw), raw };
 }
 
 export interface LiveActivity extends MatchRow {
@@ -83,6 +85,24 @@ export function fingerprintOf(itemId: number, item: RockItem, keys: Iterable<str
   return createHash('sha256')
     .update(JSON.stringify([itemId, item.Title ?? '', [...keys].map((key) => [key, storedRaw(item, key)])]))
     .digest('hex');
+}
+
+/**
+ * What the sheet holds for a delete: the activity's fingerprint, then the ids of any others that held
+ * exactly the same, so one of those is not later taken for this activity put back.
+ */
+export function deleteSeen(activity: LiveActivity, activities: LiveTarget['activities']): string {
+  const twins = [...activities.values()]
+    .filter((other) => other.id !== activity.id && fingerprintOf(activity.id, other.item, other.cells.keys()) === activity.fingerprint)
+    .map((other) => other.id);
+  return twins.length > 0 ? `${activity.fingerprint}~${twins.join(',')}` : activity.fingerprint;
+}
+
+/** A list that is not exactly what deleteSeen writes names no one, so it excuses nothing. */
+export function parseDeleteSeen(seen: string): { fingerprint: string; twins: Set<number> } {
+  const [fingerprint] = seen.split('~', 1);
+  const list = seen.slice(fingerprint.length);
+  return { fingerprint, twins: new Set(/^~\d+(,\d+)*$/.test(list) ? list.slice(1).split(',').map(Number) : []) };
 }
 
 export interface LiveTarget {
