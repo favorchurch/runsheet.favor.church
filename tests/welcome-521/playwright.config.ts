@@ -45,8 +45,10 @@ export default defineConfig({
   outputDir: path.join(ROOT, '.scratch', 'welcome-521', 'playwright'),
   use: { baseURL: `http://127.0.0.1:${PORT}`, actionTimeout: 10_000, navigationTimeout: 10_000 },
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'chromium', use: { browserName: 'chromium' }, grepInvert: /@scrollbar/ },
+    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: /@scrollbar/ },
+    // Scrollbars shown: the only project that can drag one.
+    { name: 'chromium-scrollbar', use: { browserName: 'chromium', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } }, grep: /@scrollbar/ },
   ],
   webServer: {
     command: devServerCommand(PORT),
@@ -55,7 +57,7 @@ export default defineConfig({
     env: { V3_FIXTURE_GALLERY: '1', NODE_ENV: 'development' },
     reuseExistingServer: process.env.WELCOME_REUSE_SERVER === '1',
     gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
-    // The server's first load of a route. On a slower machine, start it yourself and set WELCOME_REUSE_SERVER=1.
+    // The server's first load of a route. On a slower machine, start it yourself with V3_FIXTURE_GALLERY=1 and set WELCOME_REUSE_SERVER=1.
     timeout: 30_000,
   },
 });

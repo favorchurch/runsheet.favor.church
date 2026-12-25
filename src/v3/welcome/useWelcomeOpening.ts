@@ -10,10 +10,14 @@ const PLACEHOLDER_RETRY_MS = 100;
 
 /**
  * What a person does to a page, or to their connection, that rules out opening on this arrival. Not
- * `scroll` or `focus`: the app does both itself (Back to Home). A drag of the window's own scrollbar
- * sends none of these, so it is not seen.
+ * `focus`: the app does that itself (Back to Home). `scroll` is counted apart.
  */
 const SPOILERS = ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'offline'];
+/**
+ * A drag of the window's own scrollbar sends no spoiler, only `scroll`. It passes many positions, while
+ * the app and the browser only jump: to the top, then to a kept position. A third position is a person.
+ */
+const DRAGGED_POSITIONS = 3;
 
 const OPEN_DIALOG = '[role="dialog"], [role="alertdialog"], dialog[open]';
 
@@ -72,8 +76,17 @@ export function useWelcomeOpening(path: string | null, live: LiveAnswer): { open
     const spoil = () => {
       current.spoiled = true;
     };
+    const positions = new Set<number>();
+    // Not captured, so an inner scroller's events, which do not bubble, are not counted.
+    const onScroll = () => {
+      if (positions.add(window.scrollY).size >= DRAGGED_POSITIONS) spoil();
+    };
     SPOILERS.forEach((type) => window.addEventListener(type, spoil, true));
-    return () => SPOILERS.forEach((type) => window.removeEventListener(type, spoil, true));
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      SPOILERS.forEach((type) => window.removeEventListener(type, spoil, true));
+      window.removeEventListener('scroll', onScroll);
+    };
   }, [path]);
 
   useEffect(() => {

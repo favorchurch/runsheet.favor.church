@@ -304,6 +304,57 @@ describe('never mid-use (W3)', () => {
     expect(dialog()).toBeInTheDocument();
   });
 
+  /** The window's scroll events, each at a real scrollY, as a drag or a jump sends them. */
+  const scrollThrough = (...positions: number[]) =>
+    positions.forEach((y) => {
+      Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+      fireEvent.scroll(window);
+    });
+
+  describe('a drag of the window scrollbar, seen only as scrolling', () => {
+    afterEach(() => Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 }));
+
+    it('does not open after scrolling through three positions, and can on the next arrival', () => {
+      const view = page('/', 'unknown');
+      scrollThrough(40, 90, 150);
+      view.go('/', 'quiet');
+      expect(dialog()).not.toBeInTheDocument();
+      expect(seen()).toBeNull();
+      view.go('/services');
+      expect(dialog()).toBeInTheDocument();
+    });
+
+    it.each([
+      ['a jump to the top and one to a kept position', [0, 320]],
+      ['repeated events at one position', [200, 200, 200, 200]],
+    ])('opens after %s', (_why, positions) => {
+      const view = page('/', 'unknown');
+      scrollThrough(...positions);
+      view.go('/', 'quiet');
+      expect(dialog()).toBeInTheDocument();
+    });
+
+    it('counts each arrival by itself', () => {
+      const view = page('/', 'unknown');
+      scrollThrough(40, 90);
+      view.go('/roster', 'unknown');
+      scrollThrough(150);
+      view.go('/roster', 'quiet');
+      expect(dialog()).toBeInTheDocument();
+    });
+
+    it('does not count an inner scroller', () => {
+      render(<div data-testid="inner" />);
+      const view = page('/', 'unknown');
+      [40, 90, 150].forEach((y) => {
+        Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
+        fireEvent.scroll(screen.getByTestId('inner'));
+      });
+      view.go('/', 'quiet');
+      expect(dialog()).toBeInTheDocument();
+    });
+  });
+
   it.each([
     [4000, true],
     [4001, false],

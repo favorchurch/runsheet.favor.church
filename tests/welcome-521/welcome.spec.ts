@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 import { LOOK_KEY, type Look } from '../../src/v3/type-controls/look';
-import { TYPE_PREFS_KEY } from '../../src/v3/type-controls/prefs';
+import { sizeStep, TYPE_PREFS_KEY } from '../../src/v3/type-controls/prefs';
 import { OVERLAY_KEY } from '../../src/v3/ui/overlayHistory';
 import { WELCOME_KEY } from '../../src/v3/welcome/seen';
 
@@ -128,6 +128,9 @@ for (const [width, height, sheetWidth, sheetHeight] of WIDTHS) {
           expect((await box(page.locator('.wl-nm').first())).height).toBeGreaterThanOrEqual(44);
           expect((await box(page.locator('.wl-pv').first())).height).toBe(84);
           expect((await box(page.locator('.wl-sample'))).height).toBe(56);
+          // The box keeps its height; the line in it is the chosen size of the runsheet's own text.
+          const [type, token] = await page.locator('.wl-sample').evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).getPropertyValue('--tc-b')]);
+          expect(Math.abs(parseFloat(type) - parseFloat(token) * sizeStep(size).scale)).toBeLessThanOrEqual(0.1);
           // Each preview keeps its own look's colours, whichever look is on.
           const navs = await page.locator('.wl-pv-nav').evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor));
           expect(navs).toEqual(['rgb(24, 41, 31)', 'rgb(20, 20, 20)']);
@@ -300,6 +303,63 @@ test.describe('waits', () => {
     await expect(dialog(page)).toHaveCount(0);
     expect(await stored(page, WELCOME_KEY)).toBeNull();
   });
+});
+
+/**
+ * The window's own scrollbar sends a page nothing but `scroll`. A headless browser hides scrollbars, so these
+ * run in their own Chromium project (playwright.config.ts).
+ */
+test.describe('@scrollbar a drag of the window scrollbar before the decision', () => {
+  test.use({ viewport: { width: 800, height: 360 } });
+
+  const frame = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+  for (const drags of [true, false]) {
+    test(drags ? 'keeps it shut' : 'left alone, the same screen opens it', async ({ page }) => {
+      // Holds the decision, as a page still loading does, until the test lets go; and notes what else the page saw.
+      await page.addInitScript(() => {
+        const w = window as unknown as { held: boolean; spoilers: string[] };
+        w.held = true;
+        w.spoilers = [];
+        for (const type of ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart']) {
+          window.addEventListener(type, () => w.spoilers.push(type), true);
+        }
+        const real = Document.prototype.querySelector as (this: Document, selector: string) => Element | null;
+        Object.defineProperty(Document.prototype, 'querySelector', {
+          value(this: Document, selector: string) {
+            return w.held && selector === 'main .v3-pg-sk' ? this.documentElement : real.call(this, selector);
+          },
+        });
+      });
+      await visit(page, 'W521-roster');
+      await page.locator('html[data-welcome-ready]').waitFor({ timeout: 10_000 });
+      // Width taken by the scrollbar: none means it is hidden or overlaid, and there is nothing to drag.
+      expect(await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth)).toBeGreaterThan(0);
+      if (drags) {
+        const x = 800 - 6;
+        await page.mouse.move(x, 30);
+        await page.mouse.down();
+        for (let step = 1; step <= 8; step += 1) {
+          await page.mouse.move(x, 30 + step * 20);
+          await frame(page);
+        }
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        expect(await page.evaluate(() => (window as unknown as { spoilers: string[] }).spoilers)).toEqual([]);
+      }
+      await expect(dialog(page)).toHaveCount(0);
+      const waited = await page.evaluate(() => {
+        (window as unknown as { held: boolean }).held = false;
+        return performance.now() - (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseStart;
+      });
+      // Let go in time, so a welcome that stays shut was not merely late.
+      expect(waited).toBeLessThan(3_800);
+      // Past the next look at the placeholder.
+      await page.waitForTimeout(500);
+      await expect(dialog(page)).toHaveCount(drags ? 0 : 1);
+      expect(await stored(page, WELCOME_KEY)).toBeNull();
+    });
+  }
 });
 
 test.describe('keyboard, the accessibility tree and motion', () => {
