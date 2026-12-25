@@ -49,6 +49,12 @@ test.afterEach(() => {
   expect(errors).toEqual([]);
 });
 
+/**
+ * Before a reload: everything the page asked for has arrived. `next dev` loads its hot-reload script late, and WebKit
+ * reports a script cut off by a reload as a page error.
+ */
+const quiet = (page: Page) => page.waitForLoadState('networkidle', { timeout: 10_000 });
+
 /** Wait until nothing is moving. */
 const still = (page: Page) =>
   page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getTiming().iterations === Infinity));
@@ -69,6 +75,7 @@ async function visit(page: Page, id: string, saved: { look?: Look; size?: number
     },
     [LOOK_KEY, TYPE_PREFS_KEY, saved.look ?? null, saved.size === undefined ? null : String(saved.size)],
   );
+  await quiet(page);
   await page.reload();
   await heading(page);
 }
@@ -147,6 +154,7 @@ async function closes(page: Page, close: () => Promise<unknown>) {
   expect(await stored(page, TYPE_PREFS_KEY)).toBe('{"v":2,"size":1}');
   // The closed dialog steps back over its history entry a moment later: a reload before that is aborted.
   await page.waitForFunction((key) => !(window.history.state && key in window.history.state), OVERLAY_KEY);
+  await quiet(page);
   await page.reload();
   await decided(page);
   await expect(dialog(page)).toHaveCount(0);
@@ -192,6 +200,7 @@ test.describe('closing', () => {
 
   test('a reload while it is open shows it again', async ({ page }) => {
     await open(page);
+    await quiet(page);
     await page.reload();
     await expect(dialog(page)).toBeVisible();
     expect(await stored(page, WELCOME_KEY)).toBeNull();
@@ -212,6 +221,7 @@ test.describe('storage blocked', () => {
           },
         });
       }, method);
+      await quiet(page);
       await page.reload();
       await decided(page);
       await expect(dialog(page)).toHaveCount(0);
@@ -267,6 +277,7 @@ test.describe('waits', () => {
         await visit(page, 'W521-roster');
         await page.evaluate(() => window.localStorage.clear());
         await slowScripts(page, 2_000);
+        await quiet(page);
         await page.reload({ waitUntil: 'commit' });
         await heading(page);
         await use?.(page);
@@ -283,6 +294,7 @@ test.describe('waits', () => {
     await visit(page, 'W521-roster');
     await page.evaluate(() => window.localStorage.clear());
     await slowScripts(page, SETTLED_MS);
+    await quiet(page);
     await page.reload({ waitUntil: 'commit' });
     await decided(page);
     await expect(dialog(page)).toHaveCount(0);
