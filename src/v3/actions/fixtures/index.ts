@@ -14,4 +14,5 @@ export const actionFixtures: Record<string, ComponentType> = {
   'actions-export': dynamic(() => screens().then((m) => m.ExportSheetScreen)),
   'actions-duplicate': dynamic(() => screens().then((m) => m.DuplicateSheetScreen)),
   'actions-delete': dynamic(() => screens().then((m) => m.DeleteSheetScreen)),
+  'actions-copy-song': dynamic(() => screens().then((m) => m.CopySongPreview)),
 };

@@ -86,7 +86,7 @@ async function freshPreview(input: CopyRowsInput, access: NonNullable<Awaited<Re
   if (source.details.name !== access.sourceName || target.details.name !== access.targetName) return null;
   const sourcePlan = buildServicePlan({ details: source.details, canEdit: true, roster: null });
   const targetPlan = buildServicePlan({ details: target.details, canEdit: true, roster: null });
-  const rows = planCopyRows(sourcePlan, targetPlan, input.itemIds, input.includePeople, target.details.columns.some((c) => c.key === SONG_FIELD_KEY), { source: source.rowLineage, target: target.rowLineage });
+  const rows = planCopyRows(sourcePlan, targetPlan, input.itemIds, input.includePeople, Boolean(target.hasSongField), { source: source.rowLineage, target: target.rowLineage });
   if (rows.length !== input.itemIds.length) return null;
   const fingerprint = createHash('sha256').update(JSON.stringify([
     input.sourceId,
@@ -96,7 +96,9 @@ async function freshPreview(input: CopyRowsInput, access: NonNullable<Awaited<Re
     access.targetName,
     rows,
   ])).digest('hex');
-  return { rows, fingerprint };
+  // A music row with no song picked stores "0", which the plan shows as no song.
+  const unpickedSongRows = new Set(target.details.items.filter((item) => item.songItemId === 0).map((item) => item.id));
+  return { rows, fingerprint, unpickedSongRows };
 }
 
 export async function previewCopyRows(input: CopyRowsInput): Promise<CopyRowsPreviewResult> {
@@ -157,7 +159,9 @@ export async function applyCopyRows(input: CopyRowsApplyInput): Promise<CopyRows
           let copyLeaseLost = false;
           try {
             await checkLease();
-            saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue: base.raw, value: field.raw }, row.identity, trace);
+            // The save compares against what Rock stores, so a row with an unpicked song is saved over "0".
+            const baseValue = field.key === SONG_FIELD_KEY && preview.unpickedSongRows.has(row.targetId!) ? '0' : base.raw;
+            saved = await runSaveField(access.ctx, { itemId: row.targetId!, field: field.key, baseValue, value: field.raw }, row.identity, trace);
             await checkLease();
           } catch {
             // A lost copy lease or an unexpected error: stop, but only after this row is put back.

@@ -22,6 +22,8 @@ export interface SharedPlanEntry {
   loadedAt: string;
   /** Opt-in server-only row identity for copy planning. Never returned by getServicePlan. */
   rowLineage?: Record<number, string>;
+  /** Opt-in with rowLineage: whether this runsheet can hold a song. `details.columns` never lists SONGITEMID. */
+  hasSongField?: boolean;
 }
 
 /** The runsheet is gone, or is not a runsheet channel. */
@@ -159,7 +161,7 @@ function sortColumns(columns: DynamicAttributeColumn[], order: string[] | undefi
  * (preacher-notes) column are dropped, so everything held here is visible to every permitted viewer.
  * Read straight from Rock, with no cache of its own: the data cache around it owns freshness.
  */
-export async function loadSharedPlanDetails(channelId: number, includeRowLineage = false): Promise<SharedPlanEntry> {
+export async function loadSharedPlanDetails(channelId: number, forCopy = false): Promise<SharedPlanEntry> {
   const loadedAt = new Date().toISOString();
   const channel = (await rockGetPublic(`/ContentChannels/${channelId}`, undefined, true).catch((error: unknown) => {
     if (isRockNotFound(error)) return null;
@@ -241,15 +243,18 @@ export async function loadSharedPlanDetails(channelId: number, includeRowLineage
     };
   });
 
-  const rowLineage = includeRowLineage
-    ? Object.fromEntries(items.flatMap((item) => {
-        const key = item.AttributeValues?.[SIBLINGKEY_ATTRIBUTE_KEY]?.Value?.trim();
-        return key ? [[item.Id, key]] : [];
-      }))
-    : undefined;
+  const copyFacts: Pick<SharedPlanEntry, 'rowLineage' | 'hasSongField'> = forCopy
+    ? {
+        rowLineage: Object.fromEntries(items.flatMap((item) => {
+          const key = item.AttributeValues?.[SIBLINGKEY_ATTRIBUTE_KEY]?.Value?.trim();
+          return key ? [[item.Id, key]] : [];
+        })),
+        hasSongField: (attributes ?? []).some((attr) => attr.Key === SONG_FIELD_KEY),
+      }
+    : {};
   return {
     loadedAt,
-    ...(rowLineage ? { rowLineage } : {}),
+    ...copyFacts,
     details: {
       channelId: channel.Id,
       name: channel.Name,
