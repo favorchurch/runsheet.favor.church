@@ -10,7 +10,7 @@ import { FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixturePla
 import '@/v3/workspace/workspace.css';
 import { VersionHistory } from '../VersionHistory';
 import type { HistoryClient } from '../types';
-import { HISTORY_NOW, HISTORY_TIME_ZONE, RAW_HISTORY_ENTRIES, fixtureHistoryClient, resultHistoryClient } from './data';
+import { HISTORY_NOW, HISTORY_TIME_ZONE, LONG_TITLES, RAW_HISTORY_ENTRIES, fixtureHistoryClient, resultHistoryClient, type RestoreOutcome } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
@@ -33,9 +33,14 @@ function useOpenOnceRouted(setOpen: ((open: boolean) => void) | null) {
 }
 
 /** D10 and M40 "Version history": the planner's workspace with the history dialog open. */
-export function D10VersionHistory({ raw = false, history }: { raw?: boolean; history?: HistoryClient } = {}) {
+export function D10VersionHistory({ raw = false, history, titles }: { raw?: boolean; history?: HistoryClient; titles?: Record<number, string> } = {}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
+  // `titles` renames activities for the sheet only: the workspace behind it stays as it is.
+  const historyPlan = useMemo(
+    () => (titles ? { ...plan, activities: plan.activities.map((a) => ({ ...a, titleText: titles[a.id] ?? a.titleText })) } : plan),
+    [plan, titles],
+  );
   const client = useMemo(() => history ?? fixtureHistoryClient(raw ? RAW_HISTORY_ENTRIES : undefined), [raw, history]);
   // The result renders (`history`) start closed, see useOpenOnceRouted. D10, D10-raw and M40 start open.
   const [open, setOpen] = useState(!history);
@@ -63,7 +68,7 @@ export function D10VersionHistory({ raw = false, history }: { raw?: boolean; his
       <VersionHistory
         open={open}
         onClose={() => setOpen(false)}
-        plan={plan}
+        plan={historyPlan}
         client={client}
         now={HISTORY_NOW}
         timeZone={HISTORY_TIME_ZONE}
@@ -108,10 +113,10 @@ function useRestoreOldest() {
   }, []);
 }
 
-function RestoreResultRender({ result }: { result: 'partly' | 'stopped' }) {
+function RestoreResultRender({ result }: { result: RestoreOutcome }) {
   const history = useMemo(() => resultHistoryClient(result), [result]);
   useRestoreOldest();
-  return <D10VersionHistory history={history} />;
+  return <D10VersionHistory history={history} titles={result === 'long' ? LONG_TITLES : undefined} />;
 }
 
 /** The result of a restore with one refused field, one changed by someone else and two activities back. */
@@ -122,4 +127,19 @@ export function D10PartlyRestored() {
 /** The result of a restore that stopped early. */
 export function D10StoppedRestore() {
   return <RestoreResultRender result="stopped" />;
+}
+
+/** The result of a restore that wrote every field and brought two deleted activities back. */
+export function D10AllRestored() {
+  return <RestoreResultRender result="restored" />;
+}
+
+/** The result of a restore that wrote every field, with nothing to bring back. */
+export function D10FieldsRestored() {
+  return <RestoreResultRender result="fields" />;
+}
+
+/** The result of a restore with seven refused fields on activities with long titles. */
+export function D10LongRestore() {
+  return <RestoreResultRender result="long" />;
 }

@@ -10,5 +10,8 @@ export const historyFixtures: Record<string, ComponentType> = {
   'D10-raw': dynamic(() => screens().then((m) => m.D10RawHistory)),
   'D10-partly': dynamic(() => screens().then((m) => m.D10PartlyRestored)),
   'D10-stopped': dynamic(() => screens().then((m) => m.D10StoppedRestore)),
+  'D10-restored': dynamic(() => screens().then((m) => m.D10AllRestored)),
+  'D10-fields': dynamic(() => screens().then((m) => m.D10FieldsRestored)),
+  'D10-long': dynamic(() => screens().then((m) => m.D10LongRestore)),
   M40: dynamic(() => screens().then((m) => m.D10VersionHistory)),
 };

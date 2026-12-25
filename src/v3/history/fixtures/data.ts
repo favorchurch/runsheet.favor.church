@@ -66,15 +66,53 @@ const APPLIED_ENTRIES: V3ChangeLogEntry[] = [
   entry(1, '2026-12-11T09:00:00.000Z', 'Mara Santos', null, APPLY_POINT_FIELD_KEY, 'Before changes from the 9 AM service'),
 ];
 
+/** The activities D10-long refuses fields on, renamed so that its list has to wrap. */
+export const LONG_TITLES: Record<number, string> = {
+  [ACT.fastSongs]: 'Fast Songs with the full band, two worship leaders, the youth choir and a countdown straight out of the pre-roll',
+  [ACT.slowSongs]: 'Slow Songs leading into a time of prayer for families, students and everyone visiting for the first time today',
+  [ACT.mc2]: 'MC2 with the giving moment, the new people welcome and every next step announcement for the coming month',
+  [ACT.sermon]: 'Sermon: Rooted, part three, Deep Water, with two video clips and a response song chosen by the preacher',
+};
+
+/** Seven fields changed since the first version, all on activities in LONG_TITLES. */
+const LONG_ENTRIES: V3ChangeLogEntry[] = [
+  ...(
+    [
+      [ACT.fastSongs, 'LIGHTING'],
+      [ACT.fastSongs, 'AUDIO'],
+      [ACT.slowSongs, 'MAININSTRUMENT'],
+      [ACT.slowSongs, 'LED WALL'],
+      [ACT.mc2, 'DESCRIPTION'],
+      [ACT.mc2, 'OVERLAYBROADCAST'],
+      [ACT.sermon, 'DURATION'],
+    ] as const
+  ).map(([itemId, field]) => entry(2, '2026-12-12T23:48:00.000Z', 'Paolo Reyes', itemId, field, 'Updated for the 9 AM service', '30', '45')),
+  HISTORY_ENTRIES[HISTORY_ENTRIES.length - 1],
+];
+
+export type RestoreOutcome = 'partly' | 'stopped' | 'restored' | 'fields' | 'long';
+
 /**
- * The history behind D10-partly and D10-stopped, one answer per field write in turn. Partly: one
- * saved, one changed by someone else, one refused. Stopped: one saved, then no answer.
+ * The history behind the restore result renders. Restored: every write is saved and two deleted
+ * activities come back. Fields: every write is saved and nothing was deleted. Long: every write is
+ * refused. Partly and stopped answer each write in turn: one saved, one changed by someone else and
+ * one refused, or one saved and then no answer.
  */
-export function resultHistoryClient(result: 'partly' | 'stopped'): HistoryClient {
+export function resultHistoryClient(result: RestoreOutcome): HistoryClient {
+  if (result === 'fields') return fixtureHistoryClient();
+  if (result === 'long') {
+    return { ...fixtureHistoryClient(LONG_ENTRIES), saveField: async () => ({ status: 'failed', reason: 'rejected', error: 'Refused.' }) };
+  }
   const saving = fixtureHistoryClient(APPLIED_ENTRIES);
+  const bringingBack: HistoryClient = {
+    ...saving,
+    previewAppliedDeletes: async () => ({ success: true, comingBack: DELETED.map((d) => d.id), back: {} }),
+    restoreAppliedDeletes: async () => ({ success: true, restored: DELETED.length, came: DELETED.map((d) => d.title), failed: [] }),
+  };
+  if (result === 'restored') return bringingBack;
   let writes = 0;
   return {
-    ...saving,
+    ...bringingBack,
     saveField: async (input) => {
       const write = writes++;
       if (write === 0) return saving.saveField(input);
@@ -83,8 +121,6 @@ export function resultHistoryClient(result: 'partly' | 'stopped'): HistoryClient
         ? { status: 'conflict', itemId: input.itemId, field: input.field, theirs: '', by: null }
         : { status: 'failed', reason: 'rejected', error: 'Refused.' };
     },
-    previewAppliedDeletes: async () => ({ success: true, comingBack: DELETED.map((d) => d.id), back: {} }),
-    restoreAppliedDeletes: async () => ({ success: true, restored: DELETED.length, came: DELETED.map((d) => d.title), failed: [] }),
   };
 }
 
