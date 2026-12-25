@@ -77,15 +77,17 @@ function differences(found: Attribute, want: Wanted): string[] {
   );
 }
 
-/** Whether it is the field the app would read: keyed SECTION on activities of the runsheet type. */
-function isRunsheetSectionField(found: Attribute, want: Wanted): boolean {
+/** Whether it sits on activities of the runsheet type. */
+function isOnRunsheetType(found: Attribute, want: Wanted): boolean {
   return (
-    found.Key === want.Key &&
     found.EntityTypeId === want.EntityTypeId &&
     found.EntityTypeQualifierColumn === want.EntityTypeQualifierColumn &&
     found.EntityTypeQualifierValue === want.EntityTypeQualifierValue
   );
 }
+
+/** Whether it is the field the app reads: keyed SECTION on activities of the runsheet type. */
+const isRunsheetSectionField = (found: Attribute, want: Wanted) => found.Key === want.Key && isOnRunsheetType(found, want);
 
 const byGuid = async (rock: TemplateRock) => (await list(rock, `Guid eq guid'${SECTION_ATTRIBUTE_GUID}'`))[0] ?? null;
 
@@ -95,14 +97,17 @@ const typeFields = (rock: TemplateRock, want: Wanted) =>
     `EntityTypeId eq ${want.EntityTypeId} and EntityTypeQualifierColumn eq 'ContentChannelTypeId' and EntityTypeQualifierValue eq '${TYPE_ID}'`,
   );
 
-/** Another SECTION field a runsheet would also read: on the type, or on one runsheet channel. */
+/**
+ * Another SECTION field a runsheet would also hold: on the type, or on one runsheet channel. Rock
+ * matches keys without case, so 'Section' counts too.
+ */
 async function otherSectionFields(rock: TemplateRock, want: Wanted): Promise<Attribute[]> {
   const keyed = (await list(rock, `EntityTypeId eq ${want.EntityTypeId} and Key eq '${want.Key}'`)).filter(
     (a) => a.Guid?.toLowerCase() !== SECTION_ATTRIBUTE_GUID,
   );
   const found: Attribute[] = [];
-  for (const attribute of keyed) {
-    if (isRunsheetSectionField(attribute, want)) found.push(attribute);
+  for (const attribute of keyed.filter((a) => a.Key?.toUpperCase() === want.Key)) {
+    if (isOnRunsheetType(attribute, want)) found.push(attribute);
     else if (
       attribute.EntityTypeQualifierColumn === 'ContentChannelId' &&
       (await getTemplateChannel(rock, Number(attribute.EntityTypeQualifierValue)))

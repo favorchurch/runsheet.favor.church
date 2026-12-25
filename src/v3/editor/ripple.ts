@@ -28,7 +28,7 @@ export function rippleText(
   const before = rows.map((row) => (row.id === itemId ? { ...row, durationMinutes: baselineMinutes } : row));
   const ripple = computeRipple({ serviceStartMinutes, activities: before }, itemId, minutes);
   if (!ripple) return null;
-  const first = rows.find((row) => !row.section)?.id === itemId;
+  const first = rows.find((row) => !row.section)?.id === itemId && ripple.newStartMinutes === serviceStartMinutes;
   const lead = `Starts ${formatClock(ripple.newStartMinutes)}, ends ${formatClock(ripple.newEndMinutes)}. ${
     first ? 'Start time is the service start.' : 'Start time follows the activities before it.'
   }`;

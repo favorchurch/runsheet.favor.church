@@ -59,6 +59,15 @@ describe('a whole-row save', () => {
     expect(sectionWrites()).toEqual([]);
   });
 
+  it.each(['no column list', 'a column list that names SECTION'])('keeps the values from rows without them, given %s', async (given) => {
+    const data = await load();
+    const stripped = data.items.map(({ attributeValues: { SECTION: _gone, ...attributeValues }, ...row }) => ({ ...row, attributeValues }));
+    const columns = given === 'no column list' ? undefined : [...data.columns, { ...SECTION_ATTRIBUTE, id: 7050, key: 'SECTION', name: 'Section' }];
+    await save(stripped, columns);
+    expect(rock.outline(SERVICE)).toEqual(OUTLINE);
+    expect(sectionWrites()).toEqual([]);
+  });
+
   it('never blanks a value from a row holding an empty one', async () => {
     const data = await load();
     const emptied = data.items.map((row) => ({ ...row, attributeValues: { ...row.attributeValues, SECTION: '' } }));
@@ -99,8 +108,10 @@ describe('a Classic save of another cell', () => {
   });
 
   it('locks the section cell of a whole row that carries a value', () => {
-    const fields = (attributeValues: Record<string, string>) =>
-      classicSaveLockCells([{ id: 1, attributeValues }]).map((cell) => cell.field);
+    const fields = (attributeValues: Record<string, string>) => {
+      const row = { id: 1, attributeValues };
+      return classicSaveLockCells([row]).map((cell) => cell.field);
+    };
     expect(fields({ SECTION: 'end:75' })).toContain('SECTION');
     expect(fields({})).not.toContain('SECTION');
   });
@@ -121,7 +132,16 @@ describe('a recreated or new row', () => {
     const data = await load();
     const row = data.items.find((item) => item.id === FAST_SONGS)!;
     const result = await save([{ ...row, id: 'new_1', isNew: true, changedKeys: ['ACTIVITYTITLE'] }], data.columns);
-    expect(rock.value(result.results![0].rockId!, 'SECTION')).toBe('end:75');
+    const made = result.results![0].rockId!;
+    expect(rock.values.filter((v) => v.EntityId === made && v.AttributeId === SECTION_ATTRIBUTE.Id).map((v) => v.Value)).toEqual(['end:75']);
+  });
+
+  it('gets exactly one section value when no column list is sent', async () => {
+    const data = await load();
+    const row = data.items.find((item) => item.id === FAST_SONGS)!;
+    const result = await save([{ ...row, id: 'new_2', isNew: true }]);
+    const made = result.results![0].rockId!;
+    expect(rock.values.filter((v) => v.EntityId === made && v.AttributeId === SECTION_ATTRIBUTE.Id).map((v) => v.Value)).toEqual(['end:75']);
   });
 });
 
@@ -150,8 +170,8 @@ describe('with no SECTION field in Rock', () => {
   it('reads and saves with the same requests, and sectionsEnabled is not set', async () => {
     const without = await requests(false);
     const withField = await requests(true);
-    expect(without.data.sectionsEnabled).toBeUndefined();
-    expect(withField.data.sectionsEnabled).toBe(true);
+    expect(without.data).not.toHaveProperty('sectionsEnabled');
+    expect(withField.data).toHaveProperty('sectionsEnabled', true);
     expect(without.requests).toEqual(withField.requests);
     expect(without.data.items).toEqual(withField.data.items);
     for (const row of without.data.items) expect(row.attributeValues).not.toHaveProperty('SECTION');

@@ -27,7 +27,11 @@ function fake(options: { attributes?: any[]; values?: Array<{ AttributeId: numbe
   const events: string[] = [];
   const files = new Map<string, string>();
   const output: string[] = [];
-  const state = { attributes, events, files, output, post: (body: any) => { attributes.push({ Id: 9100, ...body }); } };
+  const state = {
+    attributes, events, files, output,
+    post: (body: any) => { attributes.push({ Id: 9100, ...body }); },
+    remove: (path: string) => { attributes.splice(attributes.findIndex((a) => path === `/Attributes/${a.Id}`), 1); },
+  };
 
   const fetch = async (url: string, init?: RequestInit) => {
     const { pathname, searchParams } = new URL(url);
@@ -41,7 +45,7 @@ function fake(options: { attributes?: any[]; values?: Array<{ AttributeId: numbe
       return reply(9100, 201);
     }
     if (method === 'DELETE') {
-      attributes.splice(attributes.findIndex((a) => path === `/Attributes/${a.Id}`), 1);
+      state.remove(path);
       return new Response(null, { status: 204 });
     }
     if (path === '/EntityTypes') return reply([{ Id: 208 }]);
@@ -54,7 +58,8 @@ function fake(options: { attributes?: any[]; values?: Array<{ AttributeId: numbe
     const guid = /Guid eq guid'([^']+)'/.exec(filter)?.[1];
     if (guid) return reply(attributes.filter((a) => a.Guid === guid));
     const key = /Key eq '([^']+)'/.exec(filter)?.[1];
-    if (key) return reply(attributes.filter((a) => a.Key === key));
+    // Rock's SQL comparison ignores case.
+    if (key) return reply(attributes.filter((a) => a.Key.toUpperCase() === key.toUpperCase()));
     return reply(attributes.filter((a) => a.EntityTypeQualifierColumn === 'ContentChannelTypeId' && a.EntityTypeQualifierValue === '13'));
   };
 
@@ -147,6 +152,25 @@ describe('creating the field', () => {
     expect(writes(rock.events)).toEqual(['POST /Attributes']);
   });
 
+  it('refuses while a field keyed Section, in other case, is on the runsheet type', async () => {
+    const rock = fake({ attributes: [{ ...existing, Id: 7, Key: 'Section', Guid: 'bbbbbbbb-0000-4000-8000-000000000002' }] });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(2);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it.each([{ Order: 5 }, { FieldTypeId: 3 }])('fails without writing when the field exists but differs: %j', async (change) => {
+    const rock = fake({ attributes: [{ ...existing, ...change }] });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(1);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('fails when another field is gone from the type after the write', async () => {
+    const rock = fake();
+    rock.state.post = (body) => rock.attributes.splice(0, 1, { Id: 9100, ...body });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(1);
+    expect(rock.output.join('\n')).toContain('fields gone from the type: 8432');
+  });
+
   it('refuses when its Guid belongs to another field', async () => {
     const rock = fake({ attributes: [{ ...existing, Key: 'OTHER' }] });
     expect(await rock.run('--env', 'preview', '--apply')).toBe(2);
@@ -186,6 +210,12 @@ describe('--remove', () => {
     expect(writes(rock.events)).toEqual(['DELETE /Attributes/9100']);
     expect(rock.events.indexOf('FILE')).toBeLessThan(rock.events.indexOf('DELETE /Attributes/9100'));
     expect(rock.attributes).toEqual([DURATION]);
+  });
+
+  it('fails when the field is still there after the delete', async () => {
+    const rock = fake({ attributes: [existing] });
+    rock.state.remove = () => {};
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(1);
   });
 
   it('has nothing to do when there is no field', async () => {

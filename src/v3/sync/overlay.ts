@@ -51,11 +51,14 @@ function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string
   // fields show what is typed (an empty title reads empty until it is fixed).
   const value = field === DURATION_FIELD_KEY ? (entry.lastValid ?? entry.value) : entry.value;
   if (field === TITLE_FIELD_KEY) return { ...activity, title: value, titleText: htmlToPlainText(value) };
-  if (field === DURATION_FIELD_KEY) return { ...activity, durationMinutes: normalizeDuration(value) };
+  // A heading takes no time, whatever duration is typed for it.
+  if (field === DURATION_FIELD_KEY) return activity.section ? activity : { ...activity, durationMinutes: normalizeDuration(value) };
   if (field === SECTION_FIELD_KEY) {
-    const { section: _old, ...rest } = activity;
+    const { section: old, ...rest } = activity;
     const section = parseSection(value);
-    return section ? { ...rest, section } : rest;
+    // A heading takes no time. One turned back into an activity shows the duration Rock holds again.
+    if (section) return { ...rest, section, durationMinutes: 0 };
+    return old ? { ...rest, durationMinutes: normalizeDuration(activity.fields[DURATION_FIELD_KEY]) } : activity;
   }
   if (field === SONG_FIELD_KEY) {
     const id = Number(value);
@@ -95,7 +98,9 @@ export function applyLocalEdits(
   const next = rows.map((row) => {
     const local = byItem.get(row.id);
     if (!local) return row;
-    return local.reduce((activity, entry) => (isLocalValueCurrent(entry, row, detailKey) ? applyField(activity, entry, detailKey) : activity), row);
+    // SECTION first: it decides whether a duration counts.
+    const ordered = [...local].sort((a, b) => Number(b.field === SECTION_FIELD_KEY) - Number(a.field === SECTION_FIELD_KEY));
+    return ordered.reduce((activity, entry) => (isLocalValueCurrent(entry, row, detailKey) ? applyField(activity, entry, detailKey) : activity), row);
   });
   return retime(next, plan.serviceStartMinutes);
 }

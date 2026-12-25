@@ -176,7 +176,10 @@ describe('live window', () => {
         // Nothing is live above an elapsed row either.
         if (live.length) expect(live[0]).toBeGreaterThanOrEqual(elapsed);
       }
-      for (const t of walk.rows) expect(t.plannedEndMinutes).toBeGreaterThanOrEqual(t.plannedStartMinutes);
+      for (const t of walk.rows) {
+        expect(t.plannedEndMinutes).toBeGreaterThanOrEqual(t.plannedStartMinutes);
+        expect(t.liveEndMinutes).toBeLessThanOrEqual(walk.plannedEndMinutes);
+      }
     }
   });
 });
