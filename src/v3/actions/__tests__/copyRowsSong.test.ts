@@ -154,6 +154,12 @@ describe('a destination without the song field', () => {
     expect(fakeRock.values.filter((value) => value.AttributeId === SONG_ATTRIBUTE && value.EntityId !== 11 && value.EntityId !== 12 && value.EntityId !== 13 && value.EntityId !== 22)).toEqual([]);
     expect(fakeRock.dataWrites().filter(songWrite([]))).toEqual([]);
   });
+
+  it('says nothing about songs for rows that have none', async () => {
+    seed({ sourceSongs: false });
+
+    expect((await preview(FOUR)).rows.flatMap((row) => row.notes)).toEqual([]);
+  });
 });
 
 describe('a row that fails part way', () => {
@@ -181,7 +187,8 @@ describe('a row that fails part way', () => {
     expect(fakeRock.value(22, 'SONGITEMID')).toBe('999');
   });
 
-  it.each(['', '0'])('puts back a row that held no song (%j)', async (before) => {
+  // undefined: no value row yet, so the copy creates one and the rollback has to blank it.
+  it.each([undefined, '', '0'])('puts back a row that held no song (%j)', async (before) => {
     seed({ responseSong: before });
     fakeRock.addItem(NINE, 13, 3, { ACTIVITYTITLE: '<p>Response</p>', DURATION: '5', SONGITEMID: '603', AUDIO: '<p>Fade out</p>' }, 'Response');
     refuseAudio(23);
@@ -190,7 +197,7 @@ describe('a row that fails part way', () => {
 
     expect(result.failures).toEqual([expect.stringMatching(/^Response · Audio: .*This row was put back to how it was\.$/)]);
     expect(fakeRock.writes.some((write: any) => write.body?.Value === '603')).toBe(true);
-    expect(fakeRock.value(23, 'SONGITEMID')).toBe(before);
+    expect(fakeRock.value(23, 'SONGITEMID')).toBe(before ?? '');
   });
 
   it('records the earlier song id, and Version history restore brings it back', async () => {
