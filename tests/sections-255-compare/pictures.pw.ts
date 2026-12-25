@@ -5,7 +5,8 @@ import { openCompare } from './ready';
 /**
  * Takes the pictures kept in docs/v3/255-sections-build/compare/, whole pages at desktop and 390. Skipped
  * unless SECTIONS_SHOTS names the code being pictured. 'before' is taken with CompareTable.tsx,
- * compareModel.ts and actions.css as they were before the headings, over the same made-up services.
+ * compareModel.ts and actions.css as they were before the headings, over the same made-up services. The
+ * old code serves all three screens, so each has a before picture.
  */
 const phase = process.env.SECTIONS_SHOTS;
 const out = path.resolve(__dirname, '../../docs/v3/255-sections-build/compare');
@@ -27,7 +28,7 @@ async function showWholeHeight(page: Page, width: number, height: number) {
       ),
     );
   let tall = height;
-  for (let attempt = 0; attempt < 3; attempt += 1) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
     const more = await hidden();
     if (more <= 0) return;
     tall += more;
@@ -39,6 +40,7 @@ async function showWholeHeight(page: Page, width: number, height: number) {
 for (const [id, services, sizes] of [
   ['S255-compare', 2, SIZES],
   ['S255-compare-four', 4, SIZES],
+  ['S255-compare-differs', 2, SIZES],
 ] as const) {
   for (const [size, width, height] of sizes) {
     test(`picture ${id} ${size}`, async ({ page, browserName }) => {

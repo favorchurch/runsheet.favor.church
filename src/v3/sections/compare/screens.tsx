@@ -9,7 +9,7 @@ import { ServiceWorkspace } from '@/v3/workspace/ServiceWorkspace';
 import '@/v3/actions/actions.css';
 import '@/v3/shell/shell.css';
 import '@/v3/workspace/workspace.css';
-import { sectionsCompareApi, sectionsComparePlan } from './data';
+import { headingsDifferPlan, sectionsCompareApi, sectionsComparePlan } from './data';
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 const HEADING = { title: 'Sunday Service', time: '9:00 AM', sub: 'Sun 13 Dec · Manila · Main Auditorium', campus: 'Manila' };
@@ -18,9 +18,9 @@ const THREE_MORE = [2292, 2293, 2290];
 const noNavigation = () => undefined;
 
 /** The workspace's own compare, the 9AM service with the named ones toggled on. */
-function Screen({ others }: { others: readonly number[] }) {
+function Screen({ others, planFor }: { others: readonly number[]; planFor?: typeof sectionsComparePlan }) {
   const plan = useMemo(() => sectionsComparePlan(SOURCE_ID), []);
-  const api = useMemo(() => sectionsCompareApi(), []);
+  const api = useMemo(() => sectionsCompareApi(planFor), [planFor]);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const compare = useCompareSet({ plan, api, now: FIXTURE_NOW, offline: false, initial: others });
   return (
@@ -36,4 +36,8 @@ export function SectionsCompareTwo() {
 
 export function SectionsCompareFour() {
   return <Screen others={THREE_MORE} />;
+}
+
+export function SectionsCompareDiffers() {
+  return <Screen others={ONE_MORE} planFor={headingsDifferPlan} />;
 }

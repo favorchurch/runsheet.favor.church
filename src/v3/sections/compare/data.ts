@@ -37,10 +37,29 @@ export function sectionsComparePlan(channelId: number): ServicePlan {
   return { ...base, sectionsEnabled: true, serviceStartMinutes: start, activities, plannedEndMinutes: walkRows(activities, start).plannedEndMinutes };
 }
 
-export function sectionsCompareApi(): ServiceActionsApi {
+/**
+ * The 11AM service of the `differs` screen: the 9AM activities exactly, so only headings differ. It has no
+ * Pre-service heading, Fast Songs has no set time, Slow Songs is 25 minutes and Welcome runs after MC1.
+ */
+export function headingsDifferPlan(): ServicePlan {
+  const nine = sectionsComparePlan(SOURCE_ID);
+  const start = COMPARE_VARIANTS[2292].start;
+  const changes: Partial<Record<number, SectionTiming>> = {
+    [SECTION_ROW.fastSongs]: { kind: 'none' },
+    [SECTION_ROW.slowSongs]: { kind: 'length', minutes: 25 },
+  };
+  const rows = nine.activities.filter((a) => a.id !== SECTION_ROW.preService).map((a) => (changes[a.id] ? { ...a, section: changes[a.id] } : a));
+  const welcome = rows.findIndex((a) => a.id === SECTION_ROW.welcome);
+  [rows[welcome], rows[welcome + 1]] = [rows[welcome + 1], rows[welcome]];
+  const activities = retime(rows, start);
+  const name = SERVICES.find((s) => s.channelId === 2292)!.name;
+  return { ...nine, channelId: 2292, name, serviceStartMinutes: start, activities, plannedEndMinutes: walkRows(activities, start).plannedEndMinutes };
+}
+
+export function sectionsCompareApi(planFor: (channelId: number) => ServicePlan = sectionsComparePlan): ServiceActionsApi {
   return {
     ...fixtureServiceApi(),
     loadPlan: async (channelId) =>
-      COMPARE_VARIANTS[channelId] ? { success: true, plan: sectionsComparePlan(channelId) } : { success: false, error: 'Not found', notFound: true },
+      COMPARE_VARIANTS[channelId] ? { success: true, plan: planFor(channelId) } : { success: false, error: 'Not found', notFound: true },
   };
 }

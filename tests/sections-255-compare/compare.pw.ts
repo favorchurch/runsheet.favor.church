@@ -10,9 +10,12 @@ const WIDTHS = [
   [1440, 900],
 ] as const;
 
+/** Each screen with how many services it compares and how many heading bands it has. */
 const FIXTURES = [
-  ['S255-compare', 2],
-  ['S255-compare-four', 4],
+  ['S255-compare', 2, 5],
+  ['S255-compare-four', 4, 5],
+  // Pre-service is in the first service only and Welcome, placed elsewhere in the second, is still one band.
+  ['S255-compare-differs', 2, 5],
 ] as const;
 
 const band = (page: Page, title: string) => page.locator('tr.v3-cmp-sec', { has: page.locator('.v3-cmp-tt', { hasText: new RegExp(`^${title}$`) }) });
@@ -37,12 +40,12 @@ async function expectNoSidewaysScroll(page: Page) {
   expect(found.scroll).toBeLessThanOrEqual(0);
 }
 
-for (const [id, services] of FIXTURES) {
+for (const [id, services, headings] of FIXTURES) {
   for (const [width, height] of WIDTHS) {
     test(`${id} at ${width}: bands span the columns, titles are centred and stay in view, no sideways page scroll`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openCompare(page, id, services);
-      await expect(page.locator('tr.v3-cmp-sec')).toHaveCount(5);
+      await expect(page.locator('tr.v3-cmp-sec')).toHaveCount(headings);
       await expectNoSidewaysScroll(page);
 
       const table = (await page.locator('.v3-cmp-tb').boundingBox())!;
@@ -91,4 +94,15 @@ test('S255-compare: the changed set time is marked, the later service\'s "Ends a
   const activity = page.locator('tr.v3-cmp-band:not(.v3-cmp-sec)').first().locator('th');
   expect(await ground(band(page, 'Fast Songs').locator('th'))).not.toBe(await ground(activity));
   expect(await ground(setTimes(page, 'Fast Songs').locator('td').nth(1))).toBe(await ground(band(page, 'Fast Songs').locator('th')));
+});
+
+test('S255-compare-differs: only headings differ, and each way is shown on its band', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCompare(page, 'S255-compare-differs', 2);
+  await expect(page.locator('.v3-cmp-strip')).toContainText('No activities differ. Section headings do.');
+  await expect(band(page, 'Pre-service')).toContainText('Only in 9AM');
+  await expect(setTimes(page, 'Fast Songs').locator('td')).toHaveText(['', 'Ends 9:15 AM', 'Differs: No set time']);
+  await expect(band(page, 'Welcome')).toContainText('Moved');
+  await expect(setTimes(page, 'Welcome').locator('td').nth(2)).toHaveText('Runs before Steadfast');
+  await expect(setTimes(page, 'Slow Songs').locator('td')).toHaveText(['', '20 min', 'Differs: 25 min']);
 });
