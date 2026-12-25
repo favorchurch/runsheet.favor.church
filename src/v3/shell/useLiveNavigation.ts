@@ -27,8 +27,9 @@ function nextRefresh(services: readonly TodayService[], now: Date): number {
 }
 
 /**
- * Whether a service is running for the campus the shell watches. `quiet` is a known no, also when there
- * is no campus to ask about. `unknown` is not read yet, and `failed` is a read that did not answer.
+ * Whether a service is running for the campus the shell watches. `quiet` is a known no from a read
+ * started for this page, also when there is no campus to ask about. `unknown` is not read yet, and
+ * `failed` is a read that did not answer. A running service already known says `running` at once.
  */
 export type LiveAnswer = 'unknown' | 'running' | 'quiet' | 'failed';
 
@@ -45,7 +46,9 @@ export function useLiveNavigation(
   discover = false,
 ): { nav: RunsheetNav | null; answer: LiveAnswer } {
   const [read, setRead] = useState<{ campus: RunsheetCampusCode; services: TodayService[] } | null>(null);
-  // The campus and page whose latest read failed, so an older page's failure never answers for a new one.
+  // The campus and page whose read succeeded, and whose latest read failed, so an older page's read
+  // never answers for a new one.
+  const [succeeded, setSucceeded] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const asked = campus + ' ' + pathname;
   const [now, setNow] = useState(() => new Date());
@@ -55,6 +58,8 @@ export function useLiveNavigation(
   useEffect(() => setRead(null), [campus]);
 
   useEffect(() => {
+    // Kept when the same page reads again. Dropped on leaving it, so coming back waits for its own read.
+    setSucceeded((page) => (page === campus + ' ' + pathname ? page : null));
     setFailed(null);
     if (!readServices || !campus || (selectedId === undefined && !discover)) return;
     const scopeCampus = campus;
@@ -78,6 +83,7 @@ export function useLiveNavigation(
         const checkedAt = new Date();
         setNow(checkedAt);
         setRead({ campus: scopeCampus, services });
+        setSucceeded(scopeCampus + ' ' + pathname);
         setFailed(null);
         // Writes invalidate the server window tag. Re-read on the service day and at either
         // boundary, rather than showing or hiding from an old cached plan's timing.
@@ -149,7 +155,8 @@ export function useLiveNavigation(
   const nav = selectedId === undefined && discover ? discoverNav(current, now) : runsheetNav(selectedId, current, now);
   let answer: LiveAnswer = 'unknown';
   if (!readServices || !campus) answer = 'quiet';
-  else if (read?.campus === campus) answer = discoverNav(current, now) ? 'running' : 'quiet';
+  else if (read?.campus === campus && discoverNav(current, now)) answer = 'running';
+  else if (read?.campus === campus && succeeded === asked) answer = 'quiet';
   else if (failed === asked) answer = 'failed';
   return { nav, answer };
 }

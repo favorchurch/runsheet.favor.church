@@ -6,6 +6,7 @@ import { render, screen } from '@testing-library/react';
 
 // Required inside each test, so a missing or broken welcome fails the test and not only the suite's load.
 const welcome = (path: string) => {
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
   const { Welcome } = require('../Welcome');
   render(<Welcome path={path} live="quiet" />);
   return screen.queryByRole('dialog', { name: 'Look and text size' });
