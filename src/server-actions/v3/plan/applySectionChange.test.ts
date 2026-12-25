@@ -371,6 +371,87 @@ describe('a runsheet whose Rock channel has no SECTION field', () => {
 });
 
 describe('version history of a section change', () => {
+  it('preserves the exact inverse when a request is replayed', async () => {
+    configureStore();
+    fakeRock.setValue(2, 'SECTION', '  future:42  ');
+    const change = { fields: [field(2, 'SECTION', 'future:42', 'length:20')] };
+    const first = saved(await send(change, 'raw-replay'));
+    const replay = saved(await send(change, 'raw-replay'));
+    expect(replay.inverse).toEqual(first.inverse);
+  });
+
+  it('refuses a near match in the same cell history', async () => {
+    configureStore();
+    fakeRock.setValue(2, 'SECTION', ' future:42 ');
+    saved(await send({ fields: [field(2, 'SECTION', 'future:42', 'length:20')] }));
+    const writes = fakeRock.dataWrites().length;
+    expect(await send({ fields: [field(2, 'SECTION', 'length:20', 'future:42')] })).toMatchObject({ status: 'failed', reason: 'rejected' });
+    expect(fakeRock.dataWrites()).toHaveLength(writes);
+  });
+
+  it.each(['end:90', 'length:20', 'none', ''])('restores the raw unknown value after changing to %s', async (value) => {
+    configureStore();
+    fakeRock.setValue(2, 'SECTION', '  future: 42  ');
+    const changed = saved(await send({ fields: [field(2, 'SECTION', 'future: 42', value)] }));
+    expect(changed.inverse?.fields[0].value).toBe('  future: 42  ');
+    saved(await send(changed.inverse!));
+    expect(fakeRock.value(2, 'SECTION')).toBe('  future: 42  ');
+  });
+
+  it('restores an unknown value through two changes and two undos', async () => {
+    configureStore();
+    fakeRock.setValue(2, 'SECTION', 'future:42');
+    const first = saved(await send({ fields: [field(2, 'SECTION', 'future:42', 'length:20')] }));
+    const second = saved(await send({ fields: [field(2, 'SECTION', 'length:20', 'end:90')] }));
+    saved(await send(second.inverse!));
+    saved(await send(first.inverse!));
+    expect(fakeRock.value(2, 'SECTION')).toBe('future:42');
+  });
+
+  it.each([3, 50])('refuses an unknown value recorded for another cell %s', async (itemId) => {
+    configureStore({ changeLog: [{ id: 1, channel_id: itemId === 50 ? OTHER_CHANNEL : MNL_CHANNEL, revision: 1, entry_index: 0, actor_person_id: 1, actor_display_name: 'Test', changed_at: '2026-08-16T01:00:00Z', item_id: itemId === 50 ? 2 : itemId, field_key: 'SECTION', before_value: 'future:42', after_value: 'none', summary: 'Changed' }] });
+    expect(await send({ fields: [field(2, 'SECTION', null, 'future:42')] })).toMatchObject({ status: 'failed', reason: 'rejected', error: expect.stringContaining('version history') });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('refuses unknown values when history is unavailable or has no matching value', async () => {
+    for (const configured of [false, true]) {
+      if (configured) configureStore(); else unconfigureStore();
+      expect(await send({ fields: [field(2, 'SECTION', null, 'future:42')] })).toMatchObject({ status: 'failed', reason: 'rejected', error: expect.stringContaining('version history') });
+      expect(fakeRock.dataWrites()).toEqual([]);
+    }
+  });
+
+  it('refuses an unknown value when the history read fails', async () => {
+    configureStore();
+    global.fetch = (async () => { throw new Error('offline'); }) as typeof fetch;
+    expect(await send({ fields: [field(2, 'SECTION', null, 'future:42')] })).toMatchObject({ status: 'failed', reason: 'rejected', error: expect.stringContaining('version history') });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
+
+  it('does not read history for a known value when the store is unavailable', async () => {
+    unconfigureStore();
+    const fetchSpy = jest.fn();
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    saved(await send({ fields: [field(2, 'SECTION', null, 'length:20')] }));
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(fakeRock.reads.length).toBe(7);
+  });
+
+  it('keeps the known-value Rock and history read counts with a configured store', async () => {
+    const store = configureStore();
+    const fetchSpy = jest.fn(store.fetchMock);
+    global.fetch = fetchSpy as unknown as typeof fetch;
+    saved(await send({ fields: [field(2, 'SECTION', null, 'length:20')] }));
+    expect(fakeRock.reads.length).toBe(8);
+    expect(fetchSpy.mock.calls.filter(([url]) => String(url).includes('change_log'))).toHaveLength(1);
+  });
+
+  it.each(['end:1441', 'length:2000', 'end:1e4', 'length:0x1000'])('refuses out of range %s even if history contains it', async (value) => {
+    configureStore({ changeLog: [{ id: 1, channel_id: MNL_CHANNEL, revision: 1, entry_index: 0, actor_person_id: 1, actor_display_name: 'Test', changed_at: '2026-08-16T01:00:00Z', item_id: 2, field_key: 'SECTION', before_value: value, after_value: 'none', summary: 'Changed' }] });
+    expect(await send({ fields: [field(2, 'SECTION', null, value)] })).toMatchObject({ status: 'failed', reason: 'rejected' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+  });
   it('undoes a timing change to the exact unknown value Rock held', async () => {
     configureStore();
     fakeRock.setValue(2, 'SECTION', 'future: 42');
