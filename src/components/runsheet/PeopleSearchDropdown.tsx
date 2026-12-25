@@ -80,6 +80,7 @@ export function PeopleSearchDropdown({ initialValue, onSelectPerson, onClose }: 
 
   useEffect(() => {
     if (searchTerm.trim().length < MIN_QUERY_LENGTH) {
+      setLoading(false);
       setResults([]);
       return;
     }
