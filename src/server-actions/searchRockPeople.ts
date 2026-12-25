@@ -1,11 +1,13 @@
 'use server';
 
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import { canUserEditRunsheet } from '@/lib/permissions';
+import { peopleSearchScope } from '@/lib/peopleSearchScope';
+import { ALL_CAMPUSES } from '@/lib/runsheetCampus';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 
 const MIN_QUERY_LENGTH = 2;
 const MAX_RESULTS = 15;
+const MAX_WORDS = 4;
 
 export interface RockPersonSearchResult {
   id: number;
@@ -20,27 +22,94 @@ function escapeODataString(value: string): string {
   return value.replace(/'/g, "''");
 }
 
+/** Only the HTTP status: a Rock error message can quote the searched name. */
+function errorStatus(err: unknown): string {
+  return `status ${(err as { status?: number } | null)?.status ?? 'unknown'}`;
+}
+
+type Match = (field: string, word: string) => string;
+const startsWith: Match = (field, word) => `startswith(${field}, '${word}')`;
+const contains: Match = (field, word) => `substringof('${word}', ${field})`;
+
+/** One Rock `/People` read limited to `campusIds`; each row's campus is checked again here. */
+async function queryCampusPeople(typed: string[], campusIds: number[], match: Match): Promise<RockPersonSearchResult[]> {
+  const campuses = campusIds.map((id) => `PrimaryCampusId eq ${id}`).join(' or ');
+  const words = typed
+    .map(escapeODataString)
+    .map((word) => `(${['FirstName', 'NickName', 'LastName'].map((field) => match(field, word)).join(' or ')})`);
+  const rows = (await rockGet(
+    '/People',
+    {
+      $filter: [`(${campuses})`, 'IsDeceased eq false', ...words].join(' and '),
+      $select: 'Id,FirstName,NickName,LastName,Email,PrimaryCampusId',
+      $orderby: 'LastName,FirstName,Id',
+      $top: MAX_RESULTS,
+    },
+    true,
+  )) as any[];
+
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((person) => campusIds.includes(person?.PrimaryCampusId))
+    .map((person) => ({
+      id: person.Id,
+      name: `${person.NickName || person.FirstName || ''} ${person.LastName || ''}`.trim(),
+      firstName: person.FirstName || '',
+      lastName: person.LastName || '',
+      email: person.Email || '',
+    }));
+}
+
 /**
- * Looks up people in Rock for the runsheet's Person-backed columns.
+ * Search for a campus-limited editor. At most 2 Rock calls: starts-with, then
+ * one contains query only when the first gives fewer than MAX_RESULTS.
+ * `/People/Search` is never used because it cannot be limited by campus.
+ */
+async function searchCampusPeople(query: string, campusIds: number[]): Promise<RockPersonSearchResult[]> {
+  // Commas split too, for "Last, First". With no word left, the filter would match the whole campus.
+  const words = query.split(/[\s,]+/).filter(Boolean).slice(0, MAX_WORDS);
+  if (words.length === 0) return [];
+
+  let first: RockPersonSearchResult[];
+  try {
+    first = await queryCampusPeople(words, campusIds, startsWith);
+  } catch (err) {
+    console.error('Campus person search failed:', errorStatus(err));
+    return [];
+  }
+  if (first.length >= MAX_RESULTS) return first;
+
+  try {
+    const known = new Set(first.map((person) => person.id));
+    const more = (await queryCampusPeople(words, campusIds, contains)).filter((person) => !known.has(person.id));
+    return [...first, ...more].slice(0, MAX_RESULTS);
+  } catch (err) {
+    console.error('Campus person contains-search failed:', errorStatus(err));
+    return first;
+  }
+}
+
+/**
+ * Looks up people in Rock for the runsheet's Person-backed columns, limited to
+ * the campuses the session can edit (`peopleSearchScope`).
  *
- * Tries Rock's own `/People/Search` first (it handles nicknames and partial
- * names), then falls back to an OData `substringof` query on first/last name.
+ * A Global editor gets Rock's own `/People/Search` first (it handles nicknames
+ * and partial names), then an OData `substringof` query on first/last name.
  */
 export async function searchRockPeople(query: string): Promise<RockPersonSearchResult[]> {
-  const trimmed = query?.trim() ?? '';
+  const trimmed = typeof query === 'string' ? query.trim() : '';
   if (trimmed.length < MIN_QUERY_LENGTH) return [];
 
-  let session;
+  // Person search powers the assign affordance, so viewers get nobody even
+  // though viewer-level runsheet content reads remain allowed by D4.
+  let scope: ReturnType<typeof peopleSearchScope>;
   try {
-    session = await getRockSession();
+    scope = peopleSearchScope(await getRockSession());
   } catch (err) {
     console.error('Could not resolve Rock session for person search:', err);
     return [];
   }
-
-  // Person search powers the assign affordance, so it is editor-only even
-  // though viewer-level runsheet content reads remain allowed by D4.
-  if (!canUserEditRunsheet(session)) return [];
+  if (scope !== ALL_CAMPUSES) return scope.length ? searchCampusPeople(trimmed, scope) : [];
 
   try {
     const searchResults = (await rockGet('/People/Search', { name: trimmed }, true)) as any[];
@@ -55,7 +124,7 @@ export async function searchRockPeople(query: string): Promise<RockPersonSearchR
       }));
     }
   } catch (err) {
-    console.warn('Rock /People/Search failed, falling back to OData:', err);
+    console.warn('Rock /People/Search failed, falling back to OData:', errorStatus(err));
   }
 
   try {
@@ -81,7 +150,7 @@ export async function searchRockPeople(query: string): Promise<RockPersonSearchR
       }));
     }
   } catch (err) {
-    console.error('Error searching Rock people:', err);
+    console.error('Error searching Rock people:', errorStatus(err));
   }
 
   return [];

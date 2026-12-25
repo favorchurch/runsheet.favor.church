@@ -465,7 +465,8 @@ describe('server-action access enforcement', () => {
     mockGetRockSession.mockResolvedValue(session('MNL', true));
     mockRockGet.mockResolvedValue([]);
     expect(await searchRockPeople('Al')).toEqual([]);
-    expect(mockRockGet).toHaveBeenCalled();
+    // A one-campus editor is searched by campus; /People/Search cannot be limited to one.
+    expect(mockRockGet.mock.calls.map(([url]) => url)).toEqual(['/People', '/People']);
   });
 
   it('fails closed when the Rock session cannot be resolved for person search', async () => {
