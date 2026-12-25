@@ -50,6 +50,8 @@ for (const [id, services, sizes] of [
       // The dev server's own badge floats over the page and would cover a row.
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       await showWholeHeight(page, width, height);
+      // Bars fixed to the viewport would lie across the middle of a full-page picture: make it as tall as the page.
+      await page.setViewportSize({ width, height: Math.max(height, await page.evaluate(() => document.documentElement.scrollHeight)) });
       const shot = (name: string) => page.screenshot({ path: path.join(out, `${phase}-${id}-${size}${name}.png`), fullPage: true });
       await shot('');
       // Four services are wider than a phone: a second picture has the table scrolled across.
