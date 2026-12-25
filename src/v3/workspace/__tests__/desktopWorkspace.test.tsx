@@ -171,6 +171,35 @@ describe('the wide row notes column (issue 330)', () => {
     expect(row('Fast Songs').querySelector('.v3-act-wsub')).toHaveTextContent('Way Maker · Goodness');
   });
 
+  it('an open activity shows its details once: the preview lines go while it is open and come back when it closes', () => {
+    setup();
+    const mc2 = row('MC2');
+    const header = within(mc2).getByRole('button', { expanded: false });
+    expect(mc2.querySelector('.v3-act-sub')).toHaveTextContent('Pray out of worship');
+    fireEvent.click(header);
+    expect(header).toHaveAttribute('aria-expanded', 'true');
+    expect(header).not.toHaveTextContent('Pray out of worship');
+    expect(mc2.querySelector('.v3-act-sub')).toBeNull();
+    // The wide row's notes cell stays, empty, so the chevron keeps its column.
+    expect(mc2.querySelector('.v3-act-notes')).toBeEmptyDOMElement();
+    expect(within(mc2).getAllByText(/Pray out of worship/)).toHaveLength(1);
+    expect(mc2.querySelector('.v3-act-b')).toHaveTextContent('Pray out of worship');
+    fireEvent.click(header);
+    expect(mc2.querySelector('.v3-act-sub')).toHaveTextContent('Pray out of worship');
+    expect(mc2.querySelector('.v3-act-mc')).toHaveTextContent('Pray out of worship');
+  });
+
+  it("an open activity drops the songs line and the team's note line too, for view-only people as well", () => {
+    const plan = fixturePlan({ canEdit: false });
+    setup({ initial: { view: 'band', expanded: [plan.activities[5].id] }, songs: { [plan.activities[5].id]: [{ id: 's1', title: 'Way Maker' }] } }, plan);
+    const fast = row('Fast Songs');
+    expect(fast.querySelector('.v3-act-sub')).toBeNull();
+    expect(fast.querySelector('.v3-act-wsub')).toBeNull();
+    expect(fast.querySelector('.v3-act-notes')).toBeEmptyDOMElement();
+    expect(within(fast).getAllByText('Way Maker')).toHaveLength(1);
+    expect(within(fast).getAllByText(/Electric guitar lead, full band/)).toHaveLength(1);
+  });
+
   it('reads notes as one line', () => {
     expect(noteLine('<ul><li>One</li><li>Two</li></ul>')).toBe('One · Two');
     expect(noteLine('- First\n- Second')).toBe('First · Second');

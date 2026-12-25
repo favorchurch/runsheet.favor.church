@@ -1601,10 +1601,12 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
 
   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
     const activitySongs = songs?.[activity.id] ?? [];
-    let line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
+    const open = expanded.has(activity.id);
+    // An open activity shows its detail, songs and team notes in full below, so the preview lines go.
+    // The wide row's notes cell stays, empty: it keeps the columns in place.
+    let line = open ? null : collapsedLine(activity, view, activitySongs.map((song) => song.title));
     // Elapsed activities go quiet but keep the team's note and the songs: only the detail preview is dropped.
     if (past && line?.kind === 'detail') line = null;
-    const open = expanded.has(activity.id);
     const change = changeByItem.get(activity.id);
     const names = peopleNames(activity);
     const plainTitle = activity.titleText ? <TitleWithKey title={activity.titleText} /> : <span className="v3-muted">Untitled activity</span>;
@@ -1650,8 +1652,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
           )
         }
         people={names.length > 0 ? names.join(', ') : undefined}
-        wideSub={activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
-        notes={<NotesCell activity={activity} view={view} />}
+        wideSub={!open && activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
+        notes={open ? null : <NotesCell activity={activity} view={view} />}
         sub={
           line?.kind === 'team' ? (
             <span className="v3-ws-lens">
