@@ -11,7 +11,7 @@ import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
 import { SongSheet } from '../SongSheet';
 import { safeHref } from '@/lib/safeHref';
-import { sectionsComparePlan } from '@/v3/sections/compare/data';
+import { sectionPlan } from '@/v3/sections/fixtures/rows';
 import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
@@ -450,7 +450,7 @@ describe('ServiceActionsHost', () => {
   });
 
   it('counts activities only in the Duplicate and Delete service sheets, not section headings', async () => {
-    const plan = sectionsComparePlan(2291);
+    const plan = sectionPlan('sections', { canEdit: true });
     expect(plan.activities.filter((a) => a.section)).toHaveLength(5);
     expect(plan.activities).toHaveLength(20);
     renderHost({ plan, initialSheet: 'duplicate' });

@@ -10,8 +10,6 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { CompareTable } from '../CompareTable';
 import type { CompareService, CompareSlot } from '../compareModel';
 import { diffServiceApi, diffSourcePlan } from '../fixtures/compareDiff';
-import { sectionsComparePlan } from '@/v3/sections/compare/data';
-
 const svc = (channelId: number, time: string): CompareService => ({ channelId, title: 'MNL Sunday Service', time, day: 'today', campus: 'MNL' });
 const NINE = svc(3301, '9:00 AM');
 const OTHERS = [svc(3302, '11:00 AM'), svc(3303, '4:00 PM'), svc(3304, '6:30 PM')];
@@ -355,6 +353,10 @@ describe('compare on a phone (actions.css)', () => {
   });
 });
 
+// Read when a test runs, so this file still loads where that fixture module does not exist.
+const sectionsComparePlan = (channelId: number): ServicePlan =>
+  jest.requireActual<typeof import('@/v3/sections/compare/data')>('@/v3/sections/compare/data').sectionsComparePlan(channelId);
+
 describe('section headings in the compare table (issue 255)', () => {
   const nine = () => sectionsComparePlan(2291);
   const eleven = () => sectionsComparePlan(2292);
@@ -402,14 +404,12 @@ describe('section headings in the compare table (issue 255)', () => {
   });
 
   it('says where a moved heading with no set time now runs', () => {
-    const second = eleven();
-    const welcome = second.activities.find((a) => a.titleText === 'Welcome')!;
-    const rest = second.activities.filter((a) => a !== welcome);
-    rest.splice(rest.findIndex((a) => a.titleText === 'MC1') + 1, 0, welcome);
-    table(nine(), { ...second, activities: rest });
-    expect(activityRows('Welcome')[0]).toHaveTextContent('Moved');
-    expect(setTimes('Welcome')).toHaveTextContent(/^Runs before /);
-    expect(setTimes('Welcome')).not.toHaveTextContent('No set time');
+    const plan = diffSourcePlan();
+    const [first, next] = plan.activities;
+    const heading = { ...first, id: 1, title: 'Part two', titleText: 'Part two', durationMinutes: 0, detail: '', people: [], teamNotes: [], section: { kind: 'none' as const } };
+    table({ ...plan, activities: [heading, first, next] }, { ...plan, activities: [first, heading, next] });
+    expect(activityRows('Part two')[0]).toHaveTextContent('Moved');
+    expect(texts(setTimes('Part two')!)).toEqual(['', '', 'Runs before ' + next.titleText]);
   });
 
   it('counts activities only in the strip', () => {

@@ -156,8 +156,6 @@ function Val({ cell, field }: { cell: OkCell; field: string }) {
   return toks.length ? <Diff d={sameTokens(toks)} /> : null;
 }
 
-const NO_SET_TIME = 'No set time';
-
 const filled = (cell: OkCell, field: string) => (cell.toks[field]?.length ?? 0) > 0 || Boolean(cell.diffs[field]?.changed);
 
 /** "15 min" kept on one line with a narrow no-break space; no time at all reads as a dash. */
@@ -386,6 +384,12 @@ function notIn(cell: CompareCell, reference: CompareService): string {
   return 'Not in ' + compactName(cell.service, reference);
 }
 
+/** A service's cell when it has no such row here: named as not having it, or still being read. */
+function Absent({ cell, reference }: { cell: Exclude<CompareCell, OkCell>; reference: CompareService }) {
+  if (cell.status === 'missing') return <span className="v3-cmp-none">{notIn(cell, reference)}</span>;
+  return cell.status === 'loading' ? <Skeleton /> : null;
+}
+
 /**
  * A section heading's set times, under its band and in the service columns (issue 255). Nothing when no
  * service has one and the heading has not moved.
@@ -396,27 +400,28 @@ function SetTimes({ row, reference }: { row: CompareRow; reference: CompareServi
   return (
     <tr role="row" className="v3-cmp-when v3-cmp-secat">
       <td role="cell" className="v3-cmp-f v3-cmp-len" />
-      {row.cells.map((cell) => (
-        <td role="cell" key={cell.service.channelId} className="v3-cmp-at">
-          {cell.status === 'ok' ? (
-            <>
-              {!timed ? null : cell.differs.setTime ? (
-                <ins className="v3-cmp-n">
-                  <VisuallyHidden>Differs: </VisuallyHidden>
-                  {cell.values.setTime || NO_SET_TIME}
-                </ins>
-              ) : (
-                cell.values.setTime || NO_SET_TIME
-              )}
-              {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
-            </>
-          ) : cell.status === 'missing' ? (
-            <span className="v3-cmp-none">{notIn(cell, reference)}</span>
-          ) : cell.status === 'loading' ? (
-            <Skeleton />
-          ) : null}
-        </td>
-      ))}
+      {row.cells.map((cell) => {
+        const setTime = cell.status === 'ok' && timed ? cell.values.setTime || 'No set time' : null;
+        return (
+          <td role="cell" key={cell.service.channelId} className="v3-cmp-at">
+            {cell.status === 'ok' ? (
+              <>
+                {setTime && cell.differs.setTime ? (
+                  <ins className="v3-cmp-n">
+                    <VisuallyHidden>Differs: </VisuallyHidden>
+                    {setTime}
+                  </ins>
+                ) : (
+                  setTime
+                )}
+                {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
+              </>
+            ) : (
+              <Absent cell={cell} reference={reference} />
+            )}
+          </td>
+        );
+      })}
     </tr>
   );
 }
@@ -498,11 +503,9 @@ function ActivityRows({
                   </a>
                   {cell.moved ? <span className="v3-cmp-moved">{cell.moved}</span> : null}
                 </>
-              ) : cell.status === 'missing' ? (
-                <span className="v3-cmp-none">{notIn(cell, reference)}</span>
-              ) : cell.status === 'loading' ? (
-                <Skeleton />
-              ) : null}
+              ) : (
+                <Absent cell={cell} reference={reference} />
+              )}
             </td>
           ))}
         </tr>

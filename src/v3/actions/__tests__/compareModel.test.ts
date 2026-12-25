@@ -4,9 +4,11 @@ import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from '../fixtures/compa
 import { laterPlan, SERVICES, sourcePlan } from '../fixtures/data';
 import type { SectionTiming } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
-import { sectionsComparePlan } from '@/v3/sections/compare/data';
 
 const svc = (channelId: number, time: string, campus = 'MNL', day = 'today') => ({ channelId, title: 'Sunday Service', time, day, campus });
+// Read when a test runs, so this file still loads where that fixture module does not exist.
+const sectionsComparePlan = (channelId: number): ServicePlan =>
+  jest.requireActual<typeof import('@/v3/sections/compare/data')>('@/v3/sections/compare/data').sectionsComparePlan(channelId);
 
 describe('alignOrder (design E6)', () => {
   it('keeps the first order and puts an activity the first lacks after the one it follows', () => {
