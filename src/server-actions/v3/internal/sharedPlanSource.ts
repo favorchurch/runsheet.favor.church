@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn, SECTION_ATTRIBUTE_KEY, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { isRestrictedColumn } from '@/lib/v3/plan/planModel';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { rockGetPublic } from '@/server-actions/internal/rockFetch';
@@ -225,6 +225,9 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       if (value && isPerson && looksLikePersonKey(value.trim())) value = personNames.get(value.trim()) || value;
       attributeValues[col.key] = value;
     }
+    // Never a column, but the row keeps it: it is what makes the row a section heading.
+    const section = rawValue(SECTION_ATTRIBUTE_KEY);
+    if (section) attributeValues[SECTION_ATTRIBUTE_KEY] = section;
     // The activity title attribute is the source of truth; Rock's Title is its plain-text mirror.
     const title = attributeValues[TITLE_FIELD_KEY] || item.Title || '';
     attributeValues[TITLE_FIELD_KEY] = title;
@@ -264,6 +267,7 @@ export async function loadSharedPlanDetails(channelId: number, forCopy = false):
       contentChannelTypeId: typeId,
       columns,
       items: rows,
+      ...((attributes ?? []).some((attr) => attr.Key === SECTION_ATTRIBUTE_KEY) ? { sectionsEnabled: true as const } : {}),
     },
   };
 }

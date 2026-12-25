@@ -128,6 +128,36 @@ const styles = StyleSheet.create({
     borderRightWidth: 0.5,
     borderRightColor: '#e2e8f0',
   },
+  sectionRow: {
+    backgroundColor: '#f1f5f9',
+    borderTopWidth: 1,
+    borderTopColor: '#0f172a',
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#cbd5e1',
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  sectionLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  sectionTitle: {
+    flex: 1,
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  sectionSetTime: {
+    fontSize: 8,
+    color: '#475569',
+    marginLeft: 8,
+  },
+  sectionNote: {
+    fontSize: 7.5,
+    color: '#334155',
+    marginTop: 2,
+  },
   roster: {
     marginBottom: 6,
   },
@@ -204,6 +234,26 @@ function RosterGrid({ entries, perRow }: { entries: RunsheetExportRosterEntry[];
           )}
         </View>
       ))}
+    </View>
+  );
+}
+
+/** About half a page of notes. A heading with more has to break across pages. */
+const UNBROKEN_HEADING_LINES = 30;
+/** Roughly what one line of the notes holds across the page. */
+const NOTE_LINE_CHARS = 150;
+
+/** A section heading across the table: its title and set time, then its people and notes. */
+function SectionHeading({ title, setTime, notes }: { title: string; setTime: string; notes: string }) {
+  const lines = notes.split('\n').reduce((sum, line) => sum + Math.ceil(line.length / NOTE_LINE_CHARS), 0);
+  return (
+    // Stays whole, and keeps room for the first row under it, so it is not left at the foot of a page.
+    <View wrap={lines > UNBROKEN_HEADING_LINES} minPresenceAhead={30} style={styles.sectionRow}>
+      <View style={styles.sectionLine}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {setTime ? <Text style={styles.sectionSetTime}>{setTime}</Text> : null}
+      </View>
+      {notes ? <Text style={styles.sectionNote}>{notes}</Text> : null}
     </View>
   );
 }
@@ -290,7 +340,14 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
 
         {/* Table Rows */}
         <View style={styles.table}>
-          {model.rows.map((row, idx) => (
+          {model.rows.map((row, idx) => row.section ? (
+            <SectionHeading
+              key={row.id || idx}
+              title={row.activityTitle}
+              setTime={row.section.setTime}
+              notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
+            />
+          ) : (
             <View key={row.id || idx} wrap style={styles.tableRow}>
               <Text wrap style={[styles.tableCell, { width: startWidth }]}>
                 {row.start}

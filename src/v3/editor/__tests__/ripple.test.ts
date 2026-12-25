@@ -30,3 +30,35 @@ describe('rippleText (D06)', () => {
     );
   });
 });
+
+describe('rippleText with sections', () => {
+  const head = (id: number, section: object) => ({ id, durationMinutes: 0, section });
+  const rows = [
+    head(1, { kind: 'end', minutes: 30 }),
+    { id: 2, durationMinutes: 5 },
+    { id: 3, durationMinutes: 10 },
+    head(4, { kind: 'none' }),
+    { id: 5, durationMinutes: 4 },
+  ] as Parameters<typeof rippleText>[0];
+  const text = (itemId: number, from: number, to: number) => rippleText(rows, 540, itemId, from, to);
+
+  it('knows the first activity under a leading heading starts with the service', () => {
+    expect(text(2, 5, 8)?.lead).toContain('Start time is the service start.');
+    expect(text(3, 10, 12)?.lead).toContain('Start time follows the activities before it.');
+  });
+
+  it('says the planned end stays for a change inside a section with a set time', () => {
+    expect(text(2, 5, 8)?.effect).toBe('The 1 activity after this moves 3 min later. Planned end stays 9:34 AM.');
+    expect(text(3, 10, 12)?.effect).toBeNull();
+  });
+
+  it('does not count a heading that moves', () => {
+    const open = [{ id: 1, durationMinutes: 5 }, head(2, { kind: 'none' }), { id: 3, durationMinutes: 4 }] as Parameters<typeof rippleText>[0];
+    expect(rippleText(open, 540, 1, 5, 7)?.effect).toContain('The 1 activity after this moves 2 min later.');
+  });
+
+  it('does not call a row under an empty timed section the service start', () => {
+    const late = [head(1, { kind: 'end', minutes: 10 }), head(2, { kind: 'none' }), { id: 3, durationMinutes: 4 }] as Parameters<typeof rippleText>[0];
+    expect(rippleText(late, 540, 3, 4, 5)?.lead).toContain('Start time follows the activities before it.');
+  });
+});

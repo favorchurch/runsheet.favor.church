@@ -32,6 +32,7 @@ import {
   parseTimeToMinutes,
 } from '@/lib/runsheetTime';
 import { extractRunsheetCampus } from '@/lib/runsheetCampus';
+import { classicTimes, rowSection, setTimeText } from '@/v3/sections/read/classicTimes';
 import { rockSaveRunsheetItemsFromTable } from '@/server-actions/rockSaveRunsheetItemsFromTable';
 import { rockDeleteServiceRunsheet } from '@/server-actions/rockDeleteServiceRunsheet';
 import { getRockContentChannelOptions, ContentChannelCategoryOption } from '@/server-actions/getRockContentChannelOptions';
@@ -136,6 +137,9 @@ const PAST_ROW_CLASS = '[&>td]:!bg-slate-200 [&>td]:!text-slate-500 [&_*]:!text-
 const CURRENT_ROW_CLASS = '[&>td]:!bg-orange-50';
 const PAST_CARD_CLASS = 'border-slate-300 bg-slate-200 [&_*]:!text-slate-500';
 const CURRENT_CARD_CLASS = 'border-orange-400 bg-orange-50 ring-1 ring-orange-300';
+/** A section heading: sunk ground under an ink rule. A finished section's !important greys still win. */
+const SECTION_ROW_CLASS = '!border-t-2 !border-t-slate-900 [&>td]:bg-slate-100';
+const SECTION_CARD_CLASS = 'border-slate-200 border-t-2 !border-t-slate-900 bg-slate-100';
 
 /** Marks the segment planned for right now. */
 function NowBadge({ className = '' }: { className?: string }) {
@@ -1062,87 +1066,42 @@ export function RunsheetTableEditor({
     return filtered;
   }, [columns, columnOrder]);
 
+  const serviceStartMinutes = parseTimeToMinutes(startTime);
+
   /**
-   * Walks the rows in order, accumulating the clock and grouping each timed row
-   * with the zero-duration rows that follow it. Those groups become the merged
-   * Start/End/Duration cells: a segment with sub-items shows one time span.
+   * The rows' clock times (classicTimes). A timed row and the zero-duration rows
+   * that follow it become the merged Start/End/Duration cells: a segment with
+   * sub-items shows one time span. A section heading is a block of its own.
    */
-  const { processedRows, timeSpanMap, parentBlockMap } = useMemo(() => {
-    let currentMinutes = parseTimeToMinutes(startTime);
+  const { processedRows, timeSpanMap, parentBlockMap, times } = useMemo(() => {
     const spans: { [startIndex: number]: TimeSpan } = {};
     const parents: { [itemIndex: number]: number } = {};
     const processed: ProcessedRow[] = [];
 
     const runsheetItemsOnly = items.filter((item) => !(item.title && item.title.startsWith('Roster:')));
 
-    let index = 0;
-    while (index < runsheetItemsOnly.length) {
-      const blockStartIndex = index;
-      const duration = Number(runsheetItemsOnly[index].duration) || 0;
-      const startStr = formatMinutesToTimeWithSeconds(currentMinutes);
-      const startMinutes = currentMinutes;
+    const times = classicTimes(runsheetItemsOnly, serviceStartMinutes);
+    times.rows.forEach((own, index) => {
+      const startStr = formatMinutesToTimeWithSeconds(own.startMinutes);
+      const endStr = formatMinutesToTimeWithSeconds(own.endMinutes);
+      const durStr = own.duration > 0 ? formatDurationToHMS(own.duration) : '';
 
-      if (duration > 0) {
-        currentMinutes += duration;
-        const endMinutes = currentMinutes;
-        const endStr = formatMinutesToTimeWithSeconds(currentMinutes);
-        const durStr = formatDurationToHMS(duration);
+      processed.push({
+        ...runsheetItemsOnly[index],
+        order: index + 1,
+        calculatedStart: startStr,
+        calculatedEnd: endStr,
+        formattedDuration: durStr,
+        startMinutes: own.startMinutes,
+        endMinutes: own.endMinutes,
+      });
+      parents[index] = own.blockStart;
+      if (own.blockStart === index) spans[index] = { count: 1, startStr, endStr, formattedDuration: durStr };
+      else spans[own.blockStart].count++;
+    });
 
-        processed.push({
-          ...runsheetItemsOnly[index],
-          order: index + 1,
-          calculatedStart: startStr,
-          calculatedEnd: endStr,
-          formattedDuration: durStr,
-          startMinutes,
-          endMinutes,
-        });
-        parents[index] = blockStartIndex;
-        index++;
-
-        // Zero-duration rows are sub-items of the segment above them.
-        while (index < runsheetItemsOnly.length && (Number(runsheetItemsOnly[index].duration) || 0) === 0) {
-          processed.push({
-            ...runsheetItemsOnly[index],
-            order: index + 1,
-            calculatedStart: startStr,
-            calculatedEnd: endStr,
-            formattedDuration: '',
-            startMinutes,
-            endMinutes,
-          });
-          parents[index] = blockStartIndex;
-          index++;
-        }
-
-        spans[blockStartIndex] = { count: index - blockStartIndex, startStr, endStr, formattedDuration: durStr };
-      } else {
-        // Leading zero-duration rows have no segment to attach to.
-        while (index < runsheetItemsOnly.length && (Number(runsheetItemsOnly[index].duration) || 0) === 0) {
-          processed.push({
-            ...runsheetItemsOnly[index],
-            order: index + 1,
-            calculatedStart: startStr,
-            calculatedEnd: startStr,
-            formattedDuration: '',
-            startMinutes,
-            endMinutes: startMinutes,
-          });
-          parents[index] = blockStartIndex;
-          index++;
-        }
-
-        spans[blockStartIndex] = {
-          count: index - blockStartIndex,
-          startStr,
-          endStr: startStr,
-          formattedDuration: '',
-        };
-      }
-    }
-
-    return { processedRows: processed, timeSpanMap: spans, parentBlockMap: parents };
-  }, [items, startTime]);
+    return { processedRows: processed, timeSpanMap: spans, parentBlockMap: parents, times };
+  }, [items, serviceStartMinutes]);
 
   /**
    * Live progress on service day: segments whose planned end has passed turn
@@ -1150,17 +1109,15 @@ export function RunsheetTableEditor({
    */
   const campusClock = useCampusClock(channelName);
   const runsheetDateKey = useMemo(() => getRunsheetDateKey(channelName), [channelName]);
-  const getRowProgress = (row: ProcessedRow): SegmentProgress | null =>
-    getSegmentProgress(runsheetDateKey, row.startMinutes, row.endMinutes, campusClock);
+  const getRowProgress = (index: number): SegmentProgress | null => {
+    const { liveStartMinutes, liveEndMinutes } = times.rows[index];
+    return getSegmentProgress(runsheetDateKey, liveStartMinutes, liveEndMinutes, campusClock);
+  };
 
-  const totalDurationFormatted = useMemo(() => {
-    let totalMinutes = 0;
-    for (const item of items) {
-      if (item.title && item.title.startsWith('Roster:')) continue;
-      totalMinutes += Number(item.duration) || 0;
-    }
-    return formatDurationToHMS(totalMinutes);
-  }, [items]);
+  const editingSection = editingCardIndex === null ? undefined : times.rows[editingCardIndex]?.section;
+  const totalDurationFormatted = formatDurationToHMS(times.totalMinutes);
+  const activityCount = times.rows.filter((row) => !row.section).length;
+  const serviceEndFormatted = formatMinutesToTimeWithSeconds(times.plannedEndMinutes);
 
   useEffect(() => {
     if (editingCardIndex === null) return;
@@ -2018,7 +1975,8 @@ export function RunsheetTableEditor({
           if (idx === -1) return previous;
           const updated = [...previous];
           const item = { ...updated[idx] };
-          item.duration = durationVal;
+          // A heading has no duration of its own: its stored one is left as it is.
+          if (!rowSection(item)) item.duration = durationVal;
 
           if (!musicCellMap[String(targetId)]) {
             item.title = cardTitleDraft;
@@ -3074,14 +3032,14 @@ export function RunsheetTableEditor({
       )}
 
       {/* Schedule Header & Layout View Toggle */}
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-1 max-[389px]:flex-wrap max-[389px]:gap-y-2">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-white shadow-xs">
             <HiTableCells className="h-3.5 w-3.5 text-slate-300" />
             Runsheet Schedule
           </span>
           <span className="text-xs font-semibold text-slate-600">
-            ({processedRows.length} segments)
+            ({activityCount} segments)
           </span>
         </div>
 
@@ -3233,16 +3191,18 @@ export function RunsheetTableEditor({
                   : null;
                 const isBlockEditing = !readOnly && editingDurationBlockIndex === parentBlockIndex;
                 const currentTitleVal = item.attributeValues?.ACTIVITYTITLE || item.title || '';
-                const progress = getRowProgress(item);
+                const progress = getRowProgress(index);
+                const section = times.rows[index].section;
 
                 return (
                   <tr
                     key={item.id}
                     {...{ [REORDER_INDEX_ATTR]: index }}
                     data-progress={progress ?? undefined}
+                    data-section={section ? '' : undefined}
                     className={`border-b border-slate-200 transition-colors hover:bg-slate-50/90 ${isDragSource ? 'bg-blue-50 opacity-60' : ''
                       } ${dropEdge === 'top' ? 'shadow-[inset_0_2px_0_0_#3b82f6] bg-blue-50' : ''} ${dropEdge === 'bottom' ? 'shadow-[inset_0_-2px_0_0_#3b82f6] bg-blue-50' : ''} ${progress === 'past' ? PAST_ROW_CLASS : ''
-                      } ${progress === 'current' ? CURRENT_ROW_CLASS : ''}`}
+                      } ${progress === 'current' ? CURRENT_ROW_CLASS : ''}${section ? ` ${SECTION_ROW_CLASS}` : ''}`}
                   >
                     {!readOnly && (
                       <td
@@ -3261,12 +3221,21 @@ export function RunsheetTableEditor({
                         data-testid="sticky-time-cell"
                         className={`select-none border-b border-r border-slate-300 bg-slate-50 p-0.5 sm:p-1 text-center align-middle font-mono font-semibold text-slate-800 text-[11px] sticky z-20 ${readOnly ? 'left-0' : 'left-[28px]'}`}
                       >
-                        {spanInfo.startStr}
+                        {section ? null : spanInfo.startStr}
                         {progress === 'current' ? <NowBadge className="mx-auto mt-0.5" /> : null}
                       </td>
                     ) : null}
 
-                    {!isBlockEditing ? (
+                    {section ? (
+                      <td
+                        style={getColumnStyle('DURATION', 'Duration')}
+                        data-testid="section-set-time"
+                        className="border-b border-r border-slate-300 p-0.5 sm:p-1 text-center align-middle font-semibold text-slate-600 text-[11px] break-words"
+                        title="Set time"
+                      >
+                        {setTimeText(section, serviceStartMinutes)}
+                      </td>
+                    ) : !isBlockEditing ? (
                       spanInfo ? (
                         <td
                           rowSpan={spanInfo.count}
@@ -3334,7 +3303,7 @@ export function RunsheetTableEditor({
                         editingCell?.itemId === item.id && editingCell?.key === 'title'
                           ? 'relative z-50 overflow-visible'
                           : 'overflow-hidden'
-                      }`}
+                      }${section ? ' [&_*]:!font-bold [&_*]:!text-sm' : ''}`}
                       style={getColumnStyle('title', 'Activity Title')}
                     >
                       {renderCellContent(item.id, 'title', currentTitleVal, false, item.songItemId ?? null)}
@@ -3398,7 +3367,7 @@ export function RunsheetTableEditor({
                     style={getColumnStyle('START', 'Start')}
                     className="border-r border-slate-300 p-1 text-center font-mono font-bold text-slate-900 bg-slate-200/80"
                   >
-                    {processedRows[processedRows.length - 1]?.calculatedEnd}
+                    {serviceEndFormatted}
                   </td>
                   <td
                     style={getColumnStyle('DURATION', 'Duration')}
@@ -3407,7 +3376,7 @@ export function RunsheetTableEditor({
                     {totalDurationFormatted}
                   </td>
                   <td colSpan={1 + dynamicAttrCols.length + (readOnly ? 0 : 1)} className="p-1 px-3 text-left font-medium text-slate-700 bg-slate-100">
-                    <span className="font-bold text-slate-900">Service End:</span> {processedRows[processedRows.length - 1]?.calculatedEnd} &bull; <span className="text-slate-600">Total Duration: {totalDurationFormatted}</span>
+                    <span className="font-bold text-slate-900">Service End:</span> {serviceEndFormatted} &bull; <span className="text-slate-600">Total Duration: {totalDurationFormatted}</span>
                   </td>
                 </tr>
               </tfoot>
@@ -3433,7 +3402,8 @@ export function RunsheetTableEditor({
             );
             const isExpanded = !!expandedDetailsMap[String(item.id)];
             const populatedDeptCols = otherDeptCols.filter((col) => !!readRunsheetCellValue(item, col.key));
-            const progress = getRowProgress(item);
+            const progress = getRowProgress(index);
+            const section = times.rows[index].section;
 
             return (
               <div
@@ -3442,11 +3412,13 @@ export function RunsheetTableEditor({
                 {...{ [REORDER_INDEX_ATTR]: index }}
                 onClick={() => !readOnly && setEditingCardIndex(index)}
                 data-progress={progress ?? undefined}
-                className={`rounded-xl border p-2 sm:p-2.5 shadow-xs flex flex-col gap-1.5 transition-all active:bg-slate-50 cursor-pointer scroll-mt-4 ${progress === 'past' ? PAST_CARD_CLASS : progress === 'current' ? CURRENT_CARD_CLASS : 'border-slate-200 bg-white'
+                data-section={section ? '' : undefined}
+                className={`rounded-xl border p-2 sm:p-2.5 shadow-xs flex flex-col gap-1.5 transition-all active:bg-slate-50 cursor-pointer scroll-mt-4 ${progress === 'past' ? PAST_CARD_CLASS : progress === 'current' ? CURRENT_CARD_CLASS : section ? SECTION_CARD_CLASS : 'border-slate-200 bg-white'
                   } ${isDragSource ? 'opacity-60' : ''
                   } ${dropEdge === 'top' ? 'shadow-[0_-3px_0_0_#3b82f6]' : ''} ${dropEdge === 'bottom' ? 'shadow-[0_3px_0_0_#3b82f6]' : ''}`}
               >
-                <div className="flex items-center justify-between">
+                {/* The live card's "Now" mark does not fit beside the buttons on a narrow phone, so its row may wrap. */}
+                <div className={`flex items-center justify-between${progress === 'current' ? ' flex-wrap gap-y-1 sm:flex-nowrap' : ''}`}>
                   <div className="flex items-center gap-1.5">
                     {!readOnly && (
                       <span
@@ -3459,9 +3431,15 @@ export function RunsheetTableEditor({
                         <HiBars3 className="h-4 w-4 pointer-events-none" />
                       </span>
                     )}
-                    <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
-                      {item.calculatedStart}
-                    </span>
+                    {section ? (
+                      <span className="text-[11px] font-semibold text-slate-600" data-testid="section-set-time">
+                        {setTimeText(section, serviceStartMinutes)}
+                      </span>
+                    ) : (
+                      <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-200">
+                        {item.calculatedStart}
+                      </span>
+                    )}
                     {progress === 'current' ? <NowBadge /> : null}
                     {item.formattedDuration ? (
                       <span className="font-mono text-[11px] font-semibold text-slate-500">
@@ -3470,7 +3448,7 @@ export function RunsheetTableEditor({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  <div className={`flex items-center gap-1.5${progress === 'current' ? ' ml-auto sm:ml-0' : ''}`} onClick={(e) => e.stopPropagation()}>
                     {isMusic && (
                       <button
                         type="button"
@@ -3519,7 +3497,7 @@ export function RunsheetTableEditor({
                       <button
                         type="button"
                         onClick={() => setEditingCardIndex(index)}
-                        className="rounded bg-pink-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs"
+                        className={`rounded bg-pink-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs${progress === 'current' ? ' min-h-11 sm:min-h-0' : ''}`}
                       >
                         Edit Card
                       </button>
@@ -3527,7 +3505,7 @@ export function RunsheetTableEditor({
                   </div>
                 </div>
 
-                <h4 className="font-bold text-slate-900 text-xs sm:text-sm break-words whitespace-normal leading-tight my-0.5">{plainTitle}</h4>
+                <h4 className={`font-bold text-slate-900 text-xs sm:text-sm break-words whitespace-normal leading-tight my-0.5${section ? ' !text-base' : ''}`}>{plainTitle}</h4>
 
                 {/* Song names at top of card */}
                 {songNames.length > 0 && (
@@ -3603,7 +3581,7 @@ export function RunsheetTableEditor({
               <span className="font-bold text-slate-900">Estimated Service End</span>
               <div className="flex items-center gap-2">
                 <span className="font-mono font-bold text-blue-900 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                  {processedRows[processedRows.length - 1]?.calculatedEnd}
+                  {serviceEndFormatted}
                 </span>
                 <span className="font-mono text-[11px] text-slate-600 font-semibold">
                   ({totalDurationFormatted})
@@ -3623,8 +3601,14 @@ export function RunsheetTableEditor({
               <div>
                 <h3 className="text-base font-bold text-slate-900">Edit Card #{editingCardIndex + 1}</h3>
                 <span className="font-mono text-xs font-semibold text-blue-700">
-                  {processedRows[editingCardIndex].calculatedStart} - {processedRows[editingCardIndex].calculatedEnd}
-                  {processedRows[editingCardIndex].formattedDuration ? ` (${processedRows[editingCardIndex].formattedDuration})` : ''}
+                  {editingSection ? (
+                    ['Section heading', setTimeText(editingSection, serviceStartMinutes)].filter(Boolean).join(' · ')
+                  ) : (
+                    <>
+                      {processedRows[editingCardIndex].calculatedStart} - {processedRows[editingCardIndex].calculatedEnd}
+                      {processedRows[editingCardIndex].formattedDuration ? ` (${processedRows[editingCardIndex].formattedDuration})` : ''}
+                    </>
+                  )}
                 </span>
               </div>
 
@@ -3648,8 +3632,8 @@ export function RunsheetTableEditor({
 
             {/* Form showing all interactive fields to edit for this card */}
             <div className="flex flex-col gap-3.5 text-xs overflow-y-auto pr-1 flex-1">
-              {/* Segment Duration */}
-              <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
+              {/* Segment Duration. A section heading has none to type. */}
+              {!editingSection && <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
                 <label className="font-bold text-slate-700 text-xs uppercase tracking-wider text-[10px]">
                   Segment Duration (HH:MM:SS)
                 </label>
@@ -3671,7 +3655,7 @@ export function RunsheetTableEditor({
                   />
                   <span className="text-xs font-semibold text-slate-500">hh:mm:ss</span>
                 </div>
-              </div>
+              </div>}
 
               {/* Activity Title & Music Toggle */}
               <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3">

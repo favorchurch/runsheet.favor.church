@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { runsheetHomeCampus } from '@/lib/runsheetChannelAccess';
+import { SECTION_FIELD_KEY, parseSection } from '@/lib/v3/plan/sections';
 import { listServices } from '@/server-actions/v3/services/listServices';
 import { getServicePlanningOptions } from '@/server-actions/v3/services/planningOptions';
 import { listTemplates } from '@/server-actions/v3/templates/templateActions';
@@ -32,7 +33,8 @@ async function mapBounded<T, R>(items: T[], limit: number, fn: (item: T) => Prom
 async function activityCount(id: number): Promise<number | null> {
   try {
     const details = await rockGetRunsheetDetails(id);
-    return details.success && details.data ? details.data.items.filter((item) => !item.isDeleted).length : null;
+    if (!details.success || !details.data) return null;
+    return details.data.items.filter((item) => !item.isDeleted && !parseSection(item.attributeValues?.[SECTION_FIELD_KEY])).length;
   } catch {
     return null;
   }

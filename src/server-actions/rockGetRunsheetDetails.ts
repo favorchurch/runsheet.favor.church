@@ -3,7 +3,7 @@
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { rockGet } from '@/server-actions/internal/rockFetch';
 import type { DynamicAttributeColumn, RunsheetItemRow, RunsheetColumnMetadata } from '@/types/Runsheet';
-import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS } from '@/constants/runsheetColumns';
+import { isPersonColumn, HIDDEN_ATTRIBUTE_KEYS, SECTION_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { hasGrowRole } from '@/lib/permissions';
 import { isGlobalRunsheetTitle } from '@/lib/runsheetCampus';
 import { hasActiveFillToken } from '@/lib/v3/global/fillToken';
@@ -377,6 +377,10 @@ export async function rockGetRunsheetDetails(channelId: number) {
           attributeValues[col.key] = rawVal;
         }
 
+        // Never a column, but the row keeps it: it is what makes the row a section heading.
+        const section = getAttrVal(SECTION_ATTRIBUTE_KEY);
+        if (section) attributeValues[SECTION_ATTRIBUTE_KEY] = section;
+
         // The activity title attribute is the source of truth; Rock's own Title
         // column is the plain-text mirror kept for Rock's admin screens.
         const titleVal = attributeValues.ACTIVITYTITLE || item.Title || '';
@@ -417,6 +421,7 @@ export async function rockGetRunsheetDetails(channelId: number) {
         contentChannelTypeId: typeId,
         columns,
         items,
+        ...((rawAttrs || []).some((attr) => attr.Key === SECTION_ATTRIBUTE_KEY) ? { sectionsEnabled: true as const } : {}),
       },
     };
   } catch (err: any) {

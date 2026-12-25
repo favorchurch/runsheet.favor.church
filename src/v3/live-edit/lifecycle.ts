@@ -1,6 +1,7 @@
 import { extractRunsheetCampus, isGlobalRunsheetTitle, type RunsheetCampusCode } from '@/lib/runsheetCampus';
 import { getRunsheetDateKey, getRunsheetTimeZone, type CampusClock } from '@/lib/runsheetLiveProgress';
 import { isMasterTemplateName } from '@/lib/runsheetTemplate';
+import { walkRows } from '@/lib/v3/plan/sections';
 import type { PlanActivity } from '@/lib/v3/plan/types';
 
 /** Where a service stands by campus-local time (SPEC 13.2). */
@@ -40,18 +41,18 @@ export function serviceSchedule(name: string): ServiceSchedule {
   };
 }
 
-/** Minutes past campus midnight from the first activity's planned start to the planned end. */
+/** Minutes past campus midnight from the first row's planned start to the planned end. */
 export interface ServiceWindow {
   start: number;
   end: number;
 }
 
 export function serviceWindow(
-  activities: ReadonlyArray<Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes'>>,
+  activities: ReadonlyArray<Pick<PlanActivity, 'plannedStartMinutes' | 'durationMinutes' | 'section'>>,
   serviceStartMinutes: number,
 ): ServiceWindow {
   if (activities.length === 0) return { start: serviceStartMinutes, end: serviceStartMinutes };
-  return { start: activities[0].plannedStartMinutes, end: activities[activities.length - 1].plannedEndMinutes };
+  return { start: activities[0].plannedStartMinutes, end: walkRows(activities, serviceStartMinutes).plannedEndMinutes };
 }
 
 /**

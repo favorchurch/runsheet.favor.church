@@ -8,7 +8,8 @@ import type { PreacherNote } from '@/types/PreacherNotes';
 import type { RunsheetDetails, RunsheetItemRow } from '@/types/Runsheet';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { durationToStored } from './duration';
-import { computePlannedTimes, normalizeDuration } from './timeline';
+import { SECTION_FIELD_KEY, parseSection } from './sections';
+import { normalizeDuration, planTimes, type PlannedTimes } from './timeline';
 import {
   DURATION_FIELD_KEY,
   SONG_FIELD_KEY,
@@ -115,31 +116,36 @@ export function isRestrictedColumn(col: { key: string; name?: string }): boolean
 function buildActivity(
   row: RunsheetItemRow & { id: number },
   columns: PlanColumn[],
-  times: { plannedStartMinutes: number; plannedEndMinutes: number },
+  times: PlannedTimes,
   detailRestricted: boolean,
 ): PlanActivity {
   const values = row.attributeValues || {};
   const title = values[TITLE_FIELD_KEY] || row.title || '';
-  const durationMinutes = normalizeDuration(row.duration);
+  const storedMinutes = normalizeDuration(row.duration);
+  const section = parseSection(values[SECTION_FIELD_KEY]);
   const songItemId = typeof row.songItemId === 'number' && row.songItemId > 0 ? row.songItemId : null;
   const detailKey = columns.find((col) => DETAIL_KEYS.includes(col.key))?.key;
 
   const fields: Record<string, string> = {
     [TITLE_FIELD_KEY]: title,
     // The stored form V3 writes (issue 355), so a duration typed back to the same second is not an edit.
-    [DURATION_FIELD_KEY]: durationToStored(durationMinutes),
+    [DURATION_FIELD_KEY]: durationToStored(storedMinutes),
     [SONG_FIELD_KEY]: songItemId ? String(songItemId) : '',
   };
   for (const col of columns) fields[col.key] = values[col.key] ?? '';
+  // Only on a heading, so a plan with no sections is exactly as before.
+  if (section) fields[SECTION_FIELD_KEY] = values[SECTION_FIELD_KEY];
 
   return {
     id: row.id,
     order: row.order,
     title,
     titleText: htmlToPlainText(title),
-    durationMinutes,
+    durationMinutes: section ? 0 : storedMinutes,
     plannedStartMinutes: times.plannedStartMinutes,
     plannedEndMinutes: times.plannedEndMinutes,
+    ...(times.liveEndMinutes === undefined ? {} : { liveEndMinutes: times.liveEndMinutes }),
+    ...(section ? { section } : {}),
     songItemId,
     // row.detail is read from Rock's DESCRIPTION/DETIAL attribute, so it is dropped with a restricted one.
     detail: detailKey ? fields[detailKey] : detailRestricted ? '' : row.detail || '',
@@ -172,8 +178,8 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
   const rows = details.items
     .filter((row): row is RunsheetItemRow & { id: number } => typeof row.id === 'number' && !isRosterRow(row))
     .sort((a, b) => a.order - b.order || a.id - b.id);
-  const times = computePlannedTimes(
-    rows.map((row) => ({ id: row.id, durationMinutes: normalizeDuration(row.duration) })),
+  const { times, plannedEndMinutes } = planTimes(
+    rows.map((row) => ({ id: row.id, durationMinutes: row.duration, section: parseSection(row.attributeValues?.[SECTION_FIELD_KEY]) })),
     serviceStartMinutes,
   );
   const detailRestricted = details.columns.some((col) => DETAIL_KEYS.includes(col.key) && isRestrictedColumn(col));
@@ -187,8 +193,9 @@ export function buildServicePlan(input: BuildServicePlanInput): ServicePlan {
     subtitle: details.subtitle || '',
     serviceStart,
     serviceStartMinutes,
-    plannedEndMinutes: times.length > 0 ? times[times.length - 1].plannedEndMinutes : serviceStartMinutes,
+    plannedEndMinutes,
     canEdit: input.canEdit,
+    ...(details.sectionsEnabled ? { sectionsEnabled: true as const } : {}),
     columns,
     activities,
     keyRoles: buildKeyRoles(details, input.roster, input.rockOrigin),

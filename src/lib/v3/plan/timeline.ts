@@ -1,38 +1,47 @@
+import { normalizeDuration } from './duration';
+import { walkRows, type TimingRow, type Walk } from './sections';
 import type { RippleResult } from './types';
 
-interface TimedRow {
+export { normalizeDuration };
+
+interface TimedRow extends TimingRow {
   id: number;
-  durationMinutes: number;
 }
 
 export interface PlannedTimes {
   id: number;
   plannedStartMinutes: number;
   plannedEndMinutes: number;
+  /** Set only when the row stops being live before its planned end (see walkRows). */
+  liveEndMinutes?: number;
 }
 
-/** Clamps a stored duration to a usable number of minutes (negative or junk counts as 0). */
-export function normalizeDuration(value: unknown): number {
-  const num = typeof value === 'number' ? value : Number(value);
-  return Number.isFinite(num) && num > 0 ? num : 0;
+/** A walked row's times in the shape an activity carries them. */
+function timesOf(walked: Walk['rows'][number]): Omit<PlannedTimes, 'id'> {
+  const { plannedStartMinutes, plannedEndMinutes, liveEndMinutes } = walked;
+  return {
+    plannedStartMinutes,
+    plannedEndMinutes,
+    ...(liveEndMinutes === plannedEndMinutes ? {} : { liveEndMinutes }),
+  };
 }
 
-/**
- * Walks the activities in order from the service start, as the runsheet grid does:
- * each activity starts when the previous one ends.
- */
+/** Each row's planned times from the service start, and the runsheet's planned end (see walkRows). */
+export function planTimes(
+  rows: readonly TimedRow[],
+  serviceStartMinutes: number,
+): { times: PlannedTimes[]; plannedEndMinutes: number } {
+  const walk = walkRows(rows, serviceStartMinutes);
+  return { times: walk.rows.map((walked, index) => ({ id: rows[index].id, ...timesOf(walked) })), plannedEndMinutes: walk.plannedEndMinutes };
+}
+
 export function computePlannedTimes(rows: readonly TimedRow[], serviceStartMinutes: number): PlannedTimes[] {
-  let clock = serviceStartMinutes;
-  return rows.map((row) => {
-    const start = clock;
-    clock += normalizeDuration(row.durationMinutes);
-    return { id: row.id, plannedStartMinutes: start, plannedEndMinutes: clock };
-  });
+  return planTimes(rows, serviceStartMinutes).times;
 }
 
 /**
  * What changing one activity's duration does to the rest of the plan. Pure: the plan is not changed.
- * Returns null when the activity is not in the plan.
+ * Returns null when the activity is not in the plan. A heading takes no time, so nothing changes it.
  */
 export function computeRipple(
   plan: { serviceStartMinutes: number; activities: readonly TimedRow[] },
@@ -42,19 +51,23 @@ export function computeRipple(
   const index = plan.activities.findIndex((activity) => activity.id === itemId);
   if (index < 0) return null;
 
-  const times = computePlannedTimes(plan.activities, plan.serviceStartMinutes);
-  const oldDuration = normalizeDuration(plan.activities[index].durationMinutes);
-  const duration = normalizeDuration(newDuration);
-  const deltaMinutes = duration - oldDuration;
-  const newStartMinutes = times[index].plannedStartMinutes;
-  const oldPlannedEnd = times[times.length - 1].plannedEndMinutes;
+  const row = plan.activities[index];
+  const duration = row.section ? 0 : normalizeDuration(newDuration);
+  const before = walkRows(plan.activities, plan.serviceStartMinutes);
+  const after = walkRows(
+    plan.activities.map((activity, i) => (i === index ? { ...activity, durationMinutes: duration } : activity)),
+    plan.serviceStartMinutes,
+  );
+  const newStartMinutes = after.rows[index].plannedStartMinutes;
 
   return {
     itemId,
     newStartMinutes,
     newEndMinutes: newStartMinutes + duration,
-    movedCount: deltaMinutes === 0 ? 0 : plan.activities.length - index - 1,
-    newPlannedEndMinutes: oldPlannedEnd + deltaMinutes,
-    deltaMinutes,
+    movedCount: plan.activities.filter(
+      (activity, i) => i > index && !activity.section && after.rows[i].plannedStartMinutes !== before.rows[i].plannedStartMinutes,
+    ).length,
+    newPlannedEndMinutes: after.plannedEndMinutes,
+    deltaMinutes: row.section ? 0 : duration - normalizeDuration(row.durationMinutes),
   };
 }

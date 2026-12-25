@@ -1,8 +1,9 @@
 import type { KeyRolePerson } from '@/lib/v3/keyRoles';
 import type { PreacherNote } from '@/types/PreacherNotes';
+import type { SectionTiming } from './sections';
 
 /** How a plan field is stored and validated. */
-export type PlanFieldKind = 'title' | 'duration' | 'song' | 'person' | 'richText';
+export type PlanFieldKind = 'title' | 'duration' | 'song' | 'person' | 'richText' | 'section';
 
 /** Canonical Rock attribute keys for the fields every runsheet has. */
 export const TITLE_FIELD_KEY = 'ACTIVITYTITLE';
@@ -39,6 +40,10 @@ export interface PlanActivity {
   /** Minutes past midnight, campus-local. */
   plannedStartMinutes: number;
   plannedEndMinutes: number;
+  /** When the live mark leaves the row, set only when that is before plannedEndMinutes (see walkRows). */
+  liveEndMinutes?: number;
+  /** Set on a section heading, which takes no time: its durationMinutes is 0. */
+  section?: SectionTiming;
   songItemId: number | null;
   detail: string;
   people: PlanPeopleCell[];
@@ -72,6 +77,8 @@ export interface ServicePlan {
   serviceStartMinutes: number;
   plannedEndMinutes: number;
   canEdit: boolean;
+  /** Set when Rock has the SECTION field, so sections can be made and changed. */
+  sectionsEnabled?: true;
   columns: PlanColumn[];
   activities: PlanActivity[];
   keyRoles: PlanKeyRole[];

@@ -2,24 +2,31 @@ import { getSegmentProgress, type CampusClock } from '@/lib/runsheetLiveProgress
 import type { PlanActivity } from '@/lib/v3/plan/types';
 import { formatClock } from '@/v3/workspace/model';
 
-type Planned = Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes'>;
+type Planned = Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes' | 'liveEndMinutes' | 'section'>;
+
+const liveEnd = (row: Planned) => row.liveEndMinutes ?? row.plannedEndMinutes;
 
 /**
- * How many activities from the top have elapsed: their planned end is at or before the campus
- * clock. Planned times only; a service that runs late still reads as elapsed by the plan. Zero when
- * the runsheet is not dated on the clock's day. Planned times never go backwards, so elapsed
- * activities are always a block at the top.
+ * How many rows from the top have elapsed: the live mark has left them (their planned end, or
+ * sooner when what follows has started). Planned times only; a service that runs late still reads as
+ * elapsed by the plan. Zero when the runsheet is not dated on the clock's day. walkRows keeps live
+ * ends from going backwards, so elapsed rows are always a block at the top. The block ends with an
+ * activity: the heading of the running section is not counted before any of its rows.
  */
 export function elapsedCount(activities: ReadonlyArray<Planned>, dateKey: string | null, clock: CampusClock | null): number {
-  const first = activities.findIndex((a) => getSegmentProgress(dateKey, a.plannedStartMinutes, a.plannedEndMinutes, clock) !== 'past');
-  return first < 0 ? activities.length : first;
+  const first = activities.findIndex((a) => getSegmentProgress(dateKey, a.plannedStartMinutes, liveEnd(a), clock) !== 'past');
+  let count = first < 0 ? activities.length : first;
+  while (count > 0 && activities[count - 1].section) count--;
+  return count;
 }
 
-/** "10 activities, 8:00 AM to 9:44 AM". */
+/** "10 activities, 8:00 AM to 9:44 AM". Headings are not counted. */
 export function earlierSummary(elapsed: ReadonlyArray<Planned>): string {
-  const count = elapsed.length;
-  const start = elapsed[0]?.plannedStartMinutes ?? 0;
-  const end = elapsed[count - 1]?.plannedEndMinutes ?? 0;
+  const rows = elapsed.filter((row) => !row.section);
+  const count = rows.length;
+  const start = rows[0]?.plannedStartMinutes ?? 0;
+  // A row the next section's start cut off can end before it began; the span never does.
+  const end = count > 0 ? Math.max(start, liveEnd(rows[count - 1])) : start;
   return `${count} ${count === 1 ? 'activity' : 'activities'}, ${formatClock(start)} to ${formatClock(end)}`;
 }
 

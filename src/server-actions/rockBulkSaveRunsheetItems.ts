@@ -1,6 +1,6 @@
 'use server';
 
-import { readRunsheetCellValue } from '@/constants/runsheetColumns';
+import { SECTION_ATTRIBUTE_KEY, readRunsheetCellValue } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { SIGNED_OUT_SAVE_MESSAGE, SIGNED_OUT_STATUS, sessionOrSignedOut } from '@/lib/signedOut';
@@ -311,9 +311,11 @@ export async function rockBulkSaveRunsheetItems(
           .filter((col): col is DynamicAttributeColumn => col !== null)
       : channel.columns;
 
+    // SECTION is written below from the row itself, never through the column list: callers' lists omit it.
     const allAttributeColumns = effectiveColumns.filter(
-      (col) => col.id && col.key !== 'DURATION' && col.key !== 'SONGITEMID',
+      (col) => col.id && col.key !== 'DURATION' && col.key !== 'SONGITEMID' && col.key !== SECTION_ATTRIBUTE_KEY,
     );
+    const sectionAttributeId = channel.columns.find((col) => col.key === SECTION_ATTRIBUTE_KEY)?.id;
 
     const durationAttributeId =
       channel.columns.find((col) => col.key === 'DURATION')?.id ?? FALLBACK_DURATION_ATTRIBUTE_ID;
@@ -391,10 +393,19 @@ export async function rockBulkSaveRunsheetItems(
         const shouldWriteSongItemId =
           songItemIdAttributeId && (!changedKeys || changedKeys.includes('SONGITEMID') || changedKeys.includes('songItemId'));
 
+        // Written only when the row carries it. A whole-row save never blanks it: clearing it takes a
+        // changedKeys entry. A row being created has nothing to overwrite, so any value it holds is written.
+        const section = item.attributeValues?.[SECTION_ATTRIBUTE_KEY];
+        const writtenSectionId =
+          section !== undefined && (!isNewItem && changedKeys ? changedKeys.includes(SECTION_ATTRIBUTE_KEY) : section !== '')
+            ? sectionAttributeId
+            : undefined;
+
         const targetAttributeIds: number[] = [
           ...attributeColumnsToWrite.map((col) => col.id),
           ...(shouldWriteDuration ? [durationAttributeId] : []),
           ...(shouldWriteSongItemId ? [songItemIdAttributeId] : []),
+          ...(writtenSectionId ? [writtenSectionId] : []),
         ];
 
         // For brand new items, we know no attribute values exist yet — skip the extra GET query
@@ -431,6 +442,12 @@ export async function rockBulkSaveRunsheetItems(
               guard,
               onConfirmedWrite,
             ),
+          );
+        }
+
+        if (writtenSectionId) {
+          savePromises.push(
+            saveAttributeValue(writes, existingValueIds, writtenSectionId, itemId, section ?? '', guard, onConfirmedWrite),
           );
         }
 

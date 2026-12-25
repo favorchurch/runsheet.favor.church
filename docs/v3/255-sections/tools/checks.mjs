@@ -1,0 +1,133 @@
+import { createRequire } from 'node:module';
+const require = createRequire('/Users/rico/Git/runsheet.favor.church/package.json');
+const { chromium } = require('playwright');
+const fs = await import('node:fs/promises');
+const base = process.env.BASE || 'http://127.0.0.1:8255';
+const browser = await chromium.launch();
+const checks = [];
+const ok = (label, pass, note) => { checks.push({ label, pass: !!pass, ...(note !== undefined ? { note: String(note).slice(0, 300) } : {}) }); console.log(pass ? 'ok  ' : 'FAIL', label, pass ? '' : (note ?? '')); };
+let p;
+async function open(q, w = 1440, h = 900) {
+  if (p) await p.context().close();
+  const ctx = await browser.newContext({ viewport: { width: w, height: h }, hasTouch: w < 1000, isMobile: w < 600 });
+  p = await ctx.newPage(); p.errs = []; p.on('pageerror', (e) => p.errs.push(String(e).slice(0, 200)));
+  await p.goto(base + '/?' + q, { waitUntil: 'load', timeout: 90000 });
+  await p.waitForSelector('.v3-ws', { timeout: 60000 }); await p.waitForTimeout(1500);
+}
+const text = async (l) => (await l.innerText()).replace(/\s+/g, ' ').trim();
+const section = async (name, fn) => { try { await fn(); } catch (e) { ok('RUN ERROR in ' + name, false, String(e).slice(0, 300)); await p.screenshot({ path: 'tools/err-' + name + '.png' }).catch(() => {}); } };
+const item = (t) => p.locator('.v3-ws-item').filter({ has: p.locator('.v3-act-title', { hasText: new RegExp('^' + t + '$') }) }).first();
+const sheet = () => p.locator('.v3-sheet').last();
+const sum = () => text(p.locator('.v3-sec-sum'));
+const start = async (t) => (await text(item(t).locator('.v3-act-start')));
+async function menu(t, pick) {
+  const it = item(t);
+  if ((await it.getAttribute('data-open')) !== 'true') { await it.locator('.v3-act-h').click(); await p.waitForTimeout(500); }
+  await it.locator('[aria-label^="More actions for"]').click(); await p.waitForTimeout(300);
+  await p.getByRole('menuitem', { name: pick, exact: true }).click(); await p.waitForTimeout(600);
+}
+const min = (t) => sheet().getByLabel(t, { exact: true });
+const go = async () => { await sheet().locator('.v3-sheet-f .v3-btn').last().click(); await p.waitForTimeout(1200); };
+
+await section('convert', async () => {
+  await open('s=play');
+  const mc1 = await start('MC1'), mc2 = await start('MC2');
+  await menu('Fast Songs', 'Convert to section');
+  ok('Convert starts on Ends at, with the time the row had', (await sheet().locator('.v3-seg [aria-pressed=true]').innerText()) === 'Ends at' && (await sheet().locator('input[type=time]').inputValue()) === '09:15');
+  ok('Only the songs are listed, sharing the 15 min', (await sheet().locator('.v3-sec-rows li').count()) === 2 && (await min('Angels Medley').inputValue()) === '8' && (await min('The Joy').inputValue()) === '7');
+  ok('Default changes nothing later', (await sum()).includes('Later activities keep their times.'), await sum());
+  await min('Angels Medley').fill('5'); await min('The Joy').fill('10');
+  ok('The issue example, 5 and 10 min, fits exactly', (await sum()) === 'Activities total 15 min. Later activities keep their times.', await sum());
+  await sheet().getByLabel('Name of the next section').fill('Welcome'); await go();
+  ok('The row is now a heading with its set time', (await text(item('Fast Songs').locator('.v3-act-h'))).includes('Ends 9:15 AM') && (await item('Fast Songs').locator('.v3-act-start').count()) === 0);
+  ok('Songs have their own start and length', (await start('Angels Medley')) === '9:00 AM' && (await start('The Joy')) === '9:05 AM' && (await text(item('The Joy').locator('.v3-act-dur'))) === '10 min');
+  ok('The next section heading was added', (await item('Welcome').count()) === 1);
+  ok('First cue after the block did not move', (await start('MC1')) === mc1 && (await start('MC2')) === mc2, await start('MC1'));
+  ok('Its people and notes are still there', (await text(item('Fast Songs'))).includes('Ana Lopez, Carlo Mendoza') && (await text(item('Fast Songs'))).includes('High energy looks'));
+  await menu('Slow Songs', 'Convert to section');
+  await min('Steadfast').fill('10'); await min('Even Here').fill('13');
+  ok('Too long: the sheet says so before saving, and later cues hold', (await sum()) === '3 min over. Activities total 23 min. Later activities keep their times.', await sum());
+  await sheet().getByRole('button', { name: 'No set time' }).click(); await p.waitForTimeout(200);
+  ok('With no set time it says what moves', (await sum()).includes('MC2 and what follows start 3 min later, 9:41 AM.'), await sum());
+  await sheet().getByRole('button', { name: 'Ends at' }).click(); await go();
+  ok('Overrun stays visible on the heading', (await text(item('Slow Songs').locator('.v3-act-h'))).includes('3 min over'));
+  ok('Overrun does not push MC2', (await start('MC2')) === mc2, await start('MC2'));
+  await p.getByRole('button', { name: 'Undo', exact: true }).click(); await p.waitForTimeout(900);
+  ok('Undo brings the activity back as it was', (await start('Slow Songs')) === '9:18 AM' && (await text(item('Slow Songs').locator('.v3-act-dur'))) === '20 min' && (await start('MC2')) === mc2);
+  await menu('Fast Songs', 'Convert to activity');
+  ok('Convert to activity keeps people, notes and later cues', (await start('Fast Songs')) === '9:00 AM' && (await text(item('Fast Songs'))).includes('High energy looks') && (await start('MC1')) === mc1, await start('MC1'));
+  ok('No page errors', p.errs.length === 0, p.errs.join('|'));
+});
+await section('sheet', async () => {
+  await open('s=timeline');
+  await menu('Fast Songs', 'Section timing');
+  await sheet().locator('input[type=time]').fill('08:50'); await p.waitForTimeout(150);
+  ok('An end before the start is refused', (await sheet().locator('.v3-sheet-f .v3-btn').last().isDisabled()) && (await text(sheet())).includes('Enter a time after 9:00 AM.'));
+  await sheet().locator('input[type=time]').fill('09:15'); await min('The Joy').fill('x'); await p.waitForTimeout(150);
+  ok('Minutes that are not minutes are refused', await sheet().locator('.v3-sheet-f .v3-btn').last().isDisabled());
+  await p.keyboard.press('Escape'); await p.waitForTimeout(500);
+  ok('Escape closes the sheet and saves nothing', (await p.locator('.v3-sec-time').count()) === 0 && (await start('The Joy')) === '9:05 AM' && (await text(item('The Joy').locator('.v3-act-dur'))) === '10 min');
+  await menu('Welcome', 'Section timing'); await p.goBack(); await p.waitForTimeout(600);
+  ok('Back closes the sheet and stays on the runsheet', (await p.locator('.v3-sec-time').count()) === 0 && (await item('Welcome').count()) === 1);
+  await menu('Slow Songs', 'Delete'); await p.waitForTimeout(300);
+  ok('Delete says the activities stay', (await text(sheet())).includes('The activities under it stay.'));
+  await sheet().getByRole('button', { name: 'Delete section' }).click(); await p.waitForTimeout(1300);
+  ok('Deleting a heading keeps its songs and times', (await item('Slow Songs').count()) === 0 && (await start('Steadfast')) === '9:18 AM' && (await start('MC2')) === '9:38 AM');
+});
+await section('add', async () => {
+  await open('s=timeline');
+  const n = await p.locator('.v3-ws-item').count();
+  await p.locator('.v3-ws-add .v3-btn').click(); await p.waitForTimeout(300);
+  ok('Add row offers Activity and Section', (await p.getByRole('menuitem').allInnerTexts()).join() === 'Activity,Section');
+  await p.getByRole('menuitem', { name: 'Section' }).click(); await p.waitForTimeout(1500);
+  ok('A new section is a heading with no time, its editor open', (await p.locator('.v3-ws-item').count()) === n + 1 && (await p.locator('.v3-ed').count()) === 1 && (await text(p.locator('.v3-ed'))).includes('No set time'));
+  ok('Its editor shows only title and timing', (await p.locator('.v3-ed .v3-field').count()) === 2, await p.locator('.v3-ed .v3-field').count());
+  await menu('Welcome', 'Add section above');
+  ok('Add section above puts one in place', (await p.locator('.v3-sec').count()) === 7, await p.locator('.v3-sec').count());
+});
+await section('bulk', async () => {
+  await open('s=timeline&bulk=1');
+  ok('Table: headings do not count as activities', (await text(p.locator('.v3-bk-end'))).startsWith('15 activities'));
+  ok('Table: 5 heading rows, no start time on them', (await p.locator('tr.v3-bk-sec').count()) === 5 && (await p.locator('tr.v3-bk-sec .tc-act-time').count()) === 0);
+  const fast = p.locator('tr.v3-bk-sec').nth(1);
+  ok('Table: heading people cell shares the row ground', await fast.evaluate((r) => new Set([...r.children].map((c) => getComputedStyle(c).backgroundColor)).size === 1));
+  await fast.locator('td').first().dblclick(); await p.waitForTimeout(500);
+  ok('Table: double-click the time opens Section timing', (await p.locator('.v3-sec-time').count()) === 1);
+  await p.keyboard.press('Escape'); await p.waitForTimeout(400);
+  await p.locator('.v3-bk-grid tbody tr').nth(1).locator('th').click({ button: 'right' }); await p.waitForTimeout(500);
+  const m = await p.locator('.v3-bk-mi').allInnerTexts();
+  ok('Table menu: Insert section above and Convert to section', m.includes('Insert section above') && m.includes('Convert to section…'), m.join());
+  await p.keyboard.press('Escape'); await p.waitForTimeout(300);
+  await fast.locator('th').click({ button: 'right' }); await p.waitForTimeout(500);
+  const s = await p.locator('.v3-bk-mi').allInnerTexts();
+  ok('Table menu on a heading: Section timing and Convert to activity', s.includes('Section timing…') && s.includes('Convert to activity') && s.includes('Delete section…'), s.join());
+  await p.locator('.v3-bk-mi', { hasText: 'Convert to activity' }).click(); await p.waitForTimeout(900);
+  ok('Table: convert back works', (await p.locator('tr.v3-bk-sec').count()) === 4);
+  ok('No page errors in the table', p.errs.length === 0, p.errs.join('|'));
+});
+await section('read', async () => {
+  await open('s=viewer');
+  ok('Viewer: headings, no edit controls, no mismatch words', (await p.locator('h3 .v3-act-title').count()) === 5 && (await p.locator('.v3-ws-add').count()) === 0);
+  ok('Viewer: an empty heading is not a button that does nothing', await item('Welcome').locator('.v3-act-h').isDisabled());
+  await item('Fast Songs').locator('.v3-act-h').click(); await p.waitForTimeout(500);
+  ok('Viewer: a heading with notes opens them, with no buttons', (await text(item('Fast Songs'))).includes('High energy looks') && (await item('Fast Songs').locator('.v3-ws-acts').count()) === 0);
+  await open('s=over&x=1'); 
+  ok('Editor sees 3 min over', (await text(item('Fast Songs'))).includes('3 min over'));
+  await open('s=live-hidden');
+  ok('Live with Earlier hidden: the running section heading stays', (await p.locator('.v3-sec').count()) === 1 && (await item('Message').count()) === 1);
+  ok('Earlier counts activities only', (await text(p.locator('.v3-ws-earlier'))).includes('12 activities'), await text(p.locator('.v3-ws-earlier')));
+});
+for (const [n, w, h] of [['phone', 390, 844], ['small phone', 360, 740], ['tablet', 820, 1180], ['desktop', 1440, 900]]) await section(n, async () => {
+  const lum = `(c) => { const m = c.match(/[\\d.]+/g).map(Number).slice(0, 3).map((v) => v / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)); return 0.2126 * m[0] + 0.7152 * m[1] + 0.0722 * m[2]; }`;
+  await open('s=over', w, h);
+  ok(n + ': no sideways scroll', await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  ok(n + ': heading rows are at least 44px and not white', await p.evaluate(() => [...document.querySelectorAll('.v3-sec')].every((e) => e.getBoundingClientRect().height >= 44 && getComputedStyle(e.querySelector('.v3-ws-slide')).backgroundColor !== 'rgb(255, 255, 255)')));
+  const r = await p.evaluate('(() => { const L = ' + lum + '; return [...document.querySelectorAll(".v3-sec-t, .v3-sec-off, .v3-sec .v3-act-title")].map((e) => { const bg = getComputedStyle(e.closest(".v3-ws-slide")).backgroundColor; const [a, b] = [L(getComputedStyle(e).color), L(bg)].sort((x, y) => y - x); return (a + 0.05) / (b + 0.05); }); })()');
+  ok(n + ': heading contrast is at least 4.5:1', Math.min(...r) >= 4.5, Math.min(...r));
+  await open('s=convert-long', w, h);
+  ok(n + ': long list scrolls, the result and button stay in view', await p.evaluate(() => { const b = document.querySelector('.v3-sheet-b'), f = document.querySelector('.v3-sheet-f').getBoundingClientRect(), s = document.querySelector('.v3-sec-sum').getBoundingClientRect(); return b.scrollHeight > b.clientHeight && b.scrollWidth <= b.clientWidth && f.bottom <= innerHeight + 1 && s.top >= f.top; }));
+});
+await browser.close();
+const failed = checks.filter((c) => !c.pass).length;
+await fs.writeFile(process.argv[2], JSON.stringify({ base, at: new Date().toISOString(), total: checks.length, failed, checks }, null, 1));
+console.log(checks.length + ' checks, ' + failed + ' failed');

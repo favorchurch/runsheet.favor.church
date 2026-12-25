@@ -1,0 +1,188 @@
+[
+ {
+  "name": "with-sections",
+  "q": "s=timeline",
+  "settle": 1500
+ },
+ {
+  "name": "a-section-opened-its-own-people-and-notes",
+  "q": "s=open",
+  "settle": 1500
+ },
+ {
+  "name": "while-live",
+  "q": "s=live",
+  "settle": 1500
+ },
+ {
+  "name": "while-live-earlier-activities-hidden",
+  "q": "s=live-hidden",
+  "settle": 1500
+ },
+ {
+  "name": "view-only-person",
+  "q": "s=viewer",
+  "settle": 1500
+ },
+ {
+  "name": "lighting-view",
+  "q": "s=lighting",
+  "settle": 1500
+ },
+ {
+  "name": "songs-run-over-the-set-time",
+  "q": "s=over",
+  "settle": 1500
+ },
+ {
+  "name": "songs-run-short-of-the-set-time",
+  "q": "s=free",
+  "settle": 1500
+ },
+ {
+  "name": "reordering",
+  "q": "s=reorder",
+  "settle": 1500
+ },
+ {
+  "name": "bulk-edit",
+  "q": "s=timeline&bulk=1",
+  "settle": 1500
+ },
+ {
+  "name": "bulk-edit-songs-run-over",
+  "q": "s=over&bulk=1",
+  "settle": 1500
+ },
+ {
+  "name": "table-view-only-person",
+  "q": "s=viewer&bulk=1",
+  "settle": 1500
+ },
+ {
+  "name": "compare-with-11am",
+  "q": "s=timeline&compare=1",
+  "settle": 3500
+ },
+ {
+  "name": "before-a-runsheet-of-today",
+  "q": "s=before",
+  "settle": 1500
+ },
+ {
+  "name": "more-menu-on-an-activity",
+  "q": "s=row-menu",
+  "settle": 1500
+ },
+ {
+  "name": "more-menu-on-a-section",
+  "q": "s=heading-menu",
+  "settle": 1500
+ },
+ {
+  "name": "convert-to-section",
+  "q": "s=convert",
+  "settle": 1500
+ },
+ {
+  "name": "the-issue-s-example-5-and-10-min",
+  "q": "s=convert-example",
+  "settle": 1500
+ },
+ {
+  "name": "convert-songs-run-over",
+  "q": "s=convert-over",
+  "settle": 1500
+ },
+ {
+  "name": "convert-with-no-set-time-later-rows-move",
+  "q": "s=convert-none",
+  "settle": 1500
+ },
+ {
+  "name": "convert-a-row-with-no-songs-under-it",
+  "q": "s=convert-plain",
+  "settle": 1500
+ },
+ {
+  "name": "section-timing-ends-at",
+  "q": "s=timing",
+  "settle": 1500
+ },
+ {
+  "name": "section-timing-length",
+  "q": "s=timing-length",
+  "settle": 1500
+ },
+ {
+  "name": "section-timing-none",
+  "q": "s=timing-none",
+  "settle": 1500
+ },
+ {
+  "name": "section-timing-end-before-the-start",
+  "q": "s=timing-bad",
+  "settle": 1500
+ },
+ {
+  "name": "edit-section",
+  "q": "s=editor",
+  "settle": 1500
+ },
+ {
+  "name": "delete-a-section",
+  "q": "s=delete",
+  "settle": 1500
+ },
+ {
+  "name": "templates-list",
+  "q": "s=templates",
+  "settle": 1500
+ },
+ {
+  "name": "the-new-sunday-template",
+  "q": "s=template",
+  "settle": 1500
+ },
+ {
+  "name": "add-row-menu",
+  "q": "s=timeline",
+  "actions": [
+   {
+    "click": ".v3-ws-add .v3-btn"
+   }
+  ]
+ },
+ {
+  "name": "new-section-added",
+  "q": "s=timeline",
+  "actions": [
+   {
+    "click": ".v3-ws-add .v3-btn"
+   },
+   {
+    "click": "[role=menuitem]:has-text(\"Section\")",
+    "wait": 1800
+   }
+  ]
+ },
+ {
+  "name": "bulk-menu-on-an-activity",
+  "q": "s=play&bulk=1",
+  "sizes": [
+   "desktop",
+   "tablet"
+  ],
+  "actions": [
+   {
+    "eval": "(()=>{const c=[...document.querySelectorAll('.v3-bk-grid tbody th')].find(t=>t.querySelector('textarea').value==='Fast Songs');const r=c.getBoundingClientRect();c.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:r.x+40,clientY:r.y+20}))})()",
+    "wait": 700
+   }
+  ]
+ },
+ {
+  "name": "convert-no-next-section",
+  "q": "s=convert-long",
+  "settle": 1500
+ }
+]
