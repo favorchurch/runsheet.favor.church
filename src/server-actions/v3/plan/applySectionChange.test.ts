@@ -371,6 +371,13 @@ describe('a runsheet whose Rock channel has no SECTION field', () => {
 });
 
 describe('version history of a section change', () => {
+  it('undoes a timing change to the exact unknown value Rock held', async () => {
+    configureStore();
+    fakeRock.setValue(2, 'SECTION', 'future: 42');
+    const changed = saved(await send({ fields: [field(2, 'SECTION', 'future: 42', 'length:20')] }));
+    saved(await send(changed.inverse!));
+    expect(fakeRock.value(2, 'SECTION')).toBe('future: 42');
+  });
   async function history() {
     const log = await v3GetChangeLog(MNL_CHANNEL);
     const loaded = await getServicePlan(MNL_CHANNEL);
