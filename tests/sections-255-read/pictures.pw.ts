@@ -58,9 +58,12 @@ const SIZES: [string, number, number][] = [
 ];
 /**
  * The plain Classic table also at 360, where the row above it wraps (the one difference from main without
- * sections). Its 390 pair shows that nothing moved there.
+ * sections). Its 390 pair shows that nothing moved there. The live card also at 360, where its row wraps.
  */
-const EXTRA_SIZES: Record<string, [string, number, number][]> = { 'S255-classic-plain': [['360', 360, 780]] };
+const EXTRA_SIZES: Record<string, [string, number, number][]> = {
+  'S255-classic-plain': [['360', 360, 780]],
+  'S255-classic-live': [['360', 360, 780]],
+};
 
 for (const id of ids) {
   for (const [size, width, height] of [...SIZES, ...(EXTRA_SIZES[id] ?? [])]) {

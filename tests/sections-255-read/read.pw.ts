@@ -140,6 +140,25 @@ test('S255-classic cards at 390: a heading card has a set time and no start, and
   await expectNoSidewaysScroll(page);
 });
 
+for (const width of [360, 390]) {
+  test(`S255-classic-live at ${width}: Edit Card is inside the card marked as now, on one line with the move buttons`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await open(page, 'S255-classic-live');
+    const card = page.locator('[id^="card_item_"][data-progress="current"]');
+    await expect(card).toBeVisible();
+    const edit = card.getByRole('button', { name: 'Edit Card' });
+    const boxes = await Promise.all(
+      [card.getByTitle('Move up'), card.getByTitle('Move down'), edit].map(async (button) => (await button.boundingBox())!),
+    );
+    const cardBox = (await card.boundingBox())!;
+    expect(boxes[2].x + boxes[2].width).toBeLessThanOrEqual(cardBox.x + cardBox.width);
+    // One line: each button's middle is level with the others', and each is tall enough to tap.
+    const middles = boxes.map((box) => box.y + box.height / 2);
+    expect(Math.max(...middles) - Math.min(...middles)).toBeLessThan(2);
+    for (const box of boxes) expect(box.height).toBeGreaterThanOrEqual(40);
+  });
+}
+
 for (const [id, exports] of [
   ['S255-pdf', 3],
   ['S255-pdf-plain', 2],

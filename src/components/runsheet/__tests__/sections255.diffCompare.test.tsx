@@ -116,6 +116,42 @@ describe('runsheet 255: the Classic service diff', () => {
     expect(card.textContent).not.toContain('Start Time');
     expect(within(card).getByText('Set time')).toBeInTheDocument();
   });
+
+  it('leaves the set time out of a heading card that has none', async () => {
+    const diff = await openDiff('cards');
+    const [, welcome] = Array.from(diff.querySelectorAll<HTMLElement>('[data-testid="diff-card"][data-section]'));
+    expect(within(welcome).getByRole('heading').textContent).toBe('Welcome');
+    expect(within(welcome).getByText('Activity Title')).toBeInTheDocument();
+    expect(within(welcome).queryByText('Set time')).toBeNull();
+  });
+
+  it.each([
+    ['set here and removed in the other', 'end:10', 'none', 'removed', '(Ends 8:10 AM)'],
+    ['set only in the other', 'none', 'length:20', 'added', '20 min'],
+  ])('keeps the set time of a heading %s, with the change marked', async (_case, here, there, status, shown) => {
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'cards');
+    const readers = {
+      channels: async () => ({ success: true, channels: [{ id: 2, name: ELEVEN, time: '11AM' }] }),
+      sheets: async () => [
+        {
+          channelId: 2,
+          success: true,
+          data: { channelId: 2, name: ELEVEN, contentChannelTypeId: 13, columns, startTime: '8:00:00 AM', items: [row(21, 'Songs', 0, there)] },
+        },
+      ],
+    };
+    render(
+      <DiffEditor channelId={1} channelName={NINE} columns={columns} initialItems={[row(11, 'Songs', 0, here)]} initialStartTime="8:00:00 AM" readOnly readers={readers} />,
+    );
+    const choose = await screen.findByRole('button', { name: 'Choose service to diff' });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Diff against service' }), { target: { value: '2' } });
+    const diff = await screen.findByTestId('inline-service-diff-container');
+    const field = diff.querySelector<HTMLElement>('[data-testid="diff-card"][data-section] [data-diff-field="Set time"]')!;
+    expect(field.querySelector('[data-diff-status]')).toHaveAttribute('data-diff-status', status);
+    expect(field.querySelector(`[data-diff-part="${status}"]`)).toHaveTextContent(shown);
+  });
 });
 
 describe('runsheet 255: where the service diff reads from', () => {

@@ -250,7 +250,7 @@ function DiffCards({
                 {showStart && row.cells.START && (!isHeading || row.cells.START.sourceValue) && (
                   <DiffFieldStacked labelText="Start Time" cell={row.cells.START} mono />
                 )}
-                {showDuration && row.cells.DURATION && (
+                {showDuration && row.cells.DURATION && (!isHeading || durationText) && (
                   <DiffFieldStacked labelText={isHeading ? 'Set time' : 'Duration'} cell={row.cells.DURATION} mono />
                 )}
               </div>

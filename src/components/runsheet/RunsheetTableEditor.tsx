@@ -3417,7 +3417,8 @@ export function RunsheetTableEditor({
                   } ${isDragSource ? 'opacity-60' : ''
                   } ${dropEdge === 'top' ? 'shadow-[0_-3px_0_0_#3b82f6]' : ''} ${dropEdge === 'bottom' ? 'shadow-[0_3px_0_0_#3b82f6]' : ''}`}
               >
-                <div className="flex items-center justify-between">
+                {/* The live card's "Now" mark does not fit beside the buttons on a narrow phone, so its row may wrap. */}
+                <div className={`flex items-center justify-between${progress === 'current' ? ' flex-wrap gap-y-1 sm:flex-nowrap' : ''}`}>
                   <div className="flex items-center gap-1.5">
                     {!readOnly && (
                       <span
@@ -3447,7 +3448,7 @@ export function RunsheetTableEditor({
                     ) : null}
                   </div>
 
-                  <div className="flex items-center gap-1.5" onClick={(e) => e.stopPropagation()}>
+                  <div className={`flex items-center gap-1.5${progress === 'current' ? ' ml-auto sm:ml-0' : ''}`} onClick={(e) => e.stopPropagation()}>
                     {isMusic && (
                       <button
                         type="button"
@@ -3496,7 +3497,7 @@ export function RunsheetTableEditor({
                       <button
                         type="button"
                         onClick={() => setEditingCardIndex(index)}
-                        className="rounded bg-pink-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs"
+                        className={`rounded bg-pink-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs${progress === 'current' ? ' min-h-11 sm:min-h-0' : ''}`}
                       >
                         Edit Card
                       </button>

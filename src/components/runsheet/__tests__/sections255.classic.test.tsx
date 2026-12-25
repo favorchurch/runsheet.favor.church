@@ -189,6 +189,32 @@ describe('runsheet 255: the Classic phone cards with sections', () => {
     expect(summary.textContent).toContain('8:35:00 AM(00:20:00)');
   });
 
+  it('lets the header row of the card marked as now wrap on a phone, and no other card', () => {
+    jest.useFakeTimers();
+    // 8:05 AM Manila: the first song of the section is on.
+    jest.setSystemTime(new Date(Date.UTC(2026, 10, 22, 0, 5)));
+    try {
+      const { container } = renderEditor(overrun(), { mode: 'cards' });
+      expect(cardNamed(container, 'First').dataset.progress).toBe('current');
+      const header = (title: string) => cardNamed(container, title).firstElementChild as HTMLElement;
+      expect(header('First')).toHaveClass('flex-wrap', 'sm:flex-nowrap');
+      // Wrapped, the buttons stay on the right, and Edit Card is as tall to tap as the move buttons.
+      expect(header('First').lastElementChild).toHaveClass('ml-auto', 'sm:ml-0');
+      const editCard = (title: string) => within(cardNamed(container, title)).getByRole('button', { name: 'Edit Card' });
+      expect(editCard('First')).toHaveClass('min-h-11', 'sm:min-h-0');
+      // Every other card keeps the classes it had.
+      for (const title of ['Songs', 'Second', 'Welcome', 'MC']) {
+        expect(header(title).className).toBe('flex items-center justify-between');
+        expect(header(title).lastElementChild!.className).toBe('flex items-center gap-1.5');
+        expect(editCard(title).className).toBe(
+          'rounded bg-pink-700 px-2 py-0.5 text-[11px] font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs',
+        );
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('gives a heading no duration field to type in', () => {
     const { container } = renderEditor(items(), { mode: 'cards' });
     fireEvent.click(cardNamed(container, 'Songs'));
