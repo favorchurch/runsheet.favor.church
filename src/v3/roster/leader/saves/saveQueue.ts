@@ -34,6 +34,8 @@ export interface SaveInput {
   /** Not sent before this settles: the editor's own history step, which would cancel the send's router slot. */
   after?: Promise<void>;
   id?: string;
+  /** An earlier send under `id` was lost or unconfirmed, so Rock may hold the change from it. */
+  mayHaveLanded?: boolean;
 }
 
 export interface SaveItem extends Required<Omit<SaveInput, 'hold' | 'after'>> {
@@ -50,6 +52,8 @@ export interface SaveFailure {
   change: Change;
   id: string;
   override: boolean;
+  /** As `SaveInput.mayHaveLanded`: carried into a retry. */
+  mayHaveLanded: boolean;
   services: SaveServices;
   /** The person, the position, the date and the time. */
   who: string;
@@ -264,14 +268,17 @@ function followersOf(away: SaveItem[], unfinished: SaveItem[]): Set<number> {
 }
 
 /**
- * A removal still unanswered that takes this person out of the cell this change puts them in. Rock
- * keeps one row for both, so the change is not refused, and the removal landing later would undo it.
+ * A removal or move still unanswered that takes this person out of the cell this change puts them
+ * in. Rock keeps one row for both, so the change may not be refused, and the removal (a move ends
+ * with one) landing later would undo it.
  */
 function removalBefore(change: Change, unfinished: SaveItem[]): AwayChange['awaits'] {
   if (change.action !== 'assign' && change.action !== 'move') return undefined;
   for (const { team, change: earlier } of unfinished) {
-    if (earlier.action !== 'remove' || personIdOf(earlier) !== personIdOf(change) || cellKey(earlier.at) !== cellKey(change.to)) continue;
-    return { groupId: team.groupId, attendanceId: earlier.subject.attendanceId, date: earlier.at.date };
+    if (earlier.action !== 'remove' && earlier.action !== 'move') continue;
+    const left = earlier.action === 'move' ? earlier.from : earlier.at;
+    if (personIdOf(earlier) !== personIdOf(change) || cellKey(left) !== cellKey(change.to)) continue;
+    return { groupId: team.groupId, attendanceId: earlier.subject.attendanceId, date: left.date };
   }
   return undefined;
 }
@@ -395,13 +402,13 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     timers.delete(key);
   };
 
-  function add({ team, change, services, override = false, hold = false, after, id }: SaveInput): boolean {
+  function add({ team, change, services, override = false, hold = false, after, id, mayHaveLanded = false }: SaveInput): boolean {
     // A second tap on the same thing before Rock has answered asks for nothing new.
     if (items.some((i) => i.team.groupId === team.groupId && sameRequest(i.change, change))) return false;
     failures = failures.filter((f) => !(f.team.groupId === team.groupId && sameRequest(f.change, change)));
     const key = ++serial;
     const waits = (hold && holdMs > 0) || Boolean(after);
-    const item: SaveItem = { key, team, change, services, override, id: id ?? makeId(), held: hold, phase: waits ? 'held' : 'queued' };
+    const item: SaveItem = { key, team, change, services, override, mayHaveLanded, id: id ?? makeId(), held: hold, phase: waits ? 'held' : 'queued' };
     items = [...items, item];
     if (hold && holdMs > 0 && Number.isFinite(holdMs)) timers.set(key, setTimeout(() => release(key), holdMs));
     void after?.then(() => release(key));
@@ -540,7 +547,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
   }
 
   function fail(item: SaveItem, told: Pick<SaveFailure, 'title' | 'reason' | 'action' | 'attendanceId'>) {
-    const { change, team, id, override, services } = item;
+    const { change, team, id, override, mayHaveLanded, services } = item;
     const failure: SaveFailure = {
       ...told,
       key: ++serial,
@@ -548,6 +555,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
       change,
       id,
       override,
+      mayHaveLanded,
       services,
       who: `${nameOf(change)} · ${placeLine(placeOfChange(change))}`,
     };
@@ -620,6 +628,9 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     const { change } = item;
     const { date } = placeOfChange(change);
     const unsure = !failure || failure.kind === 'unconfirmed';
+    // A move half Rock could not check is as unconfirmed as a whole write it could not.
+    const halfUnknown = failure && 'move' in failure && (failure.move?.added === null || failure.move?.originalRemoved === null);
+    const retried = { ...item, mayHaveLanded: item.mayHaveLanded || unsure || Boolean(halfUnknown) };
     const read = await item.services
       .grid({ groupId: item.team.groupId, from: date, to: date })
       .catch(() => null);
@@ -636,7 +647,7 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
       finish(item, takesOut ? [{ op: 'drop', attendanceId: change.subject.attendanceId }] : []);
       dirty = true;
       reachable = false;
-      fail(item, { title: 'May not have been saved', reason: 'Rock could not be read, so this change may have been saved.', action: 'retry' });
+      fail(retried, { title: 'May not have been saved', reason: 'Rock could not be read, so this change may have been saved.', action: 'retry' });
       return;
     }
     const held: GridOp = { op: 'date', date, occurrences: read.data.occurrences };
@@ -646,14 +657,15 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     reachable = true;
     // Rock was not as expected, so this team's kept people lists are read again when next opened.
     for (const [key, entry] of people) if (entry.groupId === item.team.groupId) people.set(key, { ...entry, readAt: 0 });
-    if (!unsure) {
+    // On a retry of a change that may have landed, one Rock shows is this one, whatever it answers now.
+    if (!unsure && !(item.mayHaveLanded && made)) {
       // A refused move that got half way, or could not be checked, lands here: the server's words name the call.
       const outcome = outcomeOf(failure);
       const reason = failure.kind === 'refused' && (outcome.kind === 'blocked' || outcome.kind === 'stale') ? outcome.message : failure.error;
       fail(item, { title: notDone, reason, action: null });
     } else if (!made) {
       const heard = failure ? failure.error : 'We did not hear back from Rock.';
-      fail(item, {
+      fail(retried, {
         title: notDone,
         reason: change.action === 'resend' ? `${heard} The confirmation may not have been sent.` : `${heard} Rock does not show this change.`,
         action: 'retry',
@@ -680,7 +692,8 @@ export function createSaveQueue({ holdMs = HOLD_MS, makeId = newRequestId, now =
     if (!failure?.action) return;
     dismiss(key);
     const { team, change, services } = failure;
-    if (failure.action === 'retry') add({ team, change, services, override: failure.override, id: failure.id });
+    const { override, id, mayHaveLanded } = failure;
+    if (failure.action === 'retry') add({ team, change, services, override, id, mayHaveLanded });
     else if (failure.action === 'anyway') add({ team, change, services, override: true });
     else {
       const subject = {
