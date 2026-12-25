@@ -27,6 +27,7 @@ import {
   fetchChannelVersionHistory,
   fetchLatestRecordedFieldValues,
 } from '@/server-actions/v3/internal/storeRepository';
+import { withSectionSummaries } from '@/server-actions/v3/plan/sectionSummaries';
 import { isRestrictedChangeFieldKey } from '@/lib/v3/store/redaction';
 
 const log = serverLog('v3ChangeLog');
@@ -180,7 +181,7 @@ export async function v3RecordChanges(input: V3RecordChangesInput): Promise<V3Re
     const result = await appendChannelChanges(config, {
       channelId,
       actor: access.actor,
-      entries,
+      entries: await withSectionSummaries(channelId, entries),
       snapshot: parsed.data.snapshot != null ? buildRockChannelSnapshot(state) : null,
       snapshotSummary: null,
     });

@@ -18,11 +18,12 @@ export const MAX_APPLY_CHANGES = 200;
  *
  * `field`: `itemId` is the source activity, `before` and `after` the stored values around the save
  * (a rename is a change to ACTIVITYTITLE). `delete`: `title` and `siblingKey` are those of the deleted
- * activity (`restore.title` and `restore.attributeValues.SIBLINGKEY` of the delete result).
+ * activity (`restore.title` and `restore.attributeValues.SIBLINGKEY` of the delete result), and
+ * `section` says it was a section heading.
  */
 export type ApplyChange =
   | { id: string; kind: 'field'; itemId: number; field: string; before: string; after: string }
-  | { id: string; kind: 'delete'; itemId: number; title: string; siblingKey?: string };
+  | { id: string; kind: 'delete'; itemId: number; title: string; siblingKey?: string; section?: true };
 
 export interface ApplyTarget {
   channelId: number;

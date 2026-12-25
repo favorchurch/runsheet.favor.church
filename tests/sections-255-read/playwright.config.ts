@@ -25,6 +25,8 @@ const PORT = choosePort();
 // Decided once and handed to the workers by env.
 process.env.SECTIONS_PORT = String(PORT);
 const ROOT = path.resolve(__dirname, '../..');
+/** The eight PDF tests of read.pw.ts. A picture of a PDF screen ("picture S255-pdf 390") does not match. */
+const PDF_TESTS = /S255-pdf(-plain)? at \d+ draws every export's pages$/;
 
 export default defineConfig({
   testDir: __dirname,
@@ -41,7 +43,10 @@ export default defineConfig({
   use: { baseURL: `http://127.0.0.1:${PORT}` },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: PDF_TESTS },
+    // A project of its own gets a fresh worker and browser. WebKit in a long-used browser sometimes never sends
+    // the page request after a page with large pictures inside; a fresh browser avoids it. The cause is not proven.
+    { name: 'webkit-pdf', use: { browserName: 'webkit' }, grep: PDF_TESTS },
   ],
   webServer: {
     command: devServerCommand(PORT),

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { MAX_DURATION_MINUTES, MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
+import { SECTION_CHANGE_FIELDS } from '@/lib/v3/sections/change/types';
 import { PG_INT4_MAX } from '@/server-actions/v3/internal/channelAccess';
 
 export const ChannelIdSchema = z.number().int().positive().max(PG_INT4_MAX);
@@ -21,11 +22,19 @@ export const SaveFieldInputSchema = z.object({
   restoring: z.boolean().optional(),
 });
 
+export const SectionTimingSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('none') }),
+  z.object({ kind: z.literal('end'), minutes: DurationSchema }),
+  z.object({ kind: z.literal('length'), minutes: DurationSchema }),
+]);
+
 export const AddActivityInputSchema = z.object({
   channelId: ChannelIdSchema,
   afterItemId: ItemIdSchema.nullable().optional(),
   title: ValueSchema,
   durationMinutes: DurationSchema.optional(),
+  /** Adds a section heading instead: it takes no time, so `durationMinutes` is ignored. */
+  section: SectionTimingSchema.optional(),
 });
 
 /** No runsheet is read past this many rows, so no move passes more. */
@@ -54,6 +63,26 @@ export const ActivitySnapshotSchema = z.object({
 
 /** Short enough to fit Rock's 100-character ForeignKey with the op marker prefix. */
 const OpIdSchema = z.string().trim().min(1).max(64);
+
+/** A change and its inverse touch one heading and the rows under it. */
+export const MAX_SECTION_FIELDS = 200;
+
+export const ApplySectionChangeInputSchema = z
+  .object({
+    channelId: ChannelIdSchema,
+    requestKey: OpIdSchema,
+    fields: z
+      .array(z.object({ itemId: ItemIdSchema, field: z.enum(SECTION_CHANGE_FIELDS), baseValue: BaseValueSchema, value: ValueSchema }))
+      .max(MAX_SECTION_FIELDS)
+      .refine((fields) => new Set(fields.map((f) => `${f.itemId}:${f.field}`)).size === fields.length, 'One value per field.'),
+    insert: z.object({ beforeItemId: ItemIdSchema.nullable(), title: ValueSchema, section: SectionTimingSchema }).optional(),
+    remove: z.object({ itemId: ItemIdSchema }).optional(),
+  })
+  .refine(({ fields, insert, remove }) => fields.length > 0 || insert || remove, 'Nothing to change.')
+  .refine(
+    ({ fields, insert, remove }) => !remove || (insert?.beforeItemId !== remove.itemId && fields.every((f) => f.itemId !== remove.itemId)),
+    'A removed row takes no other change.',
+  );
 
 export const RestoreActivityInputSchema = z.object({
   channelId: ChannelIdSchema,

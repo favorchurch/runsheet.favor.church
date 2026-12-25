@@ -74,6 +74,15 @@ describe('runsheet 255: Classic fixture screens', () => {
     expect(document.querySelector('[data-section]')).toBeNull();
   });
 
+  it('SectionsCompareKeys keeps the heading "Songs" and the activity "section::Songs" apart', async () => {
+    const { default: Screen } = await import('../screens/SectionsCompareKeys');
+    render(<Screen />);
+    await waitFor(() => expect(screen.getByText('section::Songs')).toBeInTheDocument());
+    expect(screen.getByText('Songs')).toBeInTheDocument();
+    expect(document.querySelectorAll('[data-section]')).toHaveLength(1);
+    expect(rockGetRunsheetDetailsBatch).not.toHaveBeenCalled();
+  });
+
   it('SectionsCompare shows one set time that differs, from made-up services', async () => {
     const { default: Screen } = await import('../screens/SectionsCompare');
     render(<Screen />);

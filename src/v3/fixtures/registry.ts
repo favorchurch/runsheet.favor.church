@@ -33,6 +33,7 @@ import { bridgeFixtures } from './bridge';
 import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
 import { applyFixtures } from '@/v3/apply/fixtures';
 import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
+import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -77,4 +78,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...photoFixtures,
   ...applyFixtures,
   ...sectionReadFixtures,
+  ...sectionCompareFixtures,
 };

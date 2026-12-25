@@ -6,6 +6,7 @@ import { matchApplyRows, type MatchRow } from '@/lib/v3/apply/match';
 import { isApplyPair } from '@/lib/v3/apply/targets';
 import type { ApplyChange } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
+import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { buildServicePlan, isRosterRow } from '@/lib/v3/plan/planModel';
 import type { PlanColumn, PlanFieldKind } from '@/lib/v3/plan/types';
 import { requireV3ChannelEditAccess } from '@/server-actions/v3/internal/channelAccess';
@@ -32,11 +33,13 @@ export async function gateApplyPair(sourceChannelId: number, targetChannelId: nu
 }
 
 /** Why a change can never be written to a target with these columns, or null. */
-export function refusal(change: ApplyChange, columns: readonly PlanColumn[], sourceRows: readonly MatchRow[]): string | null {
+export function refusal(change: ApplyChange, target: Pick<LiveTarget, 'columns' | 'sectionsEnabled'>, sourceRows: readonly MatchRow[]): string | null {
   if (change.kind === 'delete') {
     return sourceRows.some((row) => row.id === change.itemId) ? 'This activity has not been deleted.' : null;
   }
-  const kind = resolveFieldKind(canonicalFieldKey(change.field), columns);
+  const key = canonicalFieldKey(change.field);
+  if (key === SECTION_FIELD_KEY && !target.sectionsEnabled) return "Section time isn't available in this service.";
+  const kind = resolveFieldKind(key, target.columns);
   return kind ? validateFieldValue(kind, change.after) : 'This field cannot be applied to this service.';
 }
 
@@ -45,7 +48,12 @@ async function readSourceRows(channelId: number): Promise<MatchRow[]> {
   const { details, rowLineage } = await loadSharedPlanDetails(channelId, true);
   return details.items
     .filter((row) => !isRosterRow(row))
-    .map((row) => ({ id: row.id as number, title: row.title, siblingKey: rowLineage?.[row.id as number] }));
+    .map((row) => ({
+      id: row.id as number,
+      title: row.title,
+      siblingKey: rowLineage?.[row.id as number],
+      section: parseSection(row.attributeValues?.[SECTION_FIELD_KEY]) !== undefined,
+    }));
 }
 
 export interface LiveCell {
@@ -107,6 +115,9 @@ export function parseDeleteSeen(seen: string): { fingerprint: string; twins: Set
 
 export interface LiveTarget {
   columns: PlanColumn[];
+  /** Whether Rock has the SECTION field here. */
+  sectionsEnabled: boolean;
+  startMinutes: number;
   activities: Map<number, LiveActivity>;
   rows: RockItem[];
 }
@@ -124,15 +135,18 @@ export async function readLiveTarget(channelId: number): Promise<LiveTarget> {
     const item = items.get(activity.id);
     if (!item) continue;
     const cells = new Map<string, LiveCell>();
-    for (const key of Object.keys(activity.fields).sort()) {
+    // An activity can be made a heading, so it has the cell too: empty.
+    const fields: Record<string, string> = plan.sectionsEnabled ? { [SECTION_FIELD_KEY]: '', ...activity.fields } : activity.fields;
+    for (const key of Object.keys(fields).sort()) {
       const kind = resolveFieldKind(key, plan.columns);
       if (!kind) continue;
-      cells.set(key, liveCellOf(item, kind, key, activity.fields[key]));
+      cells.set(key, liveCellOf(item, kind, key, fields[key]));
     }
     const fingerprint = fingerprintOf(activity.id, item, cells.keys());
-    activities.set(activity.id, { id: activity.id, title: activity.title, siblingKey: rowLineage?.[activity.id], cells, fingerprint, item });
+    const section = activity.section !== undefined;
+    activities.set(activity.id, { id: activity.id, title: activity.title, siblingKey: rowLineage?.[activity.id], section, cells, fingerprint, item });
   }
-  return { columns: plan.columns, activities, rows };
+  return { columns: plan.columns, sectionsEnabled: Boolean(plan.sectionsEnabled), startMinutes: plan.serviceStartMinutes, activities, rows };
 }
 
 /** Both services read afresh, and their activities matched as the source was before the changes. */

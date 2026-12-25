@@ -113,13 +113,14 @@ function RenderPeopleCell({ value, textClass = 'text-slate-800' }: { value: stri
 }
 
 /**
- * What rows are compared by: the title. A section heading is kept apart from an activity of the same
- * title, so neither hides the other and an edit reaches the row it was made on.
+ * What rows are compared by: the kind and the title. Every key carries its kind, so no title, whatever
+ * it says, puts a section heading and an activity on one row or sends an edit of one to the other.
  */
+const ACTIVITY_KEY_PREFIX = 'activity::';
 const SECTION_KEY_PREFIX = 'section::';
 function compareKey(item: RunsheetItemRow): string {
   const title = item.attributeValues?.ACTIVITYTITLE || item.title;
-  return title && rowSection(item) ? `${SECTION_KEY_PREFIX}${title}` : title;
+  return title && `${rowSection(item) ? SECTION_KEY_PREFIX : ACTIVITY_KEY_PREFIX}${title}`;
 }
 
 export function RunsheetCompareView({
@@ -223,19 +224,10 @@ export function RunsheetCompareView({
     return Array.from(seen.values());
   }, [sheets, showPeopleColumns]);
 
-  const rowTitles = useMemo(() => {
-    const seen = new Set<string>();
-    const titles: string[] = [];
-    for (const sheet of sheets) {
-      for (const item of sheet.items) {
-        const title = compareKey(item);
-        if (title && !seen.has(title)) {
-          seen.add(title);
-          titles.push(title);
-        }
-      }
-    }
-    return titles;
+  const rowKeys = useMemo(() => {
+    const keys = new Set(sheets.flatMap((sheet) => sheet.items.map(compareKey)));
+    keys.delete('');
+    return Array.from(keys);
   }, [sheets]);
 
   /** The single attribute a "Roster: <role>" row actually stores — whoever's assigned. */
@@ -469,14 +461,17 @@ export function RunsheetCompareView({
       hasDifferences: boolean;
     }[] = [];
 
-    for (const title of rowTitles) {
+    for (const key of rowKeys) {
+      const isSection = key.startsWith(SECTION_KEY_PREFIX);
+      const title = key.slice((isSection ? SECTION_KEY_PREFIX : ACTIVITY_KEY_PREFIX).length);
+
       // Service role rows ("Roster: Music Director") only ever hold one
       // meaningful attribute — who's assigned — so they compare just the
       // role title against the name(s) underneath it, not every column.
-      if (title.startsWith('Roster:')) {
+      if (!isSection && title.startsWith('Roster:')) {
         if (!rosterPersonColumn) continue;
 
-        const values = sheets.map((s) => cellValue(s, title, rosterPersonColumn.key));
+        const values = sheets.map((s) => cellValue(s, key, rosterPersonColumn.key));
         const nonNulls = values.filter((v): v is string => v !== null);
         const distinct = new Set(nonNulls.map((v) => htmlToPlainText(v).trim()));
         const differs = distinct.size > 1;
@@ -496,14 +491,14 @@ export function RunsheetCompareView({
       let segmentDiffers = false;
 
       // A section heading: a band, its set time when a service has one, and the fields it holds.
-      if (title.startsWith(SECTION_KEY_PREFIX)) {
+      if (isSection) {
         const rows = [
-          { col: SET_TIME_COLUMN, values: sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(title)?.setTime ?? null) },
-          ...allColumns.map((col) => ({ col, values: sheets.map((s) => cellValue(s, title, col.key)) })),
+          { col: SET_TIME_COLUMN, values: sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(key)?.setTime ?? null) },
+          ...allColumns.map((col) => ({ col, values: sheets.map((s) => cellValue(s, key, col.key)) })),
         ];
         for (const { col, values } of rows) {
           // A stored value keeps the row, so an unsaved clearing of it stays on screen.
-          const stored = sheets.some((s) => s.items.find((i) => compareKey(i) === title)?.attributeValues?.[col.key]);
+          const stored = sheets.some((s) => s.items.find((i) => compareKey(i) === key)?.attributeValues?.[col.key]);
           if (!stored && !values.some((value) => value)) continue;
           const present = values.filter((v): v is string => v !== null);
           const differs = new Set(present.map((v) => htmlToPlainText(v).trim())).size > 1;
@@ -512,8 +507,8 @@ export function RunsheetCompareView({
         }
         if (!showDifferencesOnly || segmentDiffers) {
           result.push({
-            key: title,
-            title: title.slice(SECTION_KEY_PREFIX.length),
+            key,
+            title,
             isSection: true,
             columns: columnsInSegment,
             hasDifferences: segmentDiffers,
@@ -523,7 +518,7 @@ export function RunsheetCompareView({
       }
 
       // 1. Start Time
-      const startTimeValues = sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(title)?.startTime ?? null);
+      const startTimeValues = sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(key)?.startTime ?? null);
       const nonNullStartTimes = startTimeValues.filter((v): v is string => v !== null);
       const distinctStartTimes = new Set(nonNullStartTimes.map((v) => v.trim()));
       const startTimeDiffers = distinctStartTimes.size > 1;
@@ -534,7 +529,7 @@ export function RunsheetCompareView({
       }
 
       // 2. Duration
-      const durationValues = sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(title)?.duration ?? null);
+      const durationValues = sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(key)?.duration ?? null);
       const nonNullDurations = durationValues.filter((v): v is string => v !== null);
       const distinctDurations = new Set(nonNullDurations.map((v) => v.trim()));
       const durationDiffers = distinctDurations.size > 1;
@@ -546,7 +541,7 @@ export function RunsheetCompareView({
 
       // 3. Dynamic Attribute Columns
       for (const col of allColumns) {
-        const values = sheets.map((s) => cellValue(s, title, col.key));
+        const values = sheets.map((s) => cellValue(s, key, col.key));
         const nonNulls = values.filter((v): v is string => v !== null);
         const distinct = new Set(nonNulls.map((v) => htmlToPlainText(v).trim()));
         const differs = distinct.size > 1;
@@ -559,7 +554,7 @@ export function RunsheetCompareView({
 
       if (columnsInSegment.length > 0) {
         result.push({
-          key: title,
+          key,
           title,
           columns: columnsInSegment,
           hasDifferences: segmentDiffers,
@@ -568,7 +563,7 @@ export function RunsheetCompareView({
     }
 
     return result;
-  }, [rowTitles, allColumns, sheets, showDifferencesOnly, cellValue, rosterPersonColumn, sheetTimingMap]);
+  }, [rowKeys, allColumns, sheets, showDifferencesOnly, cellValue, rosterPersonColumn, sheetTimingMap]);
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col bg-slate-900/60 backdrop-blur-xs">
