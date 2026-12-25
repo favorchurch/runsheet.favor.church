@@ -573,7 +573,7 @@
 
 @media (min-width: 900px) {
   /* Issue 502: the bar is one line, 69 px with its border: the page's padding and the 44 px button. Its items stay on that
-     line and the note wraps inside it. The room for the View and Aa buttons is a margin under the table, above the bar, at every table length. */
+     line and the note wraps inside it. The room for the View and Aa buttons is a 72 px gap under the table, above the bar, at every table length. The table's zoom does not scale it. */
   .v3 .v3-bk-foot {
     bottom: 0;
     z-index: 4;
@@ -587,16 +587,19 @@
     padding: var(--s3) var(--s4);
     border-top: 1px solid var(--rule);
   }
-  /* The room: the 16 px between the bar and the buttons, the 44 px button and the --fab-clear gap. It is the bottom margin
-     of the table, so a short table or an empty one keeps the bar on the window bottom. */
+  .v3 .v3-bk-foot > :not(.v3-bk-end):not(.v3-bk-note) {
+    flex: none;
+  }
+  /* The room for the View and Aa buttons is the row gap of the frame: 16 px above the bar, the 44 px button and the
+     --fab-clear gap. It is not a margin on the table, so the table's zoom leaves it alone. A column with the footer's auto
+     top margin keeps the bar on the window bottom at any table length. A cell the arrow keys move to is scrolled above the bar. */
   .v3 .v3-bk-grid {
     flex: none;
-    margin-bottom: calc(var(--s4) + var(--touch) + var(--fab-clear));
   }
-  /* A column, so the footer's auto top margin takes any free space. A cell the arrow keys move to is scrolled above the bar. */
   .v3 .v3-bk-wrap {
     display: flex;
     flex-direction: column;
+    row-gap: calc(var(--s4) + var(--touch) + var(--fab-clear));
     scroll-padding-bottom: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
   }
   .v3 .v3-bk-end {
@@ -608,6 +611,13 @@
     bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair));
   }
 }
+/* Text size 3 (150%) between 900 and 1219.98 px: the hint is left out, so the count and the planned end stay on one line and Add activity keeps its width. */
+@media (min-width: 900px) and (max-width: 1219.98px) {
+  html[data-tc-size='3'] .v3 .v3-bk-note {
+    display: none;
+  }
+}
+
 
 /* ---------- the cell bar on the on-screen keyboard (positioned from the visual viewport) ---------- */
 .v3 .v3-cb-layer {

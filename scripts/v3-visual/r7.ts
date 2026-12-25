@@ -148,7 +148,8 @@ export async function captureR7Target(page: Page, target: R7Target, baseUrl: str
  * and Aa buttons never cover the last row. Issue 502 then ran the frame to the window bottom, so the bar sits there with the buttons
  * 16 px above it. The design drew its bar at R7_DESIGN_HEIGHT - R7_DESIGN_BAR_PX, over an empty band to the bottom of its capture.
  * At 900 and up both images lose the band from the higher of the two bar tops to the bottom of the taller image, across the table
- * frame, so neither bar is compared. The table above is compared as before.
+ * frame, so neither bar is compared. The table above is compared as before. The band starts at the higher bar top, so at 900 px
+ * tall it also hides the table rows and the View and Aa buttons behind it.
  */
 export function maskFor(target: R7Target, dom: R7Dom): R7Rect | null {
   if (target.viewport.width < R7_DESKTOP_MIN_WIDTH || !dom.wrap || dom.footTop === null) return null;

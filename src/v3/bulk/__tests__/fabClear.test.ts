@@ -9,9 +9,9 @@ import { join } from 'path';
    bottom, their height and the --fab-clear gap. The values are resolved from the stylesheets, so a smaller
    token or a dropped padding fails here.
    Issue 502: at 900 and up the Bulk edit bar is one 69 px line at the window bottom, the buttons sit 16 px above it,
-   and the room for them (that 16 px, the button and the gap) is a margin under the table, above the bar. The bar
-   sits on the window bottom at any table length, so the guard also reads the footer's auto top margin and the
-   table's bottom margin, not a rule that only applies with rows. */
+   and the room for them (that 16 px, the button and the gap) is the row gap of the frame, between the table and the
+   bar. The table carries no margin: the table's zoom would scale a margin but not the buttons (issue 502, A2). The
+   bar sits on the window bottom at any table length, from the footer's auto top margin. */
 
 const read = (path: string) => readFileSync(join(__dirname, path), 'utf8');
 const tokens = read('../../styles/tokens.css') + read('../bulk.css');
@@ -60,8 +60,12 @@ describe('floating buttons keep clear of the content (issue 360)', () => {
     expect(declaration(bulk, '.v3 .v3-bk-wrap', 'display', desktop).trim()).toBe('flex');
     expect(declaration(bulk, '.v3 .v3-bk-wrap', 'flex-direction', desktop).trim()).toBe('column');
     expect(declaration(bulk, '.v3 .v3-bk-foot', 'margin-top', desktop).trim()).toBe('auto');
-    const room = px(declaration(bulk, '.v3 .v3-bk-grid', 'margin-bottom', desktop));
+    const room = px(declaration(bulk, '.v3 .v3-bk-wrap', 'row-gap', desktop));
     expect(room).toBeGreaterThanOrEqual(buttonBottom - barHeight + px('var(--touch)') + px('var(--fab-clear)'));
+    const gridAt = bulk.indexOf('.v3 .v3-bk-grid {', desktop);
+    const gridBody = gridAt < 0 ? '' : bulk.slice(gridAt, bulk.indexOf('}', gridAt));
+    // The table must not carry a margin: the zoom would scale it and not the buttons.
+    expect(/margin(-bottom)?\s*:/.test(gridBody)).toBe(false);
   });
 
   it('the arrow keys scroll the selected cell above the one-line bar (issue 502)', () => {

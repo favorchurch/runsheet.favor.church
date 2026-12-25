@@ -8,8 +8,9 @@ import { expect, test, type Page } from 'playwright/test';
  *
  *   pnpm exec playwright test -c tests/bulk-foot/playwright.config.ts
  *
- * At 900 and up the frame runs to the window bottom, the bar under the table is 69 px (its padding and the buttons'
- * line are not in it), and the room for the View and Aa buttons is the gap after the last row. Under 900 nothing changes:
+ * At 900 and up the frame runs to the window bottom, the bar under the table is 69 px (its padding and the 44 px
+ * line of Add activity are in it), and the room for the View and Aa buttons is the 72 px gap after the last row, which
+ * zooming does not scale. Under 900 nothing changes:
  * the numbers the phone and tablet sizes had on main are held here.
  */
 
@@ -107,7 +108,7 @@ async function measure(page: Page, title: string): Promise<Measure> {
       rows: [...document.querySelectorAll('.v3-bk-grid tbody tr[data-row]')].map((el) => box(el)!),
       selected: box(first('.v3-bk-grid tbody td[data-selected]', '.v3-bk-grid tbody th[data-selected]')),
       bar: box(bar),
-      barItems: bar ? [...bar.children].map((el) => box(el)!) : [],
+      barItems: bar ? [...bar.children].filter((el) => getComputedStyle(el).display !== 'none').map((el) => box(el)!) : [],
       buttons: {
         view: box(first('.v3-ws-fab .v3-fab-eye', '.v3-ws-fab')),
         aa: box(first('.tc-aa', '.tc-float')),
@@ -126,6 +127,54 @@ function overlaps(a: Box | null, b: Box | null): boolean {
   return !!a && !!b && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
+/** The type-size preference the app boots from (src/v3/type-controls/prefs.ts). */
+const TYPE_PREFS_KEY = 'runsheet.typeControls.v1';
+
+async function openSized(page: Page, route: string, width: number, height: number, size: number) {
+  await page.addInitScript(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [TYPE_PREFS_KEY, JSON.stringify({ v: 2, size })] as [string, string],
+  );
+  await open(page, route, width, height);
+  await expect(page.locator('html')).toHaveAttribute('data-tc-size', String(size));
+}
+
+/** The table's CSS zoom as set by the grid: '' at 100%, otherwise the scale as text. */
+const zoomOf = (page: Page) => page.evaluate(() => document.querySelector<HTMLTableElement>('.v3-bk-grid')?.style.zoom ?? '');
+
+/**
+ * Ctrl+wheel over the frame, one event at a time, until stop(zoom) holds or the zoom stops moving. A positive deltaY
+ * zooms out (src/v3/bulk/zoom/zoomModel.ts: wheelScale).
+ */
+async function wheelZoom(page: Page, deltaY: number, stop: (zoom: string) => boolean): Promise<string> {
+  const frame = await page.locator('.v3-bk-wrap').boundingBox();
+  if (!frame) throw new Error('no frame');
+  await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+  await page.keyboard.down('Control');
+  let zoom = await zoomOf(page);
+  try {
+    let still = 0;
+    for (let step = 0; step < 200 && !stop(zoom); step++) {
+      await page.mouse.wheel(0, deltaY);
+      await settle(page);
+      const next = await zoomOf(page);
+      still = next === zoom ? still + 1 : 0;
+      zoom = next;
+      if (still >= 4) break;
+    }
+  } finally {
+    await page.keyboard.up('Control');
+    await settle(page);
+  }
+  return zoom;
+}
+
+const ZOOM_SIZES = [
+  { width: 1280, height: 680 },
+  { width: 1440, height: 780 },
+  { width: 900, height: 700 },
+];
+const TEXT_SIZE_WIDTHS = [900, 1100, 1200];
 const WIDE = [
   { width: 1280, height: 680, rows: 2 },
   { width: 1440, height: 780, rows: 4 },
@@ -233,6 +282,68 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
         }
       });
     }
+  }
+
+  for (const size of ZOOM_SIZES) {
+    test(`zoomed out to fit, at 100% and at 200%: the buttons clear the last row at ${size.width}x${size.height}`, async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      const gaps: Record<string, unknown>[] = [];
+      const check = async (label: string) => {
+        await scrollToEnd(page);
+        const m = await measure(page, `editor ${size.width}x${size.height} zoom ${label}`);
+        const last = m.rows[m.rows.length - 1];
+        expect(last, `${label}: a last row`).toBeDefined();
+        const zoom = await zoomOf(page);
+        const gap = Math.min(...Object.values(m.buttons).map((b) => b!.top - last.bottom));
+        for (const [name, button] of Object.entries(m.buttons)) {
+          expect(button, name).not.toBeNull();
+          expect(overlaps(button, last), `${label}: ${name} over the last row`).toBe(false);
+          expect(overlaps(button, m.bar), `${label}: ${name} over the bar`).toBe(false);
+          expect(button!.top - last.bottom, `${label}: ${name} gap under the last row`).toBeGreaterThanOrEqual(8);
+        }
+        gaps.push({ label, zoom, gap: round2(gap), lastBottom: round2(last.bottom), buttonTop: round2(Math.min(...Object.values(m.buttons).map((b) => b!.top))) });
+        mkdirSync(OUT, { recursive: true });
+        writeFileSync(path.join(OUT, `zoom-${size.width}x${size.height}.json`), JSON.stringify(gaps, null, 1) + '\n');
+      };
+
+      const fit = await wheelZoom(page, 25, () => false);
+      expect(Number(fit), 'the zoom is at fit, below 83%').toBeLessThan(0.83);
+      await check('fit');
+
+      await wheelZoom(page, -1, (z) => Number(z || 1) >= 1);
+      await check('100%');
+
+      const twoHundred = await wheelZoom(page, -25, (z) => z === '2');
+      expect(twoHundred, 'the zoom reached 200%').toBe('2');
+      await check('200%');
+    });
+  }
+
+  for (const width of TEXT_SIZE_WIDTHS) {
+    test(`text size 3 at ${width}x700: the bar stays ${BAR_PX} px, the buttons clear it and Add activity is not squeezed`, async ({ page }) => {
+      await openSized(page, EDITOR, width, 700, 3);
+      const m = await measure(page, `editor ${width}x700 text size 3`);
+      const bar = m.bar!;
+      expect(bar.height).toBe(BAR_PX);
+      expect(bar.bottom).toBeCloseTo(700, 0);
+      for (const item of m.barItems) {
+        expect(item.top).toBeGreaterThanOrEqual(bar.top - 0.5);
+        expect(item.bottom).toBeLessThanOrEqual(bar.bottom + 0.5);
+      }
+      for (const [name, button] of Object.entries(m.buttons)) {
+        expect(button, name).not.toBeNull();
+        expect(overlaps(button, bar), `${name} over the bar`).toBe(false);
+        for (const item of m.barItems) expect(overlaps(button, item), `${name} over a bar item`).toBe(false);
+      }
+      const addActivity = await page.evaluate(() => {
+        const b = [...document.querySelectorAll<HTMLButtonElement>('.v3-bk-foot button')].find((el) => el.textContent?.includes('Add activity'));
+        return b ? { scrollWidth: b.scrollWidth, clientWidth: b.clientWidth } : null;
+      });
+      expect(addActivity, 'the Add activity button').not.toBeNull();
+      expect(addActivity!.scrollWidth, 'Add activity content fits its button').toBeLessThanOrEqual(addActivity!.clientWidth + 0.5);
+      const noteDisplay = await page.evaluate(() => getComputedStyle(document.querySelector('.v3-bk-note')!).display);
+      expect(noteDisplay, 'the hint is hidden at this width').toBe('none');
+    });
   }
 
   test('under 900 the frame, bar, buttons and rows keep the boxes main has (820x1180 and 390x844)', async ({ page }) => {
