@@ -8,8 +8,8 @@
  *
  * Dry run unless --apply. --env must match the host in ROCK_API_URL. The type's field list is saved
  * (to .scratch/v3-section-field/ unless --backup-dir) before any write, and the result is read back.
- * --remove deletes the field. It refuses when the field is not as this script creates it, and while it
- * holds any value, on an activity or a deleted one. Exit 0 ok, 1 failed or read-back mismatch, 2 refused.
+ * --remove deletes the field. It refuses when a setting it checks differs from the field it creates, and
+ * while the field holds any value, on an activity or a deleted one. Exit 0 ok, 1 failed or read-back mismatch, 2 refused.
  */
 import { loadEnvConfig } from '@next/env';
 import { join } from 'path';

@@ -211,7 +211,9 @@ describe('runsheet 255: the Classic phone cards with sections', () => {
     const { container } = renderEditor(items(), { mode: 'cards' });
     const title = (name: string) => cardNamed(container, name).querySelector('h4')!;
     expect(title('Songs')).toHaveClass('text-base');
-    expect(title('Songs')).not.toHaveClass('text-xs', 'sm:text-sm');
+    // One at a time: `not.toHaveClass` of both would pass with either one of them there.
+    expect(title('Songs')).not.toHaveClass('text-xs');
+    expect(title('Songs')).not.toHaveClass('sm:text-sm');
     expect(title('Joy')).toHaveClass('text-xs', 'sm:text-sm');
   });
 

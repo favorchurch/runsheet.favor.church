@@ -45,6 +45,7 @@ import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheet
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
 import type { RunsheetItemRow } from '@/types/Runsheet';
+import { ROCK_PERSON_FIELD_TYPE_ID } from '@/constants/runsheetColumns';
 
 const columns = [{ id: 101, key: 'DESCRIPTION', name: 'Detail' }];
 const NINE = 'MNL Crowne // November 22, 2026 // 9AM';
@@ -259,6 +260,36 @@ describe('runsheet 255: Classic compare', () => {
       [13, 'Heading note, new', 'none', ['DESCRIPTION']],
       [14, 'Activity note, new', undefined, ['DESCRIPTION']],
     ]);
+  });
+});
+
+describe('runsheet 255: Classic compare with roster rows', () => {
+  const person = { id: 102, key: 'PLATFORM', name: 'Platform', fieldTypeId: ROCK_PERSON_FIELD_TYPE_ID };
+
+  beforeEach(() => {
+    const roster = (id: number, name: string): RunsheetItemRow => ({
+      ...row(id, 'Roster: Music Director', 0),
+      attributeValues: { ACTIVITYTITLE: 'Roster: Music Director', PLATFORM: name },
+    });
+    const items = (base: number, name: string) => [row(base + 1, 'Roster: Band', 0, 'none', 'Heading note'), roster(base + 2, name)];
+    jest.mocked(rockGetRunsheetDetailsBatch).mockImplementation(
+      async (ids: number[]) =>
+        ids.map((id) => ({
+          channelId: id,
+          success: true,
+          data: { channelId: id, contentChannelTypeId: 13, columns: [...columns, person], ...sheets[id], items: items(id * 10, id === 1 ? 'Sam' : 'Alex') },
+        })) as any,
+    );
+  });
+
+  it('shows who holds a role in each service, and keeps a heading that starts "Roster:" a heading', async () => {
+    const view = render(<RunsheetCompareView channelIds={[1, 2]} onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getAllByText('11AM').length).toBeGreaterThan(0));
+    const segments = Array.from(view.container.querySelector('table')!.closest('.flex-1')!.children) as HTMLElement[];
+    expect(segments.map((segment) => segment.hasAttribute('data-section'))).toEqual([true, false]);
+    expect(within(segments[0]).getByText('Roster: Band')).toBeInTheDocument();
+    expect(within(segments[1]).getByText('Music Director')).toBeInTheDocument();
+    expect(Array.from(segments[1].querySelectorAll('tbody td')).map((cell) => cell.textContent)).toEqual(['Assigned', 'Sam', 'Alex']);
   });
 });
 

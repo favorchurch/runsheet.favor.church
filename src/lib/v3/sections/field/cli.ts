@@ -28,8 +28,8 @@ const TYPE_ID = String(RUNSHEET_CONTENT_CHANNEL_TYPE_ID);
 const ID_BATCH = 10;
 
 const USAGE = `Usage: scripts/v3-section-field.ts --env preview|prod [--remove] [--apply] [--backup-dir DIR]
-Creates the SECTION field on runsheet activities, or with --remove deletes it while it is as this
-script creates it and holds no value, on activities or deleted ones. Dry run unless --apply.
+Creates the SECTION field on runsheet activities, or with --remove deletes it while the settings it
+checks are as created and it holds no value, on activities or deleted ones. Dry run unless --apply.
 Production writes need --env prod and --apply.`;
 
 interface Attribute {
