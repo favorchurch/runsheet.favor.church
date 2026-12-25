@@ -16,6 +16,8 @@ import '@testing-library/jest-dom';
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { RunsheetCompareView } from '@/components/runsheet/RunsheetCompareView';
+import { buildServicePlan } from '@/lib/v3/plan/planModel';
+import { formatMinutesToTimeWithSeconds } from '@/lib/runsheetTime';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
 
@@ -49,6 +51,24 @@ describe('RunsheetCompareView', () => {
       detail(1, '9AM', 'Doors open 8:30'),
       detail(2, '11:30AM', 'Doors open 9:00'),
     ]);
+  });
+
+  it('uses the workspace plan start when no start time is stored, ignoring the subtitle', async () => {
+    const sheet = {
+      channelId: 1,
+      name: 'Example // Aug 16, 2026 // 10:00 AM',
+      subtitle: '10:00 AM',
+      contentChannelTypeId: 13,
+      columns: [{ id: 1, key: 'NOTES', name: 'Notes' }],
+      items: [{ id: 10, title: 'Welcome', order: 1, duration: 5, attributeValues: { NOTES: 'Example' } }],
+    };
+    const plan = buildServicePlan({ details: sheet, canEdit: false, roster: null });
+    expect(plan.serviceStart).toBe('9:00:00 AM');
+    (rockGetRunsheetDetailsBatch as jest.Mock).mockResolvedValue([{ channelId: 1, success: true, data: sheet }]);
+
+    render(<RunsheetCompareView channelIds={[1]} onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getByText(`Start: ${plan.serviceStart}`)).toBeInTheDocument());
+    expect(screen.getByText(formatMinutesToTimeWithSeconds(plan.activities[0].plannedStartMinutes))).toBeInTheDocument();
   });
 
   it('renders one column per channel and shows differing cells with full contrast', async () => {
