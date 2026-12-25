@@ -32,7 +32,8 @@ async function showWholeHeight(page: Page, width: number, height: number) {
       ),
     );
   let tall = height;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  // A dialog capped at 90% of the window leaves a tenth hidden each pass, so it takes several.
+  for (let attempt = 0; attempt < 10; attempt++) {
     const more = await hidden();
     if (more <= 0) return;
     tall += more;
