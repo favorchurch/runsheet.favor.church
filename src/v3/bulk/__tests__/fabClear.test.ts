@@ -7,7 +7,9 @@ import { join } from 'path';
 /* Issue 360: the floating View and Aa buttons never cover the last row, its notes or the Bulk edit footer.
    Each stylesheet reserves bottom space under the content, at least as tall as the buttons' offset from the
    bottom, their height and the --fab-clear gap. The values are resolved from the stylesheets, so a smaller
-   token or a dropped padding fails here. */
+   token or a dropped padding fails here.
+   Issue 502: at 900 and up the Bulk edit bar is one 69 px line at the window bottom, the buttons sit 16 px above it,
+   and the room for them (that 16 px, the button and the gap) is a margin above the bar, after the last row. */
 
 const read = (path: string) => readFileSync(join(__dirname, path), 'utf8');
 const tokens = read('../../styles/tokens.css') + read('../bulk.css');
@@ -46,12 +48,12 @@ describe('floating buttons keep clear of the content (issue 360)', () => {
     expect(px('var(--fab-clear)')).toBeGreaterThanOrEqual(8);
   });
 
-  it('Bulk edit at 900 and up reserves the View and Aa line under the footer copy', () => {
+  it('Bulk edit at 900 and up keeps a bar one line high, and the room above it holds the View and Aa line (issues 360, 502)', () => {
     const buttonBottom = px(declaration(bulk, '.v3 .v3-ws-bulk .v3-ws-fab', 'bottom', desktop));
-    const footerPadding = declaration(bulk, '.v3 .v3-bk-foot', 'padding', desktop).trim();
-    const bottomPad = footerPadding.replace(/^var\(--s3\) var\(--s4\) /, '');
-    expect(bottomPad).not.toBe(footerPadding);
-    expect(px(bottomPad)).toBeGreaterThanOrEqual(buttonBottom + px('var(--touch)') + px('var(--fab-clear)'));
+    const barHeight = px(declaration(bulk, '.v3 .v3-bk-foot', 'min-height', desktop));
+    expect(barHeight).toBeGreaterThanOrEqual(px('var(--touch)') + px('var(--s3)') * 2 + px('var(--v3-bk-hair)'));
+    const room = px(declaration(bulk, '.v3 .v3-bk-wrap:has(tbody tr[data-row]) .v3-bk-foot', 'margin-top', desktop));
+    expect(room).toBeGreaterThanOrEqual(buttonBottom - barHeight + px('var(--touch)') + px('var(--fab-clear)'));
   });
 
   it('the Timeline end reserves the button line under the last row at every width', () => {

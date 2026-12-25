@@ -92,8 +92,12 @@ describe('maskFor', () => {
   const target = (width: number) => ({ viewport: { width, height: 900, deviceScaleFactor: 1, hasTouch: false } }) as Parameters<typeof maskFor>[0];
   const dom = { wrap: { x: 240, y: 117, width: 1200, height: 518 }, footTop: 600, rows: [], columns: [] };
 
-  it('leaves out the footer band across the table frame from 900px up', () => {
-    expect(maskFor(target(1440), dom)).toEqual({ x: 240, y: 600, width: 1200, height: 35 });
+  it('leaves out the footer band across the table frame from 900px up, to the bottom of the viewport', () => {
+    expect(maskFor(target(1440), dom)).toEqual({ x: 240, y: 600, width: 1200, height: 300 });
+  });
+
+  it('starts at the design bar where the build bar sits lower (issue 502: the bar at the window bottom)', () => {
+    expect(maskFor(target(1440), { ...dom, footTop: 831 })).toEqual({ x: 240, y: 762, width: 1200, height: 138 });
   });
 
   it('masks nothing on a phone or tablet, or when the scene has no footer', () => {
