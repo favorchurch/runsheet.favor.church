@@ -74,6 +74,8 @@ async function open(page: Page, route: string, width: number, height: number) {
   await page.goto(route);
   await page.locator('.v3-bk-foot').waitFor({ state: 'visible', timeout: 120_000 });
   await page.locator('.v3-ws-fab').waitFor({ state: 'visible' });
+  // The server's HTML is visible before React takes it over. A row removed before that is drawn again by React.
+  await page.waitForFunction(() => Object.keys(document.querySelector('.v3-bk-foot') ?? {}).some((key) => key.startsWith('__reactProps$')));
   await settle(page);
 }
 
@@ -777,27 +779,19 @@ test.describe('View and Aa against the scrim, the sheets, the pickers and the me
     });
   }
 
-  test('the People picker open at 1280x680, View opened from the keyboard: the picker is the top element where the two overlap', async ({ page }) => {
+  test('the People picker at 1280x680: it lies above View and Aa, and it closes when View opens from the keyboard', async ({ page }) => {
     await open(page, EDITOR, 1280, 680);
     const picker = page.locator('.v3-bk-people');
-    await page.locator('.v3-bk-ppl').first().click({ timeout: 5_000 });
+    // One click selects the cell, a double click opens the picker.
+    await page.locator('.v3-bk-ppl').first().dblclick({ timeout: 5_000 });
     await expect(picker).toBeVisible();
+    expect(await zOf(page, '.v3-bk-people'), 'the picker z-index').toBe(PICKER_Z);
+    expect(await zOf(page, '.v3-ws-fab'), 'View under the picker').toBeLessThan(PICKER_Z);
+    expect(await zOf(page, '.tc-float'), 'Aa under the picker').toBeLessThan(PICKER_Z);
     // Focus goes to View by script, not by a pointer press: Tab from inside the picker stays in the picker.
     await page.locator('.v3-ws-fab .v3-fab-btn').focus();
     await page.keyboard.press('Enter');
     await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
-    await expect(picker).toBeVisible();
-    await settleMotion(page);
-    expect(await zOf(page, '.v3-bk-people'), 'the picker is above View by z-index').toBeGreaterThan(await zOf(page, '.v3-ws-fab'));
-    const p = await boxOf(page, '.v3-bk-people');
-    const m = await boxOf(page, '.v3-ws-fab .v3-pop');
-    if (!overlaps(p, m)) {
-      test.info().annotations.push({ type: 'note', description: 'the People picker and the View menu do not overlap at 1280x680: checked at the z-index level only' });
-      return;
-    }
-    const x = (Math.max(p!.left, m!.left) + Math.min(p!.right, m!.right)) / 2;
-    const y = (Math.max(p!.top, m!.top) + Math.min(p!.bottom, m!.bottom)) / 2;
-    const onPicker = await page.evaluate(([px, py]) => Boolean(document.elementFromPoint(px, py)?.closest('.v3-bk-people')), [x, y]);
-    expect(onPicker, 'the picker is the top element where it overlaps the View menu').toBe(true);
+    await expect(picker, 'the picker and the View menu are never open together').toHaveCount(0);
   });
 });
