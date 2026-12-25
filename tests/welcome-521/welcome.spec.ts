@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 import { LOOK_KEY, type Look } from '../../src/v3/type-controls/look';
-import { TYPE_PREFS_KEY } from '../../src/v3/type-controls/prefs';
+import { sizeStep, TYPE_PREFS_KEY } from '../../src/v3/type-controls/prefs';
 import { OVERLAY_KEY } from '../../src/v3/ui/overlayHistory';
 import { WELCOME_KEY } from '../../src/v3/welcome/seen';
 
@@ -128,6 +128,9 @@ for (const [width, height, sheetWidth, sheetHeight] of WIDTHS) {
           expect((await box(page.locator('.wl-nm').first())).height).toBeGreaterThanOrEqual(44);
           expect((await box(page.locator('.wl-pv').first())).height).toBe(84);
           expect((await box(page.locator('.wl-sample'))).height).toBe(56);
+          // The box keeps its height; the line in it is the chosen size of the runsheet's own text.
+          const [type, token] = await page.locator('.wl-sample').evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).getPropertyValue('--tc-b')]);
+          expect(Math.abs(parseFloat(type) - parseFloat(token) * sizeStep(size).scale)).toBeLessThanOrEqual(0.1);
           // Each preview keeps its own look's colours, whichever look is on.
           const navs = await page.locator('.wl-pv-nav').evaluateAll((els) => els.map((el) => getComputedStyle(el).backgroundColor));
           expect(navs).toEqual(['rgb(24, 41, 31)', 'rgb(20, 20, 20)']);

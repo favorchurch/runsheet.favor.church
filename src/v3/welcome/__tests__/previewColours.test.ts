@@ -19,6 +19,14 @@ const used = { green: root, classic: { ...root, ...declarations(tokens, "html[da
 const readByPreview = [...welcome.matchAll(/\.v3 \.wl-pv[\w-]*(?: [a-z]+)?(?: \.wl-pv[\w-]*(?: [a-z]+)?)? \{([^}]*)\}/g)]
   .flatMap(([, body]) => [...body.matchAll(/(?:^|;)\s*(?:background|color|border-bottom):[^;]*var\((--[\w-]+)\)/g)].map((match) => match[1]));
 
+// jsdom computes no calc(); the browser test measures the same line.
+describe('welcome sample line', () => {
+  it('is the runsheet text token scaled by the chosen size', () => {
+    const rule = welcome.match(/(?:^|\n)\.v3 \.wl-sample \{([^}]*)\}/)?.[1];
+    expect(rule).toContain('font-size: calc(var(--tc-b) * var(--wl-k, 1));');
+  });
+});
+
 describe('welcome preview colours (D2)', () => {
   it('reads the colours of a runsheet, and finds them', () => {
     expect([...new Set(readByPreview)].sort()).toEqual(['--accent', '--bg', '--ink', '--muted', '--nav-bg', '--nav-ink', '--rule', '--rule-2', '--sunk', '--surface']);

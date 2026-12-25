@@ -57,7 +57,7 @@ export default defineConfig({
     env: { V3_FIXTURE_GALLERY: '1', NODE_ENV: 'development' },
     reuseExistingServer: process.env.WELCOME_REUSE_SERVER === '1',
     gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
-    // The server's first load of a route. On a slower machine, start it yourself and set WELCOME_REUSE_SERVER=1.
+    // The server's first load of a route. On a slower machine, start it yourself with V3_FIXTURE_GALLERY=1 and set WELCOME_REUSE_SERVER=1.
     timeout: 30_000,
   },
 });
