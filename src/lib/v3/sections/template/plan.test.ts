@@ -78,6 +78,12 @@ describe('planSundayTemplate', () => {
     expect(result.mismatches).toEqual([]);
   });
 
+  it('names a timed row that it does not take as a song', () => {
+    const result = plan([...SPEC.slice(0, 8), ['Prayer', 2], ...SPEC.slice(8)]);
+    expect(result.notes).toEqual(['Under Slow Songs, "Prayer" (2 min) has its own time and is not taken as a song.']);
+    expect(result.mismatches[0]).toBe('Slow Songs: its songs run past its end at +98 by 2 min.');
+  });
+
   it('does not change the rows it was given', () => {
     const source = rows(SPEC);
     const before = JSON.stringify(source);
@@ -91,7 +97,9 @@ describe('planSundayTemplate', () => {
     ['there is no MC2', without(8), /"MC2"/],
     ['the order is another', [...without(4), ['MC1', 3]], /in that order/],
     ['Fast Songs has one song row', without(3), /Fast Songs has 1 song row/],
-    ['the song rows are timed', withRow(2, ['', 5]), /Fast Songs has 0 song row/],
+    ['the Fast Songs rows are timed', withRow(2, ['', 5]), /Fast Songs has 0 song row.*Rows with their own time there: "\(no title\)" \(5 min\)/],
+    ['the Slow Songs rows are timed', withRow(6, ['Way Maker', 5]), /Slow Songs has 0 song row.*"Way Maker" \(5 min\)/],
+    ['Slow Songs has no rows', SPEC.filter((_, i) => i !== 6 && i !== 7), /Slow Songs has 0 song row\(s\) with no time under it; it needs at least 1\.$/],
   ])('refuses when %s', (_name, spec, message) => {
     expect(() => plan(spec)).toThrow(TemplateShapeError);
     expect(() => plan(spec)).toThrow(message);

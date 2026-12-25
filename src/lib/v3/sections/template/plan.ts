@@ -45,7 +45,7 @@ export interface TemplatePlan {
   mismatches: string[];
   /** Activities (songs aside) that start at another time than in the source, in minutes after the start. */
   moved: Array<{ title: string; from: number; to: number }>;
-  /** Songs renamed from a title or linked song the source row had. */
+  /** What else to check: songs renamed from a title or linked song, and timed rows not taken as songs. */
   notes: string[];
 }
 
@@ -96,15 +96,29 @@ export function planSundayTemplate(source: readonly SourceRow[], clock: (minutes
   if (!(fast < mc1 && mc1 < slow && slow < mc2)) {
     throw new TemplateShapeError('The source template must have Fast Songs, MC1, Slow Songs and MC2 in that order.');
   }
-  const fastSongs = songsUnder(source, fast, mc1);
-  if (fastSongs.length < FAST_SONGS.length) {
-    throw new TemplateShapeError(
-      `Fast Songs has ${fastSongs.length} song row(s) with no time under it; it needs ${FAST_SONGS.length} (${FAST_SONGS.map((song) => song.title).join(', ')}).`,
-    );
-  }
-  const slowSongs = new Set(songsUnder(source, slow, mc2));
-
   const notes: string[] = [];
+  // A row with its own time is not taken as a song, so say which ones those are.
+  const timed = (index: number, end: number) =>
+    source
+      .slice(index + 1, end)
+      .filter((row) => minutesOf(row) > 0)
+      .map((row) => `"${titleOf(row) || '(no title)'}" (${formatDuration(minutesOf(row))})`);
+  const requireSongs = (label: string, found: number[], needed: number, index: number, end: number) => {
+    const own = timed(index, end);
+    if (found.length >= needed) {
+      if (own.length) notes.push(`Under ${label}, ${own.join(', ')} has its own time and is not taken as a song.`);
+      return;
+    }
+    throw new TemplateShapeError(
+      `${label} has ${found.length} song row(s) with no time under it; it needs at least ${needed}.${own.length ? ` Rows with their own time there: ${own.join(', ')}.` : ''}`,
+    );
+  };
+  const fastSongs = songsUnder(source, fast, mc1);
+  requireSongs('Fast Songs', fastSongs, FAST_SONGS.length, fast, mc1);
+  const slowRows = songsUnder(source, slow, mc2);
+  requireSongs('Slow Songs', slowRows, 1, slow, mc2);
+  const slowSongs = new Set(slowRows);
+
   const rows: PlannedRow[] = [heading('Pre-service')];
   source.forEach((row, index) => {
     if (index === mc1) rows.push(heading('Welcome'));

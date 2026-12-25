@@ -205,7 +205,12 @@ export class FakeRock {
         return [{ Id: filter.includes("'Rock.Model.ContentChannelItem'") ? ITEM_ENTITY : CHANNEL_ENTITY }];
       case 'GET /Attributes':
         if (filter.includes("guid'")) return this.templateAttributes;
-        if (filter.startsWith(`EntityTypeId eq ${ITEM_ENTITY} `)) return this.itemAttributes;
+        if (
+          filter ===
+          `EntityTypeId eq ${ITEM_ENTITY} and EntityTypeQualifierColumn eq 'ContentChannelTypeId' and EntityTypeQualifierValue eq '13'`
+        ) {
+          return this.itemAttributes;
+        }
         break;
       case 'GET /ContentChannels': {
         const guid = /^Guid eq guid'([^']+)'$/.exec(filter)?.[1];

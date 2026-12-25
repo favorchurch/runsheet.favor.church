@@ -303,7 +303,12 @@ async function create({ deps, target, rock, apply, save }: Run, campus: Runsheet
   let recordPath = '';
   const record = async (channelId: number) => {
     const content: CreatedRecord = { kind: CREATED_KIND, ...identity, channelId };
-    recordPath = await save('created', content);
+    try {
+      recordPath = await save('created', content);
+    } catch (error) {
+      deps.log(`Channel ${channelId} "${channelName}" was made, but its record could not be saved. Delete it from Templates.`);
+      throw error;
+    }
   };
   try {
     // The same channel the app creates, with our Guid and the source's start time and column layout.
@@ -322,8 +327,10 @@ async function create({ deps, target, rock, apply, save }: Run, campus: Runsheet
       channelId = await createRunsheetChannel(withExtras, channelName);
     } catch (error) {
       // Rock may have made the channel before the answer was lost; the Guid finds it.
-      const [made] = await getList<{ Id: number }>(rock, '/ContentChannels', { $filter: `Guid eq guid'${guid}'` });
-      if (made) await record(made.Id);
+      // A lookup that fails too must not replace the first error.
+      const found = await getList<{ Id: number }>(rock, '/ContentChannels', { $filter: `Guid eq guid'${guid}'` }).catch(() => []);
+      if (found[0]) await record(found[0].Id);
+      else deps.log(`Rock may still have made "${channelName}" (guid ${guid}), with no rows. If Templates shows it, delete it there.`);
       throw error;
     }
     await record(channelId);

@@ -69,6 +69,11 @@ describe('refusals', () => {
       (r) => r.addChannel(61, 'MNL // Old // Runsheet Master Template', { RunsheetTemplateName: 'sunday WITH sections' }),
       'already exists (channel 61)',
     ],
+    [
+      'a channel has the name but is shown under another',
+      (r) => r.addChannel(63, NAME, { RunsheetTemplateName: 'Something else' }),
+      'already exists (channel 63)',
+    ],
     ['there is no default Sunday template', (r) => (r.channels.get(SOURCE_ID)!.values = { RunsheetTemplateType: 'sunday' }), 'no default Sunday template'],
     ['a row holds a field only its channel has', (r) => (r.itemAttributes = r.itemAttributes.filter((a) => a.Key !== 'LIGHTING')), 'would lose it'],
     ['the source already has headings', (r) => (r.rows(SOURCE_ID)[0].values.SECTION = 'none'), 'already has section headings'],
@@ -222,6 +227,21 @@ describe('--apply', () => {
     ['a value does not stick', (r) => (r.after = (s) => void (s.body?.Value === 'end:75' && delete r.items.at(-1)!.values.SECTION)), 'row 7 SECTION is null, expected "end:75"'],
     ['a row is lost', (r) => (r.before = (s) => void (readingBack(r, s) && r.items.pop())), 'row count is 19, expected 20'],
     ['the new channel is flagged default', (r) => (r.before = (s) => void (readingChannel(r, s) && (made(r).values.RunsheetTemplateDefault = 'True'))), 'default flag is true'],
+    ['the channel has another name', (r) => (r.before = (s) => void (readingChannel(r, s) && (made(r).Name += ' 2'))), 'channel name is'],
+    ['the channel has another guid', (r) => (r.before = (s) => void (readingChannel(r, s) && (made(r).Guid = 'other'))), 'channel guid is "other"'],
+    ['the column layout differs', (r) => (r.before = (s) => void (readingChannel(r, s) && (made(r).ChannelUrl = '{}'))), 'column layout is "{}"'],
+    ['the template type is lost', (r) => (r.before = (s) => void (readingChannel(r, s) && delete made(r).values.RunsheetTemplateType)), 'template type is null'],
+    ['the template name is lost', (r) => (r.before = (s) => void (readingChannel(r, s) && delete made(r).values.RunsheetTemplateName)), 'template name is null'],
+    ['a row has another title', (r) => (r.before = (s) => void (readingBack(r, s) && (r.items.at(-1)!.Title = 'Else'))), 'row 20 title is "Else"'],
+    ['a row has another place', (r) => (r.before = (s) => void (readingBack(r, s) && (r.items.at(-1)!.Order = 25))), 'row 20 order is 25, expected 20'],
+    [
+      'a row holds what is not the default',
+      (r) => {
+        r.itemAttributes.push({ Id: 9999, Key: 'AUDIO', DefaultValue: 'House' });
+        r.before = (s) => void (readingBack(r, s) && (r.rows(r.made()!.Id)[0].values.AUDIO = 'Other'));
+      },
+      'row 1 AUDIO is "Other"',
+    ],
     ['the start time differs', (r) => (r.before = (s) => void (readingChannel(r, s) && (made(r).ForeignKey = '1:00 PM'))), 'start time is "1:00 PM"'],
     ['a source row changes', (r) => (r.before = (s) => void (readingBack(r, s) && (r.rows(SOURCE_ID)[0].values.DURATION = '11'))), 'source template is not as it was'],
     ['the source loses its default flag', (r) => (r.before = (s) => void (readingBack(r, s) && delete source(r).values.RunsheetTemplateDefault)), 'the default Sunday template is now channel'],
@@ -241,6 +261,36 @@ describe('--apply', () => {
     expect(await run(rock, ...APPLY)).toBe(1);
     expect(out(rock)).toContain(`incomplete. Take it away with --remove ${fileNamed(rock, 'created')}`);
     expect(out(rock)).toContain('Failed after');
+  });
+
+  it('reports the first error and the guid when the channel cannot be looked up either', async () => {
+    const rock = new FakeRock();
+    let lost = false;
+    rock.before = (sent) => {
+      if (lost && sent.params.$filter?.startsWith('Guid eq')) throw new Error('still down');
+    };
+    rock.after = (sent) => {
+      if (sent.method === 'POST' && sent.path === '/ContentChannels') {
+        lost = true;
+        throw new Error('timeout');
+      }
+    };
+    expect(await run(rock, ...APPLY)).toBe(1);
+    expect(out(rock)).toContain(`(guid ${made(rock).Guid}), with no rows. If Templates shows it, delete it there.`);
+    expect(out(rock)).toMatch(/Failed after 1 Rock write\(s\): .*timeout/);
+    expect(out(rock)).not.toContain('still down');
+  });
+
+  it('names the channel when its record cannot be saved', async () => {
+    const rock = new FakeRock();
+    const deps = rock.deps();
+    const writeFile = async (path: string, content: string) => {
+      if (path.includes('created')) throw new Error('disk full');
+      await deps.writeFile(path, content);
+    };
+    expect(await runSundaySectionsCli(APPLY, { ...deps, writeFile })).toBe(1);
+    expect(out(rock)).toContain(`Channel ${made(rock).Id} "${NAME}" was made, but its record could not be saved.`);
+    expect(rock.writes()).toHaveLength(1);
   });
 
   it('records the channel when Rock made it but the answer was lost', async () => {
@@ -282,10 +332,64 @@ describe('--remove', () => {
     expect(rock.untouched()).toBe(untouched);
     expect(rock.writes().map((sent) => sent.method)).toEqual(Array(itemIds.length + 1).fill('DELETE'));
     expect(JSON.parse(rock.files.get(fileNamed(rock, 'removed'))!).items).toHaveLength(itemIds.length);
+    const saved = rock.events.lastIndexOf(`FILE ${fileNamed(rock, 'removed')}`);
+    expect(saved).toBeGreaterThan(-1);
+    expect(saved).toBeLessThan(rock.events.findIndex((event) => event.startsWith('DELETE')));
     inspect(rock, channelId, itemIds);
 
     expect(await run(rock, ...removal(record), '--apply')).toBe(0);
     expect(out(rock)).toContain('already gone');
+  });
+
+  it('deletes nothing when the copy cannot be saved', async () => {
+    const { rock, record } = await created();
+    const writeFile = async () => {
+      throw new Error('disk full');
+    };
+    expect(await runSundaySectionsCli([...removal(record), '--apply'], { ...rock.deps(), writeFile })).toBe(1);
+    expect(rock.writes()).toEqual([]);
+  });
+
+  it('does not take a failed read for a channel that is gone', async () => {
+    const { rock, channelId, record } = await created();
+    rock.before = (sent) => {
+      if (sent.path === `/ContentChannels/${channelId}`) throw new Error('Rock is down');
+    };
+    expect(await run(rock, ...removal(record), '--apply')).toBe(1);
+    expect(out(rock)).not.toContain('already gone');
+    expect(rock.writes()).toEqual([]);
+  });
+
+  it('stops when a row cannot be deleted and keeps the channel', async () => {
+    const { rock, record } = await created();
+    rock.before = (sent) => {
+      if (sent.method === 'DELETE') throw new Error('Rock is down');
+    };
+    expect(await run(rock, ...removal(record), '--apply')).toBe(1);
+    expect(rock.writes()).toHaveLength(1);
+    expect(rock.made()).toBeDefined();
+  });
+
+  it('carries on past a row that is already gone', async () => {
+    const { rock, channelId, itemIds, record } = await created();
+    rock.before = (sent) => {
+      if (sent.method === 'DELETE' && sent.path === `/ContentChannelItems/${itemIds[0]}`) {
+        rock.items = rock.items.filter((item) => item.Id !== itemIds[0]);
+      }
+    };
+    expect(await run(rock, ...removal(record), '--apply')).toBe(0);
+    expect(rock.made()).toBeUndefined();
+    expect(rock.rows(channelId)).toEqual([]);
+  });
+
+  it('fails when the channel is still there after its delete', async () => {
+    const { rock, channelId, record } = await created();
+    const channel = made(rock);
+    rock.after = (sent) => {
+      if (sent.method === 'DELETE' && sent.path === `/ContentChannels/${channelId}`) rock.channels.set(channelId, channel);
+    };
+    expect(await run(rock, ...removal(record), '--apply')).toBe(1);
+    expect(out(rock)).toContain('the channel is still there');
   });
 
   const edit = (rock: FakeRock, record: string, change: object) =>
@@ -297,6 +401,7 @@ describe('--remove', () => {
     ['the record names another channel', (r, p) => edit(r, p, { channelId: SOURCE_ID, channelName: 'MNL // Runsheet Master Template' }), 'not the record'],
     ['the record is from production', (r, p) => edit(r, p, { env: 'prod', rockHost: 'rock.favor.church' }), 'was written against'],
     ['the file is something else', (r, p) => edit(r, p, { kind: 'other' }), 'not the record'],
+    ['the channel is of another type', (r) => (made(r).ContentChannelTypeId = 99), 'not the template'],
     ['it is now the default', (r) => (made(r).values.RunsheetTemplateDefault = 'True'), 'now the default'],
   ])('refuses when %s', async (_name, arrange, message) => {
     const { rock, record } = await created();
