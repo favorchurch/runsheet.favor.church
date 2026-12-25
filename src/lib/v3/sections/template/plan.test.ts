@@ -1,0 +1,99 @@
+/** How the source template's rows become the rows of "Sunday with sections". */
+import { describe, expect, it } from '@jest/globals';
+import { TemplateShapeError, planSundayTemplate, type SourceRow } from './plan';
+
+type Spec = [title: string, minutes: number, extra?: Record<string, string>];
+
+const rows = (spec: Spec[]): SourceRow[] =>
+  spec.map(([title, minutes, extra], index) => ({ id: index + 1, title, values: { DURATION: String(minutes), ...extra } }));
+
+const SPEC: Spec[] = [
+  ['Doors Open', 60],
+  ['Fast Songs', 15],
+  ['', 0],
+  ['', 0],
+  ['MC 1', 3],
+  ['Slow Songs', 20],
+  ['', 0],
+  ['', 0],
+  ['MC2 and Offering', 5],
+];
+
+const clock = (minutes: number) => `+${minutes}`;
+const plan = (spec: Spec[]) => planSundayTemplate(rows(spec), clock);
+const withRow = (index: number, row: Spec) => SPEC.map((old, i) => (i === index ? row : old));
+const without = (index: number) => SPEC.filter((_, i) => i !== index);
+
+describe('planSundayTemplate', () => {
+  it('fits a template whose times already match', () => {
+    const result = plan(SPEC);
+    expect(result.mismatches).toEqual([]);
+    expect(result.moved).toEqual([]);
+    expect(result.rows.map((row) => row.title)).toEqual([
+      'Pre-service', 'Doors Open', 'Fast Songs', 'Angels Medley', 'The Joy', 'Welcome', 'MC 1', 'Slow Songs', '', '',
+      'Message', 'MC2 and Offering',
+    ]);
+  });
+
+  it('reports rows that move when Fast Songs would not end at 75 minutes by itself', () => {
+    const result = plan(withRow(0, ['Doors Open', 55]));
+    expect(result.mismatches).toEqual([
+      'Fast Songs: its songs stop short of its end at +75 by 5 min.',
+      '3 row(s) start at another time than in the source template.',
+    ]);
+    expect(result.moved.map((row) => [row.title, row.from, row.to])).toEqual([
+      ['MC 1', 70, 75],
+      ['Slow Songs', 73, 78],
+      ['MC2 and Offering', 93, 98],
+    ]);
+  });
+
+  it('reports a section its songs do not fill although no row moves', () => {
+    const result = plan(without(7));
+    expect(result.moved).toEqual([]);
+    expect(result.mismatches).toEqual(['Slow Songs: its songs stop short of its end at +98 by 10 min.']);
+  });
+
+  it('counts a timed row before MC1 as part of Fast Songs', () => {
+    const result = plan([...SPEC.slice(0, 4), ['Video', 2], ...SPEC.slice(4)]);
+    expect(result.mismatches[0]).toBe('Fast Songs: its songs run past its end at +75 by 2 min.');
+    expect(result.moved[0]).toEqual({ title: 'MC 1', from: 77, to: 75 });
+  });
+
+  it('keeps a song row that already has the right title, with its linked song', () => {
+    const result = plan(withRow(3, ['The Joy', 0, { ACTIVITYTITLE: '<p>The Joy</p>', SONGITEMID: '9' }]));
+    expect(result.notes).toEqual([]);
+    expect(result.rows[4].values).toEqual({ ACTIVITYTITLE: '<p>The Joy</p>', SONGITEMID: '9', DURATION: '10' });
+  });
+
+  it('notes a title and a linked song it replaces', () => {
+    const result = plan(withRow(2, ['Song 1', 0, { SONGITEMID: '9' }]));
+    expect(result.notes).toEqual(['"Song 1" becomes Angels Medley and loses its linked song.']);
+    expect(result.rows[3].values).toMatchObject({ ACTIVITYTITLE: 'Angels Medley', SONGITEMID: '0' });
+  });
+
+  it('leaves a third untimed row under Fast Songs as it is', () => {
+    const result = plan([...SPEC.slice(0, 4), ['', 0], ...SPEC.slice(4)]);
+    expect(result.rows[5]).toMatchObject({ title: '', song: false, values: { DURATION: '0' } });
+    expect(result.mismatches).toEqual([]);
+  });
+
+  it('does not change the rows it was given', () => {
+    const source = rows(SPEC);
+    const before = JSON.stringify(source);
+    planSundayTemplate(source, clock);
+    expect(JSON.stringify(source)).toBe(before);
+  });
+
+  it.each<[string, Spec[], RegExp]>([
+    ['there is no source row', [], /exactly one "Fast Songs" row and has 0/],
+    ['there are two Fast Songs', [...SPEC, ['Fast Songs', 5]], /has 2/],
+    ['there is no MC2', without(8), /"MC2"/],
+    ['the order is another', [...without(4), ['MC1', 3]], /in that order/],
+    ['Fast Songs has one song row', without(3), /Fast Songs has 1 song row/],
+    ['the song rows are timed', withRow(2, ['', 5]), /Fast Songs has 0 song row/],
+  ])('refuses when %s', (_name, spec, message) => {
+    expect(() => plan(spec)).toThrow(TemplateShapeError);
+    expect(() => plan(spec)).toThrow(message);
+  });
+});
