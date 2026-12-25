@@ -1,0 +1,75 @@
+/*
+ * Section headings in the Timeline (runsheet 255, DESIGN.md A1). Imported by workspace.css, so the
+ * selectors outrank its row rules, which come later. Tokens only.
+ */
+
+/* the page ground under an ink rule, where activities stay white */
+.v3 .v3-ws-list .v3-sec {
+  border-top: var(--hair) solid var(--ink);
+}
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec:not([data-selected], [data-lifted]) .v3-ws-slide {
+  background: var(--bg);
+}
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec.v3-act-past:not([data-selected], [data-lifted]) .v3-ws-slide {
+  background: var(--sunk);
+}
+
+/* no time column: the title at the left edge, the set time and the chevron at the right */
+.v3 .v3-ws .v3-ws-list .v3-sec .v3-act-h {
+  grid-template-columns: minmax(0, 1fr) auto var(--ic);
+  align-items: start;
+  min-height: var(--touch);
+  padding-top: var(--s3);
+  padding-bottom: var(--s2);
+}
+.v3 .v3-ws .v3-ws-list .v3-sec span.v3-act-h:hover {
+  background: none;
+}
+.v3 .v3-sec-h3 {
+  margin: 0;
+  font: inherit;
+}
+.v3 .v3-ws-list .v3-sec .v3-act-title {
+  font-size: var(--t-l);
+}
+/* a heading keeps its bold title where a past or team-view activity goes quiet */
+.v3 .v3-ws-list .v3-sec.v3-act-quiet .v3-act-title {
+  font-weight: 700;
+}
+.v3 .v3-ws-list .v3-sec .v3-act-h > .v3-chev {
+  margin-top: calc((var(--t-l) * 1.25 - var(--ic)) / 2);
+}
+.v3 .v3-sec-t {
+  font-size: var(--t-s);
+  line-height: calc(var(--t-l) * 1.25);
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+.v3 .v3-sec-off {
+  color: var(--warn);
+  font-weight: 700;
+}
+
+/* reordering: the handle's column in place of the chevron's */
+.v3 .v3-ws .v3-ws-list .v3-sec.v3-act-condensed .v3-act-h {
+  grid-template-columns: minmax(0, 1fr) auto calc(var(--s7) + var(--s3) + var(--s1));
+}
+
+/* expanded: from the title's edge, since there is no time column to clear */
+.v3 .v3-ws .v3-ws-list .v3-sec .v3-act-b {
+  padding-left: var(--s5);
+}
+@media (max-width: 599px) {
+  .v3 .v3-ws .v3-ws-list .v3-sec .v3-act-b {
+    padding-left: var(--s4);
+  }
+}
+
+/* swiped to Duplicate and Delete: the title takes the width */
+.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec[data-swipe='end'] .v3-act-h {
+  grid-template-columns: minmax(0, 1fr);
+}
+.v3 .v3-ws-item.v3-sec[data-swipe='end'] .v3-sec-t {
+  display: none;
+}

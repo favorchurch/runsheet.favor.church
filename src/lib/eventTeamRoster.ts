@@ -3,7 +3,8 @@
  * runsheet PDF export (server). Kept free of `'use client'` so route handlers
  * can call them directly.
  */
-import { isPersonColumn } from '@/constants/runsheetColumns';
+import { isPersonColumn, SECTION_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { parseSection } from '@/lib/v3/plan/sections';
 import type { DynamicAttributeColumn, RunsheetItemRow } from '@/types/Runsheet';
 
 export const VITAL_ROLES = [
@@ -59,6 +60,8 @@ export function extractPeopleFromRow(item: RunsheetItemRow, columns: DynamicAttr
 export function computePlatformRoles(items: RunsheetItemRow[], columns: DynamicAttributeColumn[]) {
   const findRow = (queries: string[]) => {
     return items.find((item) => {
+      // A section heading is never a role's row (runsheet 255).
+      if (parseSection(item.attributeValues?.[SECTION_ATTRIBUTE_KEY])) return false;
       const cleanTitle = (item.title || '').replace(/<[^>]*>/g, '').toLowerCase().trim();
       return queries.some((q) => cleanTitle.includes(q.toLowerCase()));
     });
