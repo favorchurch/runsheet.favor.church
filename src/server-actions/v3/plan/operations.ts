@@ -507,7 +507,7 @@ async function saveFieldLocked(ctx: PlanWriteContext, input: Omit<SaveFieldInput
     return failure('invalid', 'This field cannot be edited.');
   }
 
-  const invalid = validateFieldValue(kind, input.value);
+  const invalid = validateFieldValue(kind, input.value, { restoring: input.restoring });
   if (invalid) return failure('rejected', invalid);
 
   const current = storedValue(item, kind, key);

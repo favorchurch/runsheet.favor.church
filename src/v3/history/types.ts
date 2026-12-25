@@ -16,6 +16,8 @@ export type RestoreAppliedDeletesResult =
       success: true;
       /** How many activities are back. */
       restored: number;
+      /** Their titles, in the order they were recreated. */
+      came: string[];
       failed: Array<{ title: string; error: string }>;
     }
   | { success: false; error: string };

@@ -121,6 +121,8 @@ export interface SaveFieldInput {
   /** The value the client loaded (from `PlanActivity.fields`); null for an empty field. */
   baseValue: string | null;
   value: string;
+  /** Version history is putting an older value back: see validateFieldValue. */
+  restoring?: boolean;
 }
 
 export type PlanActionFailure = { status: 'failed'; error: string; reason: PlanFailureReason };

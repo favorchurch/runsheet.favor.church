@@ -43,7 +43,7 @@ function preview(text: string): string {
 }
 
 /** "ACTIVITYTITLE" is the database key; people see "Title". Team columns use their own names. */
-function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
+export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string {
   const key = canonicalFieldKey(fieldKey);
   if (key === TITLE_FIELD_KEY) return 'Title';
   if (key === DURATION_FIELD_KEY) return 'Duration';
@@ -209,13 +209,15 @@ function withCopies(entries: readonly V3ChangeLogEntry[], ids: readonly number[]
  * The current value is the plan's, unless the log holds a change saved after the plan loaded (an
  * edit made in this tab, which does not reload the plan): then it is that change's value.
  * `deletes` names the activities an apply deleted: those come back whole, so they are not written
- * field by field, and one that is back already takes its old values on its new id.
+ * field by field, and one that is back already takes its old values on its new id. `notMusic` names
+ * the activities Rock was found to hold no song value at all for, though the log still says "0".
  */
 export function planRestore(
   entries: readonly V3ChangeLogEntry[],
   revision: number,
   plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'loadedAt'>,
   deletes?: AppliedDeletes,
+  notMusic?: ReadonlySet<number>,
 ): RestorePlan {
   const loadedAt = Date.parse(plan.loadedAt);
   const comingBack = withCopies(entries, deletes?.comingBack ?? []);
@@ -249,19 +251,22 @@ export function planRestore(
     }
     const newest = latest.get(key);
     const planIsCurrent = Object.hasOwn(activity.fields, target.field) && !(newest && Date.parse(newest.changedAt) > loadedAt);
-    const current = planIsCurrent ? activity.fields[target.field] : (newest?.afterValue ?? null);
+    let current = planIsCurrent ? activity.fields[target.field] : (newest?.afterValue ?? null);
+    // The plan shows Rock's "0" (music, no song yet) as empty: the log says which of the two Rock holds.
+    if (kind === 'song' && current === '' && newest?.afterValue === '0' && !notMusic?.has(target.itemId)) current = '0';
     // A newer value the store may have cut short is no safe base: leave the field as it is.
     if (!planIsCurrent && (current ?? '').length >= STORED_VALUE_MAX) {
       skipped += 1;
       continue;
     }
     if (fieldValuesEqual(kind, current, value)) continue;
-    // saveField would refuse the blank and stop the restore there.
+    // saveField would refuse the blank.
     if (readableValue(kind, value) === 'Blank' && validateFieldValue(kind, value)) {
       blankKept += 1;
       continue;
     }
-    writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value });
+    const restoring = kind === 'song' && value === '0' ? { restoring: true } : {};
+    writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value, ...restoring });
   }
   return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}) };
 }

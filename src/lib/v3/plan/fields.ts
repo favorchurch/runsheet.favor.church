@@ -133,8 +133,12 @@ export function fieldValuesEqual(kind: PlanFieldKind, a: string | null | undefin
   return normalizeFieldValue(kind, a) === normalizeFieldValue(kind, b);
 }
 
-/** Why a submitted value cannot be written, or null when it can. */
-export function validateFieldValue(kind: PlanFieldKind, value: string): string | null {
+/**
+ * Why a submitted value cannot be written, or null when it can. `restoring` (version history putting
+ * an older value back) also lets a song be exactly "0": the classic editor's "music, no song yet",
+ * which an empty value ("not music") would lose.
+ */
+export function validateFieldValue(kind: PlanFieldKind, value: string, { restoring = false }: { restoring?: boolean } = {}): string | null {
   if (value.length > MAX_FIELD_VALUE_LENGTH) return 'This value is too long.';
 
   switch (kind) {
@@ -148,7 +152,7 @@ export function validateFieldValue(kind: PlanFieldKind, value: string): string |
     }
     case 'song': {
       const trimmed = value.trim();
-      if (!trimmed) return null;
+      if (!trimmed || (restoring && value === '0')) return null;
       const num = Number(trimmed);
       return Number.isSafeInteger(num) && num > 0 ? null : 'Invalid song.';
     }
