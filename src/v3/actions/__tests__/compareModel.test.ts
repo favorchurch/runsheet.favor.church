@@ -2,7 +2,9 @@ import { alignOrder, alignServices, buildComparison, compactName, compactTime, t
 import { diffBlocks, diffTokens, richTokens, textTokens, tokText } from '../richDiff';
 import { diffServiceApi, diffSourcePlan, DIFF_SERVICES } from '../fixtures/compareDiff';
 import { laterPlan, SERVICES, sourcePlan } from '../fixtures/data';
-import type { ServicePlan } from '@/lib/v3/plan/types';
+import type { SectionTiming } from '@/lib/v3/plan/sections';
+import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+import { sectionsComparePlan } from '@/v3/sections/compare/data';
 
 const svc = (channelId: number, time: string, campus = 'MNL', day = 'today') => ({ channelId, title: 'Sunday Service', time, day, campus });
 
@@ -237,5 +239,129 @@ describe('timelineForm (issue 323 responsive rules)', () => {
     expect(timelineForm(390)).toBe('stacked');
     expect(timelineForm(719)).toBe('stacked');
     expect(timelineForm(720)).toBe('columns');
+  });
+});
+
+describe('section headings in compare (issue 255)', () => {
+  const made = (id: number, title: string, extra: Partial<PlanActivity> = {}): PlanActivity => ({
+    ...sourcePlan().activities[0],
+    id,
+    title,
+    titleText: title,
+    durationMinutes: 5,
+    detail: '',
+    songItemId: null,
+    people: [],
+    teamNotes: [],
+    ...extra,
+  });
+  const head = (id: number, title: string, section: SectionTiming = { kind: 'none' }) => made(id, title, { section, durationMinutes: 0 });
+  const slot = (channelId: number, activities: PlanActivity[], serviceStartMinutes = 8 * 60): CompareSlot => ({
+    service: svc(channelId, channelId + 'AM'),
+    status: 'ready',
+    plan: { ...sourcePlan(), serviceStartMinutes, activities },
+  });
+  const compare = (first: PlanActivity[], second: PlanActivity[], viewId: 'all' | 'platform' = 'all') => buildComparison([slot(1, first), slot(2, second)], viewId, () => '');
+  /** Each row as "title" or "# title" for a heading, with the services that have it. */
+  const shape = (result: ReturnType<typeof compare>) => result.rows.map((row) => (row.heading ? '# ' : '') + row.title + ' ' + row.present.map((cell) => cell.service.channelId).join(''));
+  const byTitle = (result: ReturnType<typeof compare>, title: string) => result.rows.find((row) => row.title === title)!;
+  const fixtures = () =>
+    buildComparison(
+      [
+        { service: svc(2291, '9:00 AM'), status: 'ready', plan: sectionsComparePlan(2291) },
+        { service: svc(2292, '11:00 AM'), status: 'ready', plan: sectionsComparePlan(2292) },
+      ],
+      'all',
+      () => '',
+    );
+
+  it('does not count a heading, even one whose set time differs', () => {
+    const result = fixtures();
+    expect(result.rows.filter((row) => row.heading).map((row) => row.title)).toEqual(['Pre-service', 'Fast Songs', 'Welcome', 'Slow Songs', 'Message']);
+    expect(result.rows.filter((row) => !row.heading)).toHaveLength(17);
+    expect(byTitle(result, 'Slow Songs').differs).toBe(true);
+    expect(result.differCount).toBe(3);
+  });
+
+  it('compares "Ends at" as minutes after each runsheet\'s own start, and marks a set time that differs', () => {
+    const result = fixtures();
+    const fast = byTitle(result, 'Fast Songs');
+    // The 11AM service starts two hours later: other clock times, the same set time.
+    expect(fast.present.map((cell) => cell.values.setTime)).toEqual(['Ends 9:15 AM', 'Ends 11:15 AM']);
+    expect(fast.present.map((cell) => cell.differs.setTime)).toEqual([false, false]);
+    expect([fast.same.setTime, fast.tags]).toEqual([true, []]);
+    const slow = byTitle(result, 'Slow Songs');
+    expect(slow.present.map((cell) => cell.values.setTime)).toEqual(['20 min', '25 min']);
+    expect(slow.present.map((cell) => cell.differs.setTime)).toEqual([false, true]);
+    expect([slow.same.setTime, slow.tags]).toEqual([false, ['Differs']]);
+    expect(slow.fields.map((field) => field.key)).not.toContain('duration');
+  });
+
+  it('marks the same clock time reached by a different offset, and a set time only one service has', () => {
+    const result = buildComparison(
+      [slot(1, [head(1, 'Fast Songs', { kind: 'end', minutes: 75 }), head(2, 'Message')], 8 * 60), slot(2, [head(1, 'Fast Songs', { kind: 'end', minutes: 15 }), head(2, 'Message', { kind: 'length', minutes: 30 })], 9 * 60)],
+      'all',
+      () => '',
+    );
+    const fast = byTitle(result, 'Fast Songs');
+    expect(fast.present.map((cell) => cell.values.setTime)).toEqual(['Ends 9:15 AM', 'Ends 9:15 AM']);
+    expect(fast.present.map((cell) => cell.differs.setTime)).toEqual([false, true]);
+    const message = byTitle(result, 'Message');
+    expect(message.present.map((cell) => cell.values.setTime)).toEqual(['', '30 min']);
+    expect(message.tags).toEqual(['Differs']);
+    expect(result.differCount).toBe(0);
+  });
+
+  it('never pairs a section with an activity of the same or a nearly same title', () => {
+    const result = compare([made(1, 'Welcome'), head(2, 'Fast Songs'), made(3, 'The Joy'), head(4, 'Slow Songs')], [made(1, 'Welcome'), made(2, 'Fast Songs'), made(3, 'The Joy'), made(4, 'Slow Songs Set')]);
+    expect(shape(result)).toEqual(['Welcome 12', 'Fast Songs 2', '# Fast Songs 1', 'The Joy 12', 'Slow Songs Set 2', '# Slow Songs 1']);
+    expect(result.rows.filter((row) => row.heading).map((row) => row.tags)).toEqual([['Only in 1AM'], ['Only in 1AM']]);
+  });
+
+  it('pairs a section with a section of a nearly same title', () => {
+    const result = compare([head(1, 'Slow Songs'), made(2, 'The Joy')], [head(1, 'Slow Songs Set'), made(2, 'The Joy')]);
+    expect(shape(result)).toEqual(['# Slow Songs 12', 'The Joy 12']);
+    expect([result.rows[0].titleDiffers, result.rows[0].tags]).toEqual([true, ['Differs']]);
+  });
+
+  it('keeps a repeated title apart by kind, so the second "Message" activity still pairs', () => {
+    const result = compare([head(1, 'Message'), made(2, 'Message'), made(3, 'Message')], [made(2, 'Message'), made(3, 'Message')]);
+    expect(shape(result)).toEqual(['# Message 1', 'Message 12', 'Message 12']);
+    expect(result.differCount).toBe(0);
+  });
+
+  it('judges "Moved" by the activities alone: a heading placed elsewhere is the one that moved', () => {
+    const [a, b, c] = [made(1, 'Alpha'), made(2, 'Bravo'), made(3, 'Charlie')];
+    const result = compare([head(9, 'Part one'), a, b, c], [a, head(9, 'Part one'), b, c]);
+    expect(result.rows.filter((row) => !row.heading).map((row) => row.tags)).toEqual([[], [], []]);
+    expect(result.differCount).toBe(0);
+    const part = byTitle(result, 'Part one');
+    expect(part.tags).toEqual(['Moved']);
+    expect(part.present[1].moved).toBe('Runs before Bravo');
+  });
+
+  it('names an activity, not a heading, in a moved note', () => {
+    const [a, b, c] = [made(1, 'Alpha'), made(2, 'Bravo'), made(3, 'Charlie')];
+    const first = compare([a, b, c], [c, head(9, 'Part two'), a, b]);
+    expect(byTitle(first, 'Charlie').present[1].moved).toBe('Runs before Alpha');
+    const last = compare([a, b, c], [b, c, a, head(9, 'Part two')]);
+    expect(byTitle(last, 'Alpha').present[1].moved).toBe('Runs after Charlie');
+  });
+
+  it('keeps a heading\'s people in a team view, without a duration', () => {
+    const led = head(1, 'Fast Songs');
+    const result = compare([{ ...led, people: [{ key: 'PLATFORM', label: 'Platform', names: ['Ana Lopez'] }] }], [{ ...led, people: [{ key: 'PLATFORM', label: 'Platform', names: ['Carlo Mendoza'] }] }], 'platform');
+    expect(result.rows[0].fields.map((field) => field.key)).toEqual(['people']);
+    expect(result.rows[0].tags).toEqual(['Differs']);
+  });
+
+  it('leaves a comparison with no sections with the model it had', () => {
+    const result = buildComparison([slot(1, sourcePlan().activities), slot(2, laterPlan(2292, SERVICES[1].name).activities)], 'all', () => '');
+    for (const row of result.rows) {
+      expect(row).not.toHaveProperty('heading');
+      expect(row.same).not.toHaveProperty('setTime');
+      expect(row.fields[0].key).toBe('duration');
+      for (const cell of row.present) expect(cell.values).not.toHaveProperty('setTime');
+    }
   });
 });

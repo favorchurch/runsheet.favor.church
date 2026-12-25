@@ -814,6 +814,33 @@
 .v3 .v3-cmp-t .v3-cmp-tb td.v3-cmp-tfail {
   background: var(--sunk);
 }
+/* issue 255: a section heading is a band on the sunk ground under an ink rule, its title centred in it
+   (condition 5), with each service's set time under it in that service's column */
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band.v3-cmp-sec th {
+  border-top: var(--hair) solid var(--ink);
+  background: var(--sunk);
+}
+/* the column headings already end in an ink rule */
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-sec:first-child th {
+  border-top: 0;
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-band.v3-cmp-sec div {
+  align-items: center;
+  min-height: var(--touch);
+  padding-top: var(--s2);
+  padding-bottom: var(--s2);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-sec .v3-cmp-tt {
+  font-size: var(--t-l);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-when.v3-cmp-secat {
+  background: var(--sunk);
+}
+.v3 .v3-cmp-t .v3-cmp-tb tr.v3-cmp-secat td {
+  padding-top: 0;
+  background: var(--sunk);
+  white-space: normal;
+}
 .v3 .v3-cmp-t .v3-cmp-end {
   background: var(--bg);
 }

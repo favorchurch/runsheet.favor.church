@@ -11,6 +11,7 @@ import { ExportSheet } from '../ExportSheet';
 import { ShareSheet } from '../ShareSheet';
 import { SongSheet } from '../SongSheet';
 import { safeHref } from '@/lib/safeHref';
+import { sectionsComparePlan } from '@/v3/sections/compare/data';
 import { FIXTURE_NOW, STEADFAST, fixtureServiceApi, SERVICES, sourcePlan } from '../fixtures/data';
 import type { ServiceActionsApi } from '../types';
 import { Menu } from '@/v3/ui';
@@ -446,6 +447,18 @@ describe('ServiceActionsHost', () => {
     expect(screen.getByRole('dialog', { name: 'Copy rows to another service' })).toBeInTheDocument();
     await act(async () => release());
     expect(await screen.findByText('1 added, 0 updated.', { exact: false })).toBeInTheDocument();
+  });
+
+  it('counts activities only in the Duplicate and Delete service sheets, not section headings', async () => {
+    const plan = sectionsComparePlan(2291);
+    expect(plan.activities.filter((a) => a.section)).toHaveLength(5);
+    expect(plan.activities).toHaveLength(22);
+    renderHost({ plan, initialSheet: 'duplicate' });
+    expect(await screen.findByText('Copies all 17 activities. People and songs are copied. Roster roles are not.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    openMenu();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete service' }));
+    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toHaveTextContent('The runsheet and its 17 activities are removed for everyone.');
   });
 
   it('opens the new service after duplicating', async () => {

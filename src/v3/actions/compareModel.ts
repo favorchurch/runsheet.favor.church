@@ -1,6 +1,8 @@
+import { sectionToStored } from '@/lib/v3/plan/sections';
 import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+import { setTimeText } from '@/v3/sections/read/classicTimes';
 import { formatClock, formatDuration, matchesTeamView, peopleNames, teamView, type TeamViewId } from '@/v3/workspace/model';
-import { DETAIL_KEYS, matchTitle, plainText } from './fieldModel';
+import { DETAIL_KEYS, pairKey, plainText } from './fieldModel';
 import { diffTokens, richTokens, textTokens, titleSimilarity, titleWords, tokText, type Tok, type TokDiff } from './richDiff';
 
 /** How a service is named in compare: "Sunday Service", "11:00 AM", "today" or "Sun 13 Dec". */
@@ -71,12 +73,18 @@ export interface CompareRow {
   present: OkCell[];
   /** At least one loaded service does not have the activity (design A1). */
   gap: boolean;
+  /**
+   * Set on a section heading (issue 255), which is not counted. It has no duration field. Each cell's
+   * set time is in `values.setTime` ('' with none), marked in `differs.setTime` and `same.setTime`.
+   */
+  heading?: true;
 }
 
 export interface Comparison {
   rows: CompareRow[];
   /** Services that loaded; the first is the one values are marked against. */
   ready: CompareService[];
+  /** Activities that differ. Section headings are not counted. */
   differCount: number;
 }
 
@@ -110,14 +118,14 @@ export function shortName(service: CompareService): string {
   return [service.time, service.day].filter(Boolean).join(' ');
 }
 
-/** Activities keyed by title; a repeated title is told apart by how many came before it. */
-function keyed(activities: readonly PlanActivity[]): Array<{ key: string; activity: PlanActivity }> {
+/** Rows keyed by title and kind; a repeated title is told apart by how many came before it. */
+function keyed(activities: readonly PlanActivity[]): Array<{ key: string; activity: PlanActivity; heading: boolean }> {
   const seen = new Map<string, number>();
   return activities.map((activity) => {
-    const title = matchTitle(activity);
+    const title = pairKey(activity);
     const n = seen.get(title) ?? 0;
     seen.set(title, n + 1);
-    return { key: title + '::' + n, activity };
+    return { key: title + '::' + n, activity, heading: Boolean(activity.section) };
   });
 }
 
@@ -155,6 +163,8 @@ interface Entry {
 }
 
 interface AlignedRow {
+  /** A section heading's row. It only ever holds headings. */
+  heading: boolean;
   /** Keys of every activity paired into this row, so a later service can match any of them exactly. */
   keys: Set<string>;
   words: string[];
@@ -165,8 +175,10 @@ function titleOf(activity: PlanActivity): string {
   return activity.titleText || plainText(activity.title) || 'Untitled activity';
 }
 
-/** Indexes (into pairs) of a longest run whose row indexes increase: the pairs that did not move. */
-function steadyPairs(pairs: ReadonlyArray<{ row: number }>): Set<number> {
+type Pair = { item: number; row: number };
+
+/** A longest run of pairs whose row indexes increase: the pairs that did not move. */
+function steadyPairs(pairs: readonly Pair[]): Pair[] {
   const tails: number[] = [];
   const prev: number[] = new Array(pairs.length).fill(-1);
   for (let i = 0; i < pairs.length; i += 1) {
@@ -180,8 +192,8 @@ function steadyPairs(pairs: ReadonlyArray<{ row: number }>): Set<number> {
     if (lo > 0) prev[i] = tails[lo - 1];
     tails[lo] = i;
   }
-  const keep = new Set<number>();
-  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) keep.add(i);
+  const keep: Pair[] = [];
+  for (let i = tails.length ? tails[tails.length - 1] : -1; i >= 0; i = prev[i]) keep.unshift(pairs[i]);
   return keep;
 }
 
@@ -194,12 +206,15 @@ function longestWord(words: readonly string[], other: readonly string[]): boolea
  * sits; one out of order is "Moved". Between two such anchors, titles that are mostly the same pair
  * as the same activity, and titles that share a word at the same place pair as "Likely the same".
  * Anything left is only in that service and sits after the activity it follows there.
+ *
+ * A section heading only ever pairs with a heading (issue 255). Activities are paired and judged
+ * "Moved" as if there were no headings; headings then fit around them.
  */
 export function alignServices(lists: ReadonlyArray<{ channelId: number; activities: readonly PlanActivity[] }>): AlignedRow[] {
   const rows: AlignedRow[] = [];
   for (const { channelId, activities } of lists) {
     const items = keyed(activities);
-    const pairs: Array<{ item: number; row: number }> = [];
+    const pairs: Pair[] = [];
     const usedRows = new Set<number>();
     items.forEach(({ key }, item) => {
       const row = rows.findIndex((r, index) => !usedRows.has(index) && r.keys.has(key));
@@ -208,19 +223,28 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
         usedRows.add(row);
       }
     });
-    const steady = steadyPairs(pairs);
+    const steadyActivities = steadyPairs(pairs.filter((pair) => !items[pair.item].heading));
+    // A heading kept its place when it sits between the same activities that kept theirs.
+    const steadyHeadings = steadyPairs(
+      pairs.filter((pair) => items[pair.item].heading && steadyActivities.every((other) => other.item < pair.item === other.row < pair.row)),
+    );
+    const steady = new Set([...steadyActivities, ...steadyHeadings]);
     const assigned = new Map<number, { row: number; confidence: MatchConfidence; moved: boolean }>();
-    pairs.forEach((pair, index) => assigned.set(pair.item, { row: pair.row, confidence: 'exact', moved: !steady.has(index) }));
+    pairs.forEach((pair) => assigned.set(pair.item, { row: pair.row, confidence: 'exact', moved: !steady.has(pair) }));
 
-    // Gaps between steady anchors: pair the unmatched by how alike their titles are.
-    const anchors = [{ item: -1, row: -1 }, ...pairs.filter((_, index) => steady.has(index)), { item: items.length, row: rows.length }];
-    for (let g = 0; g < anchors.length - 1; g += 1) {
-      const from = anchors[g];
-      const to = anchors[g + 1];
+    // Gaps between steady anchors: pair the unmatched of one kind by how alike their titles are.
+    const gaps = [
+      { heading: false, between: steadyActivities },
+      { heading: true, between: [...steady].sort((a, b) => a.item - b.item) },
+    ].flatMap(({ heading, between }) => {
+      const anchors = [{ item: -1, row: -1 }, ...between, { item: items.length, row: rows.length }];
+      return anchors.slice(1).map((to, g) => ({ heading, from: anchors[g], to }));
+    });
+    for (const { heading, from, to } of gaps) {
       const gapItems: number[] = [];
-      for (let i = from.item + 1; i < to.item; i += 1) if (!assigned.has(i)) gapItems.push(i);
+      for (let i = from.item + 1; i < to.item; i += 1) if (!assigned.has(i) && items[i].heading === heading) gapItems.push(i);
       const gapRows: number[] = [];
-      for (let r = from.row + 1; r < to.row; r += 1) if (!usedRows.has(r)) gapRows.push(r);
+      for (let r = from.row + 1; r < to.row; r += 1) if (!usedRows.has(r) && rows[r].heading === heading) gapRows.push(r);
       if (!gapItems.length || !gapRows.length) continue;
       const words = gapItems.map((i) => titleWords(titleOf(items[i].activity)));
       const options: Array<{ a: number; b: number; sim: number; place: number }> = [];
@@ -244,20 +268,20 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
 
     // Moved notes name the neighbour in this service's own order.
     const movedNote = (item: number): string => {
-      const next = items[item + 1]?.activity;
-      if (next) return 'Runs before ' + titleOf(next);
-      const before = items[item - 1]?.activity;
-      return before ? 'Runs after ' + titleOf(before) : '';
+      const next = items.slice(item + 1).find((other) => !other.heading);
+      if (next) return 'Runs before ' + titleOf(next.activity);
+      const before = items.slice(0, item).reverse().find((other) => !other.heading);
+      return before ? 'Runs after ' + titleOf(before.activity) : '';
     };
 
     const rowOf = new Map<number, AlignedRow>();
     assigned.forEach((match, item) => rowOf.set(item, rows[match.row]));
     let previous: AlignedRow | null = null;
-    items.forEach(({ key, activity }, item) => {
+    items.forEach(({ key, activity, heading }, item) => {
       const match = assigned.get(item);
       let row = rowOf.get(item);
       if (!row || !match) {
-        row = { keys: new Set([key]), words: titleWords(titleOf(activity)), entries: new Map() };
+        row = { heading, keys: new Set([key]), words: titleWords(titleOf(activity)), entries: new Map() };
         rows.splice(previous ? rows.indexOf(previous) + 1 : 0, 0, row);
         row.entries.set(channelId, { activity, confidence: 'exact', moved: '' });
       } else {
@@ -315,6 +339,9 @@ export function buildComparison(
     } else {
       fields = [CORE_FIELDS[0], { key: 'team', label: view.label }];
     }
+    const { heading } = aligned;
+    // A heading takes no time of its own: its set time stands where an activity has a length.
+    if (heading) fields = fields.filter((field) => field.key !== 'duration');
 
     const rawOf = (channelId: number, activity: PlanActivity, field: string): string => {
       if (field === 'duration') return formatDuration(activity.durationMinutes);
@@ -327,6 +354,7 @@ export function buildComparison(
 
     let refToks: Record<string, Tok[]> = {};
     let refTitle: Tok[] = [];
+    let refSetTime = '';
     const present: OkCell[] = [];
     const cells = found.map(({ slot, entry }): CompareCell => {
       if (slot.status !== 'ready') return { service: slot.service, status: slot.status };
@@ -343,6 +371,13 @@ export function buildComparison(
         values[field.key] = RICH(field.key) ? plainText(raw) : raw;
         diffs[field.key] = isRef ? null : diffTokens(refToks[field.key] ?? [], toks[field.key]);
         differs[field.key] = Boolean(diffs[field.key]?.changed);
+      }
+      if (activity.section) {
+        // Compared as stored, where an end is minutes after that runsheet's own start.
+        const stored = sectionToStored(activity.section);
+        if (isRef) refSetTime = stored;
+        values.setTime = setTimeText(activity.section, slot.plan.serviceStartMinutes);
+        differs.setTime = stored !== refSetTime;
       }
       const title = titleOf(activity);
       const titleToks = textTokens(title);
@@ -369,10 +404,11 @@ export function buildComparison(
 
     const same: Record<string, boolean> = {};
     for (const field of fields) same[field.key] = !present.some((cell) => cell.differs[field.key]);
+    if (heading) same.setTime = !present.some((cell) => cell.differs.setTime);
     const titleDiffers = present.some((cell) => cell.titleDiff?.changed);
     const uncertain = withActivity.some((f) => f.entry!.confidence === 'likely');
     const moved = present.some((cell) => cell.moved);
-    const fieldDiffers = fields.some((field) => !same[field.key]);
+    const fieldDiffers = Object.values(same).includes(false);
 
     const loaded = cells.filter((cell) => cell.status === 'ok' || cell.status === 'missing');
     const missing = loaded.filter((cell) => cell.status === 'missing');
@@ -399,10 +435,11 @@ export function buildComparison(
       cells,
       present,
       gap: missing.length > 0,
+      ...(heading ? { heading: true as const } : {}),
     };
   });
 
-  return { rows, ready: ready.map((slot) => slot.service), differCount: rows.filter((row) => row.differs).length };
+  return { rows, ready: ready.map((slot) => slot.service), differCount: rows.filter((row) => row.differs && !row.heading).length };
 }
 
 /** A grouping key for phone rows: services whose differing fields read the same share one row (AC19). */
