@@ -366,7 +366,7 @@ describe('Creating and result', () => {
   it('after a total failure the entries are kept for next time; after a success they are cleared', async () => {
     let fail = true;
     const create = rowsAction(() => (fail ? 'failed' : 'created'));
-    const { rerender, props } = setup({ initialForm: { ...SUNDAY, date: '2026-12-27' } }, create);
+    const { rerender, props, actions } = setup({ initialForm: { ...SUNDAY, date: '2026-12-27' } }, create);
     await chooseNine();
     pick(/All sessions on this date/);
     fireEvent.click(primary());
@@ -376,6 +376,9 @@ describe('Creating and result', () => {
 
     rerender(<NewServiceSheet {...props} open={false} />);
     rerender(<NewServiceSheet {...props} open />);
+    // The kept schedule is confirmed again, so the batch options reload; Create for shows once they load.
+    await waitFor(() => expect(actions.getBatchOptions).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(createFor()).toBeInTheDocument());
     await waitFor(() => expect(screen.getByRole('radio', { name: /All sessions on this date/ })).toBeChecked());
     expect((screen.getByLabelText('Date') as HTMLInputElement).value).toBe('2026-12-27');
 
