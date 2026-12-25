@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { CARET_GAP, caretScroll, isLastLine } from '../caretInView';
+import { CARET_GAP, caretPlace, caretScroll, isLastLine } from '../caretInView';
 
 /* Issue 504: the caret's line stays between the header row and the bottom edge while a note is typed. Made-up boxes: jsdom has no
    layout, so the rule takes the boxes as numbers. */
@@ -92,5 +92,133 @@ describe('isLastLine', () => {
     const editor = note('line 0<br>last');
     const first = editor.querySelector('p')!.firstChild!;
     expect(isLastLine(editor, first, 2)).toBe(false);
+  });
+
+  /** A rich text editor holding the given blocks as they are, with no wrapping paragraph. */
+  function editorWith(html: string): HTMLElement {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.innerHTML = html;
+    document.body.appendChild(editor);
+    return editor;
+  }
+
+  it('is false at the end of a paragraph when an empty paragraph follows it (issue 513)', () => {
+    const editor = editorWith('<p>line 0</p><p></p>');
+    const text = editor.querySelector('p')!.firstChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(false);
+  });
+
+  it('is false at the end of a list item when an empty list item follows it (issue 513)', () => {
+    const editor = editorWith('<ul><li>item 0</li><li></li></ul>');
+    const text = editor.querySelector('li')!.firstChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(false);
+  });
+
+  it('is true in an empty last paragraph (issue 513)', () => {
+    const editor = editorWith('<p>line 0</p><p></p>');
+    const last = editor.querySelectorAll('p')[1];
+    expect(isLastLine(editor, last, 0)).toBe(true);
+  });
+
+  it('is true at the end of the last list item (issue 513)', () => {
+    const editor = editorWith('<ul><li>item 0</li><li>item 1</li></ul>');
+    const text = editor.querySelectorAll('li')[1].firstChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(true);
+  });
+});
+
+describe('caretPlace', () => {
+  /* The line boxes a node draws, as a range over that node reports them: jsdom has no layout. */
+  const lineBoxes = new WeakMap<Node, { top: number; bottom: number; height: number }[]>();
+  /** The line boxes of a text node, each over the characters [from, to): a range over the text reports the lines it touches. */
+  const textLines = new WeakMap<Node, { from: number; to: number; box: { top: number; bottom: number; height: number } }[]>();
+  const three = [
+    { top: 100, bottom: 120, height: 20 },
+    { top: 120, bottom: 140, height: 20 },
+    { top: 140, bottom: 160, height: 20 },
+  ];
+  let original: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    original = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value(this: Range) {
+        if (this.collapsed) return [];
+        if (this.startContainer.nodeType === Node.TEXT_NODE) {
+          const lines = textLines.get(this.startContainer) ?? [];
+          return lines.filter((l) => l.from < this.endOffset && l.to > this.startOffset).map((l) => l.box);
+        }
+        const child = this.startContainer.childNodes[this.startOffset];
+        return child ? lineBoxes.get(child) ?? [] : [];
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (original) Object.defineProperty(Range.prototype, 'getClientRects', original);
+    else delete (Range.prototype as { getClientRects?: unknown }).getClientRects;
+    document.getSelection()?.removeAllRanges();
+    document.body.innerHTML = '';
+  });
+
+  /** A rich text editor with the focus, holding the given HTML. */
+  function focusedEditor(html: string): HTMLElement {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.setAttribute('tabindex', '0');
+    Object.defineProperty(editor, 'isContentEditable', { value: true });
+    editor.innerHTML = html;
+    document.body.appendChild(editor);
+    editor.focus();
+    return editor;
+  }
+
+  it('takes the first line of the text after the caret when that text wraps over several lines', () => {
+    const editor = focusedEditor('<p>alpha <span>beta gamma delta</span></p>');
+    const p = editor.querySelector('p')!;
+    lineBoxes.set(p.querySelector('span')!, three);
+    // The caret sits before the span, so its line is the span's first line, not the last.
+    document.getSelection()!.collapse(p, 1);
+    expect(caretPlace()).toEqual({ line: { top: 100, bottom: 120 }, lastLine: false });
+  });
+
+  it('takes the last line of the text before the caret when nothing follows it', () => {
+    const editor = focusedEditor('<p>alpha <span>beta gamma delta</span></p>');
+    const p = editor.querySelector('p')!;
+    lineBoxes.set(p.querySelector('span')!, three);
+    document.getSelection()!.collapse(p, p.childNodes.length);
+    expect(caretPlace()).toEqual({ line: { top: 140, bottom: 160 }, lastLine: true });
+  });
+
+  /** A focused editor holding a text of three lines: characters 0 to 12 on the first, 13 to 25 on the second, the rest on the third. */
+  function wrappedText(): { text: Text } {
+    const editor = focusedEditor('<p>alpha beta gamma delta epsilon zeta eta</p>');
+    const text = editor.querySelector('p')!.firstChild as Text;
+    textLines.set(text, [
+      { from: 0, to: 13, box: three[0] },
+      { from: 13, to: 26, box: three[1] },
+      { from: 26, to: text.length, box: three[2] },
+    ]);
+    return { text };
+  }
+
+  it('takes the first line of a wrapped text when the caret is at its start, where the collapsed range reports no rect', () => {
+    const { text } = wrappedText();
+    document.getSelection()!.collapse(text, 0);
+    expect(caretPlace()).toEqual({ line: { top: 100, bottom: 120 }, lastLine: false });
+  });
+
+  it('takes the line of the text after the caret when the caret is in the middle of a wrapped text', () => {
+    const { text } = wrappedText();
+    document.getSelection()!.collapse(text, 15);
+    expect(caretPlace()).toEqual({ line: { top: 120, bottom: 140 }, lastLine: false });
+  });
+
+  it('takes the last line of a wrapped text when the caret is at its end', () => {
+    const { text } = wrappedText();
+    document.getSelection()!.collapse(text, text.length);
+    expect(caretPlace()).toEqual({ line: { top: 140, bottom: 160 }, lastLine: true });
   });
 });

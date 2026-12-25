@@ -220,3 +220,58 @@ test('1280x680: arrow keys inside the open note do not scroll the table', async 
   save('1280x680-arrows', { before, after });
   expect(after.scrollTop, 'the scroll position after the arrow keys').toBe(before.scrollTop);
 });
+
+/** A line of text after a Shift+Enter in front of it: it wraps over several lines, so its box is taller than the caret's line. */
+const TAIL = 'tail words to wrap across several lines and keep going for a while longer than one line ';
+
+test('1280x680: a Shift+Enter in front of text that wraps over several lines leaves the table where it is while the caret line is in view', async ({ page }) => {
+  await open(page, 1280, 680);
+  await typeNote(page);
+  await page.keyboard.type(TAIL);
+  await settle(page);
+  // Back to the start of the wrapped text: the caret sits before it, on a line in view.
+  for (let i = 0; i < TAIL.length; i++) await page.keyboard.press('ArrowLeft');
+  await settle(page);
+  const before = await scene(page, 'in front of the wrapped text, before the break');
+  expect(inRoom(before), 'the caret line is in view before the break').toBe(true);
+  await page.keyboard.press('Shift+Enter');
+  await settle(page);
+  const after = await scene(page, 'after the break');
+  save('1280x680-shift-enter-before-wrapped-text', { before, after });
+  expect(inRoom(after), 'the new caret line is between the header and the bottom edge').toBe(true);
+  expect(after.scrollTop, 'the scroll position does not change').toBe(before.scrollTop);
+});
+
+/** Touch screens: a double tap opens the Detail cell and Return adds a line (touch keyboard state, src/v3/bulk/BulkGrid.tsx). */
+test.describe('on-screen keyboard (touch)', () => {
+  test.use({ hasTouch: true });
+
+  for (const size of [
+    { width: 1180, height: 820 },
+    { width: 1366, height: 1024 },
+    { width: 820, height: 1180 },
+  ]) {
+    test(`${size.width}x${size.height} with touch: after a line break at the end of a 40-line note, and after a typed letter, the caret line is above the bottom edge`, async ({ page }) => {
+      await open(page, size.width, size.height);
+      await page.locator(CELL).tap();
+      await page.waitForTimeout(120);
+      await page.locator(CELL).tap();
+      await expect(page.locator('.v3-bk')).toHaveAttribute('data-kb', 'true');
+      await expect(page.locator(CELL + ' .ProseMirror')).toBeFocused({ timeout: 20_000 });
+      for (let i = 0; i < 40; i++) {
+        await page.keyboard.type('line ' + i);
+        await page.keyboard.press('Enter');
+      }
+      await settle(page);
+      const newline = await scene(page, 'after a line break at the end of the note');
+      save(size.width + 'x' + size.height + '-touch-line-break', { newline });
+      expect.soft(inRoom(newline), JSON.stringify({ caret: newline.caret, head: newline.head, edge: newline.edge })).toBe(true);
+
+      await page.keyboard.type('x');
+      await settle(page);
+      const letter = await scene(page, 'after a typed letter');
+      save(size.width + 'x' + size.height + '-touch-letter', { letter });
+      expect.soft(inRoom(letter), JSON.stringify({ caret: letter.caret, head: letter.head, edge: letter.edge })).toBe(true);
+    });
+  }
+});

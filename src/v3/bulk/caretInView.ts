@@ -45,22 +45,44 @@ function positionBox(node: Node, offset: number): Span | null {
     const r = rects[rects.length - 1];
     return { top: r.top, bottom: r.bottom };
   }
+  if (node.nodeType === Node.TEXT_NODE) {
+    // A collapsed range in text can report no rects: take the text after the position, else the text before it.
+    const after = document.createRange();
+    after.setStart(node, offset);
+    after.setEnd(node, node.textContent!.length);
+    const first = Array.from(after.getClientRects()).find((r) => r.height > 0);
+    if (first) return { top: first.top, bottom: first.bottom };
+    const before = document.createRange();
+    before.setStart(node, 0);
+    before.setEnd(node, offset);
+    const last = Array.from(before.getClientRects()).filter((r) => r.height > 0).pop();
+    return last ? { top: last.top, bottom: last.bottom } : null;
+  }
   const child = node.childNodes[offset] ?? node.childNodes[offset - 1];
   if (!child) return null;
   const around = document.createRange();
   around.selectNode(child);
-  const b = around.getBoundingClientRect();
-  return b.height > 0 ? { top: b.top, bottom: b.bottom } : null;
+  const boxes = around.getClientRects();
+  // The first line of what follows the position, or the last line of what comes before it.
+  const b = node.childNodes[offset] ? boxes[0] : boxes[boxes.length - 1];
+  return b && b.height > 0 ? { top: b.top, bottom: b.bottom } : null;
 }
 
-/** True when no text and no line break follows the position in the editor: the caret is on its last line. */
+/** The blocks that hold a line of their own in the rich text editor. */
+const BLOCK = 'p, li, h1, h2, h3, h4, h5, h6, blockquote, pre';
+
+/**
+ * True when no text and no line break follows the position in the editor, and no other paragraph or list item follows it, an
+ * empty one too: the caret is on its last line (issues 504, 513).
+ */
 export function isLastLine(editor: Element, node: Node, offset: number): boolean {
   const rest = document.createRange();
   rest.setStart(node, offset);
   rest.setEnd(editor, editor.childNodes.length);
   const after = rest.cloneContents();
   const breaks = Array.from(after.querySelectorAll('br'));
-  return !after.textContent && breaks.every((br) => br.classList.contains('ProseMirror-trailingBreak'));
+  if (after.textContent || !breaks.every((br) => br.classList.contains('ProseMirror-trailingBreak'))) return false;
+  return !Array.from(editor.querySelectorAll(BLOCK)).some((block) => !block.contains(node) && rest.intersectsNode(block));
 }
 
 /**

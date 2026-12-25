@@ -481,7 +481,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (!wrap || !cell || !wrap.contains(cell)) return;
     const box = wrap.getBoundingClientRect();
     const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
-    const pinnedBar = !keyboard && bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
+    const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
     const header = wrap.querySelector('.v3-bk-grid thead th')?.getBoundingClientRect().bottom ?? box.top;
     const place = caretPlace();
     const by = caretScroll(

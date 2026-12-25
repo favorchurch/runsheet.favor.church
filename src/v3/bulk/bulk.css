@@ -572,8 +572,8 @@
 }
 
 @media (min-width: 900px) {
-  /* Issue 502: the bar is one line, 69 px with its border: the page's padding and the 44 px button. Its items stay on that
-     line and the note wraps inside it. The room for the View and Aa buttons is a 72 px gap under the table, above the bar, at every table length. The table's zoom does not scale it. */
+  /* Issues 502, 507: the bar is one line, 69 px with its border. Its items stay on that line, and only the hint may be cut,
+     with an ellipsis. The right padding is the room for the View and Aa buttons, which sit inside the bar. */
   .v3 .v3-bk-foot {
     bottom: 0;
     z-index: 4;
@@ -585,30 +585,62 @@
     min-height: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
     margin-top: auto;
     padding: var(--s3) var(--s4);
+    padding-right: calc(var(--s4) + var(--touch) * 2 + var(--s2) + var(--s4));
     border-top: 1px solid var(--rule);
   }
   .v3 .v3-bk-foot > :not(.v3-bk-end):not(.v3-bk-note) {
     flex: none;
   }
-  /* The room for the View and Aa buttons is the row gap of the frame: 16 px above the bar, the 44 px button and the
-     --fab-clear gap. It is not a margin on the table, so the table's zoom leaves it alone. A column with the footer's auto
-     top margin keeps the bar on the window bottom at any table length. A cell the arrow keys move to is scrolled above the bar. */
+  /* The count never wraps or shrinks. The hint shrinks first, with an ellipsis. */
+  .v3 .v3-bk-end {
+    flex: none;
+    white-space: nowrap;
+    color: var(--muted);
+    font-weight: 400;
+  }
+  .v3 .v3-bk-note {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* The table has no room under its last row: scrolled to the end, the last row meets the bar's top. A column with the
+     footer's auto top margin keeps the bar on the window bottom at any table length. A cell the arrow keys move to is
+     scrolled above the bar. */
   .v3 .v3-bk-grid {
     flex: none;
   }
   .v3 .v3-bk-wrap {
     display: flex;
     flex-direction: column;
-    row-gap: calc(var(--s4) + var(--touch) + var(--fab-clear));
     scroll-padding-bottom: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
   }
-  .v3 .v3-bk-end {
-    color: var(--muted);
-    font-weight: 400;
-  }
-  /* The View button sits 16px above the bar. */
+  /* Issue 507: the View and Aa buttons sit inside the bar, 12 px above the window bottom, at its right end. */
   .v3 .v3-ws-bulk .v3-ws-fab {
-    bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair));
+    left: auto;
+    right: calc(var(--s4) + var(--touch) + var(--s2));
+    bottom: var(--s3);
+    transform: none;
+  }
+  .v3 .v3-ws-bulk .v3-ws-fab .v3-pop {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+  /* A message drawn anywhere in the app, the update prompt included, rises above the bar line, clear of the buttons. */
+  .v3:has(.v3-ws-bulk) .v3-toast {
+    bottom: calc(var(--touch) + var(--s3) * 3 + var(--v3-bk-hair));
+  }
+  /* An opened View menu or Aa sheet lies above any message. The controls keep their main z-index, under the scrim, the
+     sheets and the pickers, so the message drops under --z-fab while one is open and returns to --z-toast on close. */
+  .v3:has(.v3-ws-bulk .v3-ws-fab [aria-expanded='true'], .v3-ws-bulk .tc-float[data-open]) .v3-toast {
+    z-index: calc(var(--z-fab) - 1);
+  }
+}
+/* The hint is left out where the bar has no room for it on one line: under 1180 px at every text size. */
+@media (min-width: 900px) and (max-width: 1179px) {
+  .v3 .v3-bk-note {
+    display: none;
   }
 }
 /* Text size 3 (150%) from 900 and below 1440 px: the hint is left out, so the count and the planned end stay on one line and Add activity keeps its width. */

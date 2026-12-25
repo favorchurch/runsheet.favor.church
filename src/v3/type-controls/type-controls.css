@@ -224,9 +224,9 @@ html:not([data-tc-font='favor']) .v3 .v3-cmp-tb tbody {
      --ws-col is the right column's width while it shows (the context column or the editor), so Aa moves when
      it opens or closes. Issue 346: the card wraps the button, which sits in its lower right corner. */
   .v3 .tc-float { right: calc(var(--ws-col, var(--side)) + var(--s5)); bottom: var(--s5); }
-  .v3 .v3-ws-bulk .tc-float,
   .v3 .v3-ws-cmp .tc-float { right: var(--s5); }
-  .v3 .v3-ws-bulk .tc-float { bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair)); }
+  /* Issue 507: Aa sits in the Bulk edit bar's right end, 12 px above the window bottom, as the View button does. */
+  .v3 .v3-ws-bulk .tc-float { right: var(--s4); bottom: var(--s3); }
   .v3 .tc-sheet {
     --tc-ox: calc(100% - var(--s3) - var(--touch) / 2);
     --tc-oy: calc(100% - var(--s3) - var(--touch) / 2);
