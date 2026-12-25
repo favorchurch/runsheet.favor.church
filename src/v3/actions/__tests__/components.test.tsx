@@ -452,13 +452,13 @@ describe('ServiceActionsHost', () => {
   it('counts activities only in the Duplicate and Delete service sheets, not section headings', async () => {
     const plan = sectionsComparePlan(2291);
     expect(plan.activities.filter((a) => a.section)).toHaveLength(5);
-    expect(plan.activities).toHaveLength(22);
+    expect(plan.activities).toHaveLength(20);
     renderHost({ plan, initialSheet: 'duplicate' });
-    expect(await screen.findByText('Copies all 17 activities. People and songs are copied. Roster roles are not.')).toBeInTheDocument();
+    expect(await screen.findByText('Copies all 15 activities. People and songs are copied. Roster roles are not.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     openMenu();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Delete service' }));
-    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toHaveTextContent('The runsheet and its 17 activities are removed for everyone.');
+    expect(screen.getByRole('dialog', { name: 'Delete this service?' })).toHaveTextContent('The runsheet and its 15 activities are removed for everyone.');
   });
 
   it('opens the new service after duplicating', async () => {

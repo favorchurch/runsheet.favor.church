@@ -223,54 +223,63 @@ export function alignServices(lists: ReadonlyArray<{ channelId: number; activiti
         usedRows.add(row);
       }
     });
+    const inOrder = (list: Pair[]) => list.sort((a, b) => a.item - b.item);
     const steadyActivities = steadyPairs(pairs.filter((pair) => !items[pair.item].heading));
-    // A heading kept its place when it sits between the same activities that kept theirs.
-    const steadyHeadings = steadyPairs(
-      pairs.filter((pair) => items[pair.item].heading && steadyActivities.every((other) => other.item < pair.item === other.row < pair.row)),
-    );
-    const steady = new Set([...steadyActivities, ...steadyHeadings]);
     const assigned = new Map<number, { row: number; confidence: MatchConfidence; moved: boolean }>();
-    pairs.forEach((pair) => assigned.set(pair.item, { row: pair.row, confidence: 'exact', moved: !steady.has(pair) }));
+    pairs.forEach((pair) => assigned.set(pair.item, { row: pair.row, confidence: 'exact', moved: true }));
+    const stayed = (list: readonly Pair[]) => list.forEach((pair) => (assigned.get(pair.item)!.moved = false));
+    stayed(steadyActivities);
 
     // Gaps between steady anchors: pair the unmatched of one kind by how alike their titles are.
-    const gaps = [
-      { heading: false, between: steadyActivities },
-      { heading: true, between: [...steady].sort((a, b) => a.item - b.item) },
-    ].flatMap(({ heading, between }) => {
+    const pairAlike = (heading: boolean, between: readonly Pair[]): Pair[] => {
+      const found: Pair[] = [];
       const anchors = [{ item: -1, row: -1 }, ...between, { item: items.length, row: rows.length }];
-      return anchors.slice(1).map((to, g) => ({ heading, from: anchors[g], to }));
-    });
-    for (const { heading, from, to } of gaps) {
-      const gapItems: number[] = [];
-      for (let i = from.item + 1; i < to.item; i += 1) if (!assigned.has(i) && items[i].heading === heading) gapItems.push(i);
-      const gapRows: number[] = [];
-      for (let r = from.row + 1; r < to.row; r += 1) if (!usedRows.has(r) && rows[r].heading === heading) gapRows.push(r);
-      if (!gapItems.length || !gapRows.length) continue;
-      const words = gapItems.map((i) => titleWords(titleOf(items[i].activity)));
-      const options: Array<{ a: number; b: number; sim: number; place: number }> = [];
-      gapItems.forEach((_, a) =>
-        gapRows.forEach((row, b) => {
-          const sim = titleSimilarity(words[a], rows[row].words);
-          const place = Math.abs(a - b);
-          if (sim >= SURE_MATCH || (sim >= LIKELY_MATCH && place === 0 && longestWord(words[a], rows[row].words))) options.push({ a, b, sim, place });
-        }),
-      );
-      options.sort((x, y) => y.sim - x.sim || x.place - y.place);
-      const taken: Array<{ a: number; b: number }> = [];
-      for (const option of options) {
-        if (taken.some((t) => t.a === option.a || t.b === option.b || (t.a < option.a) !== (t.b < option.b))) continue;
-        taken.push(option);
-        const row = gapRows[option.b];
-        usedRows.add(row);
-        assigned.set(gapItems[option.a], { row, confidence: option.sim >= SURE_MATCH ? 'sure' : 'likely', moved: false });
+      for (let g = 0; g < anchors.length - 1; g += 1) {
+        const from = anchors[g];
+        const to = anchors[g + 1];
+        const gapItems: number[] = [];
+        for (let i = from.item + 1; i < to.item; i += 1) if (!assigned.has(i) && items[i].heading === heading) gapItems.push(i);
+        const gapRows: number[] = [];
+        for (let r = from.row + 1; r < to.row; r += 1) if (!usedRows.has(r) && rows[r].heading === heading) gapRows.push(r);
+        if (!gapItems.length || !gapRows.length) continue;
+        const words = gapItems.map((i) => titleWords(titleOf(items[i].activity)));
+        const options: Array<{ a: number; b: number; sim: number; place: number }> = [];
+        gapItems.forEach((_, a) =>
+          gapRows.forEach((row, b) => {
+            const sim = titleSimilarity(words[a], rows[row].words);
+            const place = Math.abs(a - b);
+            if (sim >= SURE_MATCH || (sim >= LIKELY_MATCH && place === 0 && longestWord(words[a], rows[row].words))) options.push({ a, b, sim, place });
+          }),
+        );
+        options.sort((x, y) => y.sim - x.sim || x.place - y.place);
+        const taken: Array<{ a: number; b: number }> = [];
+        for (const option of options) {
+          if (taken.some((t) => t.a === option.a || t.b === option.b || (t.a < option.a) !== (t.b < option.b))) continue;
+          taken.push(option);
+          const row = gapRows[option.b];
+          usedRows.add(row);
+          assigned.set(gapItems[option.a], { row, confidence: option.sim >= SURE_MATCH ? 'sure' : 'likely', moved: false });
+          found.push({ item: gapItems[option.a], row });
+        }
       }
-    }
+      return found;
+    };
 
-    // Moved notes name the neighbour in this service's own order.
+    // Activities first. A heading then kept its place when it sits between the same ones that did.
+    const kept = inOrder([...steadyActivities, ...pairAlike(false, steadyActivities)]);
+    const steadyHeadings = steadyPairs(
+      pairs.filter((pair) => items[pair.item].heading && kept.every((other) => other.item < pair.item === other.row < pair.row)),
+    );
+    stayed(steadyHeadings);
+    pairAlike(true, inOrder([...kept, ...steadyHeadings]));
+
+    // Moved notes name the neighbour in this service's own order: an activity, unless there are only headings.
     const movedNote = (item: number): string => {
-      const next = items.slice(item + 1).find((other) => !other.heading);
+      const onlyHeadings = items.every((other, i) => i === item || other.heading);
+      const named = (other: (typeof items)[number]) => onlyHeadings || !other.heading;
+      const next = items.slice(item + 1).find(named);
       if (next) return 'Runs before ' + titleOf(next.activity);
-      const before = items.slice(0, item).reverse().find((other) => !other.heading);
+      const before = items.slice(0, item).reverse().find(named);
       return before ? 'Runs after ' + titleOf(before.activity) : '';
     };
 

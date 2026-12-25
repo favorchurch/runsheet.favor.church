@@ -401,9 +401,20 @@ describe('section headings in the compare table (issue 255)', () => {
     expect(texts(setTimes('Slow Songs')!)).toEqual(['', '20 min', 'Differs: No set time']);
   });
 
+  it('says where a moved heading with no set time now runs', () => {
+    const second = eleven();
+    const welcome = second.activities.find((a) => a.titleText === 'Welcome')!;
+    const rest = second.activities.filter((a) => a !== welcome);
+    rest.splice(rest.findIndex((a) => a.titleText === 'MC1') + 1, 0, welcome);
+    table(nine(), { ...second, activities: rest });
+    expect(activityRows('Welcome')[0]).toHaveTextContent('Moved');
+    expect(setTimes('Welcome')).toHaveTextContent(/^Runs before /);
+    expect(setTimes('Welcome')).not.toHaveTextContent('No set time');
+  });
+
   it('counts activities only in the strip', () => {
     table(nine(), eleven());
-    expect(strip()).toHaveTextContent('3 of 17 activities differ from 9AM');
+    expect(strip()).toHaveTextContent('3 of 15 activities differ from 9AM');
   });
 
   it('does not say "No differences" when only a set time differs', () => {

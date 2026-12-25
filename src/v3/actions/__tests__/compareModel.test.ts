@@ -278,7 +278,7 @@ describe('section headings in compare (issue 255)', () => {
   it('does not count a heading, even one whose set time differs', () => {
     const result = fixtures();
     expect(result.rows.filter((row) => row.heading).map((row) => row.title)).toEqual(['Pre-service', 'Fast Songs', 'Welcome', 'Slow Songs', 'Message']);
-    expect(result.rows.filter((row) => !row.heading)).toHaveLength(17);
+    expect(result.rows.filter((row) => !row.heading)).toHaveLength(15);
     expect(byTitle(result, 'Slow Songs').differs).toBe(true);
     expect(result.differCount).toBe(3);
   });
@@ -318,6 +318,12 @@ describe('section headings in compare (issue 255)', () => {
     expect(result.rows.filter((row) => row.heading).map((row) => row.tags)).toEqual([['Only in 1AM'], ['Only in 1AM']]);
   });
 
+  it('never pairs a later service\'s section with an activity of a nearly same title', () => {
+    const result = compare([made(1, 'Welcome'), made(2, 'Slow Songs')], [made(1, 'Welcome'), head(3, 'Slow Songs Set')]);
+    expect(shape(result)).toEqual(['Welcome 12', '# Slow Songs Set 2', 'Slow Songs 1']);
+    expect([result.rows[1].tags, result.rows[2].tags]).toEqual([['Only in 2AM'], ['Only in 1AM']]);
+  });
+
   it('pairs a section with a section of a nearly same title', () => {
     const result = compare([head(1, 'Slow Songs'), made(2, 'The Joy')], [head(1, 'Slow Songs Set'), made(2, 'The Joy')]);
     expect(shape(result)).toEqual(['# Slow Songs 12', 'The Joy 12']);
@@ -340,12 +346,29 @@ describe('section headings in compare (issue 255)', () => {
     expect(part.present[1].moved).toBe('Runs before Bravo');
   });
 
+  it('marks a heading that a similarly titled activity has moved across', () => {
+    const [welcome, offering] = [made(1, 'Welcome Video'), made(4, 'Offering')];
+    const result = compare([welcome, head(2, 'Worship'), made(3, 'Manger Throne (B)'), offering], [welcome, made(3, 'Manger Throne (Bb)'), head(2, 'Worship'), offering]);
+    const worship = byTitle(result, 'Worship');
+    expect([worship.tags, worship.present[1].moved]).toEqual([['Moved'], 'Runs before Offering']);
+    expect(byTitle(result, 'Manger Throne (B)').tags).toEqual(['Differs']);
+  });
+
+  it('marks headings out of order in runsheets that hold no activities', () => {
+    const result = compare([head(1, 'Pre-service'), head(2, 'Message')], [head(2, 'Message'), head(1, 'Pre-service')]);
+    const moved = result.rows.filter((row) => row.tags.includes('Moved'));
+    expect(moved.map((row) => [row.title, row.present[1].moved])).toEqual([['Message', 'Runs before Pre-service']]);
+    expect(result.differCount).toBe(0);
+  });
+
   it('names an activity, not a heading, in a moved note', () => {
     const [a, b, c] = [made(1, 'Alpha'), made(2, 'Bravo'), made(3, 'Charlie')];
     const first = compare([a, b, c], [c, head(9, 'Part two'), a, b]);
     expect(byTitle(first, 'Charlie').present[1].moved).toBe('Runs before Alpha');
     const last = compare([a, b, c], [b, c, a, head(9, 'Part two')]);
     expect(byTitle(last, 'Alpha').present[1].moved).toBe('Runs after Charlie');
+    const under = compare([a, b, c], [b, c, head(9, 'Part two'), a]);
+    expect(byTitle(under, 'Alpha').present[1].moved).toBe('Runs after Charlie');
   });
 
   it('keeps a heading\'s people in a team view, without a duration', () => {

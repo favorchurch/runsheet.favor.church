@@ -81,7 +81,7 @@ for (const [id, services] of FIXTURES) {
 test('S255-compare: the changed set time is marked, the later service\'s "Ends at" is not, and headings are not counted', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCompare(page, 'S255-compare', 2);
-  await expect(page.locator('.v3-cmp-strip')).toContainText('3 of 17 activities differ from 9AM');
+  await expect(page.locator('.v3-cmp-strip')).toContainText('3 of 15 activities differ from 9AM');
   await expect(setTimes(page, 'Fast Songs').locator('td')).toHaveText(['', 'Ends 9:15 AM', 'Ends 11:15 AM']);
   await expect(setTimes(page, 'Fast Songs').locator('ins')).toHaveCount(0);
   await expect(setTimes(page, 'Slow Songs').locator('ins')).toHaveText('Differs: 25 min');
