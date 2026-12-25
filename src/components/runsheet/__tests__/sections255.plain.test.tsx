@@ -104,6 +104,14 @@ describe('runsheet 255: Classic without sections', () => {
     expect(await screen.findByTestId('inline-service-diff-container')).toMatchSnapshot();
   });
 
+  it('renders the card editor as before', () => {
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'cards');
+    const { container } = render(<RunsheetTableEditor {...props} />);
+    fireEvent.click(Array.from(container.querySelectorAll('h4')).find((title) => title.textContent === 'MC1')!);
+    // The editor is drawn over the page, after the runsheet.
+    expect(screen.getByText(/^Edit Card #/).closest('.fixed')).toMatchSnapshot();
+  });
+
   it('renders the compare view as before', async () => {
     const { container } = render(<RunsheetCompareView channelIds={[details.channelId, 2]} onClose={jest.fn()} />);
     await waitFor(() => expect(screen.getAllByText('11AM').length).toBeGreaterThan(0));

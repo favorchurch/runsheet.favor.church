@@ -24,6 +24,8 @@ interface RunsheetCompareViewProps {
   readOnly?: boolean;
   /** Invalidate each manager detail query after an attempted compare write. */
   onSaveSettled?: (channelId: number) => void;
+  /** Where the services are read from. A fixture passes made-up ones, so it calls no server action. */
+  loadSheets?: typeof rockGetRunsheetDetailsBatch;
 }
 
 interface LoadedSheet {
@@ -127,6 +129,7 @@ export function RunsheetCompareView({
   onClose,
   readOnly = false,
   onSaveSettled,
+  loadSheets = rockGetRunsheetDetailsBatch,
 }: RunsheetCompareViewProps) {
   const [selectedChannelIds, setSelectedChannelIds] = useState<number[]>(() => {
     if (channelIds.length >= 2) return channelIds;
@@ -156,7 +159,7 @@ export function RunsheetCompareView({
       return;
     }
     setLoading(true);
-    const batch = await rockGetRunsheetDetailsBatch(idsToFetch);
+    const batch = await loadSheets(idsToFetch);
     const loaded = batch
       .filter((r) => r.success && r.data)
       .map((r) => ({
@@ -169,7 +172,7 @@ export function RunsheetCompareView({
       }));
     setSheets(loaded);
     setLoading(false);
-  }, []);
+  }, [loadSheets]);
 
   useEffect(() => {
     let active = true;

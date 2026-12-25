@@ -41,7 +41,7 @@ async function expectNoSidewaysScroll(page: Page) {
   expect(found.scroll).toBeLessThanOrEqual(0);
 }
 
-for (const id of ['S255-classic', 'S255-classic-plain']) {
+for (const id of ['S255-classic', 'S255-classic-over', 'S255-classic-plain']) {
   for (const [width, height] of WIDTHS) {
     for (const view of ['grid', 'cards'] as const) {
       test(`${id} ${view} at ${width} does not scroll sideways`, async ({ page }) => {
@@ -54,6 +54,42 @@ for (const id of ['S255-classic', 'S255-classic-plain']) {
     }
   }
 }
+
+for (const [width, height] of WIDTHS) {
+  test(`S255-classic-compare at ${width} does not scroll sideways`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await open(page, 'S255-classic-compare');
+    await expect(page.locator('[data-section]').first()).toBeVisible();
+    await expectNoSidewaysScroll(page);
+    // The list under the toolbar scrolls on its own, which would hide a band wider than the view. Only a
+    // band's own table may scroll sideways.
+    const over = await page
+      .getByTestId('classic-fixture')
+      .locator('.flex-1.overflow-auto')
+      .evaluate((list) => list.scrollWidth - list.clientWidth);
+    expect(over).toBeLessThanOrEqual(0);
+  });
+}
+
+test('S255-classic-compare: each heading is a band, and only Slow Songs\' set time was changed', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, 'S255-classic-compare');
+  await expect(page.locator('[data-section]')).toHaveCount(5);
+  await expect(page.locator('[data-section] tbody tr', { hasText: 'Set time' }).locator('td:not(:first-child)')).toHaveText([
+    'Ends 9:15 AM',
+    'Ends 9:15 AM',
+    '20 min',
+    '25 min',
+  ]);
+});
+
+test('S255-classic-over: the songs run past the set end and what follows keeps its time', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, 'S255-classic-over', 'grid');
+  const start = (title: string) => page.locator('tbody tr', { hasText: title }).getByTestId('sticky-time-cell');
+  await expect(start('The Joy')).toHaveText('9:08:00 AM');
+  await expect(start('MC1')).toHaveText('9:15:00 AM');
+});
 
 test('S255-classic table: headings have a set time and no start, and the end and total are the walk\'s', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -1,5 +1,5 @@
 import path from 'path';
-import { expect, test } from 'playwright/test';
+import { expect, test, type Page } from 'playwright/test';
 
 /**
  * Takes the pictures kept in docs/v3/255-sections-build/read/. Skipped unless SECTIONS_SHOTS names the
@@ -8,7 +8,46 @@ import { expect, test } from 'playwright/test';
  */
 const phase = process.env.SECTIONS_SHOTS;
 const out = process.env.SECTIONS_SHOTS_DIR ?? path.resolve(__dirname, '../../docs/v3/255-sections-build/read');
-const ids = (process.env.SECTIONS_SHOTS_IDS ?? 'S255-classic,S255-classic-plain,S255-pdf,S255-pdf-plain').split(',');
+const ids = (
+  process.env.SECTIONS_SHOTS_IDS ??
+  'S255-classic,S255-classic-over,S255-classic-compare,S255-classic-plain,S255-pdf,S255-pdf-plain'
+).split(',');
+
+/**
+ * Compare scrolls its list inside a frame as tall as the viewport, which a full-page picture does not open
+ * up. Grow the viewport until nothing is left scrolled out of sight below.
+ */
+async function showWholeHeight(page: Page, width: number, height: number) {
+  const hidden = () =>
+    page.evaluate(() =>
+      Math.max(
+        0,
+        ...Array.from(document.body.querySelectorAll('*'))
+          .filter((element) => ['auto', 'scroll'].includes(getComputedStyle(element).overflowY))
+          .map((element) => element.scrollHeight - element.clientHeight),
+      ),
+    );
+  let tall = height;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const more = await hidden();
+    if (more <= 0) return;
+    tall += more;
+    await page.setViewportSize({ width, height: tall });
+  }
+  expect(await hidden()).toBeLessThanOrEqual(0);
+}
+
+/** Scrolls every sideways scroll area to its far end. Returns whether there was one to scroll. */
+const scrollAcross = (page: Page) =>
+  page.evaluate(() => {
+    let scrolled = false;
+    for (const element of Array.from(document.body.querySelectorAll('*'))) {
+      if (!['auto', 'scroll'].includes(getComputedStyle(element).overflowX) || element.scrollWidth <= element.clientWidth) continue;
+      element.scrollLeft = element.scrollWidth;
+      scrolled = true;
+    }
+    return scrolled;
+  });
 
 for (const id of ids) {
   for (const [size, width, height] of [
@@ -22,7 +61,11 @@ for (const id of ids) {
       const ready = id.includes('pdf') ? page.getByTestId('pdf-page').first() : page.getByTestId('classic-fixture');
       await expect(ready).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
-      await page.screenshot({ path: path.join(out, `${phase}-${id}-${size}.png`), fullPage: true });
+      await showWholeHeight(page, width, height);
+      const shot = (name: string) => page.screenshot({ path: path.join(out, `${phase}-${id}-${size}${name}.png`), fullPage: true });
+      await shot('');
+      // A table wider than its own area holds more than the first picture shows: a second one has it scrolled across.
+      if (await scrollAcross(page)) await shot('-scrolled');
     });
   }
 }

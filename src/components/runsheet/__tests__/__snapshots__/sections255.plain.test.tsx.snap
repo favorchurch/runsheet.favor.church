@@ -1,5 +1,244 @@
 // Jest Snapshot v1, https://goo.gl/fbAQLP
 
+exports[`runsheet 255: Classic without sections renders the card editor as before 1`] = `
+<div
+  class="fixed inset-0 z-[9999] overflow-y-auto bg-slate-900/70 p-3 sm:p-6 flex flex-col items-center justify-center backdrop-blur-xs touch-auto"
+>
+  <div
+    class="relative w-full max-w-xl rounded-2xl bg-white p-4 sm:p-6 shadow-2xl border border-slate-200 flex flex-col gap-4 my-auto max-h-[90vh]"
+  >
+    <div
+      class="flex items-center justify-between border-b border-slate-200 pb-3 shrink-0"
+    >
+      <div>
+        <h3
+          class="text-base font-bold text-slate-900"
+        >
+          Edit Card #
+          6
+        </h3>
+        <span
+          class="font-mono text-xs font-semibold text-blue-700"
+        >
+          8:20:00 AM
+           - 
+          8:23:17 AM
+           (00:03:17)
+        </span>
+      </div>
+      <div
+        class="flex items-center gap-2"
+      >
+        <button
+          class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer touch-manipulation"
+          type="button"
+        >
+          Cancel
+        </button>
+        <button
+          class="rounded-lg bg-pink-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs touch-manipulation"
+          type="button"
+        >
+          Save Card
+        </button>
+      </div>
+    </div>
+    <div
+      class="flex flex-col gap-3.5 text-xs overflow-y-auto pr-1 flex-1"
+    >
+      <div
+        class="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+      >
+        <label
+          class="font-bold text-slate-700 text-xs uppercase tracking-wider text-[10px]"
+        >
+          Segment Duration (HH:MM:SS)
+        </label>
+        <div
+          class="flex items-center gap-2 mt-0.5"
+        >
+          <input
+            class="w-28 rounded border border-slate-300 bg-white px-2.5 py-1 font-mono text-xs font-semibold text-slate-900 focus:border-slate-800 focus:outline-none"
+            placeholder="00:05:00"
+            type="text"
+            value="00:03:17"
+          />
+          <span
+            class="text-xs font-semibold text-slate-500"
+          >
+            hh:mm:ss
+          </span>
+        </div>
+      </div>
+      <div
+        class="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+      >
+        <div
+          class="flex items-center justify-between mb-1"
+        >
+          <label
+            class="font-bold text-slate-700 text-xs"
+          >
+            Activity Title
+          </label>
+          <button
+            class="inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer touch-manipulation bg-slate-200 text-slate-700 hover:bg-slate-300 hover:text-slate-900"
+            type="button"
+          >
+            <svg
+              aria-hidden="true"
+              class="h-3 w-3"
+              fill="currentColor"
+              height="1em"
+              stroke="currentColor"
+              stroke-width="0"
+              viewBox="0 0 24 24"
+              width="1em"
+              xmlns="http://www.w3.org/2000/svg"
+            >
+              <path
+                clip-rule="evenodd"
+                d="M19.952 1.651a.75.75 0 01.298.599V16.303a3 3 0 01-2.176 2.884l-1.32.377a2.553 2.553 0 11-1.403-4.909l2.311-.66a1.5 1.5 0 001.088-1.442V6.994l-9 2.572v9.737a3 3 0 01-2.176 2.884l-1.32.377a2.553 2.553 0 11-1.402-4.909l2.31-.66a1.5 1.5 0 001.088-1.442V9.017 5.25a.75.75 0 01.544-.721l10.5-3a.75.75 0 01.658.122z"
+                fill-rule="evenodd"
+              />
+            </svg>
+            Mark Music
+          </button>
+        </div>
+        <div
+          class="mt-0.5"
+        >
+          <input
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-900 focus:border-slate-800 focus:ring-2 focus:ring-slate-800 focus:outline-none"
+            placeholder="Enter activity title..."
+            type="text"
+            value="MC1"
+          />
+        </div>
+      </div>
+      <div
+        class="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+      >
+        <label
+          class="font-bold text-slate-700 text-xs uppercase tracking-wider text-[10px]"
+        >
+          Anchor / Preacher
+        </label>
+        <div
+          class="mt-0.5"
+        >
+          <div
+            class="relative w-full rounded-lg border border-pink-600 bg-white p-2 shadow-xl"
+          >
+            <div
+              class="flex flex-wrap items-center gap-1.5 mb-2"
+            >
+              <span
+                class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-semibold border transition-all bg-slate-100 text-slate-800 border-slate-300"
+              >
+                <span>
+                  Jordan Cruz
+                </span>
+                <button
+                  class="rounded px-1.5 py-0.2 text-[10px] font-bold uppercase tracking-wider cursor-pointer transition-colors bg-slate-200 text-slate-700 hover:bg-amber-200 hover:text-amber-900"
+                  title="Mark as Guest"
+                  type="button"
+                >
+                  + Guest
+                </button>
+                <button
+                  class="text-slate-400 hover:text-rose-600 font-bold ml-0.5 cursor-pointer text-xs"
+                  title="Remove person"
+                  type="button"
+                >
+                  ✕
+                </button>
+              </span>
+            </div>
+            <div
+              class="flex items-center gap-1.5"
+            >
+              <input
+                aria-label="Search Rock for a person or add guest"
+                class="w-full rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-900 focus:border-pink-600 focus:outline-none focus:ring-1 focus:ring-pink-600"
+                placeholder="+ Add another person or guest..."
+                type="text"
+                value=""
+              />
+            </div>
+          </div>
+        </div>
+      </div>
+      <div
+        class="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3"
+      >
+        <label
+          class="font-bold text-slate-700 text-xs uppercase tracking-wider text-[10px]"
+        >
+          Detail
+        </label>
+        <div
+          class="mt-0.5"
+        >
+          <textarea
+            class="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-900 focus:border-slate-800 focus:ring-2 focus:ring-slate-800 focus:outline-none resize-y min-h-[60px]"
+            placeholder="Enter detail..."
+            rows="2"
+          >
+            Welcome first-time guests
+          </textarea>
+        </div>
+      </div>
+    </div>
+    <div
+      class="mt-2 flex items-center justify-between border-t border-slate-200 pt-3 shrink-0"
+    >
+      <button
+        class="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-800 hover:bg-rose-100 cursor-pointer touch-manipulation"
+        type="button"
+      >
+        <svg
+          aria-hidden="true"
+          class="h-4 w-4 text-rose-600"
+          fill="currentColor"
+          height="1em"
+          stroke="currentColor"
+          stroke-width="0"
+          viewBox="0 0 24 24"
+          width="1em"
+          xmlns="http://www.w3.org/2000/svg"
+        >
+          <path
+            clip-rule="evenodd"
+            d="M16.5 4.478v.227a48.816 48.816 0 013.878.512.75.75 0 11-.256 1.478l-.209-.035-1.005 13.07a3 3 0 01-2.991 2.77H8.084a3 3 0 01-2.991-2.77L4.087 6.66l-.209.035a.75.75 0 01-.256-1.478A48.567 48.567 0 017.5 4.705v-.227c0-1.564 1.213-2.9 2.816-2.951a52.662 52.662 0 013.369 0c1.603.051 2.815 1.387 2.815 2.951zm-6.136-1.452a51.196 51.196 0 013.273 0C14.39 3.05 15 3.684 15 4.478v.113a49.488 49.488 0 00-6 0v-.113c0-.794.609-1.428 1.364-1.452zm-.355 5.945a.75.75 0 10-1.5.058l.347 9a.75.75 0 101.499-.058l-.346-9zm5.48.058a.75.75 0 10-1.498-.058l-.347 9a.75.75 0 001.5.058l.345-9z"
+            fill-rule="evenodd"
+          />
+        </svg>
+        <span>
+          Delete Segment
+        </span>
+      </button>
+      <div
+        class="flex items-center gap-2"
+      >
+        <button
+          class="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer touch-manipulation"
+          type="button"
+        >
+          Cancel
+        </button>
+        <button
+          class="rounded-lg bg-pink-700 px-4 py-1.5 text-xs font-bold text-white hover:bg-pink-800 cursor-pointer shadow-xs touch-manipulation"
+          type="button"
+        >
+          Save Card
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+`;
+
 exports[`runsheet 255: Classic without sections renders the compare view as before 1`] = `
 <div
   class="flex-1 overflow-auto bg-slate-100/60 p-2.5 sm:p-4 space-y-2.5"

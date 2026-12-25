@@ -13,7 +13,7 @@ describe('runsheet 255: PDF models without sections', () => {
     expect(buildRunsheetExportModel(plainDetails())).toMatchSnapshot();
   });
 
-  it.each(['all', 'band', 'lighting'] as const)('builds the V3 %s export model as before', (view) => {
+  it.each(['all', 'platform', 'band', 'screens', 'broadcast', 'lighting', 'audio'] as const)('builds the V3 %s export model as before', (view) => {
     expect(payloadToExportModel(buildExportPayload(plainPlan(), { view, includeKeyRoles: true }))).toMatchSnapshot();
   });
 });

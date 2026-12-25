@@ -17,18 +17,31 @@ function quietClient(): QueryClient {
   return client;
 }
 
-/** The Classic editor over made-up rows, as the Classic page frames it. */
-export function ClassicScreen({ details }: { details: RunsheetDetails }) {
-  const [client] = useState(quietClient);
+/**
+ * A Classic screen on the page itself, outside the gallery's .v3 root: its styles are not Classic's, and
+ * its overflow-x: clip would hide sideways page scroll.
+ */
+export function ClassicFrame({ children }: { children: React.ReactNode }) {
   const [body, setBody] = useState<HTMLElement | null>(null);
   useEffect(() => setBody(document.body), []);
   if (!body) return null;
-  // Outside the gallery's .v3 root: its styles are not Classic's, and its overflow-x: clip would hide
-  // sideways page scroll.
   return createPortal(
-    <QueryClientProvider client={client}>
+    <>
       <style>{'body > .v3 { display: none; }'}</style>
       <div data-testid="classic-fixture" className="min-h-screen bg-slate-50 p-2 sm:p-3">
+        {children}
+      </div>
+    </>,
+    body,
+  );
+}
+
+/** The Classic editor over made-up rows, as the Classic page frames it. */
+export function ClassicScreen({ details }: { details: RunsheetDetails }) {
+  const [client] = useState(quietClient);
+  return (
+    <QueryClientProvider client={client}>
+      <ClassicFrame>
         <RunsheetTableEditor
           channelId={details.channelId}
           channelName={details.name}
@@ -37,8 +50,7 @@ export function ClassicScreen({ details }: { details: RunsheetDetails }) {
           initialStartTime={details.startTime}
           initialSubtitle={details.subtitle}
         />
-      </div>
-    </QueryClientProvider>,
-    body,
+      </ClassicFrame>
+    </QueryClientProvider>
   );
 }
