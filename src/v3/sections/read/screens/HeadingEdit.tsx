@@ -39,8 +39,9 @@ export default function HeadingEdit() {
       return true;
     }
     cell.click();
-    cell.style.outline = '3px solid #db2777';
-    cell.style.outlineOffset = '-3px';
+    cell.style.outline = 'var(--ring) solid';
+    cell.classList.add('outline-pink-600');
+    cell.style.outlineOffset = 'calc(-1 * var(--ring))';
     setClicked(true);
     return false;
   });
