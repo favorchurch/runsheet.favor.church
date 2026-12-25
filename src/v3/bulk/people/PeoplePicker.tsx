@@ -72,17 +72,16 @@ export function PeoplePicker({ activityName, roles, valueOf, onChange, search, o
     if (!panel || !anchor) return;
     const room = window.innerHeight - inset;
     const a = anchor.getBoundingClientRect();
+    const scroller = frame();
     if (isSheet()) {
       panel.style.bottom = inset ? inset + 'px' : '';
       // The sheet never covers the cell: the grid scrolls it up above the sheet.
-      const scroller = frame();
       // Never so far that the cell goes under what sticks at the top of the table.
       const over = scroller ? Math.min(a.bottom + 8 - (room - panel.offsetHeight), a.top - stickyBottom(scroller)) : 0;
       if (over > 0 && scroller) scroller.scrollTop += over;
       return;
     }
     panel.style.bottom = '';
-    const scroller = frame();
     const bounds = scroller?.getBoundingClientRect();
     // The popover keeps off the app's header and off what sticks at the top of the table (issue 520).
     const ceiling = Math.max(HEADER_ROOM, scroller ? stickyBottom(scroller) : 0);
