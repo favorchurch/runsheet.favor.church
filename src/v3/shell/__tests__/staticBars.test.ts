@@ -146,7 +146,7 @@ describe('page fade through (SPEC 14.3 C2)', () => {
     const OFFLINE_LIST = ".v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws)";
     const OFFLINE_COPY = OFFLINE.replace('> .v3-off-ws', '> .v3-off-page > .v3-off-ws');
     // The Table view's header is inside the grid's frame (issue 520), so the frame is left and its parts are named.
-    const TABLE = ['.v3-bk-lead > :not(header)', '.v3-bk-top', '.v3-bk-grid', '.v3-bk-foot'].map((part) => `.v3 .v3-main[data-leaving] ${part}`);
+    const TABLE = ['.v3-bk-lead > :not(header)', '.v3-bk-top', '.v3-bk-grid', '.v3-bk-shade', '.v3-bk-foot'].map((part) => `.v3 .v3-main[data-leaving] ${part}`);
     // Once in the main block and once in the reduced-motion block, each with every selector.
     const reduced = media(shellCss, 'prefers-reduced-motion: reduce');
     for (const css of [shellCss.replace(reduced, ''), reduced]) {
