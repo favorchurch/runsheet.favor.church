@@ -2,8 +2,9 @@
 
 import { XMarkIcon } from '@heroicons/react/24/outline';
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
-import { LOOKS, LOOK_NAMES, type Look } from './look';
-import { FONT_NAMES, fontInEffect, sizeStep, stepSize, MAX_SIZE, MIN_SIZE, type TypeFont, type TypeSurface } from './prefs';
+import { LOOKS, LOOK_NAMES, lookSaid, type Look } from './look';
+import { FONT_NAMES, fontInEffect, type TypeFont, type TypeSurface } from './prefs';
+import { SizeControl } from './SizeControl';
 import { setLook, useLook } from './useLook';
 import { applyStoredTypePrefs, setTypePrefs, useTypePrefs } from './useTypePrefs';
 
@@ -13,14 +14,9 @@ const FONTS: readonly TypeFont[] = ['inter', 'favor'];
 /** Fixtures only (issue 346 renders): the Text sheet starts open. Real screens never set it. */
 export const TypeControlsStartOpen = createContext(false);
 
-/** The size as a whole percentage of the Default size: 63, 75, 88, 100, 113, 125, 150. */
-export function sizePercent(size: number): number {
-  return Math.round(sizeStep(size).scale * 100);
-}
-
 /**
  * One round "Aa" button, bottom right (issue 322; Rico's mobile prototype, Dec 2026). It opens a small
- * Text sheet with Look (Green or Classic, issue 302), Font (Inter or Favorvetica) and Size (A-, the size as a
+ * Text sheet with Look (Rosemary, stored as green, or Classic; issue 302), Font (Inter or Favorvetica) and Size (A-, the size as a
  * percentage, A+). Font and Size change only the Runsheet content (Timeline rows, the grid body and the compare
  * table); Look changes the colours of the whole app. All are kept on this device, for every role. Each change is also announced for screen readers. Render it right after the View button.
  * `surface` says what is on screen, so with no font picked the pressed Font button is the font that
@@ -67,7 +63,7 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
         return;
       }
       if (event.key !== 'Tab') return;
-      // Focus order while open: Green, Classic, Inter, Favorvetica, A-, A+, the X, then round again.
+      // Focus order while open: Rosemary, Classic, Inter, Favorvetica, A-, A+, the X, then round again.
       const stops = [...(sheetRef.current?.querySelectorAll<HTMLButtonElement>('button') ?? []), ...(buttonRef.current ? [buttonRef.current] : [])];
       const at = stops.indexOf(document.activeElement as HTMLButtonElement);
       event.preventDefault();
@@ -99,13 +95,6 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
     timer.current = window.setTimeout(() => setSay((current) => ({ ...current, on: false })), SAY_MS);
   };
 
-  const resize = (direction: -1 | 1) => {
-    const next = stepSize(prefs.size, direction);
-    if (next === null) return;
-    setTypePrefs({ ...prefs, size: next });
-    announce(`Text size: ${sizeStep(next).name}, ${sizePercent(next)}%`);
-  };
-
   // Tapping the font already shown still saves it as a pick when none was made, so it then holds on
   // every surface (picking Inter on the grid also brings Inter to the Timeline).
   const pickFont = (font: TypeFont) => {
@@ -118,11 +107,8 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
   const pickLook = (next: Look) => {
     if (next === look) return;
     setLook(next);
-    announce(`Look: ${LOOK_NAMES[next]}`);
+    announce(lookSaid(next));
   };
-
-  const atMin = prefs.size <= MIN_SIZE;
-  const atMax = prefs.size >= MAX_SIZE;
 
   return (
     <div className="tc-float" ref={rootRef} data-open={open ? '' : undefined}>
@@ -143,25 +129,7 @@ export function TypeControls({ surface = 'timeline' }: { surface?: TypeSurface }
             </button>
           ))}
         </div>
-        <div className="tc-size" role="group" aria-label="Runsheet text size">
-          <button type="button" aria-label="Smaller text" aria-disabled={atMin} onClick={() => resize(-1)}>
-            <span className="tc-a-s" aria-hidden="true">
-              A
-            </span>
-            <span className="tc-sign" aria-hidden="true">
-              −
-            </span>
-          </button>
-          <span className="tc-size-n">{sizePercent(prefs.size)}%</span>
-          <button type="button" aria-label="Larger text" aria-disabled={atMax} onClick={() => resize(1)}>
-            <span className="tc-a-l" aria-hidden="true">
-              A
-            </span>
-            <span className="tc-sign" aria-hidden="true">
-              +
-            </span>
-          </button>
-        </div>
+        <SizeControl onSay={announce} />
       </div>
       <button ref={buttonRef} type="button" className="tc-aa" aria-label="Text font and size" aria-expanded={open} aria-controls={sheetId} onClick={toggle}>
         <span className="tc-aa-a" aria-hidden="true">

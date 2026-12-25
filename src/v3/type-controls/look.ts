@@ -1,5 +1,5 @@
 /**
- * The Runsheet look (issue 302): Green, or Classic (plain black and white). Like text size and font it is a
+ * The Runsheet look (issue 302): Rosemary (stored as green), or Classic (plain black and white). Like text size and font it is a
  * display preference kept on this device only; the choice sets data-look on <html> and the CSS tokens follow.
  * Green is the default and carries no attribute.
  */
@@ -9,7 +9,13 @@ export type Look = 'green' | 'classic';
 
 export const LOOKS: readonly Look[] = ['green', 'classic'];
 
-export const LOOK_NAMES: Record<Look, string> = { green: 'Green', classic: 'Classic' };
+/** What a person reads and hears. The stored value, data attributes and token names of Rosemary stay green (issue 521). */
+export const LOOK_NAMES: Record<Look, string> = { green: 'Rosemary', classic: 'Classic' };
+
+/** The words announced when a look is picked. */
+export function lookSaid(look: Look): string {
+  return `Look: ${LOOK_NAMES[look]}`;
+}
 
 export const DEFAULT_LOOK: Look = 'green';
 

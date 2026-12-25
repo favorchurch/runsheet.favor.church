@@ -16,6 +16,7 @@ import { offlineFixtures } from '@/v3/offline/fixtures';
 import { bulkFixtures } from '@/v3/bulk/fixtures';
 import { homeRosterFixtures } from '@/v3/home/fixtureIndex';
 import { lookFixtures } from './look';
+import { welcomeFixtures } from './look/welcome';
 import { rev5Fixtures } from './gallery/rev5';
 import { n267Fixtures } from './gallery/n267';
 import { recoveryFixtures } from '@/v3/recovery/fixtureIndex';
@@ -79,4 +80,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...applyFixtures,
   ...sectionReadFixtures,
   ...sectionCompareFixtures,
+  ...welcomeFixtures,
 };

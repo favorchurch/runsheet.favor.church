@@ -51,16 +51,17 @@ const config: Config = {
   testEnvironment: 'jest-environment-node',
   setupFiles: ['<rootDir>/tests/setup.ts'],
   // tests/bulk-r7 holds the Playwright specs of the Bulk edit design acceptance (pnpm exec playwright test -c
-  // tests/bulk-r7/playwright.config.ts), tests/apply-308 those of the apply line, and tests/bulk-foot those of the Bulk edit bar
-  // (issue 502). Jest's default match would collect them. The negated pattern also holds when a
+  // tests/bulk-r7/playwright.config.ts), tests/apply-308 those of the apply line, tests/bulk-foot those of the Bulk edit bar
+  // (issue 502), and tests/welcome-521 those of the one-time welcome. Jest's default match would collect them. The negated pattern also holds when a
   // command line gives its own --testPathIgnorePatterns, as `pnpm test:unit` does, which replaces the list below.
-  testMatch: ['**/__tests__/**/*.[jt]s?(x)', '**/?(*.)+(spec|test).[jt]s?(x)', '!**/tests/bulk-r7/**', '!**/tests/apply-308/**', '!**/tests/bulk-foot/**'],
+  testMatch: ['**/__tests__/**/*.[jt]s?(x)', '**/?(*.)+(spec|test).[jt]s?(x)', '!**/tests/bulk-r7/**', '!**/tests/apply-308/**', '!**/tests/bulk-foot/**', '!**/tests/welcome-521/**'],
   testPathIgnorePatterns: [
     '<rootDir>/.claude/',
     '<rootDir>/.worktrees/',
     '<rootDir>/tests/bulk-r7/',
     '<rootDir>/tests/apply-308/',
     '<rootDir>/tests/bulk-foot/',
+    '<rootDir>/tests/welcome-521/',
     ...slowSuites.map((suite) => `<rootDir>/${suite}`),
   ],
   transform: {
