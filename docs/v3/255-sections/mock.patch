@@ -1,0 +1,1310 @@
+diff --git a/src/lib/v3/plan/types.ts b/src/lib/v3/plan/types.ts
+index dc48c9dd..d8261703 100644
+--- a/src/lib/v3/plan/types.ts
++++ b/src/lib/v3/plan/types.ts
+@@ -35,6 +35,8 @@ export interface PlanActivity {
+   /** Plain-text title for labels and summaries. */
+   titleText: string;
+   durationMinutes: number;
++  /** Issue 255 design mock: a section heading, with its optional time. */
++  section?: import('@/v3/sections/model').SectionTiming;
+   /** Minutes past midnight, campus-local. */
+   plannedStartMinutes: number;
+   plannedEndMinutes: number;
+diff --git a/src/v3/actions/CompareTable.tsx b/src/v3/actions/CompareTable.tsx
+index 26ef5e3c..4ac9ab0a 100644
+--- a/src/v3/actions/CompareTable.tsx
++++ b/src/v3/actions/CompareTable.tsx
+@@ -305,14 +305,16 @@ function ActivityRows({
+   if (row.titleDiffers) lines.push({ key: 'title', label: 'Title' });
+   for (const field of row.fields) {
+     if (field.key === 'duration') {
++      if (row.present[0]?.section !== undefined) continue;
+       if (!row.same.duration) lines.push(field);
+     } else if (row.present.some((cell) => filled(cell, field.key))) lines.push(field);
+   }
+   const allOk = row.cells.every((cell) => cell.status === 'ok');
+   const ref = row.present[0];
++  const heading = row.present.length > 0 && row.present.every((cell) => cell.section !== undefined);
+   return (
+     <>
+-      <tr role="row" className="v3-cmp-band" data-here={here || undefined}>
++      <tr role="row" className={heading ? 'v3-cmp-band v3-cmp-sec' : 'v3-cmp-band'} data-here={here || undefined}>
+         <th role="rowheader" colSpan={n + 1} scope="colgroup">
+           <div>
+             <span className="v3-cmp-tt">{row.title}</span>
+@@ -328,7 +330,14 @@ function ActivityRows({
+           </td>
+         </tr>
+       ) : null}
+-      <tr role="row" className="v3-cmp-when">
++      {heading ? (row.present.some((cell) => cell.section) ? (
++        <tr role="row" className="v3-cmp-secat">
++          <td role="cell" className="v3-cmp-f" />
++          {row.cells.map((cell) => (
++            <td role="cell" key={cell.service.channelId} data-svc={compactName(cell.service, reference) || cell.service.title}>{cell.status === 'ok' ? cell.section : cell.status === 'missing' ? notIn(cell, reference) : null}</td>
++          ))}
++        </tr>
++      ) : null) : <tr role="row" className="v3-cmp-when">
+         <td role="cell" className="v3-cmp-f v3-cmp-len">
+           {ref && row.same.duration ? (
+             <>
+@@ -361,7 +370,7 @@ function ActivityRows({
+             ) : null}
+           </td>
+         ))}
+-      </tr>
++      </tr>}
+       {lines.map((line) => {
+         const shared = allOk && row.cells.length > 1 && line.key !== 'title' && row.same[line.key];
+         return (
+@@ -445,8 +454,8 @@ export function CompareTable({ slots: given, self: givenSelf, viewId, songTitle,
+   const self = useMemo(() => slots.find((slot) => slot.service.channelId === givenSelf.channelId)?.service ?? givenSelf, [slots, givenSelf]);
+   const comparison = useMemo(() => buildComparison(slots, viewId, songTitle), [slots, viewId, songTitle]);
+   const n = slots.length;
+-  const total = comparison.rows.length;
+-  const differing = comparison.differCount;
++  const total = comparison.rows.filter((row) => row.present[0]?.section === undefined).length;
++  const differing = comparison.rows.filter((row) => row.differs && row.present[0]?.section === undefined).length;
+   const base = comparison.ready[0] ?? self;
+   const baseName = compactTime(base.time);
+   const loadingSlot = slots.find((slot) => slot.status === 'loading');
+diff --git a/src/v3/actions/compareModel.ts b/src/v3/actions/compareModel.ts
+index 35f56e56..21f12357 100644
+--- a/src/v3/actions/compareModel.ts
++++ b/src/v3/actions/compareModel.ts
+@@ -1,6 +1,7 @@
+ import type { PlanActivity, ServicePlan } from '@/lib/v3/plan/types';
+ import { formatClock, formatDuration, matchesTeamView, peopleNames, teamView, type TeamViewId } from '@/v3/workspace/model';
+ import { DETAIL_KEYS, matchTitle, plainText } from './fieldModel';
++import { sectionInfo } from '@/v3/sections/model';
+ import { diffTokens, richTokens, textTokens, titleSimilarity, titleWords, tokText, type Tok, type TokDiff } from './richDiff';
+ 
+ /** How a service is named in compare: "Sunday Service", "11:00 AM", "today" or "Sun 13 Dec". */
+@@ -29,6 +30,8 @@ export interface OkCell {
+   /** The activity's id in this service's own plan, for a link that opens it there. */
+   activityId: number;
+   start: string;
++  /** Issue 255 design mock: this row is a section heading; its set time as words. */
++  section?: string;
+   title: string;
+   /** Title words against the row's reference title; null on the reference itself. */
+   titleDiff: TokDiff | null;
+@@ -355,6 +358,7 @@ export function buildComparison(
+         status: 'ok',
+         activityId: activity.id,
+         start: formatClock(activity.plannedStartMinutes),
++        section: activity.section ? sectionInfo(slot.plan.activities, slot.plan.activities.indexOf(activity)).timing : undefined,
+         title,
+         titleDiff: isRef ? null : diffTokens(refTitle, titleToks),
+         moved: entry.moved,
+diff --git a/src/v3/bulk/BulkGrid.tsx b/src/v3/bulk/BulkGrid.tsx
+index 5ecc71d0..04de760f 100644
+--- a/src/v3/bulk/BulkGrid.tsx
++++ b/src/v3/bulk/BulkGrid.tsx
+@@ -28,7 +28,9 @@ import { fieldKey, type FieldEntry, type FieldSync, type FieldSyncSnapshot } fro
+ import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
+ import { useTitleDraft } from '@/v3/sync/useDrafts';
+ import { titleToStored } from '@/v3/sync/values';
+-import { Button, cx, EmptyValue, VisuallyHidden } from '@/v3/ui';
++import { sectionInfo } from '@/v3/sections/model';
++import { useSectionOps } from '@/v3/sections/ops';
++import { cx, EmptyValue, Menu, VisuallyHidden } from '@/v3/ui';
+ import { formatClock, peopleNames } from '@/v3/workspace/model';
+ import type { BulkRowOperations, WorkspaceSong } from '@/v3/workspace/types';
+ import { useBulkGridContext } from './context';
+@@ -700,6 +702,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+   };
+ 
+   /** A row action from the menu. Delete asks first; an inserted row opens its title; a moved row stays selected. */
++  const sectionOps = useSectionOps();
+   const onRowAction = (action: RowAction) => {
+     const activity = menuAt ? rows[menuAt.row] : undefined;
+     if (!menuAt || !activity) return;
+@@ -708,6 +711,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+       setConfirming(activity.id);
+       return;
+     }
++    if (action === 'convert' || action === 'timing' || action === 'to-activity' || action === 'section-above') {
++      closeMenu(true);
++      if (action === 'section-above') sectionOps?.addSection(rows[menuAt.row - 1]?.id ?? null);
++      else if (action === 'to-activity') sectionOps?.toActivity(activity.id);
++      else sectionOps?.[action](activity.id);
++      return;
++    }
+     if (action === 'song') {
+       closeMenu(false);
+       openSongFor(activity, menuAt.row);
+@@ -995,12 +1005,23 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+       ) : null;
+ 
+     // Issue 322: the start time shows, muted and not editable, above the activity name.
+-    const startLine = (
++    const startLine = activity.section ? null : (
+       <span className="tc-act-time" data-start={activity.id}>
+         {formatClock(activity.plannedStartMinutes)}
+       </span>
+     );
+ 
++    if (activity.section && column.kind === 'minutes') {
++      const info = sectionInfo(rows, rowIndex);
++      return (
++        <td key={column.key} {...(readOnly ? {} : cellProps(at))} className="v3-bk-num" onDoubleClick={readOnly ? undefined : (event) => { event.stopPropagation(); sectionOps?.timing(activity.id); }}>
++          <span className="v3-bk-sec-t">{info.timing}{!readOnly && info.off ? <span className="v3-sec-off">{info.off}</span> : null}</span>
++        </td>
++      );
++    }
++    if (activity.section && column.kind === 'people' && !peopleNames(activity).length) {
++      return <td key={column.key} {...(readOnly ? {} : cellProps(at))} className={cx('v3-bk-ro', 'v3-bk-ppl', tone)} />;
++    }
+     if (column.kind === 'people') {
+       // Viewers read plain names; editors read what the column holds, guests marked.
+       const shown = readOnly ? peopleNames(activity).join(', ') : peopleCellText(activity.people.map((cell) => valueOf(activity, cell.key)));
+@@ -1293,6 +1314,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+                 <Fragment key={activity.id}>
+                   {nowRow(rowIndex)}
+                   <tr
++                    className={activity.section ? 'v3-bk-sec' : undefined}
+                     data-row={rowIndex}
+                     data-lifted={drag?.id === activity.id ? '' : undefined}
+                     data-drop={(drag && drag.to === rowIndex && dropEdge(drag.from, drag.to)) || undefined}
+@@ -1306,17 +1328,21 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+           </table>
+           <div className="v3-bk-foot">
+             {onAddActivity ? (
+-              <Button
+-                icon={<PlusIcon aria-hidden="true" className="v3-ic" />}
+-                disabled={busy}
+-                // The end of the table; with the row changes it is one step for Undo (B4).
+-                onClick={commands ? () => void commands.insert(rows.length > 0 ? rows[rows.length - 1].id : null) : onAddActivity}
+-              >
+-                Add activity
+-              </Button>
++              <Menu
++                label="Add row"
++                triggerClassName="v3-btn"
++                trigger={<><PlusIcon aria-hidden="true" className="v3-ic" />Add row</>}
++                placement="start"
++                viewportAnchored
++                items={[
++                  // The end of the table; with the row changes it is one step for Undo (B4).
++                  { id: 'activity', label: 'Activity', disabled: busy, onSelect: () => (commands ? void commands.insert(rows.length > 0 ? rows[rows.length - 1].id : null) : onAddActivity()) },
++                  { id: 'section', label: 'Section', disabled: busy, onSelect: () => sectionOps?.addSection(rows.length > 0 ? rows[rows.length - 1].id : null) },
++                ]}
++              />
+             ) : null}
+             <span className="v3-bk-end">
+-              {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
++              {rows.filter((r) => !r.section).length} {rows.filter((r) => !r.section).length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+             </span>
+             {readOnly ? null : (
+               <span className="v3-bk-note">Same plan as the timeline. Cells save as you type.</span>
+@@ -1354,17 +1380,22 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
+             'move-down': rowsReady && menuAt.row < rows.length - 1,
+             song: !readOnly && Boolean(onSong || searchSongs || songs?.[rows[menuAt.row].id]?.length || rows[menuAt.row].songItemId !== null),
+             delete: rowsReady,
++            'section-above': rowsReady && Boolean(sectionOps),
++            convert: rowsReady && Boolean(sectionOps),
++            timing: rowsReady && Boolean(sectionOps),
++            'to-activity': rowsReady && Boolean(sectionOps),
+           }}
+           onClip={(action) => {
+             closeMenu(true);
+             runClip(action, menuAt);
+           }}
++          section={Boolean(rows[menuAt.row].section)}
+           onRow={onRowAction}
+           onClose={closeMenu}
+         />
+       ) : null}
+       {confirmActivity && host ? (
+-        <DeleteConfirm name={confirmActivity.titleText || 'Untitled activity'} host={host} onKeep={keepActivity} onDelete={deleteActivity} />
++        <DeleteConfirm section={Boolean(confirmActivity.section)} name={confirmActivity.titleText || 'Untitled activity'} host={host} onKeep={keepActivity} onDelete={deleteActivity} />
+       ) : null}
+       {peopleOpen && !readOnly && selActivity && peopleHost ? (
+         <PeoplePicker
+diff --git a/src/v3/bulk/menu/CellMenu.tsx b/src/v3/bulk/menu/CellMenu.tsx
+index 7d925fd7..cf33bb30 100644
+--- a/src/v3/bulk/menu/CellMenu.tsx
++++ b/src/v3/bulk/menu/CellMenu.tsx
+@@ -9,7 +9,7 @@ import { RichTextEditor } from '@/v3/editor/RichTextEditor';
+ import { cx } from '@/v3/ui';
+ import { MENU_MIN_HEIGHT, MENU_ROW_HEIGHT, placeMenu } from './placement';
+ 
+-export type RowAction = 'insert-above' | 'insert-below' | 'move-up' | 'move-down' | 'song' | 'delete';
++export type RowAction = 'insert-above' | 'insert-below' | 'move-up' | 'move-down' | 'song' | 'delete' | 'section-above' | 'convert' | 'timing' | 'to-activity';
+ 
+ export interface CellMenuProps {
+   /** The column as people read it ("Detail", "Duration") and the activity's name. */
+@@ -27,6 +27,8 @@ export interface CellMenuProps {
+   can: Record<RowAction, boolean>;
+   onClip: (action: 'cut' | 'copy' | 'paste') => void;
+   onRow: (action: RowAction) => void;
++  /** Issue 255 design mock: the row is a section heading. */
++  section?: boolean;
+   /** Closes the menu; with `refocus` the cell takes focus back. */
+   onClose: (refocus: boolean) => void;
+ }
+@@ -72,7 +74,7 @@ function scrollCell(cell: HTMLElement, by: number, partial = false): boolean {
+  * tools), then the row actions. Formatting applies to the whole cell without opening it, and the menu stays open
+  * for more. Arrow keys move through it; it opens with focus on Cut.
+  */
+-export function CellMenu({ column, activity, cell, host, format, songLabel, can, onClip, onRow, onClose }: CellMenuProps) {
++export function CellMenu({ column, activity, cell, host, format, songLabel, can, onClip, onRow, onClose, section = false }: CellMenuProps) {
+   const panel = useRef<HTMLElement>(null);
+   const strip = useRef<HTMLDivElement>(null);
+   const [place, setPlace] = useState<{ top: number; left: number; maxHeight?: number; end?: number } | null>(null);
+@@ -221,10 +223,12 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, can,
+       ) : null}
+       {row('insert-above', 'Insert above')}
+       {row('insert-below', 'Insert below')}
++      {row('section-above', 'Insert section above')}
+       {row('move-up', 'Move up')}
+       {row('move-down', 'Move down')}
+-      {row('song', songLabel)}
+-      {row('delete', 'Delete activity…')}
++      {section ? row('timing', 'Section timing…') : row('song', songLabel)}
++      {section ? row('to-activity', 'Convert to activity') : row('convert', 'Convert to section…')}
++      {row('delete', section ? 'Delete section…' : 'Delete activity…')}
+     </section>,
+     host,
+   );
+diff --git a/src/v3/bulk/rows/DeleteConfirm.tsx b/src/v3/bulk/rows/DeleteConfirm.tsx
+index 04160dd6..22e7caa3 100644
+--- a/src/v3/bulk/rows/DeleteConfirm.tsx
++++ b/src/v3/bulk/rows/DeleteConfirm.tsx
+@@ -8,7 +8,7 @@ import { Button, getTabbable } from '@/v3/ui';
+  * Delete activity asks first (issue 351 M6): a small dialog over the table at every size, never a sheet. Focus is
+  * on the dialog, so Tab reaches Keep activity first; Escape and a press outside keep the activity too.
+  */
+-export function DeleteConfirm({ name, host, onKeep, onDelete }: { name: string; host: HTMLElement; onKeep: () => void; onDelete: () => void }) {
++export function DeleteConfirm({ name, host, onKeep, onDelete, section = false }: { section?: boolean; name: string; host: HTMLElement; onKeep: () => void; onDelete: () => void }) {
+   const title = useId();
+   const body = useId();
+   const panel = useRef<HTMLElement>(null);
+@@ -44,7 +44,7 @@ export function DeleteConfirm({ name, host, onKeep, onDelete }: { name: string;
+             Keep activity
+           </Button>
+           <Button variant="danger" onClick={onDelete}>
+-            Delete activity
++            {section ? 'Delete section' : 'Delete activity'}
+           </Button>
+         </div>
+       </section>
+diff --git a/src/v3/editor/ActivityEditor.tsx b/src/v3/editor/ActivityEditor.tsx
+index c2646c64..61c6f072 100644
+--- a/src/v3/editor/ActivityEditor.tsx
++++ b/src/v3/editor/ActivityEditor.tsx
+@@ -1,6 +1,8 @@
+ 'use client';
+ 
+ import { MinusIcon, MusicalNoteIcon, PlusIcon, XMarkIcon } from '@heroicons/react/24/outline';
++import { sectionInfo } from '@/v3/sections/model';
++import { useSectionOps } from '@/v3/sections/ops';
+ import { useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
+ import { durationInputText } from '@/lib/v3/plan/duration';
+ import { MAX_DURATION_MINUTES } from '@/lib/v3/plan/fields';
+@@ -92,8 +94,10 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
+     }
+   };
+ 
+-  const people = activity.people;
+-  const notes = activity.teamNotes;
++  // Issue 255: a section shows its title and timing, and only the fields that held something when it opened.
++  const [held] = useState(() => new Set([...activity.people.filter((p) => p.names.length).map((p) => p.key), ...activity.teamNotes.filter((n) => n.value).map((n) => n.key), ...(activity.detail && detailKey ? [detailKey] : [])]));
++  const people = activity.section ? activity.people.filter((p) => held.has(p.key)) : activity.people;
++  const notes = activity.section ? activity.teamNotes.filter((n) => held.has(n.key)) : activity.teamNotes;
+   const detailLabel = plan.columns.find((c) => c.key === detailKey)?.name ?? 'Detail';
+ 
+   return (
+@@ -102,7 +106,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
+       <section ref={sectionRef} className="v3-ed" aria-labelledby={`${ids}-h`} onKeyDown={onKeyDown}>
+         <div className="v3-sheet-h v3-ed-h">
+           <h2 id={`${ids}-h`} ref={headingRef} tabIndex={-1}>
+-            Edit activity
++            {activity.section ? 'Edit section' : 'Edit activity'}
+           </h2>
+           <span className="v3-small v3-muted">{online ? 'Changes save as you type.' : 'Offline. Saved on this device.'}</span>
+           <IconButton label="Close editor" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" onClick={done} />
+@@ -118,14 +122,14 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
+           />
+           {conflict(TITLE_FIELD_KEY, 'Title')}
+ 
+-          <DurationField
++          {activity.section ? <SectionTimingField activity={activity} rows={rows} /> : <DurationField
+             key={`dur-${activity.id}`}
+             id={`${ids}-dur`}
+             minutes={activity.durationMinutes}
+             status={status(DURATION_FIELD_KEY)}
+             ripple={(baseline) => rippleText(rows, plan.serviceStartMinutes, activity.id, baseline, activity.durationMinutes)}
+             onChange={(value) => edit(DURATION_FIELD_KEY, value)}
+-          />
++          />}
+           {conflict(DURATION_FIELD_KEY, 'Duration')}
+ 
+           {people.map((cell) => (
+@@ -142,7 +146,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
+             </div>
+           ))}
+ 
+-          {detailKey ? (
++          {detailKey && (!activity.section || held.has(detailKey)) ? (
+             <div className="v3-field">
+               <div className="v3-lab">
+                 <span id={`${ids}-detail`}>{detailLabel}</span>
+@@ -153,7 +157,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
+             </div>
+           ) : null}
+ 
+-          <div className="v3-field">
++          {activity.section ? null : <div className="v3-field">
+             <SongField
+               songs={songs}
+               songItemId={activity.songItemId}
+@@ -167,7 +171,7 @@ export function ActivityEditor({ activity, rows, plan, snapshot, sync, online, s
+               onRemove={() => edit(SONG_FIELD_KEY, '')}
+             />
+             {conflict(SONG_FIELD_KEY, 'Songs')}
+-          </div>
++          </div>}
+ 
+           {notes.length > 0 ? (
+             <>
+@@ -237,6 +241,20 @@ function TitleField({
+   );
+ }
+ 
++function SectionTimingField({ activity, rows }: { activity: PlanActivity; rows: readonly PlanActivity[] }) {
++  const ops = useSectionOps();
++  const index = rows.findIndex((r) => r.id === activity.id);
++  const info = index >= 0 && rows[index].section ? sectionInfo(rows, index) : { timing: '', off: '' };
++  return (
++    <div className="v3-field">
++      <span className="v3-lab"><span>Timing</span></span>
++      <button type="button" className="v3-btn v3-sec-pick" onClick={() => ops?.timing(activity.id)}>
++        <span>{info.timing || 'No set time'}{info.off ? <span className="v3-sec-off"> · {info.off}</span> : null}</span>
++      </button>
++    </div>
++  );
++}
++
+ function DurationField({
+   id,
+   minutes,
+diff --git a/src/v3/live-edit/fixtures/screens.tsx b/src/v3/live-edit/fixtures/screens.tsx
+index 59be9ba6..8fd4aaa3 100644
+--- a/src/v3/live-edit/fixtures/screens.tsx
++++ b/src/v3/live-edit/fixtures/screens.tsx
+@@ -24,7 +24,8 @@ import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, fixtureActions, fixtureChanges, fixtu
+ import { retime, type TeamViewId } from '@/v3/workspace/model';
+ import { moveTo, timeChanges } from '@/v3/workspace/reorder';
+ import type { MoveRecord } from '@/v3/workspace/useReorder';
+-import { ServiceWorkspace, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
++import { sceneRows, type SectionScene } from '@/v3/sections/scene';
++import { ServiceWorkspace, type ServiceWorkspaceProps, type TodayChoice } from '@/v3/workspace/ServiceWorkspace';
+ import { WorkspaceSkeleton } from '@/v3/workspace/states';
+ import '@/v3/workspace/workspace.css';
+ import { serviceWindow, type ServiceSchedule } from '../lifecycle';
+@@ -36,6 +37,9 @@ import { useLiveService } from '../useLiveService';
+  * before, 9:47 AM during, 11:20 AM after, Manila time) and nothing leaves the browser.
+  */
+ 
++const NO_SONGS = {};
++/** Same-day names, so the workspace bar offers its compare toggles as the app does. */
++const applyName = (id: number, name: string) => { const t = ({ 2291: '9AM', 2292: '11AM', 2293: '4PM' } as Record<number, string>)[id]; return t ? 'MNL Sunday Service // December 13, 2026 // ' + t : name; };
+ const TODAY = '2026-12-13';
+ const CLOCKS = {
+   before: { dateKey: TODAY, minutes: 7 * 60 + 15 },
+@@ -202,6 +206,9 @@ export interface R6Options {
+   motion?: 'reduced';
+   /** Open this activity's More menu on open (MG-D1). */
+   rowMenu?: number;
++  /** Issue 255 design mock. */
++  sections?: SectionScene;
++  sectionStart?: ServiceWorkspaceProps['sectionStart'];
+ }
+ 
+ /** Grid steps a render starts from, as in the prototype's shot list. */
+@@ -311,6 +318,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   const plan = useMemo(() => {
+     const base = fixturePlan({ canEdit, startMinutes: service.start, channelId: service.id, roles: service.roles, entitled: canEdit && Boolean(service.busy) });
+     if (options.empty) return { ...base, activities: [] };
++    if (options.sections) return { ...base, name: applyName(service.id, base.name), activities: sceneRows(base.activities, options.sections, service.start) };
+     // Reordering renders start after the moves: the same activities in their new order, retimed.
+     if (options.reorder?.moves?.length) {
+       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);
+@@ -340,7 +348,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   const editing = useActivityEditing({
+     plan,
+     save,
+-    songs: FIXTURE_SONGS,
++    songs: options.sections ? NO_SONGS : FIXTURE_SONGS,
+     savedAt: '9:46 AM',
+     offline,
+     initial: {
+@@ -363,7 +371,12 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+   useGridSteps(options.grid);
+ 
+   const historyClient = useMemo(() => fixtureHistoryClient(), []);
+-  const api = useMemo(() => fixtureServiceApi(), []);
++  const api = useMemo(() => {
++    const base = fixtureServiceApi();
++    if (!options.sections) return base;
++    return { ...base, loadPlan: async (id: number) => { const r = await base.loadPlan(id); return r.success ? { ...r, plan: { ...r.plan, activities: sceneRows(r.plan.activities, options.sections!, r.plan.serviceStartMinutes, true) } } : r; } };
++    // eslint-disable-next-line react-hooks/exhaustive-deps
++  }, []);
+   const [historyOpen, setHistoryOpen] = useState(Boolean(options.history));
+   const historyItems = useMemo<MenuItem[]>(
+     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setHistoryOpen(true) }],
+@@ -390,12 +403,14 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
+         {(parts) => (
+           <ServiceWorkspace
+             plan={{ ...plan, keyRoles: roles }}
+-            title={service.title}
++            title={options.sections && serviceId === 't1' ? 'Sunday with sections' : service.title}
+             time={service.time}
+             date={service.date}
+             sub={service.sub}
+             savedAt="9:46 AM"
+-            songs={FIXTURE_SONGS}
++            songs={options.sections ? NO_SONGS : FIXTURE_SONGS}
++            sectionStart={options.sectionStart}
++            compare={options.sections ? parts.compare : undefined}
+             actions={actions}
+             offline={offline}
+             roleOptions={ROLE_OPTIONS}
+diff --git a/src/v3/live-edit/timeline.ts b/src/v3/live-edit/timeline.ts
+index 950e79dc..46cd7f86 100644
+--- a/src/v3/live-edit/timeline.ts
++++ b/src/v3/live-edit/timeline.ts
+@@ -2,7 +2,7 @@ import { getSegmentProgress, type CampusClock } from '@/lib/runsheetLiveProgress
+ import type { PlanActivity } from '@/lib/v3/plan/types';
+ import { formatClock } from '@/v3/workspace/model';
+ 
+-type Planned = Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes'>;
++type Planned = Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes'> & { section?: unknown };
+ 
+ /**
+  * How many activities from the top have elapsed: their planned end is at or before the campus
+@@ -12,14 +12,19 @@ type Planned = Pick<PlanActivity, 'plannedStartMinutes' | 'plannedEndMinutes'>;
+  */
+ export function elapsedCount(activities: ReadonlyArray<Planned>, dateKey: string | null, clock: CampusClock | null): number {
+   const first = activities.findIndex((a) => getSegmentProgress(dateKey, a.plannedStartMinutes, a.plannedEndMinutes, clock) !== 'past');
+-  return first < 0 ? activities.length : first;
++  if (first < 0) return activities.length;
++  // A heading right above the first upcoming row belongs with it, not with what has passed.
++  let at = first;
++  while (at > 0 && activities[at - 1].section) at -= 1;
++  return at;
+ }
+ 
+ /** "10 activities, 8:00 AM to 9:44 AM". */
+ export function earlierSummary(elapsed: ReadonlyArray<Planned>): string {
+-  const count = elapsed.length;
++  const last = elapsed.length;
++  const count = elapsed.filter((a) => !a.section).length;
+   const start = elapsed[0]?.plannedStartMinutes ?? 0;
+-  const end = elapsed[count - 1]?.plannedEndMinutes ?? 0;
++  const end = elapsed[last - 1]?.plannedEndMinutes ?? 0;
+   return `${count} ${count === 1 ? 'activity' : 'activities'}, ${formatClock(start)} to ${formatClock(end)}`;
+ }
+ 
+diff --git a/src/v3/sections/SectionSheet.tsx b/src/v3/sections/SectionSheet.tsx
+new file mode 100644
+index 00000000..66d8bc47
+--- /dev/null
++++ b/src/v3/sections/SectionSheet.tsx
+@@ -0,0 +1,145 @@
++'use client';
++
++import { useId, useMemo, useState } from 'react';
++import { durationInputText, formatShift, parseDurationText } from '@/lib/v3/plan/duration';
++import type { PlanActivity } from '@/lib/v3/plan/types';
++import { CheckRow } from '@/v3/actions/CheckRow';
++import '@/v3/actions/actions.css';
++import { Button, Dialog, SegmentedSwitch, Stepper, TextField } from '@/v3/ui';
++import { formatClock, formatDuration } from '@/v3/workspace/model';
++import { blockEnd, firstShift, rowsUnder, shareMinutes, shiftText, type SectionTiming } from './model';
++import './sections.css';
++
++type Kind = SectionTiming['kind'];
++const toInput = (m: number) => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(Math.round(m % 60)).padStart(2, '0');
++const fromInput = (v: string) => (/^\d{2}:\d{2}$/.test(v) ? Number(v.slice(0, 2)) * 60 + Number(v.slice(3)) : null);
++
++/** Convert to section, and Section timing: one sheet. The effect on later rows shows before anything saves. */
++export function SectionSheet({
++  rows, id, mode, serviceStart, start, onClose, onSave,
++}: {
++  rows: readonly PlanActivity[];
++  id: number;
++  mode: 'convert' | 'timing';
++  serviceStart: number;
++  /** Fixture: what the sheet opens with. */
++  start?: { split?: boolean; kind?: Kind; minutes?: Record<number, string>; end?: number; length?: number };
++  onClose: () => void;
++  onSave: (section: SectionTiming, minutes: Map<number, number>, next?: { beforeId: number; title: string }) => void;
++}) {
++  const index = rows.findIndex((r) => r.id === id);
++  const row = rows[index];
++  const all = useMemo(() => rowsUnder(rows, index), [rows, index]);
++  const own = mode === 'convert' ? row.durationMinutes : 0;
++  // The rows right under a converted heading that have no time yet take the time it had.
++  const bare = useMemo(() => {
++    const first = all.findIndex((r) => r.durationMinutes > 0);
++    return mode === 'convert' ? all.slice(0, first < 0 ? all.length : first) : [];
++  }, [all, mode]);
++  // A section runs to the next heading. When the songs are followed by other activities and no heading,
++  // the sheet offers one there, so the section holds the songs only and keeps the time it had.
++  const breakAt = bare.length > 0 && bare.length < all.length ? all[bare.length] : null;
++  const [split, setSplit] = useState(start?.split ?? true);
++  const [nextTitle, setNextTitle] = useState('After ' + (row.titleText || 'this section'));
++  const closed = Boolean(breakAt) && split;
++  const under = closed ? bare : all;
++  const [minutes, setMinutes] = useState<Record<number, string>>(() => {
++    const share = own > 0 ? shareMinutes(own, bare.length) : [];
++    return { ...Object.fromEntries(all.map((r) => [r.id, durationInputText(r.durationMinutes)])), ...Object.fromEntries(bare.map((r, i) => [r.id, durationInputText(share[i] ?? 0)])), ...start?.minutes };
++  });
++  const from = row.plannedStartMinutes;
++  const nowEnd = under.length ? under[under.length - 1].plannedEndMinutes : row.plannedEndMinutes;
++  const current = row.section;
++  const set = current ? blockEnd(current, from) : null;
++  const [kind, setKind] = useState<Kind>(start?.kind ?? (current ? current.kind : own > 0 ? 'end' : 'none'));
++  const [typedAt, setAt] = useState<string | null>(start?.end !== undefined ? toInput(start.end) : null);
++  const at = typedAt ?? toInput(set ?? nowEnd);
++  const [typedLength, setLength] = useState<number | null>(start?.length ?? null);
++  const length = typedLength ?? Math.round((set ?? nowEnd) - from);
++  const listId = useId();
++
++  const parsed = new Map(under.map((r) => [r.id, parseDurationText(minutes[r.id] ?? '')]));
++  const badRow = [...parsed.values()].some((v) => v === null);
++  const end = fromInput(at);
++  const badEnd = kind === 'end' && (end === null || end <= from);
++  const section: SectionTiming = kind === 'end' ? { kind, at: end ?? from } : kind === 'length' ? { kind, minutes: length } : { kind };
++  const total = [...parsed.values()].reduce<number>((sum, v) => sum + (v ?? 0), 0);
++
++  const next = rows[index + 1 + under.length];
++  const changed = rows.flatMap((r) => {
++    const now = r.id === id ? { ...r, durationMinutes: 0, section } : parsed.has(r.id) ? { ...r, durationMinutes: parsed.get(r.id) ?? 0 } : r;
++    return closed && r.id === breakAt!.id ? [{ ...r, id: -1, durationMinutes: 0, section: { kind: 'none' as const } }, now] : [now];
++  });
++  const shift = shiftText(firstShift(rows, changed, serviceStart, new Set(mode === 'convert' ? bare.map((r) => r.id) : [])));
++  const stop = blockEnd(section, from);
++  const gap = stop === null ? 0 : stop - from - total;
++  const off = Math.abs(gap) < 1 / 60 ? '' : formatShift(gap) + (gap < 0 ? ' over. ' : ' free. ');
++  const warn = Boolean(off || shift);
++  const badNext = closed && !nextTitle.trim();
++  const say = badEnd ? '' : badRow ? 'Enter minutes, or minutes and seconds like 3:17.' : 'Activities total ' + formatDuration(total) + '. ' + (shift || 'Later activities keep their times.');
++
++  let clock = from;
++  return (
++    <Dialog
++      open
++      onClose={onClose}
++      title={mode === 'convert' ? 'Convert to section' : 'Section timing'}
++      footer={
++        <>
++        <p className="v3-sec-sum" role="status" data-warn={warn || badRow || undefined}>{badRow || badEnd ? null : <b>{off}</b>}{say}</p>
++        <Button variant="primary" disabled={badRow || badEnd || badNext} onClick={() => onSave(section, new Map([...parsed].map(([k, v]) => [k, v ?? 0])), closed ? { beforeId: breakAt!.id, title: nextTitle.trim() } : undefined)}>
++          {mode === 'convert' ? 'Convert to section' : 'Save'}
++        </Button>
++        </>
++      }
++    >
++      <p className="v3-sec-name">{row.titleText || 'Untitled'}<span>{formatClock(from)}</span></p>
++      <div className="v3-sec-time">
++        <SegmentedSwitch<Kind>
++          label="Section time"
++          value={kind}
++          onChange={setKind}
++          options={[{ value: 'none', label: 'No set time' }, { value: 'end', label: 'Ends at' }, { value: 'length', label: 'Length' }]}
++        />
++        {kind === 'end' ? <TextField label="Ends at" type="time" value={at} onChange={(e) => setAt(e.target.value)} error={badEnd ? 'Enter a time after ' + formatClock(from) + '.' : undefined} /> : null}
++        {kind === 'length' ? <Stepper label="Length" min={1} value={length} onChange={setLength} /> : null}
++      </div>
++      {under.length ? (
++        <>
++          <p className="v3-sec-cap" id={listId}>
++            {under.length} {under.length === 1 ? 'activity' : 'activities'}, to {next ? next.titleText : 'the end of the runsheet'}
++          </p>
++          <ul className="v3-sec-rows" aria-labelledby={listId}>
++            {under.map((r) => {
++              const begins = clock;
++              clock += parsed.get(r.id) ?? 0;
++              const bad = parsed.get(r.id) === null;
++              return (
++                <li key={r.id}>
++                  <span className="v3-sec-at">{formatClock(begins)}</span>
++                  <label htmlFor={listId + r.id}>{r.titleText}</label>
++                  <span className="v3-sec-min">
++                    <input id={listId + r.id} className="v3-inp" inputMode="numeric" value={minutes[r.id]} aria-invalid={bad || undefined} onFocus={(e) => e.target.select()} onChange={(e) => setMinutes((m) => ({ ...m, [r.id]: e.target.value }))} /> min
++                  </span>
++                </li>
++              );
++            })}
++          </ul>
++          {breakAt ? (
++            <div className="v3-sec-next">
++              <CheckRow checked={split} onChange={setSplit} hint={split ? undefined : 'Without it, ' + row.titleText + ' runs to ' + (rows[index + 1 + all.length]?.titleText ?? 'the end of the runsheet') + '.'}>Start the next section at {breakAt.titleText}</CheckRow>
++              {split ? <TextField label="Name of the next section" value={nextTitle} onFocus={(e) => e.target.select()} onChange={(e) => setNextTitle(e.target.value)} error={badNext ? 'Enter a name.' : undefined} /> : null}
++            </div>
++          ) : null}
++          {own > 0 ? (
++            <p className="v3-sec-hint">
++              {bare.length ? row.titleText + ' had ' + formatDuration(own) + '. It is shared by the ' + (bare.length === 1 ? 'activity' : bare.length + ' activities') + ' with no time.' : row.titleText + ' had ' + formatDuration(own) + '. No activity right under it is missing a time.'}
++            </p>
++          ) : null}
++        </>
++      ) : (
++        <p className="v3-sec-cap">No activities under it yet.</p>
++      )}
++    </Dialog>
++  );
++}
+diff --git a/src/v3/sections/model.ts b/src/v3/sections/model.ts
+new file mode 100644
+index 00000000..554a5cc3
+--- /dev/null
++++ b/src/v3/sections/model.ts
+@@ -0,0 +1,79 @@
++import type { PlanActivity } from '@/lib/v3/plan/types';
++import { formatClock, formatDuration } from '@/v3/workspace/model';
++import { formatShift } from '@/lib/v3/plan/duration';
++
++/** Issue 255 design mock: section headings and their optional time. */
++export type SectionTiming = { kind: 'none' } | { kind: 'end'; at: number } | { kind: 'length'; minutes: number };
++
++/** Where a section with a set time ends, or null when it has none. */
++export function blockEnd(section: SectionTiming, start: number): number | null {
++  if (section.kind === 'end') return Math.max(start, section.at);
++  if (section.kind === 'length') return start + section.minutes;
++  return null;
++}
++
++/** The rows under the heading at `index`: to the next heading, or to the end of the runsheet. */
++export function rowsUnder<T extends { section?: SectionTiming }>(rows: readonly T[], index: number): T[] {
++  const next = rows.findIndex((row, i) => i > index && row.section);
++  return rows.slice(index + 1, next < 0 ? rows.length : next);
++}
++
++/**
++ * Walks the rows. A heading takes no time. A section with a set time ends when it says, so what follows
++ * keeps its start whether the rows inside run short or long. Without one, rows simply follow each other.
++ */
++export function walk<T extends { durationMinutes: number; section?: SectionTiming }>(rows: readonly T[], serviceStart: number) {
++  let clock = serviceStart;
++  let end: number | null = null;
++  const times = rows.map((row) => {
++    if (row.section) {
++      if (end !== null) clock = end;
++      end = blockEnd(row.section, clock);
++      return { start: clock, end: clock };
++    }
++    const start = clock;
++    clock += Math.max(0, row.durationMinutes || 0);
++    return { start, end: clock };
++  });
++  return { times, plannedEnd: end ?? clock };
++}
++
++export interface SectionInfo {
++  timing: string;
++  /** "3 min over" or "3 min free", when the rows do not fill the set time. */
++  off: string;
++}
++export function sectionInfo(rows: readonly PlanActivity[], index: number, shift = 0): SectionInfo {
++  const row = rows[index];
++  const section = row.section!;
++  const end = blockEnd(section, row.plannedStartMinutes);
++  const under = rowsUnder(rows, index);
++  const total = under.reduce((sum, r) => sum + r.durationMinutes, 0);
++  const gap = end === null ? 0 : end - row.plannedStartMinutes - total;
++  return {
++    timing: section.kind === 'end' ? 'Ends ' + formatClock(section.at + shift).replace(' ', '\xa0') : section.kind === 'length' ? formatDuration(section.minutes) : '',
++    off: end === null || Math.abs(gap) < 1 / 60 ? '' : formatShift(gap) + (gap < 0 ? ' over' : ' free'),
++  };
++}
++
++/** The first activity whose start differs between two plans, by id, and what the planned end does. */
++export function firstShift(before: readonly PlanActivity[], after: readonly PlanActivity[], serviceStart: number, skip: ReadonlySet<number> = new Set()) {
++  const a = walk(before, serviceStart);
++  const b = walk(after, serviceStart);
++  const was = new Map(before.map((row, i) => [row.id, a.times[i].start]));
++  const i = after.findIndex((row, n) => !row.section && !skip.has(row.id) && was.has(row.id) && Math.abs(b.times[n].start - was.get(row.id)!) >= 1 / 60);
++  return { row: i < 0 ? null : { title: after[i].titleText, by: b.times[i].start - was.get(after[i].id)!, at: b.times[i].start }, end: b.plannedEnd, endBy: b.plannedEnd - a.plannedEnd };
++}
++
++/** "MC2 and what follows start 3 min later, 9:41 AM." Empty when nothing later moves. */
++export function shiftText(shift: ReturnType<typeof firstShift>): string {
++  if (shift.row) return shift.row.title + ' and what follows start ' + formatShift(shift.row.by) + (shift.row.by > 0 ? ' later, ' : ' earlier, ') + formatClock(shift.row.at) + '.';
++  return Math.abs(shift.endBy) >= 1 / 60 ? 'Planned end moves to ' + formatClock(shift.end) + '.' : '';
++}
++
++/** A converted row's own minutes, shared over the rows right under it that have none. */
++export function shareMinutes(total: number, count: number): number[] {
++  if (count === 0) return [];
++  const each = Math.floor(total / count);
++  return Array.from({ length: count }, (_, i) => (i === 0 ? total - each * (count - 1) : each));
++}
+diff --git a/src/v3/sections/ops.ts b/src/v3/sections/ops.ts
+new file mode 100644
+index 00000000..c63e7468
+--- /dev/null
++++ b/src/v3/sections/ops.ts
+@@ -0,0 +1,10 @@
++import { createContext, useContext } from 'react';
++/** Issue 255 design mock: what a row can ask of the workspace about sections. */
++export interface SectionOps {
++  convert: (id: number) => void;
++  timing: (id: number) => void;
++  toActivity: (id: number) => void;
++  addSection: (afterId: number | null) => void;
++}
++export const SectionOpsContext = createContext<SectionOps | null>(null);
++export const useSectionOps = () => useContext(SectionOpsContext);
+diff --git a/src/v3/sections/scene.ts b/src/v3/sections/scene.ts
+new file mode 100644
+index 00000000..8021d9fd
+--- /dev/null
++++ b/src/v3/sections/scene.ts
+@@ -0,0 +1,34 @@
++import type { PlanActivity } from '@/lib/v3/plan/types';
++import { retime } from '@/v3/workspace/model';
++import { ACT } from '@/v3/workspace/fixtures/data';
++import type { SectionTiming } from './model';
++
++/** Issue 255 design mock. "old" is a runsheet of today: timed song headings over songs with 0 min. */
++export type SectionScene = 'old' | 'sections' | 'over' | 'free';
++export const SEC = { pre: 301, welcome: 303, message: 305, angels: 201, joy: 202, steadfast: 203, even: 204 };
++const none: SectionTiming = { kind: 'none' };
++
++export function sceneRows(base: readonly PlanActivity[], scene: SectionScene, start: number, other = false): PlanActivity[] {
++  const like = base[0];
++  const make = (id: number, title: string, minutes: number, extra: Partial<PlanActivity> = {}): PlanActivity => ({
++    ...like, id, title, titleText: title, durationMinutes: minutes, detail: '', songItemId: null, fields: {},
++    people: like.people.map((p) => ({ ...p, names: [] })), teamNotes: like.teamNotes.map((n) => ({ ...n, value: '' })), ...extra,
++  });
++  const notes = (band: string, screens: string) => like.teamNotes.map((n) => ({ ...n, value: n.key === 'MAININSTRUMENT' ? band : n.key === 'LED WALL' ? screens : '' }));
++  const old = scene === 'old';
++  const song = (id: number, title: string, minutes: number, band: string) => make(id, title, old ? 0 : minutes, { teamNotes: notes(band, 'Lyrics') });
++  const heading = (id: number, title: string) => (old ? [] : [make(id, title, 0, { section: none })]);
++  const out: PlanActivity[] = [...heading(SEC.pre, 'Pre-service')];
++  for (const a of base) {
++    if (a.id === ACT.mc1 && !other) out.push(...heading(SEC.welcome, 'Welcome'));
++    if (a.id === ACT.mc2) out.push(...heading(SEC.message, 'Message'));
++    if (a.id === ACT.fastSongs) {
++      out.push(old ? a : { ...a, durationMinutes: 0, section: { kind: 'end', at: start + 75 } });
++      out.push(song(SEC.angels, 'Angels Medley', scene === 'over' ? 8 : scene === 'free' ? 3 : 5, 'Electric lead, full band'), song(SEC.joy, 'The Joy', 10, 'Full band'));
++    } else if (a.id === ACT.slowSongs) {
++      out.push(old ? a : { ...a, durationMinutes: 0, section: { kind: 'length', minutes: 20 } });
++      out.push(song(SEC.steadfast, 'Steadfast', 10, 'Keys lead'), song(SEC.even, 'Even Here', 10, 'Acoustic guitar'));
++    } else out.push(a);
++  }
++  return retime(out, start);
++}
+diff --git a/src/v3/sections/sections.css b/src/v3/sections/sections.css
+new file mode 100644
+index 00000000..d431e9b9
+--- /dev/null
++++ b/src/v3/sections/sections.css
+@@ -0,0 +1,54 @@
++/* Issue 255: section headings in the Timeline, the table and Compare, and the timing sheet. Tokens only. */
++.v3 .v3-ws-list .v3-sec { border-top: var(--hair) solid var(--ink); }
++.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec:not([data-selected], [data-lifted]) .v3-ws-slide { background: var(--bg); }
++.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec.v3-act-past:not([data-selected], [data-lifted]) .v3-ws-slide { background: var(--sunk); }
++.v3 .v3-ws .v3-ws-list .v3-sec .v3-act-h { grid-template-columns: minmax(0, 1fr) auto var(--ic); align-items: start; min-height: var(--touch); padding-top: var(--s3); padding-bottom: var(--s2); }
++.v3 .v3-sec-h3 { margin: 0; font: inherit; }
++.v3 .v3-ws-list .v3-sec .v3-act-title { font-size: var(--t-l); }
++.v3 .v3-ws-list .v3-sec.v3-act-quiet .v3-act-title { font-weight: 700; }
++.v3 .v3-sec-t { font-size: var(--t-s); line-height: calc(var(--t-l) * 1.25); color: var(--muted); text-align: right; white-space: nowrap; }
++.v3 .v3-sec-off { color: var(--warn); font-weight: 700; }
++.v3 .v3-ws .v3-ws-list .v3-sec.v3-act-condensed .v3-act-h { grid-template-columns: minmax(0, 1fr) auto calc(var(--s7) + var(--s3) + var(--s1)); }
++.v3 .v3-ws .v3-ws-list .v3-sec .v3-act-b { padding-left: var(--s5); }
++.v3 .v3-ws .v3-ws-list .v3-ws-item.v3-sec[data-swipe='end'] .v3-act-h { grid-template-columns: minmax(0, 1fr); }
++.v3 .v3-ws-item.v3-sec[data-swipe='end'] .v3-sec-t { display: none; }
++@media (max-width: 599px) {
++  .v3 .v3-ws .v3-ws-list .v3-sec .v3-act-b { padding-left: var(--s4); }
++}
++/* the table */
++.v3 .v3-bk-grid tbody tr.v3-bk-sec > :is(th, td, td.v3-bk-ro.v3-bk-ppl[data-cell]:not(.v3-bk-pend):not(.v3-bk-bad)) { background: var(--sunk); border-top: var(--hair) solid var(--ink); }
++.v3 .v3-bk-grid tr.v3-bk-sec > th :is(textarea, .v3-bk-view) { font-weight: 700; }
++.v3 .v3-bk-sec-t { display: block; padding: var(--s2) var(--s2) var(--tc-cell-pb) var(--s3); white-space: normal; font-size: var(--t-s); line-height: 1.35; color: var(--muted); }
++.v3 .v3-bk-sec-t .v3-sec-off { display: block; }
++/* compare */
++.v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-band.v3-cmp-sec > th { background: var(--sunk); border-top: var(--hair) solid var(--ink); }
++.v3 .v3-cmp-sec .v3-cmp-tt { font-size: var(--t-l); }
++.v3 .v3-cmp-t .v3-cmp-tb tbody tr.v3-cmp-secat > td { background: var(--sunk); font-size: var(--t-s); color: var(--muted); }
++/* the sheet */
++.v3 .v3-sec-name { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s3); margin: 0 0 var(--s3); font-size: var(--t-b); font-weight: 700; }
++.v3 .v3-sec-name > span { font-size: var(--t-s); font-weight: 400; color: var(--muted); white-space: nowrap; }
++.v3 .v3-sec-time { display: grid; gap: var(--s3); }
++.v3 .v3-sec-time .v3-seg { display: flex; }
++.v3 .v3-sec-time .v3-seg > button { flex: 1; white-space: nowrap; }
++.v3 .v3-sec-cap { margin: var(--s4) 0 var(--s1); font-size: var(--t-s); color: var(--muted); }
++.v3 .v3-sec-rows { list-style: none; margin: 0; padding: 0; border-top: var(--hair) solid var(--rule); }
++.v3 .v3-sec-rows > li { display: grid; grid-template-columns: calc(var(--s7) + var(--s5)) minmax(0, 1fr) auto; align-items: center; gap: var(--s2); min-height: calc(var(--touch) + var(--s1)); border-bottom: var(--hair) solid var(--rule); }
++.v3 .v3-sec-at { font-size: var(--t-s); color: var(--muted); white-space: nowrap; }
++.v3 .v3-sec-rows label { font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
++.v3 .v3-sec-min { font-size: var(--t-s); color: var(--muted); white-space: nowrap; }
++.v3 .v3-sec-min .v3-inp { display: inline-block; width: calc(var(--s7) + var(--s2)); min-height: var(--touch); padding: 0 var(--s2); text-align: right; }
++.v3 .v3-sec-hint { margin: var(--s2) 0 0; font-size: var(--t-s); color: var(--muted); }
++.v3 .v3-sec-sum { flex: 1 1 100%; margin: 0; font-size: var(--t-s); line-height: 1.4; }
++.v3 .v3-sheet:has(.v3-sec-time) .v3-sheet-f { flex-wrap: wrap; align-items: center; }
++.v3 .v3-sec-time .v3-lab { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
++.v3 .v3-sec-next { display: grid; gap: var(--s1); padding-top: var(--s1); }
++.v3 .v3-sec-next .v3-act-check { font-weight: 700; }
++.v3 .v3-sec-sum[data-warn] { color: var(--warn); }
++@media (min-width: 600px) {
++  .v3 .v3-sheet:has(.v3-sec-time) .v3-sheet-f { border-radius: 0 0 var(--r2) var(--r2); }
++}
++/* the editor's Timing row */
++.v3 .v3-sec-pick { width: 100%; justify-content: flex-start; font-weight: 400; }
++@media (min-width: 600px) {
++  .v3 .v3-sec-sum { flex: 1 1 0; }
++}
+diff --git a/src/v3/services/fixtures/data.ts b/src/v3/services/fixtures/data.ts
+index 2bf6321e..afe927ee 100644
+--- a/src/v3/services/fixtures/data.ts
++++ b/src/v3/services/fixtures/data.ts
+@@ -165,6 +165,7 @@ export const FIXTURE_EVENT_GROUPS: ServiceGroupView[] = [
+ 
+ export const FIXTURE_TEMPLATES: TemplateView[] = [
+   { id: 901, name: 'Sunday Service', campus: 'MNL', type: 'sunday', isDefault: true, activityCount: 18, updated: '2026-12-02', canEdit: true },
++  { id: 904, name: 'Sunday with sections', campus: 'MNL', type: 'sunday', isDefault: false, activityCount: 15, updated: '2026-12-13', canEdit: true },
+   { id: 902, name: 'Youth Night', campus: 'MNL', type: 'youth', isDefault: true, activityCount: 11, updated: '2026-11-14', canEdit: true },
+   { id: 903, name: 'Sunday Service', campus: 'BNE', type: 'sunday', isDefault: true, activityCount: 16, updated: '2026-11-29', canEdit: true },
+ ];
+diff --git a/src/v3/workspace/ActivityBody.tsx b/src/v3/workspace/ActivityBody.tsx
+index 62a99fce..d04c1b71 100644
+--- a/src/v3/workspace/ActivityBody.tsx
++++ b/src/v3/workspace/ActivityBody.tsx
+@@ -3,7 +3,10 @@
+ import {
+   ArrowDownIcon,
+   ArrowUpIcon,
++  ArrowPathRoundedSquareIcon,
+   ArrowsUpDownIcon,
++  Bars3BottomLeftIcon,
++  ClockIcon,
+   DocumentDuplicateIcon,
+   EllipsisHorizontalIcon,
+   MusicalNoteIcon,
+@@ -15,6 +18,7 @@ import { RichTextContent } from '@/components/runsheet/RichTextContent';
+ import { isRichTextEmpty } from '@/lib/richText';
+ import type { PlanActivity } from '@/lib/v3/plan/types';
+ import { Button, cx, Menu } from '@/v3/ui';
++import { useSectionOps } from '@/v3/sections/ops';
+ import { matchesTeamView, type TeamView } from './model';
+ import type { WorkspaceChange, WorkspaceSong } from './types';
+ 
+@@ -24,6 +28,8 @@ export interface ActivityEditControls {
+   onAddBelow: () => void;
+   /** Old view parity (#309): a new activity just above this one. */
+   onAddAbove: () => void;
++  /** Issue 255 design mock. */
++  onSectionAbove?: () => void;
+   onMove: (direction: 'up' | 'down') => void;
+   /** Starts the reordering state with this activity selected (14.5). Absent when there is nothing to reorder. */
+   onReorder?: () => void;
+@@ -56,6 +62,7 @@ export function ActivityBody({
+   const notes = activity.teamNotes.filter((note) => !isRichTextEmpty(note.value));
+   const hasDetail = !isRichTextEmpty(activity.detail || '');
+   const title = activity.titleText || 'Untitled activity';
++  const ops = useSectionOps();
+ 
+   return (
+     <>
+@@ -110,7 +117,7 @@ export function ActivityBody({
+           </dl>
+         </div>
+       ) : null}
+-      {!hasDetail && songs.length === 0 && notes.length === 0 ? (
++      {!hasDetail && songs.length === 0 && notes.length === 0 && !activity.section ? (
+         <p className="v3-muted">No details for this activity yet.</p>
+       ) : null}
+       {edit ? (
+@@ -165,6 +172,17 @@ export function ActivityBody({
+                 disabled: edit.busy,
+                 onSelect: edit.onAddAbove,
+               },
++              ...(ops
++                ? [
++                    { id: 'section-above', label: 'Add section above', icon: <Bars3BottomLeftIcon aria-hidden="true" className="v3-ic" />, disabled: edit.busy, onSelect: edit.onSectionAbove },
++                    ...(activity.section
++                      ? [
++                          { id: 'timing', label: 'Section timing', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, disabled: edit.busy, onSelect: () => ops.timing(activity.id) },
++                          { id: 'to-activity', label: 'Convert to activity', icon: <ArrowPathRoundedSquareIcon aria-hidden="true" className="v3-ic" />, disabled: edit.busy, onSelect: () => ops.toActivity(activity.id) },
++                        ]
++                      : [{ id: 'convert', label: 'Convert to section', icon: <ArrowPathRoundedSquareIcon aria-hidden="true" className="v3-ic" />, disabled: edit.busy, onSelect: () => ops.convert(activity.id) }]),
++                  ]
++                : []),
+               {
+                 id: 'duplicate',
+                 label: 'Duplicate',
+diff --git a/src/v3/workspace/ActivityItem.tsx b/src/v3/workspace/ActivityItem.tsx
+index b52ba426..80606e27 100644
+--- a/src/v3/workspace/ActivityItem.tsx
++++ b/src/v3/workspace/ActivityItem.tsx
+@@ -42,6 +42,10 @@ function Clock({ time }: { time: string }) {
+   );
+ }
+ 
++function HeadingWrap({ on, children }: { on: boolean; children: ReactNode }) {
++  return on ? <h3 className="v3-sec-h3">{children}</h3> : <>{children}</>;
++}
++
+ /** Which side of the row is open: start = swiped right (Edit), end = swiped left (Duplicate, Delete). */
+ export type SwipeSide = 'start' | 'end';
+ 
+@@ -126,6 +130,8 @@ export interface ActivityItemProps {
+   onLongPress?: (start: DragStart, row: HTMLElement) => void;
+   headerRef?: (el: HTMLButtonElement | null) => void;
+   children?: ReactNode;
++  /** Issue 255 design mock: a section heading, with its set time and how far its rows are off it. */
++  section?: { timing: string; off: string; still: boolean };
+ }
+ 
+ interface Drag {
+@@ -175,6 +181,7 @@ export function ActivityItem(props: ActivityItemProps) {
+     onLongPress,
+     headerRef,
+     children,
++    section,
+   } = props;
+   const motion = useMotion();
+   const bodyId = useId();
+@@ -461,7 +468,7 @@ export function ActivityItem(props: ActivityItemProps) {
+   return (
+     <li
+       ref={liRef}
+-      className={cx('v3-act', 'v3-ws-item', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', reorder?.was && 'v3-act-changed')}
++      className={cx('v3-act', 'v3-ws-item', section && 'v3-sec', quiet && 'v3-act-quiet', past && 'v3-act-past', reorder && 'v3-act-condensed', reorder?.was && 'v3-act-changed')}
+       data-open={expanded && !reorder}
+       data-flip={flipKey}
+       data-swipe={open ?? undefined}
+@@ -478,9 +485,11 @@ export function ActivityItem(props: ActivityItemProps) {
+         onPointerCancel={onPointerCancel}
+         onClickCapture={onClickCapture}
+       >
++        <HeadingWrap on={Boolean(section)}>
+         <button
+           ref={headerRef}
+           type="button"
++          disabled={section?.still}
+           className="v3-act-h"
+           aria-expanded={reorder ? undefined : expanded}
+           aria-pressed={reorder ? reorder.selected : undefined}
+@@ -488,7 +497,7 @@ export function ActivityItem(props: ActivityItemProps) {
+           onClick={reorder ? reorder.onSelect : onToggle}
+           onKeyDown={reorder?.onKeyDown}
+         >
+-          <span className="v3-act-time">
++          {section ? null : <span className="v3-act-time">
+             <span className="v3-act-start">
+               <Clock time={start} />
+             </span>
+@@ -502,7 +511,7 @@ export function ActivityItem(props: ActivityItemProps) {
+                 duration
+               )}
+             </span>
+-          </span>
++          </span>}
+           <span>
+             <span className="v3-act-title">
+               {change ? <Dot /> : null}
+@@ -527,9 +536,17 @@ export function ActivityItem(props: ActivityItemProps) {
+               </span>
+             ) : null}
+           </span>
+-          {notes !== undefined && !reorder ? <span className="v3-act-notes">{notes}</span> : null}
+-          <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />
++          {section ? (
++            <span className="v3-sec-t">
++              {section.timing}
++              {section.timing && section.off ? ' · ' : null}
++              {section.off ? <span className="v3-sec-off">{section.off}</span> : null}
++            </span>
++          ) : null}
++          {notes !== undefined && !reorder && !section ? <span className="v3-act-notes">{notes}</span> : null}
++          {section?.still ? null : <ChevronDownIcon aria-hidden="true" className="v3-ic v3-chev" />}
+         </button>
++        </HeadingWrap>
+         {reorder ? (
+           <span
+             className="v3-act-grip"
+diff --git a/src/v3/workspace/ServiceWorkspace.tsx b/src/v3/workspace/ServiceWorkspace.tsx
+index 6afae7ea..8c796cb4 100644
+--- a/src/v3/workspace/ServiceWorkspace.tsx
++++ b/src/v3/workspace/ServiceWorkspace.tsx
+@@ -33,6 +33,10 @@ import { EDITING_OFF, EDITING_ON, finishEditingMessage, type PendingWork } from
+ import { phaseWord, servicePhase, type ServiceWindow } from '@/v3/live-edit/lifecycle';
+ import { ServicePicker } from '@/v3/live-edit/ServicePicker';
+ import { campusTimeLine, earlierSummary, elapsedCount } from '@/v3/live-edit/timeline';
++import { firstShift, sectionInfo, shiftText, walk, type SectionTiming } from '@/v3/sections/model';
++import { SectionOpsContext, type SectionOps } from '@/v3/sections/ops';
++import { SectionSheet } from '@/v3/sections/SectionSheet';
++import '@/v3/sections/sections.css';
+ import type { LiveService } from '@/v3/live-edit/useLiveService';
+ import { detailColumnKey } from '@/v3/sync/overlay';
+ import { useViewportFlags } from '@/v3/live-edit/useViewport';
+@@ -236,6 +240,8 @@ export interface ServiceWorkspaceProps {
+   navigate?: (href: string) => void;
+   /** The signed-in person: the first-use hint is shown once for each person (SPEC 14.8). */
+   personId?: number;
++  /** Issue 255 design mock: the section sheet open at the start. */
++  sectionStart?: { id: number; mode: 'convert' | 'timing'; with?: Parameters<typeof SectionSheet>[0]['start'] };
+ }
+ 
+ interface UndoState {
+@@ -464,7 +470,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+   const [zoom] = useState(createZoomStore);
+   const rowsRef = useRef(rows);
+   rowsRef.current = rows;
+-  const [toast, setToast] = useState<{ message: string; undo?: UndoState } | null>(null);
++  const [toast, setToast] = useState<{ message: string; undo?: UndoState; back?: () => void } | null>(null);
++  const [sectionAsk, setSectionAsk] = useState(props.sectionStart ?? null);
+   const [announcement, setAnnouncement] = useState('');
+   const viewport = useViewportFlags();
+   // Issue 330: the right column's collapse, kept on this device.
+@@ -921,6 +928,40 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+     actions?.refresh?.();
+   };
+ 
++  const addSectionAfter = async (afterItemId: number | null) => {
++    const result = await write(() => actions!.addActivity({ afterItemId, title: 'New section', durationMinutes: 0 }), 'Could not add a section.');
++    if (!result || !('itemId' in result)) return;
++    const id = result.itemId as number;
++    apply((prev) => (has(prev, id) ? prev : insertAfter(prev, afterItemId, { ...blankActivity(plan, id, 'New section', 0), section: { kind: 'none' } })));
++    pendingFocus.current = id;
++    if (renderEditor && !bulkRef.current) setEditingId(id);
++  };
++  /** Puts the rows back as they were before a section change. */
++  const sectionToast = (message: string) => {
++    const before = rowsRef.current;
++    setToast({ message, back: () => { apply(() => before); setToast(null); } });
++  };
++  const saveSection = async (id: number, mode: 'convert' | 'timing', section: SectionTiming, minutes: Map<number, number>, next?: { beforeId: number; title: string }) => {
++    const added = next ? await write(() => actions!.addActivity({ afterItemId: previousActivityId(rowsRef.current, next.beforeId), title: next.title, durationMinutes: 0 }), 'Could not convert.') : null;
++    if (next && (!added || !('itemId' in added))) return;
++    const nextId = added && 'itemId' in added ? (added.itemId as number) : 0;
++    const name = label(rowsRef.current.find((row) => row.id === id)!);
++    sectionToast(mode === 'convert' ? `"${name}" is now a section.` : `"${name}" timing saved.`);
++    apply((prev) => prev.map((row) => (row.id === id ? { ...row, durationMinutes: 0, section } : minutes.has(row.id) ? { ...row, durationMinutes: minutes.get(row.id)! } : row)).flatMap((row) => (next && row.id === next.beforeId ? [{ ...blankActivity(plan, nextId, next.title, 0), section: { kind: 'none' as const } }, row] : [row])));
++    setSectionAsk(null);
++  };
++  const sectionOps: SectionOps = {
++    convert: (id) => setSectionAsk({ id, mode: 'convert' }),
++    timing: (id) => setSectionAsk({ id, mode: 'timing' }),
++    toActivity: (id) => {
++      const name = label(rowsRef.current.find((row) => row.id === id)!);
++      const moved = shiftText(firstShift(rowsRef.current, rowsRef.current.map((row) => (row.id === id ? { ...row, section: undefined } : row)), plan.serviceStartMinutes, new Set([id])));
++      sectionToast(`"${name}" is an activity again, 0 min. ${moved}`.trim());
++      apply((prev) => prev.map((row) => (row.id === id ? { ...row, section: undefined } : row)));
++    },
++    addSection: (afterId) => void addSectionAfter(afterId),
++  };
++
+   /** Takes an activity out without asking and says nothing: an undo of an add, or a redo of a delete. Null when it did not go. */
+   const dropRow = async (id: number): Promise<UndoState | null> => {
+     const activity = rowsRef.current.find((row) => row.id === id);
+@@ -1087,7 +1128,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+     if (opener?.isConnected) opener.focus({ preventScroll: true });
+     else if (editingRowId !== undefined) rowRefs.current.get(editingRowId)?.focus({ preventScroll: true });
+   });
+-  const plannedEnd = shownRows.length > 0 ? shownRows[shownRows.length - 1].plannedEndMinutes : plan.serviceStartMinutes;
++  const plannedEnd = walk(shownRows, plan.serviceStartMinutes).plannedEnd;
+   const entitledNotes = notes;
+   const noteProps = { channelId: plan.channelId, canEdit, offline, onNotesChange: setNotes };
+   const roleProps = {
+@@ -1131,12 +1172,20 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+           >
+             Undo
+           </button>
++        ) : toast.back ? (
++          <button type="button" className="v3-ws-toast-act" onClick={toast.back}>
++            Undo
++          </button>
+         ) : undefined
+       }
+     >
+       {toast.message}
+     </Toast>
+   ) : null;
++  const sectionSheet =
++    sectionAsk && canEdit && shownRows.some((row) => row.id === sectionAsk.id) ? (
++      <SectionSheet key={sectionAsk.id + sectionAsk.mode} rows={shownRows} id={sectionAsk.id} mode={sectionAsk.mode} serviceStart={plan.serviceStartMinutes} start={sectionAsk.with} onClose={() => setSectionAsk(null)} onSave={(section, minutes, next) => void saveSection(sectionAsk.id, sectionAsk.mode, section, minutes, next)} />
++    ) : null;
+ 
+   // T21: the sub line leads with Live or Ended (a word, never colour alone). While running the
+   // date steps aside under 600 and from 900 to 1179 so campus and venue stay visible (13.2).
+@@ -1344,6 +1393,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         <ViewSelector value={viewId} onChange={changeView} />
+         <TypeControls surface="grid" />
+         {toastEl}
++        {sectionSheet}
+         {editing && renderEditor ? (
+           <aside className="v3-svc-side v3-ws-editor v3-ws-cmp-ed" aria-label="Edit activity">
+             {renderEditor(editing, () => {
+@@ -1369,11 +1419,14 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+         {changes ? <ChangeBar changes={changes} /> : null}
+         <BulkGridContext.Provider value={gridContext}>
++          <SectionOpsContext.Provider value={sectionOps}>
+           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
++          </SectionOpsContext.Provider>
+         </BulkGridContext.Provider>
+         <ViewSelector value={viewId} onChange={changeView} />
+         <TypeControls surface="grid" />
+         {toastEl}
++        {sectionSheet}
+       </div>
+     );
+   }
+@@ -1421,11 +1474,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+           </aside>
+         </div>
+         {toastEl}
++        {sectionSheet}
+       </div>
+     );
+   }
+ 
+   const renderRow = (activity: PlanActivity, index: number, past: boolean) => {
++    const heading = activity.section ? sectionInfo(shownRows, index, shift) : null;
+     const activitySongs = songs?.[activity.id] ?? [];
+     let line = collapsedLine(activity, view, activitySongs.map((song) => song.title));
+     // Elapsed activities go quiet but keep the team's note and the songs: only the detail preview is dropped.
+@@ -1476,7 +1531,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+           )
+         }
+         people={names.length > 0 ? names.join(', ') : undefined}
+-        wideSub={activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
++        section={heading ? { timing: heading.timing, off: canEdit ? heading.off : '', still: !canEdit && !activity.detail && names.length === 0 && teamsWithNotes(activity).length === 0 } : undefined}
++        wideSub={heading ? (view.id === 'all' && teamsWithNotes(activity).length > 0 ? 'Notes for ' + teamsWithNotes(activity).join(', ') : undefined) : activitySongs.length > 0 ? activitySongs.map((song) => song.title).join(' · ') : undefined}
+         notes={<NotesCell activity={activity} view={view} />}
+         sub={
+           line?.kind === 'team' ? (
+@@ -1491,7 +1547,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         expanded={open}
+         onToggle={() => toggle(activity.id)}
+         past={past}
+-        quiet={past || !isRelevant(activity, view)}
++        quiet={past || (!heading && !isRelevant(activity, view))}
+         sync={props.rowSync?.[activity.id]}
+         swipe={reorder.active ? undefined : swipeable}
+         reorder={reorder.rowReorder(activity)}
+@@ -1512,6 +1568,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+                   onEdit: renderEditor ? () => setEditingId(activity.id) : undefined,
+                   onAddBelow: () => void addAfter(activity.id),
+                   onAddAbove: () => void addAfter(previousActivityId(rows, activity.id)),
++                  onSectionAbove: () => void addSectionAfter(previousActivityId(rows, activity.id)),
+                   onMove: (direction) => void move(activity, direction),
+                   onReorder: rows.length > 1 ? () => reorder.start(activity.id) : undefined,
+                   onDuplicate: () => void duplicate(activity),
+@@ -1550,6 +1607,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+       </li>
+     ) : null;
+ 
++  // With Earlier hidden, the heading of the section now running stays above the time line.
++  const lastHeading = earlier.map((row) => Boolean(row.section)).lastIndexOf(true);
++  const currentHeading = elapsed < shownRows.length && !shownRows[elapsed].section ? lastHeading : -1;
+   const showTip = hint.tip && canEdit && !reorder.active;
+   const nowShown = Boolean(clock && live?.schedule.dateKey === clock.dateKey && shownRows.length > 0 && clock.minutes < plannedEnd);
+   // Before the service, the campus time and the first-use tip share one row above the list (Dec 2026
+@@ -1564,6 +1624,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+     ) : null;
+ 
+   return (
++    <SectionOpsContext.Provider value={canEdit ? sectionOps : null}>
+     <div className="v3-ws" data-phase={phase}>
+       {header}
+       {readingRow}
+@@ -1613,14 +1674,23 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+           <ul className="v3-ws-list" aria-label="Service flow" ref={listRef} data-reordering={reorder.active || undefined} data-dragging={reorder.dragging || undefined}>
+             {earlierHeader}
+             {hideEarlier ? null : earlier.map((activity, index) => renderRow(activity, index, true))}
++            {hideEarlier && currentHeading >= 0 ? renderRow(shownRows[currentHeading], currentHeading, false) : null}
+             {nowLine}
+             {shownRows.slice(elapsed).map((activity, index) => renderRow(activity, elapsed + index, false))}
+           </ul>
+           {canEdit && !reorder.active ? (
+             <div className="v3-ws-add">
+-              <Button icon={<PlusIcon aria-hidden="true" className="v3-ic" />} disabled={busy} onClick={addAtEnd}>
+-                Add activity
+-              </Button>
++              <Menu
++                label="Add row"
++                triggerClassName="v3-btn"
++                trigger={<><PlusIcon aria-hidden="true" className="v3-ic" />Add row</>}
++                placement="start"
++                viewportAnchored
++                items={[
++                  { id: 'activity', label: 'Activity', disabled: busy, onSelect: addAtEnd },
++                  { id: 'section', label: 'Section', disabled: busy, onSelect: () => sectionOps.addSection(lastActivityId(rows)) },
++                ]}
++              />
+             </div>
+           ) : null}
+           <p className="v3-ws-end">Planned end {globalTime ? formatFavorMinutes(plannedEnd + shift) : formatClock(plannedEnd)}</p>
+@@ -1648,7 +1718,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+       <Dialog
+         open={confirmDelete !== null}
+         onClose={() => setConfirmDelete(null)}
+-        title="Delete this activity?"
++        title={confirmDelete?.section ? 'Delete this section?' : 'Delete this activity?'}
+         footer={
+           <>
+             <Button onClick={() => setConfirmDelete(null)}>Cancel</Button>
+@@ -1657,7 +1727,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+               icon={<TrashIcon aria-hidden="true" className="v3-ic" />}
+               onClick={() => confirmDelete && void remove(confirmDelete)}
+             >
+-              Delete activity
++              {confirmDelete?.section ? 'Delete section' : 'Delete activity'}
+             </Button>
+           </>
+         }
+@@ -1665,7 +1735,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+         {confirmDelete ? (
+           <>
+             <p>
+-              <b>{label(confirmDelete)}</b>, {formatDuration(confirmDelete.durationMinutes)}.
++              <b>{label(confirmDelete)}</b>{confirmDelete.section ? '. The activities under it stay. ' + shiftText(firstShift(rows, rows.filter((row) => row.id !== confirmDelete.id), plan.serviceStartMinutes)) : `, ${formatDuration(confirmDelete.durationMinutes)}.`}
+               {rows[rows.length - 1]?.id !== confirmDelete.id && confirmDelete.durationMinutes > 0
+                 ? ` Activities after it move ${formatShift(confirmDelete.durationMinutes)} earlier.`
+                 : ''}
+@@ -1676,6 +1746,8 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
+       </Dialog>
+ 
+       {toastEl}
++        {sectionSheet}
+     </div>
++    </SectionOpsContext.Provider>
+   );
+ }
+diff --git a/src/v3/workspace/model.ts b/src/v3/workspace/model.ts
+index 608a8351..00d719ad 100644
+--- a/src/v3/workspace/model.ts
++++ b/src/v3/workspace/model.ts
+@@ -1,6 +1,6 @@
+ import { extractCellUrl, htmlToPlainText } from '@/lib/richText';
+ import { roundToMinute } from '@/lib/v3/plan/duration';
+-import { computePlannedTimes } from '@/lib/v3/plan/timeline';
++import { walk } from '@/v3/sections/model';
+ import type { PlanActivity, PlanKeyRole } from '@/lib/v3/plan/types';
+ 
+ export type TeamViewId = 'all' | 'platform' | 'band' | 'screens' | 'broadcast' | 'lighting' | 'audio';
+@@ -159,11 +159,11 @@ export function rosterLink(roles: readonly Pick<PlanKeyRole, 'state'>[]): Roster
+ 
+ /** Re-walks planned times after a local structural change (move, add, delete, restore). */
+ export function retime(activities: readonly PlanActivity[], serviceStartMinutes: number): PlanActivity[] {
+-  const times = computePlannedTimes(activities, serviceStartMinutes);
++  const { times } = walk(activities, serviceStartMinutes);
+   return activities.map((activity, index) => ({
+     ...activity,
+-    plannedStartMinutes: times[index].plannedStartMinutes,
+-    plannedEndMinutes: times[index].plannedEndMinutes,
++    plannedStartMinutes: times[index].start,
++    plannedEndMinutes: times[index].end,
+   }));
+ }
+ 
