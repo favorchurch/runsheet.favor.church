@@ -7,7 +7,12 @@ import type { TeamViewId } from '@/v3/workspace/model';
 import { PdfScreen } from '../PdfScreen';
 
 const v3 = (scene: SectionScene, view: TeamViewId) =>
-  payloadToExportModel(buildExportPayload(sectionPlan(scene, { canEdit: true }), { view, includeKeyRoles: false }));
+  payloadToExportModel(
+    buildExportPayload(sectionPlan(scene, { canEdit: true, name: 'MNL Sunday Service // December 13, 2026 // 9AM' }), {
+      view,
+      includeKeyRoles: false,
+    }),
+  );
 
 export default function SectionsPdf() {
   return (

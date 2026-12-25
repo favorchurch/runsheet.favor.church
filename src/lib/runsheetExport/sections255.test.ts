@@ -42,6 +42,7 @@ function printedRows(model: RunsheetExportModel): string[] {
   const texts = (node: React.ReactNode): string[] => {
     if (Array.isArray(node)) return node.flatMap(texts);
     if (!React.isValidElement<{ children?: React.ReactNode }>(node)) return [];
+    if (typeof node.type === 'function') return texts((node.type as (p: object) => React.ReactNode)(node.props));
     if (node.type === 'TEXT') return [textOf(node.props.children)];
     return texts(node.props.children);
   };

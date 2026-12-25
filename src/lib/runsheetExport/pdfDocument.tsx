@@ -238,6 +238,23 @@ function RosterGrid({ entries, perRow }: { entries: RunsheetExportRosterEntry[];
   );
 }
 
+/** About half a page of notes. A heading with more has to break across pages. */
+const UNBROKEN_HEADING_CHARS = 2000;
+
+/** A section heading across the table: its title and set time, then its people and notes. */
+function SectionHeading({ title, setTime, notes }: { title: string; setTime: string; notes: string }) {
+  return (
+    // Stays whole, and keeps room for the first row under it, so it is not left at the foot of a page.
+    <View wrap={notes.length > UNBROKEN_HEADING_CHARS} minPresenceAhead={30} style={styles.sectionRow}>
+      <View style={styles.sectionLine}>
+        <Text style={styles.sectionTitle}>{title}</Text>
+        {setTime ? <Text style={styles.sectionSetTime}>{setTime}</Text> : null}
+      </View>
+      {notes ? <Text style={styles.sectionNote}>{notes}</Text> : null}
+    </View>
+  );
+}
+
 interface RunsheetPdfDocumentProps {
   model: RunsheetExportModel;
 }
@@ -321,18 +338,12 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
         {/* Table Rows */}
         <View style={styles.table}>
           {model.rows.map((row, idx) => row.section ? (
-            // Kept with the first row under it, so a heading is not left alone at the foot of a page.
-            <View key={row.id || idx} minPresenceAhead={30} style={styles.sectionRow}>
-              <View wrap={false} style={styles.sectionLine}>
-                <Text style={styles.sectionTitle}>{row.activityTitle}</Text>
-                {row.section.setTime ? <Text style={styles.sectionSetTime}>{row.section.setTime}</Text> : null}
-              </View>
-              {dynamicCols.filter((col) => row.values[col.key]).map((col) => (
-                <Text key={col.key} wrap style={styles.sectionNote}>
-                  {col.name}: {row.values[col.key]}
-                </Text>
-              ))}
-            </View>
+            <SectionHeading
+              key={row.id || idx}
+              title={row.activityTitle}
+              setTime={row.section.setTime}
+              notes={dynamicCols.filter((col) => row.values[col.key]).map((col) => `${col.name}: ${row.values[col.key]}`).join('  ·  ')}
+            />
           ) : (
             <View key={row.id || idx} wrap style={styles.tableRow}>
               <Text wrap style={[styles.tableCell, { width: startWidth }]}>
