@@ -18,6 +18,7 @@ import type { WorkspaceActions } from '@/v3/workspace/types';
 import type { PendingWork } from '../finishMessage';
 import { serviceWindow, type ServiceSchedule } from '../lifecycle';
 import { useLiveService } from '../useLiveService';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 // Async waits get headroom for a loaded machine; the default 1s flaked under heavy parallel load.
 configure({ asyncUtilTimeout: 5000 });
@@ -102,7 +103,7 @@ function Harness({
       onPickService={onPick ?? (() => undefined)}
       layout={layout}
       onLayoutChange={setLayout}
-      renderBulk={() => <table aria-label="Table grid" />}
+      renderBulk={() => <StubGrid><table aria-label="Table grid" /></StubGrid>}
       renderEditor={(activity, close) => (
         <div>
           <p>Editing {activity.titleText}</p>

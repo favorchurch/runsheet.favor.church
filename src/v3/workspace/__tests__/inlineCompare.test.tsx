@@ -9,6 +9,7 @@ import { useCompareSet } from '@/v3/actions/useCompareSet';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -31,7 +32,7 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
     <Workspace
       plan={plan}
       actions={canEdit ? fixtureActions(plan) : undefined}
-      renderBulk={() => <p>grid</p>}
+      renderBulk={() => <StubGrid />}
       onLayoutChange={onLayoutChange}
       layout="timeline"
       {...over}

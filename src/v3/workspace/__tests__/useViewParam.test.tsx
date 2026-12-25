@@ -9,6 +9,7 @@ import { compareLabel, compareService, useCompareSet } from '@/v3/actions/useCom
 import type { ServiceActionsApi } from '@/v3/actions/types';
 import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type WorkspaceLayout } from '../ServiceWorkspace';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 /**
  * The bar shows Finish editing only in its live-edit state, which the workspace does not ask for, so a test
@@ -40,7 +41,7 @@ function Workspace({ canEdit = true, initialLayout = 'timeline', api = fixtureSe
       offline={false}
       plan={plan}
       actions={canEdit ? fixtureActions(plan) : undefined}
-      renderBulk={() => <p>grid</p>}
+      renderBulk={() => <StubGrid />}
       layout={layout}
       onLayoutChange={setLayout}
       compare={compare}

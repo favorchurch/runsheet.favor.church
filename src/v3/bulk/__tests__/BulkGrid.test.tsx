@@ -269,9 +269,10 @@ describe('shared formatting tools (issues 322 and 351)', () => {
     for (const name of ['Bold', 'Italic', 'Underline', 'Strikethrough', 'Text colour', 'Highlight', 'Bulleted list', 'Numbered list', 'Align left', 'Align centre', 'Align right', 'Clear formatting']) {
       expect(within(formatBar()!).getByRole('button', { name })).toHaveAttribute('aria-disabled', 'false');
     }
-    // The tools are in the workspace bar, never in the table's own frame.
-    expect(formatBar()!.closest('.v3-wsbar')).not.toBeNull();
-    expect(frame().contains(formatBar())).toBe(false);
+    // The tools are in the header's workspace bar, never in the table. The header is inside the frame (issue 520).
+    expect(formatBar()!.closest('.v3-ws-top .v3-wsbar')).not.toBeNull();
+    expect(frame().querySelector('.v3-bk-lead-head')!.contains(formatBar())).toBe(true);
+    expect(grid().contains(formatBar())).toBe(false);
     expect(within(grid()).queryByRole('toolbar')).toBeNull();
   });
 

@@ -534,6 +534,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const toggleRef = useRef<HTMLButtonElement>(null);
   const readingToggleRef = useRef<HTMLButtonElement>(null);
   const focusToggle = useRef(false);
+  const focusView = useRef<WorkspaceLayout | null>(null);
   const nowRef = useRef<HTMLLIElement>(null);
   const earlierRef = useRef<HTMLLIElement>(null);
   const timelineY = useRef(0);
@@ -897,8 +898,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     // A compare an address named is still waiting for the service list: choosing a layout cancels it (issue 336).
     cancelRestore();
     if (compare?.settling) compare.clear();
+    // Issue 520: the Table view draws the header inside the table's scroller, so a change of view mounts it anew.
+    // A view button that had the focus gets it back, on the header then on screen.
+    if (document.activeElement?.closest('.v3-wsbar-lay')) focusView.current = next;
     props.onLayoutChange?.(next);
   };
+  useLayoutEffect(() => {
+    if (focusView.current !== (bulk ? 'bulk' : 'timeline')) return;
+    focusView.current = null;
+    headerRef.current?.querySelector<HTMLElement>('.v3-wsbar-li[aria-pressed="true"]')?.focus({ preventScroll: true });
+  });
 
   // T21: Edit is one tap with no dialog; the timeline keeps its shape and the reader's place, and
   // focus stays on the same spot, now Finish editing.
@@ -1536,13 +1545,20 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
   // #305: a viewer on an empty runsheet gets the empty state below, not an empty table.
   if (bulk && props.renderBulk && !(viewer && rows.length === 0)) {
+    const lead = {
+      header,
+      below: (
+        <>
+          <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
+          {changes ? <ChangeBar changes={changes} /> : null}
+        </>
+      ),
+    };
     return (
       <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
-        {header}
-        <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
-        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
-        {changes ? <ChangeBar changes={changes} /> : null}
-        <BulkGridContext.Provider value={gridContext}>
+        {/* Issue 520: the grid draws the header, Key roles and the unseen-change bar (T12) inside its own scroller,
+            above the table, so they scroll away with it. */}
+        <BulkGridContext.Provider value={{ ...gridContext, lead }}>
           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
         </BulkGridContext.Provider>
         <ViewSelector value={viewId} onChange={changeView} />

@@ -133,6 +133,9 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * both ways inside its own frame, so the app never scrolls sideways. Column headers and Activity stay
  * put; a position bar, "Show more columns" and a soft edge say more columns are to the right.
  *
+ * Issue 520: the frame is the page's one scroller. The header, Key roles and the change bar come before the
+ * table inside it, so they leave on a scroll down and keep their place sideways.
+ *
  * Issue 351, selecting and editing: a click or tap selects a cell (a 2px outline, no tools). Double-click,
  * double-tap, F2 or typing opens it in place, with its text kept and typing going on the end. Selection
  * and editing are two states: the keys of a selected cell move the selection, the keys of an open cell
@@ -144,7 +147,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, offline, history, setTools, zoom } = useBulkGridContext();
+  const { view, now, offline, history, setTools, zoom, lead } = useBulkGridContext();
   // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
   const [ownZoom] = useState(createZoomStore);
   const zoomStore = zoom ?? ownZoom;
@@ -381,6 +384,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     frame.toggleAttribute('data-scrolled', state.scrolled);
     frame.toggleAttribute('data-end', state.end);
     frame.toggleAttribute('data-fits', state.fits);
+    // Issue 520: what keeps its place sideways is as wide as the frame shows; the edge shade starts under the headings.
+    if (wrap.clientWidth) frame.style.setProperty('--v3-bk-cw', wrap.clientWidth + 'px');
+    const heading = tableRef.current?.querySelector('thead th');
+    if (heading) frame.style.setProperty('--v3-bk-head', Math.max(0, heading.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top) + 'px');
     if (thumbRef.current) {
       thumbRef.current.style.left = state.thumbLeft + '%';
       thumbRef.current.style.width = state.thumbWidth + '%';
@@ -391,7 +398,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     syncScroll();
     window.addEventListener('resize', syncScroll);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncScroll) : null;
-    if (observer && wrapRef.current) observer.observe(wrapRef.current);
+    const wrap = wrapRef.current;
+    // Its children too: Key roles opening above the table moves the headings down.
+    if (observer && wrap) for (const el of [wrap, ...wrap.children]) observer.observe(el);
     return () => {
       window.removeEventListener('resize', syncScroll);
       observer?.disconnect();
@@ -1229,9 +1238,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   return (
     <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
-      <div className="v3-bk-pos" aria-hidden="true">
-        <i ref={thumbRef} />
-      </div>
       <div className="v3-bk-box">
         <div
           className="v3-bk-wrap"
@@ -1241,6 +1247,20 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           aria-label={'Table view. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
           onScroll={syncScroll}
         >
+          {lead ? (
+            <>
+              <div className="v3-bk-lead v3-bk-lead-head">{lead.header}</div>
+              <div className="v3-bk-lead">{lead.below}</div>
+            </>
+          ) : null}
+          <div className="v3-bk-top">
+            <div className="v3-bk-pos" aria-hidden="true">
+              <i ref={thumbRef} />
+            </div>
+            <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
+              <ChevronRightIcon aria-hidden="true" className="v3-ic" />
+            </button>
+          </div>
           <table
             className="v3-bk-grid"
             ref={tableRef}
@@ -1294,9 +1314,6 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             )}
           </div>
         </div>
-        <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
-          <ChevronRightIcon aria-hidden="true" className="v3-ic" />
-        </button>
       </div>
       {keyboard && selColumn && selActivity ? (
         <CellBar

@@ -15,6 +15,11 @@ const OVERLAY = '.v3-scrim, .v3-sheet, .v3-toast, .v3-update, .v3-pop, [role="di
 const isOverlay = (el: Element) => el.matches(OVERLAY);
 /** The page bar, the offline strip and the workspace bars. The read-first row under 900 is ReadingRow (.v3-ws-reading). */
 const BAR = 'header, .v3-offline-strip, .v3-off-strip, .v3-wsbar, .v3-ws-reading';
+/**
+ * The boxes around the Table view's scroller (issue 520). Its header scrolls with the table, inside them, so they
+ * are looked through: what they hold fades, the header and the strip do not.
+ */
+const GRID_FRAME = '.v3-bk, .v3-bk-box, .v3-bk-wrap, .v3-bk-lead';
 const isBar = (el: Element) => el.matches(BAR);
 /** A page, or a loading state standing in for one: not a bar, not an overlay. */
 const isPage = (node: Node): node is Element => node instanceof Element && !SKIPPED_TAGS.has(node.tagName) && !isBar(node) && !isOverlay(node);
@@ -25,6 +30,12 @@ const MOTION_WRAPPER = '[data-motion]';
 const OFFLINE_PAGE = '.v3-off-page';
 /** The offline workspace's wrapper (see OfflineWorkspace): strips, sheets and toasts sit beside the workspace in it. */
 const OFFLINE_WRAPPER = '.v3-off-ws';
+
+/** What fades under a workspace root: everything but its bars. */
+function workspaceBody(el: Element): Element[] {
+  if (isBar(el)) return [];
+  return el.matches(GRID_FRAME) ? Array.from(el.children).flatMap(workspaceBody) : [el];
+}
 
 /**
  * The elements of a page that fade through on navigation (SPEC 14.3 C2). The page bar, the workspace
@@ -38,7 +49,7 @@ function pageBodyElements(added: Element): Element[] {
     return Array.from(added.children).filter((child) => child.matches(MOTION_WRAPPER)).flatMap(pageBodyElements).filter(isPage);
   }
   if (added.matches(MOTION_WRAPPER)) return Array.from(added.children).flatMap(pageBodyElements);
-  if (added.classList.contains('v3-ws')) return Array.from(added.children).filter((child) => !isBar(child));
+  if (added.classList.contains('v3-ws')) return Array.from(added.children).flatMap(workspaceBody);
   return [added];
 }
 

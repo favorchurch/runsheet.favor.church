@@ -9,6 +9,7 @@ import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, f
 import { globalViewerTime } from '../globalTime';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 // Under a loaded machine a save, then its toast, can take past the 1 s default; Undo stays up for 10 s.
 configure({ asyncUtilTimeout: 4000 });
@@ -59,7 +60,7 @@ async function openActivityMenu(title: string) {
 
 describe('read-only table for view-only people (#305)', () => {
   it('asks any grid it is given to render read-only for a viewer, and editable for an editor', () => {
-    const renderBulk = jest.fn(() => <p>grid</p>);
+    const renderBulk = jest.fn(() => <StubGrid />);
     const { unmount } = setup({ plan: fixturePlan({ canEdit: false }), layout: 'bulk', renderBulk, onLayoutChange: jest.fn() });
     expect(screen.getByText('grid')).toBeInTheDocument();
     expect(renderBulk).toHaveBeenLastCalledWith(expect.any(Array), expect.objectContaining({ readOnly: true }));
@@ -878,7 +879,7 @@ describe('change awareness (T12)', () => {
   it('announces no editing in bulk edit, where the editor is hidden', () => {
     const onEditingChange = jest.fn();
     const renderEditor = () => <p>Editor</p>;
-    setup({ renderEditor, onEditingChange, initialEditingId: ACT.mc2, layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    setup({ renderEditor, onEditingChange, initialEditingId: ACT.mc2, layout: 'bulk', renderBulk: () => <StubGrid><p>Grid</p></StubGrid> });
     expect(onEditingChange).toHaveBeenLastCalledWith(null);
     expect(onEditingChange).not.toHaveBeenCalledWith(ACT.mc2);
   });
@@ -894,7 +895,7 @@ describe('change awareness (T12)', () => {
   });
 
   it('keeps the unseen-change bar above the bulk grid', () => {
-    setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <p>Grid</p> });
+    setup({ changes: fixtureChanges(), layout: 'bulk', renderBulk: () => <StubGrid><p>Grid</p></StubGrid> });
     expect(screen.getByText('Grid')).toBeInTheDocument();
     expect(screen.getByText(/changes? since you last opened/)).toBeInTheDocument();
   });
@@ -971,9 +972,11 @@ describe('editing props', () => {
 
   it('renders bulk edit under the same header in place of the timeline, with Add activity', async () => {
     const renderBulk = jest.fn((rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
-      <button type="button" onClick={controls.addActivity}>
-        Grid of {rows.length}
-      </button>
+      <StubGrid>
+        <button type="button" onClick={controls.addActivity}>
+          Grid of {rows.length}
+        </button>
+      </StubGrid>
     ));
     const { actions } = setup({ layout: 'bulk', renderBulk });
     expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('Sunday Service');
@@ -985,9 +988,11 @@ describe('editing props', () => {
 
   it('seeds the first row when bulk edit adds an activity to an empty runsheet', async () => {
     const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
-      <button type="button" onClick={controls.addActivity}>
-        Grid of {rows.length}
-      </button>
+      <StubGrid>
+        <button type="button" onClick={controls.addActivity}>
+          Grid of {rows.length}
+        </button>
+      </StubGrid>
     );
     const { actions } = setup({ plan: fixturePlan({ canEdit: true, empty: true }), layout: 'bulk', renderBulk });
     // Bulk edit stays in the grid on an empty runsheet; the timeline empty state is not shown.
@@ -999,9 +1004,11 @@ describe('editing props', () => {
 
   it('does not open the side editor for a row added from bulk edit, even after switching to the timeline', async () => {
     const renderBulk = (rows: ServicePlan['activities'], controls: { addActivity: () => void; busy: boolean }) => (
-      <button type="button" onClick={controls.addActivity}>
-        Grid of {rows.length}
-      </button>
+      <StubGrid>
+        <button type="button" onClick={controls.addActivity}>
+          Grid of {rows.length}
+        </button>
+      </StubGrid>
     );
     const renderEditor = (activity: ServicePlan['activities'][number]) => <p>Editing {activity.titleText}</p>;
     const { actions, plan, rerender } = setup({ layout: 'bulk', renderBulk, renderEditor });

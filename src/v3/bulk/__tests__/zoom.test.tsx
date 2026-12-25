@@ -301,7 +301,9 @@ describe('Z2 the header row stays pinned at every scale', () => {
   };
 
   it('is sticky at the top of the frame, and the zoom is on the table that holds it, not on the header', () => {
-    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;\s*top: 0;/);
+    // Issue 520: the position bar is at the top of the frame and the headings stick right under it.
+    expect(css).toMatch(/\.v3 \.v3-bk-top \{\s*top: 0;[^}]*height: var\(--v3-bk-pos-h\);/);
+    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;\s*top: var\(--v3-bk-pos-h\);/);
     render(<Harness />);
     zoomAll(-25);
     expect(scale()).toBe(2);
@@ -444,9 +446,9 @@ describe('Z4 Pin Activity reads where Activity really is', () => {
     wrap().scrollLeft = 2000;
     fireEvent.scroll(wrap());
     expect(pinPill()).toBeInTheDocument();
-    const layout = screen.getByRole('group', { name: 'View' });
-    fireEvent.click(within(layout).getByRole('button', { name: 'Cards' }));
-    fireEvent.click(within(layout).getByRole('button', { name: 'Table' }));
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
     // A new frame starts at the left: Activity is in view.
     expect(table()).toHaveAttribute('data-free');
     expect(pinPill()).not.toBeInTheDocument();
@@ -575,12 +577,12 @@ describe('Z6 zoom and the pin last for the visit and reset on leaving the runshe
     render(<Harness />);
     wheel(-20);
     fireEvent.click(toggle());
-    const layout = screen.getByRole('group', { name: 'View' });
-    fireEvent.click(within(layout).getByRole('button', { name: 'Cards' }));
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
     expect(screen.queryByRole('table', { name: 'Table grid' })).not.toBeInTheDocument();
     // The pill is the table's: nothing of it is left in the bar over the Timeline.
     expect(zoomPill()).not.toBeInTheDocument();
-    fireEvent.click(within(layout).getByRole('button', { name: 'Table' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
     expect(scale()).toBeCloseTo(Math.exp(0.2), 6);
     expect(zoomPill()).toBeInTheDocument();
     expect(table()).toHaveAttribute('data-free');

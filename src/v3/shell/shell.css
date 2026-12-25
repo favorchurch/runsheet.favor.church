@@ -433,15 +433,21 @@
 .v3 .v3-main > [data-motion] > .v3-ws > [data-fade],
 .v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
 .v3 .v3-main > .v3-off-page > [data-fade],
-.v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
+.v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+.v3 .v3-main .v3-bk [data-fade] {
   animation: v3-body-in var(--nav-in) var(--m-effects) var(--nav-in-delay) backwards;
 }
 .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update),
-.v3 .v3-main[data-leaving] > .v3-ws > :not(header),
-.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
-.v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+.v3 .v3-main[data-leaving] > .v3-ws > :not(header, .v3-bk),
+.v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading),
+.v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
 .v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
-.v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
+.v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+/* The Table view (issue 520): the header and the strip are inside .v3-bk with the table, so it is faded by its parts. */
+.v3 .v3-main[data-leaving] .v3-bk-lead > :not(header),
+.v3 .v3-main[data-leaving] .v3-bk-top,
+.v3 .v3-main[data-leaving] .v3-bk-grid,
+.v3 .v3-main[data-leaving] .v3-bk-foot {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
 
@@ -456,15 +462,20 @@
   .v3 .v3-main > [data-motion] > .v3-ws > [data-fade],
   .v3 .v3-main > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
   .v3 .v3-main > .v3-off-page > [data-fade],
-  .v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade] {
+  .v3 .v3-main > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > [data-fade],
+  .v3 .v3-main .v3-bk [data-fade] {
     animation: v3-body-in 100ms linear !important;
   }
   .v3 .v3-main[data-leaving] > :not(header, .v3-offline-strip, .v3-ws, .v3-off-ws, .v3-off-page, .v3-update),
-  .v3 .v3-main[data-leaving] > .v3-ws > :not(header),
-  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading),
-  .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+  .v3 .v3-main[data-leaving] > .v3-ws > :not(header, .v3-bk),
+  .v3 .v3-main[data-leaving] > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading),
+  .v3 .v3-main[data-leaving] > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
   .v3 .v3-main[data-leaving] > .v3-off-page > :not(header, [role='status'], .v3-off-ws),
-  .v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]) {
+  .v3 .v3-main[data-leaving] > .v3-off-page > .v3-off-ws > [data-motion] > .v3-ws > :not(header, .v3-bk, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast, .v3-pop, [role='dialog'], [role='alertdialog'], [inert]),
+  .v3 .v3-main[data-leaving] .v3-bk-lead > :not(header),
+  .v3 .v3-main[data-leaving] .v3-bk-top,
+  .v3 .v3-main[data-leaving] .v3-bk-grid,
+  .v3 .v3-main[data-leaving] .v3-bk-foot {
     animation: v3-body-out 100ms linear forwards !important;
   }
 }

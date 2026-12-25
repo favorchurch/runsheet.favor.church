@@ -21,16 +21,13 @@
   min-width: 0;
   overflow: hidden;
 }
-.v3 .v3-ws-bulk > .v3-ws-top {
-  flex: none;
-}
 .v3 .v3-ws-bulk:has(.v3-bk[data-kb]) {
   height: calc(100dvh - var(--v3-kb-h));
 }
-/* With the keyboard up the tab bar and the View button step aside; on a short screen the header too. */
+/* With the keyboard up the tab bar and the View button step aside. The header and Key roles stay where they
+   are, inside the scroller (issue 520): hiding them would move the table by their height. */
 .v3 .v3-shell:has(.v3-bk[data-kb]) .v3-tabbar,
-.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .v3-ws-fab,
-.v3 .v3-ws-bulk[data-landscape]:has(.v3-bk[data-kb]) > .v3-ws-top {
+.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) .v3-ws-fab {
   display: none;
 }
 
@@ -47,10 +44,41 @@
   --v3-bk-lighting: calc(var(--s7) * 3 + var(--s6) + var(--s1));
   --v3-bk-audio: calc(var(--s7) * 4 + var(--s2));
   --v3-bk-team: calc(var(--s7) * 4 + var(--s2));
+  /* the position bar's height, which the column headings stick under */
+  --v3-bk-pos-h: var(--s2);
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
+}
+
+/* ---------- one scroll (issue 520): the blocks above the table and the position bar are inside the scroller ---------- */
+/* Sideways they keep their place, as wide as the frame shows. */
+.v3 .v3-bk-lead,
+.v3 .v3-bk-top {
+  position: sticky;
+  left: 0;
+  flex: none;
+  width: var(--v3-bk-cw, 100%);
+}
+.v3 .v3-bk-lead {
+  background: var(--bg);
+}
+/* The header keeps the layer it had as the page's header, over the table's own sticky parts and the bar. While a
+   menu or a dialog of its is open it lies over the app's bars and buttons too. */
+.v3 .v3-bk-lead-head {
+  z-index: var(--z-fab);
+}
+.v3 .v3-bk-lead-head:has(.v3-pop, [role='dialog']) {
+  z-index: var(--z-pop);
+}
+.v3 .v3-bk-lead > .v3-ws-top {
+  position: relative;
+}
+.v3 .v3-bk-top {
+  top: 0;
+  z-index: 4;
+  height: var(--v3-bk-pos-h);
 }
 
 /* position bar: where the screen is across the columns */
@@ -68,6 +96,9 @@
   min-width: var(--s5);
   background: var(--ink);
   border-radius: 2px;
+}
+.v3 .v3-bk[data-fits] {
+  --v3-bk-pos-h: 1px;
 }
 .v3 .v3-bk[data-fits] .v3-bk-pos {
   height: 1px;
@@ -91,6 +122,8 @@
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-x pan-y;
+  /* What changes above the table is answered by the grid, never by the browser's own anchoring (issue 520). */
+  overflow-anchor: none;
 }
 .v3 .v3-bk-wrap:focus {
   outline: none;
@@ -99,7 +132,8 @@
 .v3 .v3-bk-box::after {
   content: '';
   position: absolute;
-  top: var(--touch);
+  /* below the headings, wherever they are (the grid measures them) */
+  top: var(--v3-bk-head, var(--touch));
   right: 0;
   bottom: 0;
   width: calc(var(--s3) + var(--v3-bk-nudge));
@@ -109,7 +143,8 @@
 }
 .v3 .v3-bk-more {
   position: absolute;
-  top: 0;
+  /* on the heading row, under the position bar, and rides with it */
+  top: 100%;
   right: 0;
   z-index: 4;
   width: var(--touch);
@@ -158,7 +193,7 @@
 
 .v3 .v3-bk-grid thead th {
   position: sticky;
-  top: 0;
+  top: var(--v3-bk-pos-h);
   z-index: 2;
   height: var(--touch);
   background: var(--sunk);

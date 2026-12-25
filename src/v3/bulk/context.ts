@@ -1,6 +1,6 @@
 'use client';
 
-import { createContext, useContext } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import type { TeamViewId } from '@/v3/workspace/model';
 import { createTableHistory, type BulkTools, type TableHistory } from './history';
 import type { ZoomStore } from './zoom/zoomStore';
@@ -22,6 +22,11 @@ export interface BulkGridContextValue {
   setTools: (tools: BulkTools | null) => void;
   /** The visit's zoom and Activity pin (Z6); a grid without one keeps its own. */
   zoom?: ZoomStore;
+  /**
+   * Issue 520: the page's blocks above the table, which the grid draws at the start of its own scroller, so they
+   * scroll away with it: the service header, then Key roles and the change bar.
+   */
+  lead?: { header: ReactNode; below: ReactNode };
 }
 
 export const BulkGridContext = createContext<BulkGridContextValue>({

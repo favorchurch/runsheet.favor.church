@@ -11,6 +11,7 @@ import { isRoleFilled, noteLine, notesColumnLabel, teamView, teamsWithNotes } fr
 import { SIDE_PREF_BOOT, SIDE_PREF_KEY } from '../sidePreference';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import { WorkspaceSkeleton } from '../states';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 /* Issue 330 (Gold Stamped Rev 1): the right column's persisted collapse, the wide row's notes column and
    column names, and the loading skeleton's shape. Layout itself (which row form shows) is CSS: see
@@ -28,7 +29,7 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, plan: ServicePlan = fi
     <Workspace
       plan={plan}
       actions={plan.canEdit ? fixtureActions(plan) : undefined}
-      renderBulk={() => <p>grid</p>}
+      renderBulk={() => <StubGrid />}
       onLayoutChange={() => undefined}
       layout="timeline"
       {...over}

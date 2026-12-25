@@ -17,8 +17,6 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
    rows, Add activity, planned end) and all of Bulk edit (formatting bar, grid header and body, footer), not
    only the rows and the table body, so no text there keeps a fixed size. */
 .v3 .v3-ws-tl,
-.v3 .v3-ws-bulk > .v3-chg-bar,
-.v3 .v3-ws-bulk > .v3-kr,
 .v3 .v3-bk,
 .v3 .v3-ws-list,
 .v3 .v3-bk-grid tbody,
@@ -31,6 +29,18 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
   --t-b: calc(var(--tc-b) * var(--tc, 1));
   --t-l: calc(var(--tc-l) * var(--tc, 1));
   --t-xl: calc(var(--tc-xl) * var(--tc, 1));
+}
+/* Issue 520: the service header is drawn inside Bulk edit's scroller. It keeps the fixed steps at every Runsheet
+   text size, as everywhere else. */
+.v3 .v3-bk .v3-ws-top {
+  --t-2xs: var(--tc-2xs);
+  --t-badge: var(--tc-badge);
+  --t-xs: var(--tc-xs);
+  --t-s: var(--tc-s);
+  --t-m: var(--tc-m);
+  --t-b: var(--tc-b);
+  --t-l: var(--tc-l);
+  --t-xl: var(--tc-xl);
 }
 .v3 .v3-ws-list,
 .v3 .v3-bk-grid tbody,
