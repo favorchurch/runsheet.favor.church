@@ -301,6 +301,7 @@ describe('V3 store change log and version history server actions', () => {
       expect(historyRes.available).toBe(true);
       expect(historyRes.currentRevision).toBe(2);
       expect(historyRes.snapshots?.map((s) => s.revision)).toEqual([2, 1]);
+      expect(historyRes.snapshots?.every((s) => Object.keys(s.snapshot).length > 0)).toBe(true);
     });
   });
 

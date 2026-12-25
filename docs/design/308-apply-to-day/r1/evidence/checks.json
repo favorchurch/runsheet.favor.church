@@ -1,0 +1,223 @@
+{
+ "base": "http://127.0.0.1:8308",
+ "at": "2026-12-22T06:21:07.473Z",
+ "total": 47,
+ "failed": 0,
+ "checks": [
+  {
+   "label": "No line before anything is saved",
+   "pass": true
+  },
+  {
+   "label": "A saved duration shows the line",
+   "pass": true
+  },
+  {
+   "label": "One change is worded in the singular",
+   "pass": true,
+   "note": "Apply this change to the 2 other services today? Review"
+  },
+  {
+   "label": "The table moves down by the line only",
+   "pass": true,
+   "note": "45"
+  },
+  {
+   "label": "A second save joins the same line",
+   "pass": true,
+   "note": "Apply these changes to the 2 other services today? Review"
+  },
+  {
+   "label": "Sheet lists the edit and the rename",
+   "pass": true,
+   "note": "Apply to other services Services 11AM 4PM Changes Fast Songs Duration 15 min → 20 min Rename MC2 to MC2 and Offering Apply 2 changes to 2 services"
+  },
+  {
+   "label": "Every box is ticked",
+   "pass": true
+  },
+  {
+   "label": "Focus moves into the sheet",
+   "pass": true
+  },
+  {
+   "label": "Escape closes the sheet, keeps the line, returns focus to Review",
+   "pass": true,
+   "note": "v3-ap-rev"
+  },
+  {
+   "label": "Back closes the sheet and stays on the runsheet",
+   "pass": true
+  },
+  {
+   "label": "Putting a value back takes it off the list",
+   "pass": true,
+   "note": "Apply to other services Services 11AM 4PM Changes Rename MC2 to MC2 and Offering Apply 1 change to 2 services"
+  },
+  {
+   "label": "Unticking a service changes the button",
+   "pass": true,
+   "note": "Apply to other services Services 11AM 4PM Changes Rename MC2 to MC2 and Offering Apply 1 change to 1 service"
+  },
+  {
+   "label": "Applying shows a busy button",
+   "pass": true
+  },
+  {
+   "label": "After applying: sheet and line gone, toast names the service",
+   "pass": true
+  },
+  {
+   "label": "The next save offers again",
+   "pass": true
+  },
+  {
+   "label": "Dismiss removes the line",
+   "pass": true
+  },
+  {
+   "label": "A dismissed change is not offered twice, only the new save",
+   "pass": true,
+   "note": "Apply to other services Services 11AM 4PM Changes MC1 Duration 3 min → 6 min Apply 1 change to 2 services"
+  },
+  {
+   "label": "No page errors in Bulk edit",
+   "pass": true,
+   "note": ""
+  },
+  {
+   "label": "A delete in the Timeline shows the line",
+   "pass": true
+  },
+  {
+   "label": "The sheet lists the delete",
+   "pass": true,
+   "note": "Apply to other services Services 11AM 4PM Changes Delete Just A Minute Apply 1 change to 2 services"
+  },
+  {
+   "label": "Undoing the delete removes the line",
+   "pass": true
+  },
+  {
+   "label": "Part failure shows only what is left",
+   "pass": true,
+   "note": "Apply to other services Everything else was applied. 1 change is left. Services 4PM Changes Fast Songs Lighting High energy looks, haze on → Slow build, haze on 4PM has “Blue wash, no haze”. It will be replaced. Paolo Reyes is editing this in 4PM. Not applied. Try again"
+  },
+  {
+   "label": "Closing after a part failure keeps the change on offer",
+   "pass": true,
+   "note": "Apply this change to the 4PM service today? Review"
+  },
+  {
+   "label": "Try again finishes it",
+   "pass": true
+  },
+  {
+   "label": "No line: view-only person",
+   "pass": true
+  },
+  {
+   "label": "No line: offline",
+   "pass": true
+  },
+  {
+   "label": "No line: dismissed",
+   "pass": true
+  },
+  {
+   "label": "Nothing ticked: Apply is disabled",
+   "pass": true
+  },
+  {
+   "label": "Try again after a read error shows the list",
+   "pass": true
+  },
+  {
+   "label": "phone: one 44px line, no sideways scroll",
+   "pass": true,
+   "note": "{\"over\":0,\"h\":45,\"rw\":57.484375,\"rh\":44,\"xw\":44,\"xh\":44}"
+  },
+  {
+   "label": "phone: Review and Dismiss are at least 44px",
+   "pass": true,
+   "note": "{\"over\":0,\"h\":45,\"rw\":57.484375,\"rh\":44,\"xw\":44,\"xh\":44}"
+  },
+  {
+   "label": "phone: the line stays with the header while scrolling and nothing sticks under it",
+   "pass": true,
+   "note": "{\"top\":127,\"bottom\":172,\"hd\":[],\"y\":500}"
+  },
+  {
+   "label": "phone: line contrast is at least 4.5:1",
+   "pass": true,
+   "note": "{\"text\":9.96,\"review\":7.21,\"x\":5.42}"
+  },
+  {
+   "label": "phone: sheet text contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.76"
+  },
+  {
+   "label": "phone: a long list scrolls inside the sheet and the button stays in view",
+   "pass": true
+  },
+  {
+   "label": "tablet: one 44px line, no sideways scroll",
+   "pass": true,
+   "note": "{\"over\":0,\"h\":45,\"rw\":57.484375,\"rh\":44,\"xw\":44,\"xh\":44}"
+  },
+  {
+   "label": "tablet: Review and Dismiss are at least 44px",
+   "pass": true,
+   "note": "{\"over\":0,\"h\":45,\"rw\":57.484375,\"rh\":44,\"xw\":44,\"xh\":44}"
+  },
+  {
+   "label": "tablet: the line stays with the header while scrolling and nothing sticks under it",
+   "pass": true,
+   "note": "{\"top\":127,\"bottom\":172,\"hd\":[],\"y\":422}"
+  },
+  {
+   "label": "tablet: line contrast is at least 4.5:1",
+   "pass": true,
+   "note": "{\"text\":9.96,\"review\":7.21,\"x\":5.42}"
+  },
+  {
+   "label": "tablet: sheet text contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.76"
+  },
+  {
+   "label": "tablet: a long list scrolls inside the sheet and the button stays in view",
+   "pass": true
+  },
+  {
+   "label": "desktop: one 44px line, no sideways scroll",
+   "pass": true,
+   "note": "{\"over\":0,\"h\":45,\"rw\":57.484375,\"rh\":44,\"xw\":44,\"xh\":44}"
+  },
+  {
+   "label": "desktop: Review and Dismiss are at least 44px",
+   "pass": true,
+   "note": "{\"over\":0,\"h\":45,\"rw\":57.484375,\"rh\":44,\"xw\":44,\"xh\":44}"
+  },
+  {
+   "label": "desktop: the line stays with the header while scrolling and nothing sticks under it",
+   "pass": true,
+   "note": "{\"top\":108,\"bottom\":153,\"hd\":[[\"v3-ws-cols\",153],[\"v3-svc-side v3-ws-side\",153]],\"y\":418}"
+  },
+  {
+   "label": "desktop: line contrast is at least 4.5:1",
+   "pass": true,
+   "note": "{\"text\":13.89,\"review\":5.41,\"x\":6.05}"
+  },
+  {
+   "label": "desktop: sheet text contrast is at least 4.5:1",
+   "pass": true,
+   "note": "5.76"
+  },
+  {
+   "label": "desktop: a long list scrolls inside the sheet and the button stays in view",
+   "pass": true
+  }
+ ]
+}

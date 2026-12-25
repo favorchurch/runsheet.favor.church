@@ -1498,10 +1498,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 @media (min-width: 900px) {
   .v3 .v3-ws {
     /* the header's height, for what sticks under it: two bars and the ink rule, or one when there is no second */
-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair));
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-bar2-h) + var(--ws-hair) + var(--ws-apply));
   }
   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar)) {
-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply));
   }
   .v3 .v3-ws-top {
     --cmp-chip-bar-h: var(--ws-chip-h);
@@ -1531,7 +1531,7 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
     height: var(--ws-bar1-h);
   }
   .v3 .v3-ws:not(:has(> .v3-ws-top .v3-wsbar:not([data-only-details]))) {
-    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair));
+    --ws-head: calc(var(--ws-bar1-h) + var(--ws-hair) + var(--ws-apply));
   }
 }
 @media (min-width: 1180px) {
@@ -2209,4 +2209,12 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
   .v3 .v3-kr .v3-ws-disc-b {
     max-height: 46dvh;
   }
+}
+
+/* Issue 308: what sticks under the header moves down by the apply line's height while the line shows. */
+.v3 .v3-ws {
+  --ws-apply: calc(var(--touch) * 0);
+}
+.v3 .v3-ws:has(> .v3-ws-top > .v3-ap-line) {
+  --ws-apply: var(--touch);
 }

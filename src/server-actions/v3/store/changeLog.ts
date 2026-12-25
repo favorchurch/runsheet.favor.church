@@ -286,7 +286,8 @@ export async function v3GetVersionHistory(
       success: true,
       available: true,
       currentRevision,
-      snapshots,
+      // What an apply-point holds is read on the server by a restore, and sent to nobody before one.
+      snapshots: snapshots.map((s) => ('activities' in s.snapshot ? { ...s, snapshot: {} } : s)),
     };
   } catch (error) {
     log.error('Failed to fetch V3 version history:', error instanceof Error ? error.message : error);
