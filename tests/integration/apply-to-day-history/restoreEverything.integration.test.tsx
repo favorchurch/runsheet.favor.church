@@ -124,6 +124,39 @@ describe('a music activity that had no song picked (#496)', () => {
   });
 });
 
+describe('music switched off in the classic editor after a restore wrote "0"', () => {
+  it('leaves it and names it once, and the next restore from the same sheet puts the song back', async () => {
+    fakeRock.setValue(102, 'SONGITEMID', '0');
+    await save(101, 'DURATION', '5', '6');
+    const before = newest();
+    await save(102, 'SONGITEMID', '0', '555');
+    await save(103, 'DURATION', '35', '40');
+    const picked = newest();
+    await restoreVersion(before);
+    // The classic editor's switch: Rock changes, and version history logs nothing.
+    fakeRock.setValue(102, 'SONGITEMID', '');
+
+    const { dialog } = await openVersion(picked);
+    const words = await press(dialog);
+    expect(words).toContain('Changed again while restoring and left as it is');
+    expect(fakeRock.value(102, 'SONGITEMID')).toBe('');
+
+    // The sheet read the list again, since the duration was restored.
+    const plan = await loadPlan();
+    const { entries } = await historyClient.listChanges(FOUR);
+    const versions = groupVersions(entries!, plan);
+    const index = versions.findIndex((version) => version.revision === picked);
+    await waitFor(() => expect(within(screen.getByRole('list', { name: 'Versions' })).getAllByRole('listitem')).toHaveLength(versions.length));
+    const rows = within(screen.getByRole('list', { name: 'Versions' })).getAllByRole('listitem');
+    fireEvent.click(within(rows[index]).getByRole('button'));
+    const second = screen.getByRole('dialog', { name: 'Restore this version?' });
+    await waitFor(() => expect(within(second).getByRole('button', { name: 'Restore version' })).toBeEnabled());
+    await press(second);
+
+    expect(fakeRock.value(102, 'SONGITEMID')).toBe('555');
+  });
+});
+
 describe('a restore with a value the app refuses (#487)', () => {
   /** An apply deletes the offering, then two durations change: one from a value no save accepts. */
   async function seedRefused() {

@@ -37,10 +37,9 @@ const titled = plan.activities.filter((a) => a.titleText).slice(0, 7);
 const durationOn = (id: number) => `Duration on “${plan.activities.find((a) => a.id === id)!.titleText}”`;
 
 /** An apply point, the offering it deleted, then one duration change on each of `count` activities. */
-function log(count: number): V3ChangeLogEntry[] {
+function log(count: number, deleted = true): V3ChangeLogEntry[] {
   return [
-    entry(1, null, APPLY_POINT_FIELD_KEY),
-    entry(2, GONE, 'activity', 'Offering', null),
+    ...(deleted ? [entry(1, null, APPLY_POINT_FIELD_KEY), entry(2, GONE, 'activity', 'Offering', null)] : [entry(1, null, 'order')]),
     ...titled.slice(0, count).map((a, i) => entry(3 + i, a.id, 'DURATION', '1', String(a.durationMinutes))),
   ];
 }
@@ -62,13 +61,15 @@ async function restore({
   count,
   answers,
   came = async () => ({ success: true, restored: 1, came: ['Offering'], failed: [] }),
+  deleted = true,
 }: {
+  deleted?: boolean;
   count: number;
   answers: Answer[];
   came?: () => Promise<RestoreAppliedDeletesResult>;
 }) {
   const client = {
-    listChanges: jest.fn(async () => ({ success: true, available: true, entries: log(count) })),
+    listChanges: jest.fn(async () => ({ success: true, available: true, entries: log(count, deleted) })),
     saveField: jest.fn(answering(answers)),
     previewAppliedDeletes: jest.fn(async () => ({ success: true as const, comingBack: [GONE], back: {} })),
     restoreAppliedDeletes: jest.fn(came),
@@ -89,16 +90,22 @@ async function restore({
 }
 
 describe('a refused value', () => {
-  it.each(['rejected', 'invalid', 'not-found', 'rock-error', 'conflict'] satisfies PlanFailureReason[])(
+  it.each([
+    ['rejected', 'the old value cannot be saved'],
+    ['invalid', 'this field cannot be edited'],
+    ['not-found', 'not found on this runsheet'],
+    ['rock-error', 'Rock returned an error'],
+    ['conflict', 'it changed again'],
+  ] satisfies Array<[PlanFailureReason, string]>)(
     'with reason %s is noted and the restore goes on to the next field and the activities',
-    async (reason) => {
+    async (reason, phrase) => {
       const { client, onRestored, result, items } = await restore({ count: 3, answers: [reason] });
 
       expect(client.saveField).toHaveBeenCalledTimes(3);
       expect(client.restoreAppliedDeletes).toHaveBeenCalledTimes(1);
       expect(onRestored).toHaveBeenCalled();
       expect(result).toHaveTextContent('2 of 3 fields were restored.');
-      expect(items('Not restored')).toEqual([expect.stringContaining(`${durationOn(titled[0].id)}: `)]);
+      expect(items('Not restored')).toEqual([`${durationOn(titled[0].id)}: ${phrase}`]);
       expect(items('Came back')).toEqual(['“Offering”']);
       expect(result).not.toHaveTextContent('SECRET');
     },
@@ -111,6 +118,14 @@ describe('a refused value', () => {
     expect(client.restoreAppliedDeletes).toHaveBeenCalledTimes(1);
     expect(items('Changed again while restoring and left as they are')).toEqual([durationOn(titled[0].id), durationOn(titled[1].id)]);
     expect(result).not.toHaveTextContent('SECRET');
+  });
+
+  it('reloads nothing when every field was refused and there is nothing to bring back', async () => {
+    const { client, onRestored } = await restore({ count: 2, answers: ['rejected', 'rejected'], deleted: false });
+
+    expect(client.restoreAppliedDeletes).not.toHaveBeenCalled();
+    expect(onRestored).not.toHaveBeenCalled();
+    expect(client.listChanges).toHaveBeenCalledTimes(1);
   });
 
   it('shows five of a longer list and how many more', async () => {
@@ -141,14 +156,18 @@ describe('stopping early', () => {
     expect(client.restoreAppliedDeletes).not.toHaveBeenCalled();
     expect(onRestored).toHaveBeenCalled();
     expect(client.listChanges).toHaveBeenCalledTimes(2);
-    expect(result).toHaveTextContent('Restore stopped: Rock did not answer.');
+    expect(result).toHaveTextContent('Restore stopped: Rock did not answer. 0 of 3 fields were confirmed restored.');
     expect(list('Not restored')).not.toBeInTheDocument();
     expect(items('No answer, so it may have been saved')).toEqual([durationOn(titled[0].id)]);
     expect(items('Not tried')).toHaveLength(2);
   });
 
   it('stops after three Rock errors in a row', async () => {
-    const { client, result, items } = await restore({ count: 5, answers: ['rock-error', 'rock-error', 'rock-error'] });
+    const { client, onRestored, result, items } = await restore({ count: 5, answers: ['rock-error', 'rock-error', 'rock-error'] });
+
+    // Nothing is confirmed saved, but a Rock error can leave part of a write behind.
+    expect(onRestored).toHaveBeenCalled();
+    expect(client.listChanges).toHaveBeenCalledTimes(2);
 
     expect(client.saveField).toHaveBeenCalledTimes(3);
     expect(client.restoreAppliedDeletes).not.toHaveBeenCalled();

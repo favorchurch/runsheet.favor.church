@@ -170,12 +170,13 @@ describe('restoring with deleted activities', () => {
   });
 
   it.each([
-    ['no answer', async (): Promise<RestoreAppliedDeletesResult> => Promise.reject(new Error('offline')), 'May not have come back. Restore this version again to check: no second copy is made', '“Offering”'],
-    ['a refusal', async (): Promise<RestoreAppliedDeletesResult> => ({ success: false, error: 'No access.' }), 'Did not come back', '“Offering”: No access.'],
-  ])('reports %s and reloads', async (_label, restore, title, item) => {
+    ['no answer', async (): Promise<RestoreAppliedDeletesResult> => Promise.reject(new Error('offline')), 'May not have come back. Restore this version again to check: no second copy is made', '“Offering”', 'Rock did not answer.'],
+    ['a refusal', async (): Promise<RestoreAppliedDeletesResult> => ({ success: false, error: 'No access.' }), 'Did not come back', '“Offering”: No access.', 'Not everything was restored.'],
+  ])('reports %s and reloads', async (_label, restore, title, item, headline) => {
     const { onRestored } = setup({ entries: [DELETED, POINT], restore });
     await press();
     await waitFor(() => expect(listed(title)).toEqual([item]));
+    expect(screen.getByText(headline)).toBeInTheDocument();
     expect(onRestored).toHaveBeenCalled();
   });
 

@@ -4,7 +4,7 @@ import { ArrowUturnLeftIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
-import type { SaveFieldInput, ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { Button, Dialog, Note, Spinner, VisuallyHidden } from '@/v3/ui';
 import { fieldLabel, formatVersionTime, groupVersions, planRestore, type HistoryVersion } from './model';
@@ -120,7 +120,13 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   const clock = now ?? new Date();
   const when = (version: HistoryVersion) => formatVersionTime(version.at, clock, timeZone);
   const deletes = preview.status === 'ready' ? preview.deletes : null;
-  const pending = useMemo(() => (confirm && deletes ? planRestore(entries, confirm.revision, plan, deletes) : null), [confirm, deletes, entries, plan]);
+  // The classic editor's changes are not logged, so a conflict is how the sheet learns that music was
+  // switched off since a logged "0". It is left that time; the next restore sends the right base.
+  const notMusic = useRef(new Set<number>());
+  const pending = useMemo(
+    () => (confirm && deletes ? planRestore(entries, confirm.revision, plan, deletes, notMusic.current) : null),
+    [confirm, deletes, entries, plan],
+  );
   const comingBack = deletes?.comingBack.length ?? 0;
 
   // Only the answer for the version now being confirmed counts.
@@ -163,11 +169,20 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
     }
   };
 
+  const saveWrite = async (write: SaveFieldInput) => {
+    const result = await client.saveField(prepareSaveFieldInput(plan, write));
+    if (write.field === SONG_FIELD_KEY) {
+      if (result.status === 'conflict' && result.theirs === '') notMusic.current.add(write.itemId);
+      else notMusic.current.delete(write.itemId);
+    }
+    return result;
+  };
+
   const restore = async (version: HistoryVersion) => {
     if (!pending || restoring) return;
     setRestoring(true);
     setReport(null);
-    const run = await runWrites(pending.writes, async (write) => client.saveField(prepareSaveFieldInput(plan, write)));
+    const run = await runWrites(pending.writes, saveWrite);
     const titles = (deletes?.comingBack ?? []).map(deletedTitle);
     // A restore that stopped early does not try the activities either.
     const activities: ActivitiesRun = run.stop ? { status: 'untried', titles } : await recreate(version.revision, titles);

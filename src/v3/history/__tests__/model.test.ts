@@ -198,6 +198,14 @@ describe('planRestore with a song of "0" (music, no song yet), which the plan sh
     expect(planRestore([row(3, '555', '0')], 2, showing('')).writes).toEqual([{ ...write, baseValue: '0', value: '555' }]);
   });
 
+  it('keeps the picked song the plan shows as the base, though the log ends at "0"', () => {
+    expect(planRestore([row(3, '555', '0')], 2, showing('777')).writes).toEqual([{ ...write, baseValue: '777', value: '555' }]);
+  });
+
+  it('sends an empty base once Rock was found to hold no song value, though the log says "0"', () => {
+    expect(planRestore([row(3, '555', '0')], 2, showing(''), undefined, new Set([ACT.sermon])).writes).toEqual([{ ...write, baseValue: '', value: '555' }]);
+  });
+
   it('sends an empty base when no log entry says Rock holds "0"', () => {
     expect(planRestore([row(2, '555', '')], 1, showing('')).writes).toEqual([{ ...write, baseValue: '', value: '555' }]);
     expect(planRestore([row(2, '0', '555'), row(3, '555', '')], 1, showing('')).writes).toEqual([{ ...write, baseValue: '', value: '0', restoring: true }]);
