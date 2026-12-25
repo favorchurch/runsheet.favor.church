@@ -646,11 +646,12 @@ test.describe('layers (A7)', () => {
   }
 });
 
-/** A visual viewport the test can shrink, standing in for the on-screen keyboard. */
+/** A visual viewport the test can shrink and pan, standing in for the on-screen keyboard. */
 async function fakeKeyboard(page: Page) {
   await page.addInitScript(() => {
-    const listeners = new Set<() => void>();
+    const listeners: Record<string, Set<() => void>> = { resize: new Set(), scroll: new Set() };
     let keyboard = 0;
+    let panned = 0;
     const viewport = {
       get height() {
         return window.innerHeight - keyboard;
@@ -658,24 +659,36 @@ async function fakeKeyboard(page: Page) {
       get width() {
         return window.innerWidth;
       },
-      offsetTop: 0,
+      get offsetTop() {
+        return panned;
+      },
       offsetLeft: 0,
       scale: 1,
-      addEventListener: (type: string, run: () => void) => {
-        if (type === 'resize') listeners.add(run);
-      },
-      removeEventListener: (_: string, run: () => void) => listeners.delete(run),
+      addEventListener: (type: string, run: () => void) => listeners[type]?.add(run),
+      removeEventListener: (type: string, run: () => void) => listeners[type]?.delete(run),
     };
     Object.defineProperty(window, 'visualViewport', { configurable: true, get: () => viewport });
-    (window as unknown as { keyboard: (height: number) => void }).keyboard = (height) => {
+    const test = window as unknown as { keyboard: (height: number) => void; pan: (top: number) => void };
+    test.keyboard = (height) => {
       keyboard = height;
-      listeners.forEach((run) => run());
+      listeners.resize.forEach((run) => run());
+    };
+    test.pan = (top) => {
+      panned = top;
+      listeners.scroll.forEach((run) => run());
     };
   });
 }
 
 async function keyboard(page: Page, height: number) {
   await page.evaluate((h) => (window as unknown as { keyboard: (height: number) => void }).keyboard(h), height);
+  await page.waitForTimeout(150);
+  await settle(page);
+}
+
+/** Pans the visual viewport, as a finger does on a phone with its keyboard up. */
+async function pan(page: Page, top: number) {
+  await page.evaluate((to) => (window as unknown as { pan: (top: number) => void }).pan(to), top);
   await page.waitForTimeout(150);
   await settle(page);
 }
@@ -945,6 +958,14 @@ test.describe('back up to the header with a cell open and words selected', () =>
     await expect(page.locator(CELL), 'the cell is still open').toHaveAttribute('data-editing', '');
     await expect(editor, 'the typed word is still there').toHaveText(full);
     expect(await selectionOf(page), 'the same words are selected').toBe(selected);
+    if (touch) {
+      // A pan changes the room the keyboard takes, and back: the line scrolled away stays away.
+      await pan(page, 40);
+      await pan(page, 0);
+      await page.waitForTimeout(500);
+      expect((await measure(page)).scrollTop, 'still at the very top after a pan').toBeLessThan(1);
+      expect(await selectionOf(page), 'the same words are selected after a pan').toBe(selected);
+    }
     return { editor, full, selected };
   }
 

@@ -12,17 +12,20 @@ jest.mock('@/v3/editor/styles', () => ({}));
  * above the cell bar (A9), and Ctrl or Cmd+Home goes to the very top, header included (S2).
  */
 
-const BOTTOM = 600;
 let box = { top: 300, bottom: 320 };
 /** The frames asked for and not yet run, by their id: a cancelled one never runs. */
 const frames = new Map<number, FrameRequestCallback>();
 let asked = 0;
 let resized: () => void = () => undefined;
+let panned: () => void = () => undefined;
 let viewport: { height: number; offsetTop: number; addEventListener: jest.Mock; removeEventListener: jest.Mock };
 const scrollTo = jest.fn();
 const scrollIntoView = jest.fn();
 
 const wrap = () => document.querySelector('.v3-bk-wrap') as HTMLElement;
+/** The frame ends where the keyboard's room starts, as the style sheet has it. */
+const roomTaken = () => document.querySelector<HTMLElement>('.v3-ws-bulk')?.style.getPropertyValue('--v3-kb-h') ?? '';
+const frameBottom = () => window.innerHeight - parseFloat(roomTaken() || '0');
 const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const duration = () => within(grid()).getByRole('textbox', { name: 'Duration, MC2' }) as HTMLInputElement;
 const cellAt = (row: number, col: number) => grid().querySelector<HTMLElement>('[data-cell="' + row + ':' + col + '"]')!;
@@ -45,6 +48,7 @@ beforeEach(() => {
     offsetTop: 0,
     addEventListener: jest.fn((type: string, run: () => void) => {
       if (type === 'resize') resized = run;
+      if (type === 'scroll') panned = run;
     }),
     removeEventListener: jest.fn(),
   };
@@ -58,7 +62,7 @@ beforeEach(() => {
   });
   jest.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => void frames.delete(id));
   jest.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
-    const at = this.classList.contains('v3-bk-wrap') ? { top: 0, bottom: BOTTOM } : this.closest('tbody') ? box : { top: 0, bottom: 0 };
+    const at = this.classList.contains('v3-bk-wrap') ? { top: 0, bottom: frameBottom() } : this.closest('tbody') ? box : { top: 0, bottom: 0 };
     return { x: 0, y: at.top, left: 0, right: 0, width: 0, height: at.bottom - at.top, ...at, toJSON: () => ({}) } as DOMRect;
   });
 });
@@ -71,30 +75,113 @@ afterEach(() => {
 });
 
 describe('the keyboard coming up (issue 520, A9)', () => {
-  it('brings the line being typed above the cell bar, and again as the keyboard grows', () => {
+  /** The visual viewport takes a new height or place, and says so the way it does. */
+  const viewportTo = (height: number, offsetTop = 0, by: 'resize' | 'scroll' = 'resize') =>
+    act(() => {
+      viewport.height = height;
+      viewport.offsetTop = offsetTop;
+      (by === 'scroll' ? panned : resized)();
+    });
+  /** A cell open for typing on a touch keyboard, the keyboard's first look not yet run. */
+  function typing() {
     mockMedia({ touch: true });
     render(<Harness />);
-    // Under the frame as it is once the keyboard has its room: the header above is not hidden for it.
-    box = { top: 700, bottom: 720 };
     act(() => duration().focus());
     fireEvent.doubleClick(duration().closest('td')!);
     expect(wrap().closest('.v3-bk')).toHaveAttribute('data-kb');
     wrap().scrollTop = 100;
-    act(() => {
-      viewport.height = 500;
-      resized();
-    });
+  }
+  /** Where the scroll goes to put a line 8 clear of a frame that ends here. */
+  const above = (edge: number) => 100 + box.bottom - (edge - 8);
+
+  it('brings a line the growing keyboard covers above the cell bar, each time', () => {
+    box = { top: 700, bottom: 720 };
+    typing();
     nextFrame();
-    // 8 clear of the frame's bottom, which is the cell bar's top.
-    expect(wrap().scrollTop).toBe(100 + 720 - (BOTTOM - 8));
-    box = { top: 600, bottom: 620 };
+    // In view before the keyboard: the first look leaves it.
+    expect(wrap().scrollTop).toBe(100);
+    viewportTo(500);
+    nextFrame();
+    expect(wrap().scrollTop).toBe(above(500));
+    // In view again, above the frame as it is now.
+    box = { top: 460, bottom: 480 };
     wrap().scrollTop = 100;
-    act(() => {
-      viewport.height = 420;
-      resized();
-    });
+    viewportTo(420);
     nextFrame();
-    expect(wrap().scrollTop).toBe(100 + 620 - (BOTTOM - 8));
+    expect(wrap().scrollTop).toBe(above(420));
+  });
+
+  /** The keyboard up over a viewport panned 40 down, the line in view and looked at once. */
+  function panning() {
+    box = { top: 300, bottom: 320 };
+    viewport.height = 500;
+    viewport.offsetTop = 40;
+    typing();
+    nextFrame();
+    expect(roomTaken()).toBe('304px');
+    expect(wrap().scrollTop).toBe(100);
+  }
+
+  it.each([
+    ['the pan goes back', 500, 0, 'scroll', '344px'],
+    ['the keyboard grows', 460, 40, 'resize', '344px'],
+  ] as const)('leaves a line scrolled far below the old edge where it is when %s', (_, height, offsetTop, by, taken) => {
+    panning();
+    // Below the frame, as after scrolling up to the header.
+    box = { top: 900, bottom: 920 };
+    viewportTo(height, offsetTop, by);
+    nextFrame();
+    // The room did change.
+    expect(roomTaken()).toBe(taken);
+    expect(wrap().scrollTop).toBe(100);
+  });
+
+  it('leaves a line scrolled away above the headings where it is when the keyboard grows', () => {
+    panning();
+    box = { top: -60, bottom: -40 };
+    viewportTo(500, 0, 'scroll');
+    nextFrame();
+    expect(roomTaken()).toBe('344px');
+    expect(wrap().scrollTop).toBe(100);
+  });
+
+  it('leaves a line the new edge does not reach, however close it comes', () => {
+    panning();
+    box = { top: 470, bottom: 495 };
+    viewportTo(500, 0, 'scroll');
+    nextFrame();
+    expect(roomTaken()).toBe('344px');
+    expect(wrap().scrollTop).toBe(100);
+  });
+
+  it('leaves a box that already started above the headings where it is, though the keyboard now covers its end', () => {
+    panning();
+    // A tall title box, its head scrolled under the top of the table.
+    box = { top: -20, bottom: 520 };
+    viewportTo(500, 0, 'scroll');
+    nextFrame();
+    expect(roomTaken()).toBe('344px');
+    expect(wrap().scrollTop).toBe(100);
+  });
+
+  it('never moves the table as the keyboard gives room back', () => {
+    panning();
+    box = { top: 900, bottom: 920 };
+    viewportTo(500, 200, 'scroll');
+    nextFrame();
+    expect(roomTaken()).toBe('144px');
+    expect(wrap().scrollTop).toBe(100);
+  });
+
+  it('still takes its first look when the room changes before it has run', () => {
+    // Already below the frame as the cell opens: only the first look brings it up.
+    box = { top: 900, bottom: 920 };
+    typing();
+    viewportTo(500);
+    // Not before the frame.
+    expect(wrap().scrollTop).toBe(100);
+    nextFrame();
+    expect(wrap().scrollTop).toBe(above(500));
   });
 });
 

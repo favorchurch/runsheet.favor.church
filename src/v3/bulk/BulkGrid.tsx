@@ -491,14 +491,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return () => window.clearTimeout(timer);
   }, [selKey, editing]);
 
+  /** Where a line stops showing at the bottom: the bar's top where it is pinned over the table, else the frame's. */
+  const roomEdge = (wrap: HTMLElement) => {
+    const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
+    const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
+    return pinnedBar ? pinnedBar.getBoundingClientRect().top : wrap.getBoundingClientRect().bottom;
+  };
   /** A cell growing as it is typed in, or a line break, keeps the caret's line in view (issue 504). */
   const keepCaretInView = () => {
     const wrap = wrapRef.current;
     const cell = document.activeElement?.closest('td, th');
     if (!wrap || !cell || !wrap.contains(cell)) return;
-    const box = wrap.getBoundingClientRect();
-    const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
-    const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
     const place = caretPlace();
     // A title or Duration box is its own line, and its cell's end still clears the edge below.
     const field = fieldLine();
@@ -506,7 +509,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
       cell.getBoundingClientRect(),
       place?.line ?? field,
       // Where the headings stick. Until they do, they ride down the scroll with the line and never close on it.
-      { head: stickyBottom(wrap), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
+      { head: stickyBottom(wrap), edge: roomEdge(wrap) },
       place?.lastLine ?? field !== null,
     );
     if (by) wrap.scrollTop += by;
@@ -518,22 +521,34 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   };
 
   // ---- the on-screen keyboard: the grid ends at the cell bar, the tab bar and View button hide ----
+  /** The first bring-into-view after the keyboard comes up: a later change of the room does not cancel it. */
+  const firstLook = useRef(0);
   useLayoutEffect(() => {
     const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
-    if (!host) return;
-    if (!keyboard) {
-      host.style.removeProperty('--v3-kb-h');
-      return;
-    }
-    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
-    // The frame is shorter now, with the header still in its scroll: the line being typed is brought above the cell
-    // bar (issue 520).
-    const frame = window.requestAnimationFrame?.(keepCaretInView);
+    if (!host || !keyboard) return;
     return () => {
-      if (frame !== undefined) window.cancelAnimationFrame?.(frame);
+      window.cancelAnimationFrame?.(firstLook.current);
       host.style.removeProperty('--v3-kb-h');
     };
-    // Run again only when the keyboard's room changes; keepCaretInView reads the page as it is then.
+  }, [keyboard]);
+  // The frame is shorter with the keyboard up, and the header stays in its scroll (issue 520). As the keyboard comes
+  // up the line being typed is brought above the cell bar. A later change of the room moves the table only for a line
+  // that change itself covers, as with the notice strip: one the person scrolled away stays away. The inset also
+  // changes as a phone pans its visual viewport, which must not pull the table back to the caret.
+  useLayoutEffect(() => {
+    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
+    const wrap = wrapRef.current;
+    if (!keyboard || !host || !wrap) return;
+    const cameUp = !host.style.getPropertyValue('--v3-kb-h');
+    const before = roomEdge(wrap);
+    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
+    if (cameUp) {
+      firstLook.current = window.requestAnimationFrame?.(keepCaretInView) ?? 0;
+      return;
+    }
+    const line = caretPlace()?.line ?? fieldLine();
+    if (line && line.top >= stickyBottom(wrap) && line.bottom <= before && line.bottom > roomEdge(wrap)) keepCaretInView();
+    // Run again only when the keyboard's room changes; what it calls reads the page as it is then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keyboard, inset]);
 
