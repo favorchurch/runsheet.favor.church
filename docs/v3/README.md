@@ -35,6 +35,12 @@ The service workspace has two views, Cards and Table (`?view=bulk`), chosen with
 - **Domain & Rock/Store Clients (`src/lib/v3/` & `src/server-actions/v3/`)**: `plan/`, `roster/`, `services/`, `batch/`, `schedule/`, `templates/`, and `store/`.
 - **V3 Store (`db/v3/001_v3_store.sql`)**: Five prefix-scoped tables (`<prefix>channel_revisions`, `<prefix>change_log`, `<prefix>version_snapshots`, `<prefix>seen_markers`, `<prefix>presence`) and the atomic `<prefix>append_changes` PL/pgSQL RPC. All tables enable RLS with no `anon` or `authenticated` policies (`service_role` only). Preacher Notes field values are redacted both in app code and inside `<prefix>append_changes`.
 
+## One-time welcome (issue 521)
+
+A dialog, "Look and text size", asks each device once for the look (Rosemary, stored as `green`, or Classic) and the runsheet text size (`src/v3/welcome/`). It can open only on Home, Services and Roster, once the shell knows no service is running for the campus it watches. It does not open on an arrival where the person is offline or has already pressed, typed or scrolled, where the decision takes over 4 seconds, or where another dialog is open. Closing it writes `runsheet.welcome.v1 = "1"` in localStorage, and it never opens again on that device. It never opens when storage is blocked.
+
+**Browser tests:** a test that lands on the real Home, Services or Roster must set `runsheet.welcome.v1` first, or the dialog and its focus trap are in the way.
+
 ## Fixture Gallery Guard (`/dev/v3/[render]`)
 
 `src/app/dev/v3/[render]/page.tsx` (`force-dynamic`) checks `isFixtureGalleryEnabled()` (`src/v3/fixtures/gallery/guard.ts`) on every request and calls `notFound()` unless **all** of the following hold:

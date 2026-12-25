@@ -32,6 +32,7 @@ import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
 import { applyFixtures } from '@/v3/apply/fixtures';
 import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
 import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
+import { welcomeFixtures } from '@/v3/fixtures/look/welcome';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -71,6 +72,7 @@ describe('fixture registry', () => {
     applyFixtures,
     sectionReadFixtures,
     sectionCompareFixtures,
+    welcomeFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {

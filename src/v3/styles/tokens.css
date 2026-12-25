@@ -385,6 +385,39 @@ html[data-look='classic'] {
   --home-cue-time: #4a4a48;
 }
 
+/* The welcome's previews (issue 521): each look's own colours, whichever look is on. Each value is the one that
+   look gives the token of the same name above (src/v3/welcome/__tests__ fails if one drifts). Then its sizes. */
+:root {
+  --wl-green-bg: #e8eee5;
+  --wl-green-sunk: #d8e2d4;
+  --wl-green-surface: #ffffff;
+  --wl-green-ink: #121411;
+  --wl-green-muted: #485347;
+  --wl-green-rule: #c6d1c1;
+  --wl-green-rule-2: #8e9c88;
+  --wl-green-nav-bg: #18291f;
+  --wl-green-nav-ink: #eef3ea;
+  --wl-green-accent: #f45500;
+  --wl-classic-bg: #fcfcfb;
+  --wl-classic-sunk: #eeeeec;
+  --wl-classic-surface: #ffffff;
+  --wl-classic-ink: #111111;
+  --wl-classic-muted: #4a4a48;
+  --wl-classic-rule: #d8d8d5;
+  --wl-classic-rule-2: #8c8c88;
+  --wl-classic-nav-bg: #141414;
+  --wl-classic-nav-ink: #f4f4f2;
+  --wl-classic-accent: #f45500;
+  --wl-pv-h: 84px;
+  --wl-pv-nav-h: 18px;
+  --wl-pv-nav-gap: 6px;
+  --wl-pv-nav-t: 9px;
+  --wl-pv-track: 0.02em;
+  --wl-pv-row-h: 22px;
+  --wl-ck-ring: 3px;
+  --wl-sample-h: 56px;
+}
+
 /* Look row in the Aa sheet: each look's two-tone dot keeps its own colours whichever look is on. */
 :root {
   --look-green-a: #18291f;

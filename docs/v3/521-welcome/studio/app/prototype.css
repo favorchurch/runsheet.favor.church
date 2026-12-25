@@ -1,0 +1,51 @@
+/* Issue 521 prototype: the welcome's own styles. Everything else is the app's. */
+.v3 .wl { display: grid; gap: var(--s4); font-family: var(--font-inter), Arial, sans-serif; }
+.v3 .wl-looks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.v3 .wl-look {
+  display: grid; gap: 0; padding: 0; overflow: hidden; text-align: left;
+  border: 1px solid var(--rule-2); border-radius: var(--r2); background: var(--surface); color: var(--ink);
+}
+.v3 .wl-look[aria-checked='true'] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.v3 .wl-look:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+@media (hover: hover) { .v3 .wl-look:hover:not([aria-checked='true']) { border-color: var(--ink); } }
+/* each preview keeps its own look's colours, whichever look is on */
+.v3 .wl-pv { display: grid; align-content: start; height: 84px; background: var(--bg); border-bottom: 1px solid var(--rule-2); font-size: 10px; line-height: 1; }
+.v3 .wl-pv[data-pv='green'] { --bg: #e8eee5; --sunk: #d8e2d4; --surface: #ffffff; --ink: #121411; --muted: #485347; --rule: #c6d1c1; --rule-2: #8e9c88; --nav-bg: #18291f; --nav-ink: #eef3ea; --nav-muted: #a7b9a8; --accent: #f45500; }
+.v3 .wl-pv[data-pv='classic'] { --bg: #fcfcfb; --sunk: #eeeeec; --surface: #ffffff; --ink: #111111; --muted: #4a4a48; --rule: #d8d8d5; --rule-2: #8c8c88; --nav-bg: #141414; --nav-ink: #f4f4f2; --nav-muted: #b2b2ae; --accent: #f45500; }
+.v3 .wl-pv-nav { display: flex; align-items: center; gap: 6px; height: 18px; padding: 0 8px; background: var(--nav-bg); color: var(--nav-ink); }
+.v3 .wl-pv-nav i { width: 8px; height: 8px; border-radius: 2px; background: var(--accent); }
+.v3 .wl-pv-nav b { font-weight: 700; font-size: 9px; letter-spacing: 0.02em; }
+.v3 .wl-pv-row { display: flex; align-items: center; gap: 8px; height: 22px; padding: 0 8px; background: var(--surface); border-bottom: 1px solid var(--rule); color: var(--ink); }
+.v3 .wl-pv-row em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.v3 .wl-pv-row b { font-weight: 700; }
+.v3 .wl-pv-past { background: var(--sunk); }
+.v3 .wl-pv-past b { color: var(--muted); }
+.v3 .wl-nm { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); padding: 0 var(--s3); font-size: var(--t-m); font-weight: 700; }
+.v3 .wl-ck { flex: none; width: 16px; height: 16px; border-radius: 50%; border: 1px solid var(--rule-2); }
+.v3 .wl-look[aria-checked='true'] .wl-ck { border-color: var(--ink); background: var(--ink); box-shadow: inset 0 0 0 3px var(--surface); }
+.v3 .wl-size { display: grid; gap: var(--s2); }
+/* a real Timeline line at the chosen size; the box keeps the height of the largest size, so nothing jumps */
+.v3 .wl-sample {
+  display: flex; align-items: center; gap: calc(var(--s3) * var(--wl-k, 1)); height: 56px; margin: 0; padding: 0 var(--s3); overflow: hidden; white-space: nowrap;
+  border: 1px solid var(--rule); border-radius: var(--r1); background: var(--surface); color: var(--ink);
+  font-family: var(--f-ui); font-size: calc(var(--tc-b) * var(--wl-k, 1)); line-height: 1.25;
+}
+html[data-tc-font='inter'] .v3 .wl-sample { font-family: var(--font-inter), Arial, sans-serif; letter-spacing: var(--tc-track); }
+.v3 .wl-sample em { font-style: normal; font-size: calc(var(--tc-s) * var(--wl-k, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.v3 .wl-sample b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.v3 .wl-sample span { font-size: calc(var(--tc-s) * var(--wl-k, 1)); color: var(--muted); }
+.v3 .wl .tc-size { padding-right: 0; }
+.v3 .wl-note { margin: 0; font-size: var(--t-s); line-height: 1.4; color: var(--muted); }
+.v3 .wl-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* the app's dialog footer paints square corners over the rounded dialog from 600 up; the welcome's footer follows the dialog's corners */
+@media (min-width: 600px) { .v3 .v3-sheet-f { border-bottom-left-radius: inherit; border-bottom-right-radius: inherit; } }
+/* the review index */
+.review { max-width: 760px; margin: 0 auto; padding: 24px 16px 64px; font-family: var(--font-inter), Arial, sans-serif; color: var(--ink); }
+.review h1 { font-size: 22px; font-weight: 700; margin: 0 0 8px; }
+.review h2 { font-size: 15px; font-weight: 700; margin: 24px 0 4px; }
+.review p { font-size: 14px; line-height: 1.5; color: var(--muted); margin: 0 0 8px; }
+.review ul { list-style: none; margin: 0; padding: 0; }
+.review li { display: flex; gap: 12px; align-items: baseline; padding: 8px 0; border-bottom: 1px solid var(--rule); font-size: 14px; }
+.review li span { flex: 1; }
+.review a { color: var(--link); text-decoration: underline; }
+html[data-capture] nextjs-portal { display: none; }

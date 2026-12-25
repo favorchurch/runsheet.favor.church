@@ -18,7 +18,7 @@ function subscribe(listener: () => void): () => void {
   return () => observer.disconnect();
 }
 
-/** The look saved on this device; Green when nothing is saved or storage is blocked. */
+/** The look saved on this device; Rosemary (stored as green) when nothing is saved or storage is blocked. */
 export function savedLook(): Look {
   try {
     return parseLook(window.localStorage.getItem(LOOK_KEY));
@@ -46,7 +46,7 @@ export function setLook(look: Look): void {
 
 /**
  * Puts the look in effect on <html> and on every theme-color tag: the one a boot script already recorded
- * on window, else the one saved on this device (Green when storage is blocked).
+ * on window, else the one saved on this device (Rosemary when storage is blocked).
  */
 export function restoreLook(themeColors: Record<Look, string>): void {
   const inEffect = (window as unknown as Record<string, Look | undefined>)[LOOK_STATE_KEY];

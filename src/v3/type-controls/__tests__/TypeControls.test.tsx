@@ -37,7 +37,7 @@ it('is one round Aa button with a name and aria-expanded that opens the Text she
   expect(aa()).toHaveAccessibleName('Text font and size');
   expect(aa()).toHaveAttribute('aria-controls', sheet.id);
   // No header, no Done, no "Look", "Font" or "Size" labels, and the size is a percentage, not a name.
-  expect(sheet).toHaveTextContent(/^GreenClassicInterFavorvetica\s*A−100%A\+$/);
+  expect(sheet).toHaveTextContent(/^RosemaryClassicInterFavorvetica\s*A−100%A\+$/);
   expect(within(sheet).queryByRole('button', { name: 'Done' })).not.toBeInTheDocument();
   expect(fontButton('Favorvetica')).toHaveAttribute('aria-pressed', 'true');
   expect(fontButton('Favorvetica')).toHaveFocus();
@@ -104,11 +104,11 @@ it('closes on a press outside without moving focus to the button, and ignores a 
   expect(aa()).not.toHaveFocus();
 });
 
-it('goes Green, Classic, Inter, Favorvetica, A-, A+, the X and round again with Tab, and back with Shift+Tab', () => {
+it('goes Rosemary, Classic, Inter, Favorvetica, A-, A+, the X and round again with Tab, and back with Shift+Tab', () => {
   openSheet();
-  const look = (name: 'Green' | 'Classic') => within(screen.getByRole('group', { name: 'Look' })).getByRole('button', { name });
-  const order = [look('Green'), look('Classic'), fontButton('Inter'), fontButton('Favorvetica'), smaller(), larger(), aa()];
-  look('Green').focus();
+  const look = (name: 'Rosemary' | 'Classic') => within(screen.getByRole('group', { name: 'Look' })).getByRole('button', { name });
+  const order = [look('Rosemary'), look('Classic'), fontButton('Inter'), fontButton('Favorvetica'), smaller(), larger(), aa()];
+  look('Rosemary').focus();
   const visited: Element[] = [document.activeElement as Element];
   for (let i = 0; i < order.length; i++) {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Tab' });

@@ -42,7 +42,7 @@ export default async function V3Layout({ children }: { children: ReactNode }) {
   const collapsed = isRailCollapsed((await cookies()).get(RAIL_COOKIE)?.value);
   return (
     <V3Root>
-      <AppShell user={toShellUser(gate.user)} initialCollapsed={collapsed} homeCampus={runsheetHomeCampus(gate.user)} readLiveNav={readLiveNavigation} connectAi={mcpEnabled()}>
+      <AppShell user={toShellUser(gate.user)} initialCollapsed={collapsed} homeCampus={runsheetHomeCampus(gate.user)} readLiveNav={readLiveNavigation} connectAi={mcpEnabled()} welcome>
         {/* A16: the device copy belongs to the signed-in person; the service worker serves the shell offline. */}
         <OfflineSupport personId={gate.user.contact?.id ?? null} />
         <RsvpLinkProvider teamUrl={rsvpTeamUrl()}>{children}</RsvpLinkProvider>
