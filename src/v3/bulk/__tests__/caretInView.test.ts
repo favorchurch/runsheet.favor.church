@@ -1,0 +1,96 @@
+/**
+ * @jest-environment jsdom
+ */
+import { CARET_GAP, caretScroll, isLastLine } from '../caretInView';
+
+/* Issue 504: the caret's line stays between the header row and the bottom edge while a note is typed. Made-up boxes: jsdom has no
+   layout, so the rule takes the boxes as numbers. */
+
+/** A header row ending at 100 and a bar pinned from 600 to the bottom of the table. */
+const PINNED = { head: 100, edge: 600 };
+
+describe('caretScroll', () => {
+  it('moves a line cut off by a pinned bar until it is CARET_GAP above the bar', () => {
+    const by = caretScroll({ top: 80, bottom: 700 }, { top: 590, bottom: 610 }, PINNED, false);
+    expect(by).toBe(610 - (PINNED.edge - CARET_GAP));
+  });
+
+  it('uses the table bottom as the edge where the bar is not pinned', () => {
+    const by = caretScroll({ top: 80, bottom: 900 }, { top: 690, bottom: 710 }, { head: 100, edge: 700 }, false);
+    expect(by).toBe(710 - (700 - CARET_GAP));
+  });
+
+  it('leaves a line in view alone, even when the cell end is under the bar and the line is not the last', () => {
+    expect(caretScroll({ top: 80, bottom: 1200 }, { top: 400, bottom: 420 }, PINNED, false)).toBe(0);
+  });
+
+  it('counts a line that touches the header row and the edge as in view', () => {
+    expect(caretScroll({ top: 80, bottom: 900 }, { top: 100, bottom: 600 }, PINNED, false)).toBe(0);
+  });
+
+  it('scrolls a line above the header row up until it is CARET_GAP below the header', () => {
+    expect(caretScroll({ top: 40, bottom: 900 }, { top: 40, bottom: 60 }, PINNED, false)).toBe(40 - (PINNED.head + CARET_GAP));
+  });
+
+  it('keeps the top of a line taller than the room in view', () => {
+    const by = caretScroll({ top: 80, bottom: 1000 }, { top: 300, bottom: 900 }, PINNED, false);
+    expect(by).toBe(300 - (PINNED.head + CARET_GAP));
+  });
+
+  it('on the last line also clears the cell end above the bar by CARET_GAP', () => {
+    const by = caretScroll({ top: 80, bottom: 600 }, { top: 570, bottom: 590 }, PINNED, true);
+    expect(by).toBe(600 - (PINNED.edge - CARET_GAP));
+    expect(600 - by).toBeLessThanOrEqual(PINNED.edge - 4);
+  });
+
+  it('on the last line does not scroll a short cell that already clears the bar', () => {
+    expect(caretScroll({ top: 80, bottom: 300 }, { top: 250, bottom: 270 }, PINNED, true)).toBe(0);
+  });
+
+  it('without a caret line moves the cell end above the edge, as before', () => {
+    expect(caretScroll({ top: 80, bottom: 650 }, null, PINNED, false)).toBe(650 - (PINNED.edge - CARET_GAP));
+  });
+
+  it('without a caret line leaves a cell that already fits alone', () => {
+    expect(caretScroll({ top: 80, bottom: 500 }, null, PINNED, false)).toBe(0);
+  });
+});
+
+describe('isLastLine', () => {
+  /** A note of two lines: "line 0", a break, "line 1", a break, then the empty line the caret is on. */
+  function note(html: string): HTMLElement {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.innerHTML = '<p>' + html + '</p>';
+    document.body.appendChild(editor);
+    return editor;
+  }
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('is true on the empty line after a break, where only the trailing break follows', () => {
+    const editor = note('line 0<br>line 1<br><br class="ProseMirror-trailingBreak">');
+    const p = editor.querySelector('p')!;
+    expect(isLastLine(editor, p, 4)).toBe(true);
+  });
+
+  it('is true at the end of typed text with nothing after it', () => {
+    const editor = note('line 0<br>last');
+    const text = editor.querySelector('p')!.lastChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(true);
+  });
+
+  it('is false at the end of a line that a break follows', () => {
+    const editor = note('line 0<br>line 1<br><br class="ProseMirror-trailingBreak">');
+    const first = editor.querySelector('p')!.firstChild!;
+    expect(isLastLine(editor, first, first.textContent!.length)).toBe(false);
+  });
+
+  it('is false in the middle of a line with text after the caret', () => {
+    const editor = note('line 0<br>last');
+    const first = editor.querySelector('p')!.firstChild!;
+    expect(isLastLine(editor, first, 2)).toBe(false);
+  });
+});

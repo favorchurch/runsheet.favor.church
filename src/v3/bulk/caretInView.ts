@@ -1,0 +1,79 @@
+/**
+ * Keeps the caret's line in view while a note grows in a Bulk edit cell (issue 504). The table scrolls in its wrap. The header
+ * row sticks to the top of the wrap, and at 900 px and up the bar is pinned over its bottom, so the room for a line runs from
+ * the header row's bottom to the bar's top, or to the wrap's bottom where the bar is not pinned.
+ */
+
+/** Clear space kept between the caret's line and the header row or the bottom edge when the table scrolls. */
+export const CARET_GAP = 8;
+
+/** Vertical extent in viewport pixels. */
+export interface Span {
+  top: number;
+  bottom: number;
+}
+
+export interface CaretRoom {
+  /** The header row's bottom. */
+  head: number;
+  /** The top of the bar where it is pinned over the table, else the table's bottom. */
+  edge: number;
+}
+
+/**
+ * How far to scroll the table, down positive, to keep the caret's line between the header row and the bottom edge. A line
+ * already in view does not move. A line cut off by the edge moves until it is CARET_GAP above the edge, never so far that its
+ * top passes above the header. On the cell's last line the cell's end also clears the edge. With no caret line (null), the
+ * cell's end stands in for it.
+ */
+export function caretScroll(cell: Span, line: Span | null, room: CaretRoom, lastLine: boolean): number {
+  const top = room.head + CARET_GAP;
+  const bottom = room.edge - CARET_GAP;
+  if (!line) return Math.max(0, cell.bottom - bottom);
+  if (line.top < room.head) return line.top - top;
+  let by = line.bottom > room.edge ? line.bottom - bottom : 0;
+  if (lastLine) by = Math.max(by, cell.bottom - bottom);
+  return Math.max(0, Math.min(by, line.top - top));
+}
+
+/** The box of a collapsed position: a range's rects, or else the node after the position (an empty line after a break). */
+function positionBox(node: Node, offset: number): Span | null {
+  const at = document.createRange();
+  at.setStart(node, offset);
+  const rects = at.getClientRects();
+  if (rects.length) {
+    const r = rects[rects.length - 1];
+    return { top: r.top, bottom: r.bottom };
+  }
+  const child = node.childNodes[offset] ?? node.childNodes[offset - 1];
+  if (!child) return null;
+  const around = document.createRange();
+  around.selectNode(child);
+  const b = around.getBoundingClientRect();
+  return b.height > 0 ? { top: b.top, bottom: b.bottom } : null;
+}
+
+/** True when no text and no line break follows the position in the editor: the caret is on its last line. */
+export function isLastLine(editor: Element, node: Node, offset: number): boolean {
+  const rest = document.createRange();
+  rest.setStart(node, offset);
+  rest.setEnd(editor, editor.childNodes.length);
+  const after = rest.cloneContents();
+  const breaks = Array.from(after.querySelectorAll('br'));
+  return !after.textContent && breaks.every((br) => br.classList.contains('ProseMirror-trailingBreak'));
+}
+
+/**
+ * Where the caret is in the rich text editor that has the focus: its line in viewport pixels and whether that is the last
+ * line. Null when the focus is not in a rich text editor or the line has no box.
+ */
+export function caretPlace(): { line: Span; lastLine: boolean } | null {
+  const editor = document.activeElement;
+  const sel = document.getSelection();
+  if (!(editor instanceof HTMLElement) || !editor.isContentEditable || !sel?.focusNode || !editor.contains(sel.focusNode)) {
+    return null;
+  }
+  const line = positionBox(sel.focusNode, sel.focusOffset);
+  if (!line) return null;
+  return { line, lastLine: isLastLine(editor, sel.focusNode, sel.focusOffset) };
+}
