@@ -1,0 +1,42 @@
+{
+ "Table view": [
+  [
+   "Planner, Key roles open",
+   "fx=R301-table-key-roles-open"
+  ],
+  [
+   "Planner, Key roles folded",
+   "fx=R301-table-key-roles-closed-default"
+  ],
+  [
+   "Viewer without edit rights",
+   "fx=R301-view-only-person-table"
+  ],
+  [
+   "Running service, two other people in it",
+   "fx=R301-live-service-table"
+  ],
+  [
+   "Smallest text, Key roles open",
+   "fx=R301-table-key-roles-open&size=-3"
+  ],
+  [
+   "Largest text, Key roles open",
+   "fx=R301-table-key-roles-open&size=3"
+  ]
+ ],
+ "Cards view (names on the buttons, scrolling unchanged)": [
+  [
+   "Planner, Cards",
+   "state=timeline"
+  ],
+  [
+   "Planner, Cards, three other services that day",
+   "fx=R307-timeline-toggles"
+  ],
+  [
+   "Viewer, Cards",
+   "state=timeline-viewer"
+  ]
+ ]
+}

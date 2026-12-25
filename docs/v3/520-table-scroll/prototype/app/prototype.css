@@ -1,0 +1,163 @@
+/* Issue 520 R1 proposed UI. Everything here is the design; the rest is the app at origin/main b004dfba.
+   Sizes are tokens from tokens.css except where a comment says otherwise. */
+
+/* ============ A: the top bands scroll away with the table ============ */
+/* The header, Key roles and the change bar are the first thing inside the table's own scroller. They keep the
+   screen's width and stay put sideways (left: 0), and leave with a scroll down. One scroller, both ways. */
+.v3 .v3-bk[data-lead] {
+  --p520-pos: var(--s2);
+  --p520-back: 0px;
+}
+.v3 .v3-bk[data-lead][data-fits] {
+  --p520-pos: 1px;
+}
+.v3 .v3-bk-lead {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  width: var(--v3-bk-cw, 100%);
+  background: var(--bg);
+}
+.v3 .v3-bk-lead > .v3-ws-top {
+  position: static;
+}
+/* Text size (issue 322, 346) scales the table, Key roles and the change bar, not the header. The header now sits
+   inside .v3-bk, so it takes the fixed type steps back. The return row is header chrome too. */
+.v3 .v3-bk-lead > .v3-ws-top,
+.v3 .v3-bk-back {
+  --t-xs: 12px;
+  --t-s: 13px;
+  --t-m: 15px;
+  --t-b: 16px;
+  --t-l: 18px;
+  --t-xl: 22px;
+  --t-2xs: 10px;
+  --t-badge: 11px;
+}
+/* The position bar and "Show more columns" ride on top of the column headings. */
+.v3 .v3-bk-top {
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  width: var(--v3-bk-cw, 100%);
+  height: var(--p520-pos);
+}
+/* The return row takes no room in the page: it lies over the top and pushes only what sticks. */
+.v3 .v3-bk-top .v3-bk-pos,
+.v3 .v3-bk-top .v3-bk-more {
+  transform: translateY(var(--p520-back));
+  transition: transform var(--d-base) var(--ease);
+}
+.v3 .v3-bk-top .v3-bk-more {
+  top: 100%;
+}
+.v3 .v3-bk[data-lead] .v3-bk-box::after {
+  top: 0;
+}
+/* The column headings stick under them. The table is scaled with CSS zoom, so the offset is divided by the scale. */
+.v3 .v3-bk[data-lead] .v3-bk-grid thead th {
+  top: calc((var(--p520-pos) + var(--p520-back)) * var(--v3-bk-inv, 1));
+  transition: top var(--d-base) var(--ease);
+}
+
+/* The return row changes the height above the table. The scroller must not answer that with a scroll of its own. */
+.v3 .v3-bk[data-lead] .v3-bk-wrap {
+  overflow-anchor: none;
+}
+
+/* ============ B (option, off by default): one thin row returns on a scroll up ============ */
+.v3 .v3-bk[data-back] {
+  --p520-back: var(--touch);
+}
+.v3 .v3-bk-back {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--p520-back);
+  overflow: hidden;
+  background: var(--bg);
+  transition: height var(--d-base) var(--ease), visibility 0s linear var(--d-base);
+  visibility: hidden;
+}
+.v3 .v3-bk[data-back] .v3-bk-back {
+  visibility: visible;
+  transition: height var(--d-base) var(--ease);
+}
+.v3 .v3-bk-backrow {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  height: var(--touch);
+  padding: 0 var(--s3) 0 var(--s2);
+  border-bottom: 1px solid var(--rule);
+  font-size: var(--t-s);
+}
+.v3 .v3-bk-backrow .v3-sync {
+  color: var(--muted);
+}
+@media (prefers-reduced-motion: reduce) {
+  .v3 .v3-bk-top .v3-bk-pos,
+  .v3 .v3-bk-top .v3-bk-more,
+  .v3 .v3-bk-back,
+  .v3 .v3-bk[data-lead] .v3-bk-grid thead th {
+    transition: none;
+  }
+}
+
+/* ============ C: the view buttons say Cards and Table ============ */
+.v3 .v3-wsbar-lay[data-names] .v3-wsbar-li {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: auto;
+  min-width: var(--s7);
+  height: var(--touch);
+  padding: 0 var(--s1);
+}
+.v3 .v3-wsbar-lay[data-names] .v3-ic {
+  width: 18px; /* between --ic-s 16 and --ic 20 */
+  height: 18px;
+}
+.v3 .v3-wsbar-ln {
+  font-size: var(--t-badge);
+  line-height: 1.1;
+  font-weight: 400;
+  letter-spacing: 0;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-li[aria-pressed='true'] .v3-wsbar-ln {
+  font-weight: 700;
+}
+@media (min-width: 900px) {
+  .v3 .v3-wsbar .v3-wsbar-lay[data-names] .v3-wsbar-li,
+  .v3 .v3-bk-backrow .v3-wsbar-lay[data-names] .v3-wsbar-li {
+    width: auto;
+    min-width: var(--s7);
+    height: var(--cell);
+  }
+  .v3 .v3-wsbar-lay[data-names] .v3-ic {
+    width: var(--ic-s);
+    height: var(--ic-s);
+  }
+}
+
+/* ============ the review index (not part of the design) ============ */
+.review { max-width: 880px; margin: 0 auto; padding: var(--s6) var(--s4) var(--s7); }
+.review h1 { font: 700 var(--t-2xl) / 1.2 var(--f-display); margin: 0 0 var(--s2); }
+.review h2 { font-size: var(--t-l); margin: var(--s6) 0 var(--s2); }
+.review p { margin: 0 0 var(--s3); max-width: 68ch; }
+.review ul { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.review li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s2) var(--s4); min-height: var(--touch); padding: var(--s1) 0; border-bottom: 1px solid var(--rule); }
+.review li span { flex: 1 1 260px; }
+.review a { color: var(--link); font-weight: 700; text-decoration: underline; padding: var(--s2) 0; }
+
+/* 520: in the lead, Key roles is part of the one scroll: no inner scroller, no height cap. */
+.v3 .v3-bk-lead .v3-kr .v3-ws-disc-b {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
+}

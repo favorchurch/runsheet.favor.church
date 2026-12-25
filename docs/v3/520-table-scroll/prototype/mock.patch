@@ -1,0 +1,268 @@
+--- a/src/v3/bulk/BulkGrid.tsx
++++ b/src/v3/bulk/BulkGrid.tsx
+@@ -144,7 +144,8 @@
+  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
+  */
+ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
+-  const { view, now, offline, history, setTools, zoom } = useBulkGridContext();
++  const { view, now, offline, history, setTools, zoom, lead, back } = useBulkGridContext();
++  const leadRef = useRef<HTMLDivElement>(null);
+   // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
+   const [ownZoom] = useState(createZoomStore);
+   const zoomStore = zoom ?? ownZoom;
+@@ -381,6 +382,7 @@
+     frame.toggleAttribute('data-scrolled', state.scrolled);
+     frame.toggleAttribute('data-end', state.end);
+     frame.toggleAttribute('data-fits', state.fits);
++    frame.style.setProperty('--v3-bk-cw', wrap.clientWidth + 'px');
+     if (thumbRef.current) {
+       thumbRef.current.style.left = state.thumbLeft + '%';
+       thumbRef.current.style.width = state.thumbWidth + '%';
+@@ -398,6 +400,35 @@
+     };
+   }, [syncScroll]);
+ 
++  // 520 mock: data-away once the top bands are out of view; option B shows the return row on a scroll up.
++  useEffect(() => {
++    const wrap = wrapRef.current;
++    const frame = frameRef.current;
++    if (!wrap || !frame || !lead) return;
++    let last = wrap.scrollTop;
++    let up = 0;
++    const on = () => {
++      const top = wrap.scrollTop;
++      const by = top - last;
++      last = top;
++      const leadH = leadRef.current?.offsetHeight ?? 0;
++      frame.toggleAttribute('data-away', top >= leadH - 1);
++      if (!back) return;
++      if (top < leadH) {
++        up = 0;
++        frame.removeAttribute('data-back');
++      } else if (by < 0) {
++        up -= by;
++        if (up > 24) frame.setAttribute('data-back', '');
++      } else if (by > 2) {
++        up = 0;
++        frame.removeAttribute('data-back');
++      }
++    };
++    wrap.addEventListener('scroll', on, { passive: true });
++    return () => wrap.removeEventListener('scroll', on);
++  }, [lead, back]);
++
+   const scrollWrapTo = useCallback(
+     (left: number, smooth: boolean) => {
+       const wrap = wrapRef.current;
+@@ -1228,19 +1259,37 @@
+   const width = 'calc(' + table.map((column) => 'var(--v3-bk-' + column.width + ')').join(' + ') + ')';
+ 
+   return (
+-    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
+-      <div className="v3-bk-pos" aria-hidden="true">
+-        <i ref={thumbRef} />
+-      </div>
++    <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined} data-lead={lead ? '' : undefined}>
++      {lead ? null : (
++        <div className="v3-bk-pos" aria-hidden="true">
++          <i ref={thumbRef} />
++        </div>
++      )}
+       <div className="v3-bk-box">
+         <div
+           className="v3-bk-wrap"
+           ref={wrapRef}
+           role="region"
+           tabIndex={-1}
+-          aria-label={(readOnly ? 'Runsheet table' : 'Bulk edit') + '. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
++          aria-label={(readOnly ? 'Runsheet table' : lead ? 'Table' : 'Bulk edit') + '. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
+           onScroll={syncScroll}
+         >
++          {lead ? (
++            <>
++              <div className="v3-bk-lead" ref={leadRef}>
++                {lead}
++              </div>
++              <div className="v3-bk-top">
++                {back ? <div className="v3-bk-back">{back}</div> : null}
++                <div className="v3-bk-pos" aria-hidden="true">
++                  <i ref={thumbRef} />
++                </div>
++                <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
++                  <ChevronRightIcon aria-hidden="true" className="v3-ic" />
++                </button>
++              </div>
++            </>
++          ) : null}
+           <table
+             className="v3-bk-grid"
+             ref={tableRef}
+@@ -1290,13 +1339,15 @@
+               {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
+             </span>
+             {readOnly ? null : (
+-              <span className="v3-bk-note">Same plan as the timeline. Cells save as you type.</span>
++              <span className="v3-bk-note">{lead ? 'Same plan as Cards.' : 'Same plan as the timeline.'} Cells save as you type.</span>
+             )}
+           </div>
+         </div>
+-        <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
+-          <ChevronRightIcon aria-hidden="true" className="v3-ic" />
+-        </button>
++        {lead ? null : (
++          <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
++            <ChevronRightIcon aria-hidden="true" className="v3-ic" />
++          </button>
++        )}
+       </div>
+       {keyboard && selColumn && selActivity ? (
+         <CellBar--- a/src/v3/bulk/context.ts
++++ b/src/v3/bulk/context.ts
+@@ -1,6 +1,6 @@
+ 'use client';
+ 
+-import { createContext, useContext } from 'react';
++import { createContext, useContext, type ReactNode } from 'react';
+ import type { TeamViewId } from '@/v3/workspace/model';
+ import { createTableHistory, type BulkTools, type TableHistory } from './history';
+ import type { ZoomStore } from './zoom/zoomStore';
+@@ -22,6 +22,10 @@
+   setTools: (tools: BulkTools | null) => void;
+   /** The visit's zoom and Activity pin (Z6); a grid without one keeps its own. */
+   zoom?: ZoomStore;
++  /** 520 mock: the header, Key roles and change bar, drawn at the start of the table's scroll. */
++  lead?: ReactNode;
++  /** 520 mock, option B: the thin row that returns on a scroll up. */
++  back?: ReactNode;
+ }
+ 
+ export const BulkGridContext = createContext<BulkGridContextValue>({--- a/src/v3/bulk/zoom/useTableZoom.ts
++++ b/src/v3/bulk/zoom/useTableZoom.ts
+@@ -91,6 +91,7 @@
+         applied.current = next;
+         table.style.zoom = next === 1 ? '' : String(next);
+         table.style.setProperty(PIN_ZOOM, String(1 / Math.max(1, next)));
++        table.style.setProperty('--v3-bk-inv', String(1 / next));
+         wrap.scrollLeft = left;
+         wrap.scrollTop = top;
+         syncAway();--- a/src/v3/workspace/ServiceWorkspace.tsx
++++ b/src/v3/workspace/ServiceWorkspace.tsx
+@@ -49,6 +49,8 @@
+ import { COLUMN_MIN_WIDTH } from '@/v3/editor/morph';
+ import { ActivityBody } from './ActivityBody';
+ import { BulkBarTools } from './BulkBarTools';
++import { p520 } from '@/v3/proto520';
++import { LayoutSwitch } from '@/v3/live-edit/WorkspaceBar';
+ import { ActivityItem, type ItemSwipe, type SwipeSide } from './ActivityItem';
+ import { ChangeBar, RecentChangesSection } from './Changes';
+ import { formatFavorMinutes, type GlobalViewerTime } from './globalTime';
+@@ -1536,13 +1538,26 @@
+   // It comes before the empty state so a planner in bulk edit stays there and adds the first row from the grid.
+   // #305: a viewer on an empty runsheet gets the empty state below, not an empty table.
+   if (bulk && props.renderBulk && !(viewer && rows.length === 0)) {
+-    return (
+-      <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
++    const flags = p520();
++    const leadEl = (
++      <>
+         {header}
+         <KeyRolesStrip {...roleProps} service={plan.name} activities={shownRows} initialOpen={initial?.disclosures?.includes('roles')} aside={rsvpRow} />
+-        {/* T12: the unseen-change bar and Mark as seen stay above the grid. */}
+         {changes ? <ChangeBar changes={changes} /> : null}
+-        <BulkGridContext.Provider value={gridContext}>
++      </>
++    );
++    const backEl = flags.back ? (
++      <div className="v3-bk-backrow" role="group" aria-label="Table shortcuts">
++        {historyShown ? <BulkBarTools undo={tableUndo} tools={null} label="Undo and redo" /> : null}
++        {syncChip}
++        <span className="v3-wsbar-gap" />
++        {layoutSwitch ? <LayoutSwitch names={flags.names} viewer={viewer} layout="bulk" onPick={layoutSwitch} /> : null}
++      </div>
++    ) : undefined;
++    return (
++      <div className="v3-ws v3-ws-bulk" data-phase={phase} data-tiny={viewport.tiny || undefined} data-landscape={viewport.landscape || undefined}>
++        {flags.away ? null : leadEl}
++        <BulkGridContext.Provider value={flags.away ? { ...gridContext, lead: leadEl, back: backEl } : gridContext}>
+           {props.renderBulk(shownRows, { addActivity: addAtEnd, busy, readOnly: viewer, rows: viewer ? undefined : bulkRows })}
+         </BulkGridContext.Provider>
+         <ViewSelector value={viewId} onChange={changeView} />--- a/src/v3/live-edit/WorkspaceBar.tsx
++++ b/src/v3/live-edit/WorkspaceBar.tsx
+@@ -12,6 +12,7 @@
+ import { CompareToggles } from '@/v3/actions/CompareToggles';
+ import type { CompareSet } from '@/v3/actions/useCompareSet';
+ import { Button, IconButton } from '@/v3/ui';
++import { p520 } from '@/v3/proto520';
+ 
+ export type WorkspaceLayoutMode = 'timeline' | 'bulk';
+ 
+@@ -130,6 +131,8 @@
+     if (comparing) compare?.clear();
+     onLayoutChange?.(next);
+   };
++  const names = p520().names;
++  const lay = onLayoutChange ? <LayoutSwitch names={names} viewer={state === 'view'} layout={comparing ? null : layout} onPick={pick} /> : null;
+   const parts = (
+     <>
+       {tools}
+@@ -137,30 +140,7 @@
+       <span className="v3-wsbar-gap" />
+       {presence}
+       {zoom}
+-      {onLayoutChange ? (
+-        <div className="v3-wsbar-lay" role="group" aria-label="Workspace layout">
+-          <button
+-            type="button"
+-            className="v3-wsbar-li"
+-            aria-label="Timeline"
+-            title="Timeline"
+-            aria-pressed={!comparing && layout === 'timeline'}
+-            onClick={() => pick('timeline')}
+-          >
+-            <ListBulletIcon aria-hidden="true" className="v3-ic" />
+-          </button>
+-          <button
+-            type="button"
+-            className="v3-wsbar-li"
+-            aria-label={state === 'view' ? 'Table' : 'Bulk edit'}
+-            title={state === 'view' ? 'Table' : 'Bulk edit'}
+-            aria-pressed={!comparing && layout === 'bulk'}
+-            onClick={() => pick('bulk')}
+-          >
+-            <TableCellsIcon aria-hidden="true" className="v3-ic" />
+-          </button>
+-        </div>
+-      ) : null}
++      {names ? null : lay}
+     </>
+   );
+   return (
+@@ -174,6 +154,7 @@
+       {/* With many services the toggles, presence and layout icons scroll sideways in one row;
+           Finish editing and the details toggle stay outside that part, so they are always on screen. */}
+       {toggles ? <div className="v3-wsbar-scroll">{parts}</div> : parts}
++      {names ? lay : null}
+       {end}
+       {state === 'live-edit' ? (
+         <Button ref={toggleRef} variant="primary" className="v3-wsbar-done" aria-label="Finish editing and return to reading" onClick={onFinish}>
+@@ -228,3 +209,20 @@
+     </div>
+   );
+ }
++
++/** The view switch. 520 mock: with names, each button says Cards or Table under its icon. */
++export function LayoutSwitch({ names, viewer, layout, onPick }: { names: boolean; viewer?: boolean; layout: WorkspaceLayoutMode | null; onPick: (next: WorkspaceLayoutMode) => void }) {
++  const old = viewer ? 'Table' : 'Bulk edit';
++  return (
++    <div className="v3-wsbar-lay" role="group" aria-label={names ? 'View' : 'Workspace layout'} data-names={names || undefined}>
++      <button type="button" className="v3-wsbar-li" aria-label={names ? undefined : 'Timeline'} title={names ? undefined : 'Timeline'} aria-pressed={layout === 'timeline'} onClick={() => onPick('timeline')}>
++        <ListBulletIcon aria-hidden="true" className="v3-ic" />
++        {names ? <span className="v3-wsbar-ln">Cards</span> : null}
++      </button>
++      <button type="button" className="v3-wsbar-li" aria-label={names ? undefined : old} title={names ? undefined : old} aria-pressed={layout === 'bulk'} onClick={() => onPick('bulk')}>
++        <TableCellsIcon aria-hidden="true" className="v3-ic" />
++        {names ? <span className="v3-wsbar-ln">Table</span> : null}
++      </button>
++    </div>
++  );
++}
