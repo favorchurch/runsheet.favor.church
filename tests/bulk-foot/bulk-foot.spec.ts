@@ -794,4 +794,38 @@ test.describe('View and Aa against the scrim, the sheets, the pickers and the me
     await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
     await expect(picker, 'the picker and the View menu are never open together').toHaveCount(0);
   });
+
+  for (const size of [{ width: 900, height: 700 }, { width: 1280, height: 680 }]) {
+    for (const [name, button] of [['View menu', '.v3-ws-fab .v3-fab-btn'], ['Aa sheet', '.tc-aa']] as const) {
+      for (const how of ['keyboard', 'pointer'] as const) {
+        test(`the ${name} open and a message on screen at ${size.width}x${size.height}, then the Share dialog by ${how}: the dialog is on top and its buttons can be pressed`, async ({ page }) => {
+          await open(page, EDITOR, size.width, size.height);
+          await drawMessage(page, 'update prompt');
+          await page.locator(button).click({ timeout: 5_000 });
+          await expect(page.locator(button)).toHaveAttribute('aria-expanded', 'true');
+          const share = page.getByRole('button', { name: 'Share', exact: true });
+          if (how === 'keyboard') {
+            // Focus by script and Enter: no pointer press, so the opened control stays open under the dialog.
+            await share.focus();
+            await page.keyboard.press('Enter');
+          } else await share.click({ timeout: 5_000 });
+          const dialog = page.locator('.v3-sheet[role="dialog"]');
+          await expect(dialog).toBeVisible();
+          await expect(page.locator(button)).toHaveAttribute('aria-expanded', how === 'keyboard' ? 'true' : 'false');
+          await expect(page.locator('.v3-toast[data-message="update prompt"]')).toBeVisible();
+          await settleMotion(page);
+          const inDialog = await topAtCentre(page, '.v3-sheet[role="dialog"]', '.v3-sheet[role="dialog"] button');
+          expect(inDialog.checked, 'dialog buttons checked').toBeGreaterThanOrEqual(2);
+          expect(inDialog.covered, 'dialog buttons under something else').toEqual([]);
+          const behind = await page.evaluate((selector) => {
+            const box = document.querySelector(selector)!.getBoundingClientRect();
+            return Boolean(document.elementFromPoint((box.left + box.right) / 2, (box.top + box.bottom) / 2)?.closest('.v3-scrim, .v3-sheet'));
+          }, button);
+          expect(behind, `${name} button behind the dialog's scrim`).toBe(true);
+          await dialog.getByRole('button', { name: 'Close', exact: true }).click({ timeout: 5_000 });
+          await expect(dialog).toHaveCount(0);
+        });
+      }
+    }
+  }
 });
