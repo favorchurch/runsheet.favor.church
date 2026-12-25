@@ -21,9 +21,9 @@ configure({ asyncUtilTimeout: 4000 });
 
 jest.mock('@/v3/editor/styles', () => ({}));
 
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
-const wrap = () => screen.getByRole('region', { name: /^Bulk edit\./ });
+const wrap = () => screen.getByRole('region', { name: /^Table view\./ });
 const headers = () => within(grid()).getAllByRole('columnheader');
 const header = (name: string) => headers().find((h) => h.getAttribute('data-key') === name)!;
 const minutes = (title: string) => within(grid()).getByRole('textbox', { name: `Duration, ${title}` });
@@ -90,7 +90,7 @@ describe('C7 grid frame', () => {
       expect([...grid().querySelectorAll('col')].map((c) => c.className)).toEqual(
         ['act', 'min', 'ppl', 'detail', 'band', 'screens', 'broadcast', 'lighting', 'audio'].map((w) => `v3-bk-c-${w}`),
       );
-      expect(wrap()).toHaveAccessibleName('Bulk edit. 13 activities, 9 columns. Scrolls sideways.');
+      expect(wrap()).toHaveAccessibleName('Table view. 13 activities, 9 columns. Scrolls sideways.');
       unmount();
     }
   });
@@ -288,7 +288,7 @@ describe('shared formatting tools (issues 322 and 351)', () => {
 
   it('is absent for view-only people on the read-only table', () => {
     render(<Harness plan={fixturePlan({ canEdit: false })} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     expect(screen.getByRole('table', { name: 'Runsheet table' })).toBeInTheDocument();
     expect(formatBar()).toBeNull();
   });
@@ -337,7 +337,7 @@ describe('C10 saving', () => {
     render(<Harness save={save} />);
     fireEvent.change(minutes('Sermon'), { target: { value: '47' } });
     fireEvent.change(minutes('Sermon'), { target: { value: 'x' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     await waitFor(() => expect(save).toHaveBeenCalledWith({ itemId: 11, field: 'DURATION', baseValue: '45', value: '47' }));
     await waitFor(() => expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saved'));
   });
@@ -421,9 +421,9 @@ describe('C11 team view in Bulk edit', () => {
   it('keeps one selection across Timeline and Bulk edit', () => {
     render(<Harness />);
     choose('Lighting');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     expect(screen.getByRole('button', { name: 'View: Lighting' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(header('LIGHTING')).toHaveClass('v3-bk-hit');
   });
 });
@@ -480,7 +480,7 @@ describe('bulk edit on every width', () => {
     for (const touch of [true, false]) {
       mockMedia({ touch });
       const { unmount } = render(<Harness initial={{ layout: 'timeline' }} />);
-      fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Table' }));
       expect(grid()).toBeInTheDocument();
       unmount();
     }
@@ -489,11 +489,11 @@ describe('bulk edit on every width', () => {
   it('keeps unsaved work when switching between Timeline and Bulk edit', () => {
     render(<Harness save={never} />);
     fireEvent.change(title(11), { target: { value: 'Message' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     const flow = screen.getByRole('list', { name: 'Service flow' });
     expect(within(flow).getByText('Message')).toBeInTheDocument();
     expect(document.querySelector('.v3-svc-tools .v3-sync')).toHaveTextContent('Saving');
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(title(11)).toHaveValue('Message');
   });
 

@@ -34,7 +34,7 @@ function setup(offline: boolean, canEdit = true) {
   return { store };
 }
 
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 
 beforeEach(() => {
   mockMedia({ touch: true });
@@ -44,14 +44,14 @@ afterEach(() => clearMedia());
 
 it('offers Bulk edit on a phone and opens the grid', () => {
   setup(false);
-  fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
   expect(grid()).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Timeline' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Cards' })).toBeInTheDocument();
 });
 
 it('marks a cell typed offline as on this device only, in the cell and the cell bar', async () => {
   const { store } = setup(true);
-  fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Table' }));
   const min = within(grid()).getByRole('textbox', { name: 'Duration, MC2' });
   act(() => min.focus());
   fireEvent.change(min, { target: { value: '7' } });
@@ -69,5 +69,5 @@ it('gives a view-only person a read-only table on the service route (#305)', () 
   expect(within(table).queryAllByRole('textbox')).toHaveLength(0);
   expect(screen.queryByRole('button', { name: 'Add activity' })).not.toBeInTheDocument();
   expect(screen.queryByRole('button', { name: 'Edit' })).not.toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Timeline' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Cards' })).toBeInTheDocument();
 });

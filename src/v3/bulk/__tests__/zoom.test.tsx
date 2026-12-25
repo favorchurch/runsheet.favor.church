@@ -31,7 +31,7 @@ let cellLeft = 0;
 const VIEWER = fixturePlan({ canEdit: false });
 const css = fs.readFileSync(path.join(__dirname, '../bulk.css'), 'utf8');
 
-const table = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const table = () => screen.getByRole('table', { name: 'Table grid' });
 const wrap = () => document.querySelector('.v3-bk-wrap') as HTMLElement;
 const scale = () => Number(table().style.zoom || '1');
 const bar = () => document.querySelector('.v3-wsbar') as HTMLElement;
@@ -285,7 +285,7 @@ describe('Z1 zoom scales only the table', () => {
 
   it('works for view-only people', () => {
     render(<Harness plan={VIEWER} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
     wheel(-20);
     expect(Number(grid.style.zoom)).toBeCloseTo(Math.exp(0.2), 6);
@@ -355,7 +355,7 @@ describe('Z3 Activity stays pinned unless its pin is off', () => {
 
   it('works for view-only people', () => {
     render(<Harness plan={VIEWER} initial={{}} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const grid = screen.getByRole('table', { name: 'Runsheet table' });
     fireEvent.click(screen.getByRole('button', { name: 'Pin the Activity column' }));
     expect(grid).toHaveAttribute('data-free');
@@ -444,9 +444,9 @@ describe('Z4 Pin Activity reads where Activity really is', () => {
     wrap().scrollLeft = 2000;
     fireEvent.scroll(wrap());
     expect(pinPill()).toBeInTheDocument();
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    fireEvent.click(within(layout).getByRole('button', { name: 'Timeline' }));
-    fireEvent.click(within(layout).getByRole('button', { name: 'Bulk edit' }));
+    const layout = screen.getByRole('group', { name: 'View' });
+    fireEvent.click(within(layout).getByRole('button', { name: 'Cards' }));
+    fireEvent.click(within(layout).getByRole('button', { name: 'Table' }));
     // A new frame starts at the left: Activity is in view.
     expect(table()).toHaveAttribute('data-free');
     expect(pinPill()).not.toBeInTheDocument();
@@ -575,12 +575,12 @@ describe('Z6 zoom and the pin last for the visit and reset on leaving the runshe
     render(<Harness />);
     wheel(-20);
     fireEvent.click(toggle());
-    const layout = screen.getByRole('group', { name: 'Workspace layout' });
-    fireEvent.click(within(layout).getByRole('button', { name: 'Timeline' }));
-    expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).not.toBeInTheDocument();
+    const layout = screen.getByRole('group', { name: 'View' });
+    fireEvent.click(within(layout).getByRole('button', { name: 'Cards' }));
+    expect(screen.queryByRole('table', { name: 'Table grid' })).not.toBeInTheDocument();
     // The pill is the table's: nothing of it is left in the bar over the Timeline.
     expect(zoomPill()).not.toBeInTheDocument();
-    fireEvent.click(within(layout).getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(within(layout).getByRole('button', { name: 'Table' }));
     expect(scale()).toBeCloseTo(Math.exp(0.2), 6);
     expect(zoomPill()).toBeInTheDocument();
     expect(table()).toHaveAttribute('data-free');

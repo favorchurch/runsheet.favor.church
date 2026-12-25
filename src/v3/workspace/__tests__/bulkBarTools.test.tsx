@@ -22,7 +22,7 @@ import { ServiceWorkspace } from '../ServiceWorkspace';
 configure({ asyncUtilTimeout: 4000 });
 jest.mock('@/v3/editor/styles', () => ({}));
 
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const box = (name: string) => within(grid()).getByRole('textbox', { name });
 const minutes = (title: string) => box('Duration, ' + title);
 const detail = (title: string) => box('Detail, ' + title);
@@ -75,7 +75,7 @@ describe('B1 no standing tool strip; Undo and Redo sit in the workspace bar', ()
   it('has Undo and Redo beside the Timeline / Bulk edit switch, both off with nothing to undo, and no format strip or note', () => {
     render(<Harness />);
     expect(bar()).not.toBeNull();
-    expect(within(bar()).getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(within(bar()).getByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(undoButton()).toBeDisabled();
     expect(redoButton()).toBeDisabled();
     expect(formatBar()).toBeNull();
@@ -94,10 +94,10 @@ describe('B1 no standing tool strip; Undo and Redo sit in the workspace bar', ()
 
   it('opening and closing a cell leaves the rest of the bar where it is', async () => {
     render(<Harness />);
-    const before = within(bar()).getByRole('group', { name: 'Workspace layout' });
+    const before = within(bar()).getByRole('group', { name: 'View' });
     open(detail('MC1'));
     await editorOf('Detail, MC1');
-    expect(within(bar()).getByRole('group', { name: 'Workspace layout' })).toBe(before);
+    expect(within(bar()).getByRole('group', { name: 'View' })).toBe(before);
     expect(undoButton()).toBeInTheDocument();
   });
 });
@@ -372,16 +372,16 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     fireEvent.keyDown(title(last), { key: 'Escape' });
     await settle();
 
-    const layout = () => within(screen.getByRole('group', { name: 'Workspace layout' }));
-    fireEvent.click(layout().getByRole('button', { name: 'Timeline' }));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).toBeNull());
+    const layout = () => within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Prayer' }));
     fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
     fireEvent.click(within(screen.getByText('"Prayer" deleted.').closest('.v3-toast') as HTMLElement).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
-    fireEvent.click(layout().getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(layout().getByRole('button', { name: 'Table' }));
     await waitFor(() => expect(title(last)).toHaveValue('Prayer'));
 
     // The edit is taken back on the row as it is now called, not on the id it had when it was made: a step that
@@ -423,10 +423,10 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     render(<Harness />);
     fireEvent.change(minutes('MC1'), { target: { value: '9' } });
     await settle();
-    const layout = within(screen.getByRole('group', { name: 'Workspace layout' }));
-    fireEvent.click(layout.getByRole('button', { name: 'Timeline' }));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Bulk edit grid' })).toBeNull());
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: 'Bulk edit' }));
+    const layout = within(screen.getByRole('group', { name: 'View' }));
+    fireEvent.click(layout.getByRole('button', { name: 'Cards' }));
+    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: 'Table' }));
     await waitFor(() => expect(undoButton()).toBeEnabled());
     fireEvent.click(undoButton());
     await waitFor(() => expect(minutes('MC1')).not.toHaveValue('9'));
@@ -503,7 +503,7 @@ describe('B5 the Live mark and the co-editors stay beside the tools', () => {
     await waitFor(() => expect(formatBar()).toBeInTheDocument());
     expect(screen.getByText('Live')).toBeInTheDocument();
     expect(within(bar()).getByTestId('presence')).toBeInTheDocument();
-    expect(within(bar()).getByRole('group', { name: 'Workspace layout' })).toBeInTheDocument();
+    expect(within(bar()).getByRole('group', { name: 'View' })).toBeInTheDocument();
     expect(undoButton()).toBeInTheDocument();
   });
 });

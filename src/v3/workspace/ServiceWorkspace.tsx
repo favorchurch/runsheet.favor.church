@@ -1559,7 +1559,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
         {readingRow}
         {/* Issue 330: an empty runsheet keeps the right column (and the disclosures under 1180). */}
         <div className="v3-svc-body v3-ws-body">
-          <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+          <section className="v3-tl v3-ws-tl" aria-label="Cards">
           <div className="v3-ws-inline">
             <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (
@@ -1744,7 +1744,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       {header}
       {readingRow}
       <div className="v3-svc-body v3-ws-body">
-        <section className="v3-tl v3-ws-tl" aria-label="Timeline">
+        <section className="v3-tl v3-ws-tl" aria-label="Cards">
           <div className="v3-ws-inline">
             <KeyRolesDisclosure {...roleProps} aside={rsvpRow} open={disclosures.has('roles')} onToggle={() => toggleDisclosure('roles')} />
             {entitledNotes ? (

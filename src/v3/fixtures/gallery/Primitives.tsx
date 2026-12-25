@@ -66,8 +66,8 @@ export function PrimitivesGallery() {
             value={seg}
             onChange={setSeg}
             options={[
-              { value: 'timeline', label: 'Timeline' },
-              { value: 'bulk', label: 'Bulk edit' },
+              { value: 'timeline', label: 'Cards' },
+              { value: 'bulk', label: 'Table' },
             ]}
           />
           <Menu

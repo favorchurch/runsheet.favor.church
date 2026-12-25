@@ -41,7 +41,7 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
 }
 
 const toggles = () => screen.findByRole('group', { name: 'Services on the same day' });
-const layoutIcons = () => within(screen.getByRole('group', { name: 'Workspace layout' })).getAllByRole('button');
+const layoutIcons = () => within(screen.getByRole('group', { name: 'View' })).getAllByRole('button');
 
 describe('compare in the workspace (issue 303, Rico compare R4)', () => {
   it('puts the same-day toggles in the second bar; a toggle shows the whole run as one table in place of the timeline', async () => {
@@ -100,13 +100,13 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
 
     fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
     await screen.findByRole('table');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     expect(onLayoutChange).toHaveBeenLastCalledWith('timeline');
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
 
     fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
     await screen.findByRole('table');
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(onLayoutChange).toHaveBeenLastCalledWith('bulk');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -115,7 +115,7 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     setup({}, false);
     const group = await toggles();
     await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
-    expect(layoutIcons().map((b) => b.getAttribute('aria-label'))).toEqual(['Timeline', 'Table']);
+    expect(layoutIcons().map((b) => b.textContent)).toEqual(['Cards', 'Table']);
   });
 });
 

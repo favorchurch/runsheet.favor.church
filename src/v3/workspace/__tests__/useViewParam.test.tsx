@@ -48,8 +48,8 @@ function Workspace({ canEdit = true, initialLayout = 'timeline', api = fixtureSe
   );
 }
 
-const icon = (name: string) => within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name });
-const pressed = () => within(screen.getByRole('group', { name: 'Workspace layout' })).getAllByRole('button').map((b) => b.getAttribute('aria-pressed'));
+const icon = (name: string) => within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name });
+const pressed = () => within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map((b) => b.getAttribute('aria-pressed'));
 const here = () => window.location.search;
 
 /** What a browser does on Back: the address goes back, then popstate. */
@@ -92,15 +92,15 @@ describe('the view is in the address (issue 336)', () => {
   it('pushes one entry per switch, keeps other params and does not push for the view already shown', async () => {
     const push = jest.spyOn(window.history, 'pushState');
     render(<Workspace />);
-    await screen.findByRole('group', { name: 'Workspace layout' });
+    await screen.findByRole('group', { name: 'View' });
     expect(push).not.toHaveBeenCalled();
 
-    fireEvent.click(icon('Bulk edit'));
+    fireEvent.click(icon('Table'));
     await waitFor(() => expect(here()).toBe('?from=home&view=bulk'));
-    fireEvent.click(icon('Bulk edit'));
+    fireEvent.click(icon('Table'));
     expect(push).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(icon('Timeline'));
+    fireEvent.click(icon('Cards'));
     await waitFor(() => expect(here()).toBe('?from=home'));
     expect(push).toHaveBeenCalledTimes(2);
     push.mockRestore();
@@ -109,8 +109,8 @@ describe('the view is in the address (issue 336)', () => {
   it('Back and Forward restore the view without a new entry', async () => {
     const push = jest.spyOn(window.history, 'pushState');
     render(<Workspace />);
-    await screen.findByRole('group', { name: 'Workspace layout' });
-    fireEvent.click(icon('Bulk edit'));
+    await screen.findByRole('group', { name: 'View' });
+    fireEvent.click(icon('Table'));
     await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
 
     goTo('/services/1?from=home');
@@ -228,7 +228,7 @@ describe('the view is in the address (issue 336)', () => {
   it('choosing Bulk edit while a compare is still waiting for the service list leaves it on Bulk edit', async () => {
     window.history.replaceState(null, '', '/services/1?view=compare&with=2292');
     render(<Workspace />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Table' }));
     await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
     await new Promise((resolve) => setTimeout(resolve, 2500));
     expect(screen.queryByRole('table', { name: /compare/i })).not.toBeInTheDocument();
@@ -243,7 +243,7 @@ describe('the view is in the address (issue 336)', () => {
     const replace = jest.spyOn(window.history, 'replaceState');
     try {
       render(<Workspace api={api} />);
-      fireEvent.click(await screen.findByRole('button', { name: 'Bulk edit' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Table' }));
       await waitFor(() => expect(screen.getByText('grid')).toBeInTheDocument());
       expect(here()).toBe('?view=bulk');
       expect(push).toHaveBeenCalledTimes(1);
@@ -268,8 +268,8 @@ describe('the view is in the address (issue 336)', () => {
     const replace = jest.spyOn(window.history, 'replaceState');
     try {
       render(<Workspace api={api} />);
-      await screen.findByRole('group', { name: 'Workspace layout' });
-      fireEvent.click(icon('Timeline'));
+      await screen.findByRole('group', { name: 'View' });
+      fireEvent.click(icon('Cards'));
       await waitFor(() => expect(here()).toBe(''));
       expect(push).toHaveBeenCalledTimes(1);
       expect(replace).not.toHaveBeenCalled();

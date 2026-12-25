@@ -13,7 +13,7 @@ jest.mock('@/v3/editor/styles', () => ({}));
 
 const entry = (state: FieldEntry['state']) => ({ state }) as FieldEntry;
 const bar = () => screen.queryByRole('toolbar', { name: 'Cell navigation' });
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const frame = () => document.querySelector('.v3-bk') as HTMLElement;
 /** jsdom has no PointerEvent: a pointer event of the given type, as a browser sends it. */
 const pointer = (target: Element, type: 'pointerdown' | 'pointerup', pointerType: string) => {

@@ -1301,8 +1301,8 @@
 .v3 .v3-ws-top {
   --wsbar-on-ink: var(--surface);
 }
-/* Every same-day service is its own toggle; with three or more they, presence and the layout icons
-   scroll sideways in one row. Finish editing sits after that part, so it never scrolls away. */
+/* Every same-day service is its own toggle; with three or more they and presence scroll sideways in one
+   row. The view buttons and Finish editing sit after that part, so they never scroll away. */
 .v3 .v3-wsbar-scroll {
   display: flex;
   flex: 1 1 auto;
@@ -1357,19 +1357,34 @@
   flex: none;
   gap: var(--s1);
 }
+/* Issue 520: the name sits under the icon, inside the button. It keeps its own size at every Runsheet
+   text size: the header takes the fixed type steps (type-controls.css). */
 .v3 .v3-wsbar-li {
-  display: grid;
-  place-items: center;
-  width: var(--touch);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hair);
+  min-width: var(--s7);
   height: var(--touch);
+  padding: 0 var(--s1);
   border: 1px solid transparent;
   border-radius: var(--r1);
   background: transparent;
   color: var(--ink);
+  font-size: var(--t-badge);
+  font-weight: 400;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-li .v3-ic {
+  width: var(--badge);
+  height: var(--badge);
 }
 .v3 .v3-wsbar-li[aria-pressed='true'] {
   border-color: var(--muted);
   background: var(--sunk);
+  font-weight: 700;
 }
 .v3 .v3-wsbar-li:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -1518,11 +1533,17 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   .v3 .v3-wsbar .v3-btn {
     min-height: var(--cell);
   }
-  .v3 .v3-wsbar .v3-btn-icon,
-  .v3 .v3-wsbar-li {
+  .v3 .v3-wsbar .v3-btn-icon {
     width: var(--cell);
     min-width: var(--cell);
     height: var(--cell);
+  }
+  .v3 .v3-wsbar-li {
+    height: var(--cell);
+  }
+  .v3 .v3-wsbar-li .v3-ic {
+    width: var(--ic-s);
+    height: var(--ic-s);
   }
 }
 /* the divider and the details toggle exist from 1180, where the right column is */

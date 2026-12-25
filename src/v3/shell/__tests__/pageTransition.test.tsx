@@ -660,7 +660,7 @@ describe('a service in the offline workspace keeps its header and bars still (#4
 
   it('fades the content in and out, never the header or a wrapper: Bulk edit', async () => {
     await enter(<Workspace />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(content()).toContain(one('.v3-ws-bulk > .v3-bk'));
     // Switching layout is not a page change: nothing new fades in, and the header is still unmarked.
     matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(content()).toContain(el));

@@ -1238,13 +1238,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           ref={wrapRef}
           role="region"
           tabIndex={-1}
-          aria-label={(readOnly ? 'Runsheet table' : 'Bulk edit') + '. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
+          aria-label={'Table view. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
           onScroll={syncScroll}
         >
           <table
             className="v3-bk-grid"
             ref={tableRef}
-            aria-label={readOnly ? 'Runsheet table' : 'Bulk edit grid'}
+            aria-label={readOnly ? 'Runsheet table' : 'Table grid'}
             style={{ ['--v3-bk-w' as string]: width }}
             data-free={pinned ? undefined : ''}
             onKeyDown={onGridKey}
@@ -1290,7 +1290,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
             </span>
             {readOnly ? null : (
-              <span className="v3-bk-note">Same plan as the timeline. Cells save as you type.</span>
+              <span className="v3-bk-note">Same plan as Cards. Cells save as you type.</span>
             )}
           </div>
         </div>

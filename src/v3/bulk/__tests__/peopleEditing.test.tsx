@@ -26,7 +26,7 @@ const searchPeople = jest.fn<ReturnType<NonNullable<EditorServices['searchPeople
 );
 const services: EditorServices = { searchPeople };
 
-const grid = () => screen.getByRole('table', { name: 'Bulk edit grid' });
+const grid = () => screen.getByRole('table', { name: 'Table grid' });
 const cellAt = (row: number) => grid().querySelector('[data-cell="' + row + ':2"]') as HTMLElement;
 const huddle = () => cellAt(0);
 const picker = () => screen.getByRole('dialog', { name: /^People, / });
@@ -507,7 +507,7 @@ describe('P5 labels and the old hint', () => {
     key(huddle(), 'F2');
     expect(screen.queryByText('People are edited in the timeline.')).toBeNull();
     expect(VIEW_ONLY_HINT).not.toHaveProperty('people');
-    expect(screen.getByText('Same plan as the timeline. Cells save as you type.')).toBeInTheDocument();
+    expect(screen.getByText('Same plan as Cards. Cells save as you type.')).toBeInTheDocument();
     expect(screen.queryByText(/People, songs/)).toBeNull();
   });
 
@@ -518,7 +518,7 @@ describe('P5 labels and the old hint', () => {
 
   it('gives viewers plain names, with the label, and nothing to open', () => {
     render(<Harness plan={fixturePlan({ canEdit: false })} initial={{}} services={services} />);
-    fireEvent.click(within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name: /Table/ }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name: /Table/ }));
     const table = screen.getByRole('table', { name: 'Runsheet table' });
     expect(within(table).getByRole('columnheader', { name: /People/ })).toHaveTextContent('View only');
     const people = table.querySelector('td.v3-bk-ppl') as HTMLElement;
