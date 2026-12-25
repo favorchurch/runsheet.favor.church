@@ -30,6 +30,7 @@ import { keyRolesStripFixtures } from '@/v3/workspace/fixtures/keyRolesStrip';
 import { bridgeFixtures } from '@/v3/fixtures/bridge';
 import { photoFixtures } from '@/v3/roster/photoFixtures/fixtureIndex';
 import { applyFixtures } from '@/v3/apply/fixtures';
+import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
 
 describe('fixture registry', () => {
   const sources: Record<string, Record<string, unknown>> = {
@@ -67,6 +68,7 @@ describe('fixture registry', () => {
     bridgeFixtures,
     photoFixtures,
     applyFixtures,
+    sectionReadFixtures,
   };
 
   it('gives every render id to exactly one fixture map', () => {
