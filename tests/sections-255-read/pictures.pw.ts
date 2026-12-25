@@ -1,5 +1,6 @@
 import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
+import { STORAGE_KEY_VIEW_MODE } from '../../src/lib/userPreferences';
 import { setUpState } from './ready';
 
 /**
@@ -59,8 +60,10 @@ const SIZES: [string, number, number][] = [
 /**
  * The plain Classic table also at 360, where the row above it wraps (the one difference from main without
  * sections). Its 390 pair shows that nothing moved there. The live card also at 360, where its row wraps.
+ * A size named "-table" is the Table view on a phone, which opens on cards unless asked.
  */
 const EXTRA_SIZES: Record<string, [string, number, number][]> = {
+  'S255-classic': [['390-table', 390, 844]],
   'S255-classic-plain': [['360', 360, 780]],
   'S255-classic-live': [['360', 360, 780]],
 };
@@ -70,6 +73,9 @@ for (const id of ids) {
     test(`picture ${id} ${size}`, async ({ page, browserName }) => {
       test.skip(!phase || browserName !== 'chromium', 'Pictures are taken on request, in Chromium');
       await page.setViewportSize({ width, height });
+      if (size.endsWith('-table')) {
+        await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [STORAGE_KEY_VIEW_MODE, 'grid']);
+      }
       await page.goto(`/dev/v3/${id}`);
       // The dev server's own badge floats over the page and would cover a row.
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
@@ -77,6 +83,7 @@ for (const id of ids) {
       await expect(ready).toBeVisible();
       const state = setUpState(page, id, width);
       if (state) await expect(state).toBeVisible();
+      if (size.endsWith('-table')) await expect(page.getByTestId('table-overflow-container')).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await showWholeHeight(page, width, height);
       // An open dialog covers the viewport, not the page under it: picture what is on screen.

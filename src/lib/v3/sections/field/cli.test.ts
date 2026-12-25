@@ -17,7 +17,13 @@ const CREATED = {
   IsGridColumn: false, IsMultiValue: false, IsRequired: false,
 };
 
-function fake(options: { attributes?: any[]; values?: Array<{ AttributeId: number; Value: string }>; baseUrl?: string } = {}) {
+interface FakeValue {
+  AttributeId: number;
+  Value: string;
+  EntityId?: number;
+}
+
+function fake(options: { attributes?: any[]; values?: FakeValue[]; items?: number[]; baseUrl?: string } = {}) {
   const attributes: any[] = [DURATION, ...(options.attributes ?? [])];
   const values = options.values ?? [];
   const channels: Record<number, unknown> = {
@@ -54,6 +60,10 @@ function fake(options: { attributes?: any[]; values?: Array<{ AttributeId: numbe
     if (path === '/AttributeValues') {
       const id = Number(/AttributeId eq (\d+)/.exec(filter)?.[1]);
       return reply(values.filter((v) => v.AttributeId === id && v.Value !== ''));
+    }
+    if (path === '/ContentChannelItems') {
+      const ids = Array.from(filter.matchAll(/Id eq (\d+)/g), (match) => Number(match[1]));
+      return reply((options.items ?? []).filter((item) => ids.includes(item)).map((Id) => ({ Id })));
     }
     const guid = /Guid eq guid'([^']+)'/.exec(filter)?.[1];
     if (guid) return reply(attributes.filter((a) => a.Guid === guid));
@@ -196,6 +206,52 @@ describe('--remove', () => {
     expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(2);
     expect(writes(rock.events)).toEqual([]);
     expect(rock.attributes).toContain(existing);
+  });
+
+  it.each([
+    [{ Name: 'Part' }, 'Name is "Part", expected "Section"'],
+    [{ FieldTypeId: 3 }, 'FieldTypeId is 3, expected 1'],
+    [{ Order: 5 }, 'Order is 5, expected 101'],
+  ])('refuses, before any write, when a setting differs: %j', async (change, named) => {
+    for (const argv of [[], ['--apply']]) {
+      const rock = fake({ attributes: [{ ...existing, ...change }] });
+      expect(await rock.run('--env', 'preview', '--remove', ...argv)).toBe(2);
+      expect(rock.output.join('\n')).toContain(named);
+      expect(writes(rock.events)).toEqual([]);
+      expect(rock.files.size).toBe(0);
+    }
+  });
+
+  const held = (entityIds: number[]) => entityIds.map((EntityId) => ({ AttributeId: 9100, Value: 'none', EntityId }));
+
+  it.each([
+    ['both', [500, 501, 900], [500, 501], '2 on activities that exist, 1 on deleted activities'],
+    ['only existing rows', [500], [500], '1 on activities that exist, 0 on deleted activities'],
+    ['only deleted rows', [900, 901], [], '0 on activities that exist, 2 on deleted activities'],
+  ])('counts values of existing and deleted rows apart and refuses on %s', async (_case, entities, items, counted) => {
+    const rock = fake({ attributes: [existing], values: held(entities), items });
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(2);
+    expect(rock.output.join('\n')).toContain(counted);
+    // Advice is about rows that exist only: a deleted one cannot be changed or cleared by hand.
+    const advice = items.length ? ' Turn the headings that still exist back into activities first.' : '';
+    expect(rock.output.at(-1)).toBe(`Refused: attribute 9100 still holds SECTION values: ${counted}.${advice}`);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('counts past one read of rows', async () => {
+    const entities = Array.from({ length: 25 }, (_, index) => 500 + index);
+    const rock = fake({ attributes: [existing], values: held(entities), items: entities.slice(2) });
+    expect(await rock.run('--env', 'preview', '--remove')).toBe(2);
+    expect(rock.output.join('\n')).toContain('23 on activities that exist, 2 on deleted activities');
+    expect(rock.events.filter((event) => event === 'GET /ContentChannelItems')).toHaveLength(3);
+  });
+
+  it.each(['/AttributeValues', '/ContentChannelItems'])('deletes nothing when Rock answers %s with something else than a list', async (path) => {
+    const rock = fake({ attributes: [existing], values: held([500]), items: [500] });
+    const answer = rock.deps.fetch;
+    rock.deps.fetch = async (url, init) => (new URL(url).pathname.endsWith(path) ? new Response('<html></html>') : answer(url, init));
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(1);
+    expect(writes(rock.events)).toEqual([]);
   });
 
   it('writes nothing in a dry run', async () => {

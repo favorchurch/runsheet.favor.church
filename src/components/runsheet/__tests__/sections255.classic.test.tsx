@@ -122,7 +122,25 @@ describe('runsheet 255: the Classic table with sections', () => {
     const { container } = renderEditor();
     const foot = container.querySelector('tfoot')!;
     expect(foot.textContent).toContain('Service End: 8:35:00 AM');
-    expect(foot.textContent).toContain('Total Duration: 00:20:00');
+    expect(foot.textContent).toContain('Activity time: 00:20:00');
+    expect(foot.textContent).not.toContain('Total Duration');
+  });
+
+  const markButton = (tr: HTMLElement) => within(tr).queryByTitle('Mark cell as Music / Song');
+
+  it('offers Mark Music on an activity and not on a heading', () => {
+    const { container } = renderEditor();
+    expect(markButton(rowNamed(container, 'Joy'))).not.toBeNull();
+    for (const title of ['Songs', 'Welcome']) {
+      expect(within(rowNamed(container, title)).queryByTitle(/Music/)).toBeNull();
+    }
+  });
+
+  it('lets a heading already marked as music be unmarked, and then offers it no more', () => {
+    const marked = items().map((item) => (item.id === 3 ? { ...item, songItemId: 0 } : item));
+    const { container } = renderEditor(marked);
+    fireEvent.mouseDown(within(rowNamed(container, 'Songs')).getByTitle('Music Cell (Click to toggle off)'));
+    expect(within(rowNamed(container, 'Songs')).queryByTitle(/Music/)).toBeNull();
   });
 
   const scheduleRow = () => screen.getByText('Runsheet Schedule').parentElement!.textContent;
@@ -186,7 +204,33 @@ describe('runsheet 255: the Classic phone cards with sections', () => {
     expect(songs.textContent).not.toMatch(/\d:\d\d:\d\d/);
     expect(cardNamed(container, 'MC').textContent).toContain('8:30:00 AM');
     const summary = screen.getByText('Estimated Service End').parentElement!;
-    expect(summary.textContent).toContain('8:35:00 AM(00:20:00)');
+    expect(summary.textContent).toContain('8:35:00 AM(Activity time: 00:20:00)');
+  });
+
+  it('gives a heading title the larger size only, with no smaller one to override it', () => {
+    const { container } = renderEditor(items(), { mode: 'cards' });
+    const title = (name: string) => cardNamed(container, name).querySelector('h4')!;
+    expect(title('Songs')).toHaveClass('text-base');
+    expect(title('Songs')).not.toHaveClass('text-xs', 'sm:text-sm');
+    expect(title('Joy')).toHaveClass('text-xs', 'sm:text-sm');
+  });
+
+  it('offers Mark Music in an activity\'s card editor and not in a heading\'s', () => {
+    const { container } = renderEditor(items(), { mode: 'cards' });
+    fireEvent.click(cardNamed(container, 'Songs'));
+    expect(screen.getByText('Section heading · Ends 8:30 AM')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Mark Music|Music Segment/ })).toBeNull();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+    fireEvent.click(cardNamed(container, 'Joy'));
+    expect(screen.getByRole('button', { name: 'Mark Music' })).toBeInTheDocument();
+  });
+
+  it('lets a heading already marked as music be unmarked in its card editor', () => {
+    const marked = items().map((item) => (item.id === 3 ? { ...item, songItemId: 0 } : item));
+    const { container } = renderEditor(marked, { mode: 'cards' });
+    fireEvent.click(cardNamed(container, 'Songs'));
+    fireEvent.click(screen.getByRole('button', { name: 'Music Segment' }));
+    expect(screen.queryByRole('button', { name: /Mark Music|Music Segment/ })).toBeNull();
   });
 
   it('lets the header row of the card marked as now wrap on a phone, and no other card', () => {

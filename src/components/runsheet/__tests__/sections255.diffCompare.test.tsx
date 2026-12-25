@@ -261,3 +261,39 @@ describe('runsheet 255: Classic compare', () => {
     ]);
   });
 });
+
+describe('runsheet 255: Classic compare with a title that reads like a heading key', () => {
+  beforeEach(() => {
+    const items = (base: number) => [row(base + 1, 'Songs', 0, 'end:10', 'Heading note'), row(base + 2, 'section::Songs', 5, '', 'Activity note')];
+    jest.mocked(rockGetRunsheetDetailsBatch).mockImplementation(
+      async (ids: number[]) =>
+        ids.map((id) => ({ channelId: id, success: true, data: { channelId: id, contentChannelTypeId: 13, columns, ...sheets[id], items: items(id * 10) } })) as any,
+    );
+  });
+
+  it('keeps a heading "Songs" and an activity "section::Songs" apart, and saves each to its own item', async () => {
+    const view = render(<RunsheetCompareView channelIds={[1, 2]} onClose={jest.fn()} />);
+    await waitFor(() => expect(screen.getAllByText('11AM').length).toBeGreaterThan(0));
+    const segments = Array.from(view.container.querySelector('table')!.closest('.flex-1')!.children) as HTMLElement[];
+    expect(segments.map((segment) => segment.hasAttribute('data-section'))).toEqual([true, false]);
+    expect(within(segments[0]).getByText('Songs')).toBeInTheDocument();
+    expect(within(segments[1]).getByText('section::Songs')).toBeInTheDocument();
+
+    for (const [segment, note] of [
+      [segments[0], 'Heading note'],
+      [segments[1], 'Activity note'],
+    ] as const) {
+      fireEvent.click(within(segment).getAllByText(note)[0]);
+      const box = screen.getByRole('textbox');
+      fireEvent.change(box, { target: { value: `${note}, new` } });
+      fireEvent.blur(box);
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Save Comparison Edits' }));
+    await waitFor(() => expect(rockBulkSaveRunsheetItems).toHaveBeenCalled());
+    const sent = jest.mocked(rockBulkSaveRunsheetItems).mock.calls[0][1];
+    expect(sent.map((item) => [item.id, item.attributeValues!.DESCRIPTION])).toEqual([
+      [11, 'Heading note, new'],
+      [12, 'Activity note, new'],
+    ]);
+  });
+});

@@ -1117,6 +1117,7 @@ export function RunsheetTableEditor({
   const editingSection = editingCardIndex === null ? undefined : times.rows[editingCardIndex]?.section;
   const totalDurationFormatted = formatDurationToHMS(times.totalMinutes);
   const activityCount = times.rows.filter((row) => !row.section).length;
+  const hasSections = activityCount < times.rows.length;
   const serviceEndFormatted = formatMinutesToTimeWithSeconds(times.plannedEndMinutes);
 
   useEffect(() => {
@@ -2026,6 +2027,7 @@ export function RunsheetTableEditor({
     isPersonField = false,
     songItemId: number | null = null,
     forceEdit = false,
+    isHeading = false,
   ) => {
     const isActivityTitleColumn = key === 'title';
     const musicCellId = String(rowId);
@@ -2081,7 +2083,8 @@ export function RunsheetTableEditor({
 
     return (
       <div className="group relative w-full h-full flex flex-col justify-center">
-        {!readOnly && isActivityTitleColumn && (
+        {/* A heading is not offered Mark Music. One already marked keeps the button, to unmark it. */}
+        {!readOnly && isActivityTitleColumn && (isMusicCell || !isHeading) && (
           <button
             type="button"
             onMouseDown={(e) => {
@@ -3306,7 +3309,7 @@ export function RunsheetTableEditor({
                       }${section ? ' [&_*]:!font-bold [&_*]:!text-sm' : ''}`}
                       style={getColumnStyle('title', 'Activity Title')}
                     >
-                      {renderCellContent(item.id, 'title', currentTitleVal, false, item.songItemId ?? null)}
+                      {renderCellContent(item.id, 'title', currentTitleVal, false, item.songItemId ?? null, false, !!section)}
                     </td>
 
                     {dynamicAttrCols.map((col) => {
@@ -3376,7 +3379,7 @@ export function RunsheetTableEditor({
                     {totalDurationFormatted}
                   </td>
                   <td colSpan={1 + dynamicAttrCols.length + (readOnly ? 0 : 1)} className="p-1 px-3 text-left font-medium text-slate-700 bg-slate-100">
-                    <span className="font-bold text-slate-900">Service End:</span> {serviceEndFormatted} &bull; <span className="text-slate-600">Total Duration: {totalDurationFormatted}</span>
+                    <span className="font-bold text-slate-900">Service End:</span> {serviceEndFormatted} &bull; <span className="text-slate-600">{hasSections ? 'Activity time: ' : 'Total Duration: '}{totalDurationFormatted}</span>
                   </td>
                 </tr>
               </tfoot>
@@ -3505,7 +3508,8 @@ export function RunsheetTableEditor({
                   </div>
                 </div>
 
-                <h4 className={`font-bold text-slate-900 text-xs sm:text-sm break-words whitespace-normal leading-tight my-0.5${section ? ' !text-base' : ''}`}>{plainTitle}</h4>
+                {/* One size class each: every utility is !important here, so an added one would lose to text-xs. */}
+                <h4 className={`font-bold text-slate-900 ${section ? 'text-base' : 'text-xs sm:text-sm'} break-words whitespace-normal leading-tight my-0.5`}>{plainTitle}</h4>
 
                 {/* Song names at top of card */}
                 {songNames.length > 0 && (
@@ -3584,7 +3588,7 @@ export function RunsheetTableEditor({
                   {serviceEndFormatted}
                 </span>
                 <span className="font-mono text-[11px] text-slate-600 font-semibold">
-                  ({totalDurationFormatted})
+                  ({hasSections && 'Activity time: '}{totalDurationFormatted})
                 </span>
               </div>
             </div>
@@ -3661,7 +3665,7 @@ export function RunsheetTableEditor({
               <div className="flex flex-col gap-1 rounded-lg border border-slate-200 bg-slate-50/70 p-3">
                 <div className="flex items-center justify-between mb-1">
                   <label className="font-bold text-slate-700 text-xs">Activity Title</label>
-                  <button
+                  {(!editingSection || musicCellMap[String(processedRows[editingCardIndex].id)]) && <button
                     type="button"
                     onClick={() => {
                       const targetId = processedRows[editingCardIndex].id;
@@ -3686,7 +3690,7 @@ export function RunsheetTableEditor({
                   >
                     <HiMusicalNote className="h-3 w-3" />
                     {musicCellMap[String(processedRows[editingCardIndex].id)] ? 'Music Segment' : 'Mark Music'}
-                  </button>
+                  </button>}
                 </div>
                 <div className="mt-0.5">
                   {musicCellMap[String(processedRows[editingCardIndex].id)] ? (
