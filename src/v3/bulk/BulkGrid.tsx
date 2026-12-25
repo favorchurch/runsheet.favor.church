@@ -54,7 +54,7 @@ import { PinToggle } from './zoom/PinToggle';
 import { useTableZoom } from './zoom/useTableZoom';
 import { createZoomStore } from './zoom/zoomStore';
 import { createRowCommands } from './rows/rowCommands';
-import { stickyTop } from './stickyTop';
+import { stickyBottom, stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
 
 export interface BulkGridProps {
@@ -393,6 +393,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (wrap.clientWidth) frame.style.setProperty('--v3-bk-cw', wrap.clientWidth + 'px');
     const heading = tableRef.current?.querySelector('thead th');
     if (heading) frame.style.setProperty('--v3-bk-head', Math.max(0, heading.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top) + 'px');
+    // What scrollIntoView keeps a selected cell under.
+    frame.style.setProperty('--v3-bk-cover', stickyTop(wrap) + 'px');
     if (thumbRef.current) {
       thumbRef.current.style.left = state.thumbLeft + '%';
       thumbRef.current.style.width = state.thumbWidth + '%';
@@ -503,7 +505,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const by = caretScroll(
       cell.getBoundingClientRect(),
       place?.line ?? field,
-      { head: Math.max(header, box.top + stickyTop(wrap)), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
+      { head: Math.max(header, stickyBottom(wrap)), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
       place?.lastLine ?? field !== null,
     );
     if (by) wrap.scrollTop += by;
@@ -536,7 +538,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     scrollAt.current = wrap.scrollTop;
     if (by < 0 || !document.activeElement?.closest('[data-editing]')) return;
     const line = caretPlace()?.line ?? fieldLine();
-    const covered = wrap.getBoundingClientRect().top + stickyTop(wrap);
+    const covered = stickyBottom(wrap);
     // Only a line that this change covered: one the person had scrolled away stays away.
     if (line && line.top < covered && line.bottom > covered - by) keepCaretInView();
   };

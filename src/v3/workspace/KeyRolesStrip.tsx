@@ -6,6 +6,7 @@ import { computePlanPlatformRoles } from '@/lib/v3/plan/platformRoles';
 import type { PlanActivity, PlanKeyRole } from '@/lib/v3/plan/types';
 import { isRockLinkedCampus } from '@/lib/rockRosterRoles';
 import { plainText } from '@/v3/actions/fieldModel';
+import { stickyBottom } from '@/v3/bulk/stickyTop';
 import { cx, Note } from '@/v3/ui';
 import { Disclosure } from './Disclosure';
 import { filledSummary, type KeyRolesProps } from './KeyRoles';
@@ -197,8 +198,7 @@ export function KeyRolesStrip({
     const row = rootRef.current?.closest('.v3-ws-bulk')?.querySelector(`[data-start="${id}"]`)?.closest('tr');
     const frame = row?.closest<HTMLElement>('.v3-bk-wrap');
     if (!row || !frame) return;
-    const head = frame.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-    const top = frame.scrollTop + row.getBoundingClientRect().top - frame.getBoundingClientRect().top - head;
+    const top = frame.scrollTop + row.getBoundingClientRect().top - stickyBottom(frame);
     const still = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     frame.scrollTo?.({ top, behavior: still ? 'auto' : 'smooth' });
     unmark();

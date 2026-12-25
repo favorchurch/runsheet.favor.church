@@ -125,6 +125,20 @@ describe('M3 the cell menu never covers its cell', () => {
     expect(placeMenu(cellAt(15, 10, 283, 370), tall, view)).toMatchObject({ end: 15 - MENU_GAP, maxHeight: 1 });
   });
 
+  it('goes no higher than where what sticks at the top of the table ends (issue 520, A5)', () => {
+    const view = { width: 390, height: 500, top: 100 };
+    // Above fits under the window's top but not under the ceiling: beside the cell, at the ceiling.
+    expect(placeMenu(cellAt(40, 10, 230, 100), MENU, view).top).toBe(100);
+    expect(placeMenu(cellAt(300, 10, 190, 100), MENU, view).top).toBe(252);
+    // Below a cell that is behind the headings: under the ceiling.
+    expect(placeMenu(cellAt(20, 10, 40, 370), MENU, view).top).toBe(100);
+    // Above, in a scroll of its own, it stops at the ceiling.
+    const tall = { width: 228, height: 700 };
+    expect(placeMenu(cellAt(300, 10, 190, 370), tall, view)).toMatchObject({ top: 100, maxHeight: 194, end: 294 });
+    // Beside, and taller than the room under the ceiling, it scrolls inside that room.
+    expect(placeMenu(cellAt(120, 10, 72, 100), tall, view)).toMatchObject({ top: 100, maxHeight: 392 });
+  });
+
   it('keeps the menu inside the window sideways', () => {
     expect(placeMenu(cellAt(310, 368, 72, 260), MENU, { width: 390, height: 844 }).left).toBe(390 - MENU.width - MENU_MARGIN);
   });

@@ -202,7 +202,7 @@ describe('a platform role', () => {
       <div className="v3-ws-bulk">
         {strip({ initialOpen: true })}
         <div className="v3-bk-wrap">
-          <table>
+          <table className="v3-bk-grid">
             <thead />
             <tbody>
               {PLAN.activities.map((activity) => (
@@ -240,6 +240,18 @@ describe('a platform role', () => {
     expect(screen.getByTestId('Sermon')).toHaveAttribute('data-kr-jump');
     act(() => void jest.advanceTimersByTime(1));
     expect(screen.getByTestId('Sermon')).not.toHaveAttribute('data-kr-jump');
+  });
+
+  it('brings its row under the notice strip, the position bar and the headings (issue 520, A5)', () => {
+    const { view, scrollTo } = inTable();
+    const frame = view.container.querySelector<HTMLElement>('.v3-bk-wrap')!;
+    for (const [name, height] of [['v3-bk-strip', 40], ['v3-bk-top', 8]] as const) {
+      const part = frame.appendChild(document.createElement('div'));
+      part.className = name;
+      part.getBoundingClientRect = () => ({ top: 200, height }) as DOMRect;
+    }
+    fireEvent.click(screen.getByRole('button', { name: /^Preacher:/ }));
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 100 + 700 - 200 - (40 + 8 + 44) }));
   });
 
   it('jumps without animation when the device asks for less motion', () => {

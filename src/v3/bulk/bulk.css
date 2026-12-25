@@ -230,7 +230,9 @@
   background: var(--surface);
   text-align: left;
   font-weight: 400;
-  scroll-margin: calc(var(--touch) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) var(--v3-bk-act);
+  /* The top clears all that sticks there (issue 520), which the grid measures on the screen: in the table's own,
+     zoomed, lengths that is over the scale. */
+  scroll-margin: calc(var(--v3-bk-cover, var(--touch)) * var(--v3-bk-inv, 1) + var(--s3)) calc(var(--s4) + var(--s1)) var(--s3) var(--v3-bk-act);
   cursor: text;
 }
 .v3 .v3-bk-grid .v3-bk-sticky {
