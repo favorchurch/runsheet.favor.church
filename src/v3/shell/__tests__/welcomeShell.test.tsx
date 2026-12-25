@@ -1,6 +1,6 @@
 /** @jest-environment jsdom */
 import '@testing-library/jest-dom';
-import { act, render, renderHook, screen } from '@testing-library/react';
+import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { isValidElement, type ReactElement, type ReactNode } from 'react';
 import V3Layout from '@/app/(v3)/layout';
 import type { TodayService } from '@/v3/runsheet-tab/schedule';
@@ -126,7 +126,104 @@ describe('the welcome in the shell (issue 521)', () => {
   });
 });
 
+describe('an answer read for an earlier page (issue 521, W2)', () => {
+  /** Quiet on /roster, spoiled by a real key press so the welcome is still due, then /services with its read pending. */
+  async function moveToServices() {
+    let answer!: (services: TodayService[]) => void;
+    let fail!: (error: Error) => void;
+    const pending = new Promise<TodayService[]>((resolve, reject) => { answer = resolve; fail = reject; });
+    const read = jest.fn<Promise<TodayService[]>, []>().mockResolvedValueOnce([]).mockReturnValueOnce(pending);
+    const view = render(shell(read));
+    fireEvent.keyDown(window, { key: 'Shift' });
+    await settle();
+    expect(dialog()).not.toBeInTheDocument();
+    mockPath = '/services';
+    view.rerender(shell(read, { children: <Page path="/services" campus="MNL" /> }));
+    await settle();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(dialog()).not.toBeInTheDocument();
+    return { answer: (services: TodayService[]) => act(async () => answer(services)), fail: () => act(async () => fail(new Error('down'))) };
+  }
+
+  it("does not open when the new page's read reports a running service", async () => {
+    const next = await moveToServices();
+    await next.answer([running]);
+    expect(dialog()).not.toBeInTheDocument();
+  });
+
+  it("does not open when the new page's read fails", async () => {
+    const next = await moveToServices();
+    await next.fail();
+    expect(dialog()).not.toBeInTheDocument();
+  });
+
+  it("opens when the new page's read says nothing is running", async () => {
+    const next = await moveToServices();
+    await next.answer([later]);
+    expect(dialog()).toBeInTheDocument();
+  });
+});
+
 describe('useLiveNavigation answers', () => {
+  const pages = (read: () => Promise<TodayService[]>) => {
+    const seen: ReturnType<typeof useLiveNavigation>[] = [];
+    const hook = renderHook(
+      ({ path, id }: { path: string; id?: number }) => {
+        const result = useLiveNavigation(read, 'MNL', id, path, id === undefined);
+        seen.push(result);
+        return result;
+      },
+      { initialProps: { path: '/roster' } as { path: string; id?: number } },
+    );
+    return { ...hook, seen };
+  };
+  const once = (services: TodayService[]) =>
+    jest.fn<Promise<TodayService[]>, []>().mockResolvedValueOnce(services).mockReturnValue(new Promise(() => undefined));
+
+  it('is quiet only after a read for this arrival, on the first render, the next page and the way back', async () => {
+    const read = once([later]);
+    const hook = pages(read);
+    await settle();
+    expect(hook.result.current.answer).toBe('quiet');
+    for (const path of ['/services', '/roster']) {
+      hook.seen.length = 0;
+      hook.rerender({ path });
+      await settle();
+      expect(hook.seen.length).toBeGreaterThan(0);
+      expect(new Set(hook.seen.map((result) => result.answer))).toEqual(new Set(['unknown']));
+    }
+    expect(read).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps the live tab, and says running at once, while the next page's read is pending", async () => {
+    const read = once([running]);
+    const hook = pages(read);
+    await settle();
+    const before = hook.result.current;
+    expect(before.nav?.live).toBe(true);
+    expect(before.answer).toBe('running');
+    hook.seen.length = 0;
+    hook.rerender({ path: '/services' });
+    await settle();
+    expect(hook.seen.length).toBeGreaterThan(0);
+    for (const result of hook.seen) expect(result).toEqual(before);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('stays quiet while a later read on the same page is pending', async () => {
+    const read = once([later]);
+    const hook = pages(read);
+    await settle();
+    hook.seen.length = 0;
+    // The service day refresh, then a selection made on the same page, which reads again.
+    await act(async () => { jest.advanceTimersByTime(15_000); });
+    expect(read).toHaveBeenCalledTimes(2);
+    hook.rerender({ path: '/roster', id: 11 });
+    await settle();
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(new Set(hook.seen.map((result) => result.answer))).toEqual(new Set(['quiet']));
+  });
+
   const answer = (read: (() => Promise<TodayService[]>) | undefined, campus: 'MNL' | null) =>
     renderHook(() => useLiveNavigation(read, campus, undefined, '/', true));
 
