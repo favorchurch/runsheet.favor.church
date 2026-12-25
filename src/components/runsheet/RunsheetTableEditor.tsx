@@ -137,8 +137,10 @@ const PAST_ROW_CLASS = '[&>td]:!bg-slate-200 [&>td]:!text-slate-500 [&_*]:!text-
 const CURRENT_ROW_CLASS = '[&>td]:!bg-orange-50';
 const PAST_CARD_CLASS = 'border-slate-300 bg-slate-200 [&_*]:!text-slate-500';
 const CURRENT_CARD_CLASS = 'border-orange-400 bg-orange-50 ring-1 ring-orange-300';
-/** A section heading: sunk ground under an ink rule. A finished section's !important greys still win. */
-const SECTION_ROW_CLASS = '!border-t-2 !border-t-slate-900 [&>td]:bg-slate-100';
+/** A section heading: an ink rule, over sunk ground (SECTION_ROW_FILL) until its section is over. */
+const SECTION_ROW_CLASS = '!border-t-2 !border-t-slate-900';
+/** Not on a past row: every utility is !important here, and this one would win over the past grey. */
+const SECTION_ROW_FILL = '[&>td]:bg-slate-100';
 const SECTION_CARD_CLASS = 'border-slate-200 border-t-2 !border-t-slate-900 bg-slate-100';
 
 /** Marks the segment planned for right now. */
@@ -3205,7 +3207,7 @@ export function RunsheetTableEditor({
                     data-section={section ? '' : undefined}
                     className={`border-b border-slate-200 transition-colors hover:bg-slate-50/90 ${isDragSource ? 'bg-blue-50 opacity-60' : ''
                       } ${dropEdge === 'top' ? 'shadow-[inset_0_2px_0_0_#3b82f6] bg-blue-50' : ''} ${dropEdge === 'bottom' ? 'shadow-[inset_0_-2px_0_0_#3b82f6] bg-blue-50' : ''} ${progress === 'past' ? PAST_ROW_CLASS : ''
-                      } ${progress === 'current' ? CURRENT_ROW_CLASS : ''}${section ? ` ${SECTION_ROW_CLASS}` : ''}`}
+                      } ${progress === 'current' ? CURRENT_ROW_CLASS : ''}${section ? ` ${SECTION_ROW_CLASS}` : ''}${section && progress !== 'past' ? ` ${SECTION_ROW_FILL}` : ''}`}
                   >
                     {!readOnly && (
                       <td

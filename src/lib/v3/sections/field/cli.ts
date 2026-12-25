@@ -28,9 +28,10 @@ const TYPE_ID = String(RUNSHEET_CONTENT_CHANNEL_TYPE_ID);
 const ID_BATCH = 10;
 
 const USAGE = `Usage: scripts/v3-section-field.ts --env preview|prod [--remove] [--apply] [--backup-dir DIR]
-Creates the SECTION field on runsheet activities, or with --remove deletes it while the settings it
-checks are as created and it holds no value, on activities or deleted ones. Dry run unless --apply.
-Production writes need --env prod and --apply.`;
+Creates the SECTION field on runsheet activities, or with --remove deletes it while its settings are
+as created and it holds no value. Dry run unless --apply. Production writes need --env prod and --apply.
+Nobody may edit runsheets while --remove --apply runs: the values are counted again right before the
+delete, but a small gap remains, and a value saved in it is lost.`;
 
 interface Attribute {
   Id: number;
@@ -42,6 +43,9 @@ interface Attribute {
   EntityTypeQualifierColumn?: string;
   EntityTypeQualifierValue?: string;
   Order?: number;
+  IsGridColumn?: boolean;
+  IsMultiValue?: boolean;
+  IsRequired?: boolean;
 }
 
 /** A list read. Anything else from Rock is an error, never an empty list. */
@@ -53,13 +57,14 @@ async function read<T>(rock: TemplateRock, path: string, params: RockParams): Pr
 
 const list = (rock: TemplateRock, filter: string) => read<Attribute>(rock, '/Attributes', { $filter: filter });
 
-/** The field's stored values: those on activities that still exist, and those left by deleted ones. */
-async function countValues(rock: TemplateRock, attributeId: number): Promise<{ live: number; deleted: number }> {
+/** The field's stored values: on activities that still exist, left by deleted ones, or naming none. */
+async function countValues(rock: TemplateRock, attributeId: number): Promise<{ live: number; deleted: number; unknown: number }> {
   const values = await read<{ EntityId?: number }>(rock, '/AttributeValues', {
     $filter: `AttributeId eq ${attributeId} and Value ne ''`,
     $select: 'Id,EntityId',
   });
-  const ids = Array.from(new Set(values.map((value) => Number(value.EntityId)))).filter((id) => Number.isSafeInteger(id) && id > 0);
+  const entities = values.map((value) => Number(value.EntityId)).filter((id) => Number.isSafeInteger(id) && id > 0);
+  const ids = Array.from(new Set(entities));
   const existing = new Set<number>();
   for (let start = 0; start < ids.length; start += ID_BATCH) {
     const rows = await read<{ Id: number }>(rock, '/ContentChannelItems', {
@@ -68,8 +73,19 @@ async function countValues(rock: TemplateRock, attributeId: number): Promise<{ l
     });
     for (const row of rows) existing.add(row.Id);
   }
-  const live = values.filter((value) => existing.has(Number(value.EntityId))).length;
-  return { live, deleted: values.length - live };
+  const live = entities.filter((id) => existing.has(id)).length;
+  return { live, deleted: entities.length - live, unknown: values.length - entities.length };
+}
+
+/** The refusal for the values stored now, or null when there are none. */
+async function refusalForValues(rock: TemplateRock, attributeId: number): Promise<string | null> {
+  const { live, deleted, unknown } = await countValues(rock, attributeId);
+  if (!live && !deleted && !unknown) return null;
+  return (
+    `Refused: attribute ${attributeId} still holds SECTION values: ${live} on activities that exist, ${deleted} on deleted activities` +
+    `${unknown ? `, ${unknown} with no usable activity id` : ''}.` +
+    (live ? ' Turn the headings that still exist back into activities first.' : '')
+  );
 }
 
 /** What the field must be, resolved against this Rock. */
@@ -93,7 +109,18 @@ async function wanted(rock: TemplateRock) {
 }
 type Wanted = Awaited<ReturnType<typeof wanted>>;
 
-const CHECKED = ['Key', 'Name', 'FieldTypeId', 'EntityTypeId', 'EntityTypeQualifierColumn', 'EntityTypeQualifierValue', 'Order'] as const;
+const CHECKED = [
+  'Key',
+  'Name',
+  'FieldTypeId',
+  'EntityTypeId',
+  'EntityTypeQualifierColumn',
+  'EntityTypeQualifierValue',
+  'Order',
+  'IsGridColumn',
+  'IsMultiValue',
+  'IsRequired',
+] as const;
 
 /** How the attribute differs from the one this script creates. */
 function differences(found: Attribute, want: Wanted): string[] {
@@ -196,12 +223,9 @@ export async function runSectionFieldCli(argv: string[], deps: CliDeps): Promise
         deps.log(`Refused: the SECTION field (attribute ${existing.Id}) is not as this script creates it: ${wrong.join('; ')}.`);
         return EXIT_REFUSED;
       }
-      const { live, deleted } = await countValues(rock, existing.Id);
-      if (live || deleted) {
-        deps.log(
-          `Refused: attribute ${existing.Id} still holds SECTION values: ${live} on activities that exist, ${deleted} on deleted activities.` +
-            (live ? ' Turn the headings that still exist back into activities first.' : ''),
-        );
+      const held = await refusalForValues(rock, existing.Id);
+      if (held) {
+        deps.log(held);
         return EXIT_REFUSED;
       }
       if (!apply) {
@@ -209,6 +233,12 @@ export async function runSectionFieldCli(argv: string[], deps: CliDeps): Promise
         return EXIT_OK;
       }
       await save(await typeFields(rock, want));
+      // Counted again as close to the delete as it can be: the delete takes any value saved since.
+      const since = await refusalForValues(rock, existing.Id);
+      if (since) {
+        deps.log(since);
+        return EXIT_REFUSED;
+      }
       await rock.delete(`/Attributes/${existing.Id}`);
       if (await byGuid(rock)) {
         deps.log('Read-back failed: the field is still there.');

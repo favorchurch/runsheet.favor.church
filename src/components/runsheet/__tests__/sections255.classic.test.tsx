@@ -195,6 +195,25 @@ describe('runsheet 255: the Classic table with sections', () => {
   });
 });
 
+describe('runsheet 255: a past heading in the Classic table', () => {
+  it('takes the past fill of the activities and drops its own, keeping its rule line', () => {
+    jest.useFakeTimers();
+    // 8:12 AM Manila: Songs and its rows are over, MC is on, so Welcome is not over.
+    jest.setSystemTime(new Date(Date.UTC(2026, 10, 22, 0, 12)));
+    try {
+      const { container } = renderEditor(overrun());
+      const [songs, first, welcome] = ['Songs', 'First', 'Welcome'].map((title) => rowNamed(container, title));
+      expect([songs.dataset.progress, first.dataset.progress]).toEqual(['past', 'past']);
+      expect(first).toHaveClass('[&>td]:!bg-slate-200');
+      expect(songs).toHaveClass('[&>td]:!bg-slate-200', '!border-t-2');
+      expect(songs).not.toHaveClass('[&>td]:bg-slate-100');
+      expect(welcome).toHaveClass('[&>td]:bg-slate-100', '!border-t-2');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});
+
 describe('runsheet 255: the Classic phone cards with sections', () => {
   it('shows a heading card with its set time and no start, and the walk\'s end and total', () => {
     const { container } = renderEditor(items(), { mode: 'cards' });

@@ -13,8 +13,8 @@ const out = process.env.SECTIONS_SHOTS_DIR ?? path.resolve(__dirname, '../../doc
 const ids = (
   process.env.SECTIONS_SHOTS_IDS ??
   'S255-classic,S255-classic-over,S255-classic-compare,S255-classic-plain,S255-pdf,S255-pdf-plain,' +
-    // These four have no "before" picture: the old code cannot serve them.
-    'S255-classic-compare-full,S255-classic-diff,S255-classic-live,S255-classic-heading-edit'
+    // These five have no "before" picture: the old code cannot serve them.
+    'S255-classic-compare-full,S255-classic-diff,S255-classic-live,S255-classic-heading-edit,S255-classic-compare-keys'
 ).split(',');
 
 /**
@@ -69,6 +69,51 @@ const EXTRA_SIZES: Record<string, [string, number, number][]> = {
   'S255-classic-live': [['360', 360, 780]],
 };
 
+/**
+ * Mark Music shows on hover only: each picture has the pointer over one title cell of the table, outlined,
+ * with the heading and an activity under it both in the frame.
+ */
+for (const [kind, title] of [
+  ['activity', 'The Joy'],
+  ['heading', 'Fast Songs'],
+] as const) {
+  test(`picture mark-music ${kind} desktop`, async ({ page, browserName }) => {
+    test.skip(phase !== 'after' || browserName !== 'chromium', 'Pictures are taken on request, in Chromium');
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [STORAGE_KEY_VIEW_MODE, 'grid']);
+    await page.goto('/dev/v3/S255-classic');
+    await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+    await page.evaluate(() => document.fonts.ready);
+    const row = (name: string) => page.locator('tbody tr', { hasText: name });
+    await row('Fast Songs').evaluate((element) => element.scrollIntoView({ block: 'center' }));
+    const cell = row(title).locator('td', { hasText: title });
+    await cell.evaluate((element) => ((element as HTMLElement).style.outline = '2px solid deeppink'));
+    await cell.hover();
+    if (kind === 'activity') await expect(cell.getByTitle('Mark cell as Music / Song')).toHaveCSS('opacity', '1');
+    else await expect(cell.getByTitle(/Music/)).toHaveCount(0);
+    const frame = (await page.getByTestId('table-overflow-container').boundingBox())!;
+    const top = (await row('Pre-roll Starts').boundingBox())!.y;
+    const last = (await row('The Joy').boundingBox())!;
+    await page.screenshot({
+      path: path.join(out, `${phase}-S255-classic-mark-music-${kind}-desktop.png`),
+      clip: { x: frame.x, y: top, width: frame.width, height: last.y + last.height - top },
+    });
+  });
+}
+
+/** The card editor of an activity, which offers Mark Music. A heading's is S255-classic-heading-edit. */
+test('picture mark-music activity editor 390', async ({ page, browserName }) => {
+  test.skip(phase !== 'after' || browserName !== 'chromium', 'Pictures are taken on request, in Chromium');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/dev/v3/S255-classic');
+  await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
+  await page.locator('[id^="card_item_"]:not([data-section]) h4', { hasText: 'The Joy' }).click();
+  await expect(page.getByRole('button', { name: 'Mark Music' })).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await showWholeHeight(page, 390, 844);
+  await page.screenshot({ path: path.join(out, `${phase}-S255-classic-activity-edit-390.png`) });
+});
+
 for (const id of ids) {
   for (const [size, width, height] of [...SIZES, ...(EXTRA_SIZES[id] ?? [])]) {
     test(`picture ${id} ${size}`, async ({ page, browserName }) => {
@@ -93,6 +138,18 @@ for (const id of ids) {
       await shot('');
       // A table wider than its own area holds more than the first picture shows: a second one has it scrolled across.
       if (await scrollAcross(page)) await shot('-scrolled');
+      if (size.endsWith('-table')) {
+        // Part way across, where the footer's total label is.
+        const label = page.locator('tfoot').getByText('Activity time:');
+        await page.getByTestId('table-overflow-container').evaluate((area) => {
+          const end = area.querySelector('tfoot td:last-child > span:last-child')!.getBoundingClientRect().right;
+          area.scrollLeft += end - area.getBoundingClientRect().right + 8;
+        });
+        // The footer is below the window: bring it up without moving the table sideways.
+        await label.scrollIntoViewIfNeeded();
+        await expect(label).toBeInViewport({ ratio: 1 });
+        await shot('-total');
+      }
     });
   }
 }

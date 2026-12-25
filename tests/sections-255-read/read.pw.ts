@@ -56,7 +56,7 @@ for (const id of ['S255-classic', 'S255-classic-over', 'S255-classic-plain']) {
   }
 }
 
-for (const id of ['S255-classic-compare', 'S255-classic-compare-full']) {
+for (const id of ['S255-classic-compare', 'S255-classic-compare-full', 'S255-classic-compare-keys']) {
   for (const [width, height] of WIDTHS) {
     test(`${id} at ${width} does not scroll sideways`, async ({ page }) => {
       await page.setViewportSize({ width, height });
@@ -150,6 +150,16 @@ test('S255-classic cards at 390: a heading\'s title is larger than an activity\'
   const activities = await sizes('[id^="card_item_"]:not([data-section]) h4');
   expect(activities.length).toBeGreaterThan(0);
   expect(Math.min(...headings)).toBeGreaterThanOrEqual(Math.max(...activities) + 2);
+});
+
+test('S255-classic-live: a heading whose rows are over is filled like an activity that is over', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, 'S255-classic-live', 'grid');
+  const fill = (title: string) =>
+    page
+      .locator('tbody tr[data-progress="past"] td', { hasText: title })
+      .evaluate((cell) => getComputedStyle(cell).backgroundColor);
+  expect(await fill('Pre-service')).toBe(await fill('Runsheet Huddle'));
 });
 
 for (const width of [360, 390]) {

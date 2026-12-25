@@ -20,7 +20,7 @@ const CREATED = {
 interface FakeValue {
   AttributeId: number;
   Value: string;
-  EntityId?: number;
+  EntityId?: number | null;
 }
 
 function fake(options: { attributes?: any[]; values?: FakeValue[]; items?: number[]; baseUrl?: string } = {}) {
@@ -208,10 +208,18 @@ describe('--remove', () => {
     expect(rock.attributes).toContain(existing);
   });
 
+  // One case for each setting the script checks.
   it.each([
+    [{ Key: 'OTHER' }, 'Key is "OTHER", expected "SECTION"'],
     [{ Name: 'Part' }, 'Name is "Part", expected "Section"'],
     [{ FieldTypeId: 3 }, 'FieldTypeId is 3, expected 1'],
+    [{ EntityTypeId: 9 }, 'EntityTypeId is 9, expected 208'],
+    [{ EntityTypeQualifierColumn: 'ContentChannelId' }, 'EntityTypeQualifierColumn is "ContentChannelId", expected "ContentChannelTypeId"'],
+    [{ EntityTypeQualifierValue: '5' }, 'EntityTypeQualifierValue is "5", expected "13"'],
     [{ Order: 5 }, 'Order is 5, expected 101'],
+    [{ IsGridColumn: true }, 'IsGridColumn is true, expected false'],
+    [{ IsMultiValue: true }, 'IsMultiValue is true, expected false'],
+    [{ IsRequired: true }, 'IsRequired is true, expected false'],
   ])('refuses, before any write, when a setting differs: %j', async (change, named) => {
     for (const argv of [[], ['--apply']]) {
       const rock = fake({ attributes: [{ ...existing, ...change }] });
@@ -236,6 +244,32 @@ describe('--remove', () => {
     const advice = items.length ? ' Turn the headings that still exist back into activities first.' : '';
     expect(rock.output.at(-1)).toBe(`Refused: attribute 9100 still holds SECTION values: ${counted}.${advice}`);
     expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('counts a value that names no activity apart, not as a deleted one', async () => {
+    const nameless = [{}, { EntityId: 0 }, { EntityId: null }].map((entity) => ({ AttributeId: 9100, Value: 'none', ...entity }));
+    const rock = fake({ attributes: [existing], values: [...nameless, ...held([900])] });
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(2);
+    expect(rock.output.at(-1)).toBe(
+      'Refused: attribute 9100 still holds SECTION values: 0 on activities that exist, 1 on deleted activities, 3 with no usable activity id.',
+    );
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('counts again before the delete, and keeps the field when a value was saved in between', async () => {
+    const values: FakeValue[] = [];
+    const rock = fake({ attributes: [existing], values, items: [500] });
+    const writeBackup = rock.deps.writeFile;
+    // The heading is saved after the first count, while the field list is being written.
+    rock.deps.writeFile = async (path, content) => {
+      await writeBackup(path, content);
+      values.push(...held([500]));
+    };
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(2);
+    expect(rock.output.at(-1)).toContain('1 on activities that exist, 0 on deleted activities.');
+    expect(writes(rock.events)).toEqual([]);
+    expect(rock.attributes).toContain(existing);
+    expect(rock.events.lastIndexOf('GET /AttributeValues')).toBeGreaterThan(rock.events.indexOf('FILE'));
   });
 
   it('counts past one read of rows', async () => {
