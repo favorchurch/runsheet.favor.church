@@ -252,10 +252,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     }, 0);
   };
 
-  const focusCell = (at: At) => cells.current.get(cellId(at.row, at.col))?.focus();
+  const focusCell = (at: At, options?: FocusOptions) => cells.current.get(cellId(at.row, at.col))?.focus(options);
 
   /** Selects a cell and holds focus on it; whatever was open closes. */
-  const select = (at: At) => {
+  const select = (at: At, options?: FocusOptions) => {
     const row = rows[at.row];
     if (!row) return;
     settle();
@@ -266,7 +266,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setPeopleQuery(undefined);
     setLinkOpen(false);
     typed.current = null;
-    focusCell(at);
+    focusCell(at, options);
   };
 
   /** Opens a cell for typing, caret at the end. A text cell's editor takes focus as it mounts. */
@@ -415,12 +415,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   }, [syncScroll]);
 
   const scrollWrapTo = useCallback(
-    (left: number, smooth: boolean) => {
+    (left: number, smooth: boolean, top?: number) => {
       const wrap = wrapRef.current;
       if (!wrap) return;
       const behavior: ScrollBehavior = smooth && !reducedMotion() ? 'smooth' : 'auto';
-      if (typeof wrap.scrollTo === 'function') wrap.scrollTo({ left, behavior });
-      else wrap.scrollLeft = left;
+      if (typeof wrap.scrollTo === 'function') wrap.scrollTo({ left, top, behavior });
+      else {
+        wrap.scrollLeft = left;
+        if (top !== undefined) wrap.scrollTop = top;
+      }
       syncScroll();
     },
     [syncScroll],
@@ -453,28 +456,18 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     scrollWrapTo(wrap.scrollLeft + moreColumnsStep(wrap.clientWidth, stickyWidth()), true);
   };
 
-  // ---- the on-screen keyboard: the grid ends at the cell bar, the tab bar and View button hide ----
-  useLayoutEffect(() => {
-    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
-    if (!host) return;
-    if (!keyboard) {
-      host.style.removeProperty('--v3-kb-h');
-      return;
-    }
-    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
-    return () => {
-      host.style.removeProperty('--v3-kb-h');
-    };
-  }, [keyboard, inset]);
-
   // The selected cell is kept in view (clear of the sticky header and Activity column), also once a
   // text cell's editor has mounted and taken focus.
   const selKey = selAt ? cellId(selAt.row, selAt.col) : null;
   /** A cell whose menu opened is where the person pressed it: the table does not move under the menu (C23). */
   const menuOpen = useRef(false);
   menuOpen.current = menu !== null;
+  /** The cell Ctrl+Home selected: the table went to its very top, and the selection's own scroll would undo that. */
+  const stays = useRef<string | null>(null);
   useEffect(() => {
-    if (!selKey || menuOpen.current) return;
+    const stay = stays.current === selKey;
+    stays.current = null;
+    if (!selKey || stay || menuOpen.current) return;
     // After the editor's own focus scroll, which ignores the sticky column's margin.
     const timer = window.setTimeout(() => {
       const el = tableRef.current?.querySelector('[data-cell="' + selKey + '"]');
@@ -515,6 +508,26 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const el = document.activeElement;
     return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el.getBoundingClientRect() : null;
   };
+
+  // ---- the on-screen keyboard: the grid ends at the cell bar, the tab bar and View button hide ----
+  useLayoutEffect(() => {
+    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
+    if (!host) return;
+    if (!keyboard) {
+      host.style.removeProperty('--v3-kb-h');
+      return;
+    }
+    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
+    // The frame is shorter now, with the header still in its scroll: the line being typed is brought above the cell
+    // bar (issue 520).
+    const frame = window.requestAnimationFrame?.(keepCaretInView);
+    return () => {
+      if (frame !== undefined) window.cancelAnimationFrame?.(frame);
+      host.style.removeProperty('--v3-kb-h');
+    };
+    // Run again only when the keyboard's room changes; keepCaretInView reads the page as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyboard, inset]);
 
   /**
    * The notice strip sticks over the top of the table (issue 520, S1), and what sticks under it moves down by its
@@ -791,6 +804,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     openMenu(at);
   };
 
+  const goToTop = () => {
+    const first = { row: 0, col: 0 };
+    // Already there, no selection scroll follows.
+    if (selKey !== cellId(first.row, first.col)) stays.current = cellId(first.row, first.col);
+    select(first, { preventScroll: true });
+    scrollWrapTo(0, true, 0);
+  };
+
   /** Keys of a selected cell (A1, A2): the selection moves, F2 or typing opens, Delete clears. */
   const onGridKey = (event: ReactKeyboardEvent) => {
     const el = event.target as HTMLElement;
@@ -806,6 +827,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (clipKey) {
       event.preventDefault();
       runClip(clipKey, at);
+      return;
+    }
+    // Issue 520 (S2): Ctrl or Cmd+Home is the very top, header included, and the first cell. An open cell keeps the key.
+    if (event.key === 'Home' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      goToTop();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
