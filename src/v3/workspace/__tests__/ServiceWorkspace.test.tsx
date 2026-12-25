@@ -449,7 +449,11 @@ describe('planner controls', () => {
     rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} plan={reloaded} />);
     expect(rowButton('Opening Songs')).toHaveAttribute('aria-expanded', 'true');
     expect(screen.getByRole('button', { name: 'View: Audio' })).toBeInTheDocument();
-    expect(rowButton('Opening Songs')).toHaveTextContent('Audio: Full band mix');
+    // Open, so the view's note reads in full below rather than as a line on the row.
+    const opening = rowButton('Opening Songs').closest('li')!;
+    expect(rowButton('Opening Songs')).not.toHaveTextContent('Full band mix');
+    expect(within(opening).getByText('Audio', { selector: 'dt' }).parentElement).toHaveClass('v3-ws-hit');
+    expect(within(opening).getByText('Audio', { selector: 'dt' }).parentElement).toHaveTextContent('Full band mix');
   });
 
   it('renders URL-only detail and team note cells instead of treating them as empty', () => {
