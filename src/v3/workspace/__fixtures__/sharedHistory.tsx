@@ -90,16 +90,16 @@ export const toastUndo = async (title: string) => {
 
 export const titles = () => Array.from(flow().querySelectorAll(':scope > li .v3-act-title')).map((el) => el.textContent);
 
-export const layoutButton = (name: 'Timeline' | 'Bulk edit') => within(screen.getByRole('group', { name: 'Workspace layout' })).getByRole('button', { name });
+export const layoutButton = (name: 'Cards' | 'Table') => within(screen.getByRole('group', { name: 'View' })).getByRole('button', { name });
 
-export const toBulk = () => fireEvent.click(layoutButton('Bulk edit'));
+export const toBulk = () => fireEvent.click(layoutButton('Table'));
 
 /** Where the activity stands in the Timeline; -1 when it is not there. */
 export const place = (title: string) => titles().indexOf(title);
 
-export const toTimeline = () => fireEvent.click(layoutButton('Timeline'));
+export const toTimeline = () => fireEvent.click(layoutButton('Cards'));
 
-export const gridBox = (name: string) => within(screen.getByRole('table', { name: 'Bulk edit grid' })).getByRole('textbox', { name });
+export const gridBox = (name: string) => within(screen.getByRole('table', { name: 'Table grid' })).getByRole('textbox', { name });
 
 export const setCell = async (name: string, value: string) => {
   act(() => gridBox(name).focus());

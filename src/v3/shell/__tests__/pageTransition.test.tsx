@@ -660,13 +660,21 @@ describe('a service in the offline workspace keeps its header and bars still (#4
 
   it('fades the content in and out, never the header or a wrapper: Bulk edit', async () => {
     await enter(<Workspace />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
-    expect(content()).toContain(one('.v3-ws-bulk > .v3-bk'));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    // Issue 520: the header is inside the grid's frame, so the frame never fades: what else it holds does.
+    const frame = one('.v3-ws-bulk > .v3-bk');
+    expect(content()).toContain(frame);
+    const parts = ['.v3-kr', '.v3-bk-top', '.v3-bk-grid', '.v3-bk-foot', '.v3-bk-shade'].map(one);
+    const fading = content().flatMap((el) => (el === frame ? parts : [el]));
     // Switching layout is not a page change: nothing new fades in, and the header is still unmarked.
-    matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(content()).toContain(el));
-    expect(one('.v3-ws-bulk > .v3-bk')).not.toHaveAttribute('data-fade');
-    still().forEach((el) => expect(el).not.toHaveAttribute('data-fade'));
-    leaveFadesOnlyTheContent();
+    matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(fading).toContain(el));
+    // The header is under the grid's scroller now, not a child of the workspace.
+    const stays = [one('.v3-off-ws'), one('.v3-off-ws > [data-motion]'), one('.v3-ws .v3-bk-lead-head > header')];
+    for (const el of [frame, one('.v3-bk-wrap'), one('.v3-bk-lead-head'), ...stays, ...parts]) expect(el).not.toHaveAttribute('data-fade');
+    // Leaving from the Table view fades the same things: never the header or a box around it.
+    fireEvent.click(tab('Roster'));
+    expect(main()).toHaveAttribute('data-leaving');
+    for (const motion of ['full', 'reduced'] as const) expect(matched(fadingOut(motion))).toEqual(fading);
   });
 
   it('never fades a dialog or a toast that is open inside the workspace', async () => {
@@ -794,6 +802,33 @@ describe('the saved offline copy keeps its header and bars still (#449)', () => 
             </div>
           </div>
           <div className="v3-off-strips" />
+        </div>
+      </div>,
+    ],
+    [
+      'a workspace in the Table view, whose header is inside the grid frame (issue 520)',
+      <div className="v3-off-page" key="table">
+        <div className="v3-off-ws">
+          <div data-motion="calm" className="contents">
+            <div className="v3-ws v3-ws-bulk">
+              <div className="v3-bk">
+                <div className="v3-bk-box">
+                  <div className="v3-bk-wrap">
+                    <div className="v3-bk-lead v3-bk-lead-head">
+                      <header />
+                    </div>
+                    <div className="v3-bk-lead">
+                      <div className="v3-kr" data-content="" />
+                    </div>
+                    <div className="v3-bk-top" data-content="" />
+                    <table className="v3-bk-grid" data-content="" />
+                    <div className="v3-bk-foot" data-content="" />
+                  </div>
+                  <i className="v3-bk-shade" data-content="" />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>,
     ],

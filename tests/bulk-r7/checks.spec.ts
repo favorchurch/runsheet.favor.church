@@ -420,7 +420,10 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
     const edge = () =>
       p.evaluate(() => {
         const w = document.querySelector('.v3-bk-wrap') as HTMLElement;
+        // Issue 520: the header and Key roles start the scroll, so the headings are read once they have stuck.
+        w.scrollTop += Math.max(0, document.querySelector('.v3-bk-grid')!.getBoundingClientRect().top - w.getBoundingClientRect().top + 100);
         w.scrollLeft = 500;
+        const bar = document.querySelector('.v3-bk-top')!.getBoundingClientRect();
         const a = document.querySelector('.v3-bk-grid tbody th')!.getBoundingClientRect();
         const b = w.getBoundingClientRect();
         const h = document.querySelector('.v3-bk-grid thead th')!.getBoundingClientRect();
@@ -428,7 +431,8 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
         return {
           cell: Math.round(a.left - b.left),
           head: Math.round(h.left - b.left),
-          headTop: Math.round(h.top - b.top),
+          barTop: Math.round(bar.top - b.top),
+          headTop: Math.round(h.top - bar.bottom),
           pin: [Math.round(pb.width), Math.round(pb.height)],
           pinIn: pb.left >= b.left && pb.right <= b.right,
         };
@@ -439,7 +443,7 @@ test.describe('Bulk edit R7 checks (port of R7/tools/checks.mjs)', () => {
     await p.click('.v3-bk-pin');
     await p.waitForTimeout(200);
     const e2 = await edge();
-    check('Pin off: Activity scrolls away with the table, header row stays on top', e2.cell < -100 && e2.headTop === 0 && (await p.locator('.v3-bk-pin[aria-pressed="false"]').count()) === 1, e2);
+    check('Pin off: Activity scrolls away with the table, header row stays on top', e2.cell < -100 && e2.barTop === 0 && e2.headTop === 0 && (await p.locator('.v3-bk-pin[aria-pressed="false"]').count()) === 1, e2);
     const repin = p.locator('.v3-wsbar-zoom', { hasText: 'Pin Activity' });
     check('Pin off and Activity out of view: a Pin Activity pill shows beside the zoom pill', (await repin.count()) === 1);
     await repin.click();

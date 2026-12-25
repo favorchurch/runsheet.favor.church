@@ -54,7 +54,13 @@ import { PinToggle } from './zoom/PinToggle';
 import { useTableZoom } from './zoom/useTableZoom';
 import { createZoomStore } from './zoom/zoomStore';
 import { createRowCommands } from './rows/rowCommands';
+import { stickyBottom, stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
+
+/** Writes a style only when it changes: a write on an ancestor of the table restyles every cell of it. */
+function setStyle(el: HTMLElement, name: string, value: string) {
+  if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+}
 
 export interface BulkGridProps {
   /** Every activity as shown, local values included. */
@@ -133,6 +139,9 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * both ways inside its own frame, so the app never scrolls sideways. Column headers and Activity stay
  * put; a position bar, "Show more columns" and a soft edge say more columns are to the right.
  *
+ * Issue 520: the frame is the page's one scroller. The header, Key roles and the change bar come before the
+ * table inside it, so they leave on a scroll down and keep their place sideways.
+ *
  * Issue 351, selecting and editing: a click or tap selects a cell (a 2px outline, no tools). Double-click,
  * double-tap, F2 or typing opens it in place, with its text kept and typing going on the end. Selection
  * and editing are two states: the keys of a selected cell move the selection, the keys of an open cell
@@ -144,7 +153,7 @@ function setFieldValue(el: HTMLInputElement | HTMLTextAreaElement, value: string
  * "!". On a touch keyboard the cell bar sits on the keyboard. The frame takes pans only.
  */
 export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, readOnly = false, searchPeople, rowOps, songs, searchSongs, onSongPicked, onSong }: BulkGridProps) {
-  const { view, now, offline, history, setTools, zoom } = useBulkGridContext();
+  const { view, now, offline, history, setTools, zoom, lead } = useBulkGridContext();
   // Without a workspace around it (a test, a fixture) the grid keeps its own zoom.
   const [ownZoom] = useState(createZoomStore);
   const zoomStore = zoom ?? ownZoom;
@@ -156,6 +165,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const wrapRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const thumbRef = useRef<HTMLElement>(null);
+  /** The shade down the right edge: a box beside the scroller, so that moving it restyles nothing of the table. */
+  const shadeRef = useRef<HTMLElement>(null);
+  /** Where the offline workspace draws its notice strip (issue 520, S1), the height it has, and the last scroll seen. */
+  const stripRef = useRef<HTMLDivElement>(null);
+  const noticeHeight = useRef(0);
+  const scrollAt = useRef(0);
   const barRef = useRef<HTMLDivElement>(null);
   /** The selected cell. It holds focus until it is opened. */
   const [sel, setSel] = useState<CellRef | null>(null);
@@ -244,10 +259,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     }, 0);
   };
 
-  const focusCell = (at: At) => cells.current.get(cellId(at.row, at.col))?.focus();
+  const focusCell = (at: At, options?: FocusOptions) => cells.current.get(cellId(at.row, at.col))?.focus(options);
 
   /** Selects a cell and holds focus on it; whatever was open closes. */
-  const select = (at: At) => {
+  const select = (at: At, options?: FocusOptions) => {
     const row = rows[at.row];
     if (!row) return;
     settle();
@@ -258,7 +273,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     setPeopleQuery(undefined);
     setLinkOpen(false);
     typed.current = null;
-    focusCell(at);
+    focusCell(at, options);
   };
 
   /** Opens a cell for typing, caret at the end. A text cell's editor takes focus as it mounts. */
@@ -381,6 +396,13 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     frame.toggleAttribute('data-scrolled', state.scrolled);
     frame.toggleAttribute('data-end', state.end);
     frame.toggleAttribute('data-fits', state.fits);
+    // Issue 520: what keeps its place sideways is as wide as the frame shows; the edge shade starts under the headings.
+    // This runs on every scroll: nothing the table inherits is written unless it changed.
+    if (wrap.clientWidth) setStyle(frame, '--v3-bk-cw', wrap.clientWidth + 'px');
+    const heading = tableRef.current?.querySelector('thead th');
+    if (heading && shadeRef.current) setStyle(shadeRef.current, 'top', Math.max(0, heading.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top) + 'px');
+    // What scrollIntoView keeps a selected cell under.
+    setStyle(frame, '--v3-bk-cover', stickyTop(wrap) + 'px');
     if (thumbRef.current) {
       thumbRef.current.style.left = state.thumbLeft + '%';
       thumbRef.current.style.width = state.thumbWidth + '%';
@@ -391,7 +413,9 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     syncScroll();
     window.addEventListener('resize', syncScroll);
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(syncScroll) : null;
-    if (observer && wrapRef.current) observer.observe(wrapRef.current);
+    const wrap = wrapRef.current;
+    // Its children too: Key roles opening above the table moves the headings down.
+    if (observer && wrap) for (const el of [wrap, ...wrap.children]) observer.observe(el);
     return () => {
       window.removeEventListener('resize', syncScroll);
       observer?.disconnect();
@@ -399,12 +423,15 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   }, [syncScroll]);
 
   const scrollWrapTo = useCallback(
-    (left: number, smooth: boolean) => {
+    (left: number, smooth: boolean, top?: number) => {
       const wrap = wrapRef.current;
       if (!wrap) return;
       const behavior: ScrollBehavior = smooth && !reducedMotion() ? 'smooth' : 'auto';
-      if (typeof wrap.scrollTo === 'function') wrap.scrollTo({ left, behavior });
-      else wrap.scrollLeft = left;
+      if (typeof wrap.scrollTo === 'function') wrap.scrollTo({ left, top, behavior });
+      else {
+        wrap.scrollLeft = left;
+        if (top !== undefined) wrap.scrollTop = top;
+      }
       syncScroll();
     },
     [syncScroll],
@@ -437,28 +464,18 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     scrollWrapTo(wrap.scrollLeft + moreColumnsStep(wrap.clientWidth, stickyWidth()), true);
   };
 
-  // ---- the on-screen keyboard: the grid ends at the cell bar, the tab bar and View button hide ----
-  useLayoutEffect(() => {
-    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
-    if (!host) return;
-    if (!keyboard) {
-      host.style.removeProperty('--v3-kb-h');
-      return;
-    }
-    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
-    return () => {
-      host.style.removeProperty('--v3-kb-h');
-    };
-  }, [keyboard, inset]);
-
   // The selected cell is kept in view (clear of the sticky header and Activity column), also once a
   // text cell's editor has mounted and taken focus.
   const selKey = selAt ? cellId(selAt.row, selAt.col) : null;
   /** A cell whose menu opened is where the person pressed it: the table does not move under the menu (C23). */
   const menuOpen = useRef(false);
   menuOpen.current = menu !== null;
+  /** The cell Ctrl+Home selected: the table went to its very top, and the selection's own scroll would undo that. */
+  const stays = useRef<string | null>(null);
   useEffect(() => {
-    if (!selKey || menuOpen.current) return;
+    const stay = stays.current === selKey;
+    stays.current = null;
+    if (!selKey || stay || menuOpen.current) return;
     // After the editor's own focus scroll, which ignores the sticky column's margin.
     const timer = window.setTimeout(() => {
       const el = tableRef.current?.querySelector('[data-cell="' + selKey + '"]');
@@ -474,24 +491,103 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     return () => window.clearTimeout(timer);
   }, [selKey, editing]);
 
+  /** Where a line stops showing at the bottom: the bar's top where it is pinned over the table, else the frame's. */
+  const roomEdge = (wrap: HTMLElement) => {
+    const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
+    const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
+    return pinnedBar ? pinnedBar.getBoundingClientRect().top : wrap.getBoundingClientRect().bottom;
+  };
   /** A cell growing as it is typed in, or a line break, keeps the caret's line in view (issue 504). */
   const keepCaretInView = () => {
     const wrap = wrapRef.current;
     const cell = document.activeElement?.closest('td, th');
     if (!wrap || !cell || !wrap.contains(cell)) return;
-    const box = wrap.getBoundingClientRect();
-    const bar = wrap.querySelector<HTMLElement>('.v3-bk-foot');
-    const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
-    const header = wrap.querySelector('.v3-bk-grid thead th')?.getBoundingClientRect().bottom ?? box.top;
     const place = caretPlace();
+    // A title or Duration box is its own line, and its cell's end still clears the edge below.
+    const field = fieldLine();
     const by = caretScroll(
       cell.getBoundingClientRect(),
-      place?.line ?? null,
-      { head: Math.max(header, box.top), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
-      place?.lastLine ?? false,
+      place?.line ?? field,
+      // Where the headings stick. Until they do, they ride down the scroll with the line and never close on it.
+      { head: stickyBottom(wrap), edge: roomEdge(wrap) },
+      place?.lastLine ?? field !== null,
     );
     if (by) wrap.scrollTop += by;
   };
+  /** The focused title or Duration box, which stands for the caret's line there. */
+  const fieldLine = () => {
+    const el = document.activeElement;
+    return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el.getBoundingClientRect() : null;
+  };
+
+  // ---- the on-screen keyboard: the grid ends at the cell bar, the tab bar and View button hide ----
+  /** The first bring-into-view after the keyboard comes up: a later change of the room does not cancel it. */
+  const firstLook = useRef(0);
+  useLayoutEffect(() => {
+    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
+    if (!host || !keyboard) return;
+    return () => {
+      window.cancelAnimationFrame?.(firstLook.current);
+      host.style.removeProperty('--v3-kb-h');
+    };
+  }, [keyboard]);
+  // The frame is shorter with the keyboard up, and the header stays in its scroll (issue 520). As the keyboard comes
+  // up the line being typed is brought above the cell bar. A later change of the room moves the table only for a line
+  // that change itself covers, as with the notice strip: one the person scrolled away stays away. The inset also
+  // changes as a phone pans its visual viewport, which must not pull the table back to the caret.
+  useLayoutEffect(() => {
+    const host = frameRef.current?.closest<HTMLElement>('.v3-ws-bulk');
+    const wrap = wrapRef.current;
+    if (!keyboard || !host || !wrap) return;
+    const cameUp = !host.style.getPropertyValue('--v3-kb-h');
+    const before = roomEdge(wrap);
+    host.style.setProperty('--v3-kb-h', (barRef.current?.offsetHeight ?? 0) + inset + 'px');
+    if (cameUp) {
+      firstLook.current = window.requestAnimationFrame?.(keepCaretInView) ?? 0;
+      return;
+    }
+    const line = caretPlace()?.line ?? fieldLine();
+    if (line && line.top >= stickyBottom(wrap) && line.bottom <= before && line.bottom > roomEdge(wrap)) keepCaretInView();
+    // Run again only when the keyboard's room changes; what it calls reads the page as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [keyboard, inset]);
+
+  /**
+   * The notice strip sticks over the top of the table (issue 520, S1), and what sticks under it moves down by its
+   * height. Once the table is scrolled, the rows on screen stay where they are when the strip appears, goes or changes
+   * height, unless a taller one would cover the line being typed, which then stays in view.
+   */
+  const noticeChanged = () => {
+    const strip = stripRef.current;
+    const wrap = wrapRef.current;
+    const frame = frameRef.current;
+    if (!strip || !wrap || !frame) return;
+    const height = strip.offsetHeight;
+    const by = height - noticeHeight.current;
+    if (!by) return;
+    noticeHeight.current = height;
+    frame.style.setProperty('--v3-bk-notice', height + 'px');
+    // A shorter strip at the end of the scroll has had it cut short already: count from where it was.
+    const cut = by < 0 && wrap.scrollTop >= wrap.scrollHeight - wrap.clientHeight - 1;
+    const from = cut ? scrollAt.current : wrap.scrollTop;
+    if (from > 0) wrap.scrollTop = from + by;
+    scrollAt.current = wrap.scrollTop;
+    if (by < 0 || !document.activeElement?.closest('[data-editing]')) return;
+    const line = caretPlace()?.line ?? fieldLine();
+    const covered = stickyBottom(wrap);
+    // Only a line that this change covered: one the person had scrolled away stays away.
+    if (line && line.top < covered && line.bottom > covered - by) keepCaretInView();
+  };
+  const noticeChangedRef = useRef(noticeChanged);
+  noticeChangedRef.current = noticeChanged;
+  const hasLead = Boolean(lead);
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => noticeChangedRef.current());
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [hasLead]);
 
   // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
@@ -731,6 +827,14 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     openMenu(at);
   };
 
+  const goToTop = () => {
+    const first = { row: 0, col: 0 };
+    // Already there, no selection scroll follows.
+    if (selKey !== cellId(first.row, first.col)) stays.current = cellId(first.row, first.col);
+    select(first, { preventScroll: true });
+    scrollWrapTo(0, true, 0);
+  };
+
   /** Keys of a selected cell (A1, A2): the selection moves, F2 or typing opens, Delete clears. */
   const onGridKey = (event: ReactKeyboardEvent) => {
     const el = event.target as HTMLElement;
@@ -746,6 +850,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     if (clipKey) {
       event.preventDefault();
       runClip(clipKey, at);
+      return;
+    }
+    // Issue 520 (S2): Ctrl or Cmd+Home is the very top, header included, and the first cell. An open cell keeps the key.
+    if (event.key === 'Home' && (event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      goToTop();
       return;
     }
     if (event.ctrlKey || event.metaKey || event.altKey) return;
@@ -1229,22 +1339,39 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
 
   return (
     <div className="v3-bk" ref={frameRef} data-view={view} data-kb={keyboard || undefined}>
-      <div className="v3-bk-pos" aria-hidden="true">
-        <i ref={thumbRef} />
-      </div>
       <div className="v3-bk-box">
         <div
           className="v3-bk-wrap"
           ref={wrapRef}
           role="region"
           tabIndex={-1}
-          aria-label={(readOnly ? 'Runsheet table' : 'Bulk edit') + '. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
-          onScroll={syncScroll}
+          aria-label={'Table view. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
+          onScroll={(event) => {
+            // Only a scroll: a size change must not take up a scroll the browser has just cut short.
+            scrollAt.current = event.currentTarget.scrollTop;
+            syncScroll();
+          }}
         >
+          {lead ? (
+            <>
+              <div className="v3-bk-lead v3-bk-lead-head">{lead.header}</div>
+              {/* The offline workspace draws its notice strip here (S1): under the header, and over the table once it is scrolled. */}
+              <div className="v3-bk-strip" ref={stripRef} />
+              <div className="v3-bk-lead">{lead.below}</div>
+            </>
+          ) : null}
+          <div className="v3-bk-top">
+            <div className="v3-bk-pos" aria-hidden="true">
+              <i ref={thumbRef} />
+            </div>
+            <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
+              <ChevronRightIcon aria-hidden="true" className="v3-ic" />
+            </button>
+          </div>
           <table
             className="v3-bk-grid"
             ref={tableRef}
-            aria-label={readOnly ? 'Runsheet table' : 'Bulk edit grid'}
+            aria-label={readOnly ? 'Runsheet table' : 'Table grid'}
             style={{ ['--v3-bk-w' as string]: width }}
             data-free={pinned ? undefined : ''}
             onKeyDown={onGridKey}
@@ -1290,13 +1417,11 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
               {rows.length} {rows.length === 1 ? 'activity' : 'activities'} · Planned end {formatClock(plannedEnd)}
             </span>
             {readOnly ? null : (
-              <span className="v3-bk-note">Same plan as the timeline. Cells save as you type.</span>
+              <span className="v3-bk-note">Same plan as Cards. Cells save as you type.</span>
             )}
           </div>
         </div>
-        <button type="button" className="v3-bk-more" aria-label="Show more columns" title="More columns" onClick={showMore}>
-          <ChevronRightIcon aria-hidden="true" className="v3-ic" />
-        </button>
+        <i className="v3-bk-shade" ref={shadeRef} aria-hidden="true" />
       </div>
       {keyboard && selColumn && selActivity ? (
         <CellBar

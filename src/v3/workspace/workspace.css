@@ -1301,8 +1301,8 @@
 .v3 .v3-ws-top {
   --wsbar-on-ink: var(--surface);
 }
-/* Every same-day service is its own toggle; with three or more they, presence and the layout icons
-   scroll sideways in one row. Finish editing sits after that part, so it never scrolls away. */
+/* Every same-day service is its own toggle; with three or more they and presence scroll sideways in one
+   row. The view buttons and Finish editing sit after that part, so they never scroll away. */
 .v3 .v3-wsbar-scroll {
   display: flex;
   flex: 1 1 auto;
@@ -1357,19 +1357,34 @@
   flex: none;
   gap: var(--s1);
 }
+/* Issue 520: the name sits under the icon, inside the button. It keeps its own size at every Runsheet
+   text size: the header takes the fixed type steps (type-controls.css). */
 .v3 .v3-wsbar-li {
-  display: grid;
-  place-items: center;
-  width: var(--touch);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--hair);
+  min-width: var(--s7);
   height: var(--touch);
+  padding: 0 var(--s1);
   border: 1px solid transparent;
   border-radius: var(--r1);
   background: transparent;
   color: var(--ink);
+  font-size: var(--t-badge);
+  font-weight: 400;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+.v3 .v3-wsbar-li .v3-ic {
+  width: var(--badge);
+  height: var(--badge);
 }
 .v3 .v3-wsbar-li[aria-pressed='true'] {
   border-color: var(--muted);
   background: var(--sunk);
+  font-weight: 700;
 }
 .v3 .v3-wsbar-li:focus-visible {
   outline-offset: calc(var(--ring) * -1);
@@ -1518,11 +1533,17 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
   .v3 .v3-wsbar .v3-btn {
     min-height: var(--cell);
   }
-  .v3 .v3-wsbar .v3-btn-icon,
-  .v3 .v3-wsbar-li {
+  .v3 .v3-wsbar .v3-btn-icon {
     width: var(--cell);
     min-width: var(--cell);
     height: var(--cell);
+  }
+  .v3 .v3-wsbar-li {
+    height: var(--cell);
+  }
+  .v3 .v3-wsbar-li .v3-ic {
+    width: var(--ic-s);
+    height: var(--ic-s);
   }
 }
 /* the divider and the details toggle exist from 1180, where the right column is */
@@ -2087,21 +2108,10 @@ html[data-tc-font='favor'] .v3 .v3-cmp-tb tbody {
 .v3 .v3-kr {
   background: var(--bg);
 }
-/* the open strip gives way, down to its own line, before the table loses its rows: 46% of a short
-   screen, or large text in a mid-height window, would leave it nothing */
-.v3 .v3-ws-bulk > .v3-kr,
 .v3 .v3-kr > .v3-ws-disc {
   display: flex;
   flex-direction: column;
   min-height: 0;
-}
-.v3 .v3-ws-bulk > .v3-kr {
-  flex: 0 1 auto;
-  min-height: var(--touch);
-}
-/* not while a keyboard is up: the strip is hidden then, and the grid must fit what is left */
-.v3 .v3-ws-bulk:not(:has(.v3-bk[data-kb])) > .v3-kr ~ .v3-bk {
-  min-height: calc(var(--touch) * 3);
 }
 .v3 .v3-kr .v3-ws-disc-h {
   flex: none;
@@ -2185,10 +2195,6 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
     inset 0 var(--rp-mark) 0 var(--focus),
     inset 0 calc(var(--rp-mark) * -1) 0 var(--focus);
 }
-/* while a cell is typed in on a touch keyboard the table keeps the room */
-.v3 .v3-ws-bulk:has(.v3-bk[data-kb]) > .v3-kr {
-  display: none;
-}
 @media (hover: hover) {
   .v3 .v3-kr div.v3-rp-cell:hover {
     background: transparent;
@@ -2214,6 +2220,13 @@ html:not([data-tc-font='favor']) .v3 .v3-kr-grid {
   .v3 .v3-kr .v3-ws-disc-b {
     max-height: 46dvh;
   }
+}
+/* Issue 520: above the table the strip is part of the table's one scroll: no scroller of its own, no height cap,
+   so the wheel and the swipe over it move the table's. */
+.v3 .v3-bk-lead .v3-kr .v3-ws-disc-b {
+  max-height: none;
+  overflow: visible;
+  overscroll-behavior: auto;
 }
 
 /* Issue 308: what sticks under the header moves down by the apply line's height while the line shows. */

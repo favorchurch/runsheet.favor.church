@@ -7,6 +7,7 @@ import { createPortal } from 'react-dom';
 import { BulkFormatBar, SHARED_BAR_ATTR } from '@/v3/editor/BulkFormatBar';
 import { RichTextEditor } from '@/v3/editor/RichTextEditor';
 import { cx } from '@/v3/ui';
+import { stickyBottom } from '../stickyTop';
 import { MENU_MIN_HEIGHT, MENU_ROW_HEIGHT, placeMenu } from './placement';
 
 export type RowAction = 'insert-above' | 'insert-below' | 'move-up' | 'move-down' | 'song' | 'delete';
@@ -95,7 +96,9 @@ export function CellMenu({ column, activity, cell, host, format, songLabel, can,
     // Its whole height, also while it scrolls inside a height of its own.
     const height = el.scrollHeight + el.offsetHeight - el.clientHeight;
     const size = { width: el.offsetWidth, height };
-    const place = () => placeMenu(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight });
+    const frame = anchor.closest('.v3-bk-wrap');
+    const place = () =>
+      placeMenu(anchor.getBoundingClientRect(), size, { width: window.innerWidth, height: window.innerHeight, top: frame ? stickyBottom(frame) : 0 });
     let next = place();
     // The menu is never drawn over its cell (M3). A cell nearly as tall as the window is scrolled to make room beside
     // it: up for room below it, else down for room above it. When no box can scroll that far, the menu scrolls inside

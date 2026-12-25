@@ -47,12 +47,12 @@ async function moveThreeUp() {
 const toasts = () => Array.from(document.querySelectorAll('.v3-toast'), (toast) => toast.textContent);
 
 describe('a co-editor\'s move that is in Rock but not on this screen', () => {
-  it.each(['Timeline', 'Bulk edit'])('makes Undo from %s move nothing, and says it once', async (view) => {
+  it.each(['Cards', 'Table'])('makes Undo from %s move nothing, and says it once', async (view) => {
     const { actions, move, after } = await moveThreeUp();
     // The farthest of the three changes places with the one before it, in Rock only.
     await actions.moveActivity({ itemId: idOf(after[place('MC2') + 3]!), direction: 'up' });
     move.mockClear();
-    if (view === 'Bulk edit') toBulk();
+    if (view === 'Table') toBulk();
 
     await press('Undo');
     await pause();
@@ -63,7 +63,7 @@ describe('a co-editor\'s move that is in Rock but not on this screen', () => {
     expect(screen.queryByText(/Could not move|The order changed/)).toBeNull();
     expect(actions.refresh).toHaveBeenCalled();
     expect(barButton('Undo')).toBeDisabled();
-    if (view === 'Bulk edit') toTimeline();
+    if (view === 'Table') toTimeline();
     expect(titles()).toEqual(after);
   });
 

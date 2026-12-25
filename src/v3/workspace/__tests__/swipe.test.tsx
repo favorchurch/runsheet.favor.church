@@ -8,6 +8,7 @@ import { MotionProvider } from '@/v3/motion';
 import { ActivityItem } from '../ActivityItem';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
 import type { WorkspaceActions } from '../types';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 /*
  * SPEC 14.4 Activity swipe and 14.9 holding updates. Reduced motion is switched on so every release
@@ -408,7 +409,7 @@ describe('nothing is applied under a finger or an open row (14.9)', () => {
   });
 
   it('applies a reload once the open row is no longer on the page (Bulk edit), not never', () => {
-    const renderBulk = jest.fn(() => <table aria-label="grid" />);
+    const renderBulk = jest.fn(() => <StubGrid><table aria-label="grid" /></StubGrid>);
     const bulkProps = { renderBulk, layout: 'timeline' as const };
     const { rerender } = setup({ plan, flash: new Set(), ...bulkProps });
     drag(slide('Fast Songs'), 300, [260, 200, 140]);

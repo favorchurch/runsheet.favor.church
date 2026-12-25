@@ -1,4 +1,4 @@
-import type { R7Target } from './renders';
+import { hasR7520Reference, type R7Target } from './renders';
 import type { R7Note, R7Tolerance } from './r7';
 import { SONG_WRAP_LINE_PX } from './r7Footprint';
 
@@ -180,7 +180,8 @@ export function r7SceneCauses(target: Pick<R7Target, 'size' | 'scene'>): R7Cause
 /** The tolerance a scene is held to at a size, and what the difference is made of. */
 export function r7ToleranceFor(target: Pick<R7Target, 'size' | 'scene'>): R7Tolerance {
   const ratio = R7_RATIOS[target.size + '-' + target.scene];
-  if (ratio === undefined) return { ratio: 0.001, notes: [] };
+  // A 520 picture is a capture of the build itself, so none of the causes below applies: the scene is held to the strict ratio.
+  if (ratio === undefined || hasR7520Reference(target)) return { ratio: 0.001, notes: [] };
   const applies = (cause: R7Cause) => cause.sizes.includes(target.size) && (!cause.scenes || cause.scenes.includes(target.scene));
   return { ratio, notes: R7_CAUSES.filter(applies).map(({ reason, source }) => ({ reason, source })) };
 }

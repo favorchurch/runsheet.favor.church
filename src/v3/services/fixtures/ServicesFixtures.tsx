@@ -195,7 +195,7 @@ function TemplateWorkspace({ dialog, openMenu }: { dialog?: 'settings' | 'delete
           </div>
         </div>
       </header>
-      <section className="v3-tl" aria-label="Timeline">
+      <section className="v3-tl" aria-label="Cards">
         <ul>
           {SERVICE_FIXTURE.activities.map((act) => (
             <ActivityRow

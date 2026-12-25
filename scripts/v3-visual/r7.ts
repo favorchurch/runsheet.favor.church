@@ -14,7 +14,7 @@ import type { Page } from 'playwright';
 import sharp from 'sharp';
 import { DimensionMismatchError, comparePngBuffers } from './diff';
 import { compareFootprint, measureFootprint, type FootprintComparison } from './r7Footprint';
-import { R7_ALL_SCENES, R7_FOOTPRINT_SCENE, R7_REFERENCE_DIR, buildR7Targets, type R7Target } from './renders';
+import { R7_ALL_SCENES, R7_FOOTPRINT_SCENE, R7_REFERENCE_DIR, buildR7Targets, r7ReferencePath, type R7Target } from './renders';
 import { R7_KNOWN_ROW_DELTAS, R7_SONG_WRAP_PX, r7ToleranceFor } from './r7Tolerances';
 
 /** The design's evidence folder is <r7>/evidence: the rest of the stamped design sits beside it. */
@@ -236,7 +236,7 @@ const strict = (): R7Tolerance => ({ ratio: R7_STRICT_RATIO, notes: [] });
 
 /** Compares a capture with the design's: pixels for the designed scenes, footprint for Baseline. */
 export async function compareR7Capture(target: R7Target, capture: R7Capture, options: CompareOptions = {}): Promise<{ record: R7SceneRecord; diffPng: Buffer | null; sideBySidePng: Buffer | null }> {
-  const refPath = join(options.referenceDir ?? R7_REFERENCE_DIR, target.refFile);
+  const refPath = r7ReferencePath(target, options.referenceDir);
   const base: R7SceneRecord = {
     id: target.id,
     scene: target.scene,

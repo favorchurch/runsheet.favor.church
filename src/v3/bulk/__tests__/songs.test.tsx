@@ -191,7 +191,7 @@ describe('Bulk edit songs (issue 351 R2)', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Bulk edit/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     const minutesInput = screen.getByRole('textbox', { name: 'Duration, All Teams Prep, Doors Open' }) as HTMLInputElement;
     fireEvent.change(minutesInput, { target: { value: '12' } });
     await waitFor(() => expect(server.saveField).toHaveBeenCalledWith(expect.objectContaining({ itemId: plan.activities[2].id, value: '12' })));
@@ -241,7 +241,7 @@ describe('Bulk edit songs (issue 351 R2)', () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole('button', { name: /Bulk edit/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     const cell = activityCell(6);
     fireEvent.click(within(cell).getByRole('button', { name: /Morning Mercies/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Song, Fast Songs' });

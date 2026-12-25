@@ -9,6 +9,7 @@ import { useCompareSet } from '@/v3/actions/useCompareSet';
 import type { ServicePlan } from '@/lib/v3/plan/types';
 import { fixtureActions } from '../fixtures/data';
 import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+import { StubGrid } from '@/v3/workspace/__fixtures__/stubGrid';
 
 configure({ asyncUtilTimeout: 5000 });
 
@@ -31,7 +32,7 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
     <Workspace
       plan={plan}
       actions={canEdit ? fixtureActions(plan) : undefined}
-      renderBulk={() => <p>grid</p>}
+      renderBulk={() => <StubGrid />}
       onLayoutChange={onLayoutChange}
       layout="timeline"
       {...over}
@@ -41,7 +42,7 @@ function setup(over: Partial<ServiceWorkspaceProps> = {}, canEdit = true) {
 }
 
 const toggles = () => screen.findByRole('group', { name: 'Services on the same day' });
-const layoutIcons = () => within(screen.getByRole('group', { name: 'Workspace layout' })).getAllByRole('button');
+const layoutIcons = () => within(screen.getByRole('group', { name: 'View' })).getAllByRole('button');
 
 describe('compare in the workspace (issue 303, Rico compare R4)', () => {
   it('puts the same-day toggles in the second bar; a toggle shows the whole run as one table in place of the timeline', async () => {
@@ -89,6 +90,19 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     expect(screen.queryByRole('group', { name: 'Table tools' })).not.toBeInTheDocument();
   });
 
+  it('keeps the focus on a toggle as the header moves out of the table into compare and back (issue 520)', async () => {
+    setup({ layout: 'bulk' });
+    const toggle = async (name: string) => within(await toggles()).findByRole('button', { name });
+    const on = await toggle('Compare with ' + ELEVEN);
+    act(() => on.focus());
+    fireEvent.click(on);
+    const off = await toggle('Remove ' + ELEVEN + ' from compare');
+    expect(document.querySelector('.v3-bk-wrap')).toBeNull();
+    expect(document.activeElement).toBe(off);
+    fireEvent.click(off);
+    expect(await toggle('Compare with ' + ELEVEN)).toHaveFocus();
+  });
+
   it('leaves compare from the toggle itself, from Timeline, and from Bulk edit', async () => {
     const { onLayoutChange } = setup();
     const group = await toggles();
@@ -100,13 +114,13 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
 
     fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
     await screen.findByRole('table');
-    fireEvent.click(screen.getByRole('button', { name: 'Timeline' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     expect(onLayoutChange).toHaveBeenLastCalledWith('timeline');
     expect(await screen.findByRole('list', { name: 'Service flow' })).toBeInTheDocument();
 
     fireEvent.click(within(group).getByRole('button', { name: 'Compare with ' + ELEVEN }));
     await screen.findByRole('table');
-    fireEvent.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     expect(onLayoutChange).toHaveBeenLastCalledWith('bulk');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
@@ -115,7 +129,7 @@ describe('compare in the workspace (issue 303, Rico compare R4)', () => {
     setup({}, false);
     const group = await toggles();
     await within(group).findByRole('button', { name: 'Compare with ' + ELEVEN });
-    expect(layoutIcons().map((b) => b.getAttribute('aria-label'))).toEqual(['Timeline', 'Table']);
+    expect(layoutIcons().map((b) => b.textContent)).toEqual(['Cards', 'Table']);
   });
 });
 

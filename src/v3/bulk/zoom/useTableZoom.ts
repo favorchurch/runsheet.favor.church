@@ -6,6 +6,19 @@ import { useZoom, type ZoomStore } from './zoomStore';
 
 /** The custom property the Activity pin toggle reads to keep its 100% size while the table is zoomed in (Z4). */
 const PIN_ZOOM = '--v3-bk-pin-zoom';
+/** One over the scale: the table's own lengths that stand for lengths outside it are multiplied by it (issue 520). */
+const INVERSE = '--v3-bk-inv';
+/** What the scroller holds above the table, which is not the table's to zoom (issue 520). */
+const OUTSIDE = '.v3-bk-lead, .v3-bk-strip';
+
+const outsideTable = (target: EventTarget | null) => target instanceof Element && target.closest(OUTSIDE) !== null;
+
+/** How far down its scroll the table starts: the header, the notice strip, Key roles and the position bar. */
+function heightAbove(table: HTMLElement): number {
+  let height = 0;
+  for (let el = table.previousElementSibling; el; el = el.previousElementSibling) height += (el as HTMLElement).offsetHeight;
+  return height;
+}
 
 interface Point {
   x: number;
@@ -26,7 +39,9 @@ const gapBetween = (a: Touch, b: Touch) => Math.hypot(a.clientX - b.clientX, a.c
  * Zoom for the grid (issue 351, Z1 to Z6). Two-finger pinch, trackpad pinch and Ctrl+scroll scale only the table,
  * from the whole table fitting the screen to 200%; the header, nav, tools and bottom bar are outside it and keep
  * their size. The table is scaled with CSS zoom, so its sticky header row and Activity column stay pinned at every
- * scale. The point under the fingers or the pointer stays under them.
+ * scale. The point under the fingers or the pointer stays under them. The header and Key roles are inside the same
+ * scroller (issue 520): they are not scaled. Ctrl+scroll over them is the browser's; a pinch over them does nothing,
+ * since the scroller takes pans only.
  *
  * Scale and the pin live in the visit's store; the grid is the only thing that changes the table, so what the
  * pill asks for through the store is applied here too. onChange runs after the table's size or scroll changed.
@@ -84,15 +99,19 @@ export function useTableZoom({
       const before = applied.current;
       if (next !== before) {
         const rect = wrap.getBoundingClientRect();
+        const { scrollLeft, scrollTop } = wrap;
+        const above = heightAbove(table);
         const x = focus ? focus.x - rect.left : 0;
-        const y = focus ? focus.y - rect.top : 0;
-        const left = scrollAfterZoom(wrap.scrollLeft, x, before, next);
-        const top = scrollAfterZoom(wrap.scrollTop, y, before, next);
+        // Without a pointer, the top of what shows of the table stays, and a header still on screen does not move.
+        const y = focus ? focus.y - rect.top : Math.max(0, above - scrollTop);
         applied.current = next;
         table.style.zoom = next === 1 ? '' : String(next);
         table.style.setProperty(PIN_ZOOM, String(1 / Math.max(1, next)));
-        wrap.scrollLeft = left;
-        wrap.scrollTop = top;
+        table.style.setProperty(INVERSE, String(1 / next));
+        // The position bar above the table is thinner once every column fits: what is above is read again.
+        onChangeRef.current();
+        wrap.scrollLeft = scrollAfterZoom(scrollLeft, x, before, next);
+        wrap.scrollTop = scrollAfterZoom(scrollTop, y, before, next, above, heightAbove(table));
         syncAway();
         onChangeRef.current();
       }
@@ -124,7 +143,7 @@ export function useTableZoom({
     // smaller than the snap to 100%: they add up here until they are not.
     let running = 1;
     const onWheel = (event: WheelEvent) => {
-      if (!event.ctrlKey) return;
+      if (!event.ctrlKey || outsideTable(event.target)) return;
       event.preventDefault();
       if (snapScale(running) !== applied.current) running = applied.current;
       running = wheelScale(running, event.deltaY, event.deltaMode);
@@ -136,7 +155,9 @@ export function useTableZoom({
     // Two fingers on the table. They are the pinch; one finger still scrolls.
     let pinch: { gap: number; scale: number } | null = null;
     const fingers = (event: TouchEvent): [Touch, Touch] | null =>
-      event.touches.length === 2 && wrap.contains(event.touches[0].target as Node) && wrap.contains(event.touches[1].target as Node) ? [event.touches[0], event.touches[1]] : null;
+      event.touches.length === 2 && [event.touches[0], event.touches[1]].every(({ target }) => wrap.contains(target as Node) && !outsideTable(target))
+        ? [event.touches[0], event.touches[1]]
+        : null;
     const endPinch = () => {
       pinch = null;
       wrap.removeAttribute('data-pinch');
@@ -161,10 +182,12 @@ export function useTableZoom({
     // Safari sends a trackpad pinch as gesture events, and a pinch on a phone as these too after the touches.
     let gesture: number | null = null;
     const onGestureStart = (event: Event) => {
+      if (outsideTable(event.target)) return;
       event.preventDefault();
       if (!pinch) gesture = applied.current;
     };
     const onGestureChange = (event: Event) => {
+      if (gesture === null && outsideTable(event.target)) return;
       event.preventDefault();
       if (gesture === null) return;
       const { scale, clientX, clientY } = event as GestureEventLike;
