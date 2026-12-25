@@ -1,7 +1,7 @@
 /**
  * @jest-environment jsdom
  */
-import { CARET_GAP, caretScroll, isLastLine } from '../caretInView';
+import { CARET_GAP, caretPlace, caretScroll, isLastLine } from '../caretInView';
 
 /* Issue 504: the caret's line stays between the header row and the bottom edge while a note is typed. Made-up boxes: jsdom has no
    layout, so the rule takes the boxes as numbers. */
@@ -125,5 +125,64 @@ describe('isLastLine', () => {
     const editor = editorWith('<ul><li>item 0</li><li>item 1</li></ul>');
     const text = editor.querySelectorAll('li')[1].firstChild!;
     expect(isLastLine(editor, text, text.textContent!.length)).toBe(true);
+  });
+});
+
+describe('caretPlace', () => {
+  /* The line boxes a node draws, as a range over that node reports them: jsdom has no layout. */
+  const lineBoxes = new WeakMap<Node, { top: number; bottom: number; height: number }[]>();
+  const three = [
+    { top: 100, bottom: 120, height: 20 },
+    { top: 120, bottom: 140, height: 20 },
+    { top: 140, bottom: 160, height: 20 },
+  ];
+  let original: PropertyDescriptor | undefined;
+
+  beforeEach(() => {
+    original = Object.getOwnPropertyDescriptor(Range.prototype, 'getClientRects');
+    Object.defineProperty(Range.prototype, 'getClientRects', {
+      configurable: true,
+      value(this: Range) {
+        if (this.collapsed) return [];
+        const child = this.startContainer.childNodes[this.startOffset];
+        return child ? lineBoxes.get(child) ?? [] : [];
+      },
+    });
+  });
+
+  afterEach(() => {
+    if (original) Object.defineProperty(Range.prototype, 'getClientRects', original);
+    else delete (Range.prototype as { getClientRects?: unknown }).getClientRects;
+    document.getSelection()?.removeAllRanges();
+    document.body.innerHTML = '';
+  });
+
+  /** A rich text editor with the focus, holding the given HTML. */
+  function focusedEditor(html: string): HTMLElement {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.setAttribute('tabindex', '0');
+    Object.defineProperty(editor, 'isContentEditable', { value: true });
+    editor.innerHTML = html;
+    document.body.appendChild(editor);
+    editor.focus();
+    return editor;
+  }
+
+  it('takes the first line of the text after the caret when that text wraps over several lines', () => {
+    const editor = focusedEditor('<p>alpha <span>beta gamma delta</span></p>');
+    const p = editor.querySelector('p')!;
+    lineBoxes.set(p.querySelector('span')!, three);
+    // The caret sits before the span, so its line is the span's first line, not the last.
+    document.getSelection()!.collapse(p, 1);
+    expect(caretPlace()).toEqual({ line: { top: 100, bottom: 120 }, lastLine: false });
+  });
+
+  it('takes the last line of the text before the caret when nothing follows it', () => {
+    const editor = focusedEditor('<p>alpha <span>beta gamma delta</span></p>');
+    const p = editor.querySelector('p')!;
+    lineBoxes.set(p.querySelector('span')!, three);
+    document.getSelection()!.collapse(p, p.childNodes.length);
+    expect(caretPlace()).toEqual({ line: { top: 140, bottom: 160 }, lastLine: true });
   });
 });

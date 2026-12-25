@@ -101,10 +101,17 @@ describe('floating buttons keep clear of the content (issue 360)', () => {
     expect(viewRight).toBe(aaRight + px('var(--touch)') + px('var(--s2)'));
   });
 
-  it('Bulk edit at 900 and up: a toast sits above the bar line (issue 507)', () => {
+  it('Bulk edit at 900 and up: a message sits above the bar line wherever it is drawn, the update prompt included (issues 507, A1)', () => {
     const oneLine = px('var(--touch)') + px('var(--s3)') * 2 + px('var(--v3-bk-hair)');
-    const toastBottom = px(declaration(bulk, '.v3 .v3-ws-bulk .v3-toast', 'bottom', desktop));
+    const toastBottom = px(declaration(bulk, '.v3:has(.v3-ws-bulk) .v3-toast', 'bottom', desktop));
     expect(toastBottom).toBeGreaterThanOrEqual(oneLine);
+    expect(bulk).not.toContain('.v3 .v3-ws-bulk .v3-toast');
+  });
+
+  it('Bulk edit at 900 and up: an opened View menu or Aa sheet lies above any message, and only the opened control rises (issue 507, A1)', () => {
+    const toastZ = px('var(--z-toast)');
+    expect(px(declaration(bulk, ".v3:has(.v3-ws-bulk) .v3-ws-fab:has([aria-expanded='true'])", 'z-index', desktop))).toBeGreaterThan(toastZ);
+    expect(px(declaration(bulk, '.v3:has(.v3-ws-bulk) .tc-float[data-open]', 'z-index', desktop))).toBeGreaterThan(toastZ);
   });
 
   it('the arrow keys scroll the selected cell above the one-line bar (issue 502)', () => {
