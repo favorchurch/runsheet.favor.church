@@ -1,0 +1,1 @@
+{"name":"gold-stamp-521","private":true,"version":"0.1.0","scripts":{"dev":"next dev -p 8521 -H 127.0.0.1"},"dependencies":{"next":"15.5.14","react":"19","react-dom":"19"}}
