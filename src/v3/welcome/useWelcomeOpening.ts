@@ -14,8 +14,9 @@ const PLACEHOLDER_RETRY_MS = 100;
  */
 const SPOILERS = ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart', 'offline'];
 /**
- * A drag of the window's own scrollbar sends no spoiler, only `scroll`. It passes many positions, while
- * the app and the browser only jump: to the top, then to a kept position. A third position is a person.
+ * A drag of the window's scrollbar, where the browser sends no `pointerdown` for it, shows only as `scroll`.
+ * It passes many positions, while the app and the browser only jump: to the top, then to a kept position.
+ * A third position is a person.
  */
 const DRAGGED_POSITIONS = 3;
 
