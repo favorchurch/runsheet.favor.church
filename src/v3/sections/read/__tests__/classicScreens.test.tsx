@@ -18,6 +18,7 @@ jest.mock('@/auth0-hooks/server/assertAuthenticated');
 jest.mock('@/auth0-hooks/server/getServerSession');
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn().mockResolvedValue({}) }));
 jest.mock('@/server-actions/rockGetRosterAssignments');
+jest.mock('@/server-actions/rockGetAvailableRunsheetChannels');
 jest.mock('@/server-actions/rockGetRunsheetDetailsBatch');
 jest.mock('@/server-actions/rockBulkSaveRunsheetItems');
 jest.mock('@/server-actions/rockSaveRunsheetItemsFromTable');
@@ -25,13 +26,17 @@ jest.mock('@/server-actions/rockSaveRunsheetItemsFromTable');
 /** Runsheet 255: the Classic fixture screens draw their made-up rows and call no server action. */
 import '@testing-library/jest-dom';
 import React from 'react';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import { STORAGE_KEY_VIEW_MODE } from '@/lib/userPreferences';
+import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetRosterAssignments } from '@/server-actions/rockGetRosterAssignments';
 import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
 
 beforeEach(() => {
   jest.clearAllMocks();
+  // The mark Next's router leaves on the history entry, which the screens that click wait for.
+  window.history.replaceState({ __NA: true }, '');
+  jest.mocked(rockGetAvailableRunsheetChannels).mockResolvedValue({ success: true, channels: [] });
   window.localStorage.clear();
   window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'grid');
 });
@@ -82,5 +87,85 @@ describe('runsheet 255: Classic fixture screens', () => {
     ]);
     expect(rockGetRunsheetDetailsBatch).not.toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: /Save Comparison Edits/ })).toBeNull();
+  });
+
+  it('SectionsCompareFull lets the frame grow with its list, on this screen only', async () => {
+    const { default: Screen } = await import('../screens/SectionsCompareFull');
+    const view = render(<Screen />);
+    await waitFor(() => expect(screen.getAllByText('9AM')).not.toHaveLength(0));
+    const list = document.querySelector('[data-testid="classic-fixture"] .flex-1.overflow-auto')!;
+    expect(list.querySelectorAll('[data-section]')).toHaveLength(5);
+    expect(getComputedStyle(list).overflow).toBe('visible');
+    expect(rockGetRunsheetDetailsBatch).not.toHaveBeenCalled();
+    view.unmount();
+    expect(document.head.innerHTML + document.body.innerHTML).not.toContain('overflow: visible');
+  });
+
+  it('SectionsDiff opens the diff by itself, with one set time changed, and calls no server action', async () => {
+    const { default: Screen } = await import('../screens/SectionsDiff');
+    render(<Screen />);
+    const diff = await screen.findByTestId('inline-service-diff-container');
+    const changed = Array.from(diff.querySelectorAll<HTMLTableRowElement>('tbody tr[data-section]')).map((tr) => [
+      tr.cells[2].textContent,
+      tr.cells[1].textContent,
+    ]);
+    expect(changed).toEqual([
+      ['Pre-service', ''],
+      ['Fast Songs', 'Ends 9:15 AM'],
+      ['Welcome', ''],
+      ['Slow Songs', '(20 min)25 min'],
+      ['Message', ''],
+    ]);
+    for (const song of ['Angels Medley', 'The Joy', 'Steadfast', 'Even Here']) {
+      expect(within(diff).getByText(song)).toBeInTheDocument();
+    }
+    expect(rockGetAvailableRunsheetChannels).not.toHaveBeenCalled();
+    expect(rockGetRunsheetDetailsBatch).not.toHaveBeenCalled();
+  });
+
+  it.each(['grid', 'cards'])('LiveClassic marks the song as now and no heading, and puts the clock back (%s)', async (view) => {
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, view);
+    const realDate = globalThis.Date;
+    const { default: Screen } = await import('../screens/LiveClassic');
+    const rendered = render(<Screen />);
+    const current = () => Array.from(document.querySelectorAll('[data-progress="current"]'));
+    // The table row, and in the card view its card too.
+    await waitFor(() => expect(current()).toHaveLength(view === 'cards' ? 2 : 1));
+    for (const marked of current()) {
+      expect(marked.textContent).toContain('Angels Medley');
+      expect(marked.hasAttribute('data-section')).toBe(false);
+    }
+    expect(document.querySelectorAll('[data-section][data-progress="upcoming"]').length).toBeGreaterThan(0);
+    rendered.unmount();
+    expect(globalThis.Date).toBe(realDate);
+  });
+
+  it('HeadingEdit clicks the duration cell of the table, which opens no input', async () => {
+    const { default: Screen } = await import('../screens/HeadingEdit');
+    render(<Screen />);
+    expect(await screen.findByTestId('fixture-note')).toHaveTextContent('Inputs opened in its row: 0.');
+    const outlined = Array.from(document.querySelectorAll<HTMLElement>('tbody td')).filter((td) => td.style.outline);
+    expect(outlined.map((td) => [td.dataset.testid, td.textContent])).toEqual([['section-set-time', 'Ends 9:15 AM']]);
+    expect(screen.queryByText(/Edit Card #/)).toBeNull();
+  });
+
+  it('HeadingEdit opens the card editor of Fast Songs on a phone', async () => {
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'cards');
+    const { default: Screen } = await import('../screens/HeadingEdit');
+    render(<Screen />);
+    expect(await screen.findByText('Section heading · Ends 9:15 AM')).toBeInTheDocument();
+    expect(screen.queryByText('Segment Duration (HH:MM:SS)')).toBeNull();
+    expect(screen.queryByTestId('fixture-note')).toBeNull();
+  });
+
+  it('a screen that clicks waits for the router before it does', async () => {
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'cards');
+    window.history.replaceState(null, '');
+    const { default: Screen } = await import('../screens/HeadingEdit');
+    render(<Screen />);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    expect(screen.queryByText(/Edit Card #/)).toBeNull();
+    window.history.replaceState({ __NA: true }, '');
+    expect(await screen.findByText(/Edit Card #/)).toBeInTheDocument();
   });
 });

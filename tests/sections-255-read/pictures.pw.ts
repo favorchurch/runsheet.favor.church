@@ -1,5 +1,6 @@
 import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
+import { setUpState } from './ready';
 
 /**
  * Takes the pictures kept in docs/v3/255-sections-build/read/. Skipped unless SECTIONS_SHOTS names the
@@ -10,7 +11,9 @@ const phase = process.env.SECTIONS_SHOTS;
 const out = process.env.SECTIONS_SHOTS_DIR ?? path.resolve(__dirname, '../../docs/v3/255-sections-build/read');
 const ids = (
   process.env.SECTIONS_SHOTS_IDS ??
-  'S255-classic,S255-classic-over,S255-classic-compare,S255-classic-plain,S255-pdf,S255-pdf-plain'
+  'S255-classic,S255-classic-over,S255-classic-compare,S255-classic-plain,S255-pdf,S255-pdf-plain,' +
+    // These four have no "before" picture: the old code cannot serve them.
+    'S255-classic-compare-full,S255-classic-diff,S255-classic-live,S255-classic-heading-edit'
 ).split(',');
 
 /**
@@ -69,9 +72,13 @@ for (const id of ids) {
       await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       const ready = id.includes('pdf') ? page.getByTestId('pdf-page').first() : page.getByTestId('classic-fixture');
       await expect(ready).toBeVisible();
+      const state = setUpState(page, id, width);
+      if (state) await expect(state).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
       await showWholeHeight(page, width, height);
-      const shot = (name: string) => page.screenshot({ path: path.join(out, `${phase}-${id}-${size}${name}.png`), fullPage: true });
+      // An open dialog covers the viewport, not the page under it: picture what is on screen.
+      const fullPage = (await page.getByText(/^Edit Card #/).count()) === 0;
+      const shot = (name: string) => page.screenshot({ path: path.join(out, `${phase}-${id}-${size}${name}.png`), fullPage });
       await shot('');
       // A table wider than its own area holds more than the first picture shows: a second one has it scrolled across.
       if (await scrollAcross(page)) await shot('-scrolled');

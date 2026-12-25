@@ -36,13 +36,22 @@ export function ClassicFrame({ children }: { children: React.ReactNode }) {
   );
 }
 
+interface ClassicScreenProps {
+  details: RunsheetDetails;
+  /** The Classic editor, or a wrapper of it such as the one with the service diff. */
+  editor?: React.ComponentType<React.ComponentProps<typeof RunsheetTableEditor>>;
+  /** Printed above the editor: what a screen did to it that a picture cannot show. */
+  note?: React.ReactNode;
+}
+
 /** The Classic editor over made-up rows, as the Classic page frames it. */
-export function ClassicScreen({ details }: { details: RunsheetDetails }) {
+export function ClassicScreen({ details, editor: Editor = RunsheetTableEditor, note }: ClassicScreenProps) {
   const [client] = useState(quietClient);
   return (
     <QueryClientProvider client={client}>
       <ClassicFrame>
-        <RunsheetTableEditor
+        {note}
+        <Editor
           channelId={details.channelId}
           channelName={details.name}
           columns={details.columns}

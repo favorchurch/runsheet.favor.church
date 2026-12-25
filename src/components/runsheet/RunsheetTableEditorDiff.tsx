@@ -16,6 +16,12 @@ import { RunsheetTableEditor as BaseRunsheetTableEditor } from './RunsheetTableE
 
 type Props = React.ComponentProps<typeof BaseRunsheetTableEditor>;
 
+/** Where the sibling list and the diffed service are read from. A fixture passes made-up ones, so it calls no server action. */
+export interface DiffReaders {
+  channels: typeof rockGetAvailableRunsheetChannels;
+  sheets: typeof rockGetRunsheetDetailsBatch;
+}
+
 function label(name: string, fallback?: string) {
   return fallback || name.split('//').pop()?.trim() || name;
 }
@@ -468,7 +474,8 @@ function DiffView({
   );
 }
 
-export function RunsheetTableEditor(props: Props) {
+export function RunsheetTableEditor(props: Props & { readers?: DiffReaders }) {
+  const { readers } = props;
   const [channels, setChannels] = useState<Array<{ id: number; name: string; time: string }>>([]);
   const [dirty, setDirty] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -480,13 +487,13 @@ export function RunsheetTableEditor(props: Props) {
 
   useEffect(() => {
     let active = true;
-    rockGetAvailableRunsheetChannels(false).then((result) => {
+    (readers?.channels ?? rockGetAvailableRunsheetChannels)(false).then((result) => {
       if (!active) return;
       if (result.success) setChannels(result.channels);
       else setError(result.error || 'Could not load sibling services.');
     }).catch(() => active && setError('Could not load sibling services.'));
     return () => { active = false; };
-  }, [props.channelId]);
+  }, [props.channelId, readers]);
 
   const siblings = useMemo(() => resolveSiblings(props.channelId, props.channelName, channels), [props.channelId, props.channelName, channels]);
   const selectedSibling = siblings.find((sibling) => sibling.channelId === targetId);
@@ -502,7 +509,7 @@ export function RunsheetTableEditor(props: Props) {
     const request = ++requestRef.current;
     setTargetId(id); setTarget(null); setLoading(true); setError(null); setPickerOpen(false);
     try {
-      const [result] = await rockGetRunsheetDetailsBatch([id]);
+      const [result] = await (readers?.sheets ?? rockGetRunsheetDetailsBatch)([id]);
       if (request !== requestRef.current) return;
       if (!result?.success || !result.data) { setError(result?.error || 'Could not load selected service.'); setTargetId(null); return; }
       setTarget(result.data);

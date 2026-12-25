@@ -118,6 +118,39 @@ describe('runsheet 255: the Classic service diff', () => {
   });
 });
 
+describe('runsheet 255: where the service diff reads from', () => {
+  it('reads the sibling list and the chosen service from the server by default', async () => {
+    await openDiff('grid');
+    expect(rockGetAvailableRunsheetChannels).toHaveBeenCalledWith(false);
+    expect(rockGetRunsheetDetailsBatch).toHaveBeenCalledWith([2]);
+  });
+
+  it('reads both from the readers it is given instead, and from no server action', async () => {
+    const readers = {
+      channels: jest.fn(async () => ({ success: true, channels: [{ id: 2, name: ELEVEN, time: 'Made up' }] })),
+      sheets: jest.fn(async () => [
+        {
+          channelId: 2,
+          success: true,
+          data: { channelId: 2, name: ELEVEN, contentChannelTypeId: 13, columns, startTime: '10:00:00 AM', items: [row(21, 'Only in the readers', 5)] },
+        },
+      ]),
+    };
+    window.localStorage.setItem(STORAGE_KEY_VIEW_MODE, 'grid');
+    render(<DiffEditor channelId={1} channelName={NINE} columns={columns} initialItems={sheets[1].items} readOnly readers={readers} />);
+    const choose = await screen.findByRole('button', { name: 'Choose service to diff' });
+    await waitFor(() => expect(choose).toBeEnabled());
+    fireEvent.click(choose);
+    fireEvent.change(screen.getByRole('combobox', { name: 'Diff against service' }), { target: { value: '2' } });
+    const diff = await screen.findByTestId('inline-service-diff-container');
+    expect(within(diff).getByText('Only in the readers')).toBeInTheDocument();
+    expect(readers.sheets).toHaveBeenCalledWith([2]);
+    expect(readers.channels).toHaveBeenCalledWith(false);
+    expect(rockGetAvailableRunsheetChannels).not.toHaveBeenCalled();
+    expect(rockGetRunsheetDetailsBatch).not.toHaveBeenCalled();
+  });
+});
+
 describe('runsheet 255: Classic compare', () => {
   async function openCompare() {
     const view = render(<RunsheetCompareView channelIds={[1, 2]} onClose={jest.fn()} />);

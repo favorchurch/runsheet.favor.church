@@ -1,5 +1,6 @@
 import { expect, test, type Page } from 'playwright/test';
 import { STORAGE_KEY_VIEW_MODE } from '../../src/lib/userPreferences';
+import { setUpState } from './ready';
 
 /** Runsheet 255: Classic and the PDF in a real browser. */
 
@@ -55,20 +56,33 @@ for (const id of ['S255-classic', 'S255-classic-over', 'S255-classic-plain']) {
   }
 }
 
-for (const [width, height] of WIDTHS) {
-  test(`S255-classic-compare at ${width} does not scroll sideways`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await open(page, 'S255-classic-compare');
-    await expect(page.locator('[data-section]').first()).toBeVisible();
-    await expectNoSidewaysScroll(page);
-    // The list under the toolbar scrolls on its own, which would hide a band wider than the view. Only a
-    // band's own table may scroll sideways.
-    const over = await page
-      .getByTestId('classic-fixture')
-      .locator('.flex-1.overflow-auto')
-      .evaluate((list) => list.scrollWidth - list.clientWidth);
-    expect(over).toBeLessThanOrEqual(0);
-  });
+for (const id of ['S255-classic-compare', 'S255-classic-compare-full']) {
+  for (const [width, height] of WIDTHS) {
+    test(`${id} at ${width} does not scroll sideways`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, id);
+      await expect(page.locator('[data-section]').first()).toBeVisible();
+      await expectNoSidewaysScroll(page);
+      // The list under the toolbar scrolls on its own, which would hide a band wider than the view. Only a
+      // band's own table may scroll sideways.
+      const over = await page
+        .getByTestId('classic-fixture')
+        .locator('.flex-1.overflow-auto')
+        .evaluate((list) => list.scrollWidth - list.clientWidth);
+      expect(over).toBeLessThanOrEqual(0);
+    });
+  }
+}
+
+for (const id of ['S255-classic-diff', 'S255-classic-live', 'S255-classic-heading-edit']) {
+  for (const [width, height] of WIDTHS) {
+    test(`${id} at ${width} does not scroll sideways`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, id);
+      await expect(setUpState(page, id, width)!).toBeVisible();
+      await expectNoSidewaysScroll(page);
+    });
+  }
 }
 
 test('S255-classic-compare: each heading is a band, and only Slow Songs\' set time was changed', async ({ page }) => {
