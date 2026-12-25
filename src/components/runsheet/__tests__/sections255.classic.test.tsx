@@ -125,6 +125,18 @@ describe('runsheet 255: the Classic table with sections', () => {
     expect(foot.textContent).toContain('Total Duration: 00:20:00');
   });
 
+  const scheduleRow = () => screen.getByText('Runsheet Schedule').parentElement!.textContent;
+
+  it('counts activities only, not headings', () => {
+    renderEditor();
+    expect(scheduleRow()).toBe('Runsheet Schedule(5 segments)');
+  });
+
+  it('counts every row of a runsheet with no headings', () => {
+    renderEditor([row(1, 'Countdown', 10), row(2, 'Bumper', 0), row(3, 'MC', 5)]);
+    expect(scheduleRow()).toBe('Runsheet Schedule(3 segments)');
+  });
+
   it('opens no duration input on a heading', () => {
     const { container } = renderEditor();
     fireEvent.click(rowNamed(container, 'Songs').cells[2]);

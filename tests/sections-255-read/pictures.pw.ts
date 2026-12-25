@@ -49,11 +49,18 @@ const scrollAcross = (page: Page) =>
     return scrolled;
   });
 
+const SIZES: [string, number, number][] = [
+  ['desktop', 1440, 900],
+  ['390', 390, 844],
+];
+/**
+ * The plain Classic table also at 360, where the row above it wraps (the one difference from main without
+ * sections). Its 390 pair shows that nothing moved there.
+ */
+const EXTRA_SIZES: Record<string, [string, number, number][]> = { 'S255-classic-plain': [['360', 360, 780]] };
+
 for (const id of ids) {
-  for (const [size, width, height] of [
-    ['desktop', 1440, 900],
-    ['390', 390, 844],
-  ] as const) {
+  for (const [size, width, height] of [...SIZES, ...(EXTRA_SIZES[id] ?? [])]) {
     test(`picture ${id} ${size}`, async ({ page, browserName }) => {
       test.skip(!phase || browserName !== 'chromium', 'Pictures are taken on request, in Chromium');
       await page.setViewportSize({ width, height });

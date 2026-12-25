@@ -1116,6 +1116,7 @@ export function RunsheetTableEditor({
 
   const editingSection = editingCardIndex === null ? undefined : times.rows[editingCardIndex]?.section;
   const totalDurationFormatted = formatDurationToHMS(times.totalMinutes);
+  const activityCount = times.rows.filter((row) => !row.section).length;
   const serviceEndFormatted = formatMinutesToTimeWithSeconds(times.plannedEndMinutes);
 
   useEffect(() => {
@@ -3031,14 +3032,14 @@ export function RunsheetTableEditor({
       )}
 
       {/* Schedule Header & Layout View Toggle */}
-      <div className="flex items-center justify-between px-1">
+      <div className="flex items-center justify-between px-1 max-[389px]:flex-wrap max-[389px]:gap-y-2">
         <div className="flex items-center gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-2.5 py-1 text-xs font-extrabold uppercase tracking-wider text-white shadow-xs">
             <HiTableCells className="h-3.5 w-3.5 text-slate-300" />
             Runsheet Schedule
           </span>
           <span className="text-xs font-semibold text-slate-600">
-            ({processedRows.length} segments)
+            ({activityCount} segments)
           </span>
         </div>
 
