@@ -37,12 +37,13 @@ export default defineConfig({
   workers: 1,
   retries: 0,
   forbidOnly: true,
-  // The first request to each fixture route compiles it.
-  timeout: 180_000,
-  expect: { timeout: 30_000 },
+  // The first request to each fixture route compiles it. Kept short so a wrong wait cannot eat the slot.
+  timeout: 60_000,
+  // Every wait has a short limit of its own, so a wait on something that never shows fails in seconds.
+  expect: { timeout: 10_000 },
   reporter: [['list']],
   outputDir: path.join(ROOT, '.scratch', 'welcome-521', 'playwright'),
-  use: { baseURL: `http://127.0.0.1:${PORT}` },
+  use: { baseURL: `http://127.0.0.1:${PORT}`, actionTimeout: 10_000, navigationTimeout: 10_000 },
   projects: [
     { name: 'chromium', use: { browserName: 'chromium' } },
     { name: 'webkit', use: { browserName: 'webkit' } },
@@ -54,6 +55,7 @@ export default defineConfig({
     env: { V3_FIXTURE_GALLERY: '1', NODE_ENV: 'development' },
     reuseExistingServer: process.env.WELCOME_REUSE_SERVER === '1',
     gracefulShutdown: { signal: 'SIGTERM', timeout: 10_000 },
-    timeout: 240_000,
+    // The server's first load of a route. On a slower machine, start it yourself and set WELCOME_REUSE_SERVER=1.
+    timeout: 30_000,
   },
 });

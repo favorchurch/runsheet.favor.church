@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from 'playwright/test';
 import { LOOK_KEY, type Look } from '../../src/v3/type-controls/look';
 import { TYPE_PREFS_KEY } from '../../src/v3/type-controls/prefs';
+import { OVERLAY_KEY } from '../../src/v3/ui/overlayHistory';
 import { WELCOME_KEY } from '../../src/v3/welcome/seen';
 
 /** Issue 521 acceptance in the browser: sizes, the closes, blocked storage, the waits, focus, the tree and motion. */
@@ -19,10 +20,31 @@ const dialog = (page: Page) => page.getByRole('dialog', { name: 'Look and text s
 const stored = (page: Page, key: string) => page.evaluate((name) => window.localStorage.getItem(name), key);
 
 let errors: string[] = [];
-test.beforeEach(({ page }) => {
+test.beforeEach(async ({ page }) => {
   errors = [];
   page.on('pageerror', (error) => errors.push(error.message));
+  // In Chromium a page.evaluate or locator call counts as a user gesture, which would set hasBeenActive with
+  // nobody touching the page and keep the welcome shut: only a key or press the document really saw counts.
+  await page.addInitScript(() => {
+    let used = false;
+    const seen = (event: Event) => {
+      if (event.isTrusted) used = true;
+    };
+    window.addEventListener('keydown', seen, true);
+    window.addEventListener('pointerdown', seen, true);
+    Object.defineProperty(window.navigator, 'userActivation', {
+      configurable: true,
+      value: {
+        get hasBeenActive() {
+          return used;
+        },
+      },
+    });
+  });
 });
+
+/** The page is there. Attached, not visible: at 1280 the Home heading has no width. */
+const heading = (page: Page) => page.locator('h1').first().waitFor({ state: 'attached', timeout: 10_000 });
 test.afterEach(() => {
   expect(errors).toEqual([]);
 });
@@ -36,8 +58,9 @@ const still = (page: Page) =>
  * dev server's compile is not counted against the welcome's four seconds, then loaded again.
  */
 async function visit(page: Page, id: string, saved: { look?: Look; size?: number } = {}) {
-  await page.goto(`/dev/v3/${id}`);
-  await page.locator('h1').first().waitFor({ timeout: 120_000 });
+  // The first load of a route compiles it: the one wait allowed more than ten seconds.
+  await page.goto(`/dev/v3/${id}`, { timeout: 30_000 });
+  await heading(page);
   await page.evaluate(
     ([lookKey, prefsKey, look, size]) => {
       window.localStorage.clear();
@@ -47,12 +70,12 @@ async function visit(page: Page, id: string, saved: { look?: Look; size?: number
     [LOOK_KEY, TYPE_PREFS_KEY, saved.look ?? null, saved.size === undefined ? null : String(saved.size)],
   );
   await page.reload();
-  await page.locator('h1').first().waitFor();
+  await heading(page);
 }
 
 /** The welcome has mounted and had its chance to decide; then give it time past the four seconds. */
 async function decided(page: Page) {
-  await page.locator('html[data-welcome-ready]').waitFor({ timeout: 60_000 });
+  await page.locator('html[data-welcome-ready]').waitFor({ timeout: 10_000 });
   await page.waitForTimeout(SETTLED_MS);
 }
 
@@ -122,6 +145,8 @@ async function closes(page: Page, close: () => Promise<unknown>) {
   expect(page.url()).toBe(address);
   expect(await stored(page, LOOK_KEY)).toBe('classic');
   expect(await stored(page, TYPE_PREFS_KEY)).toBe('{"v":2,"size":1}');
+  // The closed dialog steps back over its history entry a moment later: a reload before that is aborted.
+  await page.waitForFunction((key) => !(window.history.state && key in window.history.state), OVERLAY_KEY);
   await page.reload();
   await decided(page);
   await expect(dialog(page)).toHaveCount(0);
@@ -215,32 +240,50 @@ test.describe('waits', () => {
     });
   }
 
-  /** Holds the scripts back, so there is a time when the page shows and the welcome is not decided. */
-  const slowScripts = (page: Page, ms: number) =>
-    page.route('**/_next/static/**/*.js*', async (route) => {
-      await new Promise((done) => setTimeout(done, ms));
+  /**
+   * Holds the scripts back until `ms` after the first one is asked for, so there is a time when the page shows
+   * and the welcome is not decided. One hold for all of them: a later wave of chunks is not delayed again.
+   */
+  const slowScripts = (page: Page, ms: number) => {
+    let release: number | undefined;
+    return page.route('**/_next/static/**/*.js*', async (route) => {
+      release ??= Date.now() + ms;
+      await new Promise((done) => setTimeout(done, Math.max(0, release! - Date.now())));
       await route.continue();
     });
+  };
 
-  for (const pressed of [true, false]) {
-    test(pressed ? 'a key pressed before the decision keeps it closed' : 'the same slow load with no key opens it', async ({ page }) => {
-      await visit(page, 'W521-roster');
-      await page.evaluate(() => window.localStorage.clear());
-      await slowScripts(page, 700);
-      await page.reload({ waitUntil: 'commit' });
-      await page.locator('h1').first().waitFor();
-      if (pressed) await page.keyboard.press('a');
-      await decided(page);
-      await expect(dialog(page)).toHaveCount(pressed ? 0 : 1);
-      expect(await stored(page, WELCOME_KEY)).toBeNull();
-    });
-  }
+  test.describe('use before the decision', () => {
+    test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+    // The rule both ways, on the same slow load: only what the person really did keeps it shut.
+    for (const [name, use, opens] of [
+      ['with no key and no press it opens', null, true],
+      ['a real key keeps it shut', (page: Page) => page.keyboard.press('a'), false],
+      ['a real click keeps it shut', (page: Page) => page.locator('h1').first().click(), false],
+      ['a real tap keeps it shut', (page: Page) => page.locator('h1').first().tap(), false],
+    ] as const) {
+      test(name, async ({ page }) => {
+        await visit(page, 'W521-roster');
+        await page.evaluate(() => window.localStorage.clear());
+        await slowScripts(page, 2_000);
+        await page.reload({ waitUntil: 'commit' });
+        await heading(page);
+        await use?.(page);
+        // The welcome has not mounted yet, so what was just done came before the decision.
+        await expect(page.locator('html[data-welcome-ready]')).toHaveCount(0);
+        await decided(page);
+        await expect(dialog(page)).toHaveCount(opens ? 1 : 0);
+        expect(await stored(page, WELCOME_KEY)).toBeNull();
+      });
+    }
+  });
 
   test('a decision more than four seconds after the arrival keeps it closed', async ({ page }) => {
     await visit(page, 'W521-roster');
     await page.evaluate(() => window.localStorage.clear());
     await slowScripts(page, SETTLED_MS);
-    await page.reload();
+    await page.reload({ waitUntil: 'commit' });
     await decided(page);
     await expect(dialog(page)).toHaveCount(0);
     expect(await stored(page, WELCOME_KEY)).toBeNull();
