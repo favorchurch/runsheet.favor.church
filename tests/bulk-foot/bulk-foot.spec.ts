@@ -715,7 +715,12 @@ test.describe('Bulk edit under 900 (issue 502)', () => {
     expect(phoneEnd.bar!.top).toBeCloseTo(577, 0);
     expect(phoneEnd.buttons.view!.top).toBeCloseTo(728, 0);
     expect(phoneEnd.buttons.view!.bottom).toBeCloseTo(772, 0);
-    expect(sig(phoneEnd)).toEqual(MAIN_ROWS_390_END);
+    // The end of the scroll rounds a height with a fraction: a row within half a pixel of main's top is at it.
+    expect(sig(phoneEnd)).toHaveLength(MAIN_ROWS_390_END.length);
+    sig(phoneEnd).forEach(([top, height], row) => {
+      expect(height, `row ${row} height at the end`).toBe(MAIN_ROWS_390_END[row][1]);
+      expect(Math.abs(top - MAIN_ROWS_390_END[row][0]), `row ${row} top at the end`).toBeLessThanOrEqual(0.5);
+    });
   });
 });
 

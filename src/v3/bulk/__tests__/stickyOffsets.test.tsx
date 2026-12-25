@@ -86,6 +86,33 @@ describe('what keeps clear of the top of the table counts all that sticks there 
     expect((document.querySelector('.v3-bk') as HTMLElement).style.getPropertyValue('--v3-bk-cover')).toBe(COVER + 'px');
   });
 
+  it('changes no style on the table or on anything around it as it scrolls, and moves the shade alone (issue 520)', () => {
+    jest.spyOn(Element.prototype, 'clientWidth', 'get').mockImplementation(() => 600);
+    jest.spyOn(Element.prototype, 'scrollWidth', 'get').mockImplementation(() => 1500);
+    render(<Harness />);
+    // The header still shows, so the headings ride up with the scroll.
+    headAt = 540;
+    fireEvent.scroll(wrap());
+    const shade = () => document.querySelector<HTMLElement>('.v3-bk-shade')!;
+    expect(shade().style.top).toBe(540 + HEAD + 'px');
+    const around: HTMLElement[] = [];
+    for (let el: HTMLElement | null = grid(); el; el = el.parentElement) around.push(el);
+    expect(around).toContain(document.querySelector('.v3-bk'));
+    expect(around).not.toContain(shade());
+    const written = around.map((el) => jest.spyOn(el.style, 'setProperty'));
+    const changes = new MutationObserver(() => undefined);
+    for (const el of around) changes.observe(el, { attributes: true, attributeFilter: ['style'] });
+    for (const top of [40, 80, 120]) {
+      headAt = 540 - top;
+      wrap().scrollTop = top;
+      fireEvent.scroll(wrap());
+    }
+    expect(shade().style.top).toBe(540 - 120 + HEAD + 'px');
+    for (const write of written) expect(write).not.toHaveBeenCalled();
+    expect(changes.takeRecords()).toEqual([]);
+    changes.disconnect();
+  });
+
   it('keeps the line being typed below the strip, the bar and the headings', () => {
     render(<Harness />);
     const input = duration();

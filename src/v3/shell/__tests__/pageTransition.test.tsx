@@ -664,7 +664,7 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     // Issue 520: the header is inside the grid's frame, so the frame never fades: what else it holds does.
     const frame = one('.v3-ws-bulk > .v3-bk');
     expect(content()).toContain(frame);
-    const parts = ['.v3-kr', '.v3-bk-top', '.v3-bk-grid', '.v3-bk-foot'].map(one);
+    const parts = ['.v3-kr', '.v3-bk-top', '.v3-bk-grid', '.v3-bk-foot', '.v3-bk-shade'].map(one);
     const fading = content().flatMap((el) => (el === frame ? parts : [el]));
     // Switching layout is not a page change: nothing new fades in, and the header is still unmarked.
     matched([...fadingIn('full'), ...fadingIn('reduced')]).forEach((el) => expect(fading).toContain(el));
@@ -824,6 +824,7 @@ describe('the saved offline copy keeps its header and bars still (#449)', () => 
                     <table className="v3-bk-grid" data-content="" />
                     <div className="v3-bk-foot" data-content="" />
                   </div>
+                  <i className="v3-bk-shade" data-content="" />
                 </div>
               </div>
             </div>

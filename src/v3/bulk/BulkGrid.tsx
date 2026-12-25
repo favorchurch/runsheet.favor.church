@@ -57,6 +57,11 @@ import { createRowCommands } from './rows/rowCommands';
 import { stickyBottom, stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
 
+/** Writes a style only when it changes: a write on an ancestor of the table restyles every cell of it. */
+function setStyle(el: HTMLElement, name: string, value: string) {
+  if (el.style.getPropertyValue(name) !== value) el.style.setProperty(name, value);
+}
+
 export interface BulkGridProps {
   /** Every activity as shown, local values included. */
   rows: readonly PlanActivity[];
@@ -160,6 +165,8 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const wrapRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const thumbRef = useRef<HTMLElement>(null);
+  /** The shade down the right edge: a box beside the scroller, so that moving it restyles nothing of the table. */
+  const shadeRef = useRef<HTMLElement>(null);
   /** Where the offline workspace draws its notice strip (issue 520, S1), the height it has, and the last scroll seen. */
   const stripRef = useRef<HTMLDivElement>(null);
   const noticeHeight = useRef(0);
@@ -390,11 +397,12 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     frame.toggleAttribute('data-end', state.end);
     frame.toggleAttribute('data-fits', state.fits);
     // Issue 520: what keeps its place sideways is as wide as the frame shows; the edge shade starts under the headings.
-    if (wrap.clientWidth) frame.style.setProperty('--v3-bk-cw', wrap.clientWidth + 'px');
+    // This runs on every scroll: nothing the table inherits is written unless it changed.
+    if (wrap.clientWidth) setStyle(frame, '--v3-bk-cw', wrap.clientWidth + 'px');
     const heading = tableRef.current?.querySelector('thead th');
-    if (heading) frame.style.setProperty('--v3-bk-head', Math.max(0, heading.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top) + 'px');
+    if (heading && shadeRef.current) setStyle(shadeRef.current, 'top', Math.max(0, heading.getBoundingClientRect().bottom - wrap.getBoundingClientRect().top) + 'px');
     // What scrollIntoView keeps a selected cell under.
-    frame.style.setProperty('--v3-bk-cover', stickyTop(wrap) + 'px');
+    setStyle(frame, '--v3-bk-cover', stickyTop(wrap) + 'px');
     if (thumbRef.current) {
       thumbRef.current.style.left = state.thumbLeft + '%';
       thumbRef.current.style.width = state.thumbWidth + '%';
@@ -1398,6 +1406,7 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
             )}
           </div>
         </div>
+        <i className="v3-bk-shade" ref={shadeRef} aria-hidden="true" />
       </div>
       {keyboard && selColumn && selActivity ? (
         <CellBar

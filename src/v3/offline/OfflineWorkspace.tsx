@@ -618,8 +618,24 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
 
   /** "1 change is not saved yet.", or the count for more. */
   const notSaved = (count: number) => (count === 1 ? '1 change is' : `${count} changes are`) + ' not saved yet.';
-  // Issue 520 (S1): the Table view's header scrolls away, "Saving" with it, so a save that drags on is said in the strip.
-  const slow = layout === 'bulk' ? slowSaves + (slowSync ? pending : 0) : 0;
+
+  // The strip sits inside the service header, under its bar, as the design shows. In the Table view the header
+  // scrolls away, so the grid has a place for it under the header that stays at the top (issue 520, S1).
+  const rootRef = useRef<HTMLDivElement>(null);
+  const [stripHost, setStripHost] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    // The header is remounted when the workspace switches between empty, timeline and bulk.
+    const find = () => setStripHost(root.querySelector<HTMLElement>('.v3-bk-strip') ?? root.querySelector<HTMLElement>('.v3-ws-top'));
+    find();
+    const observer = new MutationObserver(find);
+    observer.observe(root, { childList: true, subtree: true });
+    return () => observer.disconnect();
+  }, []);
+  // "Saving" scrolls away with that header, so a save that drags on is said in the strip. Only where the grid is what
+  // shows: its place for the strip is drawn then and only then (ServiceWorkspace's inGrid), not in Cards or a compare.
+  const slow = stripHost?.matches('.v3-bk-strip') ? slowSaves + (slowSync ? pending : 0) : 0;
 
   let strip: ReactNode = null;
   if (!online) {
@@ -675,21 +691,6 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
       );
     }
   }
-
-  // The strip sits inside the service header, under its bar, as the design shows. In the Table view the header
-  // scrolls away, so the grid has a place for it under the header that stays at the top (issue 520, S1).
-  const rootRef = useRef<HTMLDivElement>(null);
-  const [stripHost, setStripHost] = useState<HTMLElement | null>(null);
-  useLayoutEffect(() => {
-    const root = rootRef.current;
-    if (!root) return;
-    // The header is remounted when the workspace switches between empty, timeline and bulk.
-    const find = () => setStripHost(root.querySelector<HTMLElement>('.v3-bk-strip') ?? root.querySelector<HTMLElement>('.v3-ws-top'));
-    find();
-    const observer = new MutationObserver(find);
-    observer.observe(root, { childList: true, subtree: true });
-    return () => observer.disconnect();
-  }, []);
 
   const editable = plan.canEdit && !readOnly;
   // What Finish editing reports as still on its way (SPEC 13.4): offline changes stay on the device.

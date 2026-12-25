@@ -307,6 +307,10 @@ function headingsStick(m: Measure, label: string) {
   if (m.more) near(m.more.top, m.head.top, label + ': Show more columns rides with the headings');
 }
 
+/** The smallest scale: the one at which the whole table fits the frame (Z1). Read while the table is at 100%. */
+const fitOf = (page: Page) =>
+  page.evaluate(() => Math.min(1, document.querySelector('.v3-bk-wrap')!.clientWidth / document.querySelector<HTMLElement>('.v3-bk-grid')!.offsetWidth));
+
 test.describe('headings (A2)', () => {
   for (const size of SIZES) {
     test('after a scroll down the bar and headings are at the top and Activity stays, at ' + at(size), async ({ page }) => {
@@ -328,12 +332,14 @@ test.describe('headings (A2)', () => {
     [TABLET, [0.5, 1, 2]],
     [DESKTOP, [2]],
   ] as const) {
-    test('no gap and no overlap under the position bar at ' + targets.join(', ') + 'x, ' + at(size), async ({ page }) => {
+    test('no gap and no overlap under the position bar at ' + targets.join(', ') + 'x (never below the fit), ' + at(size), async ({ page }) => {
       await open(page, OPEN, size);
       await lengthen(page);
       await scrollDown(page);
+      const fit = await fitOf(page);
       for (const target of targets) {
-        near(await zoomTo(page, target), target, 'the scale', 0.02);
+        const reached = Math.max(target, fit);
+        near(await zoomTo(page, reached), reached, 'the scale', 0.02);
         await scrollDown(page);
         headingsStick(await measure(page), 'at ' + target);
       }
@@ -559,7 +565,7 @@ test.describe('zoom point (A6)', () => {
   const kept = (scroll: number, off: number, max: number) => Math.min(max, Math.max(0, scroll + off));
 
   for (const [name, past] of [['at rest', null], ['scrolled', 1500]] as const) {
-    test('the point of the table under the pointer stays under it ' + name + ', 100% to 200% and down to 50%', async ({ page }) => {
+    test('the point of the table under the pointer stays under it ' + name + ', 100% to 200% and down to 50% or the fit', async ({ page }) => {
       await open(page, FOLDED, TABLET);
       if (past !== null) {
         await lengthen(page);
@@ -567,7 +573,8 @@ test.describe('zoom point (A6)', () => {
         await scrollTo(page, { left: 300 });
       }
       const point = { x: 500, y: 600 };
-      for (const target of [2, 1, 0.5]) {
+      const fit = await fitOf(page);
+      for (const target of [2, 1, Math.max(0.5, fit)]) {
         const before = await tableAt(page);
         const u = (point.x - before.left) / before.scale;
         const v = (point.y - before.top) / before.scale;
@@ -580,6 +587,9 @@ test.describe('zoom point (A6)', () => {
     });
   }
 });
+
+/** Waits until no animation runs: a sheet still sliding in is not yet where it will be. */
+const still = (page: Page) => page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
 
 /** Every one of these that is drawn is the top element at its own centre. */
 async function onTop(page: Page, selector: string) {
@@ -611,6 +621,8 @@ test.describe('layers (A7)', () => {
         await open(page, OPEN, size);
         await scrollTo(page, { left });
         await page.locator('.v3-kr-grid:not(.v3-kr-plat) button').first().click();
+        await page.locator('.v3-rp-pop, .v3-rp-sheet').waitFor();
+        await still(page);
         await onTop(page, '.v3-rp-pop, .v3-rp-sheet, .v3-rp-inp');
       });
     }
@@ -622,7 +634,7 @@ test.describe('layers (A7)', () => {
         await page.getByRole('menuitem', { name: 'Share' }).click();
       } else await page.getByRole('button', { name: 'Share', exact: true }).click();
       await page.locator('.v3-sheet[role="dialog"]').waitFor();
-      await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'));
+      await still(page);
       await onTop(page, '.v3-sheet[role="dialog"] button');
       const behind = await page.evaluate(() => {
         const bar = document.querySelector('.v3-bk-foot')!.getBoundingClientRect();
@@ -686,15 +698,16 @@ const caretRoom = (page: Page) =>
     };
   });
 
+/** A tap selects a cell on a touch screen, a second one opens it. */
+async function twice(page: Page, cell: string) {
+  await page.locator(cell).tap();
+  await page.waitForTimeout(120);
+  await page.locator(cell).tap();
+  await expect(page.locator('.v3-bk')).toHaveAttribute('data-kb', 'true');
+}
+
 test.describe('keyboard up (A9)', () => {
   test.use({ hasTouch: true });
-
-  const twice = async (page: Page, cell: string) => {
-    await page.locator(cell).tap();
-    await page.waitForTimeout(120);
-    await page.locator(cell).tap();
-    await expect(page.locator('.v3-bk')).toHaveAttribute('data-kb', 'true');
-  };
 
   for (const [size, height] of [
     [PHONE, 336],
@@ -734,14 +747,245 @@ test.describe('keyboard up (A9)', () => {
       await fakeKeyboard(page);
       await open(page, OPEN, size);
       await scrollDown(page);
-      const { row } = await firstShowing(page, 1);
+      // Where the cell bar's top goes: it stands on the keyboard.
+      const floor =
+        size.height -
+        height -
+        (await page.evaluate(() => {
+          const probe = document.querySelector('.v3')!.appendChild(document.createElement('div'));
+          probe.style.height = 'var(--row-quiet)';
+          const bar = probe.offsetHeight;
+          probe.remove();
+          return bar;
+        }));
+      // A row whose whole cell is clear of that, placed 12 px under the headings.
+      const row = await page.evaluate((to) => {
+        const head = document.querySelector('.v3-bk-grid thead th')!.getBoundingClientRect().bottom;
+        const found = [...document.querySelectorAll<HTMLElement>('.v3-bk-grid tbody tr[data-row] > :nth-child(2)')].find((cell) => {
+          const box = cell.getBoundingClientRect();
+          return box.top >= head - 0.5 && box.height <= to - head - 24;
+        })!;
+        document.querySelector<HTMLElement>('.v3-bk-wrap')!.scrollTop += found.getBoundingClientRect().top - head - 12;
+        return Number(found.parentElement!.getAttribute('data-row'));
+      }, floor);
+      const cell = '[data-cell="' + row + ':1"]';
+      const clear = async (label: string) => {
+        const box = await boxOf(page, cell);
+        expect(box.top, label + ': under the headings').toBeGreaterThanOrEqual((await measure(page)).head.bottom - 0.5);
+        expect(box.bottom, label + ': over the cell bar').toBeLessThanOrEqual(floor - 8);
+      };
       const tableTop = () => page.evaluate(() => document.querySelector('.v3-bk-grid')!.getBoundingClientRect().top);
-      await twice(page, '[data-cell="' + row + ':1"]');
+      await clear('before the cell opens');
+      await twice(page, cell);
+      // The selection's own scroll has run.
+      await page.waitForTimeout(150);
+      await clear('open, before the keyboard');
       const before = await tableTop();
       await keyboard(page, height);
+      near((await boxOf(page, '.v3-cb')).top, floor, 'the cell bar is where it was counted', 2);
+      await clear('with the keyboard open');
       near(await tableTop(), before, 'the keyboard open');
       await keyboard(page, 0);
       near(await tableTop(), before, 'the keyboard closed');
+    });
+  }
+});
+
+/** Issue 520: the format buttons leave with the header, so the menu of a closed cell has to hold every one of them. */
+test.describe('formatting with the header away (touch)', () => {
+  test.use({ hasTouch: true, isMobile: true });
+
+  const labels = (page: Page, inside: string) =>
+    page.locator(inside + ' [role="toolbar"][aria-label="Formatting"] button').evaluateAll((all) => all.map((button) => button.getAttribute('aria-label')));
+  /** Whether anything that would raise the on-screen keyboard has the focus, or the grid is set up for one. */
+  const keyboardUp = (page: Page) =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return Boolean(el && (el.isContentEditable || el.tagName === 'INPUT' || el.tagName === 'TEXTAREA')) || Boolean(document.querySelector('.v3-bk[data-kb], .v3-cb'));
+    });
+
+  test('a finger held on a closed text cell opens its menu, with every format button an open cell shows, ' + at(PHONE), async ({ page }) => {
+    await open(page, FOLDED, PHONE);
+    // What an open cell shows in the header.
+    await scrollTo(page, { left: 200 });
+    await twice(page, '[data-cell="0:3"]');
+    await expect.poll(() => labels(page, '.v3-ws-top')).not.toEqual([]);
+    const inHeader = await labels(page, '.v3-ws-top');
+    await page.locator('.v3-cb >> text=Done').tap();
+    await expect(page.locator('.v3-cb')).toHaveCount(0);
+
+    await scrollDown(page);
+    await scrollTo(page, { left: 200 });
+    const away = await measure(page);
+    expect(away.header!.bottom, 'the header is away').toBeLessThanOrEqual(away.wrap.top + 0.5);
+    // A text cell on screen with words and none of the formats yet.
+    const selector = await page.evaluate(() => {
+      const head = document.querySelector('.v3-bk-grid thead th')!.getBoundingClientRect().bottom;
+      const found = [...document.querySelectorAll<HTMLElement>('.v3-bk-grid tbody tr[data-row] > td[data-cell$=":3"]')].find((cell) => {
+        const box = cell.getBoundingClientRect();
+        return box.top >= head - 0.5 && box.top < window.innerHeight - 150 && cell.textContent!.trim() !== '' && !cell.querySelector('strong, em, ul, ol, [style*="color"]');
+      })!;
+      return '[data-cell="' + found.getAttribute('data-cell') + '"]';
+    });
+    const cell = page.locator(selector);
+    const box = (await cell.boundingBox())!;
+    await page.evaluate(
+      ([at, x, y]) => {
+        document
+          .querySelector(at as string)!
+          .dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerType: 'touch', pointerId: 7, isPrimary: true, clientX: x as number, clientY: y as number }));
+      },
+      [selector, box.x + 20, box.y + 20] as const,
+    );
+    const menu = page.locator('.v3-bk-menu');
+    await menu.waitFor({ timeout: 5_000 });
+    await still(page);
+    const shown = (await menu.boundingBox())!;
+    expect(shown.x, 'on screen, left').toBeGreaterThanOrEqual(0);
+    expect(shown.x + shown.width, 'on screen, right').toBeLessThanOrEqual(PHONE.width);
+    expect(shown.y, 'on screen, top').toBeGreaterThanOrEqual(0);
+    expect(shown.y + shown.height, 'on screen, bottom').toBeLessThanOrEqual(PHONE.height);
+
+    const button = (name: string) => menu.getByRole('button', { name, exact: true });
+    await expect(button('Bold')).toHaveAttribute('aria-disabled', 'false');
+    const inMenu = await labels(page, '.v3-bk-menu');
+    expect(inHeader.length).toBeGreaterThan(0);
+    expect(inHeader.filter((label) => !inMenu.includes(label)), 'in the header and not in the menu').toEqual([]);
+    expect(await keyboardUp(page), 'no keyboard with the menu').toBe(false);
+
+    const press = async (name: string) => {
+      // The row of icons scrolls sideways, and a scroll in the frame of the press would close a swatch picker.
+      await button(name).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(200);
+      await button(name).tap();
+    };
+    const applied = async (name: string, made: string) => {
+      await expect(cell.locator(made).first(), name + ' in the cell').toBeAttached();
+      expect(await keyboardUp(page), 'no keyboard after ' + name).toBe(false);
+    };
+    for (const [name, made] of [
+      ['Bold', 'strong'],
+      ['Italic', 'em'],
+    ] as const) {
+      await press(name);
+      await applied(name, made);
+    }
+    await press('Text colour');
+    await page.locator('.tc-pop [role="radio"]').nth(2).tap();
+    await applied('Text colour', '[style*="color"]');
+    for (const [name, made] of [
+      ['Bulleted list', 'ul li'],
+      ['Numbered list', 'ol li'],
+    ] as const) {
+      await press(name);
+      await applied(name, made);
+    }
+  });
+});
+
+/**
+ * Issue 520, the check that decides the release: the format buttons are in the header, which is now at the start of the
+ * table's scroll. A person editing far down goes back up to it, with the cell open and words selected.
+ */
+test.describe('back up to the header with a cell open and words selected', () => {
+  /** Ministry Time's Detail, a sentence near the end of the list. */
+  const CELL = '[data-cell="11:3"]';
+  const WORD = 'Zephyr';
+  const LINK = 'https://example.com/cue-sheet';
+  const FORMATTING = '.v3-ws-top [role="toolbar"][aria-label="Formatting"]';
+  const selectionOf = (page: Page) => page.evaluate(() => getSelection()!.toString());
+
+  /** Up to the very top as a person goes: a finger dragged down the table on a touch screen, the wheel with a mouse. */
+  async function goUp(page: Page, touch: boolean) {
+    const top = async () => (await measure(page)).scrollTop;
+    const cdp = touch ? await page.context().newCDPSession(page) : null;
+    const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', y: number) =>
+      cdp!.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x: 80, y }] });
+    if (!touch) await page.mouse.move(640, 400);
+    for (let i = 0; i < 40 && (await top()) >= 1; i++) {
+      if (cdp) {
+        await finger('touchStart', 130);
+        for (let y = 160; y <= 400; y += 30) await finger('touchMove', y);
+        await finger('touchEnd', 400);
+      } else await page.mouse.wheel(0, -500);
+      await page.waitForTimeout(250);
+    }
+  }
+
+  /** Opens the cell, types a word, selects the last two words and goes back up to the header. */
+  async function selectAndGoUp(page: Page, size: Size, touch: boolean) {
+    if (touch) await fakeKeyboard(page);
+    await open(page, OPEN, size);
+    await page.locator(CELL).evaluate((el) => el.scrollIntoView({ block: 'center', inline: 'center' }));
+    await settle(page);
+    if (touch) await twice(page, CELL);
+    else await page.locator(CELL).dblclick();
+    const editor = page.locator(CELL + ' .ProseMirror');
+    await expect(editor).toBeFocused({ timeout: 20_000 });
+    if (touch) await keyboard(page, 336);
+    await page.keyboard.press(process.platform === 'darwin' ? 'Meta+ArrowDown' : 'Control+End');
+    await page.keyboard.type(' ' + WORD);
+    await expect(editor).toContainText(WORD);
+    const full = (await editor.textContent())!;
+    const selected = full.split(' ').slice(-2).join(' ');
+    for (let i = 0; i < selected.length; i++) await page.keyboard.press('Shift+ArrowLeft');
+    await settle(page);
+    expect(await selectionOf(page), 'the last two words').toBe(selected);
+    expect(selected.length, 'some of the words, not all').toBeLessThan(full.length);
+    const far = await measure(page);
+    expect(far.header!.bottom, 'the header is out of view').toBeLessThanOrEqual(far.wrap.top + 0.5);
+
+    await goUp(page, touch);
+    // Nothing pulls the table back down.
+    await page.waitForTimeout(500);
+    const up = await measure(page);
+    expect(up.scrollTop, 'at the very top').toBeLessThan(1);
+    expect(up.header!.top, 'the header is in view').toBeGreaterThanOrEqual(up.wrap.top - 0.5);
+    expect(up.header!.bottom).toBeLessThanOrEqual(size.height);
+    await expect(page.locator(CELL), 'the cell is still open').toHaveAttribute('data-editing', '');
+    await expect(editor, 'the typed word is still there').toHaveText(full);
+    expect(await selectionOf(page), 'the same words are selected').toBe(selected);
+    return { editor, full, selected };
+  }
+
+  /** Closes the open cell: Done on the cell bar with a touch keyboard, Escape with a hardware one. */
+  async function closeCell(page: Page, touch: boolean) {
+    if (touch) await page.locator('.v3-cb >> text=Done').tap();
+    else await page.keyboard.press('Escape');
+    await expect(page.locator(CELL + ' .ProseMirror')).toHaveCount(0);
+  }
+
+  for (const [size, touch] of [
+    [PHONE, true],
+    [{ width: 1280, height: 800 }, false],
+  ] as const) {
+    test.describe(at(size) + (touch ? ' with touch' : ' with a mouse'), () => {
+      test.use({ hasTouch: touch, isMobile: touch });
+
+      const press = (page: Page, selector: string) => (touch ? page.locator(selector).tap() : page.locator(selector).click());
+
+      test('Bold in the header takes exactly the selected words', async ({ page }) => {
+        const { editor, full, selected } = await selectAndGoUp(page, size, touch);
+        await press(page, FORMATTING + ' button[aria-label="Bold"]');
+        const bold = (inside: string) => page.locator(CELL + ' ' + inside + ' strong').allTextContents().then((all) => all.join(''));
+        await expect.poll(() => bold('.ProseMirror'), 'only those words are bold').toBe(selected);
+        await expect(editor, 'the words are the same').toHaveText(full);
+        await closeCell(page, touch);
+        expect(await bold('.v3-bk-view'), 'and stay so in the closed cell').toBe(selected);
+        await expect(page.locator(CELL + ' .v3-bk-view')).toHaveText(full);
+      });
+
+      test('Attach link in the header gives the cell the link and leaves its words', async ({ page }) => {
+        const { editor, full } = await selectAndGoUp(page, size, touch);
+        await press(page, '.v3-ws-top .v3-wsbar-tools [aria-label="Attach link"]');
+        await page.locator('.v3-bk-url').fill(LINK);
+        await page.keyboard.press('Enter');
+        await expect(page.locator(CELL + ' a.v3-bk-chip')).toHaveAttribute('href', LINK);
+        await expect(editor, 'the words and the typed word are unchanged').toHaveText(full);
+        await closeCell(page, touch);
+        await expect(page.locator(CELL + ' a.v3-bk-chip')).toHaveAttribute('href', LINK);
+        await expect(page.locator(CELL + ' .v3-bk-view')).toHaveText(full);
+      });
     });
   }
 });

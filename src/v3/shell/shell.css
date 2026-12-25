@@ -447,6 +447,7 @@
 .v3 .v3-main[data-leaving] .v3-bk-lead > :not(header),
 .v3 .v3-main[data-leaving] .v3-bk-top,
 .v3 .v3-main[data-leaving] .v3-bk-grid,
+.v3 .v3-main[data-leaving] .v3-bk-shade,
 .v3 .v3-main[data-leaving] .v3-bk-foot {
   animation: v3-body-out var(--nav-out) var(--m-effects-fast) forwards;
 }
@@ -475,6 +476,7 @@
   .v3 .v3-main[data-leaving] .v3-bk-lead > :not(header),
   .v3 .v3-main[data-leaving] .v3-bk-top,
   .v3 .v3-main[data-leaving] .v3-bk-grid,
+  .v3 .v3-main[data-leaving] .v3-bk-shade,
   .v3 .v3-main[data-leaving] .v3-bk-foot {
     animation: v3-body-out 100ms linear forwards !important;
   }

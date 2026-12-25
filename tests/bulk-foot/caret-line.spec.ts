@@ -167,16 +167,10 @@ for (const size of SIZES) {
     if (size.width >= 900) {
       expect.soft(last.cell!.bottom, 'on the last line the end of the cell is 4 px above the bar').toBeLessThanOrEqual(last.edge - 4);
     }
-    if (size.width === 820) expect.soft(last.scrollTop, 'scroll after the last letter, as on main').toBe(215);
-    if (size.width === 390) {
-      // Issue 520: the table's scroll now holds Key roles whole. Main capped their body at 46% of the window's height,
-      // so the scroll is main's and what shows beyond that cap.
-      const beyond = await page.evaluate(() => {
-        const height = document.querySelector('.v3-kr .v3-ws-disc-b')!.getBoundingClientRect().height;
-        return height - Math.min(height, window.innerHeight * 0.46);
-      });
-      expect.soft(beyond, 'Key roles show beyond the cap they had').toBeGreaterThan(0);
-      expect.soft(Math.abs(last.scrollTop - (71 + beyond)), 'scroll after the last letter, as on main, and the Key roles beyond the cap').toBeLessThanOrEqual(1);
+    // Issue 520: the header and Key roles are in the table's scroll and no longer hidden with the keyboard up, so the
+    // scroll is not main's number. The place on screen is what counts: the cell ends 8 px above the edge.
+    if (size.width < 900) {
+      expect.soft(Math.abs(last.cell!.bottom - (last.edge - 8)), 'after the last letter the end of the cell is 8 px above the edge').toBeLessThanOrEqual(1);
     }
   });
 }

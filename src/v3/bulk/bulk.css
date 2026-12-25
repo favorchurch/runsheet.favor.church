@@ -137,11 +137,10 @@
   outline: none;
 }
 /* soft shade down the right edge while more columns are to the right */
-.v3 .v3-bk-box::after {
-  content: '';
+.v3 .v3-bk-shade {
   position: absolute;
-  /* below the headings, wherever they are (the grid measures them) */
-  top: var(--v3-bk-head, var(--touch));
+  /* below the headings, wherever they are: the grid measures them and sets this on the shade itself */
+  top: var(--touch);
   right: 0;
   bottom: 0;
   width: calc(var(--s3) + var(--v3-bk-nudge));
@@ -174,8 +173,8 @@
 }
 .v3 .v3-bk[data-end] .v3-bk-more,
 .v3 .v3-bk[data-fits] .v3-bk-more,
-.v3 .v3-bk[data-end] .v3-bk-box::after,
-.v3 .v3-bk[data-fits] .v3-bk-box::after {
+.v3 .v3-bk[data-end] .v3-bk-shade,
+.v3 .v3-bk[data-fits] .v3-bk-shade {
   display: none;
 }
 

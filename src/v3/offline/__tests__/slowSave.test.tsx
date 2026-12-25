@@ -3,6 +3,9 @@
  */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { useMemo, type ComponentProps } from 'react';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -30,8 +33,16 @@ const after =
   (r) =>
     new Promise((resolve) => window.setTimeout(() => resolve(saved(r)), ms));
 
-function setup({ save = () => new Promise(() => undefined), offline = false, applyBatch }: { save?: Save; offline?: boolean; applyBatch?: OfflineServer['applyBatch'] } = {}) {
-  const plan = fixturePlan({ canEdit: true });
+/** The workspace with the same-day compare set the real route hands it. */
+function Compared(props: ComponentProps<typeof OfflineWorkspace>) {
+  const api = useMemo(() => fixtureServiceApi(), []);
+  const compare = useCompareSet({ plan: props.plan as ReturnType<typeof fixturePlan>, api, now: FIXTURE_NOW, offline: false });
+  return <OfflineWorkspace {...props} compare={compare} />;
+}
+
+function setup({ save = () => new Promise(() => undefined), offline = false, applyBatch, compared = false }: { save?: Save; offline?: boolean; applyBatch?: OfflineServer['applyBatch']; compared?: boolean } = {}) {
+  const plan = compared ? sourcePlan(true) : fixturePlan({ canEdit: true });
+  const Workspace = compared ? Compared : OfflineWorkspace;
   const server: OfflineServer = {
     saveField: jest.fn(save),
     actions: { ...fixtureActions(plan), refresh: jest.fn() },
@@ -39,8 +50,8 @@ function setup({ save = () => new Promise(() => undefined), offline = false, app
     loadPlan: jest.fn(async () => plan),
   };
   const props = { plan, title: 'Sunday Service', sub: 'Sun 13 Dec · Manila', identity: MARA, server, store: new OfflineStore(createMemoryArea()), debounceMs: DEBOUNCE };
-  const view = render(<OfflineWorkspace {...props} offline={offline} />);
-  return { server, goOnline: () => view.rerender(<OfflineWorkspace {...props} offline={false} />) };
+  const view = render(<Workspace {...props} offline={offline} />);
+  return { server, goOnline: () => view.rerender(<Workspace {...props} offline={false} />) };
 }
 
 const wait = (ms: number) => act(async () => void (await jest.advanceTimersByTimeAsync(ms)));
@@ -145,6 +156,27 @@ describe('a slow save in the Table view (issue 520, S1)', () => {
     await wait(DEBOUNCE);
     choose('Cards');
     await wait(4000);
+    expect(strips()).toHaveLength(0);
+  });
+
+  it('stays out of a compare shown in place of the table, and is there when the table is back', async () => {
+    const other = 'MNL Sunday Service · 11:00 AM · today';
+    setup({ compared: true });
+    choose('Table');
+    type('MC2', '7');
+    await wait(DEBOUNCE);
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with ' + other }));
+    await wait(4000);
+    expect(document.querySelector('.v3-bk-wrap')).toBeNull();
+    expect(strips()).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Remove ' + other + ' from compare' }));
+    await wait(1);
+    expect(strips()).toHaveLength(1);
+    expect(strip()).toBe(SLOW_ONE);
+    expect(strips()[0].closest('.v3-bk-strip')).not.toBeNull();
+    // And it goes again as compare takes the table's place.
+    fireEvent.click(screen.getByRole('button', { name: 'Compare with ' + other }));
+    await wait(1);
     expect(strips()).toHaveLength(0);
   });
 
