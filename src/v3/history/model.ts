@@ -2,6 +2,8 @@ import { htmlToPlainText } from '@/lib/richText';
 import { readableValue } from '@/lib/v3/apply/fit';
 import { APPLY_DELETE_FIELD_KEY } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
+import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { sectionSummary } from '@/lib/v3/sections/change/words';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
@@ -28,9 +30,11 @@ function sentence(text: string): string {
   return /[.!?…"”]$/.test(trimmed) ? trimmed : `${trimmed}.`;
 }
 
-type PlanLike = Pick<ServicePlan, 'columns' | 'activities'>;
+type PlanLike = Pick<ServicePlan, 'columns' | 'activities'> & Partial<Pick<ServicePlan, 'serviceStartMinutes'>>;
 
 const GENERATED_SUMMARY = /^(Set|Updated|Cleared) /;
+/** The generated form for a SECTION entry, which would name the key and quote the stored value. */
+const GENERATED_SECTION_SUMMARY = /^(Set|Updated|Cleared) SECTION\b/;
 const PREVIEW_LENGTH = 80;
 const MERGE_WINDOW_MS = 2 * 60_000;
 
@@ -48,6 +52,7 @@ export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string
   if (key === TITLE_FIELD_KEY) return 'Title';
   if (key === DURATION_FIELD_KEY) return 'Duration';
   if (key === SONG_FIELD_KEY) return 'Song';
+  if (key === SECTION_FIELD_KEY) return 'Section time';
   const column = plan?.columns.find((col) => col.key === key);
   if (column?.name) return column.name;
   const words = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').trim().toLowerCase();
@@ -61,16 +66,29 @@ export function fieldLabel(fieldKey: string, plan: PlanLike | undefined): string
  */
 export function readableSummary(entry: V3ChangeLogEntry, plan?: PlanLike): string {
   if (!GENERATED_SUMMARY.test(entry.summary) || !entry.fieldKey || isRestrictedPreacherNoteField(entry.fieldKey)) return entry.summary;
+  // The server words a section change itself, and "Set section time on …" is already plain.
+  const section = canonicalFieldKey(entry.fieldKey) === SECTION_FIELD_KEY;
+  if (section && !GENERATED_SECTION_SUMMARY.test(entry.summary)) return entry.summary;
   const label = fieldLabel(entry.fieldKey, plan);
   const activity = entry.itemId === null ? undefined : plan?.activities.find((a) => a.id === entry.itemId);
   const stored = /\son "(.*?)"(?:\sto\s|$)/.exec(entry.summary)?.[1];
   const itemText = activity?.titleText || plain(stored);
+  if (section) return sectionSummary(preview(itemText), entry.beforeValue, entry.afterValue, plan?.serviceStartMinutes);
   const itemSuffix = itemText ? ` on "${preview(itemText)}"` : '';
   const before = plain(entry.beforeValue);
   const after = plain(entry.afterValue);
   if (!before && after) return `Set ${label}${itemSuffix} to "${preview(after)}"`;
   if (before && !after) return `Cleared ${label}${itemSuffix}`;
   return `Updated ${label}${itemSuffix}`;
+}
+
+/** Whether this is the 0 minutes a convert gave its heading: the convert's own line says it. */
+function saidByConvert(entry: V3ChangeLogEntry, version: readonly V3ChangeLogEntry[]): boolean {
+  return (
+    canonicalFieldKey(entry.fieldKey) === DURATION_FIELD_KEY &&
+    Number(entry.afterValue) === 0 &&
+    version.some((e) => e.itemId === entry.itemId && e.fieldKey === SECTION_FIELD_KEY && !parseSection(e.beforeValue) && parseSection(e.afterValue))
+  );
 }
 
 /**
@@ -91,7 +109,7 @@ export function groupVersions(entries: readonly V3ChangeLogEntry[], plan?: PlanL
       revision,
       at: ordered[0].changedAt,
       by: ordered[0].actorDisplayName,
-      summary: Array.from(new Set(ordered.map((e) => sentence(readableSummary(e, plan))).filter(Boolean))).join(' '),
+      summary: Array.from(new Set(ordered.filter((e) => !saidByConvert(e, ordered)).map((e) => sentence(readableSummary(e, plan))).filter(Boolean))).join(' '),
     };
   })
     .sort((a, b) => b.revision - a.revision)
@@ -265,7 +283,8 @@ export function planRestore(
       blankKept += 1;
       continue;
     }
-    const restoring = kind === 'song' && value === '0' ? { restoring: true } : {};
+    // A section's old end is put back whatever has since moved above it.
+    const restoring = (kind === 'song' && value === '0') || kind === 'section' ? { restoring: true } : {};
     writes.push({ channelId: plan.channelId, itemId: target.itemId, field: target.field, baseValue: current, value, ...restoring });
   }
   return { writes, skipped, ...(blankKept > 0 ? { blankKept } : {}) };

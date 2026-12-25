@@ -1,7 +1,9 @@
 import { fieldValuesEqual, resolveFieldKind, validateFieldValue } from '@/lib/v3/plan/fields';
 import { isRosterRow } from '@/lib/v3/plan/planModel';
+import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
+import { endsTooEarly, endTooEarlyError } from '@/lib/v3/sections/change/timing';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
-import { matchTitle, planFieldValues, plainText, type PlanFieldValue } from './fieldModel';
+import { matchTitle, pairKey, planFieldValues, plainText, type PlanFieldValue } from './fieldModel';
 
 export const COPY_ROWS_LABEL = 'Copy rows to another service';
 export const COPY_ROWS_LIMIT = 100;
@@ -28,6 +30,8 @@ export interface CopyCell {
 
 export interface CopyRowIdentity {
   title: string;
+  /** Set on a section heading: by title it matches only another heading. */
+  section?: true;
   sourceLineage?: string;
   targetLineage?: string;
   viaLineage: boolean;
@@ -76,6 +80,13 @@ function emptyField(field: PlanFieldValue): boolean {
   return !field.raw.trim();
 }
 
+const SECTION_UNAVAILABLE_NOTE = "Section time isn't available in this service.";
+
+/** What the target holds in a field the matched row has no value for yet: only an activity's set time. */
+function missingBase(field: PlanFieldValue, target: ServicePlan): PlanFieldValue | undefined {
+  return field.key === SECTION_FIELD_KEY && target.sectionsEnabled ? { ...field, raw: '', text: '' } : undefined;
+}
+
 /** The normalized title is for matching; the displayed row number is never a write key. */
 export function planCopyRows(
   source: ServicePlan,
@@ -85,19 +96,21 @@ export function planCopyRows(
   targetHasSong = true,
   lineage: { source?: Partial<Record<number, string>>; target?: Partial<Record<number, string>> } = {},
 ): CopyPreviewRow[] {
-  const sourceByTitle = indexRows(source.activities, matchTitle);
-  const targetByTitle = indexRows(target.activities, matchTitle);
+  const sourceByTitle = indexRows(source.activities, (row) => pairKey(row));
+  const targetByTitle = indexRows(target.activities, (row) => pairKey(row));
   const sourceByLineage = indexRows(source.activities, (row) => lineage.source?.[row.id]);
   const targetByLineage = indexRows(target.activities, (row) => lineage.target?.[row.id]);
   const selected = new Set(itemIds);
   return source.activities.flatMap((activity, index): CopyPreviewRow[] => {
     if (!selected.has(activity.id)) return [];
-    const key = matchTitle(activity);
+    const title = matchTitle(activity);
+    const key = pairKey(activity);
+    const otherKind = pairKey(activity, !activity.section);
     const preview: CopyPreviewRow = {
       sourceId: activity.id,
       title: activity.titleText || plainText(activity.title),
       number: index + 1,
-      identity: { title: key, viaLineage: false },
+      identity: { title, viaLineage: false },
       kind: 'same',
       addFields: [],
       updates: [],
@@ -110,7 +123,7 @@ export function planCopyRows(
     const matches = viaLineage ? related : sameTitle;
     const match = matches[0];
     const targetLineage = match ? lineage.target?.[match.id] : undefined;
-    preview.identity = { title: key, sourceLineage, targetLineage, viaLineage };
+    preview.identity = { title, ...(activity.section ? { section: true as const } : {}), sourceLineage, targetLineage, viaLineage };
 
     // Existing lineage is stronger than visible title and survives a rename. Never write keys,
     // backfill lineage, or let the title fallback override contradictory or duplicated keys.
@@ -118,9 +131,15 @@ export function planCopyRows(
     const conflictingTitle = !viaLineage && (sourceByTitle.get(key)?.length !== 1 || matches.length > 1 || (
       targetLineage && (sourceLineage || sourceByLineage.has(targetLineage) || (targetByLineage.get(targetLineage)?.length ?? 0) > 1)
     ));
-    if (!key || isRosterRow({ title: preview.title }) || duplicatedLineage || conflictingTitle) {
+    if (!title || isRosterRow({ title: preview.title }) || duplicatedLineage || conflictingTitle) {
       preview.kind = 'conflict';
-      preview.notes.push(!key ? 'This row needs a title.' : 'This row cannot be matched uniquely.');
+      preview.notes.push(!title ? 'This row needs a title.' : 'This row cannot be matched uniquely.');
+      return [preview];
+    }
+    // The only row of that name here is the other kind: adding this one would likely double it.
+    if (!match && targetByTitle.has(otherKind) && !sourceByTitle.has(otherKind)) {
+      preview.kind = 'conflict';
+      preview.notes.push(`“${preview.title}” is ${activity.section ? 'an activity' : 'a section'} in this service, not ${activity.section ? 'a section' : 'an activity'}.`);
       return [preview];
     }
     if (match) preview.targetId = match.id;
@@ -128,11 +147,12 @@ export function planCopyRows(
     const offered = planFieldValues(source, activity).filter((field) => resolveFieldKind(field.key, source.columns) === field.kind);
     for (const field of offered) {
       if ((!includePeople && field.kind === 'person') || emptyField(field)) continue;
-      const compatible = resolveFieldKind(field.key, target.columns) === field.kind && (field.key !== SONG_FIELD_KEY || targetHasSong);
-      const base = targetFields.get(field.key);
+      const compatible = resolveFieldKind(field.key, target.columns) === field.kind &&
+        (field.key !== SONG_FIELD_KEY || targetHasSong) && (field.key !== SECTION_FIELD_KEY || Boolean(target.sectionsEnabled));
+      const base = targetFields.get(field.key) ?? (match ? missingBase(field, target) : undefined);
       if (match && !viaLineage && field.key === TITLE_FIELD_KEY) continue;
       if (!compatible || (match && !base)) {
-        preview.notes.push(`${field.label} isn't available in this service.`);
+        preview.notes.push(field.key === SECTION_FIELD_KEY ? SECTION_UNAVAILABLE_NOTE : `${field.label} isn't available in this service.`);
         continue;
       }
       if (base && fieldValuesEqual(field.kind, field.raw, base.raw)) continue;
@@ -142,12 +162,20 @@ export function planCopyRows(
       }
       if (!match) preview.addFields.push(field);
       else if (base) {
-        preview.updates.push({ id: `${activity.id}:${field.key}`, field, base, conflict: !emptyField(base) });
+        // Making an activity into a heading is a replacement even though it holds no set time yet.
+        const converts = field.key === SECTION_FIELD_KEY && !match.section;
+        preview.updates.push({ id: `${activity.id}:${field.key}`, field, base, conflict: converts || !emptyField(base) });
       }
     }
     if (!match) {
-      const required = [TITLE_FIELD_KEY, DURATION_FIELD_KEY];
+      // A heading without its SECTION value would arrive as an ordinary activity.
+      const required = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, ...(activity.section ? [SECTION_FIELD_KEY] : [])];
       preview.kind = required.every((key) => preview.addFields.some((field) => field.key === key)) ? 'add' : 'conflict';
+      const appended = { id: 0, durationMinutes: 0, section: activity.section };
+      if (preview.kind === 'add' && activity.section && endsTooEarly([...target.activities, appended], new Set([0])) !== null) {
+        preview.kind = 'conflict';
+        preview.notes.push(endTooEarlyError(preview.title));
+      }
     } else if (preview.updates.some((cell) => !cell.conflict)) preview.kind = 'update';
     else if (preview.updates.length || preview.notes.length) preview.kind = 'conflict';
     return [preview];

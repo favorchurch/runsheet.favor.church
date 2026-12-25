@@ -7,6 +7,7 @@
  */
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { generateSiblingKey } from '@/lib/runsheetSiblingKey';
+import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 
 export interface RowMatch {
@@ -30,8 +31,11 @@ function keyOf(row: RunsheetItemRow): string | undefined {
   return row.attributeValues?.[SIBLINGKEY_ATTRIBUTE_KEY] || undefined;
 }
 
+/** What a title match compares: a section heading only ever matches another heading by title. */
 function titleOf(row: RunsheetItemRow): string {
-  return (row.attributeValues?.ACTIVITYTITLE || row.title || '').trim();
+  const title = (row.attributeValues?.ACTIVITYTITLE || row.title || '').trim();
+  // A control character no title can hold, so no typed title collides with a heading's key.
+  return parseSection(row.attributeValues?.[SECTION_FIELD_KEY]) ? `\x01${title}` : title;
 }
 
 export function matchRows(

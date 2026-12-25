@@ -1,6 +1,7 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { fieldValuesEqual } from '@/lib/v3/plan/fields';
+import { sectionWords } from '@/lib/v3/sections/change/words';
 import type { PlanFieldKind } from '@/lib/v3/plan/types';
 
 const PERSON_KEY = /^(?:\d+|[0-9a-fA-F-]{32,36})$/;
@@ -13,9 +14,13 @@ export function personNames(value: string): string {
     .join('');
 }
 
-/** A stored value as the sheet shows it; an empty one reads "Blank". */
-export function readableValue(kind: PlanFieldKind, value: string): string {
+/**
+ * A stored value as the sheet shows it; an empty one reads "Blank". A section's set end is a clock time
+ * when the runsheet's start is given.
+ */
+export function readableValue(kind: PlanFieldKind, value: string, startMinutes?: number): string {
   const raw = value.trim();
+  if (kind === 'section') return sectionWords(raw, startMinutes);
   let text = raw;
   if (kind === 'title' || kind === 'richText') {
     text = htmlToPlainText(raw).replace(/\s+/g, ' ').trim();

@@ -2,6 +2,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { matchRows } from '@/lib/runsheetMatch';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
+import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 import type { ApplyChange } from './types';
@@ -11,13 +12,15 @@ export interface MatchRow {
   id: number;
   title: string;
   siblingKey?: string;
+  /** Set on a section heading: by title it matches only another heading. */
+  section?: boolean;
 }
 
 export interface ApplyMatches {
   /** Source activity id to target activity id, matched as the source was before the changes. */
   before: Map<number, number>;
   /**
-   * Renamed activities matched by their new title, for a target that already took the rename. Only
+   * Renamed or converted rows matched by their new title and kind, for a target that already took the rename. Only
    * trusted when the sheet had already paired the two rows.
    */
   renamed: Map<number, number>;
@@ -27,22 +30,26 @@ function plainTitle(title: string): string {
   return htmlToPlainText(title).replace(/\s+/g, ' ').trim();
 }
 
-function isTitleChange(change: ApplyChange): change is Extract<ApplyChange, { kind: 'field' }> {
-  return change.kind === 'field' && canonicalFieldKey(change.field) === TITLE_FIELD_KEY;
+type FieldApplyChange = Extract<ApplyChange, { kind: 'field' }>;
+
+function isChangeOf(change: ApplyChange, key: string): change is FieldApplyChange {
+  return change.kind === 'field' && canonicalFieldKey(change.field) === key;
 }
 
-/** The source rows with deleted activities added back and, unless `keepNewTitles`, old titles restored. */
-function sourceRowsBefore(rows: readonly MatchRow[], changes: readonly ApplyChange[], keepNewTitles: boolean): MatchRow[] {
+/** The source rows with deleted activities added back and, unless `keepNew`, old titles and kinds restored. */
+function sourceRowsBefore(rows: readonly MatchRow[], changes: readonly ApplyChange[], keepNew: boolean): MatchRow[] {
   const byId = new Map(rows.map((row) => [row.id, { ...row }]));
   for (const change of changes) {
     if (change.kind === 'delete' && !byId.has(change.itemId)) {
-      byId.set(change.itemId, { id: change.itemId, title: change.title, siblingKey: change.siblingKey });
+      byId.set(change.itemId, { id: change.itemId, title: change.title, siblingKey: change.siblingKey, section: change.section });
     }
   }
-  if (!keepNewTitles) {
-    for (const change of changes.filter(isTitleChange)) {
+  if (!keepNew) {
+    for (const change of changes) {
       const row = byId.get(change.itemId);
-      if (row) row.title = change.before;
+      if (!row) continue;
+      if (isChangeOf(change, TITLE_FIELD_KEY)) row.title = change.before;
+      if (isChangeOf(change, SECTION_FIELD_KEY)) row.section = parseSection(change.before) !== undefined;
     }
   }
   return [...byId.values()];
@@ -55,7 +62,12 @@ function itemRow(row: MatchRow): RunsheetItemRow {
     title,
     order: 0,
     duration: 0,
-    attributeValues: { [TITLE_FIELD_KEY]: title, ...(row.siblingKey ? { [SIBLINGKEY_ATTRIBUTE_KEY]: row.siblingKey } : {}) },
+    attributeValues: {
+      [TITLE_FIELD_KEY]: title,
+      ...(row.siblingKey ? { [SIBLINGKEY_ATTRIBUTE_KEY]: row.siblingKey } : {}),
+      // Matching reads only whether it is a heading.
+      ...(row.section ? { [SECTION_FIELD_KEY]: 'none' } : {}),
+    },
   } as RunsheetItemRow;
 }
 
@@ -96,7 +108,7 @@ export function matchApplyRows(
   const before = pairRows(sourceRowsBefore(sourceRows, changes, false), targetChannelId, targetRows);
   const after = pairRows(sourceRowsBefore(sourceRows, changes, true), targetChannelId, targetRows);
   const renamed = new Map<number, number>();
-  for (const change of changes.filter(isTitleChange)) {
+  for (const change of changes.filter((c) => isChangeOf(c, TITLE_FIELD_KEY) || isChangeOf(c, SECTION_FIELD_KEY))) {
     const target = after.get(change.itemId);
     if (target !== undefined && !before.has(change.itemId)) renamed.set(change.itemId, target);
   }

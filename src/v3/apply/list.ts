@@ -2,6 +2,7 @@ import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { MAX_APPLY_CHANGES, type ApplyChange } from '@/lib/v3/apply/types';
 import { fieldValuesEqual } from '@/lib/v3/plan/fields';
+import { parseSection, SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { TITLE_FIELD_KEY, type ActivitySnapshot, type PlanFieldKind } from '@/lib/v3/plan/types';
 
 /** One change this person saved in this visit, as the sheet lists it. */
@@ -18,6 +19,8 @@ export interface ListedChange {
   /** The activity's name when the change was saved; for a delete, the name the other services know. */
   title: string;
   siblingKey?: string;
+  /** A delete of a section heading. */
+  section?: true;
   /** A delete of an activity renamed first: the name each service that took the rename now knows it by. */
   renamed?: ReadonlyMap<number, string>;
   /** Services this change is finished with, after a part failure: applied there, or left unticked. */
@@ -113,6 +116,7 @@ export function createChangeList() {
         after: '',
         title: htmlToPlainText(rename ? rename.before : snapshot.title || title),
         siblingKey: snapshot.attributeValues[SIBLINGKEY_ATTRIBUTE_KEY] || undefined,
+        ...(parseSection(snapshot.attributeValues[SECTION_FIELD_KEY]) ? { section: true as const } : {}),
         renamed: rename ? new Map([...rename.took].map(([id, value]) => [id, htmlToPlainText(value)])) : undefined,
         done: new Set(),
         took: new Map(),
@@ -191,15 +195,24 @@ export function toApplyChange(row: ListedChange, targetId: number): ApplyChange 
     return { id: row.key, kind: 'field', itemId: row.itemId, field: row.field, before: row.took.get(targetId) ?? row.before, after: row.after };
   }
   const title = row.renamed?.get(targetId) ?? row.title;
-  return { id: row.key, kind: 'delete', itemId: row.itemId, title, ...(row.siblingKey ? { siblingKey: row.siblingKey } : {}) };
+  return {
+    id: row.key,
+    kind: 'delete',
+    itemId: row.itemId,
+    title,
+    ...(row.siblingKey ? { siblingKey: row.siblingKey } : {}),
+    ...(row.section ? { section: row.section } : {}),
+  };
 }
 
 /**
- * What a call for one service carries: the changes it still wants, and each rename it never took, which
- * matching needs to find the activity under its old name even when the rename is not being written.
+ * What a call for one service carries: the changes it still wants, and each rename or section change it
+ * never took, which matching needs to find the row under its old name and kind even when that change is
+ * not being written.
  */
 export function changesFor(rows: readonly ListedChange[], targetId: number): ApplyChange[] {
-  const wanted = rows.filter((row) => !row.done.has(targetId) || (row.field === TITLE_FIELD_KEY && !row.took.has(targetId)));
+  const matchedOn = (row: ListedChange) => row.field === TITLE_FIELD_KEY || row.field === SECTION_FIELD_KEY;
+  const wanted = rows.filter((row) => !row.done.has(targetId) || (matchedOn(row) && !row.took.has(targetId)));
   const listed = new Set(wanted.map((row) => row.key));
   const offList = new Map<string, ListedChange>();
   for (const { unwrittenRename: rename } of wanted) {

@@ -1,6 +1,8 @@
 import { readableValue } from '@/lib/v3/apply/fit';
 import type { ApplyFit, ApplySelection, ApplyTarget } from '@/lib/v3/apply/types';
 import { canonicalFieldKey, resolveFieldKind } from '@/lib/v3/plan/fields';
+import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
+import type { ApplySectionChangeInput, ApplySectionChangeResult } from '@/lib/v3/sections/change/types';
 import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import type { HistoryClient } from '@/v3/history/types';
@@ -83,7 +85,7 @@ export function createApplyController({ channelId, client }: { channelId: number
   /** Counts sheet openings and closings, so an answer for an earlier one is dropped. */
   let run = 0;
 
-  let plan: Pick<ServicePlan, 'activities' | 'columns'> = { activities: [], columns: [] };
+  let plan: Pick<ServicePlan, 'activities' | 'columns'> & Partial<Pick<ServicePlan, 'serviceStartMinutes'>> = { activities: [], columns: [] };
   const songTitles = new Map<string, string>();
   /** Names this person gave since the plan was read: what it read before, and what it reads now. */
   const renames = new Map<number, { from: Set<string>; to: string }>();
@@ -191,6 +193,29 @@ export function createApplyController({ channelId, client }: { channelId: number
       return result;
     },
   });
+
+  /**
+   * A section change is one call that writes several fields. Its values are listed like any save, the
+   * heading it adds like any added row, and one it removes like a delete.
+   */
+  const wrapSectionChange =
+    (applySectionChange: (input: ApplySectionChangeInput) => Promise<ApplySectionChangeResult>) =>
+    async (input: ApplySectionChangeInput) => {
+      const removing = input.remove?.itemId;
+      const removedTitle = removing === undefined ? '' : titleOf(removing);
+      const result = await applySectionChange(input);
+      if (result.status !== 'saved') return result;
+      for (const { itemId, field, baseValue, value } of input.fields) record(itemId, field, baseValue ?? '', value);
+      if (result.insertedItemId !== null) list.made(result.insertedItemId);
+      // With no inverse the heading was gone before this answer, so there is nothing new to offer.
+      if (removing !== undefined && result.inverse?.insert) {
+        const { title, section } = result.inverse.insert;
+        const attributeValues = { [SECTION_FIELD_KEY]: sectionToStored(section) };
+        list.deleted(removing, { title, durationMinutes: 0, songItemId: null, attributeValues, afterItemId: null, position: 0 }, removedTitle);
+      }
+      confirmed();
+      return result;
+    };
 
   /**
    * Version history's Restore. A listed field follows the value it now holds; a field not on the list stays
@@ -452,7 +477,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     },
     getSnapshot: () => snapshot,
     /** The plan and songs as loaded, to read field kinds, activity names and song titles from. */
-    setSource(source: Pick<ServicePlan, 'activities' | 'columns'>, songs?: Readonly<Record<number, readonly WorkspaceSong[]>>) {
+    setSource(source: Pick<ServicePlan, 'activities' | 'columns'> & Partial<Pick<ServicePlan, 'serviceStartMinutes'>>, songs?: Readonly<Record<number, readonly WorkspaceSong[]>>) {
       plan = source;
       for (const found of Object.values(songs ?? {})) for (const song of found) songTitles.set(String(song.id), song.title);
     },
@@ -460,6 +485,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     wrapActions,
     wrapServer,
     wrapHistory,
+    wrapSectionChange,
     wrapServices,
     open: () => open(),
     close,
@@ -484,12 +510,13 @@ export function createApplyController({ channelId, client }: { channelId: number
     },
     fieldName(field: string, kind: PlanFieldKind): string {
       if (kind === 'duration') return 'Duration';
+      if (kind === 'section') return 'Section time';
       if (field === SONG_FIELD_KEY) return 'Song';
       return plan.columns.find((column) => column.key === field)?.name ?? field;
     },
     /** A stored value as the sheet shows it. */
     show(kind: PlanFieldKind, value: string): string {
-      return (kind === 'song' && songTitles.get(value)) || readableValue(kind, value);
+      return (kind === 'song' && songTitles.get(value)) || readableValue(kind, value, plan.serviceStartMinutes);
     },
     /** A value the server read as "Song #12" named, when its title is known. */
     showRead(kind: PlanFieldKind, value: string): string {

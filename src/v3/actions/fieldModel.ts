@@ -8,6 +8,8 @@ import {
   type ServicePlan,
 } from '@/lib/v3/plan/types';
 import { normalizeFieldValue } from '@/lib/v3/plan/fields';
+import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
+import { sectionWords } from '@/lib/v3/sections/change/words';
 import { formatDuration } from '@/v3/workspace/model';
 
 /** Rock attribute keys that hold an activity's free-text detail (planModel reads the same two). */
@@ -69,6 +71,12 @@ export function planFieldValues(plan: Pick<ServicePlan, 'columns'>, activity: Pl
       out.push({ key: col.key, label: col.key === detailKey ? 'Detail' : col.name, kind: 'richText', raw, text: plainText(raw) });
     }
   }
+  // Only a heading has it. Its words are relative to the runsheet's own start, so the same stored
+  // value in two services does not read as a difference.
+  if (activity.section) {
+    const raw = fields[SECTION_FIELD_KEY] ?? sectionToStored(activity.section);
+    out.push({ key: SECTION_FIELD_KEY, label: 'Section time', kind: 'section', raw, text: sectionWords(raw) });
+  }
   return out;
 }
 
@@ -77,25 +85,31 @@ export function matchTitle(activity: Pick<PlanActivity, 'titleText' | 'title'>):
   return (activity.titleText || plainText(activity.title)).toLowerCase().replace(/\s+/g, ' ').trim();
 }
 
+/** What two plans' rows are paired on: a heading only ever pairs with a heading. */
+export function pairKey(activity: Pick<PlanActivity, 'titleText' | 'title' | 'section'>, heading = Boolean(activity.section)): string {
+  // A control character no title can hold, so no typed title collides with a heading's key.
+  return `${heading ? '\x01' : ''}${matchTitle(activity)}`;
+}
+
 export interface ActivityPair {
   here: PlanActivity | null;
   there: PlanActivity | null;
 }
 
 /**
- * Pairs the activities of two plans by title, the k-th activity of a repeated title with the k-th
+ * Pairs the activities of two plans by title and kind, the k-th activity of a repeated title with the k-th
  * on the other side. Unpaired activities come back with the other side null; activities of the first
  * plan keep their order, those only in the second follow.
  */
 export function pairActivities(here: readonly PlanActivity[], there: readonly PlanActivity[]): ActivityPair[] {
   const pool = new Map<string, PlanActivity[]>();
   for (const activity of there) {
-    const key = matchTitle(activity);
+    const key = pairKey(activity);
     pool.set(key, [...(pool.get(key) ?? []), activity]);
   }
   const used = new Set<number>();
   const pairs: ActivityPair[] = here.map((activity) => {
-    const match = pool.get(matchTitle(activity))?.shift() ?? null;
+    const match = pool.get(pairKey(activity))?.shift() ?? null;
     if (match) used.add(match.id);
     return { here: activity, there: match };
   });

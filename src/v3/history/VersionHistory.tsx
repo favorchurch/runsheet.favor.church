@@ -25,7 +25,7 @@ const NO_DELETES: AppliedDeletes = { comingBack: [], back: {} };
 export interface VersionHistoryProps {
   open: boolean;
   onClose: () => void;
-  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'canEdit' | 'loadedAt'>;
+  plan: Pick<ServicePlan, 'channelId' | 'columns' | 'activities' | 'canEdit' | 'loadedAt'> & Partial<Pick<ServicePlan, 'serviceStartMinutes'>>;
   client: HistoryClient;
   /** History needs a connection: offline it says so instead of loading. */
   offline?: boolean;

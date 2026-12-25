@@ -16,7 +16,7 @@ const ChangeSchema = z.discriminatedUnion('kind', [
     before: ValueSchema,
     after: ValueSchema,
   }),
-  z.object({ id: ChangeIdSchema, kind: z.literal('delete'), itemId: ItemIdSchema, title: ValueSchema, siblingKey: z.string().trim().max(200).optional() }),
+  z.object({ id: ChangeIdSchema, kind: z.literal('delete'), itemId: ItemIdSchema, title: ValueSchema, siblingKey: z.string().trim().max(200).optional(), section: z.literal(true).optional() }),
 ]);
 
 /** One change per activity field and one delete per activity. */
