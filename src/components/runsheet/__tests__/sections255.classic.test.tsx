@@ -50,11 +50,14 @@ const row = (id: number, title: string, duration: number, section = ''): Runshee
   attributeValues: { ACTIVITYTITLE: title, DESCRIPTION: '', ...(section ? { SECTION: section } : {}) },
 });
 
-/** From 8:00. The first heading stores a 7 that no reader may count. */
+/**
+ * From 8:00. The first heading stores minutes that no reader may count, and that the HH:MM:SS card
+ * field cannot hold, so writing the field back would show.
+ */
 const items = () => [
   row(1, 'Countdown', 10),
   row(2, 'Bumper', 0),
-  row(3, 'Songs', 7, 'end:30'),
+  row(3, 'Songs', 7.001, 'end:30'),
   row(4, 'Prayer', 0),
   row(5, 'Joy', 5),
   row(6, 'Welcome', 0, 'none'),
@@ -224,13 +227,15 @@ describe('runsheet 255: a Classic save keeps every section', () => {
     const heading = sent().get('Fast Songs')!;
     expect(heading.changedKeys).toEqual(expect.arrayContaining(['title', 'DESCRIPTION']));
     expect(heading.attributeValues!.SECTION).toBe('end:30');
-    expect(heading.duration).toBe(7);
+    expect(heading.duration).toBe(7.001);
     expect(heading.changedKeys).not.toContain('SECTION');
     expect(heading.changedKeys).not.toContain('duration');
   });
 
   it('after a duration, an added row and a new order', async () => {
     const { container } = renderEditor(items(), { mode: 'cards' });
+    // Up past Prayer, then up past the Songs heading, which the save then has to send.
+    fireEvent.click(within(cardNamed(container, 'Joy')).getByTitle('Move up'));
     fireEvent.click(within(cardNamed(container, 'Joy')).getByTitle('Move up'));
     fireEvent.click(screen.getAllByRole('button', { name: /Add Row/i })[0]);
     await saveCard(cardNamed(container, 'Joy'), () => {
@@ -240,8 +245,8 @@ describe('runsheet 255: a Classic save keeps every section', () => {
     });
     expect(sent().get('Joy')!.duration).toBe(6);
     expect(sent().get('New Segment')!.attributeValues).not.toHaveProperty('SECTION');
-    // Prayer and Joy swapped: the headings stay where they are and are not rewritten.
     expect(sent().get('Prayer')!.changedKeys).toContain('order');
+    expect(headings().map((item) => item.title)).toContain('Songs');
     expectHeadingsKept();
   });
 

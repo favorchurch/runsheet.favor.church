@@ -38,10 +38,10 @@ export async function PdfScreen({ exports }: { exports: PdfExport[] }) {
     exports.map(async ({ label, model }) => ({ label, pages: await pagePictures(await renderRunsheetPdf(model)) })),
   );
   return (
-    <main style={{ background: '#475569', minHeight: '100dvh', padding: 8 }}>
+    <main className="min-h-dvh bg-slate-600 p-2">
       {rendered.map(({ label, pages }) => (
-        <section key={label} style={{ maxWidth: 1000, margin: '0 auto 16px' }}>
-          <h2 style={{ color: '#fff', font: '600 14px system-ui', margin: '8px 0' }}>{label}</h2>
+        <section key={label} className="mx-auto mb-4 max-w-5xl">
+          <h2 className="my-2 text-sm font-semibold text-white">{label}</h2>
           {pages.map((page, index) => (
             // eslint-disable-next-line @next/next/no-img-element
             <img
@@ -49,7 +49,7 @@ export async function PdfScreen({ exports }: { exports: PdfExport[] }) {
               data-testid="pdf-page"
               alt={`${label}, page ${index + 1}`}
               src={`data:image/png;base64,${page}`}
-              style={{ display: 'block', width: '100%', height: 'auto', marginBottom: 8, background: '#fff' }}
+              className="mb-2 block h-auto w-full bg-white"
             />
           ))}
         </section>

@@ -144,6 +144,34 @@ describe('runsheet 255: Classic compare', () => {
     expect(lines(segments[3])[0]).toEqual(['Start Time', '8:10:00 AM', '10:20:00 AM']);
   });
 
+  it('offers no editing of a set time', async () => {
+    const { segments } = await openCompare();
+    fireEvent.click(within(segments[0]).getByText('Ends 8:10 AM'));
+    expect(screen.queryByRole('textbox')).toBeNull();
+  });
+
+  it('keeps a heading field on screen while clearing it is unsaved', async () => {
+    const { segments, lines } = await openCompare();
+    for (let left = 2; left > 0; left--) {
+      fireEvent.click(within(segments[2]).getAllByText('Heading note')[0]);
+      const box = screen.getByRole('textbox');
+      fireEvent.change(box, { target: { value: '' } });
+      fireEvent.blur(box);
+    }
+    // Both cells show as empty, and are still there to type back into.
+    expect(lines(segments[2])).toEqual([['Detail', '—', '—']]);
+  });
+
+  it('shows only what differs on a heading when asked', async () => {
+    const { segments } = await openCompare();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Show Differences Only' }));
+    const bands = Array.from(segments[0].parentElement!.querySelectorAll<HTMLElement>('[data-section]'));
+    expect(bands).toHaveLength(1);
+    expect(Array.from(bands[0].querySelectorAll('tbody tr td:first-child')).map((cell) => cell.textContent)).toEqual([
+      'Set time',
+    ]);
+  });
+
   it('saves an edit on the row it was made on and leaves SECTION unwritten', async () => {
     const { segments } = await openCompare();
     for (const [segment, note] of [

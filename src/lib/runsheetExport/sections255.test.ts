@@ -90,6 +90,27 @@ describe('runsheet 255: the Classic export with sections', () => {
     }
   });
 
+  /** The View a printed heading is drawn in, with its page-break settings. */
+  function headingView(title: string, note: string) {
+    const printed = buildRunsheetExportModel({ ...details, items: [row(1, title, 0, 'none', note)] });
+    const found: { wrap?: boolean; minPresenceAhead?: number }[] = [];
+    const visit = (node: React.ReactNode) => {
+      if (Array.isArray(node)) return node.forEach(visit);
+      if (!React.isValidElement<{ children?: React.ReactNode; minPresenceAhead?: number; wrap?: boolean }>(node)) return;
+      if (node.props.minPresenceAhead !== undefined) found.push(node.props);
+      visit(typeof node.type === 'function' ? (node.type as (p: object) => React.ReactNode)(node.props) : node.props.children);
+    };
+    visit(RunsheetPdfDocument({ model: printed }));
+    return found[0];
+  }
+
+  it('keeps a heading whole on its page, unless its notes are too tall for one', () => {
+    expect(headingView('Songs', 'Full band')).toMatchObject({ wrap: false, minPresenceAhead: 30 });
+    expect(headingView('Songs', 'word '.repeat(1000))).toMatchObject({ wrap: true });
+    // Many short lines are as tall as one long one, at far fewer characters.
+    expect(headingView('Songs', Array(60).fill('cue').join('<br>'))).toMatchObject({ wrap: true });
+  });
+
   it('renders a PDF', async () => {
     const pdf = await renderRunsheetPdf(model);
     expect(pdf.subarray(0, 5).toString('latin1')).toBe('%PDF-');

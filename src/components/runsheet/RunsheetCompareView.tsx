@@ -499,7 +499,9 @@ export function RunsheetCompareView({
           ...allColumns.map((col) => ({ col, values: sheets.map((s) => cellValue(s, title, col.key)) })),
         ];
         for (const { col, values } of rows) {
-          if (!values.some((value) => value)) continue;
+          // A stored value keeps the row, so an unsaved clearing of it stays on screen.
+          const stored = sheets.some((s) => s.items.find((i) => compareKey(i) === title)?.attributeValues?.[col.key]);
+          if (!stored && !values.some((value) => value)) continue;
           const present = values.filter((v): v is string => v !== null);
           const differs = new Set(present.map((v) => htmlToPlainText(v).trim())).size > 1;
           if (differs) segmentDiffers = true;
