@@ -302,6 +302,63 @@ test.describe('waits', () => {
   });
 });
 
+/**
+ * The window's own scrollbar sends a page nothing but `scroll`. A headless browser hides scrollbars, so these
+ * run in their own Chromium project (playwright.config.ts).
+ */
+test.describe('@scrollbar a drag of the window scrollbar before the decision', () => {
+  test.use({ viewport: { width: 800, height: 360 } });
+
+  const frame = (page: Page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+
+  for (const drags of [true, false]) {
+    test(drags ? 'keeps it shut' : 'left alone, the same screen opens it', async ({ page }) => {
+      // Holds the decision, as a page still loading does, until the test lets go; and notes what else the page saw.
+      await page.addInitScript(() => {
+        const w = window as unknown as { held: boolean; spoilers: string[] };
+        w.held = true;
+        w.spoilers = [];
+        for (const type of ['pointerdown', 'keydown', 'input', 'wheel', 'touchstart']) {
+          window.addEventListener(type, () => w.spoilers.push(type), true);
+        }
+        const real = Document.prototype.querySelector as (this: Document, selector: string) => Element | null;
+        Object.defineProperty(Document.prototype, 'querySelector', {
+          value(this: Document, selector: string) {
+            return w.held && selector === 'main .v3-pg-sk' ? this.documentElement : real.call(this, selector);
+          },
+        });
+      });
+      await visit(page, 'W521-roster');
+      await page.locator('html[data-welcome-ready]').waitFor({ timeout: 10_000 });
+      // Width taken by the scrollbar: none means it is hidden or overlaid, and there is nothing to drag.
+      expect(await page.evaluate(() => window.innerWidth - document.documentElement.clientWidth)).toBeGreaterThan(0);
+      if (drags) {
+        const x = 800 - 6;
+        await page.mouse.move(x, 30);
+        await page.mouse.down();
+        for (let step = 1; step <= 8; step += 1) {
+          await page.mouse.move(x, 30 + step * 20);
+          await frame(page);
+        }
+        await page.mouse.up();
+        expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+        expect(await page.evaluate(() => (window as unknown as { spoilers: string[] }).spoilers)).toEqual([]);
+      }
+      await expect(dialog(page)).toHaveCount(0);
+      const waited = await page.evaluate(() => {
+        (window as unknown as { held: boolean }).held = false;
+        return performance.now() - (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming).responseStart;
+      });
+      // Let go in time, so a welcome that stays shut was not merely late.
+      expect(waited).toBeLessThan(3_800);
+      // Past the next look at the placeholder.
+      await page.waitForTimeout(500);
+      await expect(dialog(page)).toHaveCount(drags ? 0 : 1);
+      expect(await stored(page, WELCOME_KEY)).toBeNull();
+    });
+  }
+});
+
 test.describe('keyboard, the accessibility tree and motion', () => {
   test('focus starts on the chosen look and goes round in order', async ({ page, browserName }) => {
     await open(page, 'W521-home', { look: 'classic' });

@@ -45,8 +45,10 @@ export default defineConfig({
   outputDir: path.join(ROOT, '.scratch', 'welcome-521', 'playwright'),
   use: { baseURL: `http://127.0.0.1:${PORT}`, actionTimeout: 10_000, navigationTimeout: 10_000 },
   projects: [
-    { name: 'chromium', use: { browserName: 'chromium' } },
-    { name: 'webkit', use: { browserName: 'webkit' } },
+    { name: 'chromium', use: { browserName: 'chromium' }, grepInvert: /@scrollbar/ },
+    { name: 'webkit', use: { browserName: 'webkit' }, grepInvert: /@scrollbar/ },
+    // Scrollbars shown: the only project that can drag one.
+    { name: 'chromium-scrollbar', use: { browserName: 'chromium', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } }, grep: /@scrollbar/ },
   ],
   webServer: {
     command: devServerCommand(PORT),
