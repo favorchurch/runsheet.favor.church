@@ -8,6 +8,7 @@ import { resolveSiblings } from '@/lib/runsheetSiblings';
 import { parseStartTimeFromRunsheetName } from '@/lib/runsheetTime';
 import { rockGetAvailableRunsheetChannels } from '@/server-actions/rockGetAvailableRunsheetChannels';
 import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
+import { rowSection } from '@/v3/sections/read/classicTimes';
 import { getViewModePreference, setViewModePreference, STORAGE_KEY_VIEW_MODE } from '@/lib/userPreferences';
 import type { DynamicAttributeColumn, RunsheetDetails } from '@/types/Runsheet';
 import { RichTextContent } from './RichTextContent';
@@ -153,6 +154,9 @@ function DiffCards({
       {displayedRows.map((row) => {
         const isTargetOnly = row.rowStatus === 'target-only';
         const isSourceOnly = row.rowStatus === 'source-only';
+        // A section heading has a set time (in DURATION) and no start of its own.
+        const isHeading = !!rowSection(row.targetRow ?? row.sourceRow);
+        const durationText = row.cells.DURATION?.targetValue || row.cells.DURATION?.sourceValue;
 
         // Timing fields
         const startChanged = row.cells.START?.status !== 'same';
@@ -181,25 +185,34 @@ function DiffCards({
             key={row.key}
             data-testid="diff-card"
             data-row-status={row.rowStatus}
+            data-section={isHeading ? '' : undefined}
             className={`flex flex-col gap-2 rounded-xl border p-3 shadow-xs transition-all ${
               isTargetOnly
                 ? 'border-yellow-300 bg-yellow-50/60'
                 : isSourceOnly
                 ? 'border-slate-300 bg-slate-50/80'
+                : isHeading
+                ? 'border-slate-200 bg-slate-100'
                 : 'border-slate-200 bg-white'
-            }`}
+            }${isHeading ? ' border-t-2 !border-t-slate-900' : ''}`}
           >
             {/* Card Header */}
             <div className="flex items-center justify-between gap-2 border-b border-slate-200/80 pb-2">
               <div className="flex items-center gap-2">
-                <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
-                  {row.cells.START?.targetValue || row.cells.START?.sourceValue || '00:00:00'}
-                </span>
-                {(row.cells.DURATION?.targetValue || row.cells.DURATION?.sourceValue) ? (
-                  <span className="font-mono text-[11px] font-semibold text-slate-500">
-                    ({row.cells.DURATION?.targetValue || row.cells.DURATION?.sourceValue})
-                  </span>
-                ) : null}
+                {isHeading ? (
+                  <span className="text-[11px] font-semibold text-slate-600">{durationText}</span>
+                ) : (
+                  <>
+                    <span className="font-mono text-xs font-bold text-blue-900 bg-blue-50 px-1.5 py-0.5 rounded border border-blue-200">
+                      {row.cells.START?.targetValue || row.cells.START?.sourceValue || '00:00:00'}
+                    </span>
+                    {durationText ? (
+                      <span className="font-mono text-[11px] font-semibold text-slate-500">
+                        ({durationText})
+                      </span>
+                    ) : null}
+                  </>
+                )}
               </div>
 
               {/* Status Badge */}
@@ -228,11 +241,11 @@ function DiffCards({
             {/* Time fields (Start Time and Duration) */}
             {(showStart || showDuration) && (
               <div className="flex flex-col gap-1">
-                {showStart && row.cells.START && (
+                {showStart && row.cells.START && (!isHeading || row.cells.START.sourceValue) && (
                   <DiffFieldStacked labelText="Start Time" cell={row.cells.START} mono />
                 )}
                 {showDuration && row.cells.DURATION && (
-                  <DiffFieldStacked labelText="Duration" cell={row.cells.DURATION} mono />
+                  <DiffFieldStacked labelText={isHeading ? 'Set time' : 'Duration'} cell={row.cells.DURATION} mono />
                 )}
               </div>
             )}
@@ -412,17 +425,22 @@ function DiffView({
               </tr>
             </thead>
             <tbody>
-              {displayedTableRows.map((row) => (
+              {displayedTableRows.map((row) => {
+                const isHeading = !!rowSection(row.targetRow ?? row.sourceRow);
+                return (
                 <tr
                   key={row.key}
                   data-row-status={row.rowStatus}
+                  data-section={isHeading ? '' : undefined}
                   className={`border-b border-slate-200 ${
                     row.rowStatus === 'target-only'
                       ? 'bg-yellow-50/60'
                       : row.rowStatus === 'source-only'
                       ? 'bg-slate-50'
+                      : isHeading
+                      ? 'bg-slate-100'
                       : ''
-                  }`}
+                  }${isHeading ? ' !border-t-2 !border-t-slate-900 font-bold' : ''}`}
                 >
                   <td className="border-r border-slate-200"><Cell cell={row.cells.START} mono /></td>
                   <td className="border-r border-slate-200"><Cell cell={row.cells.DURATION} mono /></td>
@@ -440,7 +458,8 @@ function DiffView({
                     </td>
                   ))}
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

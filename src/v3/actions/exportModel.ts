@@ -3,6 +3,7 @@ import { extractRunsheetCampus } from '@/lib/runsheetCampus';
 import { sanitizeTextForFont } from '@/lib/runsheetExport/fontCoverage';
 import type { RunsheetExportColumn, RunsheetExportModel, RunsheetExportRow } from '@/lib/runsheetExport/model';
 import { formatDuration } from '@/lib/v3/plan/duration';
+import { setTimeText } from '@/v3/sections/read/classicTimes';
 import { formatClock, teamView } from '@/v3/workspace/model';
 import { DETAIL_KEYS, plainText } from './fieldModel';
 import type { ExportPayload } from './exportPayload';
@@ -32,8 +33,10 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
       values[col.key] = sanitizeTextForFont(text);
     }
     // Issue 355: start rounded to the nearest minute, duration "3 min" or "3:17", as on the Timeline.
-    const start = formatClock(activity.plannedStartMinutes);
-    const duration = activity.durationMinutes > 0 ? formatDuration(activity.durationMinutes) : '';
+    // A section heading has neither; it prints its set time (runsheet 255).
+    const { section } = activity;
+    const start = section ? '' : formatClock(activity.plannedStartMinutes);
+    const duration = !section && activity.durationMinutes > 0 ? formatDuration(activity.durationMinutes) : '';
     return {
       id: activity.id,
       order: index + 1,
@@ -42,6 +45,7 @@ export function payloadToExportModel(payload: ExportPayload): RunsheetExportMode
       start,
       duration,
       values: { start, duration, activityTitle: title, ...values },
+      ...(section ? { section: { setTime: sanitizeTextForFont(setTimeText(section, plan.serviceStartMinutes)) } } : {}),
     };
   });
 

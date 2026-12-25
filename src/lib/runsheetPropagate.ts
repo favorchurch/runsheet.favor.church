@@ -4,11 +4,15 @@
  * up here regardless of which column it's on — the only thing filtered out
  * is `SIBLINGKEY` itself, an internal bookkeeping attribute never surfaced
  * as an editable cell in the first place.
+ *
+ * Classic cannot make or change a section (runsheet 255), so the plan never
+ * writes SECTION and never removes a heading from another service.
  */
-import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
+import { SECTION_ATTRIBUTE_KEY, SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import type { MatchResult } from '@/lib/runsheetMatch';
 import type { SiblingChannel } from '@/lib/runsheetSiblings';
 import type { DynamicAttributeColumn, RunsheetItemRow } from '@/types/Runsheet';
+import { rowSection } from '@/v3/sections/read/classicTimes';
 
 export interface CandidateCellChange {
   /** The source row's own id — the stable identity used for matching, since `itemTitle` can itself be one of the edited columns. */
@@ -59,7 +63,7 @@ export interface PropagationPlan {
 }
 
 function isExcludedColumn(columnKey: string): boolean {
-  return columnKey === SIBLINGKEY_ATTRIBUTE_KEY;
+  return columnKey === SIBLINGKEY_ATTRIBUTE_KEY || columnKey === SECTION_ATTRIBUTE_KEY;
 }
 
 export function buildPropagationPlan(
@@ -101,7 +105,9 @@ export function buildPropagationPlan(
         // The deleted row is fed to the matcher alongside the remaining rows,
         // so its counterpart in each target pairs up by id like any edit.
         const counterpart = matchResult?.matches.find((m) => m.sourceRow.id === candidate.itemId)?.targetRow;
-        const counterpartId = counterpart && typeof counterpart.id === 'number' ? counterpart.id : null;
+        // A heading counterpart is left alone, whether the removed row was a heading or a same-titled activity.
+        const counterpartId =
+          counterpart && !rowSection(counterpart) && typeof counterpart.id === 'number' ? counterpart.id : null;
         changes.push({
           itemTitle: candidate.itemTitle,
           columnKey: candidate.columnKey,

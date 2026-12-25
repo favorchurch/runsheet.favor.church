@@ -128,6 +128,36 @@ const styles = StyleSheet.create({
     borderRightWidth: 0.5,
     borderRightColor: '#e2e8f0',
   },
+  sectionRow: {
+    backgroundColor: '#f1f5f9',
+    borderTopWidth: 1,
+    borderTopColor: '#0f172a',
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#cbd5e1',
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+  },
+  sectionLine: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-end',
+  },
+  sectionTitle: {
+    flex: 1,
+    fontSize: 10,
+    fontWeight: 'bold',
+    color: '#0f172a',
+  },
+  sectionSetTime: {
+    fontSize: 8,
+    color: '#475569',
+    marginLeft: 8,
+  },
+  sectionNote: {
+    fontSize: 7.5,
+    color: '#334155',
+    marginTop: 2,
+  },
   roster: {
     marginBottom: 6,
   },
@@ -290,7 +320,20 @@ export function RunsheetPdfDocument({ model }: RunsheetPdfDocumentProps): React.
 
         {/* Table Rows */}
         <View style={styles.table}>
-          {model.rows.map((row, idx) => (
+          {model.rows.map((row, idx) => row.section ? (
+            // Kept with the first row under it, so a heading is not left alone at the foot of a page.
+            <View key={row.id || idx} minPresenceAhead={30} style={styles.sectionRow}>
+              <View wrap={false} style={styles.sectionLine}>
+                <Text style={styles.sectionTitle}>{row.activityTitle}</Text>
+                {row.section.setTime ? <Text style={styles.sectionSetTime}>{row.section.setTime}</Text> : null}
+              </View>
+              {dynamicCols.filter((col) => row.values[col.key]).map((col) => (
+                <Text key={col.key} wrap style={styles.sectionNote}>
+                  {col.name}: {row.values[col.key]}
+                </Text>
+              ))}
+            </View>
+          ) : (
             <View key={row.id || idx} wrap style={styles.tableRow}>
               <Text wrap style={[styles.tableCell, { width: startWidth }]}>
                 {row.start}

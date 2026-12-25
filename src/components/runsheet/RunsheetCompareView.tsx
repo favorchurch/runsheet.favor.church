@@ -7,6 +7,7 @@ import { PeopleSearchDropdown, parsePeopleString } from './PeopleSearchDropdown'
 import { htmlToPlainText, legacyValueToHtml } from '@/lib/richText';
 import { sanitizeRichText } from '@/lib/sanitizeRichText';
 import { formatDurationToHMS, formatMinutesToTimeWithSeconds, parseTimeToMinutes } from '@/lib/runsheetTime';
+import { rowSection, setTimeText, walkClassicRows } from '@/v3/sections/read/classicTimes';
 import { rockGetRunsheetDetailsBatch } from '@/server-actions/rockGetRunsheetDetailsBatch';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import type { DynamicAttributeColumn, RunsheetItemRow } from '@/types/Runsheet';
@@ -45,6 +46,19 @@ const DURATION_COLUMN: DynamicAttributeColumn = {
   key: 'DURATION',
   name: 'Duration',
 };
+
+const SET_TIME_COLUMN: DynamicAttributeColumn = {
+  id: -3,
+  key: 'SET_TIME',
+  name: 'Set time',
+};
+
+/** A row's computed cells: an activity has a start and a duration, a section heading a set time. */
+interface SheetTiming {
+  startTime?: string;
+  duration?: string;
+  setTime?: string;
+}
 
 const PLATFORM_COLUMN_KEYS = [
   'ANCHORPREACHER',
@@ -94,6 +108,16 @@ function RenderPeopleCell({ value, textClass = 'text-slate-800' }: { value: stri
       ))}
     </div>
   );
+}
+
+/**
+ * What rows are compared by: the title. A section heading is kept apart from an activity of the same
+ * title, so neither hides the other and an edit reaches the row it was made on.
+ */
+const SECTION_KEY_PREFIX = 'section::';
+function compareKey(item: RunsheetItemRow): string {
+  const title = item.attributeValues?.ACTIVITYTITLE || item.title;
+  return title && rowSection(item) ? `${SECTION_KEY_PREFIX}${title}` : title;
 }
 
 export function RunsheetCompareView({
@@ -201,7 +225,7 @@ export function RunsheetCompareView({
     const titles: string[] = [];
     for (const sheet of sheets) {
       for (const item of sheet.items) {
-        const title = item.attributeValues?.ACTIVITYTITLE || item.title;
+        const title = compareKey(item);
         if (title && !seen.has(title)) {
           seen.add(title);
           titles.push(title);
@@ -228,7 +252,7 @@ export function RunsheetCompareView({
       if (itemEdits?.has(columnKey)) {
         return itemEdits.get(columnKey)!;
       }
-      const item = sheet.items.find((i) => (i.attributeValues?.ACTIVITYTITLE || i.title) === itemTitle);
+      const item = sheet.items.find((i) => compareKey(i) === itemTitle);
       if (!item) return null;
       return item.attributeValues?.[columnKey] ?? '';
     },
@@ -249,7 +273,7 @@ export function RunsheetCompareView({
    */
   const commitCellValue = (channelId: number, itemTitle: string, columnKey: string, newValue: string) => {
     const sheet = sheets.find((s) => s.channelId === channelId);
-    const item = sheet?.items.find((i) => (i.attributeValues?.ACTIVITYTITLE || i.title) === itemTitle);
+    const item = sheet?.items.find((i) => compareKey(i) === itemTitle);
     const originalValue = htmlToPlainText(item?.attributeValues?.[columnKey] ?? '');
 
     setDirtyEdits((prev) => {
@@ -323,7 +347,7 @@ export function RunsheetCompareView({
         const itemsToSave: RunsheetItemRow[] = [];
 
         for (const [itemTitle, columnEdits] of itemMap.entries()) {
-          const item = sheet.items.find((i) => (i.attributeValues?.ACTIVITYTITLE || i.title) === itemTitle);
+          const item = sheet.items.find((i) => compareKey(i) === itemTitle);
           if (!item) continue;
 
           const attributeValues = { ...item.attributeValues };
@@ -400,27 +424,27 @@ export function RunsheetCompareView({
   };
 
   const sheetTimingMap = useMemo(() => {
-    const map = new Map<number, Map<string, { startTime: string; duration: string }>>();
+    const map = new Map<number, Map<string, SheetTiming>>();
     for (const sheet of sheets) {
-      const itemMap = new Map<string, { startTime: string; duration: string }>();
-      let currentMinutes = parseTimeToMinutes(sheet.startTime || '08:00:00 AM');
+      const itemMap = new Map<string, SheetTiming>();
+      const startMinutes = parseTimeToMinutes(sheet.startTime || '08:00:00 AM');
       const runsheetItemsOnly = sheet.items.filter((item) => !(item.title && item.title.startsWith('Roster:')));
+      const walked = walkClassicRows(runsheetItemsOnly, startMinutes).rows;
 
-      for (const item of runsheetItemsOnly) {
-        const itemTitle = item.attributeValues?.ACTIVITYTITLE || item.title;
-        const duration = Number(item.duration) || 0;
-        const startStr = formatMinutesToTimeWithSeconds(currentMinutes);
-        const durStr = formatDurationToHMS(duration);
-
-        if (itemTitle && !itemMap.has(itemTitle)) {
-          itemMap.set(itemTitle, {
-            startTime: startStr,
-            duration: durStr,
-          });
-        }
-
-        currentMinutes += duration;
-      }
+      runsheetItemsOnly.forEach((item, index) => {
+        const itemTitle = compareKey(item);
+        if (!itemTitle || itemMap.has(itemTitle)) return;
+        const section = rowSection(item);
+        itemMap.set(
+          itemTitle,
+          section
+            ? { setTime: setTimeText(section, startMinutes) }
+            : {
+                startTime: formatMinutesToTimeWithSeconds(walked[index].plannedStartMinutes),
+                duration: formatDurationToHMS(Number(item.duration) || 0),
+              },
+        );
+      });
 
       map.set(sheet.channelId, itemMap);
     }
@@ -430,7 +454,10 @@ export function RunsheetCompareView({
   // Group comparison data by segment row (title)
   const segmentRows = useMemo(() => {
     const result: {
+      /** The row's compare key: what cells are read, edited and saved by. */
+      key: string;
       title: string;
+      isSection?: boolean;
       columns: {
         col: DynamicAttributeColumn;
         values: (string | null)[];
@@ -454,6 +481,7 @@ export function RunsheetCompareView({
         if (showDifferencesOnly && !differs) continue;
 
         result.push({
+          key: title.replace(/^Roster:\s*/, ''),
           title: title.replace(/^Roster:\s*/, ''),
           columns: [{ col: { ...rosterPersonColumn, name: 'Assigned' }, values, differs }],
           hasDifferences: differs,
@@ -463,6 +491,31 @@ export function RunsheetCompareView({
 
       const columnsInSegment: { col: DynamicAttributeColumn; values: (string | null)[]; differs: boolean }[] = [];
       let segmentDiffers = false;
+
+      // A section heading: a band, its set time when a service has one, and the fields it holds.
+      if (title.startsWith(SECTION_KEY_PREFIX)) {
+        const rows = [
+          { col: SET_TIME_COLUMN, values: sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(title)?.setTime ?? null) },
+          ...allColumns.map((col) => ({ col, values: sheets.map((s) => cellValue(s, title, col.key)) })),
+        ];
+        for (const { col, values } of rows) {
+          if (!values.some((value) => value)) continue;
+          const present = values.filter((v): v is string => v !== null);
+          const differs = new Set(present.map((v) => htmlToPlainText(v).trim())).size > 1;
+          if (differs) segmentDiffers = true;
+          if (!showDifferencesOnly || differs) columnsInSegment.push({ col, values, differs });
+        }
+        if (!showDifferencesOnly || segmentDiffers) {
+          result.push({
+            key: title,
+            title: title.slice(SECTION_KEY_PREFIX.length),
+            isSection: true,
+            columns: columnsInSegment,
+            hasDifferences: segmentDiffers,
+          });
+        }
+        continue;
+      }
 
       // 1. Start Time
       const startTimeValues = sheets.map((s) => sheetTimingMap.get(s.channelId)?.get(title)?.startTime ?? null);
@@ -501,6 +554,7 @@ export function RunsheetCompareView({
 
       if (columnsInSegment.length > 0) {
         result.push({
+          key: title,
           title,
           columns: columnsInSegment,
           hasDifferences: segmentDiffers,
@@ -674,19 +728,20 @@ export function RunsheetCompareView({
           ) : (
             segmentRows.map((segment) => (
               <div
-                key={segment.title}
+                key={segment.key}
+                data-section={segment.isSection ? '' : undefined}
                 className={`overflow-hidden rounded-xl border bg-white shadow-sm transition-all ${segment.hasDifferences ? 'border-amber-300 ring-1 ring-amber-200/60' : 'border-slate-200'
                   }`}
               >
                 {/* Segment Header Bar */}
                 <div
-                  className={`flex items-center justify-between px-3 py-1.5 border-b font-bold text-xs ${segment.hasDifferences ? 'bg-amber-100/70 border-amber-200 text-amber-950' : 'bg-slate-800 border-slate-700 text-white'
-                    }`}
+                  className={`flex items-center justify-between px-3 py-1.5 border-b font-bold text-xs ${segment.hasDifferences ? 'bg-amber-100/70 border-amber-200 text-amber-950' : segment.isSection ? 'bg-slate-100 border-slate-300 text-slate-900' : 'bg-slate-800 border-slate-700 text-white'
+                    }${segment.isSection ? ' border-t-2 !border-t-slate-900' : ''}`}
                 >
                   <div className="flex items-center gap-2">
                     <RenderRichCell
                       value={segment.title}
-                      textClass={segment.hasDifferences ? 'text-amber-950 font-bold text-xs sm:text-sm' : 'text-white font-bold text-xs sm:text-sm'}
+                      textClass={segment.hasDifferences ? 'text-amber-950 font-bold text-xs sm:text-sm' : segment.isSection ? 'text-slate-900 font-bold text-sm sm:text-base' : 'text-white font-bold text-xs sm:text-sm'}
                     />
                     {segment.hasDifferences && (
                       <span className="inline-flex items-center gap-1 rounded bg-amber-200/80 px-1.5 py-0.2 text-[10px] font-bold text-amber-900">
@@ -694,11 +749,11 @@ export function RunsheetCompareView({
                       </span>
                     )}
                   </div>
-                  <span className="text-[10px] font-normal opacity-80">{segment.columns.length} cols</span>
+                  <span className="text-[10px] font-normal opacity-80">{segment.isSection ? 'Section' : <>{segment.columns.length} cols</>}</span>
                 </div>
 
                 {/* Service Columns Comparison Table within Segment */}
-                <div className="overflow-x-auto">
+                {segment.columns.length > 0 && <div className="overflow-x-auto">
                   <table className="w-full border-collapse text-xs text-left">
                     <thead>
                       <tr className="border-b border-slate-200 bg-slate-50 text-slate-700 font-semibold text-[11px]">
@@ -727,7 +782,7 @@ export function RunsheetCompareView({
                     <tbody className="divide-y divide-slate-200 bg-white">
                       {segment.columns.map(({ col, values, differs }) => (
                         <tr
-                          key={`${segment.title}::${col.key}`}
+                          key={`${segment.key}::${col.key}`}
                           className={`transition-colors ${differs ? 'bg-amber-50/50 hover:bg-amber-50/80' : 'hover:bg-slate-50/80'
                             }`}
                         >
@@ -740,14 +795,14 @@ export function RunsheetCompareView({
                           {sheets.map((sheet, i) => {
                             const val = values[i];
                             const isMissing = val === null;
-                            const isComputedCol = col.key === 'START_TIME' || col.key === 'DURATION';
+                            const isComputedCol = col.key === 'START_TIME' || col.key === 'DURATION' || col.key === 'SET_TIME';
                             const isEditingThisCell =
                               !isComputedCol &&
                               editingCell?.channelId === sheet.channelId &&
-                              editingCell?.itemTitle === segment.title &&
+                              editingCell?.itemTitle === segment.key &&
                               editingCell?.columnKey === col.key;
                             const isCellDirty =
-                              !isComputedCol && dirtyEdits.get(sheet.channelId)?.get(segment.title)?.has(col.key);
+                              !isComputedCol && dirtyEdits.get(sheet.channelId)?.get(segment.key)?.has(col.key);
 
                             return (
                               <td
@@ -756,7 +811,7 @@ export function RunsheetCompareView({
                                   } ${isCellDirty ? 'bg-pink-50/80 ring-1 ring-pink-300 inset-0' : ''} ${!isMissing && !isComputedCol && !isEditingThisCell ? 'cursor-pointer hover:bg-blue-50/40' : ''}`}
                                 onClick={() => {
                                   if (!readOnly && !isMissing && !isComputedCol && !isEditingThisCell) {
-                                    handleStartEditCell(sheet.channelId, segment.title, col.key, val);
+                                    handleStartEditCell(sheet.channelId, segment.key, col.key, val);
                                   }
                                 }}
                               >
@@ -797,7 +852,7 @@ export function RunsheetCompareView({
                       ))}
                     </tbody>
                   </table>
-                </div>
+                </div>}
               </div>
             ))
           )}
