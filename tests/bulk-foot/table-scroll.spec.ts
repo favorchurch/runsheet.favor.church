@@ -1184,3 +1184,113 @@ test.describe('view buttons (C1)', () => {
     }
   }
 });
+
+/**
+ * Rule C3 of the stamped R7 design (issue 351), kept by amendment A4: under 900 px the view buttons are hidden while a
+ * text cell is open, and are back as soon as it closes. Every way the grid has of closing a text cell at these widths:
+ *
+ *  1. Done on the cell bar (onBarMove).
+ *  2. Escape (onRichKey).
+ *  3. Tab or Shift+Tab into a cell that is not a text cell (onRichKey, go).
+ *  4. Previous or Next on the cell bar onto a title or a duration (onBarMove, open).
+ *  5. A tap on another cell that is not a text cell (onCellClick).
+ *  6. A press anywhere outside the table and the format tools: the header, Key roles, a compare toggle, Show more
+ *     columns (onGridBlur and the focusin listener).
+ *  7. The browser's Back (useCellHistory).
+ *  8. Undo or Redo in the header once the open editor has nothing of its own to step (closeCell, useBulkUndo).
+ *  9. Selecting from inside the table without the keyboard: a finger held on another cell (openMenu), a row's grip
+ *     (useRowDrag) or the song under an activity's name (openSongFor).
+ *
+ * Not closing ways here: Enter adds a line on a touch keyboard (under 900 every device is taken for one), checked
+ * below; leaving the window keeps the cell open. Not a person's action, so not driven: a reload that removes the open
+ * activity or takes away the right to edit (the rows and readOnly effects). The view buttons themselves cannot close
+ * it, being hidden, and this flow draws no Finish editing button.
+ */
+test.describe('view buttons while a text cell is open (C1, exception C3)', () => {
+  test.use({ hasTouch: true });
+
+  /** The first activity's Detail. */
+  const CELL = '[data-cell="0:3"]';
+  const pair = (page: Page) => page.locator('.v3-ws-top .v3-wsbar-lay .v3-wsbar-li');
+
+  async function hidden(page: Page) {
+    await expect(pair(page)).toHaveCount(2);
+    for (const button of await pair(page).all()) await expect(button).toBeHidden();
+  }
+
+  /** Both on screen, with their names whole inside them. */
+  async function shown(page: Page) {
+    await expect(page.getByRole('group', { name: 'View', exact: true }).getByRole('button')).toHaveText(['Cards', 'Table']);
+    for (const button of await pair(page).all()) {
+      await expect(button).toBeInViewport({ ratio: 1 });
+      const whole = await button.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        const name = el.querySelector('span')!.getBoundingClientRect();
+        return name.width > 0 && name.left >= box.left - 0.5 && name.right <= box.right + 0.5 && el.scrollWidth <= el.clientWidth + 0.5;
+      });
+      expect(whole, 'the name shows in full').toBe(true);
+    }
+  }
+
+  async function openText(page: Page, cell: string) {
+    await twice(page, cell);
+    await expect(page.locator(cell + ' .ProseMirror')).toBeFocused({ timeout: 20_000 });
+    await hidden(page);
+  }
+
+  /** The last column of the table, a team's notes. */
+  const lastCell = async (page: Page) => '[data-cell="0:' + ((await page.locator('.v3-bk-grid thead th').count()) - 1) + '"]';
+
+  const WAYS: { name: string; cell?: (page: Page) => Promise<string>; before?: (page: Page) => Promise<void>; close: (page: Page) => Promise<unknown> }[] = [
+    { name: 'Done on the cell bar', close: (page) => page.locator('.v3-cb >> text=Done').tap() },
+    { name: 'Escape', close: (page) => page.keyboard.press('Escape') },
+    { name: 'Tab out of the last column', cell: lastCell, close: (page) => page.keyboard.press('Tab') },
+    { name: 'Previous on the cell bar, onto the duration', close: (page) => page.locator('.v3-cb [aria-label="Previous cell"]').tap() },
+    { name: 'a tap on another cell', close: (page) => page.locator('[data-cell="1:1"]').tap() },
+    { name: 'a tap on the header', close: (page) => page.locator('.v3-ws-top h1').tap() },
+    { name: 'the browser Back', close: (page) => page.goBack() },
+    {
+      name: 'Undo in the header',
+      // A change to take back, made and closed: the editor opened after it has no step of its own.
+      before: async (page) => {
+        await openText(page, CELL);
+        await page.keyboard.type(' x');
+        await page.locator('.v3-cb >> text=Done').tap();
+        await shown(page);
+      },
+      close: (page) => page.locator('.v3-ws-top .v3-wsbar-tools [aria-label="Undo"]').tap(),
+    },
+    {
+      name: 'a finger held on another cell',
+      close: async (page) => {
+        await page.locator('[data-cell="1:3"]').dispatchEvent('pointerdown', { pointerType: 'touch', pointerId: 7, isPrimary: true });
+        await page.locator('.v3-bk-menu').waitFor({ timeout: 5_000 });
+      },
+    },
+    { name: "a row's grip", close: (page) => page.locator('[data-cell="0:0"] .v3-bk-grip').tap() },
+    { name: 'the song under an activity name', close: (page) => page.locator('.v3-bk-grid tbody button.v3-bk-song').first().tap() },
+  ];
+
+  for (const size of [PHONE, TABLET]) {
+    test('hidden while a text cell is open and back however it closes, ' + at(size), async ({ page }) => {
+      await test.step('Enter adds a line and closes nothing', async () => {
+        await open(page, FOLDED, size);
+        await openText(page, CELL);
+        await page.keyboard.press('Enter');
+        await expect(page.locator(CELL)).toHaveAttribute('data-editing', '');
+        await hidden(page);
+      });
+      for (const way of WAYS) {
+        await test.step(way.name, async () => {
+          await open(page, FOLDED, size);
+          await way.before?.(page);
+          const cell = way.cell ? await way.cell(page) : CELL;
+          await openText(page, cell);
+          await way.close(page);
+          await expect(page.locator(cell + ' .ProseMirror'), 'the text cell is closed').toHaveCount(0);
+          await shown(page);
+        });
+      }
+    });
+  }
+});
