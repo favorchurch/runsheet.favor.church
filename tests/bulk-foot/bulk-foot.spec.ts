@@ -149,13 +149,19 @@ async function openSized(page: Page, route: string, width: number, height: numbe
 const zoomOf = (page: Page) => page.evaluate(() => document.querySelector<HTMLTableElement>('.v3-bk-grid')?.style.zoom ?? '');
 
 /**
- * Ctrl+wheel over the frame, one event at a time, until stop(zoom) holds or the zoom stops moving. A positive deltaY
- * zooms out (src/v3/bulk/zoom/zoomModel.ts: wheelScale).
+ * Ctrl+wheel over the table, one event at a time, until stop(zoom) holds or the zoom stops moving. A positive deltaY
+ * zooms out (src/v3/bulk/zoom/zoomModel.ts: wheelScale). Issue 520: the frame starts with the header and Key roles,
+ * which do not zoom, so the pointer goes to the middle of what shows of the table, above the bar.
  */
 async function wheelZoom(page: Page, deltaY: number, stop: (zoom: string) => boolean): Promise<string> {
-  const frame = await page.locator('.v3-bk-wrap').boundingBox();
-  if (!frame) throw new Error('no frame');
-  await page.mouse.move(frame.x + frame.width / 2, frame.y + frame.height / 2);
+  const over = await page.evaluate(() => {
+    const frame = document.querySelector('.v3-bk-wrap')!.getBoundingClientRect();
+    const table = document.querySelector('.v3-bk-grid')!.getBoundingClientRect();
+    const bar = document.querySelector('.v3-bk-foot')!.getBoundingClientRect();
+    return { x: frame.left + frame.width / 2, top: Math.max(frame.top, table.top), bottom: Math.min(frame.bottom, table.bottom, bar.top) };
+  });
+  expect(over.bottom - over.top, 'some of the table shows').toBeGreaterThan(0);
+  await page.mouse.move(over.x, (over.top + over.bottom) / 2);
   await page.keyboard.down('Control');
   let zoom = await zoomOf(page);
   try {
@@ -658,8 +664,18 @@ test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
   }
 });
 
+/**
+ * Issue 520: Key roles show whole above the table. On a phone main capped their body at 46% of the window's height with
+ * a scroll of its own; what shows beyond that cap is above the table now, and is all that moves the rows.
+ */
+const beyondCap = (page: Page) =>
+  page.evaluate(() => {
+    const height = document.querySelector('.v3-kr .v3-ws-disc-b')!.getBoundingClientRect().height;
+    return height - Math.min(height, window.innerHeight * 0.46);
+  });
+
 test.describe('Bulk edit under 900 (issue 502)', () => {
-  test('under 900 the frame, bar, buttons and rows keep the boxes main has (820x1180 and 390x844)', async ({ page }) => {
+  test('under 900 the frame, bar, buttons and rows keep the boxes main has, moved down only by what Key roles show beyond their old cap (820x1180 and 390x844)', async ({ page }) => {
     const sig = (m: Measure) => m.rows.map((r) => [round2(r.top), round2(r.height)]);
     await open(page, EDITOR, 820, 1180);
     const tablet = await measure(page, 'editor 820x1180 top');
@@ -680,14 +696,20 @@ test.describe('Bulk edit under 900 (issue 502)', () => {
 
     await open(page, EDITOR, 390, 844);
     const phone = await measure(page, 'editor 390x844 top');
+    const beyond = await beyondCap(page);
+    expect(beyond, 'Key roles show beyond the cap they had').toBeGreaterThan(0);
     expect(phone.frame).toMatchObject({ top: 0, bottom: 784 });
     expect(phone.bar!.height).toBe(207);
-    expect(phone.bar!.top).toBeCloseTo(1708, 0);
+    expect(phone.bar!.top).toBeCloseTo(1708 + beyond, 0);
     expect(phone.buttons.view!.top).toBeCloseTo(728, 0);
     expect(phone.buttons.view!.bottom).toBeCloseTo(772, 0);
     expect(phone.buttons.aa!.top).toBeCloseTo(728, 0);
     expect(phone.buttons.aa!.bottom).toBeCloseTo(772, 0);
-    expect(sig(phone)).toEqual(MAIN_ROWS_390_TOP);
+    expect(sig(phone)).toHaveLength(MAIN_ROWS_390_TOP.length);
+    sig(phone).forEach(([top, height], row) => {
+      expect(height, `row ${row} height`).toBe(MAIN_ROWS_390_TOP[row][1]);
+      expect(Math.abs(top - (MAIN_ROWS_390_TOP[row][0] + beyond)), `row ${row} top`).toBeLessThanOrEqual(0.02);
+    });
     await scrollToEnd(page);
     const phoneEnd = await measure(page, 'editor 390x844 end');
     expect(phoneEnd.bar!.top).toBeCloseTo(577, 0);
