@@ -131,6 +131,8 @@ describe('isLastLine', () => {
 describe('caretPlace', () => {
   /* The line boxes a node draws, as a range over that node reports them: jsdom has no layout. */
   const lineBoxes = new WeakMap<Node, { top: number; bottom: number; height: number }[]>();
+  /** The line boxes of a text node, each over the characters [from, to): a range over the text reports the lines it touches. */
+  const textLines = new WeakMap<Node, { from: number; to: number; box: { top: number; bottom: number; height: number } }[]>();
   const three = [
     { top: 100, bottom: 120, height: 20 },
     { top: 120, bottom: 140, height: 20 },
@@ -144,6 +146,10 @@ describe('caretPlace', () => {
       configurable: true,
       value(this: Range) {
         if (this.collapsed) return [];
+        if (this.startContainer.nodeType === Node.TEXT_NODE) {
+          const lines = textLines.get(this.startContainer) ?? [];
+          return lines.filter((l) => l.from < this.endOffset && l.to > this.startOffset).map((l) => l.box);
+        }
         const child = this.startContainer.childNodes[this.startOffset];
         return child ? lineBoxes.get(child) ?? [] : [];
       },
@@ -183,6 +189,36 @@ describe('caretPlace', () => {
     const p = editor.querySelector('p')!;
     lineBoxes.set(p.querySelector('span')!, three);
     document.getSelection()!.collapse(p, p.childNodes.length);
+    expect(caretPlace()).toEqual({ line: { top: 140, bottom: 160 }, lastLine: true });
+  });
+
+  /** A focused editor holding a text of three lines: characters 0 to 12 on the first, 13 to 25 on the second, the rest on the third. */
+  function wrappedText(): { text: Text } {
+    const editor = focusedEditor('<p>alpha beta gamma delta epsilon zeta eta</p>');
+    const text = editor.querySelector('p')!.firstChild as Text;
+    textLines.set(text, [
+      { from: 0, to: 13, box: three[0] },
+      { from: 13, to: 26, box: three[1] },
+      { from: 26, to: text.length, box: three[2] },
+    ]);
+    return { text };
+  }
+
+  it('takes the first line of a wrapped text when the caret is at its start, where the collapsed range reports no rect', () => {
+    const { text } = wrappedText();
+    document.getSelection()!.collapse(text, 0);
+    expect(caretPlace()).toEqual({ line: { top: 100, bottom: 120 }, lastLine: false });
+  });
+
+  it('takes the line of the text after the caret when the caret is in the middle of a wrapped text', () => {
+    const { text } = wrappedText();
+    document.getSelection()!.collapse(text, 15);
+    expect(caretPlace()).toEqual({ line: { top: 120, bottom: 140 }, lastLine: false });
+  });
+
+  it('takes the last line of a wrapped text when the caret is at its end', () => {
+    const { text } = wrappedText();
+    document.getSelection()!.collapse(text, text.length);
     expect(caretPlace()).toEqual({ line: { top: 140, bottom: 160 }, lastLine: true });
   });
 });

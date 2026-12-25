@@ -45,6 +45,19 @@ function positionBox(node: Node, offset: number): Span | null {
     const r = rects[rects.length - 1];
     return { top: r.top, bottom: r.bottom };
   }
+  if (node.nodeType === Node.TEXT_NODE) {
+    // A collapsed range in text can report no rects: take the text after the position, else the text before it.
+    const after = document.createRange();
+    after.setStart(node, offset);
+    after.setEnd(node, node.textContent!.length);
+    const first = Array.from(after.getClientRects()).find((r) => r.height > 0);
+    if (first) return { top: first.top, bottom: first.bottom };
+    const before = document.createRange();
+    before.setStart(node, 0);
+    before.setEnd(node, offset);
+    const last = Array.from(before.getClientRects()).filter((r) => r.height > 0).pop();
+    return last ? { top: last.top, bottom: last.bottom } : null;
+  }
   const child = node.childNodes[offset] ?? node.childNodes[offset - 1];
   if (!child) return null;
   const around = document.createRange();
