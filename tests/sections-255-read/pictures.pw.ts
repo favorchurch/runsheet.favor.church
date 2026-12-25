@@ -65,6 +65,8 @@ for (const id of ids) {
       test.skip(!phase || browserName !== 'chromium', 'Pictures are taken on request, in Chromium');
       await page.setViewportSize({ width, height });
       await page.goto(`/dev/v3/${id}`);
+      // The dev server's own badge floats over the page and would cover a row.
+      await page.addStyleTag({ content: 'nextjs-portal { display: none !important; }' });
       const ready = id.includes('pdf') ? page.getByTestId('pdf-page').first() : page.getByTestId('classic-fixture');
       await expect(ready).toBeVisible();
       await page.evaluate(() => document.fonts.ready);
