@@ -1,0 +1,101 @@
+import { expect, test, type Page } from 'playwright/test';
+import { STORAGE_KEY_VIEW_MODE } from '../../src/lib/userPreferences';
+
+/** Runsheet 255: Classic and the PDF in a real browser. */
+
+const WIDTHS = [
+  [360, 780],
+  [390, 844],
+  [820, 1180],
+  [1440, 900],
+] as const;
+
+async function open(page: Page, id: string, view?: 'grid' | 'cards') {
+  if (view) await page.addInitScript(([key, value]) => window.localStorage.setItem(key, value), [STORAGE_KEY_VIEW_MODE, view]);
+  await page.goto(`/dev/v3/${id}`);
+}
+
+/**
+ * The page does not scroll sideways, and nothing reaches past it except inside an area that scrolls on
+ * its own (the table's). Both are measured: a clipping ancestor would hide one from scrollWidth.
+ */
+async function expectNoSidewaysScroll(page: Page) {
+  const found = await page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const scrolls = (element: Element) => {
+      for (let parent = element.parentElement; parent && parent !== document.body; parent = parent.parentElement) {
+        if (['auto', 'scroll'].includes(getComputedStyle(parent).overflowX)) return true;
+      }
+      return false;
+    };
+    const past = Array.from(document.body.querySelectorAll('*')).filter((element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 1 && box.height > 1 && (box.right > width + 1 || box.left < -1) && !scrolls(element);
+    });
+    return {
+      scroll: Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - width,
+      past: past.slice(0, 5).map((element) => `${element.tagName} ${String(element.getAttribute('class')).slice(0, 80)}`),
+    };
+  });
+  expect(found.past).toEqual([]);
+  expect(found.scroll).toBeLessThanOrEqual(0);
+}
+
+for (const id of ['S255-classic', 'S255-classic-plain']) {
+  for (const [width, height] of WIDTHS) {
+    for (const view of ['grid', 'cards'] as const) {
+      test(`${id} ${view} at ${width} does not scroll sideways`, async ({ page }) => {
+        await page.setViewportSize({ width, height });
+        await open(page, id, view);
+        const rows = view === 'grid' ? page.getByTestId('table-overflow-container') : page.locator('[id^="card_item_"]').first();
+        await expect(rows).toBeVisible();
+        await expectNoSidewaysScroll(page);
+      });
+    }
+  }
+}
+
+test('S255-classic table: headings have a set time and no start, and the end and total are the walk\'s', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page, 'S255-classic', 'grid');
+  const headings = page.locator('tbody tr[data-section]');
+  await expect(headings).toHaveCount(5);
+  await expect(headings.getByTestId('section-set-time')).toHaveText(['', 'Ends 9:15 AM', '', '20 min', '']);
+  await expect(headings.getByTestId('sticky-time-cell')).toHaveText(['', '', '', '', '']);
+  // A heading is a row of its own height, not a part of the row above.
+  for (const box of await headings.evaluateAll((rows) => rows.map((row) => row.getBoundingClientRect().height))) {
+    expect(box).toBeGreaterThan(20);
+  }
+  await expect(page.locator('tfoot')).toContainText('Total Duration:');
+});
+
+test('S255-classic cards at 390: a heading card has a set time and no start, and its editor no duration field', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await open(page, 'S255-classic');
+  const headings = page.locator('[id^="card_item_"][data-section]');
+  await expect(headings).toHaveCount(5);
+  await expect(headings.nth(1).getByTestId('section-set-time')).toHaveText('Ends 9:15 AM');
+  await headings.nth(1).locator('h4').click();
+  await expect(page.getByText('Section heading · Ends 9:15 AM')).toBeVisible();
+  await expect(page.getByText('Segment Duration (HH:MM:SS)')).toHaveCount(0);
+  await expectNoSidewaysScroll(page);
+});
+
+for (const [id, exports] of [
+  ['S255-pdf', 3],
+  ['S255-pdf-plain', 2],
+] as const) {
+  for (const [width, height] of WIDTHS) {
+    test(`${id} at ${width} draws every export's pages`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await open(page, id);
+      await expect(page.locator('section')).toHaveCount(exports);
+      const pages = page.getByTestId('pdf-page');
+      await expect(pages.first()).toBeVisible();
+      for (const size of await pages.evaluateAll((images) => images.map((image) => (image as HTMLImageElement).naturalWidth))) {
+        expect(size).toBeGreaterThan(1000);
+      }
+      await expectNoSidewaysScroll(page);
+    });
+  }
+}
