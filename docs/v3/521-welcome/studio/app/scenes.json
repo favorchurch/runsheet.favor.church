@@ -1,0 +1,66 @@
+{
+ "The welcome": [
+  [
+   "Home, first visit on this device (nothing saved)",
+   "fx=home-day&seen=0&look=none&size=none"
+  ],
+  [
+   "Home, someone who already uses Classic at 125%",
+   "fx=home-day&seen=0&look=classic&size=2"
+  ],
+  [
+   "Services list, first visit",
+   "fx=D04&seen=0&look=none&size=none"
+  ],
+  [
+   "Roster, first visit",
+   "fx=D03&seen=0&look=none&size=none"
+  ],
+  [
+   "Home, smallest text saved",
+   "fx=home-day&seen=0&look=none&size=-3"
+  ],
+  [
+   "Home, largest text saved",
+   "fx=home-day&seen=0&look=none&size=3"
+  ]
+ ],
+ "When it waits": [
+  [
+   "First page is a live runsheet: no welcome",
+   "state=timeline-live&seen=0&look=none&size=none"
+  ],
+  [
+   "A viewer opens a shared runsheet link before the service: no welcome",
+   "state=timeline-viewer&seen=0&look=none&size=none"
+  ],
+  [
+   "Table view, first visit: no welcome",
+   "state=table&seen=0&look=none&size=none"
+  ],
+  [
+   "Home while a service is running: no welcome",
+   "fx=home-day-live&live=1&seen=0&look=none&size=none"
+  ],
+  [
+   "Home, already seen: no welcome",
+   "fx=home-day&seen=1"
+  ]
+ ],
+ "Green is now Rosemary": [
+  [
+   "Aa sheet on the Timeline",
+   "state=timeline&aa=open&seen=1&look=green"
+  ],
+  [
+   "Aa sheet on the Table",
+   "state=table&aa=open&seen=1&look=green"
+  ]
+ ],
+ "Alternative B: no Done button": [
+  [
+   "Home, first visit",
+   "fx=home-day&seen=0&look=none&size=none&v=b"
+  ]
+ ]
+}
