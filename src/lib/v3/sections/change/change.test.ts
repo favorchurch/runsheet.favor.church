@@ -65,14 +65,16 @@ describe('endsTooEarly', () => {
     { id: 2, durationMinutes: 0, section },
   ];
 
-  it.each([
+  const cases: Array<[PlanActivity['section'], number | null]> = [
     [{ kind: 'end', minutes: 59 }, 2],
     [{ kind: 'end', minutes: 60 }, 2],
     [{ kind: 'end', minutes: 61 }, null],
     [{ kind: 'length', minutes: 0 }, 2],
     [{ kind: 'length', minutes: 1 }, null],
     [{ kind: 'none' }, null],
-  ] as const)('%o', (section, bad) => {
+  ];
+
+  it.each(cases)('%o', (section, bad) => {
     expect(endsTooEarly(rows(section), new Set([2]))).toBe(bad);
   });
 

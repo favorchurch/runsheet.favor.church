@@ -9,6 +9,8 @@ jest.mock('next/cache', () => jest.requireActual<any>('@/server-actions/v3/plan/
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('@/server-actions/v3/plan/__fixtures__/fakeRock').rockFetchMock);
 jest.mock('@/server-actions/internal/rockGrowSchedules', () => ({ fetchGrowSchedules: jest.fn(async () => []) }));
 
+import type { PlanActivity } from '@/lib/v3/plan/types';
+import { pairActivities } from '../fieldModel';
 import { applyCopyRows, previewCopyRows } from '../server/copyRows';
 
 const originalEnv = { ...process.env };
@@ -107,6 +109,56 @@ describe('Copy rows with a section', () => {
     expect(await copy(['4:DURATION', '4:SECTION'], [4])).toEqual({ added: 0, updated: 1, failures: [] });
     expect(fakeRock.value(102, 'SECTION') ?? '').toBe('');
     expect(fakeRock.value(102, 'DURATION')).toBe('7');
+  });
+
+  it('makes a lineage-matched activity a heading only once that is ticked', async () => {
+    seed((row) => row(102, 1, 'Fast Songs', '18', { SIBLINGKEY: 'k' }));
+    fakeRock.setValue(2, 'SIBLINGKEY', 'k');
+
+    const [row] = (await preview()).rows;
+
+    expect(row.updates.map((update) => [update.id, update.conflict])).toEqual([['2:DURATION', true], ['2:SECTION', true]]);
+    expect(await copy()).toMatchObject({ updated: 0 });
+    expect(fakeRock.value(102, 'SECTION')).toBeUndefined();
+    expect(await copy(['2:DURATION', '2:SECTION'])).toEqual({ added: 0, updated: 1, failures: [] });
+    expect([fakeRock.value(102, 'SECTION'), fakeRock.value(102, 'DURATION')]).toEqual(['end:75', '0']);
+  });
+
+  it('updates the heading where an activity has the same title', async () => {
+    seed((row) => {
+      row(101, 1, 'Fast Songs', '7');
+      row(102, 2, 'Fast Songs', '0', { SECTION: 'length:30' });
+    });
+
+    expect(await copy(['2:SECTION'])).toEqual({ added: 0, updated: 1, failures: [] });
+    expect(fakeRock.value(102, 'SECTION')).toBe('end:75');
+  });
+
+  it('adds a heading beside an activity of the same title when this service has both', async () => {
+    seed((row) => row(101, 1, 'Fast Songs', '7'));
+    add(NINE, 4, 4, 'Fast Songs', '7');
+
+    expect(await copy()).toEqual({ added: 1, updated: 0, failures: [] });
+    expect(elevenTitles()).toEqual(['Fast Songs', 'Fast Songs']);
+  });
+
+  it('says section time is unavailable for a service without the field that has the activity', async () => {
+    seed((row) => row(101, 1, 'Fast Songs', '18'));
+    fakeRock.get = async (url, params) => {
+      const found = await originals.get(url, params);
+      return url === '/Attributes' && String(params?.$filter).includes(`'${ELEVEN}'`) ? found.filter((a: { Key: string }) => a.Key !== 'SECTION') : found;
+    };
+
+    expect((await preview()).rows[0].notes).toEqual(["Section time isn't available in this service."]);
+  });
+
+  it('pairs compared activities by kind as well as title', () => {
+    const activity = (id: number, heading: boolean) =>
+      ({ id, title: 'Songs', titleText: 'Songs', ...(heading ? { section: { kind: 'none' } } : {}) }) as PlanActivity;
+
+    const pairs = pairActivities([activity(1, true), activity(2, false)], [activity(3, false), activity(4, true)]);
+
+    expect(pairs.map((pair) => [pair.here?.id, pair.there?.id])).toEqual([[1, 4], [2, 3]]);
   });
 
   it('pairs a heading and an activity of the same title each with its own', async () => {

@@ -115,6 +115,37 @@ describe('Apply with a section change', () => {
     expect(fakeRock.value(102, 'DURATION')).toBe('18');
   });
 
+  it('keeps the minutes when the convert comes after them in the list and is refused', async () => {
+    fakeRock.setValue(101, 'DURATION', '90');
+
+    expect((await apply([CONVERT[1], CONVERT[0]])).map((o) => o.status)).toEqual(['left', 'left']);
+    expect(fakeRock.value(102, 'DURATION')).toBe('18');
+  });
+
+  it('keeps the minutes when the Section time row is not ticked', async () => {
+    const selected = selectionOf(await read()).filter((selection) => selection.id === '2:DURATION');
+
+    expect(await apply(CONVERT, selected)).toEqual([{ id: '2:DURATION', status: 'left', reason: 'Not applied, because this did not become a section in 11AM.' }]);
+    expect(fakeRock.value(102, 'DURATION')).toBe('18');
+  });
+
+  it('keeps the minutes in a service that cannot take a section', async () => {
+    fakeRock.get = async (url, params) => {
+      const found = await originals.get(url, params);
+      return url === '/Attributes' && String(params?.$filter).includes(`'${ELEVEN}'`) ? found.filter((a: { Key: string }) => a.Key !== 'SECTION') : found;
+    };
+
+    expect((await apply()).map((o) => [o.id, o.status])).toEqual([['2:DURATION', 'left']]);
+    expect(fakeRock.value(102, 'DURATION')).toBe('18');
+  });
+
+  it('checks a set end against the minutes applied with it', async () => {
+    fakeRock.setValue(101, 'DURATION', '90');
+    const changes: ApplyChange[] = [...CONVERT, { id: '1:DURATION', kind: 'field', itemId: 1, field: 'DURATION', before: '90', after: '60' }];
+
+    expect((await apply(changes)).map((o) => o.status)).toEqual(['saved', 'saved', 'saved']);
+  });
+
   it('pairs a heading only with a heading of the same title', async () => {
     fakeRock.setValue(102, 'SECTION', 'length:30');
     add(ELEVEN, 103, 3, 'Fast Songs', '7');

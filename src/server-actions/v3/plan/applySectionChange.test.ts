@@ -23,7 +23,9 @@ import { v3GetChangeLog } from '@/server-actions/v3/store/changeLog';
 import { groupVersions, planRestore } from '@/v3/history/model';
 import { addActivity, deleteActivity, restoreActivity } from './activities';
 import { getServicePlan } from './getServicePlan';
-import { applySectionChange } from './applySectionChange';
+import { applySectionChange } from './index';
+import { acquireFieldLock } from '@/lib/v3/fieldLock';
+import { v3RecordChanges } from '@/server-actions/v3/store/changeLog';
 import { saveField } from './saveField';
 
 const mockSession = jest.mocked(getRockSession);
@@ -100,14 +102,23 @@ const convert = (): SectionChange => ({
   insert: { beforeItemId: 5, title: '<p>After Fast Songs</p>', section: { kind: 'none' } },
 });
 
-/** Fails the writes for which `fails` is true, counted from 1 across post, patch and delete. */
-function failWrites(fails: (nth: number) => boolean) {
+/** Each row's place in Rock. */
+const orders = () => fakeRock.channelItems(MNL_CHANNEL).map((item) => [item.Id, item.Order]);
+
+/**
+ * Fails the writes for which `fails` is true, counted from 1 across post, patch and delete. With
+ * `lands` Rock makes the change and only the answer is lost.
+ */
+function failWrites(fails: (nth: number) => boolean, lands = false) {
   let count = 0;
   for (const method of ['post', 'patch', 'del'] as const) {
     const original = originalWrites[method] as (url: string, body?: unknown) => Promise<unknown>;
     fakeRock[method] = (async (url: string, body?: unknown) => {
-      if (fails(++count)) throw new Error('Rock API error: 500');
-      return original(url, body);
+      const failing = fails(++count);
+      if (failing && !lands) throw new Error('Rock API error: 500');
+      const answer = await original(url, body);
+      if (failing) throw new Error('Rock API error: 500');
+      return answer;
     }) as never;
   }
   return () => count;
@@ -403,6 +414,100 @@ describe('version history of a section change', () => {
   });
 });
 
+describe('requests that meet', () => {
+  it.each([['DURATION', 4], ['SECTION', 2]])('writes nothing while the %s cell of a row is being saved', async (key, itemId) => {
+    const release = await acquireFieldLock(MNL_CHANNEL, itemId, key);
+
+    expect(await send(convert())).toMatchObject({ status: 'failed', error: 'This field is being saved. Please try again.' });
+    expect(fakeRock.dataWrites()).toEqual([]);
+    await release!();
+  });
+
+  it('does not remove a section while one of its cells is being saved', async () => {
+    const { insertedItemId } = saved(await send({ fields: [], insert: { beforeItemId: null, title: '<p>Close</p>', section: { kind: 'none' } } }));
+    const release = await acquireFieldLock(MNL_CHANNEL, insertedItemId!, 'DESCRIPTION');
+
+    expect(await send({ fields: [], remove: { itemId: insertedItemId! } })).toMatchObject({ status: 'failed' });
+    expect(titles()).toContain('Close');
+    await release!();
+  });
+
+  it('adds one heading when a request is sent twice at once', async () => {
+    const store = configureStore();
+    const add: SectionChange = { fields: [], insert: { beforeItemId: 2, title: '<p>Worship</p>', section: { kind: 'none' } } };
+
+    await Promise.all([send(add, 'twice'), send(add, 'twice')]);
+
+    expect(titles().filter((title) => title === 'Worship')).toHaveLength(1);
+    expect(store.appended).toHaveLength(1);
+  });
+
+  it('refuses a second convert made from the same old values, and adds no second heading', async () => {
+    configureStore();
+    saved(await send(convert()));
+    const writes = fakeRock.dataWrites().length;
+
+    expect(await send(convert())).toMatchObject({ status: 'conflict', itemId: 2, field: 'SECTION', theirs: 'end:75' });
+    expect(fakeRock.dataWrites()).toHaveLength(writes);
+    expect(titles().filter((title) => title === 'After Fast Songs')).toHaveLength(1);
+  });
+
+  it('records the whole change when an earlier send died before its version', async () => {
+    const store = configureStore();
+    fakeRock.setValue(2, 'SECTION', 'end:75');
+    fakeRock.setValue(2, 'DURATION', '0');
+
+    saved(await send(convert(), 'same-key'));
+
+    const entries = store.appended[0].p_entries;
+    expect(entries.map((entry: any) => entry.summary)).toContain('Converted "Fast Songs" to a section, ends 9:15 AM');
+    expect(entries.filter((entry: any) => (entry.field_key ?? entry.fieldKey) === 'DURATION')).toHaveLength(3);
+  });
+
+  it('puts an old set time back by Undo after the rows above have grown past it', async () => {
+    configureStore();
+    saved(await send(convert()));
+    const changed = saved(await send({ fields: [field(2, 'SECTION', 'end:75', 'length:20')] }));
+    fakeRock.setValue(1, 'DURATION', '90');
+
+    saved(await send(changed.inverse!));
+
+    expect(fakeRock.value(2, 'SECTION')).toBe('end:75');
+    // Choosing it again from here is not an Undo.
+    expect(await send({ fields: [field(2, 'SECTION', 'end:75', 'end:80')] })).toMatchObject({ status: 'failed', reason: 'rejected' });
+  });
+});
+
+describe('adding a section at a place', () => {
+  it.each([
+    ['at the top', null, 0],
+    ['at the end with no anchor', undefined, 5],
+    ['at the end when the anchor is gone', 999, 5],
+  ])('goes %s', async (_name, afterItemId, index) => {
+    await addActivity({ channelId: MNL_CHANNEL, afterItemId, title: '<p>Here</p>', section: { kind: 'none' } });
+
+    expect(titles().indexOf('Here')).toBe(index);
+  });
+});
+
+describe('other history entries of a section', () => {
+  it('words a change the classic editor records, and a delete and Undo', async () => {
+    const store = configureStore();
+    fakeRock.setValue(2, 'SECTION', 'end:75');
+
+    expect(await v3RecordChanges({ channelId: MNL_CHANNEL, entries: [{ itemId: 2, fieldKey: 'SECTION', afterValue: 'end:75' }] })).toMatchObject({ success: true });
+    const deleted = await deleteActivity({ channelId: MNL_CHANNEL, itemId: 2 });
+    if (deleted.status !== 'saved') throw new Error(deleted.error);
+    await restoreActivity({ channelId: MNL_CHANNEL, snapshot: deleted.restore });
+
+    expect(store.appended.map((body) => body.p_entries[0].summary)).toEqual([
+      'Converted "Fast Songs" to a section, ends 9:15 AM',
+      'Deleted section "Fast Songs"',
+      'Restored section "Fast Songs"',
+    ]);
+  });
+});
+
 describe('when Rock fails part way', () => {
   async function writesOf(change: () => Promise<SectionChange>) {
     const built = await change();
@@ -411,13 +516,17 @@ describe('when Rock fails part way', () => {
     return count();
   }
 
-  it.each([
+  const flows: Array<[string, () => Promise<SectionChange>]> = [
     ['a convert with its next heading', async () => convert()],
-    [
-      'its inverse, which removes the heading',
-      async () => saved(await send(convert())).inverse!,
-    ],
-  ])('puts back what was written, whichever write of %s fails', async (_name, change) => {
+    ['its inverse, which removes the heading', async () => saved(await send(convert())).inverse!],
+  ];
+
+  const modes: Array<[string, string, () => Promise<SectionChange>, boolean]> = flows.flatMap(([name, change]) => [
+    [name, 'fails', change, false],
+    [name, 'lands unanswered', change, true],
+  ]);
+
+  it.each(modes)('puts back what was written, whichever write of %s %s', async (_name, _how, change, lands) => {
     const total = await writesOf(change);
     expect(total).toBeGreaterThan(4);
 
@@ -426,19 +535,62 @@ describe('when Rock fails part way', () => {
       seed();
       const built = await change();
       const before = sheet();
-      failWrites((nth) => nth === failing);
+      const places = orders();
+      failWrites((nth) => nth === failing, lands);
 
       const result = await send(built);
 
       if (result.status === 'saved') {
-        // Only the done mark of a new heading may fail on a change that is otherwise whole.
+        // Only a write whose outcome can be read back may leave the change whole.
         expect(sheet()).not.toEqual(before);
-        expect(fakeRock.channelItems(MNL_CHANNEL).some((item) => item.ForeignKey?.startsWith('v3pend:'))).toBe(true);
+        expect(titles().filter((title) => title === 'After Fast Songs').length).toBeLessThanOrEqual(1);
       } else {
         expect({ failing, result }).toEqual({ failing, result: { status: 'failed', reason: 'rock-error', error: 'Could not save these changes to Rock. Nothing was changed.' } });
-        expect({ failing, sheet: sheet() }).toEqual({ failing, sheet: before });
+        expect({ failing, sheet: sheet(), places: orders() }).toEqual({ failing, sheet: before, places });
       }
     }
+  });
+
+  it('says a new heading may remain when it cannot be taken out', async () => {
+    let made = false;
+    fakeRock.post = (async (url: string, body?: unknown) => {
+      const answer = await originalWrites.post(url, body);
+      if (url === '/ContentChannelItems') made = true;
+      return answer;
+    }) as never;
+    fakeRock.del = (async () => {
+      throw new Error('Rock API error: 500');
+    }) as never;
+    fakeRock.patch = (async (url: string, body?: unknown) => {
+      if (made) throw new Error('Rock API error: 500');
+      return originalWrites.patch(url, body);
+    }) as never;
+
+    const result = await send(convert());
+
+    expect((result as { error: string }).error).toContain('A new section “After Fast Songs” may remain');
+  });
+
+  it('records what stays when the removal cannot be confirmed', async () => {
+    const store = configureStore();
+    const made = saved(await send(convert()));
+    const originalGet = fakeRock.get;
+    let deleting = false;
+    fakeRock.del = (async () => {
+      deleting = true;
+      throw new Error('Rock API error: 500');
+    }) as never;
+    fakeRock.get = async (url, params) => {
+      if (deleting) throw new Error('Rock API error: 500');
+      return originalGet(url, params);
+    };
+
+    const result = await send(made.inverse!);
+    fakeRock.get = originalGet;
+
+    expect((result as { error: string }).error).toBe('It could not be confirmed that “After Fast Songs” was removed. The other changes were saved. Reload the runsheet and check.');
+    expect(store.appended).toHaveLength(2);
+    expect(store.appended[1].p_entries.map((entry: any) => entry.after_value ?? entry.afterValue)).toEqual(['', '18', '0', '0']);
   });
 
   it('says what remains when the putting back fails too', async () => {

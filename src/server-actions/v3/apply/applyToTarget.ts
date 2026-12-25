@@ -316,18 +316,23 @@ export async function applyToTarget(input: ApplyToTargetInput): Promise<ApplyToT
       startMinutes: target.startMinutes,
       ensurePoint: () => (point ??= recordApplyPoint(pair.ctx, sourceTime, snapshot, deletable.map((item) => item.activity))),
     };
-    // Converts go first: a heading that was refused must keep its minutes.
-    const fields = ready.filter((item) => item.change.kind === 'field').sort((a, b) => Number(isConvert(b.change)) - Number(isConvert(a.change)));
-    const notConverted = (itemId: number) => selected.some((selection, index) => {
+    const converting = new Set(changes.filter(isConvert).map((change) => change.itemId));
+    const headingMinutes = (change: ApplyChange) => isHeadingDuration(change) && converting.has(change.itemId);
+    /** Other minutes first, so a set end is checked against the times it will have; a heading's own 0 last. */
+    const rank = (change: ApplyChange) =>
+      change.kind === 'field' && canonicalFieldKey(change.field) === SECTION_FIELD_KEY ? 1 : headingMinutes(change) ? 2 : 0;
+    const fields = ready.filter((item) => item.change.kind === 'field').sort((a, b) => rank(a.change) - rank(b.change));
+    const became = (itemId: number) => selected.some((selection, index) => {
       const change = byId.get(selection.id)!;
-      return change.itemId === itemId && isConvert(change) && results[index]?.status === 'left';
+      return change.itemId === itemId && isConvert(change) && (results[index]?.status === 'saved' || results[index]?.status === 'same');
     });
     // Deletes go first; a row being deleted takes no field writes, which would change what was read.
     for (const { index, change, selection, activity } of [...deletable, ...fields]) {
       try {
         if (change.kind === 'delete') results[index] = await deleteUnchanged(run, selection, activity);
         else if (deleted.has(change.itemId)) results[index] = left('This activity is being deleted, so it was not edited.');
-        else if (isHeadingDuration(change) && notConverted(change.itemId)) results[index] = left(`Not applied, because this did not become a section in ${time}.`);
+        // An activity that did not become a heading, refused or not ticked, keeps its minutes.
+        else if (headingMinutes(change) && !activity.section && !became(change.itemId)) results[index] = left(`Not applied, because this did not become a section in ${time}.`);
         else results[index] = await writeField(run, change, selection, activity);
       } catch (error) {
         log.warn('Applying a change failed:', reasonOf(error));

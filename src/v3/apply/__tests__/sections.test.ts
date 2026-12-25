@@ -26,6 +26,9 @@ const answer = (input: ApplySectionChangeInput, insertedItemId: number | null): 
   history: { recorded: true },
 });
 
+/** The inverse of a removal: the heading that was taken out. */
+const removed = { fields: [], insert: { beforeItemId: null, title: 'After', section: { kind: 'none' as const } } };
+
 const convert: ApplySectionChangeInput = {
   channelId: plan.channelId,
   requestKey: 'k',
@@ -50,9 +53,23 @@ describe('the Apply list and a section change', () => {
     expect(apply.fieldName('SECTION', 'section')).toBe('Section time');
     expect(apply.show('section', 'end:75')).not.toContain('end:');
 
-    const undo = { ...convert, insert: undefined, fields: convert.fields.map((f) => ({ ...f, baseValue: f.value, value: f.baseValue ?? '' })) };
-    await apply.wrapSectionChange(async (input) => answer(input, null))(undo);
+    const undo = { ...convert, insert: undefined, remove: { itemId: 999 }, fields: convert.fields.map((f) => ({ ...f, baseValue: f.value, value: f.baseValue ?? '' })) };
+    await apply.wrapSectionChange(async (input) => ({ ...answer(input, null), inverse: removed }) as ApplySectionChangeResult)(undo);
     expect(apply.getSnapshot().rows).toEqual([]);
+    expect(apply.getSnapshot().added).toBe(0);
+  });
+
+  it('lists a heading it removes, that was there before this visit, as a delete of a section', async () => {
+    const apply = controller();
+
+    await apply.wrapSectionChange(async (input) => ({ ...answer(input, null), inverse: removed }) as ApplySectionChangeResult)({
+      channelId: plan.channelId,
+      requestKey: 'r',
+      fields: [],
+      remove: { itemId: ACT.sermon },
+    });
+
+    expect(apply.getSnapshot().rows).toEqual([expect.objectContaining({ key: `${ACT.sermon}:`, kind: 'delete', section: true, title: 'After' })]);
   });
 
   it('lists nothing for a change that was not saved', async () => {

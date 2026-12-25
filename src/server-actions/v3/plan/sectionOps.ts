@@ -120,6 +120,8 @@ interface Plan {
   halfMade: RockItem | null;
   /** The heading to take out, unless it is gone already. */
   removing: RockItem | null;
+  /** Fields Rock already holds the new value of, with no version recording it: an earlier send died. */
+  unrecorded: Pending[];
 }
 
 /** Reads Rock once under the locks and checks everything before anything is written. */
@@ -135,17 +137,18 @@ async function check(
   const halfMade = input.insert ? (rows.find((row) => row.ForeignKey === pendingMarker(marker)) ?? null) : null;
 
   const pending: Pending[] = [];
+  /** The base is out of date but Rock already holds the new value. */
+  const landed: Pending[] = [];
   for (const change of input.fields) {
     const row = byId.get(change.itemId);
     if (!row) return missingItem(ctx, change.itemId);
     const kind = kindOf(change.field);
     const stored = storedValue(row, kind, change.field);
-    if (fieldValuesEqual(kind, stored.display, change.value)) continue;
-    if (!fieldValuesEqual(kind, stored.display, change.baseValue)) {
-      const conflict = await fieldConflict(ctx, row.Id, kind, change.field, stored);
-      return conflict as Extract<SaveFieldResult, { status: 'conflict' }>;
-    }
-    pending.push({ change, kind, row });
+    const stale = !fieldValuesEqual(kind, stored.display, change.baseValue);
+    if (fieldValuesEqual(kind, stored.display, change.value)) {
+      if (stale) landed.push({ change, kind, row });
+    } else if (stale) return conflictOn(ctx, { change, kind, row });
+    else pending.push({ change, kind, row });
   }
 
   let removing: RockItem | null = null;
@@ -164,12 +167,50 @@ async function check(
   const { insert } = input;
   if (insert && !inserted && insert.beforeItemId !== null && !byId.has(insert.beforeItemId)) return missingItem(ctx, insert.beforeItemId);
 
-  const plan: Plan = { rows, pending, inserted, halfMade, removing };
-  return tooEarly(plan, insert) ?? plan;
+  const workLeft = pending.length > 0 || Boolean(insert && !inserted) || removing !== null;
+  const unrecorded: Pending[] = [];
+  for (const item of landed) {
+    const entry = await latestFieldEntry(ctx.channelId, item.row.Id, item.change.field);
+    if (!entry || !fieldValuesEqual(item.kind, entry.afterValue, item.change.value)) unrecorded.push(item);
+    // A version already holds it, and this is not that request sent again: another one saved it first.
+    else if (workLeft && !inserted && !halfMade) return conflictOn(ctx, item);
+  }
+
+  const plan: Plan = { rows, pending, inserted, halfMade, removing, unrecorded };
+  return tooEarly(plan, insert, await putBacks(ctx, pending)) ?? plan;
+}
+
+async function conflictOn(ctx: PlanWriteContext, { change, kind, row }: Pending): Promise<Extract<SaveFieldResult, { status: 'conflict' }>> {
+  const conflict = await fieldConflict(ctx, row.Id, kind, change.field, storedValue(row, kind, change.field));
+  return conflict as Extract<SaveFieldResult, { status: 'conflict' }>;
+}
+
+/**
+ * The rows whose set time goes back to what this person's own last change replaced, as Undo does. What
+ * was there is put back even where rows above have since grown past it.
+ */
+async function putBacks(ctx: PlanWriteContext, pending: readonly Pending[]): Promise<Set<number>> {
+  const ids = new Set<number>();
+  for (const { change, kind, row } of pending) {
+    if (kind !== 'section' || !change.value) continue;
+    const entry = await latestFieldEntry(ctx.channelId, row.Id, change.field);
+    if (
+      entry?.actorPersonId === ctx.actor.personId &&
+      fieldValuesEqual(kind, entry.beforeValue, change.value) &&
+      fieldValuesEqual(kind, entry.afterValue, storedRaw(row, change.field))
+    ) {
+      ids.add(row.Id);
+    }
+  }
+  return ids;
 }
 
 /** Judged on the runsheet as this change leaves it, for the headings it sets a time on. */
-function tooEarly({ rows, pending, inserted, halfMade, removing }: Plan, insert: SectionInsert | undefined): PlanActionFailure | null {
+function tooEarly(
+  { rows, pending, inserted, halfMade, removing }: Plan,
+  insert: SectionInsert | undefined,
+  exempt: ReadonlySet<number>,
+): PlanActionFailure | null {
   const sections = new Map(pending.filter((p) => p.kind === 'section').map((p) => [p.row.Id, parseSection(p.change.value)]));
   const durations = new Map(pending.filter((p) => p.kind === 'duration').map((p) => [p.row.Id, Number(p.change.value) || 0]));
   const planned = timingRows(rows)
@@ -179,7 +220,7 @@ function tooEarly({ rows, pending, inserted, halfMade, removing }: Plan, insert:
       durationMinutes: durations.get(row.id) ?? row.durationMinutes,
       section: sections.has(row.id) ? sections.get(row.id) : row.section,
     }));
-  const set = new Set(sections.keys());
+  const set = new Set([...sections.keys()].filter((id) => !exempt.has(id)));
   if (insert && !inserted) {
     const at = planned.findIndex((row) => row.id === insert.beforeItemId);
     planned.splice(at < 0 ? planned.length : at, 0, { id: 0, durationMinutes: 0, section: insert.section });
@@ -309,7 +350,7 @@ async function putBack(
   locks: ReadonlyMap<string, FieldLock>,
   problem: Problem,
 ): Promise<ApplySectionChangeResult> {
-  const remains: string[] = [];
+  const remains: string[] = plan.unrecorded.map((pending) => `${fieldName(pending)} still holds the new value from an earlier attempt.`);
   if (insertTried && input.insert && !(await takeOutInsert(ctx, plan, input.insert, marker))) {
     remains.push(`A new section “${htmlToPlainText(input.insert.title)}” may remain, or rows may be out of order.`);
   }
@@ -358,10 +399,14 @@ async function record(
   written: readonly Written[],
   insertedItemId: number | null,
 ): Promise<PlanHistoryOutcome> {
-  const entries: V3ChangeEntryInput[] = written.map(({ pending: { change, row }, attempt }) => ({
+  const saved = [
+    ...plan.unrecorded.map((pending) => ({ pending, before: pending.change.baseValue ?? '' })),
+    ...written.map(({ pending, attempt }) => ({ pending, before: attempt.before.value })),
+  ];
+  const entries: V3ChangeEntryInput[] = saved.map(({ pending: { change, row }, before }) => ({
     itemId: row.Id,
     fieldKey: change.field,
-    beforeValue: attempt.before.value,
+    beforeValue: before,
     afterValue: change.value,
     itemLabel: htmlToPlainText(itemTitle(row)),
   }));
@@ -422,7 +467,10 @@ async function runLocked(
       await checkLease();
       const removed = await removeHeading(ctx, plan.removing.Id, checkLease);
       if (removed === null) {
-        return failure('rock-error', `It could not be confirmed that “${htmlToPlainText(itemTitle(plan.removing))}” was removed. Reload the runsheet and check.`);
+        // The rest is in Rock and stays, so it is recorded.
+        if (written.length > 0) await record(ctx, input, { ...plan, removing: null }, written, insertedItemId);
+        const rest = written.length > 0 ? ' The other changes were saved.' : '';
+        return failure('rock-error', `It could not be confirmed that “${htmlToPlainText(itemTitle(plan.removing))}” was removed.${rest} Reload the runsheet and check.`);
       }
       if (!removed) problem = failure('rock-error', SAVE_FAILED_ERROR);
     }

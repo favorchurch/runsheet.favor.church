@@ -145,7 +145,9 @@ export function planCopyRows(
     // The only row of that name here is the other kind: adding this one would likely double it.
     if (!match && targetByTitle.has(otherKind) && !sourceByTitle.has(otherKind)) {
       preview.kind = 'conflict';
-      preview.notes.push(`“${preview.title}” is ${activity.section ? 'an activity' : 'a section'} in this service, not ${activity.section ? 'a section' : 'an activity'}.`);
+      preview.notes.push(activity.section && !target.sectionsEnabled
+        ? SECTION_UNAVAILABLE_NOTE
+        : `“${preview.title}” is ${activity.section ? 'an activity' : 'a section'} in this service, not ${activity.section ? 'a section' : 'an activity'}.`);
       return [preview];
     }
     if (match) preview.targetId = match.id;
