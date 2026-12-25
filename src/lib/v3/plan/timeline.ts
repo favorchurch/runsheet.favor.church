@@ -26,9 +26,17 @@ function timesOf(walked: Walk['rows'][number]): Omit<PlannedTimes, 'id'> {
   };
 }
 
-/** Each row's planned times from the service start (see walkRows). */
+/** Each row's planned times from the service start, and the runsheet's planned end (see walkRows). */
+export function planTimes(
+  rows: readonly TimedRow[],
+  serviceStartMinutes: number,
+): { times: PlannedTimes[]; plannedEndMinutes: number } {
+  const walk = walkRows(rows, serviceStartMinutes);
+  return { times: walk.rows.map((walked, index) => ({ id: rows[index].id, ...timesOf(walked) })), plannedEndMinutes: walk.plannedEndMinutes };
+}
+
 export function computePlannedTimes(rows: readonly TimedRow[], serviceStartMinutes: number): PlannedTimes[] {
-  return walkRows(rows, serviceStartMinutes).rows.map((walked, index) => ({ id: rows[index].id, ...timesOf(walked) }));
+  return planTimes(rows, serviceStartMinutes).times;
 }
 
 /**

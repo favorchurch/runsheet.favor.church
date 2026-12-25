@@ -7,7 +7,7 @@
  * Rock regenerates per service. Preacher notes live on the source channel,
  * not on rows, and a new channel never inherits them.
  */
-import { SIBLINGKEY_ATTRIBUTE_KEY, LEGACY_FIELD_BY_ATTRIBUTE_KEY, isPersonColumn } from '@/constants/runsheetColumns';
+import { SECTION_ATTRIBUTE_KEY, SIBLINGKEY_ATTRIBUTE_KEY, LEGACY_FIELD_BY_ATTRIBUTE_KEY, isPersonColumn } from '@/constants/runsheetColumns';
 import type { DynamicAttributeColumn, RunsheetItemRow } from '@/types/Runsheet';
 
 export type TemplateCopySource = 'service' | 'template';
@@ -53,8 +53,11 @@ export function buildTemplateCopyRows(
       const isMusic = row.songItemId !== null && row.songItemId !== undefined;
       if (isMusic) {
         copy.songItemId = 0;
-        copy.title = '';
-        attributeValues.ACTIVITYTITLE = '';
+        // A heading's title names its section, not a song.
+        if (!attributeValues[SECTION_ATTRIBUTE_KEY]) {
+          copy.title = '';
+          attributeValues.ACTIVITYTITLE = '';
+        }
       }
       return copy;
     });

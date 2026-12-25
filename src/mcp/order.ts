@@ -2,6 +2,7 @@ import { formatChannelDateDisplay, extractChannelTime, extractChannelTitleDispla
 import { getRunsheetDateKey, getRunsheetTimeZone, getSegmentProgress, readCampusClock } from '@/lib/runsheetLiveProgress';
 import { formatDuration } from '@/lib/v3/plan/duration';
 import { buildServicePlan } from '@/lib/v3/plan/planModel';
+import type { SectionTiming } from '@/lib/v3/plan/sections';
 import type { ServiceGroup, ServiceRow } from '@/lib/v3/services/serviceList';
 import type { RunsheetDetails } from '@/types/Runsheet';
 import { formatClock } from '@/v3/workspace/model';
@@ -74,25 +75,47 @@ export function servicesAnswer(groups: ServiceGroup[], campuses: readonly string
   };
 }
 
+/** "Ends 9:15 AM", "20 min", or nothing for a section with no set time. */
+function setTimeText(section: SectionTiming, serviceStartMinutes: number): string {
+  if (section.kind === 'none') return '';
+  return section.kind === 'end' ? `Ends ${formatClock(serviceStartMinutes + section.minutes)}` : formatDuration(section.minutes);
+}
+
 export function orderAnswer(details: RunsheetDetails, segmentId: number | undefined, now: Date, appOrigin: string | undefined): ChatResult {
-  // The plan model drops roster rows and the restricted columns. Only four plain fields of it go any further.
+  // The plan model drops roster rows and the restricted columns. Only plain title and time fields of it go any further.
   const plan = buildServicePlan({ details, canEdit: false, roster: null, now });
   const clock = readCampusClock(now, getRunsheetTimeZone(plan.name));
   const dateKey = getRunsheetDateKey(plan.name);
-  const segments = plan.activities.map((activity, index) => ({
-    segmentId: activity.id,
-    position: index + 1,
-    title: activity.titleText.trim() || 'Untitled',
-    start: formatClock(activity.plannedStartMinutes),
-    minutes: Math.round(activity.durationMinutes * 60) / 60,
-    length: formatDuration(activity.durationMinutes),
-    now: getSegmentProgress(dateKey, activity.plannedStartMinutes, activity.plannedEndMinutes, clock) === 'current',
-  }));
+  // Positions count activities only. A heading is marked as a section and has no position, length or "now".
+  let position = 0;
+  const segments = plan.activities.map((activity) => {
+    const named = { segmentId: activity.id, title: activity.titleText.trim() || 'Untitled', start: formatClock(activity.plannedStartMinutes) };
+    if (activity.section) {
+      return { ...named, section: true as const, setTime: setTimeText(activity.section, plan.serviceStartMinutes) };
+    }
+    position += 1;
+    return {
+      ...named,
+      position,
+      minutes: Math.round(activity.durationMinutes * 60) / 60,
+      length: formatDuration(activity.durationMinutes),
+      now:
+        getSegmentProgress(dateKey, activity.plannedStartMinutes, activity.liveEndMinutes ?? activity.plannedEndMinutes, clock) ===
+        'current',
+    };
+  });
   type Segment = (typeof segments)[number];
+  type Item = Extract<Segment, { position: number }>;
+  const isItem = (segment: Segment): segment is Item => 'position' in segment;
+  const after = (segment: Segment) => segments.slice(segments.indexOf(segment) + 1).find(isItem);
   const follows = (segment: Segment) => {
-    const next = segments[segment.position];
+    const next = after(segment);
     return next ? `Next: ${next.title} at ${next.start}, ${next.length}.` : 'Nothing follows. This is the last item.';
   };
+  const described = (segment: Segment) =>
+    isItem(segment)
+      ? `${segment.position}. ${segment.title}, ${segment.start}, ${segment.length}`
+      : `Section ${segment.title}${segment.setTime ? `, ${segment.setTime}` : ''}`;
 
   const name = extractChannelTitleDisplay(plan.name);
   const span = segments.length > 0 ? `${formatClock(plan.serviceStartMinutes)} to ${formatClock(plan.plannedEndMinutes)}` : '';
@@ -104,32 +127,41 @@ export function orderAnswer(details: RunsheetDetails, segmentId: number | undefi
 
   const row = (segment: Segment): Row => ({
     id: String(segment.segmentId),
-    lead: segment.start,
-    title: segment.title,
-    meta: segment.length,
-    ...(segment.now ? { badge: 'Now' } : {}),
+    ...(isItem(segment)
+      ? { lead: segment.start, title: segment.title, meta: segment.length, ...(segment.now ? { badge: 'Now' } : {}) }
+      : { title: segment.title, ...(segment.setTime ? { meta: segment.setTime } : {}), badge: 'Section' }),
     pick: {
-      says: `Selected in ${name}: ${segment.position}. ${segment.title}, ${segment.start}, ${segment.length} [segmentId ${segment.segmentId}]. ${follows(segment)}`,
+      says: `Selected in ${name}: ${described(segment)} [segmentId ${segment.segmentId}]. ${follows(segment)}`,
       note: follows(segment),
       ask: `What follows ${segment.title} in ${name}?`,
     },
   });
 
-  const { length: _length, now: _now, ...picked } = selected ?? ({} as Segment);
-  const next = selected && segments[selected.position];
+  const { length: _length, now: _now, ...picked } = (selected ?? {}) as Item;
+  const next = selected && after(selected);
   return {
     text: [
       `${name} [serviceId ${serviceId}]`,
       line,
       ...(segments.length > 0
-        ? segments.map((s) => `${s.position}. ${s.start} ${s.title} (${s.length})${s.now ? ' <- now' : ''} [segmentId ${s.segmentId}]`)
+        ? segments.map((s) =>
+            isItem(s)
+              ? `${s.position}. ${s.start} ${s.title} (${s.length})${s.now ? ' <- now' : ''} [segmentId ${s.segmentId}]`
+              : `Section: ${s.title}${s.setTime ? ` (${s.setTime})` : ''} [segmentId ${s.segmentId}]`,
+          )
         : ['This runsheet has no items yet.']),
-      ...(selected ? [`Selected: ${selected.position}. ${selected.title}. ${follows(selected)}`] : []),
+      ...(selected
+        ? [`Selected: ${isItem(selected) ? `${selected.position}. ${selected.title}` : `section ${selected.title}`}. ${follows(selected)}`]
+        : []),
       ...(gone ? [goneText] : []),
     ].join('\n'),
     data: {
       service: { serviceId, name, when: when(plan.name), start: formatClock(plan.serviceStartMinutes), end: formatClock(plan.plannedEndMinutes) },
-      segments: segments.map(({ length: _l, ...segment }) => segment),
+      segments: segments.map((segment) => {
+        if (!isItem(segment)) return segment;
+        const { length: _l, ...item } = segment;
+        return item;
+      }),
       ...(selected
         ? { selected: picked, next: next ? { segmentId: next.segmentId, position: next.position, title: next.title, start: next.start, minutes: next.minutes } : null }
         : {}),

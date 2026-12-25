@@ -1,5 +1,6 @@
 import { htmlToPlainText } from '@/lib/richText';
 import { durationToStored } from '@/lib/v3/plan/duration';
+import { SECTION_FIELD_KEY, parseSection, sectionToStored } from '@/lib/v3/plan/sections';
 import { normalizeDuration } from '@/lib/v3/plan/timeline';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type PlanColumn } from '@/lib/v3/plan/types';
 import { retime } from '@/v3/workspace/model';
@@ -23,6 +24,7 @@ export function storedValue(activity: PlanActivity, key: string, detailKey: stri
   if (key === DURATION_FIELD_KEY) return durationToStored(activity.durationMinutes);
   if (key === SONG_FIELD_KEY) return activity.songItemId === null ? '' : String(activity.songItemId);
   if (key === detailKey) return activity.detail;
+  if (key === SECTION_FIELD_KEY) return sectionToStored(activity.section);
   const cell = activity.people.find((c) => c.key === key);
   if (cell) return cell.names.join(', ');
   return activity.teamNotes.find((note) => note.key === key)?.value ?? '';
@@ -50,6 +52,11 @@ function applyField(activity: PlanActivity, entry: FieldEntry, detailKey: string
   const value = field === DURATION_FIELD_KEY ? (entry.lastValid ?? entry.value) : entry.value;
   if (field === TITLE_FIELD_KEY) return { ...activity, title: value, titleText: htmlToPlainText(value) };
   if (field === DURATION_FIELD_KEY) return { ...activity, durationMinutes: normalizeDuration(value) };
+  if (field === SECTION_FIELD_KEY) {
+    const { section: _old, ...rest } = activity;
+    const section = parseSection(value);
+    return section ? { ...rest, section } : rest;
+  }
   if (field === SONG_FIELD_KEY) {
     const id = Number(value);
     return { ...activity, songItemId: Number.isSafeInteger(id) && id > 0 ? id : null };

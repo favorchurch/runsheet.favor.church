@@ -26,10 +26,18 @@ describe('servicePhase (SPEC 13.2, R1)', () => {
 
   it('takes the window from the first activity start to the last planned end', () => {
     const rows = [
-      { plannedStartMinutes: 480, plannedEndMinutes: 490 },
-      { plannedStartMinutes: 490, plannedEndMinutes: 646 },
+      { plannedStartMinutes: 480, durationMinutes: 10 },
+      { plannedStartMinutes: 490, durationMinutes: 156 },
     ];
-    expect(serviceWindow(rows, 540)).toEqual({ start: 480, end: 646 });
+    expect(serviceWindow(rows, 480)).toEqual({ start: 480, end: 646 });
+  });
+
+  it('ends at the last section set end, not the last row', () => {
+    const rows = [
+      { plannedStartMinutes: 480, durationMinutes: 0, section: { kind: 'end' as const, minutes: 75 } },
+      { plannedStartMinutes: 480, durationMinutes: 10 },
+    ];
+    expect(serviceWindow(rows, 480)).toEqual({ start: 480, end: 555 });
   });
 
   it('marks Live and Ended as words, and nothing else', () => {

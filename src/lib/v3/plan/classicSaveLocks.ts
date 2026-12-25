@@ -1,4 +1,5 @@
 import { canonicalFieldKey } from './fields';
+import { SECTION_FIELD_KEY } from './sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from './types';
 
 export interface ClassicSaveLockCell {
@@ -6,7 +7,7 @@ export interface ClassicSaveLockCell {
   field: string;
 }
 
-type SaveRow = { id: number | string; isNew?: boolean; changedKeys?: string[] };
+type SaveRow = { id: number | string; isNew?: boolean; changedKeys?: string[]; attributeValues?: Record<string, string> };
 
 /** Row and time changes are not field-locked in V3, so they take no cell lock here either. */
 const UNLOCKED_KEYS = new Set(['order', 'startDateTime']);
@@ -20,7 +21,9 @@ export function classicSaveLockCells(rows: readonly SaveRow[], columnKeys: reado
   const cells = new Map<string, ClassicSaveLockCell>();
   for (const row of rows) {
     if (typeof row.id !== 'number' || row.isNew || !Number.isSafeInteger(row.id) || row.id <= 0) continue;
-    const keys = row.changedKeys ?? [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...columnKeys];
+    // SECTION is no column: a whole-row save writes it only when the row carries a value.
+    const section = row.attributeValues?.[SECTION_FIELD_KEY] ? [SECTION_FIELD_KEY] : [];
+    const keys = row.changedKeys ?? [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...section, ...columnKeys];
     for (const key of keys) {
       if (UNLOCKED_KEYS.has(key)) continue;
       const field = canonicalFieldKey(key);

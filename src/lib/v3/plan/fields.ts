@@ -3,6 +3,7 @@ import { htmlToPlainText } from '@/lib/richText';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
 import { MAX_DURATION_MINUTES } from './duration';
 import { findDisallowedMarkup } from './richTextGuard';
+import { SECTION_FIELD_KEY, isStoredSection } from './sections';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanColumn, type PlanFieldKind } from './types';
 
 /** Longest value saveField accepts (Rock memo attributes have no practical limit, the change log keeps 10k). */
@@ -31,6 +32,8 @@ export function resolveFieldKind(key: string, columns: readonly ColumnLike[]): P
   if (key === TITLE_FIELD_KEY) return 'title';
   if (key === DURATION_FIELD_KEY) return 'duration';
   if (key === SONG_FIELD_KEY) return 'song';
+  // Never a column, so this does not look for one: the plan's column list cannot name it.
+  if (key === SECTION_FIELD_KEY) return 'section';
   if (HIDDEN_ATTRIBUTE_KEYS.includes(key) || isRestrictedPreacherNoteField(key)) return null;
 
   const column = columns.find((col) => col.key === key);
@@ -156,6 +159,9 @@ export function validateFieldValue(kind: PlanFieldKind, value: string, { restori
       const num = Number(trimmed);
       return Number.isSafeInteger(num) && num > 0 ? null : 'Invalid song.';
     }
+    case 'section':
+      // '' turns a heading back into an activity.
+      return restoring || isStoredSection(value) ? null : 'Invalid section time.';
     case 'title': {
       if (!htmlToPlainText(value).trim()) return 'Title is required.';
       const markup = findDisallowedMarkup(value);

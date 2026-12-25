@@ -144,13 +144,14 @@ export function cueTimeLabel(minutes: number): string {
 
 /**
  * Every cue the viewer may see, in the plan's order (the plan model already sorts rows, drops roster
- * rows and restricted columns). Times only when the runsheet has a start of its own.
+ * rows and restricted columns). Section headings are not cues. Times only when the runsheet has a start of its own.
  */
 export function compactRundown(activities: PlanActivity[], ownStart: boolean): HomeRundown {
-  if (activities.length === 0) return { state: 'empty' };
+  const cues = activities.filter((a) => !a.section);
+  if (cues.length === 0) return { state: 'empty' };
   return {
     state: 'ready',
-    cues: activities.map((a) => ({
+    cues: cues.map((a) => ({
       id: a.id,
       title: a.titleText.trim() || 'Untitled',
       time: ownStart ? cueTimeLabel(a.plannedStartMinutes) : null,

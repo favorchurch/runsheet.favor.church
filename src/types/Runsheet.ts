@@ -74,4 +74,6 @@ export interface RunsheetDetails {
   contentChannelTypeId: number;
   columns: DynamicAttributeColumn[];
   items: RunsheetItemRow[];
+  /** Set when Rock has the SECTION item attribute. Its value is on each row, never in `columns`. */
+  sectionsEnabled?: true;
 }
