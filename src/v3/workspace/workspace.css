@@ -280,6 +280,11 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* an open activity is the one place its songs read in full: long titles wrap */
+.v3 .v3-act-b .v3-ws-songs .v3-ws-trunc {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .v3 .v3-ws-team {
   display: grid;
   gap: var(--s2);
