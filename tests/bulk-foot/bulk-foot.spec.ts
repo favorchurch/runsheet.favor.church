@@ -3,16 +3,18 @@ import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
 
 /**
- * Issue 502: the Bulk edit table fills down to a normal-height bar. Measured on the fixture routes (BULK_FOOT_PORT's server,
- * see playwright.config.ts), by element boxes only:
+ * Issue 502: the Bulk edit table fills down to a normal-height bar. Issue 507: at 900 and up the View and Aa buttons sit
+ * inside that bar, at its right end, instead of floating over the rows. Measured on the fixture routes (BULK_FOOT_PORT's
+ * server, see playwright.config.ts), by element boxes and text lines only:
  *
  *   pnpm exec playwright test -c tests/bulk-foot/playwright.config.ts
  *
- * At 900 and up the frame runs to the window bottom, the bar under the table is 69 px (its padding and the 44 px
- * line of Add activity are in it), and the room for the View and Aa buttons is the 72 px gap after the last row, which
- * zooming does not scale. Under 900 nothing changes:
- * the numbers the phone and tablet sizes had on main are held here.
+ * At 900 and up the frame runs to the window bottom, the bar under the table is 69 px (its padding and the 44 px line of
+ * Add activity are in it), and the View and Aa buttons are 44 px squares inside its right end, 12 px above the window
+ * bottom. The table has no room under its last row: scrolled to the end the last row ends at the bar's top. Under 900
+ * nothing changes: the numbers the phone and tablet sizes had on main are held here.
  */
+
 
 const EDITOR = '/dev/v3/R301-table-key-roles-open';
 const VIEWER = '/dev/v3/R301-view-only-person-table';
@@ -136,7 +138,9 @@ async function openSized(page: Page, route: string, width: number, height: numbe
     [TYPE_PREFS_KEY, JSON.stringify({ v: 2, size })] as [string, string],
   );
   await open(page, route, width, height);
-  await expect(page.locator('html')).toHaveAttribute('data-tc-size', String(size));
+  // Size 0 is the default: the attribute is removed (src/v3/type-controls/useTypePrefs.ts).
+  if (size === 0) await expect(page.locator('html')).not.toHaveAttribute('data-tc-size');
+  else await expect(page.locator('html')).toHaveAttribute('data-tc-size', String(size));
 }
 
 /** The table's CSS zoom as set by the grid: '' at 100%, otherwise the scale as text. */
@@ -195,7 +199,78 @@ const SHORT = [
 ];
 const SIZES = [...WIDE.map(({ width, height }) => ({ width, height })), { width: 900, height: 700 }];
 
-test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
+/** The window sizes the bar, View and Aa are checked at (widths are the breakpoints tokens.test.ts allows). */
+const SIX = [
+  { width: 900, height: 700 },
+  { width: 1100, height: 700 },
+  { width: 1180, height: 700 },
+  { width: 1280, height: 680 },
+  { width: 1440, height: 780 },
+  { width: 1920, height: 950 },
+];
+
+
+/** A box lies inside another (touching edges count). */
+function inside(a: Box | null, b: Box | null): boolean {
+  return !!a && !!b && a.left >= b.left - 0.5 && a.right <= b.right + 0.5 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5;
+}
+
+/** The rows as they show: a row under the bar is hidden by it, so only the part above the bar's top counts. */
+function visibleRows(m: Measure): Box[] {
+  const top = m.bar ? m.bar.top : Infinity;
+  return m.rows.map((r) => ({ ...r, bottom: Math.min(r.bottom, top) })).filter((r) => r.bottom > r.top);
+}
+
+/** Waits until no CSS animation or transition runs, so a box is measured where it rests. */
+async function settleMotion(page: Page) {
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running'), undefined, { timeout: 10_000 });
+}
+
+/** The number of text lines in the first element matching a selector (null when there is none). */
+async function lineCount(page: Page, selector: string): Promise<number | null> {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    // The lines of text: the tops of the text runs. An icon or a box beside the text does not start a line.
+    const tops: number[] = [];
+    const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+      if (!n.textContent?.trim()) continue;
+      const range = document.createRange();
+      range.selectNodeContents(n);
+      for (const r of range.getClientRects()) {
+        if (r.height > 0 && r.width > 0) tops.push(r.top);
+      }
+    }
+    tops.sort((a, b) => a - b);
+    let lines = 0;
+    let lineTop = -Infinity;
+    for (const top of tops) {
+      if (top - lineTop > 4) {
+        lines++;
+        lineTop = top;
+      }
+    }
+    return lines;
+  }, selector);
+}
+
+/** The box of a selector in the page, as the Box type. */
+async function boxOf(page: Page, selector: string): Promise<Box | null> {
+  return page.evaluate((sel) => {
+    const el = document.querySelector(sel);
+    if (!el) return null;
+    const b = el.getBoundingClientRect();
+    return { top: b.top, bottom: b.bottom, left: b.left, right: b.right, height: b.height, width: b.width };
+  }, selector);
+}
+
+/** The window's size, read from the page. */
+async function windowSize(page: Page): Promise<{ vw: number; vh: number }> {
+  return page.evaluate(() => ({ vw: window.innerWidth, vh: window.innerHeight }));
+}
+
+test.describe('Bulk edit bar and frame at 900 and up (issues 502, 507)', () => {
   for (const size of WIDE) {
     test(`key roles table at ${size.width}x${size.height}: ${size.rows} full rows above a ${BAR_PX} px bar on the window bottom`, async ({ page }) => {
       await open(page, EDITOR, size.width, size.height);
@@ -218,6 +293,68 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
     });
   }
 
+  for (const size of SIX) {
+    for (const textSize of [0, 1, 2, 3]) {
+      test(`key roles table at ${size.width}x${size.height}, text size ${textSize}: View and Aa sit in the bar's right end, 44 by 44, clear of its items and rows, and each bar text is one line`, async ({ page }) => {
+        await openSized(page, EDITOR, size.width, size.height, textSize);
+        for (const state of ['top', 'end'] as const) {
+          if (state === 'end') await scrollToEnd(page);
+          const m = await measure(page, `editor ${size.width}x${size.height} text ${textSize} ${state}`);
+          const bar = m.bar!;
+          expect(bar.height, state).toBe(BAR_PX);
+          // The frame's bottom can sit a fraction of a pixel above the window's (0.7 px measured at 900 x 700, text size 1).
+          expect(Math.abs(bar.bottom - size.height), state).toBeLessThanOrEqual(1);
+          for (const [name, button] of Object.entries(m.buttons)) {
+            expect(button, `${name} ${state}`).not.toBeNull();
+            expect(button!.width, `${name} width, ${state}`).toBeCloseTo(44, 0);
+            expect(button!.height, `${name} height, ${state}`).toBeCloseTo(44, 0);
+            expect(inside(button, bar), `${name} inside the bar, ${state}`).toBe(true);
+            for (const item of m.barItems) expect(overlaps(button, item), `${name} over a bar item, ${state}`).toBe(false);
+            for (const row of visibleRows(m)) expect(overlaps(button, row), `${name} over a row, ${state}`).toBe(false);
+          }
+          expect(overlaps(m.buttons.view, m.buttons.aa), `View over Aa, ${state}`).toBe(false);
+        }
+        expect(await lineCount(page, '.v3-bk-end'), 'the count is one line').toBe(1);
+        expect(await lineCount(page, '.v3-bk-foot .v3-btn'), 'Add activity is one line').toBe(1);
+        const cut = await page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>('.v3-bk-end')!;
+          return el.scrollWidth > el.clientWidth + 0.5;
+        });
+        expect(cut, 'the count is not cut').toBe(false);
+        const note = await page.evaluate(() => {
+          const el = document.querySelector<HTMLElement>('.v3-bk-note')!;
+          return { display: getComputedStyle(el).display, cut: el.scrollWidth > el.clientWidth + 0.5, overflow: getComputedStyle(el).textOverflow };
+        });
+        // The hint is left out under 1180 px at every text size, and under 1440 px at text size 3.
+        const shown = size.width >= 1180 && !(textSize === 3 && size.width < 1440);
+        expect(note.display !== 'none', `the hint is ${shown ? 'shown' : 'left out'} at this width and text size`).toBe(shown);
+        if (shown) {
+          expect(await lineCount(page, '.v3-bk-note'), 'the hint is one line').toBe(1);
+          // A hint that does not fit is shortened with an ellipsis, never wrapped into a second line.
+          if (note.cut) expect(note.overflow, 'a shortened hint ends in an ellipsis').toBe('ellipsis');
+        }
+      });
+    }
+  }
+
+  for (const size of SIX) {
+    test(`view-only table at ${size.width}x${size.height}, text size 0: View and Aa sit inside the bar, 44 by 44`, async ({ page }) => {
+      await openSized(page, VIEWER, size.width, size.height, 0);
+      for (const state of ['top', 'end'] as const) {
+        if (state === 'end') await scrollToEnd(page);
+        const m = await measure(page, `viewer ${size.width}x${size.height} text 0 ${state}`);
+        expect(m.bar!.height, state).toBe(BAR_PX);
+        for (const [name, button] of Object.entries(m.buttons)) {
+          expect(button, `${name} ${state}`).not.toBeNull();
+          expect(button!.width, `${name} width, ${state}`).toBeCloseTo(44, 0);
+          expect(button!.height, `${name} height, ${state}`).toBeCloseTo(44, 0);
+          expect(inside(button, m.bar), `${name} inside the bar, ${state}`).toBe(true);
+          for (const row of visibleRows(m)) expect(overlaps(button, row), `${name} over a row, ${state}`).toBe(false);
+        }
+      }
+    });
+  }
+
   for (const [label, route] of [['key roles table', EDITOR], ['view-only table', VIEWER]] as const) {
     for (const size of SIZES) {
       test(`${label} at ${size.width}x${size.height}: the bar keeps its items on one line and the buttons clear them`, async ({ page }) => {
@@ -237,15 +374,96 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
         const end = await measure(page, `${label} ${size.width}x${size.height} end`);
         const last = end.rows[end.rows.length - 1];
         expect(last, 'a last row').toBeDefined();
+        // Issue 507: no room under the last row. Scrolled to the end it ends at the bar's top, within 1 px.
+        expect(Math.abs(last.bottom - end.bar!.top), 'the last row ends at the bar top').toBeLessThanOrEqual(1);
         for (const [name, button] of Object.entries(end.buttons)) {
           expect(button, name).not.toBeNull();
           for (const item of end.barItems) expect(overlaps(button, item), `${name} over a bar item, scrolled`).toBe(false);
           expect(overlaps(button, last), `${name} over the last row`).toBe(false);
-          expect(button!.top - last.bottom, `${name} gap under the last row`).toBeGreaterThanOrEqual(8);
+          expect(inside(button, end.bar), `${name} inside the bar, scrolled`).toBe(true);
         }
       });
     }
   }
+
+  for (const size of SIX) {
+    test(`View menu at ${size.width}x${size.height}: opens above its button with its right edge on the button's, inside the window; Escape gives focus back`, async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      const trigger = page.locator('.v3-ws-fab .v3-fab-btn');
+      await trigger.click();
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toBeVisible();
+      await settleMotion(page);
+      const btn = (await boxOf(page, '.v3-ws-fab .v3-fab-btn'))!;
+      const pop = (await boxOf(page, '.v3-ws-fab .v3-pop'))!;
+      const { vw, vh } = await windowSize(page);
+      expect(Math.abs(pop.right - btn.right), 'the right edges meet').toBeLessThanOrEqual(1);
+      expect(pop.bottom, 'the menu is above the button').toBeLessThanOrEqual(btn.top);
+      expect(pop.left, 'inside the window, left').toBeGreaterThanOrEqual(0);
+      expect(pop.right, 'inside the window, right').toBeLessThanOrEqual(vw);
+      expect(pop.top, 'inside the window, top').toBeGreaterThanOrEqual(0);
+      expect(pop.bottom, 'inside the window, bottom').toBeLessThanOrEqual(vh);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.v3-ws-fab .v3-pop')).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    });
+  }
+
+  for (const size of SIX) {
+    test(`Text sheet at ${size.width}x${size.height}: opens around the Aa button, inside the window; Escape gives focus back`, async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      const aa = page.locator('.tc-aa');
+      await aa.click();
+      await expect(page.locator('.tc-float')).toHaveAttribute('data-open', '');
+      await settleMotion(page);
+      const sheet = (await boxOf(page, '.tc-float .tc-sheet'))!;
+      const button = (await boxOf(page, '.tc-aa'))!;
+      const { vw, vh } = await windowSize(page);
+      expect(sheet.left, 'inside the window, left').toBeGreaterThanOrEqual(0);
+      expect(sheet.right, 'inside the window, right').toBeLessThanOrEqual(vw);
+      expect(sheet.top, 'inside the window, top').toBeGreaterThanOrEqual(0);
+      expect(sheet.bottom, 'inside the window, bottom').toBeLessThanOrEqual(vh);
+      expect(Math.abs(sheet.right - button.right), 'the sheet lines up with Aa').toBeLessThanOrEqual(16);
+      expect(Math.abs(sheet.bottom - button.bottom), 'the sheet lines up with Aa').toBeLessThanOrEqual(16);
+      await page.keyboard.press('Escape');
+      await expect(page.locator('.tc-float')).not.toHaveAttribute('data-open');
+      await expect(aa).toBeFocused();
+    });
+  }
+
+  for (const size of SIX) {
+    test(`toast at ${size.width}x${size.height}: sits above the bar line and covers neither button`, async ({ page }) => {
+      await open(page, EDITOR, size.width, size.height);
+      await page.evaluate(() => {
+        const toast = document.createElement('div');
+        toast.className = 'v3-toast';
+        toast.setAttribute('role', 'status');
+        toast.innerHTML = '<span>Changes copied as text.</span>';
+        document.querySelector('.v3-ws-bulk')!.appendChild(toast);
+      });
+      await settleMotion(page);
+      const toast = (await boxOf(page, '.v3-ws-bulk > .v3-toast'))!;
+      const bar = (await boxOf(page, '.v3-bk-foot'))!;
+      const view = (await boxOf(page, '.v3-ws-fab .v3-fab-btn'))!;
+      const aa = (await boxOf(page, '.tc-aa'))!;
+      expect(toast.bottom, 'the toast ends above the bar').toBeLessThanOrEqual(bar.top + 0.5);
+      expect(overlaps(toast, view), 'the toast over View').toBe(false);
+      expect(overlaps(toast, aa), 'the toast over Aa').toBe(false);
+    });
+  }
+
+  test('under 900 a toast stays where it is: 60 px tab bar and 12 px above it (820x1180)', async ({ page }) => {
+    await open(page, EDITOR, 820, 1180);
+    await page.evaluate(() => {
+      const toast = document.createElement('div');
+      toast.className = 'v3-toast';
+      toast.setAttribute('role', 'status');
+      toast.innerHTML = '<span>Changes copied as text.</span>';
+      document.querySelector('.v3-ws-bulk')!.appendChild(toast);
+    });
+    await settleMotion(page);
+    const toast = (await boxOf(page, '.v3-ws-bulk > .v3-toast'))!;
+    expect(Math.abs(1180 - 72 - toast.bottom)).toBeLessThanOrEqual(1);
+  });
 
   test('key roles table at 1280x680: the selected cell stays fully above the bar while moving down', async ({ page }) => {
     await open(page, EDITOR, 1280, 680);
@@ -266,7 +484,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
 
   for (const size of SHORT) {
     for (const keep of [0, 1, 2, 4]) {
-      test(`short list at ${size.width}x${size.height} with ${keep} row${keep === 1 ? '' : 's'}: the ${BAR_PX} px bar stays on the window bottom and the buttons clear it`, async ({ page }) => {
+      test(`short list at ${size.width}x${size.height} with ${keep} row${keep === 1 ? '' : 's'}: the ${BAR_PX} px bar stays on the window bottom and the buttons sit inside it`, async ({ page }) => {
         await open(page, EDITOR, size.width, size.height);
         await page.evaluate((count) => {
           document.querySelectorAll('.v3-bk-grid tbody tr[data-row]').forEach((row, i) => {
@@ -285,7 +503,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
         }
         for (const [name, button] of Object.entries(m.buttons)) {
           expect(button, name).not.toBeNull();
-          expect(overlaps(button, bar), `${name} over the bar`).toBe(false);
+          expect(inside(button, bar), `${name} inside the bar`).toBe(true);
           for (const item of m.barItems) expect(overlaps(button, item), `${name} over a bar item`).toBe(false);
         }
       });
@@ -293,7 +511,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
   }
 
   for (const size of ZOOM_SIZES) {
-    test(`zoomed out to fit, at 100% and at 200%: the buttons clear the last row at ${size.width}x${size.height}`, async ({ page }) => {
+    test(`zoomed out to fit, at 100% and at 200%: the last row ends at the bar top and the buttons sit in the bar at ${size.width}x${size.height}`, async ({ page }) => {
       await open(page, EDITOR, size.width, size.height);
       const gaps: Record<string, unknown>[] = [];
       const check = async (label: string) => {
@@ -302,14 +520,14 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
         const last = m.rows[m.rows.length - 1];
         expect(last, `${label}: a last row`).toBeDefined();
         const zoom = await zoomOf(page);
-        const gap = Math.min(...Object.values(m.buttons).map((b) => b!.top - last.bottom));
         for (const [name, button] of Object.entries(m.buttons)) {
           expect(button, name).not.toBeNull();
           expect(overlaps(button, last), `${label}: ${name} over the last row`).toBe(false);
-          expect(overlaps(button, m.bar), `${label}: ${name} over the bar`).toBe(false);
-          expect(button!.top - last.bottom, `${label}: ${name} gap under the last row`).toBeGreaterThanOrEqual(8);
+          for (const row of visibleRows(m)) expect(overlaps(button, row), `${label}: ${name} over a row`).toBe(false);
+          expect(inside(button, m.bar), `${label}: ${name} inside the bar`).toBe(true);
         }
-        gaps.push({ label, zoom, gap: round2(gap), lastBottom: round2(last.bottom), buttonTop: round2(Math.min(...Object.values(m.buttons).map((b) => b!.top))) });
+        expect(Math.abs(last.bottom - m.bar!.top), `${label}: the last row ends at the bar top`).toBeLessThanOrEqual(1);
+        gaps.push({ label, zoom, lastBottom: round2(last.bottom), barTop: round2(m.bar!.top), viewTop: round2(m.buttons.view!.top), aaTop: round2(m.buttons.aa!.top) });
         mkdirSync(OUT, { recursive: true });
         writeFileSync(path.join(OUT, `zoom-${size.width}x${size.height}.json`), JSON.stringify(gaps, null, 1) + '\n');
       };
@@ -327,8 +545,17 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
     });
   }
 
+  test('the hint is left out at 1179 px and kept at 1180 px, at text size 0', async ({ page }) => {
+    for (const width of [1179, 1180]) {
+      await openSized(page, EDITOR, width, 700, 0);
+      const display = await page.evaluate(() => getComputedStyle(document.querySelector('.v3-bk-note')!).display);
+      if (width === 1179) expect(display, 'the hint at 1179 px').toBe('none');
+      else expect(display, 'the hint at 1180 px').not.toBe('none');
+    }
+  });
+
   for (const { width, hint } of TEXT_SIZE_WIDTHS) {
-    test(`text size 3 at ${width}x700: the bar stays ${BAR_PX} px, the buttons clear it and Add activity is not squeezed`, async ({ page }) => {
+    test(`text size 3 at ${width}x700: the bar stays ${BAR_PX} px, the buttons sit inside it and Add activity is not squeezed`, async ({ page }) => {
       await openSized(page, EDITOR, width, 700, 3);
       const m = await measure(page, `editor ${width}x700 text size 3`);
       const bar = m.bar!;
@@ -340,7 +567,7 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
       }
       for (const [name, button] of Object.entries(m.buttons)) {
         expect(button, name).not.toBeNull();
-        expect(overlaps(button, bar), `${name} over the bar`).toBe(false);
+        expect(inside(button, bar), `${name} inside the bar`).toBe(true);
         for (const item of m.barItems) expect(overlaps(button, item), `${name} over a bar item`).toBe(false);
       }
       const addActivity = await page.evaluate(() => {
@@ -354,7 +581,9 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
       else expect(noteDisplay, 'the hint is hidden at this width').toBe('none');
     });
   }
+});
 
+test.describe('Bulk edit under 900 (issue 502)', () => {
   test('under 900 the frame, bar, buttons and rows keep the boxes main has (820x1180 and 390x844)', async ({ page }) => {
     const sig = (m: Measure) => m.rows.map((r) => [round2(r.top), round2(r.height)]);
     await open(page, EDITOR, 820, 1180);

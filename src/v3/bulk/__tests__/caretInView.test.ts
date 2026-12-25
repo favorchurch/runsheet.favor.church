@@ -93,4 +93,37 @@ describe('isLastLine', () => {
     const first = editor.querySelector('p')!.firstChild!;
     expect(isLastLine(editor, first, 2)).toBe(false);
   });
+
+  /** A rich text editor holding the given blocks as they are, with no wrapping paragraph. */
+  function editorWith(html: string): HTMLElement {
+    const editor = document.createElement('div');
+    editor.setAttribute('contenteditable', 'true');
+    editor.innerHTML = html;
+    document.body.appendChild(editor);
+    return editor;
+  }
+
+  it('is false at the end of a paragraph when an empty paragraph follows it (issue 513)', () => {
+    const editor = editorWith('<p>line 0</p><p></p>');
+    const text = editor.querySelector('p')!.firstChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(false);
+  });
+
+  it('is false at the end of a list item when an empty list item follows it (issue 513)', () => {
+    const editor = editorWith('<ul><li>item 0</li><li></li></ul>');
+    const text = editor.querySelector('li')!.firstChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(false);
+  });
+
+  it('is true in an empty last paragraph (issue 513)', () => {
+    const editor = editorWith('<p>line 0</p><p></p>');
+    const last = editor.querySelectorAll('p')[1];
+    expect(isLastLine(editor, last, 0)).toBe(true);
+  });
+
+  it('is true at the end of the last list item (issue 513)', () => {
+    const editor = editorWith('<ul><li>item 0</li><li>item 1</li></ul>');
+    const text = editor.querySelectorAll('li')[1].firstChild!;
+    expect(isLastLine(editor, text, text.textContent!.length)).toBe(true);
+  });
 });
