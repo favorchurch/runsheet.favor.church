@@ -1,6 +1,6 @@
 import { describe, expect, it } from '@jest/globals';
 import type { PlanFieldKind } from './types';
-import { canonicalFieldKey, fieldValuesEqual, resolveFieldKind, validateFieldValue } from './fields';
+import { canonicalFieldKey, fieldValuesEqual, normalizeFieldValue, resolveFieldKind, validateFieldValue } from './fields';
 
 const columns = [
   { key: 'PLATFORM', fieldTypeId: 18 },
@@ -94,6 +94,34 @@ describe('validateFieldValue', () => {
     ['title', '<p></p>', 'Title is required.'],
     ['richText', '<p><strong>ok</strong></p>', null],
   ] as Array<[PlanFieldKind, string, string | null]>)('%s %j', (kind, value, error) => expect(validateFieldValue(kind, value)).toBe(error));
+
+  it('accepts exactly "0" for a song only while restoring', () => {
+    expect(validateFieldValue('song', '0', { restoring: true })).toBeNull();
+    expect(validateFieldValue('song', '0')).toBe('Invalid song.');
+    expect(validateFieldValue('song', '0', { restoring: false })).toBe('Invalid song.');
+  });
+
+  it.each([
+    ['song', ' 0'],
+    ['song', '00'],
+    ['song', '0.0'],
+    ['song', '-0'],
+    ['song', '-1'],
+    ['song', '4.2'],
+    ['song', 'abc'],
+    ['duration', ''],
+    ['duration', '1441'],
+    ['title', '<p></p>'],
+    ['title', '<p onclick="x">Hi</p>'],
+    ['richText', '<script>x</script>'],
+    ['person', '<script>x</script>'],
+  ] as Array<[PlanFieldKind, string]>)('still refuses %s %j while restoring', (kind, value) => {
+    expect(validateFieldValue(kind, value, { restoring: true })).not.toBeNull();
+  });
+
+  it('keeps "0" (music, no song yet) different from an empty song (not music)', () => {
+    expect(normalizeFieldValue('song', '0')).not.toBe(normalizeFieldValue('song', ''));
+  });
 
   it('rejects unsanitised markup', () => {
     expect(validateFieldValue('richText', '<script>x</script>')).toMatch(/not sanitised/);

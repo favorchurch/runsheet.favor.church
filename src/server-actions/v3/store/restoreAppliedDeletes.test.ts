@@ -68,7 +68,7 @@ const only = (title: string) => {
   expect(copies).toHaveLength(1);
   return copies[0];
 };
-const restoredOne = { success: true, restored: 1, failed: [] };
+const restoredOne = { success: true, restored: 1, came: ['Offering'], failed: [] };
 
 /** Rock refuses to delete this one activity, so an apply leaves it. */
 function refuseDelete(itemId: number) {
@@ -187,7 +187,7 @@ describe('restoreAppliedDeletes', () => {
     removeFromSource(3);
     await apply(DELETE_OFFERING, DELETE_SERMON);
     expect(titlesAtFour()).toEqual(['Welcome', 'Worship']);
-    expect(await restore()).toEqual({ success: true, restored: 2, failed: [] });
+    expect(await restore()).toEqual({ success: true, restored: 2, came: ['Offering', 'Sermon'], failed: [] });
     expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
   });
 
@@ -195,7 +195,7 @@ describe('restoreAppliedDeletes', () => {
     await deleteOffering();
     await restore();
     const made = only('Offering');
-    expect(await restore()).toEqual({ success: true, restored: 0, failed: [] });
+    expect(await restore()).toEqual({ success: true, restored: 0, came: [], failed: [] });
     expect(await preview()).toEqual({ success: true, comingBack: [], back: { 104: made.Id } });
     only('Offering');
   });
@@ -294,7 +294,7 @@ describe('restoreAppliedDeletes', () => {
     removeFromSource(3);
     await apply(DELETE_SERMON);
     expect(await preview()).toMatchObject({ comingBack: [103] });
-    expect(await restore(first)).toEqual({ success: true, restored: 2, failed: [] });
+    expect(await restore(first)).toEqual({ success: true, restored: 2, came: ['Sermon', 'Offering'], failed: [] });
     expect(titlesAtFour()).toEqual(['Welcome', 'Worship', 'Offering', 'Sermon']);
   });
 
@@ -366,7 +366,7 @@ describe('restoreAppliedDeletes', () => {
     await restore(second);
     const copy = only('Sermon').Id;
     expect(await preview(first)).toEqual({ success: true, comingBack: [], back: { 103: copy, [middle]: copy } });
-    expect(await restore(first)).toEqual({ success: true, restored: 0, failed: [] });
+    expect(await restore(first)).toEqual({ success: true, restored: 0, came: [], failed: [] });
     expect(only('Sermon').Id).toBe(copy);
   });
 
@@ -501,7 +501,7 @@ describe('restoreAppliedDeletes', () => {
     expect(await restoreActivity({ channelId: FOUR, snapshot })).toMatchObject({ status: 'saved' });
     const putBack = only('Offering').Id;
     expect(await preview()).toEqual({ success: true, comingBack: [], back: { 104: putBack } });
-    expect(await restore()).toEqual({ success: true, restored: 0, failed: [] });
+    expect(await restore()).toEqual({ success: true, restored: 0, came: [], failed: [] });
     expect(only('Offering').Id).toBe(putBack);
   });
 
@@ -515,7 +515,7 @@ describe('restoreAppliedDeletes', () => {
       if (url.startsWith('/AttributeValues/')) throw new Error('Rock API error: 500');
       return originals.patch(url, body);
     };
-    expect(await restore()).toEqual({ success: true, restored: 0, failed: [{ title: 'Offering', error: expect.any(String) }] });
+    expect(await restore()).toEqual({ success: true, restored: 0, came: [], failed: [{ title: 'Offering', error: expect.any(String) }] });
     expect(fakeRock.value(only('Offering').Id, 'DURATION')).toBe('4');
   });
 
@@ -526,7 +526,7 @@ describe('restoreAppliedDeletes', () => {
       if (url === '/ContentChannelItems' && body.Title === 'Sermon') throw new Error('Rock API error: 500');
       return originals.post(url, body);
     };
-    expect(await restore()).toEqual({ success: true, restored: 1, failed: [{ title: 'Sermon', error: 'Rock could not be reached.' }] });
+    expect(await restore()).toEqual({ success: true, restored: 1, came: ['Offering'], failed: [{ title: 'Sermon', error: 'Rock could not be reached.' }] });
     only('Offering');
   });
 

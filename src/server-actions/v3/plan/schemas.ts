@@ -18,6 +18,7 @@ export const SaveFieldInputSchema = z.object({
   field: FieldSchema,
   baseValue: BaseValueSchema,
   value: ValueSchema,
+  restoring: z.boolean().optional(),
 });
 
 export const AddActivityInputSchema = z.object({

@@ -4,10 +4,11 @@ import { ArrowUturnLeftIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { APPLY_POINT_FIELD_KEY } from '@/lib/v3/apply/types';
 import { prepareSaveFieldInput } from '@/lib/v3/plan/clientSave';
-import type { ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, type SaveFieldInput, type ServicePlan } from '@/lib/v3/plan/types';
 import type { V3ChangeLogEntry } from '@/lib/v3/store/types';
 import { Button, Dialog, Note, Spinner, VisuallyHidden } from '@/v3/ui';
-import { formatVersionTime, groupVersions, planRestore, type HistoryVersion } from './model';
+import { fieldLabel, formatVersionTime, groupVersions, planRestore, type HistoryVersion } from './model';
+import { deletedActivities, reportOf, runWrites, type ActivitiesRun, type RestoreReport } from './restore';
 import type { AppliedDeletes, HistoryClient } from './types';
 
 type Load =
@@ -16,20 +17,10 @@ type Load =
   | { status: 'unavailable' }
   | { status: 'error' };
 
-type Outcome = { tone: 'ok' | 'warn' | 'bad'; text: string };
-
 /** What the version being confirmed would recreate. */
 type Preview = { status: 'loading' } | { status: 'ready'; deletes: AppliedDeletes } | { status: 'error' };
 
 const NO_DELETES: AppliedDeletes = { comingBack: [], back: {} };
-
-/** How asking for the deleted activities ended. `error` covers all of them; `failed` names each. */
-interface Recreated {
-  asked: number;
-  restored: number;
-  failed: Array<{ title: string; error: string }>;
-  error?: string;
-}
 
 export interface VersionHistoryProps {
   open: boolean;
@@ -51,6 +42,9 @@ const ROW_COLUMNS = { gridTemplateColumns: 'minmax(0, 1fr) auto' } as const;
 /** The versions sit in one card (D10, M40); the last row's rule is the card's edge. */
 /** The list as one card: the v3-panel surface, rule and radius tokens, rows edge to edge. */
 const CARD = { padding: 0, overflow: 'hidden' } as const;
+/** Long activity titles wrap inside the result instead of widening the sheet. */
+const RESULT = { overflowWrap: 'anywhere' } as const;
+const RESULT_LIST = { marginTop: 'var(--s2)' } as const;
 
 /** True when an apply may have deleted something after `revision`: only then is the server asked. */
 function mayHaveAppliedDeletes(entries: readonly V3ChangeLogEntry[], revision: number): boolean {
@@ -59,26 +53,26 @@ function mayHaveAppliedDeletes(entries: readonly V3ChangeLogEntry[], revision: n
   return points.some((e) => e.revision >= revision) || entries.some((e) => e.revision > revision && e.fieldKey === 'activity' && e.afterValue === null);
 }
 
-const deletedActivities = (count: number) => `${count} deleted ${count === 1 ? 'activity' : 'activities'}`;
-
-function outcomeOf(total: number, saved: number, conflicts: number, failure: string | null, when: string, recreated: Recreated): Outcome {
-  const { asked, restored, failed, error } = recreated;
-  const came = restored > 0 ? `${deletedActivities(restored)} came back. ` : '';
-  const counted = `${saved} of ${total} ${total === 1 ? 'field was' : 'fields were'} restored.`;
-  const changedAgain = `${conflicts} changed again while restoring and were left as they are.`;
-  if (failure) {
-    const notBack = asked > 0 ? ` ${deletedActivities(asked)} did not come back.` : '';
-    return { tone: 'bad', text: `Restore stopped: ${failure} ${counted} Nothing else changed.${notBack}` };
-  }
-  if (error || failed.length > 0) {
-    const fields = total > 0 ? `${counted} ${conflicts > 0 ? `${changedAgain} ` : ''}` : '';
-    const missed = error ?? failed.map((f) => `“${f.title}” did not come back: ${f.error}`).join(' ');
-    return { tone: 'bad', text: `${fields}${came}${missed}` };
-  }
-  if (conflicts > 0) {
-    return { tone: 'warn', text: `Restored ${saved} of ${total} fields. ${changedAgain}${came ? ` ${came.trim()}` : ''}` };
-  }
-  return { tone: 'ok', text: `Restored the version from ${when}. ${came}It is saved as a new version on top.` };
+function RestoreResult({ report }: { report: RestoreReport }) {
+  return (
+    <Note tone={report.tone}>
+      <div style={RESULT}>
+        <p>{report.text}</p>
+        {report.lists.map((list) => (
+          <div key={list.title} style={RESULT_LIST}>
+            <p>
+              <b>{list.title}</b>
+            </p>
+            <ul aria-label={list.title}>
+              {list.items.map((item, index) => (
+                <li key={index}>{item}</li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </div>
+    </Note>
+  );
 }
 
 /**
@@ -92,7 +86,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   const [load, setLoad] = useState<Load>({ status: 'loading' });
   const [confirm, setConfirm] = useState<HistoryVersion | null>(null);
   const [restoring, setRestoring] = useState(false);
-  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const [report, setReport] = useState<RestoreReport | null>(null);
   const [preview, setPreview] = useState<Preview>({ status: 'loading' });
   const channelId = plan.channelId;
 
@@ -116,7 +110,7 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
 
   useEffect(() => {
     if (!open) return;
-    setOutcome(null);
+    setReport(null);
     setConfirm(null);
     if (!offline) void reload();
   }, [open, offline, reload]);
@@ -126,7 +120,13 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
   const clock = now ?? new Date();
   const when = (version: HistoryVersion) => formatVersionTime(version.at, clock, timeZone);
   const deletes = preview.status === 'ready' ? preview.deletes : null;
-  const pending = useMemo(() => (confirm && deletes ? planRestore(entries, confirm.revision, plan, deletes) : null), [confirm, deletes, entries, plan]);
+  // The classic editor's changes are not logged, so a conflict is how the sheet learns that music was
+  // switched off since a logged "0". It is left that time; the next restore sends the right base.
+  const notMusic = useRef(new Set<number>());
+  const pending = useMemo(
+    () => (confirm && deletes ? planRestore(entries, confirm.revision, plan, deletes, notMusic.current) : null),
+    [confirm, deletes, entries, plan],
+  );
   const comingBack = deletes?.comingBack.length ?? 0;
 
   // Only the answer for the version now being confirmed counts.
@@ -150,47 +150,49 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
     }
   };
 
-  const recreate = async (revision: number): Promise<Recreated> => {
-    const none = { asked: comingBack, restored: 0, failed: [] };
-    if (comingBack === 0) return none;
+  /** The title each activity had when the apply deleted it, for one the server says nothing about. */
+  const deletedTitle = (id: number) =>
+    entries.find((e) => e.itemId === id && e.fieldKey === 'activity' && e.afterValue === null)?.beforeValue || 'Untitled activity';
+
+  const fieldOnActivity = ({ itemId, field }: SaveFieldInput) =>
+    `${fieldLabel(field, plan)} on “${plan.activities.find((a) => a.id === itemId)?.titleText || 'Untitled activity'}”`;
+
+  const recreate = async (revision: number, titles: string[]): Promise<ActivitiesRun> => {
+    if (titles.length === 0) return { status: 'answered', came: [], failed: [] };
     try {
       const result = await client.restoreAppliedDeletes!(channelId, revision);
-      return result.success ? { ...none, ...result } : { ...none, error: `${deletedActivities(comingBack)} did not come back: ${result.error}` };
+      return result.success
+        ? { status: 'answered', came: result.came, failed: result.failed }
+        : { status: 'answered', came: [], failed: titles.map((title) => ({ title, error: result.error })) };
     } catch {
-      return {
-        ...none,
-        error: `Could not confirm that ${deletedActivities(comingBack)} came back. Restore this version again to check: no second copy is made.`,
-      };
+      return { status: 'unanswered', titles };
     }
+  };
+
+  const saveWrite = async (write: SaveFieldInput) => {
+    const result = await client.saveField(prepareSaveFieldInput(plan, write));
+    if (write.field === SONG_FIELD_KEY) {
+      if (result.status === 'conflict' && result.theirs === '') notMusic.current.add(write.itemId);
+      else notMusic.current.delete(write.itemId);
+    }
+    return result;
   };
 
   const restore = async (version: HistoryVersion) => {
     if (!pending || restoring) return;
     setRestoring(true);
-    let saved = 0;
-    let conflicts = 0;
-    let failure: string | null = null;
-    for (const write of pending.writes) {
-      try {
-        const result = await client.saveField(prepareSaveFieldInput(plan, write));
-        if (result.status === 'saved') saved += 1;
-        else if (result.status === 'conflict') conflicts += 1;
-        else {
-          failure = result.error;
-          break;
-        }
-      } catch {
-        failure = 'Rock could not be reached.';
-        break;
-      }
-    }
-    // After a failed field write nothing else is tried.
-    const recreated = failure ? { asked: comingBack, restored: 0, failed: [] } : await recreate(version.revision);
+    setReport(null);
+    const run = await runWrites(pending.writes, saveWrite);
+    const titles = (deletes?.comingBack ?? []).map(deletedTitle);
+    // A restore that stopped early does not try the activities either.
+    const activities: ActivitiesRun = run.stop ? { status: 'untried', titles } : await recreate(version.revision, titles);
     setRestoring(false);
     setConfirm(null);
-    setOutcome(outcomeOf(pending.writes.length, saved, conflicts, failure, when(version), recreated));
-    // An activity that did not come back may still have left a row, so the plan is read again.
-    if (saved > 0 || (!failure && recreated.asked > 0)) {
+    setReport(reportOf(run, activities, pending.writes.length, when(version), fieldOnActivity));
+    // Read the plan again after anything saved, or that may have been: a save with no answer, a Rock
+    // error partway through a write, or an activity that did not come back but left a row.
+    const mayHaveSaved = run.unanswered !== null || run.refused.some((r) => r.reason === 'rock-error');
+    if (run.saved > 0 || mayHaveSaved || (activities.status !== 'untried' && titles.length > 0)) {
       onRestored?.();
       void reload();
     }
@@ -251,7 +253,10 @@ export function VersionHistory({ open, onClose, plan, client, offline = false, o
           Every saved change is a version. Restoring adds a new version on top. Nothing is erased.
           {plan.canEdit && readFirst ? ' Turn on Edit to restore a version.' : ''}
         </p>
-        {outcome ? <Note tone={outcome.tone}>{outcome.text}</Note> : null}
+        {/* There before the result is, so a screen reader hears the result when it arrives. */}
+        <div role="status" aria-label="Restore result">
+          {report ? <RestoreResult report={report} /> : null}
+        </div>
         {body}
       </Dialog>
       <Dialog

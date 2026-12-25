@@ -176,3 +176,38 @@ describe('readable history lines (#357)', () => {
     expect(versions.map((v) => v.revision)).toEqual([4, 3]);
   });
 });
+
+describe('planRestore with a song of "0" (music, no song yet), which the plan shows as empty', () => {
+  const row = (revision: number, beforeValue: string, afterValue: string) => entry(revision, { fieldKey: 'SONGITEMID', beforeValue, afterValue });
+  const showing = (song: string) => ({
+    ...plan,
+    loadedAt: '2026-12-12T23:30:00.000Z',
+    activities: plan.activities.map((a) => (a.id === ACT.sermon ? { ...a, fields: { ...a.fields, SONGITEMID: song } } : a)),
+  });
+  const write = { channelId: plan.channelId, itemId: ACT.sermon, field: 'SONGITEMID' };
+
+  it('writes "0" back with the restoring flag', () => {
+    expect(planRestore([row(2, '0', '555')], 1, showing('555')).writes).toEqual([{ ...write, baseValue: '555', value: '0', restoring: true }]);
+  });
+
+  it('finds nothing to do once the newest logged value is "0"', () => {
+    expect(planRestore([row(2, '0', '555'), row(3, '555', '0')], 1, showing('')).writes).toEqual([]);
+  });
+
+  it('sends "0" as the base when the picked song is restored over it', () => {
+    expect(planRestore([row(3, '555', '0')], 2, showing('')).writes).toEqual([{ ...write, baseValue: '0', value: '555' }]);
+  });
+
+  it('keeps the picked song the plan shows as the base, though the log ends at "0"', () => {
+    expect(planRestore([row(3, '555', '0')], 2, showing('777')).writes).toEqual([{ ...write, baseValue: '777', value: '555' }]);
+  });
+
+  it('sends an empty base once Rock was found to hold no song value, though the log says "0"', () => {
+    expect(planRestore([row(3, '555', '0')], 2, showing(''), undefined, new Set([ACT.sermon])).writes).toEqual([{ ...write, baseValue: '', value: '555' }]);
+  });
+
+  it('sends an empty base when no log entry says Rock holds "0"', () => {
+    expect(planRestore([row(2, '555', '')], 1, showing('')).writes).toEqual([{ ...write, baseValue: '', value: '555' }]);
+    expect(planRestore([row(2, '0', '555'), row(3, '555', '')], 1, showing('')).writes).toEqual([{ ...write, baseValue: '', value: '0', restoring: true }]);
+  });
+});
