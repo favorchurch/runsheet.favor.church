@@ -858,3 +858,80 @@ describe('a Rock error', () => {
     expect(await apply(selected, [DELETE])).toEqual([{ id: 'delete', status: 'left', reason: 'Could not confirm the delete. Check 4PM.' }]);
   });
 });
+
+describe('who is editing, checked again as part of each write', () => {
+  const BEA = { channel: FOUR, person: 900, name: 'Bea Cruz' };
+  const WRITES: Array<[string, ApplyChange, number, string]> = [
+    ['a field change', AUDIO, 101, 'AUDIO'],
+    ['a delete', DELETE, 104, 'DESCRIPTION'],
+  ];
+
+  const wayBackRecorded = () => entries().some((e) => e.field_key === 'apply-point');
+
+  /** Calls `then` on each store request from the one that records the way back on. */
+  function fromWayBack(then: (url: string) => void | Promise<void>) {
+    const storeFetch = global.fetch;
+    global.fetch = (async (url: string, init?: RequestInit) => {
+      if (wayBackRecorded()) await then(String(url));
+      const answer = await storeFetch(url, init);
+      if (wayBackRecorded()) await then(String(url));
+      return answer;
+    }) as typeof fetch;
+  }
+
+  /** Calls `then` when the write itself reads the activity, after the way back is recorded. */
+  function atItemRead(itemId: number, then: () => void) {
+    fakeRock.get = async (url, params) => {
+      if (wayBackRecorded() && isItemRead(url, params, itemId)) then();
+      return originals.get(url, params);
+    };
+  }
+
+  async function expectLeft(outcomes: ApplyOutcome[], id: string, reason: string, itemId: number, key: string) {
+    expect(outcomes).toEqual([{ id, status: 'left', reason }]);
+    expect(fakeRock.writes).toEqual([]);
+    expect(entries().map((e) => e.field_key)).toEqual(['apply-point']);
+    const free = await acquireFieldLock(FOUR, itemId, key);
+    expect(free).not.toBeNull();
+    await free!();
+  }
+
+  it.each(WRITES)('leaves %s when someone starts editing while the way back is recorded', async (_label, change, itemId, key) => {
+    const selected = await sheet([change]);
+    const heldAtCheck: boolean[] = [];
+    fromWayBack(async (url) => {
+      presence = [{ ...BEA, item: itemId }];
+      if (!url.includes('presence')) return;
+      const lock = await acquireFieldLock(FOUR, itemId, key);
+      heldAtCheck.push(lock === null);
+      await lock?.();
+    });
+    await expectLeft(await apply(selected, [change]), change.id, 'Bea Cruz is editing this in 4PM. Not applied.', itemId, key);
+    expect(heldAtCheck).toContain(true);
+    expect(heldAtCheck).not.toContain(false);
+  });
+
+  it.each(WRITES)('leaves %s when someone starts editing while the write reads the activity', async (_label, change, itemId, key) => {
+    const selected = await sheet([change]);
+    atItemRead(itemId, () => {
+      presence = [{ ...BEA, item: itemId }];
+    });
+    await expectLeft(await apply(selected, [change]), change.id, 'Bea Cruz is editing this in 4PM. Not applied.', itemId, key);
+  });
+
+  it.each(WRITES)('leaves %s when who is editing cannot be read at the last check', async (_label, change, itemId, key) => {
+    const selected = await sheet([change]);
+    fromWayBack((url) => {
+      if (url.includes('presence')) throw new Error('presence is down');
+    });
+    await expectLeft(await apply(selected, [change]), change.id, 'Could not check who is editing in 4PM. Not applied.', itemId, key);
+  });
+
+  it.each(WRITES)('still writes %s when only the caller is editing by then', async (_label, change, itemId) => {
+    const selected = await sheet([change]);
+    atItemRead(itemId, () => {
+      presence = [{ ...BEA, person: ME, item: itemId }];
+    });
+    expect(await apply(selected, [change])).toEqual([{ id: change.id, status: 'saved' }]);
+  });
+});
