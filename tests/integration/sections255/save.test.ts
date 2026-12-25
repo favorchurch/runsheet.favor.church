@@ -8,6 +8,7 @@ import { classicSaveLockCells } from '@/lib/v3/plan/classicSaveLocks';
 import { rockBulkSaveRunsheetItems } from '@/server-actions/rockBulkSaveRunsheetItems';
 import { rockGetRunsheetDetails } from '@/server-actions/rockGetRunsheetDetails';
 import { rockSaveRunsheetItemsFromTable } from '@/server-actions/rockSaveRunsheetItemsFromTable';
+import { saveField } from '@/server-actions/v3/plan/saveField';
 import type { RunsheetItemRow } from '@/types/Runsheet';
 import { OUTLINE, SECTION_ATTRIBUTE, editor, rock } from './rock';
 
@@ -121,6 +122,16 @@ describe('a recreated or new row', () => {
     const row = data.items.find((item) => item.id === FAST_SONGS)!;
     const result = await save([{ ...row, id: 'new_1', isNew: true, changedKeys: ['ACTIVITYTITLE'] }], data.columns);
     expect(rock.value(result.results![0].rockId!, 'SECTION')).toBe('end:75');
+  });
+});
+
+describe('saveField on SECTION with no SECTION field in Rock', () => {
+  it('never reports a save, and writes no value', async () => {
+    rock.reset({ sectionField: false });
+    rock.seed(SERVICE, 'MNL Sunday Service // August 16, 2026 // 11AM', [{ title: 'Welcome', minutes: 5 }]);
+    const result = await saveField({ channelId: SERVICE, itemId: SERVICE * 100 + 1, field: 'SECTION', baseValue: '', value: 'none' });
+    expect(result.status).not.toBe('saved');
+    expect(rock.writes().filter((w) => w.url.startsWith('/AttributeValues'))).toEqual([]);
   });
 });
 
