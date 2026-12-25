@@ -19,9 +19,14 @@ const NORMAL_PORT = 8000;
 function choosePort(): number {
   const set = process.env.BULK_FOOT_PORT;
   if (set !== undefined) {
-    if (!/^\d+$/.test(set)) throw new Error('BULK_FOOT_PORT must be a port number, got "' + set + '"');
+    if (!/^\d+$/.test(set) || Number(set) < 1 || Number(set) > 65535) {
+      throw new Error('BULK_FOOT_PORT must be a port number from 1 to 65535, got "' + set + '"');
+    }
     if (Number(set) === NORMAL_PORT) throw new Error('BULK_FOOT_PORT must not be ' + NORMAL_PORT + ' (the port of pnpm dev)');
     return Number(set);
+  }
+  if (process.env.BULK_FOOT_REUSE_SERVER === '1') {
+    throw new Error('BULK_FOOT_REUSE_SERVER=1 needs BULK_FOOT_PORT: the server to reuse is on that port');
   }
   const script =
     "const net=require('net');const s=net.createServer();s.listen(0,()=>{console.log(s.address().port);s.close();});";

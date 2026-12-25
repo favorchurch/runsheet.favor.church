@@ -48,12 +48,20 @@ describe('floating buttons keep clear of the content (issue 360)', () => {
     expect(px('var(--fab-clear)')).toBeGreaterThanOrEqual(8);
   });
 
-  it('Bulk edit at 900 and up keeps a bar one line high, and the room above it holds the View and Aa line (issues 360, 502)', () => {
+  it('Bulk edit at 900 and up keeps the bar one line high, its items on that line, and the room above it holds the View and Aa line (issues 360, 502)', () => {
     const buttonBottom = px(declaration(bulk, '.v3 .v3-ws-bulk .v3-ws-fab', 'bottom', desktop));
+    const oneLine = px('var(--touch)') + px('var(--s3)') * 2 + px('var(--v3-bk-hair)');
     const barHeight = px(declaration(bulk, '.v3 .v3-bk-foot', 'min-height', desktop));
-    expect(barHeight).toBeGreaterThanOrEqual(px('var(--touch)') + px('var(--s3)') * 2 + px('var(--v3-bk-hair)'));
+    expect(barHeight).toBe(oneLine);
+    expect(declaration(bulk, '.v3 .v3-bk-foot', 'flex-wrap', desktop).trim()).toBe('nowrap');
+    expect(declaration(bulk, '.v3 .v3-bk-foot', 'align-items', desktop).trim()).toBe('center');
     const room = px(declaration(bulk, '.v3 .v3-bk-wrap:has(tbody tr[data-row]) .v3-bk-foot', 'margin-top', desktop));
     expect(room).toBeGreaterThanOrEqual(buttonBottom - barHeight + px('var(--touch)') + px('var(--fab-clear)'));
+  });
+
+  it('the arrow keys scroll the selected cell above the one-line bar (issue 502)', () => {
+    const oneLine = px('var(--touch)') + px('var(--s3)') * 2 + px('var(--v3-bk-hair)');
+    expect(px(declaration(bulk, '.v3 .v3-bk-wrap', 'scroll-padding-bottom', desktop))).toBe(oneLine);
   });
 
   it('the Timeline end reserves the button line under the last row at every width', () => {

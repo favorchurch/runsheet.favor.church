@@ -131,7 +131,7 @@ const WIDE = [
   { width: 1440, height: 780, rows: 4 },
   { width: 1920, height: 950, rows: 7 },
 ];
-const SIZES = [...WIDE, { width: 900, height: 700, rows: 0 }];
+const SIZES = [...WIDE.map(({ width, height }) => ({ width, height })), { width: 900, height: 700 }];
 
 test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
   for (const size of WIDE) {
@@ -200,6 +200,15 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
       if (sel.height <= space) expect(sel.bottom, `step ${step + 1}`).toBeLessThanOrEqual(bar.top + 0.5);
       else expect(sel.top, `step ${step + 1}, taller than the space`).toBeLessThanOrEqual(bar.top);
     }
+  });
+
+  test('key roles table with no activities: Add activity stays under the header, with no room above the bar', async ({ page }) => {
+    await open(page, EDITOR, 1280, 680);
+    await page.evaluate(() => document.querySelectorAll('.v3-bk-grid tbody tr[data-row]').forEach((row) => row.remove()));
+    await settle(page);
+    const m = await measure(page, 'editor 1280x680 no rows');
+    expect(m.rows).toHaveLength(0);
+    expect(m.bar!.top).toBeCloseTo(m.head!.bottom, 0);
   });
 
   test('under 900 the frame, bar, buttons and rows keep the boxes main has (820x1180 and 390x844)', async ({ page }) => {

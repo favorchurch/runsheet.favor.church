@@ -27,7 +27,9 @@ export const R7_THRESHOLD = 16;
 
 /** Widths at and above this show the Bulk edit bar at the window bottom, which the design drew higher (see maskFor). */
 export const R7_DESKTOP_MIN_WIDTH = 900;
-/** The design's Bulk edit bar: its top border sits this far above the bottom of its 900 px capture (desktop-1440-grid.png, row 762). */
+/** The height of the design's desktop capture (desktop-1440-grid.png), and where its Bulk edit bar sits in it. */
+export const R7_DESIGN_HEIGHT = 900;
+/** The design's bar top is this far above the bottom of its capture: row 762 of 900 (the top border of the bar). */
 export const R7_DESIGN_BAR_PX = 138;
 
 export interface R7Rect {
@@ -144,15 +146,15 @@ export async function captureR7Target(page: Page, target: R7Target, baseUrl: str
 /**
  * Issue 360 (745f7d1e, after the design's snapshot cc81e79a) reserved room under the Bulk edit footer at 900px and up so the View
  * and Aa buttons never cover the last row. Issue 502 then ran the frame to the window bottom, so the bar sits there with the buttons
- * 16 px above it. The design drew its bar R7_DESIGN_BAR_PX above the bottom, over an empty band. Both images lose the band from the
- * higher of the two bar tops to the bottom of the viewport, across the table frame, so neither bar is compared. The table above is
- * compared as before.
+ * 16 px above it. The design drew its bar at R7_DESIGN_HEIGHT - R7_DESIGN_BAR_PX, over an empty band to the bottom of its capture.
+ * At 900 and up both images lose the band from the higher of the two bar tops to the bottom of the taller image, across the table
+ * frame, so neither bar is compared. The table above is compared as before.
  */
 export function maskFor(target: R7Target, dom: R7Dom): R7Rect | null {
   if (target.viewport.width < R7_DESKTOP_MIN_WIDTH || !dom.wrap || dom.footTop === null) return null;
-  const top = Math.min(dom.footTop, target.viewport.height - R7_DESIGN_BAR_PX);
+  const top = Math.min(dom.footTop, R7_DESIGN_HEIGHT - R7_DESIGN_BAR_PX);
   const y = Math.max(0, Math.round(top));
-  return { x: dom.wrap.x, y, width: dom.wrap.width, height: Math.max(0, target.viewport.height - y) };
+  return { x: dom.wrap.x, y, width: dom.wrap.width, height: Math.max(0, Math.max(target.viewport.height, R7_DESIGN_HEIGHT) - y) };
 }
 
 async function masked(png: Buffer, rect: R7Rect | null): Promise<Buffer> {

@@ -89,7 +89,7 @@ describe('R7 acceptance targets (issue 351 T7)', () => {
 });
 
 describe('maskFor', () => {
-  const target = (width: number) => ({ viewport: { width, height: 900, deviceScaleFactor: 1, hasTouch: false } }) as Parameters<typeof maskFor>[0];
+  const target = (width: number, height = 900) => ({ viewport: { width, height, deviceScaleFactor: 1, hasTouch: false } }) as Parameters<typeof maskFor>[0];
   const dom = { wrap: { x: 240, y: 117, width: 1200, height: 518 }, footTop: 600, rows: [], columns: [] };
 
   it('leaves out the footer band across the table frame from 900px up, to the bottom of the viewport', () => {
@@ -98,6 +98,10 @@ describe('maskFor', () => {
 
   it('starts at the design bar where the build bar sits lower (issue 502: the bar at the window bottom)', () => {
     expect(maskFor(target(1440), { ...dom, footTop: 831 })).toEqual({ x: 240, y: 762, width: 1200, height: 138 });
+  });
+
+  it('still covers the design bar when the build viewport is shorter than the design capture', () => {
+    expect(maskFor(target(1440, 800), { ...dom, footTop: 731 })).toEqual({ x: 240, y: 731, width: 1200, height: 169 });
   });
 
   it('masks nothing on a phone or tablet, or when the scene has no footer', () => {
