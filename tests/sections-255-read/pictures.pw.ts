@@ -148,6 +148,11 @@ for (const id of ids) {
         // The footer is below the window: bring it up without moving the table sideways.
         await label.scrollIntoViewIfNeeded();
         await expect(label).toBeInViewport({ ratio: 1 });
+        // Back to the top, so the sticky toolbar is drawn in its own place. The viewport is first made as
+        // tall as the page, which keeps the footer in view from there.
+        await page.setViewportSize({ width, height: await page.evaluate(() => document.documentElement.scrollHeight) });
+        await page.evaluate(() => window.scrollTo(0, 0));
+        await expect(label).toBeInViewport({ ratio: 1 });
         await shot('-total');
       }
     });
