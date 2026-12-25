@@ -573,7 +573,7 @@
 
 @media (min-width: 900px) {
   /* Issue 502: the bar is one line, 69 px with its border: the page's padding and the 44 px button. Its items stay on that
-     line and the note wraps inside it. The room for the View and Aa buttons is above the bar, after the last row. */
+     line and the note wraps inside it. The room for the View and Aa buttons is a margin under the table, above the bar, at every table length. */
   .v3 .v3-bk-foot {
     bottom: 0;
     z-index: 4;
@@ -581,17 +581,22 @@
     flex-wrap: nowrap;
     align-items: center;
     gap: var(--s4);
+    flex: none;
     min-height: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
+    margin-top: auto;
     padding: var(--s3) var(--s4);
     border-top: 1px solid var(--rule);
   }
-  /* The room: the 16 px between the bar and the buttons, the 44 px button and the --fab-clear gap. Only a table with rows
-     has it, so Add activity stays right under the header of an empty table. */
-  .v3 .v3-bk-wrap:has(tbody tr[data-row]) .v3-bk-foot {
-    margin-top: calc(var(--s4) + var(--touch) + var(--fab-clear));
+  /* The room: the 16 px between the bar and the buttons, the 44 px button and the --fab-clear gap. It is the bottom margin
+     of the table, so a short table or an empty one keeps the bar on the window bottom. */
+  .v3 .v3-bk-grid {
+    flex: none;
+    margin-bottom: calc(var(--s4) + var(--touch) + var(--fab-clear));
   }
-  /* A cell the arrow keys move to is scrolled above the bar. */
+  /* A column, so the footer's auto top margin takes any free space. A cell the arrow keys move to is scrolled above the bar. */
   .v3 .v3-bk-wrap {
+    display: flex;
+    flex-direction: column;
     scroll-padding-bottom: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
   }
   .v3 .v3-bk-end {

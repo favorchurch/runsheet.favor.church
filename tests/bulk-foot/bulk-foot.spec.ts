@@ -131,6 +131,11 @@ const WIDE = [
   { width: 1440, height: 780, rows: 4 },
   { width: 1920, height: 950, rows: 7 },
 ];
+const SHORT = [
+  { width: 1280, height: 680 },
+  { width: 1440, height: 780 },
+  { width: 1920, height: 950 },
+];
 const SIZES = [...WIDE.map(({ width, height }) => ({ width, height })), { width: 900, height: 700 }];
 
 test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
@@ -202,14 +207,33 @@ test.describe('Bulk edit bar and frame at 900 and up (issue 502)', () => {
     }
   });
 
-  test('key roles table with no activities: Add activity stays under the header, with no room above the bar', async ({ page }) => {
-    await open(page, EDITOR, 1280, 680);
-    await page.evaluate(() => document.querySelectorAll('.v3-bk-grid tbody tr[data-row]').forEach((row) => row.remove()));
-    await settle(page);
-    const m = await measure(page, 'editor 1280x680 no rows');
-    expect(m.rows).toHaveLength(0);
-    expect(m.bar!.top).toBeCloseTo(m.head!.bottom, 0);
-  });
+  for (const size of SHORT) {
+    for (const keep of [0, 1, 2, 4]) {
+      test(`short list at ${size.width}x${size.height} with ${keep} row${keep === 1 ? '' : 's'}: the ${BAR_PX} px bar stays on the window bottom and the buttons clear it`, async ({ page }) => {
+        await open(page, EDITOR, size.width, size.height);
+        await page.evaluate((count) => {
+          document.querySelectorAll('.v3-bk-grid tbody tr[data-row]').forEach((row, i) => {
+            if (i >= count) row.remove();
+          });
+        }, keep);
+        await settle(page);
+        const m = await measure(page, `editor ${size.width}x${size.height} ${keep} rows`);
+        expect(m.rows).toHaveLength(keep);
+        const bar = m.bar!;
+        expect(bar.height).toBe(BAR_PX);
+        expect(bar.bottom).toBeCloseTo(size.height, 0);
+        for (const item of m.barItems) {
+          expect(item.top).toBeGreaterThanOrEqual(bar.top - 0.5);
+          expect(item.bottom).toBeLessThanOrEqual(bar.bottom + 0.5);
+        }
+        for (const [name, button] of Object.entries(m.buttons)) {
+          expect(button, name).not.toBeNull();
+          expect(overlaps(button, bar), `${name} over the bar`).toBe(false);
+          for (const item of m.barItems) expect(overlaps(button, item), `${name} over a bar item`).toBe(false);
+        }
+      });
+    }
+  }
 
   test('under 900 the frame, bar, buttons and rows keep the boxes main has (820x1180 and 390x844)', async ({ page }) => {
     const sig = (m: Measure) => m.rows.map((r) => [round2(r.top), round2(r.height)]);

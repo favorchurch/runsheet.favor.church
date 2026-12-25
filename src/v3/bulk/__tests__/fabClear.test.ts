@@ -9,7 +9,9 @@ import { join } from 'path';
    bottom, their height and the --fab-clear gap. The values are resolved from the stylesheets, so a smaller
    token or a dropped padding fails here.
    Issue 502: at 900 and up the Bulk edit bar is one 69 px line at the window bottom, the buttons sit 16 px above it,
-   and the room for them (that 16 px, the button and the gap) is a margin above the bar, after the last row. */
+   and the room for them (that 16 px, the button and the gap) is a margin under the table, above the bar. The bar
+   sits on the window bottom at any table length, so the guard also reads the footer's auto top margin and the
+   table's bottom margin, not a rule that only applies with rows. */
 
 const read = (path: string) => readFileSync(join(__dirname, path), 'utf8');
 const tokens = read('../../styles/tokens.css') + read('../bulk.css');
@@ -55,7 +57,10 @@ describe('floating buttons keep clear of the content (issue 360)', () => {
     expect(barHeight).toBe(oneLine);
     expect(declaration(bulk, '.v3 .v3-bk-foot', 'flex-wrap', desktop).trim()).toBe('nowrap');
     expect(declaration(bulk, '.v3 .v3-bk-foot', 'align-items', desktop).trim()).toBe('center');
-    const room = px(declaration(bulk, '.v3 .v3-bk-wrap:has(tbody tr[data-row]) .v3-bk-foot', 'margin-top', desktop));
+    expect(declaration(bulk, '.v3 .v3-bk-wrap', 'display', desktop).trim()).toBe('flex');
+    expect(declaration(bulk, '.v3 .v3-bk-wrap', 'flex-direction', desktop).trim()).toBe('column');
+    expect(declaration(bulk, '.v3 .v3-bk-foot', 'margin-top', desktop).trim()).toBe('auto');
+    const room = px(declaration(bulk, '.v3 .v3-bk-grid', 'margin-bottom', desktop));
     expect(room).toBeGreaterThanOrEqual(buttonBottom - barHeight + px('var(--touch)') + px('var(--fab-clear)'));
   });
 
