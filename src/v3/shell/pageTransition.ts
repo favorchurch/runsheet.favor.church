@@ -14,7 +14,7 @@ const OVERLAY = '.v3-scrim, .v3-sheet, .v3-toast, .v3-update, .v3-pop, [role="di
 
 const isOverlay = (el: Element) => el.matches(OVERLAY);
 /** The page bar, the offline strip and the workspace bars. The read-first row under 900 is ReadingRow (.v3-ws-reading). */
-const BAR = 'header, .v3-offline-strip, .v3-off-strip, .v3-wsbar, .v3-ws-reading';
+const BAR = 'header, .v3-offline-strip, .v3-off-strip, .v3-bk-strip, .v3-wsbar, .v3-ws-reading';
 /**
  * The boxes around the Table view's scroller (issue 520). Its header scrolls with the table, inside them, so they
  * are looked through: what they hold fades, the header and the strip do not.

@@ -32,7 +32,8 @@ html[data-tc-size='3'] .v3 { --tc: 1.5; }
 }
 /* Issue 520: the service header is drawn inside Bulk edit's scroller. It keeps the fixed steps at every Runsheet
    text size, as everywhere else. */
-.v3 .v3-bk .v3-ws-top {
+.v3 .v3-bk .v3-ws-top,
+.v3 .v3-bk .v3-bk-strip {
   --t-2xs: var(--tc-2xs);
   --t-badge: var(--tc-badge);
   --t-xs: var(--tc-xs);

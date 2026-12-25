@@ -301,9 +301,10 @@ describe('Z2 the header row stays pinned at every scale', () => {
   };
 
   it('is sticky at the top of the frame, and the zoom is on the table that holds it, not on the header', () => {
-    // Issue 520: the position bar is at the top of the frame and the headings stick right under it.
-    expect(css).toMatch(/\.v3 \.v3-bk-top \{\s*top: 0;[^}]*height: var\(--v3-bk-pos-h\);/);
-    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;\s*top: var\(--v3-bk-pos-h\);/);
+    // Issue 520: the position bar is at the top of the frame, under the notice strip if there is one, and the headings
+    // stick right under it.
+    expect(css).toMatch(/\.v3 \.v3-bk-top \{\s*top: var\(--v3-bk-notice\);[^}]*height: var\(--v3-bk-pos-h\);/);
+    expect(rule('.v3 .v3-bk-grid thead th')).toMatch(/position: sticky;\s*top: calc\(var\(--v3-bk-notice\) \+ var\(--v3-bk-pos-h\)\);/);
     render(<Harness />);
     zoomAll(-25);
     expect(scale()).toBe(2);

@@ -46,6 +46,7 @@
   --v3-bk-team: calc(var(--s7) * 4 + var(--s2));
   /* the position bar's height, which the column headings stick under */
   --v3-bk-pos-h: var(--s2);
+  --v3-bk-notice: calc(var(--s1) * 0);
   flex: 1;
   min-height: 0;
   display: flex;
@@ -55,6 +56,7 @@
 /* ---------- one scroll (issue 520): the blocks above the table and the position bar are inside the scroller ---------- */
 /* Sideways they keep their place, as wide as the frame shows. */
 .v3 .v3-bk-lead,
+.v3 .v3-bk-strip,
 .v3 .v3-bk-top {
   position: sticky;
   left: 0;
@@ -75,8 +77,14 @@
 .v3 .v3-bk-lead > .v3-ws-top {
   position: relative;
 }
-.v3 .v3-bk-top {
+/* The notice strip stays at the top once the header has left (S1), over the position bar and the headings, which
+   stick under it: the grid measures it into --v3-bk-notice. */
+.v3 .v3-bk-strip {
   top: 0;
+  z-index: 5;
+}
+.v3 .v3-bk-top {
+  top: var(--v3-bk-notice);
   z-index: 4;
   height: var(--v3-bk-pos-h);
 }
@@ -193,7 +201,7 @@
 
 .v3 .v3-bk-grid thead th {
   position: sticky;
-  top: var(--v3-bk-pos-h);
+  top: calc(var(--v3-bk-notice) + var(--v3-bk-pos-h));
   z-index: 2;
   height: var(--touch);
   background: var(--sunk);

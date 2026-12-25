@@ -54,6 +54,7 @@ import { PinToggle } from './zoom/PinToggle';
 import { useTableZoom } from './zoom/useTableZoom';
 import { createZoomStore } from './zoom/zoomStore';
 import { createRowCommands } from './rows/rowCommands';
+import { stickyTop } from './stickyTop';
 import { useRowDrag } from './rows/useRowDrag';
 
 export interface BulkGridProps {
@@ -159,6 +160,10 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
   const wrapRef = useRef<HTMLDivElement>(null);
   const tableRef = useRef<HTMLTableElement>(null);
   const thumbRef = useRef<HTMLElement>(null);
+  /** Where the offline workspace draws its notice strip (issue 520, S1), the height it has, and the last scroll seen. */
+  const stripRef = useRef<HTMLDivElement>(null);
+  const noticeHeight = useRef(0);
+  const scrollAt = useRef(0);
   const barRef = useRef<HTMLDivElement>(null);
   /** The selected cell. It holds focus until it is opened. */
   const [sel, setSel] = useState<CellRef | null>(null);
@@ -493,14 +498,58 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
     const pinnedBar = bar && parseFloat(getComputedStyle(bar).bottom) === 0 ? bar : null;
     const header = wrap.querySelector('.v3-bk-grid thead th')?.getBoundingClientRect().bottom ?? box.top;
     const place = caretPlace();
+    // A title or Duration box is its own line, and its cell's end still clears the edge below.
+    const field = fieldLine();
     const by = caretScroll(
       cell.getBoundingClientRect(),
-      place?.line ?? null,
-      { head: Math.max(header, box.top), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
-      place?.lastLine ?? false,
+      place?.line ?? field,
+      { head: Math.max(header, box.top + stickyTop(wrap)), edge: pinnedBar ? pinnedBar.getBoundingClientRect().top : box.bottom },
+      place?.lastLine ?? field !== null,
     );
     if (by) wrap.scrollTop += by;
   };
+  /** The focused title or Duration box, which stands for the caret's line there. */
+  const fieldLine = () => {
+    const el = document.activeElement;
+    return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement ? el.getBoundingClientRect() : null;
+  };
+
+  /**
+   * The notice strip sticks over the top of the table (issue 520, S1), and what sticks under it moves down by its
+   * height. Once the table is scrolled, the rows on screen stay where they are when the strip appears, goes or changes
+   * height, unless a taller one would cover the line being typed, which then stays in view.
+   */
+  const noticeChanged = () => {
+    const strip = stripRef.current;
+    const wrap = wrapRef.current;
+    const frame = frameRef.current;
+    if (!strip || !wrap || !frame) return;
+    const height = strip.offsetHeight;
+    const by = height - noticeHeight.current;
+    if (!by) return;
+    noticeHeight.current = height;
+    frame.style.setProperty('--v3-bk-notice', height + 'px');
+    // A shorter strip at the end of the scroll has had it cut short already: count from where it was.
+    const cut = by < 0 && wrap.scrollTop >= wrap.scrollHeight - wrap.clientHeight - 1;
+    const from = cut ? scrollAt.current : wrap.scrollTop;
+    if (from > 0) wrap.scrollTop = from + by;
+    scrollAt.current = wrap.scrollTop;
+    if (by < 0 || !document.activeElement?.closest('[data-editing]')) return;
+    const line = caretPlace()?.line ?? fieldLine();
+    const covered = wrap.getBoundingClientRect().top + stickyTop(wrap);
+    // Only a line that this change covered: one the person had scrolled away stays away.
+    if (line && line.top < covered && line.bottom > covered - by) keepCaretInView();
+  };
+  const noticeChangedRef = useRef(noticeChanged);
+  noticeChangedRef.current = noticeChanged;
+  const hasLead = Boolean(lead);
+  useLayoutEffect(() => {
+    const strip = stripRef.current;
+    if (!strip || typeof ResizeObserver !== 'function') return;
+    const observer = new ResizeObserver(() => noticeChangedRef.current());
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [hasLead]);
 
   // ---- editing ------------------------------------------------------------------------------
   const entryOf = (activity: PlanActivity, key: string): FieldEntry | undefined => snapshot.entries.get(fieldKey(activity.id, key));
@@ -1245,11 +1294,17 @@ export function BulkGrid({ rows, plan, snapshot, sync, onAddActivity, busy, read
           role="region"
           tabIndex={-1}
           aria-label={'Table view. ' + rows.length + ' ' + (rows.length === 1 ? 'activity' : 'activities') + ', ' + table.length + ' columns. Scrolls sideways.'}
-          onScroll={syncScroll}
+          onScroll={(event) => {
+            // Only a scroll: a size change must not take up a scroll the browser has just cut short.
+            scrollAt.current = event.currentTarget.scrollTop;
+            syncScroll();
+          }}
         >
           {lead ? (
             <>
               <div className="v3-bk-lead v3-bk-lead-head">{lead.header}</div>
+              {/* The offline workspace draws its notice strip here (S1): under the header, and over the table once it is scrolled. */}
+              <div className="v3-bk-strip" ref={stripRef} />
               <div className="v3-bk-lead">{lead.below}</div>
             </>
           ) : null}

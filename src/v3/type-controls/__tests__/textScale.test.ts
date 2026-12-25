@@ -82,7 +82,7 @@ describe('text size reaches every text element in the Timeline and Bulk edit', (
   });
 
   it('gives the header inside Bulk edit every fixed step back (issue 520)', () => {
-    const body = /\.v3 \.v3-bk \.v3-ws-top \{([^}]*)\}/.exec(typeCss)?.[1] ?? '';
+    const body = /\.v3 \.v3-bk \.v3-ws-top,\s*\.v3 \.v3-bk \.v3-bk-strip \{([^}]*)\}/.exec(typeCss)?.[1] ?? '';
     for (const token of Object.keys(BASE)) {
       expect(body).toContain(`--t-${token}: var(--tc-${token});`);
       // The base is the step every other header has.
