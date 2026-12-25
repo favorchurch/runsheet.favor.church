@@ -1,0 +1,49 @@
+/* The one-time welcome for look and text size (issue 521). Colours and sizes come from tokens.css. */
+.v3 .wl { display: grid; gap: var(--s4); font-family: var(--font-inter), Arial, sans-serif; }
+.v3 .wl-looks { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3); }
+.v3 .wl-look {
+  display: grid; gap: 0; padding: 0; overflow: hidden; text-align: left;
+  border: 1px solid var(--rule-2); border-radius: var(--r2); background: var(--surface); color: var(--ink);
+}
+.v3 .wl-look[aria-checked='true'] { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.v3 .wl-look:focus-visible { outline: var(--ring) solid var(--focus); outline-offset: var(--ring-offset); }
+@media (hover: hover) { .v3 .wl-look:hover:not([aria-checked='true']) { border-color: var(--ink); } }
+
+/* each preview rebinds the colour tokens to its own look's, whichever look is on */
+.v3 .wl-pv[data-pv='green'] {
+  --bg: var(--wl-green-bg); --sunk: var(--wl-green-sunk); --surface: var(--wl-green-surface); --ink: var(--wl-green-ink);
+  --muted: var(--wl-green-muted); --rule: var(--wl-green-rule); --rule-2: var(--wl-green-rule-2);
+  --nav-bg: var(--wl-green-nav-bg); --nav-ink: var(--wl-green-nav-ink); --accent: var(--wl-green-accent);
+}
+.v3 .wl-pv[data-pv='classic'] {
+  --bg: var(--wl-classic-bg); --sunk: var(--wl-classic-sunk); --surface: var(--wl-classic-surface); --ink: var(--wl-classic-ink);
+  --muted: var(--wl-classic-muted); --rule: var(--wl-classic-rule); --rule-2: var(--wl-classic-rule-2);
+  --nav-bg: var(--wl-classic-nav-bg); --nav-ink: var(--wl-classic-nav-ink); --accent: var(--wl-classic-accent);
+}
+.v3 .wl-pv { display: grid; align-content: start; height: var(--wl-pv-h); background: var(--bg); border-bottom: 1px solid var(--rule-2); font-size: var(--t-2xs); line-height: 1; }
+.v3 .wl-pv-nav { display: flex; align-items: center; gap: var(--wl-pv-nav-gap); height: var(--wl-pv-nav-h); padding: 0 var(--s2); background: var(--nav-bg); color: var(--nav-ink); }
+.v3 .wl-pv-nav i { width: var(--s2); height: var(--s2); border-radius: var(--nudge); background: var(--accent); }
+.v3 .wl-pv-nav b { font-weight: 700; font-size: var(--wl-pv-nav-t); letter-spacing: var(--wl-pv-track); }
+.v3 .wl-pv-row { display: flex; align-items: center; gap: var(--s2); height: var(--wl-pv-row-h); padding: 0 var(--s2); background: var(--surface); border-bottom: 1px solid var(--rule); color: var(--ink); }
+.v3 .wl-pv-row em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.v3 .wl-pv-row b { font-weight: 700; }
+.v3 .wl-pv-past { background: var(--sunk); }
+.v3 .wl-pv-past b { color: var(--muted); }
+
+.v3 .wl-nm { display: flex; align-items: center; gap: var(--s2); min-height: var(--touch); padding: 0 var(--s3); font-size: var(--t-m); font-weight: 700; }
+.v3 .wl-ck { flex: none; width: var(--ic-s); height: var(--ic-s); border-radius: var(--r-round); border: 1px solid var(--rule-2); }
+.v3 .wl-look[aria-checked='true'] .wl-ck { border-color: var(--ink); background: var(--ink); box-shadow: inset 0 0 0 var(--wl-ck-ring) var(--surface); }
+
+.v3 .wl-size { display: grid; gap: var(--s2); }
+.v3 .wl-sample {
+  display: flex; align-items: center; gap: calc(var(--s3) * var(--wl-k, 1)); height: var(--wl-sample-h); margin: 0; padding: 0 var(--s3); overflow: hidden; white-space: nowrap;
+  border: 1px solid var(--rule); border-radius: var(--r1); background: var(--surface); color: var(--ink);
+  font-family: var(--f-ui); font-size: calc(var(--tc-b) * var(--wl-k, 1)); line-height: 1.25;
+}
+html[data-tc-font='inter'] .v3 .wl-sample { font-family: var(--font-inter), Arial, sans-serif; letter-spacing: var(--tc-track); }
+.v3 .wl-sample em { font-style: normal; font-size: calc(var(--tc-s) * var(--wl-k, 1)); color: var(--muted); font-variant-numeric: tabular-nums; }
+.v3 .wl-sample b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+.v3 .wl-sample span { font-size: calc(var(--tc-s) * var(--wl-k, 1)); color: var(--muted); }
+/* the Aa sheet leaves a lane for its button: there is none here */
+.v3 .wl .tc-size { padding-right: 0; }
+.v3 .wl-note { margin: 0; font-size: var(--t-s); line-height: 1.4; color: var(--muted); }

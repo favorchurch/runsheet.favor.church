@@ -5,6 +5,7 @@ import '@/v3/type-controls/type-controls.css';
 import '@/v3/shell/shell.css';
 import '@/v3/signin/signin.css';
 import '@/v3/recovery/recovery.css';
+import '@/v3/welcome/welcome.css';
 import { v3FontVariables } from '@/v3/styles/fonts';
 import { TYPE_PREFS_BOOT } from '@/v3/type-controls/prefs';
 import { SIDE_PREF_BOOT } from '@/v3/workspace/sidePreference';

@@ -423,7 +423,7 @@ describe('useLiveNavigation renders', () => {
     const seen: (RunsheetNav | null)[] = [];
     const { rerender } = renderHook(
       ({ id }: { id: number }) => {
-        const nav = useLiveNavigation(read, 'MNL', id, '/services/' + id);
+        const { nav } = useLiveNavigation(read, 'MNL', id, '/services/' + id);
         seen.push(nav);
         return nav;
       },
