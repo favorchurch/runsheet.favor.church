@@ -411,8 +411,7 @@ async function record(
     itemLabel: htmlToPlainText(itemTitle(row)),
   }));
   if (input.insert && insertedItemId !== null) {
-    // An earlier send that finished the heading may also have recorded it.
-    // A heading whose done mark failed is still marked pending, so both count as an earlier send's.
+    // An earlier send that made the heading, its done mark written or not, may have recorded it too.
     const recorded = (plan.inserted || plan.halfMade) && (await latestFieldEntry(ctx.channelId, insertedItemId, 'activity'));
     if (!recorded) {
       const label = htmlToPlainText(input.insert.title);
