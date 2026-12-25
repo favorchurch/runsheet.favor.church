@@ -14,12 +14,32 @@ import { HISTORY_NOW, HISTORY_TIME_ZONE, RAW_HISTORY_ENTRIES, fixtureHistoryClie
 
 const MARA = { name: 'Mara Santos', initials: 'MS', campus: 'Manila', email: 'mara.santos@example.org' };
 
+/**
+ * Opens the sheet once Next's app router has marked the history entry (`__NA`). An open sheet pushes a
+ * history entry: pushed earlier it carries no mark, and going back onto it after the confirm dialog
+ * closes makes Next reload the page, so the restore would start over without end. It looks on a timer,
+ * never at once: at mount the router has not yet patched pushState to keep the mark.
+ */
+function useOpenOnceRouted(setOpen: ((open: boolean) => void) | null) {
+  useEffect(() => {
+    if (!setOpen) return;
+    const timer = setInterval(() => {
+      if (!window.history.state?.__NA) return;
+      clearInterval(timer);
+      setOpen(true);
+    }, 50);
+    return () => clearInterval(timer);
+  }, [setOpen]);
+}
+
 /** D10 and M40 "Version history": the planner's workspace with the history dialog open. */
 export function D10VersionHistory({ raw = false, history }: { raw?: boolean; history?: HistoryClient } = {}) {
   const plan = useMemo(() => fixturePlan({ canEdit: true }), []);
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const client = useMemo(() => history ?? fixtureHistoryClient(raw ? RAW_HISTORY_ENTRIES : undefined), [raw, history]);
-  const [open, setOpen] = useState(true);
+  // The result renders (`history`) start closed, see useOpenOnceRouted. D10, D10-raw and M40 start open.
+  const [open, setOpen] = useState(!history);
+  useOpenOnceRouted(history ? setOpen : null);
   const [seen, setSeen] = useState(false);
   const moreItems = useMemo<MenuItem[]>(
     () => [{ id: 'history', label: 'Version history', icon: <ClockIcon aria-hidden="true" className="v3-ic" />, onSelect: () => setOpen(true) }],
