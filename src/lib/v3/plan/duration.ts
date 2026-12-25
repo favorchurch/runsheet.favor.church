@@ -1,4 +1,11 @@
-import { MAX_DURATION_MINUTES } from './fields';
+/** A single activity cannot run longer than a day. */
+export const MAX_DURATION_MINUTES = 24 * 60;
+
+/** Clamps a stored duration to a usable number of minutes (negative or junk counts as 0). */
+export function normalizeDuration(value: unknown): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(num) && num > 0 ? num : 0;
+}
 
 /**
  * Activity durations: minutes with optional seconds (issue 355). Rock's DURATION attribute holds a

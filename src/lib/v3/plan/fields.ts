@@ -1,13 +1,13 @@
 import { HIDDEN_ATTRIBUTE_KEYS, isPersonColumn } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
+import { MAX_DURATION_MINUTES } from './duration';
 import { findDisallowedMarkup } from './richTextGuard';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanColumn, type PlanFieldKind } from './types';
 
 /** Longest value saveField accepts (Rock memo attributes have no practical limit, the change log keeps 10k). */
 export const MAX_FIELD_VALUE_LENGTH = 50_000;
-/** A single activity cannot run longer than a day. */
-export const MAX_DURATION_MINUTES = 24 * 60;
+export { MAX_DURATION_MINUTES };
 
 const FIELD_ALIASES: Record<string, string> = {
   title: TITLE_FIELD_KEY,
