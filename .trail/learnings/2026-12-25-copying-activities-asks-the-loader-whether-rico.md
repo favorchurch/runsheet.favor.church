@@ -9,21 +9,16 @@ scope: repo
 status: active
 src: agent
 touches:
-  - ".scratch/marathon-1221/R-copy/continuity.md"
-  - ".scratch/marathon-1221/R-copy/shots.mjs"
+  - src/server-actions/v3/internal/sharedPlanSource.ts
+  - src/v3/actions/server/copyRows.ts
   - src/v3/actions/fixtures/data.ts
-  - ".scratch/marathon-1221/R-copy/issue-song-titles.md"
-  - package.json
-  - ".scratch/marathon-1221/R-copy/pr-land-474.md"
-  - ".scratch/marathon-1221/R-copy/pr-493.md"
-  - ".scratch/marathon-1221/R-copy/approve-509.md"
 ---
 
 ## Decided
 Copying activities to another service asks the loader directly whether that service can hold a song. The song field stays hidden from the column list, because many screens and exports would otherwise show a raw song number as a column.
 
 ## Tried and ruled out
-Looking for the song field in the column list. The loader removes hidden fields first, so the answer was always no and the song was silently dropped. The old test screen skipped the server check, so it never showed the fault.
+Looking for the song field in the column list. The loader removes hidden fields first, so the answer was always no: the preview wrongly said "Song isn't available in this service." and the row was copied without its song. The old test screen skipped the server check and its sample activities held no songs, so it never showed the fault.
 
 ## Watch out
 - A music activity with no song picked is stored as "0", but the plan shows it as empty. A save that compares against empty is refused as a conflict.
