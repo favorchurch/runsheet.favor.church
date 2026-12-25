@@ -12,12 +12,12 @@
   --v3-bk-hair: 1px;
 }
 
-/* ---------- frame: fills the space between the header and the tab bar (or the keyboard) ---------- */
+/* ---------- frame: the window's height; under 900 it stops above the tab bar, and the keyboard sets its own ---------- */
 .v3 .v3-ws-bulk {
   --v3-kb-h: calc(var(--s1) * 0);
   display: flex;
   flex-direction: column;
-  height: calc(100dvh - var(--bar-offset));
+  height: 100dvh;
   min-width: 0;
   overflow: hidden;
 }
@@ -428,7 +428,7 @@
   white-space: normal;
 }
 
-/* footer: follows the last row under 900 and stays in view sideways; fixed under the grid at 900 and up */
+/* footer: follows the last row under 900 and stays in view sideways; pinned to the bottom of the frame at 900 and up */
 .v3 .v3-bk-foot {
   position: sticky;
   left: 0;
@@ -572,24 +572,54 @@
 }
 
 @media (min-width: 900px) {
+  /* Issue 502: the bar is one line, 69 px with its border: the page's padding and the 44 px button. Its items stay on that
+     line and the note wraps inside it. The room for the View and Aa buttons is a 72 px gap under the table, above the bar, at every table length. The table's zoom does not scale it. */
   .v3 .v3-bk-foot {
     bottom: 0;
     z-index: 4;
     display: flex;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
+    align-items: center;
     gap: var(--s4);
-    /* Issue 360: the bottom padding reserves the View and Aa line: the button's offset below, its height, and a gap,
-       so at the end of the scroll the last row and the footer copy sit above the buttons. */
-    padding: var(--s3) var(--s4) calc(var(--touch) * 2 + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair) + var(--fab-clear));
+    flex: none;
+    min-height: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
+    margin-top: auto;
+    padding: var(--s3) var(--s4);
     border-top: 1px solid var(--rule);
+  }
+  .v3 .v3-bk-foot > :not(.v3-bk-end):not(.v3-bk-note) {
+    flex: none;
+  }
+  /* The room for the View and Aa buttons is the row gap of the frame: 16 px above the bar, the 44 px button and the
+     --fab-clear gap. It is not a margin on the table, so the table's zoom leaves it alone. A column with the footer's auto
+     top margin keeps the bar on the window bottom at any table length. A cell the arrow keys move to is scrolled above the bar. */
+  .v3 .v3-bk-grid {
+    flex: none;
+  }
+  .v3 .v3-bk-wrap {
+    display: flex;
+    flex-direction: column;
+    row-gap: calc(var(--s4) + var(--touch) + var(--fab-clear));
+    scroll-padding-bottom: calc(var(--touch) + var(--s3) * 2 + var(--v3-bk-hair));
   }
   .v3 .v3-bk-end {
     color: var(--muted);
     font-weight: 400;
   }
-  /* The View button sits 16px above the grid footer. */
+  /* The View button sits 16px above the bar. */
   .v3 .v3-ws-bulk .v3-ws-fab {
     bottom: calc(var(--touch) + var(--s3) * 2 + var(--s4) + var(--v3-bk-hair));
+  }
+}
+/* Text size 3 (150%) from 900 and below 1440 px: the hint is left out, so the count and the planned end stay on one line and Add activity keeps its width. */
+@media (min-width: 900px) {
+  html[data-tc-size='3'] .v3 .v3-bk-note {
+    display: none;
+  }
+}
+@media (min-width: 1440px) {
+  html[data-tc-size='3'] .v3 .v3-bk-note {
+    display: block;
   }
 }
 

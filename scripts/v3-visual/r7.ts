@@ -25,8 +25,12 @@ export const R7_STAMPED_MANIFEST_HASH = 'e4e7c86bc1f7f9d1eaea00157f624d349eb0b98
 /** A pixel counts as different when a colour channel is off by more than this (the same 16 the other suites use). */
 export const R7_THRESHOLD = 16;
 
-/** Widths at and above this show the footer band that issue 360 made taller than the design's snapshot (see maskFor). */
+/** Widths at and above this show the Bulk edit bar at the window bottom, which the design drew higher (see maskFor). */
 export const R7_DESKTOP_MIN_WIDTH = 900;
+/** The height of the design's desktop capture (desktop-1440-grid.png), and where its Bulk edit bar sits in it. */
+export const R7_DESIGN_HEIGHT = 900;
+/** The design's bar top is this far above the bottom of its capture: row 762 of 900 (the top border of the bar). */
+export const R7_DESIGN_BAR_PX = 138;
 
 export interface R7Rect {
   x: number;
@@ -140,14 +144,18 @@ export async function captureR7Target(page: Page, target: R7Target, baseUrl: str
 }
 
 /**
- * Issue 360 (745f7d1e, after the design's snapshot cc81e79a) reserves room under the Bulk edit footer at 900px and up so the
- * View and Aa buttons never cover the last row. The footer band is taller than the one the design was drawn on, so the table
- * shows fewer rows above it. That band, across the table frame, is left out of both images at those widths.
+ * Issue 360 (745f7d1e, after the design's snapshot cc81e79a) reserved room under the Bulk edit footer at 900px and up so the View
+ * and Aa buttons never cover the last row. Issue 502 then ran the frame to the window bottom, so the bar sits there with the buttons
+ * 16 px above it. The design drew its bar at R7_DESIGN_HEIGHT - R7_DESIGN_BAR_PX, over an empty band to the bottom of its capture.
+ * At 900 and up both images lose the band from the higher of the two bar tops to the bottom of the taller image, across the table
+ * frame, so neither bar is compared. The table above is compared as before. The band starts at the higher bar top, so at 900 px
+ * tall it also hides the table rows and the View and Aa buttons behind it.
  */
 export function maskFor(target: R7Target, dom: R7Dom): R7Rect | null {
   if (target.viewport.width < R7_DESKTOP_MIN_WIDTH || !dom.wrap || dom.footTop === null) return null;
-  const y = Math.max(0, Math.round(dom.footTop));
-  return { x: dom.wrap.x, y, width: dom.wrap.width, height: Math.max(0, dom.wrap.y + dom.wrap.height - y) };
+  const top = Math.min(dom.footTop, R7_DESIGN_HEIGHT - R7_DESIGN_BAR_PX);
+  const y = Math.max(0, Math.round(top));
+  return { x: dom.wrap.x, y, width: dom.wrap.width, height: Math.max(0, Math.max(target.viewport.height, R7_DESIGN_HEIGHT) - y) };
 }
 
 async function masked(png: Buffer, rect: R7Rect | null): Promise<Buffer> {

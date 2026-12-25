@@ -50,8 +50,8 @@ export const R7_CAUSES: readonly R7Cause[] = [
   {
     id: 'footer-band',
     sizes: ['desktop', 'tablet'],
-    reason: 'Issue 360 made the footer band under the table taller than the one the design was drawn on. It is left out of both images (maskFor in r7.ts).',
-    source: 'issue 360, 745f7d1e',
+    reason: 'Issue 360 made the Bulk edit footer band taller than the one the design was drawn on, and issue 502 moved the bar to the window bottom under the View and Aa buttons. The design drew its bar 138 px above the bottom of its capture, over an empty band. At 900 and up both images lose the band from the higher of the two bar tops to the bottom (maskFor in r7.ts).',
+    source: 'issue 360, 745f7d1e; issue 502',
   },
 ];
 
