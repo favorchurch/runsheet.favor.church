@@ -1,0 +1,196 @@
+/** The SECTION field script against a fake Rock. No request leaves the process. */
+import { describe, expect, it } from '@jest/globals';
+import type { CliDeps } from '../../templates/cli';
+import { SECTION_ATTRIBUTE_GUID, runSectionFieldCli } from './cli';
+
+const PREVIEW = 'https://rock-preview.favor.church/api';
+const PROD = 'https://rock.favor.church/api';
+
+const DURATION = {
+  Id: 8432, Guid: 'aaaaaaaa-0000-4000-8000-000000000001', Key: 'DURATION', Name: 'Duration', FieldTypeId: 1,
+  EntityTypeId: 208, EntityTypeQualifierColumn: 'ContentChannelTypeId', EntityTypeQualifierValue: '13', Order: 1,
+};
+
+const CREATED = {
+  Guid: 'c57e8f40-9f6e-4f60-a658-6afce1b3d472', Key: 'SECTION', Name: 'Section', FieldTypeId: 1, EntityTypeId: 208,
+  EntityTypeQualifierColumn: 'ContentChannelTypeId', EntityTypeQualifierValue: '13', Order: 101,
+  IsGridColumn: false, IsMultiValue: false, IsRequired: false,
+};
+
+function fake(options: { attributes?: any[]; values?: Array<{ AttributeId: number; Value: string }>; baseUrl?: string } = {}) {
+  const attributes: any[] = [DURATION, ...(options.attributes ?? [])];
+  const values = options.values ?? [];
+  const channels: Record<number, unknown> = {
+    42: { Id: 42, ContentChannelTypeId: 13 },
+    43: { Id: 43, ContentChannelTypeId: 5 },
+  };
+  const events: string[] = [];
+  const files = new Map<string, string>();
+  const output: string[] = [];
+  const state = { attributes, events, files, output, post: (body: any) => { attributes.push({ Id: 9100, ...body }); } };
+
+  const fetch = async (url: string, init?: RequestInit) => {
+    const { pathname, searchParams } = new URL(url);
+    const path = pathname.replace(/^\/api/, '');
+    const method = init?.method ?? 'GET';
+    const filter = searchParams.get('$filter') ?? '';
+    events.push(`${method} ${path}`);
+    const reply = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+    if (method === 'POST' && path === '/Attributes') {
+      state.post(JSON.parse(String(init!.body)));
+      return reply(9100, 201);
+    }
+    if (method === 'DELETE') {
+      attributes.splice(attributes.findIndex((a) => path === `/Attributes/${a.Id}`), 1);
+      return new Response(null, { status: 204 });
+    }
+    if (path === '/EntityTypes') return reply([{ Id: 208 }]);
+    if (path === '/FieldTypes') return reply([{ Id: 1 }]);
+    if (path.startsWith('/ContentChannels/')) return reply(channels[Number(path.split('/')[2])] ?? null);
+    if (path === '/AttributeValues') {
+      const id = Number(/AttributeId eq (\d+)/.exec(filter)?.[1]);
+      return reply(values.filter((v) => v.AttributeId === id && v.Value !== ''));
+    }
+    const guid = /Guid eq guid'([^']+)'/.exec(filter)?.[1];
+    if (guid) return reply(attributes.filter((a) => a.Guid === guid));
+    const key = /Key eq '([^']+)'/.exec(filter)?.[1];
+    if (key) return reply(attributes.filter((a) => a.Key === key));
+    return reply(attributes.filter((a) => a.EntityTypeQualifierColumn === 'ContentChannelTypeId' && a.EntityTypeQualifierValue === '13'));
+  };
+
+  const deps: CliDeps = {
+    env: { ROCK_API_URL: options.baseUrl ?? PREVIEW, ROCK_API_KEY: 'test-key' },
+    fetch,
+    now: () => new Date('2026-12-25T00:00:00Z'),
+    log: (line) => output.push(line),
+    writeFile: async (path, content) => {
+      events.push('FILE');
+      files.set(path, content);
+    },
+    readFile: async () => '',
+    defaultBackupDir: '/backups',
+  };
+  return { ...state, state, deps, run: (...argv: string[]) => runSectionFieldCli(argv, deps) };
+}
+
+const writes = (events: string[]) => events.filter((e) => !e.startsWith('GET') && e !== 'FILE');
+const existing = { Id: 9100, ...CREATED };
+
+describe('the environment guard', () => {
+  it.each([
+    [[], PREVIEW],
+    [['--env', 'prod'], PREVIEW],
+    [['--env', 'preview'], PROD],
+    [['--env', 'preview', '--force'], PREVIEW],
+  ])('refuses %j against %s before any request', async (argv, baseUrl) => {
+    const rock = fake({ baseUrl });
+    expect(await rock.run(...argv)).toBe(2);
+    expect(rock.events).toEqual([]);
+  });
+});
+
+describe('creating the field', () => {
+  it('writes nothing in a dry run', async () => {
+    const rock = fake();
+    expect(await rock.run('--env', 'preview')).toBe(0);
+    expect(writes(rock.events)).toEqual([]);
+    expect(rock.files.size).toBe(0);
+    expect(rock.output.join('\n')).toContain('"Order": 101');
+  });
+
+  it('saves the field list, creates exactly this field and reads it back', async () => {
+    const rock = fake();
+    let sent: unknown;
+    rock.state.post = (body) => {
+      sent = body;
+      rock.attributes.push({ Id: 9100, ...body });
+    };
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(0);
+    expect(sent).toEqual(CREATED);
+    expect(SECTION_ATTRIBUTE_GUID).toBe(CREATED.Guid);
+    expect(writes(rock.events)).toEqual(['POST /Attributes']);
+    const post = rock.events.indexOf('POST /Attributes');
+    expect(rock.events.indexOf('FILE')).toBeGreaterThan(-1);
+    expect(rock.events.indexOf('FILE')).toBeLessThan(post);
+    expect(rock.events.slice(post + 1)).toContain('GET /Attributes');
+    // The file holds the list as it was before the write.
+    expect(JSON.parse([...rock.files.values()][0]).fields).toEqual([DURATION]);
+  });
+
+  it('creates it in production only with --env prod and --apply', async () => {
+    const rock = fake({ baseUrl: PROD });
+    expect(await rock.run('--env', 'prod')).toBe(0);
+    expect(writes(rock.events)).toEqual([]);
+    expect(await rock.run('--env', 'prod', '--apply')).toBe(0);
+    expect(writes(rock.events)).toEqual(['POST /Attributes']);
+  });
+
+  it('does nothing when the field is already there', async () => {
+    const rock = fake({ attributes: [existing] });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(0);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it.each([
+    ['on the runsheet type', { EntityTypeQualifierColumn: 'ContentChannelTypeId', EntityTypeQualifierValue: '13' }],
+    ['on one runsheet', { EntityTypeQualifierColumn: 'ContentChannelId', EntityTypeQualifierValue: '42' }],
+  ])('refuses while another SECTION field is %s', async (_where, qualifier) => {
+    const rock = fake({ attributes: [{ ...existing, ...qualifier, Id: 7, Guid: 'bbbbbbbb-0000-4000-8000-000000000002' }] });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(2);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('ignores a SECTION field of a channel that is not a runsheet', async () => {
+    const other = { ...existing, Id: 7, Guid: 'bbbbbbbb-0000-4000-8000-000000000002', EntityTypeQualifierColumn: 'ContentChannelId', EntityTypeQualifierValue: '43' };
+    const rock = fake({ attributes: [other] });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(0);
+    expect(writes(rock.events)).toEqual(['POST /Attributes']);
+  });
+
+  it('refuses when its Guid belongs to another field', async () => {
+    const rock = fake({ attributes: [{ ...existing, Key: 'OTHER' }] });
+    expect(await rock.run('--env', 'preview', '--apply')).toBe(2);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('fails when the read-back differs or the field is missing', async () => {
+    const wrong = fake();
+    wrong.state.post = (body) => wrong.attributes.push({ Id: 9100, ...body, Order: 0 });
+    expect(await wrong.run('--env', 'preview', '--apply')).toBe(1);
+    expect(wrong.output.join('\n')).toContain('Order is 0, expected 101');
+
+    const lost = fake();
+    lost.state.post = () => {};
+    expect(await lost.run('--env', 'preview', '--apply')).toBe(1);
+  });
+});
+
+describe('--remove', () => {
+  it('refuses while any value exists, dry run or not', async () => {
+    const rock = fake({ attributes: [existing], values: [{ AttributeId: 9100, Value: 'end:75' }] });
+    expect(await rock.run('--env', 'preview', '--remove')).toBe(2);
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(2);
+    expect(writes(rock.events)).toEqual([]);
+    expect(rock.attributes).toContain(existing);
+  });
+
+  it('writes nothing in a dry run', async () => {
+    const rock = fake({ attributes: [existing] });
+    expect(await rock.run('--env', 'preview', '--remove')).toBe(0);
+    expect(writes(rock.events)).toEqual([]);
+  });
+
+  it('saves the field list, deletes only this field and reads it back', async () => {
+    const rock = fake({ attributes: [existing], values: [{ AttributeId: 9100, Value: '' }] });
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(0);
+    expect(writes(rock.events)).toEqual(['DELETE /Attributes/9100']);
+    expect(rock.events.indexOf('FILE')).toBeLessThan(rock.events.indexOf('DELETE /Attributes/9100'));
+    expect(rock.attributes).toEqual([DURATION]);
+  });
+
+  it('has nothing to do when there is no field', async () => {
+    const rock = fake();
+    expect(await rock.run('--env', 'preview', '--remove', '--apply')).toBe(0);
+    expect(writes(rock.events)).toEqual([]);
+  });
+});
