@@ -4,7 +4,8 @@
  * and what must be on screen then. The selectors are Playwright's.
  */
 export const REVIEW_SCENES: ReadonlyArray<readonly [name: string, fixture: string, shown: string]> = [
-  ['t-conflict', 't-conflict', 'body:not(:has([role="dialog"])) .v3-dbar[data-tone="review"]'],
+  // Review opens and its Back is pressed by the fixture: the bar is pictured a moment after it reads so.
+  ['t-conflict', 't-conflict', '.v3-dbar[data-tone="review"]'],
   ['c-changed', 'c-changed', '.v3-ed .v3-fstate-local'],
   ['c-reorder', 'c-reorder', '.v3-ws-list [aria-pressed="true"]'],
   ['t-deleted', 't-deleted', '.v3-bk-grid tr button:has-text("Restore")'],

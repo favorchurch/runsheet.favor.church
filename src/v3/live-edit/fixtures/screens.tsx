@@ -340,6 +340,9 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
         ),
       };
     }
+    // The compare toggles are the other services of the day, which are found by the date in the name (runsheet 542).
+    const dated = SAME_DAY[service.id];
+    if (options.compare && dated) return { ...base, name: `MNL Sunday Service // December 13, 2026 // ${dated}` };
     // Reordering renders start after the moves: the same activities in their new order, retimed.
     if (options.reorder?.moves?.length) {
       const moved = options.reorder.moves.reduce<PlanActivity[]>((rows, move) => moveTo(rows, move.from, move.to), base.activities);

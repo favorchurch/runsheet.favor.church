@@ -146,8 +146,9 @@ function begin(scene: TableScene, screen: DraftScreen) {
       );
     case 'invalid': {
       const { controller } = screen;
-      controller.apply({ kind: 'set', id: ACT.mc1, field: TITLE_FIELD_KEY, value: '' });
-      controller.apply({ kind: 'set', id: ACT.mc2, field: DURATION_FIELD_KEY, value: 'abc' });
+      // Two rows near the top, so that both are on screen at every size. Save goes to the first: the title.
+      controller.apply({ kind: 'set', id: ALL_IN, field: TITLE_FIELD_KEY, value: '' });
+      controller.apply({ kind: 'set', id: ACT.teamsPrep, field: DURATION_FIELD_KEY, value: 'abc' });
       return play(() => once(named('.v3-dbar button', /^Save$/)));
     }
     case 'saving':

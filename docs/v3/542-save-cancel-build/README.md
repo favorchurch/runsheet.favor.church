@@ -109,6 +109,11 @@ and its leaving question, Review scrolled to its end with nothing and with every
 duration after Save in the editor and in the Table, the bars with "128 changes" at the largest text, and the new bar and
 editor head.
 
+All 52 were looked at (27 Dec). In the Table the words of a refusal show on the cell Save goes to, the first one; the
+other refused cell shows its value in red with the mark. At 360 and 390 "128 changes" keeps its one-line second halves
+hidden, as stamped, and "keep this page open" is drawn on two lines. The compare scenes are of the 13 December service,
+which is running, so its header says Live.
+
 ## Findings
 
 - **F-A** The Table's Save bar keeps one text size at the smallest and largest setting, while the table and its foot

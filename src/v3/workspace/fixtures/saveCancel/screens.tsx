@@ -198,7 +198,8 @@ function begin(scene: CardsScene, screen: DraftScreen) {
             () => document.querySelector('.v3-ed-b:not([inert])'),
             () => {
               change(screen);
-              if (scene === 'compare-leaving') once(named('.v3-ed button', /^Close editor$/));
+              // A step later, once the editor reads the change as unsaved.
+              if (scene === 'compare-leaving') play(() => once(named('.v3-ed button', /^Close editor$/)));
             },
           );
         });
