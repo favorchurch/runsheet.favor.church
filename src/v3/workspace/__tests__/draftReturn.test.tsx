@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { openDraftDevice, type DraftDevice, type DraftRecord } from '@/v3/draft/device/store';
 import { askToLeave } from '@/v3/draft/leave/guard';
 import { applyDraft, createDraft, type DraftOp } from '@/v3/draft/model';
-import { createDraftTabs, type TabChannel } from '@/v3/draft/tabs';
+import type { TabChannel } from '@/v3/draft/tabs';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { editor, openEditorOn, PERSON, Screen, type, world, type World } from '../__fixtures__/cardsDraft';
 import { ACT } from '../fixtures/data';
@@ -15,6 +15,9 @@ jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 
 /* Runsheet 542: leaving with Discard, coming back to a draft, two tabs, and Review in both views. */
+
+// Loaded when called: with the change's source taken away, a test then fails as a test, not as a file that cannot load.
+const createDraftTabs = (...args: Parameters<typeof import('@/v3/draft/tabs').createDraftTabs>) => jest.requireActual<typeof import('@/v3/draft/tabs')>('@/v3/draft/tabs').createDraftTabs(...args);
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 40)));
 const found = () => screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' });

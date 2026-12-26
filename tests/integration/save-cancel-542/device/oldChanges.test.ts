@@ -3,7 +3,6 @@
  * once, and nothing of them comes back on the next visit.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { legacyChanges } from '@/v3/draft/legacy';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createDraftController } from '@/v3/draft/useRunsheetDraft';
 import { createDraft, recordField } from '@/v3/offline/draft';
@@ -26,6 +25,9 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
 });
+
+// Loaded when called: with the change's source taken away, a test then fails as a test, not as a file that cannot load.
+const legacyChanges = (...args: Parameters<typeof import('@/v3/draft/legacy').legacyChanges>) => jest.requireActual<typeof import('@/v3/draft/legacy')>('@/v3/draft/legacy').legacyChanges(...args);
 
 const MARA = { personId: 4021, campus: 'MNL' };
 

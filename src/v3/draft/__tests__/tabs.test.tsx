@@ -7,8 +7,11 @@ import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { openDraftDevice } from '../device/store';
 import type { DraftOp } from '../model';
-import { createDraftTabs, type TabChannel } from '../tabs';
+import type { TabChannel } from '../tabs';
 import { createDraftController } from '../useRunsheetDraft';
+
+// Loaded when called: with the change's source taken away, a test then fails as a test, not as a file that cannot load.
+const createDraftTabs = (...args: Parameters<typeof import('../tabs').createDraftTabs>) => jest.requireActual<typeof import('../tabs')>('../tabs').createDraftTabs(...args);
 
 const MARA = { personId: 4021, campus: 'MNL' };
 const plan = fixturePlan({ canEdit: true });
