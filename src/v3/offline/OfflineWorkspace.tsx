@@ -24,7 +24,6 @@ import { formatClockTime } from './time';
 import type { CachedServicePlan, OfflineIdentity } from './types';
 
 const CACHE_PAUSE_MS = 1_000;
-const NO_HISTORY = { recorded: false, reason: 'unchanged' } as const;
 
 /** Server bindings: the field save and the structural writes, and the older offline batch, which no screen sends now. */
 export interface OfflineServer extends OfflineTransport {

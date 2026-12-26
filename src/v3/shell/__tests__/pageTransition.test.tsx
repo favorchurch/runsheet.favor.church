@@ -18,7 +18,7 @@ import { diffServiceApi, diffSourcePlan } from '../../actions/fixtures/compareDi
 import { fixtureActions, fixturePlan } from '../../workspace/fixtures/data';
 import { OfflinePage } from '../../offline/OfflinePage';
 import { OfflineWorkspace } from '../../offline/OfflineWorkspace';
-import { fixtureServer, reviewDraft } from '../../offline/fixtures/data';
+import { fixtureServer } from '../../offline/fixtures/data';
 import { OfflineStore, createMemoryArea, getOfflineStore } from '../../offline/store';
 
 jest.mock('next/navigation', () => ({ usePathname: jest.fn(() => '/') }));
@@ -572,14 +572,13 @@ describe('a service in the offline workspace keeps its header and bars still (#4
   };
   const BARS_AND_OVERLAYS = 'header, .v3-wsbar, .v3-ws-reading, .v3-scrim, .v3-sheet, .v3-toast';
 
-  function Workspace({ canEdit = true, reading = false, review = false }: { canEdit?: boolean; reading?: boolean; review?: boolean }) {
-    const [{ plan, server, store, draft }] = useState(() => {
+  function Workspace({ canEdit = true, reading = false }: { canEdit?: boolean; reading?: boolean }) {
+    const [{ plan, server, store }] = useState(() => {
       const made = fixturePlan({ canEdit });
       return {
         plan: made,
         server: { ...fixtureServer(made), actions: fixtureActions(made) },
         store: new OfflineStore(createMemoryArea()),
-        draft: review ? reviewDraft(made) : null,
       };
     });
     return (
@@ -590,11 +589,9 @@ describe('a service in the offline workspace keeps its header and bars still (#4
         identity={{ personId: 4021, campus: 'MNL' }}
         server={server}
         store={store}
-        offline={!review}
+        offline
         cachePlan={false}
         live={reading ? READ_FIRST : undefined}
-        initialDraft={draft}
-        initialSheet={review}
       />
     );
   }
@@ -650,8 +647,9 @@ describe('a service in the offline workspace keeps its header and bars still (#4
   ])('fades the content in and out, never the header or a wrapper: %s', async (_name, props, body) => {
     await enter(<Workspace {...props} />);
     body.forEach((selector) => expect(content()).toContain(one(selector)));
-    // The offline strip is in the header, so it stays with it.
-    expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    // A viewer's offline strip is in the header, so it stays with it. An editor has none (runsheet 542, H5).
+    if ('canEdit' in props) expect(one('.v3-off-strip').closest('header')).not.toBeNull();
+    else expect(main().querySelector('.v3-off-strip')).toBeNull();
     const bar = one('reading' in props ? '.v3-ws > .v3-ws-reading' : 'header .v3-wsbar');
     enteringFadesOnlyTheContent();
     leaveFadesOnlyTheContent();
@@ -694,8 +692,20 @@ describe('a service in the offline workspace keeps its header and bars still (#4
     expect(matched(fadingOut())).toContain(one('.v3-ws-body'));
   });
 
+  // The offline workspace opens none of its own beside the workspace, so the tree is built by hand.
   it('does not mark a sheet that is open beside the workspace as the page arrives', async () => {
-    await enter(<Workspace review />);
+    await enter(
+      <div className="v3-off-ws">
+        <div data-motion="calm" className="contents">
+          <div className="v3-ws">
+            <header />
+            <div className="v3-ws-body" />
+          </div>
+        </div>
+        <div className="v3-scrim" />
+        <div className="v3-sheet" />
+      </div>,
+    );
     const sheet = one('.v3-off-ws > .v3-sheet');
     expect(sheet.closest('[data-fade]')).toBeNull();
     expect(one('.v3-off-ws > .v3-scrim').closest('[data-fade]')).toBeNull();

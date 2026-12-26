@@ -5,7 +5,6 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { openDraftDevice } from '@/v3/draft/device/store';
-import { SaveCancelProvider } from '@/v3/draft/switch';
 import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
 import { saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
 import { field, openEditorOn, press, stored, type } from '@/v3/workspace/__fixtures__/cardsDraft';
@@ -22,7 +21,7 @@ jest.mock('../styles', () => ({}));
 jest.mock('../store', () => ({ ...jest.requireActual('../store'), getOfflineStore: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/activities', () => ({}));
 
-/* Runsheet 542, offline with the switch on: the draft goes on, and nothing is sent without the press. */
+/* Runsheet 542, offline: the draft goes on, and nothing is sent without the press. */
 
 const MARA = { personId: 4021, campus: 'MNL' };
 const plan = fixturePlan({ canEdit: true });
@@ -51,11 +50,7 @@ async function setup({ offline, store = new OfflineStore(createMemoryArea()) }: 
     draft: { identity: MARA, device, send },
     debounceMs: 5,
   };
-  const at = (away: boolean) => (
-    <SaveCancelProvider value>
-      <OfflineWorkspace {...props} offline={away} />
-    </SaveCancelProvider>
-  );
+  const at = (away: boolean) => <OfflineWorkspace {...props} offline={away} />;
   const view = render(at(offline));
   await tick();
   return { device, server, send, store, goOnline: () => view.rerender(at(false)), goOffline: () => view.rerender(at(true)) };
@@ -147,11 +142,7 @@ describe('the offline page with Save and Cancel', () => {
     });
     jest.mocked(getOfflineStore).mockResolvedValue(store);
     window.history.replaceState(null, '', `/services/${plan.channelId}`);
-    render(
-      <SaveCancelProvider value>
-        <OfflinePage />
-      </SaveCancelProvider>,
-    );
+    render(<OfflinePage />);
     await screen.findByRole('list', { name: 'Service flow' });
     await tick();
     openEditorOn('MC2');
