@@ -1,0 +1,132 @@
+/**
+ * @jest-environment jsdom
+ */
+import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { createDraft as createOfflineDraft, recordField, recordMove } from '@/v3/offline/draft';
+import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
+import { createMemoryArea, OfflineStore, toCachedServicePlan } from '@/v3/offline/store';
+import type { ConflictCard, OfflineDraft } from '@/v3/offline/types';
+import { loadUnsaved, saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
+import { openDraftDevice } from '../device/store';
+import { legacyChanges } from '../legacy';
+import { draftConflicts, draftCount, toSaveInput } from '../model';
+import { createDraftController } from '../useRunsheetDraft';
+
+const MARA = { personId: 4021, campus: 'MNL' };
+const plan = fixturePlan({ canEdit: true });
+const KEY = unsavedKey(MARA.personId, plan.channelId);
+const ids = plan.activities.map((a) => a.id);
+
+beforeEach(() => window.localStorage.clear());
+
+const offlineDraft = () => createOfflineDraft(MARA, plan.channelId, toCachedServicePlan(plan));
+const title = (draft: OfflineDraft, value: string) => recordField(draft, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value, loaded: 'Sermon' });
+
+async function world({ offline, texts = [] }: { offline?: OfflineDraft; texts?: Parameters<typeof saveUnsaved>[2] }) {
+  const store = new OfflineStore(createMemoryArea());
+  await store.ensureIdentity(MARA.personId);
+  if (offline) await store.saveDraft(offline);
+  saveUnsaved(window.localStorage, KEY, texts);
+  const factory = createFakeIndexedDb();
+  const device = await openDraftDevice(factory);
+  const send = jest.fn(async (_input: SaveDraftInput): Promise<SaveDraftResult> => ({ status: 'failed', reason: 'rock-error', error: 'no' }));
+  const open = async () => {
+    const controller = createDraftController({
+      plan,
+      identity: MARA,
+      view: 'cards',
+      send,
+      device: async () => device,
+      legacy: legacyChanges(
+        async () => store,
+        () => window.localStorage,
+      ),
+    });
+    await controller.load();
+    return controller;
+  };
+  const old = async () => ({ offline: await store.loadDraft(MARA, plan.channelId), texts: loadUnsaved(window.localStorage, KEY) });
+  return { store, factory, device, send, open, old };
+}
+
+const UNSAVED = { itemId: ACT.mc1, field: 'DURATION', value: '4', base: '15' };
+
+describe('changes the older version kept on the device', () => {
+  it('are offered once, as one draft, and the old copies go', async () => {
+    const moved = recordMove(title(offlineDraft(), 'Sermon part 3'), ACT.mc2, 'down', ids);
+    const w = await world({ offline: moved, texts: [UNSAVED] });
+    const first = await w.open();
+    const found = first.getSnapshot().found!;
+    expect(draftCount(found.draft)).toBe(3);
+    expect(found.view).toBe('table');
+    expect(found.updatedAt).toBe(moved.updatedAt);
+    expect(await w.old()).toEqual({ offline: null, texts: [] });
+
+    // The next visit: the same three, not six.
+    const next = await w.open();
+    expect(draftCount(next.getSnapshot().found!.draft)).toBe(3);
+    next.continueFound();
+    const input = toSaveInput(plan, next.getSnapshot().draft)!;
+    expect(input.fields.map((f) => [f.itemId, f.field, f.baseValue, f.value])).toEqual([
+      [ACT.sermon, 'ACTIVITYTITLE', 'Sermon', 'Sermon part 3'],
+      [ACT.mc1, 'DURATION', '15', '4'],
+    ]);
+    expect(input.moves).toEqual([{ itemId: ACT.mc2, afterItemId: ids[ids.indexOf(ACT.mc2) + 1] }]);
+    expect(w.send).not.toHaveBeenCalled();
+  });
+
+  it('are not sent again where Rock already holds them', async () => {
+    const mc1 = plan.activities.find((a) => a.id === ACT.mc1)!;
+    const failed: OfflineDraft = { ...title(offlineDraft(), 'Sermon'), status: 'failed', fields: [{ opId: 'o1', key: 'k', itemId: ACT.sermon, field: 'ACTIVITYTITLE', base: 'Old', value: 'Sermon' }] };
+    const w = await world({ offline: failed, texts: [{ itemId: ACT.mc1, field: 'DURATION', value: String(mc1.durationMinutes), base: '3' }] });
+    const controller = await w.open();
+    expect(controller.getSnapshot().found).toBeNull();
+    expect(await w.old()).toEqual({ offline: null, texts: [] });
+  });
+
+  it('stay where they are while the device does not take the draft', async () => {
+    const w = await world({ offline: title(offlineDraft(), 'Sermon part 3'), texts: [UNSAVED] });
+    w.factory.failWrites = true;
+    const controller = await w.open();
+    expect(draftCount(controller.getSnapshot().found!.draft)).toBe(2);
+    expect((await w.old()).offline?.fields).toHaveLength(1);
+    expect((await w.old()).texts).toHaveLength(1);
+  });
+
+  it('that waited for a decision wait for it in Review, never over theirs', async () => {
+    const gone = 999;
+    const card = (id: string, more: object) => ({ id, title: 'x', ...more }) as unknown as ConflictCard;
+    const cards = [
+      card('f', { kind: 'field', itemId: ACT.mc1, field: 'DURATION', mine: '4', theirs: '15' }),
+      card('kept', { kind: 'field', itemId: ACT.sermon, field: 'DURATION', mine: '40', theirs: '45' }),
+      card('d', {
+        kind: 'deleted',
+        itemId: gone,
+        changes: [{ field: 'AUDIO', label: 'Audio', value: 'Lapel 2' }],
+        restore: { title: 'Baby dedication', durationMinutes: 4, songItemId: null, attributeValues: {}, position: 1, afterIds: [ids[0]] },
+      }),
+      card('m', { kind: 'moved', itemId: ACT.mc2, afterIds: [ids[0]] }),
+    ];
+    const review: OfflineDraft = { ...offlineDraft(), status: 'review', review: { synced: 0, others: 1, othersBy: [], cards, decisions: { kept: 'theirs' }, applied: [] } };
+    const w = await world({ offline: review });
+    const controller = await w.open();
+    const { draft } = controller.getSnapshot().found!;
+    expect(draftConflicts(plan, draft).map((c) => [c.kind, c.itemId]).sort()).toEqual(
+      [
+        ['deleted', gone],
+        ['moved', ACT.mc2],
+        ['value', ACT.mc1],
+      ].sort(),
+    );
+    controller.continueFound();
+    expect(await controller.save()).toBeNull();
+    expect(w.send).not.toHaveBeenCalled();
+  });
+
+  it('keep restricted preacher notes off the device', async () => {
+    const w = await world({ texts: [{ itemId: ACT.mc1, field: 'PREACHERNOTES', value: 'private', base: null }, UNSAVED] });
+    await w.open();
+    expect(JSON.stringify(await w.device.load(MARA, plan.channelId))).not.toContain('private');
+  });
+});
