@@ -29,7 +29,7 @@ export interface EditorDraft {
   offline: boolean;
   /** The note after a Save that did not fully work. */
   failure: ReactNode;
-  /** A pick is waiting on a field: Save is off. */
+  /** A pick is waiting on a field: Save goes to it and sends nothing. */
   blocked: boolean;
   /** Set when something needs Review first: Save opens it. */
   review: (() => void) | null;

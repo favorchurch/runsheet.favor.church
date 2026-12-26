@@ -142,12 +142,16 @@ function begin(scene: CardsScene, screen: DraftScreen) {
     case 'reorder':
       return play(
         () => screen.startReorder(ACT.mc2),
+        // The stamped picture's two moves, with MC2 selected and no row left focused.
         () => {
-          screen.moveBy(ACT.mc2, -1);
-          screen.moveBy(ACT.mc2, -1);
-          screen.moveBy(ACT.preRoll, 1);
+          screen.moveBy(ACT.mc1, -1);
+          screen.moveBy(ACT.mc1, -1);
+          screen.moveBy(ACT.teamsPrep, 1);
         },
-        () => document.querySelector<HTMLElement>(`[data-flip="a${ACT.mc2}"] .v3-act-h`)?.click(),
+        () => {
+          (document.activeElement as HTMLElement | null)?.blur();
+          document.querySelector<HTMLElement>(`[data-flip="a${ACT.mc2}"] .v3-act-h`)?.click();
+        },
       );
     default:
       return undefined;

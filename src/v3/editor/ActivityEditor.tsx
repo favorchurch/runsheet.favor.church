@@ -142,6 +142,8 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
     // A field that would be refused: Save goes to the first, and sends nothing.
     const bad = sectionRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
     if (bad) return bad.focus();
+    // Someone else saved a field changed here: Save goes to the pick, and sends nothing until it is made.
+    if (draft.blocked) return sectionRef.current?.querySelector<HTMLElement>('.v3-conflict button')?.focus();
     if (draft.dirty && !draft.offline && (await draft.save())) close();
   };
   const cancel = () => {
@@ -286,7 +288,7 @@ export function ActivityEditor({ activity, rows: hostRows, plan, snapshot, sync,
         </div>
         {draft ? (
           <EditorFoot
-            dirty={draft.review !== null || (draft.dirty && !draft.offline && !draft.blocked)}
+            dirty={draft.review !== null || (draft.dirty && !draft.offline)}
             phase={draft.saving ? 'saving' : draft.failure ? 'failed' : 'idle'}
             note={draft.failure}
             saveLabel={draft.review ? 'Review' : undefined}

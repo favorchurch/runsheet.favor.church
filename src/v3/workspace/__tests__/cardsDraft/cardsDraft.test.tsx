@@ -227,7 +227,9 @@ describe('the editor over a stored activity', () => {
     type('Duration', '4');
     press('Save');
     await waitFor(() => expect(within(editor()!).getByRole('alert')).toHaveTextContent('Paolo Reyes saved Duration while you were editing. Yours is not saved.'));
-    expect(within(editor()!).getByRole('button', { name: 'Save' })).toBeDisabled();
+    press('Save');
+    expect(within(editor()!).getByRole('button', { name: 'Keep mine' })).toHaveFocus();
+    expect(w.send).toHaveBeenCalledTimes(1);
     press('Use Paolo’s');
     await waitFor(() => expect(field('Duration')).toHaveValue('6'));
     expect(w.send).toHaveBeenCalledTimes(1);

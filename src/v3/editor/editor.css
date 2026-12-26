@@ -55,8 +55,11 @@
 
 /* A draft's duration box (runsheet 542, B5): the number and "min" sit together in the middle cell. */
 .v3 .v3-ed .v3-ed-num {
-  display: flex;
-  align-items: center;
+  display: grid;
+  grid-auto-flow: column;
+  /* the unit stands on the number's baseline; the pair is centred in the cell */
+  align-items: baseline;
+  align-content: center;
   justify-content: center;
   gap: var(--s1);
   min-width: 0;
