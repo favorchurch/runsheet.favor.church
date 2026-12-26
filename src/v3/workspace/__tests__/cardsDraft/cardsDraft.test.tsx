@@ -574,9 +574,9 @@ describe('what is stored at once, and who sees a draft', () => {
     expect(within(editor()!).getByText('Changes save as you type.')).toBeInTheDocument();
     expect(within(editor()!).queryByText('For seconds, type 4:30.')).toBeNull();
     type('Title', 'MC2 and offering');
-    await waitFor(() => expect(w.fieldSave).toHaveBeenCalled());
     press('Done');
     await closed();
+    await waitFor(() => expect(w.fieldSave).toHaveBeenCalled());
     rowMenu('Sermon', 'Move up');
     await waitFor(() => expect(w.actions.moveActivity).toHaveBeenCalled());
     await waitFor(() => expect(screen.getByRole('button', { name: 'Add activity' })).toBeEnabled());
