@@ -81,6 +81,11 @@ export const test = base.extend<{ screens: Screens }, { fake: void }>({
       },
       { secret: process.env.SAVE_REAL_SECRET! },
     );
+    // Nothing beyond this machine: the app's own server, the fake Rock and the stand-in sign-in are all local.
+    await context.route(
+      (url) => !['localhost', '127.0.0.1'].includes(url.hostname),
+      (route) => route.abort(),
+    );
     await context.addCookies([{ name: 'appSession', value: session, url: baseURL! }]);
     await context.addInitScript(() => window.localStorage.setItem('runsheet.welcome.v1', '1'));
 
@@ -143,7 +148,8 @@ export async function rowMenu(page: Page, title: string, item: string) {
 
 export async function typeMinutes(page: Page, title: string, value: string) {
   const box = table(page).getByRole('textbox', { name: `Duration, ${title}` });
-  await box.click();
+  // A press lands on the cell, which the number's own box covers: it selects, and F2 opens it.
+  await box.locator('xpath=ancestor::td[1]').click();
   await page.keyboard.press('F2');
   await box.fill(value);
   await page.keyboard.press('Enter');
