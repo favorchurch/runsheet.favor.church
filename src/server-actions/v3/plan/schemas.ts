@@ -1,5 +1,14 @@
 import { z } from 'zod';
-import { MAX_DURATION_MINUTES, MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
+import {
+  DRAFT_ID_PATTERN,
+  MAX_DRAFT_DELETES,
+  MAX_DRAFT_FIELDS,
+  MAX_DRAFT_GROUPS,
+  MAX_DRAFT_MOVES,
+  MAX_DRAFT_NEW_ROWS,
+  MAX_DRAFT_ORDER,
+} from '@/lib/v3/plan/draft/types';
+import { canonicalFieldKey, MAX_DURATION_MINUTES, MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { SECTION_CHANGE_FIELDS } from '@/lib/v3/sections/change/types';
 import { PG_INT4_MAX } from '@/server-actions/v3/internal/channelAccess';
 
@@ -112,6 +121,79 @@ export const OfflineOpSchema = z.discriminatedUnion('kind', [
 ]);
 
 export const MAX_OFFLINE_OPS = 200;
+
+const DraftIdSchema = z.string().regex(DRAFT_ID_PATTERN);
+const DraftRefSchema = z.union([ItemIdSchema, DraftIdSchema]);
+const unique = (values: readonly unknown[]) => new Set(values).size === values.length;
+const BaseFieldsSchema = z.record(FieldSchema, ValueSchema).refine((v) => Object.keys(v).length <= 100);
+const DraftRowBaseSchema = z.object({ itemId: ItemIdSchema, baseFields: BaseFieldsSchema });
+
+const DraftSectionGroupSchema = z
+  .object({
+    groupId: DraftIdSchema,
+    fields: z
+      .array(z.object({ itemId: DraftRefSchema, field: z.enum(SECTION_CHANGE_FIELDS), baseValue: BaseValueSchema, value: ValueSchema }))
+      .max(MAX_SECTION_FIELDS),
+    insert: z
+      .object({ beforeItemId: DraftRefSchema.nullable(), afterItemId: DraftRefSchema.nullable(), title: ValueSchema, section: SectionTimingSchema })
+      .optional(),
+    remove: DraftRowBaseSchema.optional(),
+  })
+  .refine(({ fields, insert, remove }) => fields.length > 0 || insert || remove, 'Nothing to change.');
+
+/** The one Save (runsheet 542). Every limit is checked before any Rock call. */
+export const SaveDraftInputSchema = z
+  .object({
+    channelId: ChannelIdSchema,
+    saveKey: DraftIdSchema,
+    baseOrder: z.array(ItemIdSchema).max(MAX_DRAFT_ORDER).refine(unique, 'Row ids must be unique.'),
+    fields: z
+      .array(
+        z.object({ itemId: ItemIdSchema, field: FieldSchema, baseValue: BaseValueSchema, value: ValueSchema, restoring: z.boolean().optional() }),
+      )
+      .max(MAX_DRAFT_FIELDS),
+    newRows: z
+      .array(
+        z.object({
+          clientId: DraftIdSchema,
+          afterItemId: DraftRefSchema.nullable(),
+          title: ValueSchema,
+          durationMinutes: DurationSchema,
+          songItemId: ItemIdSchema.nullable().optional(),
+          attributeValues: BaseFieldsSchema.optional(),
+        }),
+      )
+      .max(MAX_DRAFT_NEW_ROWS),
+    groups: z.array(DraftSectionGroupSchema).max(MAX_DRAFT_GROUPS),
+    moves: z.array(z.object({ itemId: ItemIdSchema, afterItemId: DraftRefSchema.nullable() })).max(MAX_DRAFT_MOVES),
+    deletes: z.array(DraftRowBaseSchema).max(MAX_DRAFT_DELETES),
+  })
+  .superRefine((draft, ctx) => {
+    const refuse = (ok: boolean, message: string) => {
+      if (!ok) ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    };
+    const { fields, newRows, groups, moves, deletes } = draft;
+    refuse(fields.length + newRows.length + groups.length + moves.length + deletes.length > 0, 'Nothing to save.');
+    const made = [...newRows.map((row) => row.clientId), ...groups.filter((g) => g.insert).map((g) => g.groupId)];
+    refuse(unique(made) && unique(groups.map((g) => g.groupId)), 'Draft ids must be unique.');
+    const cells = [...fields, ...groups.flatMap((g) => g.fields)];
+    refuse(unique(cells.map((cell) => `${cell.itemId}:${canonicalFieldKey(cell.field)}`)), 'One value per field.');
+    refuse(unique(moves.map((m) => m.itemId)), 'One place per row.');
+    const removed = [...deletes.map((d) => d.itemId), ...groups.flatMap((g) => (g.remove ? [g.remove.itemId] : []))];
+    refuse(unique(removed), 'A row is removed once.');
+    const gone = new Set<number | string>(removed);
+    refuse(![...cells, ...moves].some((change) => gone.has(change.itemId)), 'A removed row takes no other change.');
+    const places = [...newRows, ...moves, ...groups.flatMap((g) => g.insert ?? [])].map((placed) => placed.afterItemId);
+    refuse(unique(places), 'Two rows cannot be directly under the same row.');
+    const known = new Set(made);
+    const refs = [
+      ...cells.map((cell) => cell.itemId),
+      ...newRows.map((row) => row.afterItemId),
+      ...moves.map((m) => m.afterItemId),
+      ...groups.flatMap((g) => (g.insert ? [g.insert.beforeItemId, g.insert.afterItemId] : [])),
+    ];
+    refuse(refs.every((ref) => typeof ref !== 'string' || known.has(ref)), 'A change points at a row this draft does not make.');
+  });
 
 export const ApplyOfflineBatchInputSchema = z.object({
   channelId: ChannelIdSchema,
