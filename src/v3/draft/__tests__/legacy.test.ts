@@ -2,6 +2,7 @@
  * @jest-environment jsdom
  */
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { durationToStored } from '@/lib/v3/plan/duration';
 import { createDraft as createOfflineDraft, recordField, recordMove } from '@/v3/offline/draft';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { createMemoryArea, OfflineStore, toCachedServicePlan } from '@/v3/offline/store';
@@ -50,7 +51,9 @@ async function world({ offline, texts = [] }: { offline?: OfflineDraft; texts?: 
   return { store, factory, device, send, open, old };
 }
 
-const UNSAVED = { itemId: ACT.mc1, field: 'DURATION', value: '4', base: '15' };
+/** MC1 is 3 minutes in the plan. */
+const MC1_STORED = durationToStored(3);
+const UNSAVED = { itemId: ACT.mc1, field: 'DURATION', value: '4', base: MC1_STORED };
 
 describe('changes the older version kept on the device', () => {
   it('are offered once, as one draft, and the old copies go', async () => {
@@ -70,7 +73,7 @@ describe('changes the older version kept on the device', () => {
     const input = toSaveInput(plan, next.getSnapshot().draft)!;
     expect(input.fields.map((f) => [f.itemId, f.field, f.baseValue, f.value])).toEqual([
       [ACT.sermon, 'ACTIVITYTITLE', 'Sermon', 'Sermon part 3'],
-      [ACT.mc1, 'DURATION', '15', '4'],
+      [ACT.mc1, 'DURATION', MC1_STORED, '4'],
     ]);
     expect(input.moves).toEqual([{ itemId: ACT.mc2, afterItemId: ids[ids.indexOf(ACT.mc2) + 1] }]);
     expect(w.send).not.toHaveBeenCalled();
@@ -98,8 +101,8 @@ describe('changes the older version kept on the device', () => {
     const gone = 999;
     const card = (id: string, more: object) => ({ id, title: 'x', ...more }) as unknown as ConflictCard;
     const cards = [
-      card('f', { kind: 'field', itemId: ACT.mc1, field: 'DURATION', mine: '4', theirs: '15' }),
-      card('kept', { kind: 'field', itemId: ACT.sermon, field: 'DURATION', mine: '40', theirs: '45' }),
+      card('f', { kind: 'field', itemId: ACT.mc1, field: 'DURATION', mine: '4', theirs: MC1_STORED }),
+      card('kept', { kind: 'field', itemId: ACT.sermon, field: 'DURATION', mine: '40', theirs: durationToStored(45) }),
       card('d', {
         kind: 'deleted',
         itemId: gone,
