@@ -70,7 +70,7 @@ describe('offline with Save and Cancel', () => {
     openEditorOn('MC2');
     type('Title', 'MC2 and offering');
     expect(field('Title')).toHaveValue('MC2 and offering');
-    expect(screen.getByText('Offline. Kept on this device.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText('Offline. Kept on this device.')).toBeInTheDocument());
     expect(saveButton()).toBeDisabled();
     await waitFor(async () => expect(await w.device.load(MARA, plan.channelId)).not.toBeNull());
 

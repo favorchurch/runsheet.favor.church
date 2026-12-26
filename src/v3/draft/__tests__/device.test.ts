@@ -106,6 +106,28 @@ describe('the drafts on the device', () => {
     expect(await device.remove(MARA, plan.channelId)).toEqual({ ok: false, reason: 'failed' });
   });
 
+  it('says whether a write stays: not before the first has answered, not after one that did not work', async () => {
+    const factory = createFakeIndexedDb();
+    const device = await openDraftDevice(factory, () => NOW);
+    const first = device.save(MARA, typed(), 'table');
+    expect(device.keeps).toBeNull();
+    await first;
+    expect(device.keeps).toBe(true);
+
+    factory.failWrites = true;
+    const told = jest.fn();
+    const stop = device.watch(told);
+    await device.save(MARA, typed('Haze low'), 'table');
+    expect(device.keeps).toBe(false);
+    expect(told).toHaveBeenCalled();
+    factory.failWrites = false;
+    await device.save(MARA, typed('Haze low'), 'table');
+    expect(device.keeps).toBe(true);
+    stop();
+
+    expect((await openDraftDevice(undefined, () => NOW)).keeps).toBe(false);
+  });
+
   it('says when the browser gives no storage', async () => {
     for (const factory of [createFakeIndexedDb({ refuse: true }), undefined]) {
       const device = await openDraftDevice(factory, () => NOW);

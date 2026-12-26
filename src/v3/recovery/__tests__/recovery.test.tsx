@@ -5,7 +5,9 @@ import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { UnrecognizedActionError } from 'next/dist/client/components/unrecognized-action-error';
 import { getDraftDevice, openDraftDevice } from '@/v3/draft/device/store';
+import { createDraft } from '@/v3/draft/model';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
+import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { isAppOutdated, reportActionError, resetAppUpdateForTests } from '../appUpdate';
 import { AppErrorScreen, PageError } from '../ErrorScreens';
 import { NotFoundScreen } from '../StatusScreen';
@@ -50,6 +52,22 @@ describe('reload prompt after a deploy', () => {
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Runsheet Studio was updated. Save your changes before you reload.'));
     expect(screen.getByRole('status')).not.toHaveTextContent('kept');
     expect(screen.getByRole('button', { name: 'Reload' })).toBeInTheDocument();
+  });
+
+  it('asks for a Save first while the last write to the device did not work, and says kept once one does', async () => {
+    const factory = createFakeIndexedDb();
+    const device = await openDraftDevice(factory);
+    const write = () => device.save({ personId: 4021, campus: 'MNL' }, createDraft(fixturePlan({ canEdit: true })), 'table');
+    draftDevice.mockResolvedValue(device);
+    factory.failWrites = true;
+    await write();
+    render(<UpdatePrompt />);
+    rejectUnhandled(new UnrecognizedActionError('gone'));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Save your changes before you reload.'));
+
+    factory.failWrites = false;
+    await act(async () => void (await write()));
+    expect(screen.getByRole('status')).toHaveTextContent('Your unsaved changes are kept. Reload.');
   });
 
   it('shows when a caller that caught the error reports it', () => {

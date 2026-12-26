@@ -85,6 +85,30 @@ Cards scene names it (V4, D5), the built part is the same one.
 - **P7 accepted.** At 1440 the smallest zoom is 71%, where the whole table fits, not 50%. main does the same:
   `src/v3/bulk/zoom/` is identical to origin/main.
 
+## Left as stamped, decided by main
+
+- In the Duration cell the note reads "Paolo saved 6", cut off.
+- There is a gap under the amber panel.
+- The editor reads "Not saved yet." while it saves.
+- c-reorder: MC1 stands where the stamped picture has it.
+- At 390 a dot stands before the key roles line.
+
+With a pick waiting, a press on Save sends nothing and goes to the pick (`ActivityEditor.tsx:115`).
+
+## Added after the stamp
+
+Where the browser gives no storage, or the last write of the draft to the device did not work, an offline draft is
+only in the page. The bar then reads "6 changes · offline, keep this page open", at every width, and the editor head
+"Offline. Keep this page open." (main's words). Everywhere else the stamped words stand.
+
+## For the review (extras/review-*)
+
+The states the stamped pictures do not have, each at 1440, 390, 820 and 360 (`tests/save-cancel-542/review-scenes.ts`):
+a conflict with Review closed, the changed and the reordering editor, the deleted row in view, the editor over Compare
+and its leaving question, Review scrolled to its end with nothing and with everything picked, an empty title and a bad
+duration after Save in the editor and in the Table, the bars with "128 changes" at the largest text, and the new bar and
+editor head.
+
 ## Findings
 
 - **F-A** The Table's Save bar keeps one text size at the smallest and largest setting, while the table and its foot

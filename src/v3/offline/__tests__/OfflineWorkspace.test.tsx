@@ -112,6 +112,25 @@ function slowRead(device: DraftDevice) {
   return { load, release: () => act(async () => release()) };
 }
 
+describe('offline where the device does not hold the draft (runsheet 542)', () => {
+  it('asks in the editor head to keep the page open, and says kept again once a write works', async () => {
+    const factory = createFakeIndexedDb();
+    const w = await setup({ offline: true, device: await openDraftDevice(factory) });
+    factory.failWrites = true;
+    openEditorOn('Sermon');
+    type('Title', 'Sermon part 3');
+    await tick();
+    expect(within(editor()!).getByText('Offline. Keep this page open.')).toBeInTheDocument();
+    expect(within(editor()!).queryByText('Offline. Kept on this device.')).toBeNull();
+
+    factory.failWrites = false;
+    type('Title', 'Sermon part 4');
+    await waitFor(() => expect(within(editor()!).getByText('Offline. Kept on this device.')).toBeInTheDocument());
+    expect(w.send).not.toHaveBeenCalled();
+    w.nothingElseSent();
+  });
+});
+
 describe('offline editing', () => {
   it('keeps edits on this device, says so, and offers them after a reload', async () => {
     const w = await setup({ offline: true });
@@ -119,7 +138,7 @@ describe('offline editing', () => {
     openEditorOn('Sermon');
     type('Title', 'Sermon part 3');
     expect(within(editor()!).getByText('Changed')).toBeInTheDocument();
-    expect(within(editor()!).getByText('Offline. Kept on this device.')).toBeInTheDocument();
+    await waitFor(() => expect(within(editor()!).getByText('Offline. Kept on this device.')).toBeInTheDocument());
     expect(saveButton()).toBeDisabled();
     await waitFor(async () =>
       expect(await keptCells(w.device)).toEqual([expect.objectContaining({ itemId: ACT.sermon, field: 'ACTIVITYTITLE', base: 'Sermon', value: 'Sermon part 3' })]),

@@ -59,6 +59,11 @@ export interface DraftSnapshot<P extends CachedServicePlan> {
   outcome: SaveOutcome | null;
   /** The last device read or write that did not work. */
   deviceError: 'blocked' | 'failed' | null;
+  /**
+   * The draft is on the device, or there is nothing of it to keep. False until a write of it has worked, where
+   * the last one did not, and for a draft that is kept nowhere.
+   */
+  kept: boolean;
 }
 
 export interface DraftControllerOptions<P extends CachedServicePlan> {
@@ -112,6 +117,10 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   let writes: Promise<void> = Promise.resolve();
   /** When the person last changed the draft: a newer plan or a view switch writes it too. */
   let changedAt: string | undefined;
+  /** A write of this draft has worked: it is on the device. */
+  let onDevice = false;
+  /** How often the draft has gone empty. An answer to an earlier write says nothing of what comes after. */
+  let emptyings = 0;
   /** What the found dialog is to say of the time instead, until the person changes the draft. */
   let told: ToldTime | undefined;
   const listeners = new Set<() => void>();
@@ -124,17 +133,24 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     saving: false,
     outcome: null,
     deviceError: null,
+    kept: Boolean(open),
   };
 
+  const keptAs = (draft: RunsheetDraft, deviceError: DraftSnapshot<P>['deviceError']) =>
+    Boolean(open) && deviceError === null && (onDevice || draftCount(draft) === 0);
+
   const set = (patch: Partial<DraftSnapshot<P>>) => {
-    state = { ...state, ...patch };
+    const next = { ...state, ...patch };
+    state = { ...next, kept: keptAs(next.draft, next.deviceError) };
     for (const listener of listeners) listener();
   };
 
+  /** A device read or write has answered. Drawn again only where the words on screen change. */
   const deviceFailed = (result: DeviceResult) => {
-    // Held by another tab is not a fault of the device.
-    const deviceError = result.ok || result.reason === 'taken' ? null : result.reason;
-    if (deviceError !== state.deviceError) set({ deviceError });
+    // Held by another tab is not a fault of the device, and a browser without storage stays without it.
+    const deviceError = state.deviceError === 'blocked' ? 'blocked' : result.ok || result.reason === 'taken' ? null : result.reason;
+    if (!result.ok && result.reason !== 'taken') onDevice = false;
+    if (deviceError !== state.deviceError || keptAs(state.draft, deviceError) !== state.kept) set({ deviceError });
   };
 
   const openCopy = () => (device ??= open!());
@@ -146,6 +162,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   /** The draft is another tab's now. */
   const give = () => {
     held = false;
+    onDevice = false;
     set({ moved: true, found: null, outcome: null, draft: emptied() });
   };
 
@@ -163,16 +180,22 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     const written = view;
     const at = changedAt;
     const said = told;
+    const empty = draftCount(draft) === 0;
+    if (empty) {
+      emptyings += 1;
+      onDevice = false;
+    }
+    const since = emptyings;
     writes = writes.then(async () => {
       try {
         const copy = await openCopy();
-        const empty = draftCount(draft) === 0;
         const result = await alone('write', () => (empty ? copy.remove(identity, channelId, tabs?.id) : copy.save(identity, draft, written, at, tabs?.id, said)));
         if (!result.ok && result.reason === 'taken') {
           if (held) give();
           else await offer();
           return;
         }
+        if (result.ok && since === emptyings) onDevice = !empty;
         deviceFailed(result);
         if (!result.ok) return;
         held = !empty;
@@ -254,6 +277,8 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       told = record.told;
     }
     view = keptView;
+    // Read from the device, so it is there.
+    onDevice = true;
     const draft = rebaseDraft(state.plan, { ...kept, nextId: Math.min(kept.nextId, state.draft.nextId) });
     set({ found: null, moved: false, draft });
     persist(draft);
@@ -297,6 +322,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       loading ??= (async () => {
         try {
           const copy = await openCopy();
+          if (copy.blocked) deviceFailed({ ok: false, reason: 'blocked' });
           const record = await takeLegacy(copy, await copy.load(identity, channelId));
           if (record) {
             const draft = rebaseDraft(state.plan, revived(record));

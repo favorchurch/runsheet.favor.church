@@ -10,7 +10,7 @@ import '@/v3/sync/sync.css';
 import '@/v3/draft/ui/draft.css';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
-import type { DraftDevice, DraftRecord } from '@/v3/draft/device/store';
+import { DraftDevice, type DraftRecord } from '@/v3/draft/device/store';
 import { applyDraft, createDraft } from '@/v3/draft/model';
 import { EditingFixtureContext } from '@/v3/editor/useActivityEditing';
 import { R6Screen } from '@/v3/live-edit/fixtures/screens';
@@ -30,7 +30,12 @@ export type CardsScene =
   | 'live'
   | 'cancelled'
   | 'reorder'
-  | 'readonly';
+  | 'readonly'
+  // Not stamped: states the review of the built screens asked to see.
+  | 'unkept'
+  | 'invalid'
+  | 'compare'
+  | 'compare-leaving';
 
 export const PERSON = { personId: 7, campus: 'Manila' };
 const CHANGED_TITLE = 'MC2 and offering';
@@ -90,6 +95,29 @@ export function answer(scene: CardsScene, input: SaveDraftInput): Promise<SaveDr
       return Promise.resolve(stored('saved'));
   }
 }
+
+/** A button or link by what it says, its label first. */
+export const named = (selector: string, name: RegExp) => () =>
+  [...document.querySelectorAll<HTMLElement>(selector)].find((el) => name.test(el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''));
+
+/** Acts on what `find` gives, once the screen has it. */
+export function once(find: () => Element | null | undefined, act: (el: HTMLElement) => void = (el) => el.click(), tries = 100) {
+  const el = find();
+  if (el) return act(el as HTMLElement);
+  if (tries > 0) window.setTimeout(() => once(find, act, tries - 1), 80);
+}
+
+/** The dev server's own badge floats over the page and would cover a control in a picture. */
+export const HIDE_DEV_BADGE = 'nextjs-portal { display: none !important; }';
+
+/** A device that keeps what it is given and holds nothing from before. */
+export function emptyDevice(): DraftDevice {
+  const ok = async () => ({ ok: true }) as const;
+  return { load: async () => null, save: ok, remove: ok } as unknown as DraftDevice;
+}
+
+/** A browser that gives the page no storage. */
+export const blockedDevice = () => new DraftDevice(null);
 
 /** MC2 with a new title and length. */
 function change({ controller }: DraftScreen) {
@@ -152,6 +180,29 @@ function begin(scene: CardsScene, screen: DraftScreen) {
           document.querySelector<HTMLElement>(`[data-flip="a${ACT.mc2}"] .v3-act-h`)?.click();
         },
       );
+    case 'unkept':
+      change(screen);
+      return play(open);
+    case 'invalid':
+      controller.apply({ kind: 'set', id: ACT.mc2, field: TITLE_FIELD_KEY, value: '' });
+      controller.apply({ kind: 'set', id: ACT.mc2, field: DURATION_FIELD_KEY, value: 'abc' });
+      return play(open, () => once(named('.v3-ed button', /^Save$/)));
+    case 'compare':
+    case 'compare-leaving':
+      // The 9 AM column's own MC2 opens its editor over the compare.
+      return once(named('button', /^Compare with /), (toggle) => {
+        toggle.click();
+        once(named('a', /, open MC2 in 9/), (link) => {
+          link.click();
+          once(
+            () => document.querySelector('.v3-ed-b:not([inert])'),
+            () => {
+              change(screen);
+              if (scene === 'compare-leaving') once(named('.v3-ed button', /^Close editor$/));
+            },
+          );
+        });
+      });
     default:
       return undefined;
   }
@@ -171,10 +222,12 @@ function keptDevice(): DraftDevice {
 }
 
 export function CardsSceneScreen({ scene }: { scene: CardsScene }) {
+  const compared = scene === 'compare' || scene === 'compare-leaving';
   const draft = useMemo<DraftHost>(
     () => ({
-      identity: scene === 'found' ? PERSON : null,
-      device: scene === 'found' ? keptDevice() : undefined,
+      identity: scene === 'found' || scene === 'unkept' ? PERSON : null,
+      device: scene === 'found' ? keptDevice() : scene === 'unkept' ? blockedDevice() : undefined,
+      tabs: scene === 'unkept' ? null : undefined,
       send: (input) => (record('draft'), answer(scene, input)),
       onReady: (screen) => begin(scene, screen),
     }),
@@ -182,10 +235,14 @@ export function CardsSceneScreen({ scene }: { scene: CardsScene }) {
   );
   return (
     <EditingFixtureContext.Provider value={SERVICES}>
+      <style>{HIDE_DEV_BADGE}</style>
       <R6Screen
-        service={scene === 'live' ? 'sun9' : 'sun9b'}
+        // Compare needs a day with other services, which the 9 AM one of 13 December has.
+        service={scene === 'live' || compared ? 'sun9' : 'sun9b'}
         role={scene === 'readonly' ? 'volunteer' : 'planner'}
         editing={scene !== 'readonly'}
+        compare={compared}
+        offline={scene === 'unkept'}
         draft={draft}
         onWrite={record}
       />

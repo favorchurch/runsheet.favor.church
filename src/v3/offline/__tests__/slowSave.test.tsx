@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { useMemo, type ComponentProps } from 'react';
 import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
 import { useCompareSet } from '@/v3/actions/useCompareSet';
-import { barText, clearMedia, mockMedia, saveBar, sentCells } from '@/v3/bulk/__fixtures__/harness';
+import { barText, clearMedia, keepingDevice, mockMedia, saveBar, sentCells } from '@/v3/bulk/__fixtures__/harness';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -58,7 +58,7 @@ function setup({ send = never, offline = false, compared = false, canEdit = true
     identity: MARA,
     server,
     store: new OfflineStore(createMemoryArea()),
-    draft: { identity: null, tabs: null, send: sent },
+    draft: offline ? { identity: MARA, device: keepingDevice(), tabs: null, send: sent } : { identity: null, tabs: null, send: sent },
     debounceMs: 5,
   };
   const view = render(<Workspace {...props} offline={offline} />);
@@ -200,6 +200,8 @@ describe('a slow Save in the Table view', () => {
 
   it('sends nothing on reconnecting, and offers Save then', async () => {
     const { send, server, goOnline } = setup({ offline: true });
+    // Nothing is typed before the device copy has been read.
+    await wait(0);
     choose('Table');
     type('MC2', '7');
     await wait(100);

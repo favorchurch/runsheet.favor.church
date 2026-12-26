@@ -17,7 +17,7 @@ import { R6Screen } from '@/v3/live-edit/fixtures/screens';
 import { detailColumnKey } from '@/v3/sync/overlay';
 import type { DraftHost, DraftScreen } from '../../cardsDraft/useCardsDraft';
 import { ACT, fixturePlan } from '../data';
-import { PERSON, play, record } from './screens';
+import { blockedDevice, emptyDevice, HIDE_DEV_BADGE, named, once, PERSON, play, record } from './screens';
 
 export type TableScene =
   | 'rest'
@@ -34,7 +34,11 @@ export type TableScene =
   | 'live'
   | 'roles'
   | 'cancelled'
-  | 'readonly';
+  | 'readonly'
+  // Not stamped: states the review of the built screens asked to see.
+  | 'unkept'
+  | 'deleted'
+  | 'invalid';
 
 /** All-In Huddle, the second activity: the fixtures give it no name in ACT. */
 const ALL_IN = 2;
@@ -130,9 +134,22 @@ function begin(scene: TableScene, screen: DraftScreen) {
   switch (scene) {
     case 'changed':
     case 'offline':
+    case 'unkept':
     case 'live':
     case 'roles':
       return change(screen);
+    case 'deleted':
+      change(screen);
+      return once(
+        () => [...document.querySelectorAll('.v3-bk-grid tr')].find((row) => row.textContent?.includes('Restore')),
+        (row) => row.scrollIntoView({ block: 'center' }),
+      );
+    case 'invalid': {
+      const { controller } = screen;
+      controller.apply({ kind: 'set', id: ACT.mc1, field: TITLE_FIELD_KEY, value: '' });
+      controller.apply({ kind: 'set', id: ACT.mc2, field: DURATION_FIELD_KEY, value: 'abc' });
+      return play(() => once(named('.v3-dbar button', /^Save$/)));
+    }
     case 'saving':
     case 'saved':
     case 'failed':
@@ -167,8 +184,10 @@ function keptDevice(): DraftDevice {
 export function TableSceneScreen({ scene }: { scene: TableScene }) {
   const draft = useMemo<DraftHost>(
     () => ({
-      identity: scene === 'found' ? PERSON : null,
-      device: scene === 'found' ? keptDevice() : undefined,
+      // Offline the words say whether the draft is on the device, so those two scenes have one.
+      identity: scene === 'found' || scene === 'offline' || scene === 'unkept' ? PERSON : null,
+      device: scene === 'found' ? keptDevice() : scene === 'offline' ? emptyDevice() : scene === 'unkept' ? blockedDevice() : undefined,
+      tabs: scene === 'offline' || scene === 'unkept' ? null : undefined,
       // Held, so that a picture of it can be taken.
       savedMs: scene === 'saved' ? 3_600_000 : undefined,
       send: (input) => (record('draft'), answer(scene, input)),
@@ -178,12 +197,13 @@ export function TableSceneScreen({ scene }: { scene: TableScene }) {
   );
   return (
     <EditingFixtureContext.Provider value={TABLE_SERVICES}>
+      <style>{HIDE_DEV_BADGE}</style>
       <R6Screen
         service={scene === 'live' ? 'sun9' : 'sun9b'}
         role={scene === 'readonly' ? 'volunteer' : 'planner'}
         editing={scene !== 'readonly'}
         bulk
-        offline={scene === 'offline'}
+        offline={scene === 'offline' || scene === 'unkept'}
         disclosures={scene === 'roles' ? ['roles'] : undefined}
         draft={draft}
         onWrite={record}

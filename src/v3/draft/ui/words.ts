@@ -16,10 +16,14 @@ export type DraftBarState =
   | { kind: 'failed'; count: number }
   | { kind: 'partly'; notSaved: number; saved: number }
   | { kind: 'review'; review: number; count: number }
-  | { kind: 'offline'; count: number };
+  /** `unkept`: the device does not hold the draft, so only this page does. */
+  | { kind: 'offline'; count: number; unkept?: boolean };
 
-/** The bar's text. `rest` is the second half, which a narrow bar hides from sight (a screen reader still hears it). */
-export function barText(state: DraftBarState): { lead: string; rest?: string } {
+/**
+ * The bar's text. `rest` is the second half, which a narrow bar hides from sight (a screen reader still hears it),
+ * unless it `stays`: something the person has to do.
+ */
+export function barText(state: DraftBarState): { lead: string; rest?: string; stays?: boolean } {
   switch (state.kind) {
     case 'changed':
       return { lead: changes(state.count), rest: ' not saved' };
@@ -34,7 +38,9 @@ export function barText(state: DraftBarState): { lead: string; rest?: string } {
     case 'review':
       return { lead: `${state.review} to review`, rest: ` · ${changes(state.count)} not saved` };
     case 'offline':
-      return { lead: changes(state.count), rest: ' · offline, kept on this device' };
+      return state.unkept
+        ? { lead: changes(state.count), rest: ' · offline, keep this page open', stays: true }
+        : { lead: changes(state.count), rest: ' · offline, kept on this device' };
   }
 }
 
@@ -123,6 +129,8 @@ export const EDITOR_WORDS = {
   newSub: 'Draft. Others see it after you save.',
   changedSub: 'Not saved yet.',
   offlineSub: 'Offline. Kept on this device.',
+  /** Offline where the device does not hold the draft. */
+  unkeptSub: 'Offline. Keep this page open.',
 } as const;
 
 /** What the first tab says once a second one has taken its draft. */

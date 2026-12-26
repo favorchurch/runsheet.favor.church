@@ -21,6 +21,10 @@ export const saveCancelCardsFixtures: Record<string, ComponentType> = {
   'S542-c-cancelled': screen('cancelled'),
   'S542-c-reorder': screen('reorder'),
   'S542-c-readonly': screen('readonly'),
+  'S542-c-unkept': screen('unkept'),
+  'S542-c-invalid': screen('invalid'),
+  'S542-x-compare': screen('compare'),
+  'S542-x-compare-leaving': screen('compare-leaving'),
   // A real device copy, for tests/save-cancel-542-device.
   'S542-device': dynamic(() => import('./device').then((m) => m.DeviceFixture)),
 };

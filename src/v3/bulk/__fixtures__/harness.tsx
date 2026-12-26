@@ -9,6 +9,7 @@ import { serviceWindow, type ServiceSchedule } from '@/v3/live-edit/lifecycle';
 import { useLiveService } from '@/v3/live-edit/useLiveService';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
+import type { DraftDevice } from '@/v3/draft/device/store';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
 import { fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
 import type { TeamViewId } from '@/v3/workspace/model';
@@ -57,7 +58,12 @@ export const UPCOMING: ServiceSchedule = { ...MANILA, dateKey: '2026-12-20' };
 /** 9:47 AM Manila on Sunday 13 December 2026: the 9:00 AM service is running. */
 export const DURING: CampusClock = { dateKey: TODAY, minutes: 9 * 60 + 47 };
 
+/** A device that takes every write and holds nothing from before: offline, the words then say the draft is kept. */
+export const keepingDevice = () => ({ load: async () => null, save: async () => ({ ok: true }), remove: async () => ({ ok: true }) }) as unknown as DraftDevice;
+
 export interface HarnessProps {
+  /** A device for the draft; without one it is kept nowhere. */
+  device?: DraftDevice;
   save?: UseActivityEditingOptions['save'];
   initial?: UseActivityEditingOptions['initial'];
   offline?: boolean;
@@ -82,9 +88,12 @@ export interface HarnessProps {
 /** The workspace with the real editing engine and grid, optionally on a running service. */
 const FIXTURE = fixturePlan({ canEdit: true });
 
-export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING, services, actions: given, songs, send }: HarnessProps) {
-  // No device copy and no other tabs: the draft lives in the page.
-  const draft = useMemo<DraftHost>(() => ({ identity: null, tabs: null, send: send ?? (async (input) => storedChanges(input)) }), [send]);
+export function Harness({ save = ok, initial = { layout: 'bulk' }, offline = false, schedule, editing, view, plan = FIXTURE, clock = DURING, services, actions: given, songs, send, device }: HarnessProps) {
+  // No other tabs, and no device copy unless the test brings one: the draft lives in the page.
+  const draft = useMemo<DraftHost>(
+    () => ({ identity: device ? { personId: 7, campus: 'Manila' } : null, device, tabs: null, send: send ?? (async (input) => storedChanges(input)) }),
+    [send, device],
+  );
   const fixture = useMemo(() => fixtureActions(plan), [plan]);
   const actions = given ?? fixture;
   const engine = useActivityEditing({ plan, save, initial, offline, debounceMs: 10, services, songs });

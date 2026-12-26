@@ -5,6 +5,7 @@
 import fs from 'fs';
 import path from 'path';
 import { expect, test, type Browser, type Page } from 'playwright/test';
+import { REVIEW_SCENES, REVIEW_SIZES } from './review-scenes';
 import { HEIGHTS, SCENES, openFixture, openScene, settled, sideways } from './scenes';
 
 const OUT = path.resolve(__dirname, '../../docs/v3/542-save-cancel-build');
@@ -67,6 +68,21 @@ const pinchTo = (page: Page, target: number) =>
     }
     return scale();
   }, target);
+
+for (const [width, height] of REVIEW_SIZES) {
+  test.describe(`for the review at ${width}`, () => {
+    test.use({ viewport: { width, height }, hasTouch: width < 900, isMobile: width < 600 });
+    for (const [name, fixture, shown] of REVIEW_SCENES) {
+      test(`review ${name}`, async ({ page }) => {
+        await openFixture(page, `S542-${fixture}`, (it) => it.locator(shown).first().waitFor({ state: 'attached' }));
+        // What the fixture scrolls into place a moment after it is there.
+        await page.waitForTimeout(400);
+        fs.mkdirSync(path.join(OUT, 'extras'), { recursive: true });
+        await page.screenshot({ path: path.join(OUT, 'extras', `review-${name}-${width}.png`) });
+      });
+    }
+  });
+}
 
 for (const width of [390, 1440] as const) {
   test.describe(`other looks at ${width}`, () => {

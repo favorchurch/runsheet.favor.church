@@ -115,6 +115,44 @@ describe('the draft controller', () => {
     expect(controller.getSnapshot().deviceError).toBe('blocked');
   });
 
+  it('calls the draft kept only once the device has taken it, and not after a write that did not work', async () => {
+    const { controller, factory } = await ready();
+    // Nothing typed, so nothing to lose.
+    expect(controller.getSnapshot().kept).toBe(true);
+    controller.apply(EDIT);
+    expect(controller.getSnapshot().kept).toBe(false);
+    await controller.written();
+    expect(controller.getSnapshot().kept).toBe(true);
+
+    factory.failWrites = true;
+    controller.apply(AUDIO);
+    await controller.written();
+    expect(controller.getSnapshot().kept).toBe(false);
+    factory.failWrites = false;
+    controller.undo();
+    await controller.written();
+    expect(controller.getSnapshot().kept).toBe(true);
+
+    // Emptied: the next change waits for its own answer.
+    controller.drop();
+    await controller.written();
+    controller.apply(EDIT);
+    expect(controller.getSnapshot().kept).toBe(false);
+  });
+
+  it('never calls a draft kept where there is no storage, or none for this person', async () => {
+    const { controller } = await ready({ device: () => openDraftDevice(createFakeIndexedDb({ refuse: true })) });
+    expect(controller.getSnapshot().kept).toBe(false);
+    controller.apply(EDIT);
+    await controller.written();
+    expect(controller.getSnapshot().kept).toBe(false);
+    // Removing answers ok where there is nothing to remove: that is no storage still.
+    controller.drop();
+    await controller.written();
+    expect(controller.getSnapshot()).toMatchObject({ kept: false, deviceError: 'blocked' });
+    expect((await ready({ identity: null })).controller.getSnapshot().kept).toBe(false);
+  });
+
   it('keeps nothing for a person with no identity', async () => {
     const { controller, factory } = await ready({ identity: null });
     expect(controller.apply(EDIT)).toBe(true);

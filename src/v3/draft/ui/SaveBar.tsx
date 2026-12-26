@@ -59,7 +59,7 @@ export function SaveBar({ state, onCancel, onSave, onReview, savedMs = SAVED_BAR
         {text ? (
           <span className="v3-dbar-text">
             <b>{text.lead}</b>
-            {text.rest ? <span className="v3-dbar-rest">{text.rest}</span> : null}
+            {text.rest ? <span className={text.stays ? 'v3-dbar-rest v3-dbar-stays' : 'v3-dbar-rest'}>{text.rest}</span> : null}
           </span>
         ) : null}
       </p>

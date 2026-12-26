@@ -6,7 +6,8 @@ import { act, configure, fireEvent, render, screen, waitFor, within } from '@tes
 import { useMemo, useState } from 'react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import type { SaveFieldResult, ServicePlan } from '@/lib/v3/plan/types';
-import { notStored } from '@/v3/bulk/__fixtures__/harness';
+import { keepingDevice, notStored } from '@/v3/bulk/__fixtures__/harness';
+import type { DraftDevice } from '@/v3/draft/device/store';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
 import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
@@ -59,7 +60,9 @@ function Harness({
   offline = false,
   services = SERVICES,
   plan: given,
+  device,
 }: {
+  device?: DraftDevice;
   send?: Send;
   initial?: UseActivityEditingOptions['initial'];
   offline?: boolean;
@@ -69,7 +72,7 @@ function Harness({
   const fallback = useMemo(() => fixturePlan({ canEdit: true }), []);
   const plan = given ?? fallback;
   const actions = useMemo(() => fixtureActions(plan), [plan]);
-  const [draft] = useState<DraftHost>(() => ({ identity: null, tabs: null, send }));
+  const [draft] = useState<DraftHost>(() => ({ identity: device ? { personId: 4021, campus: 'MNL' } : null, device, tabs: null, send }));
   const editing = useActivityEditing({ plan, save: fieldSave, songs: FIXTURE_SONGS, savedAt: '9:46 AM', offline, initial, services, debounceMs: 10 });
   return (
     <ServiceWorkspace plan={plan} title="Sunday Service" time="9:00 AM" sub="Sun 13 Dec · Manila" songs={FIXTURE_SONGS} actions={actions} offline={offline} {...editing} draft={draft} />
@@ -374,10 +377,12 @@ describe('activity editor', () => {
 
   it('keeps editing offline with Save off, and says the changes are kept on this device', async () => {
     const send = storing();
-    render(<Harness send={send} offline initial={{ editingId: ACT.sermon }} />);
+    render(<Harness send={send} offline initial={{ editingId: ACT.sermon }} device={keepingDevice()} />);
+    // Nothing is changed before the device copy has been read.
+    await pause();
     fireEvent.click(button('One minute longer'));
     expect(within(editor()).getByText('Changed')).toBeInTheDocument();
-    expect(within(editor()).getByText('Offline. Kept on this device.')).toBeInTheDocument();
+    await waitFor(() => expect(within(editor()).getByText('Offline. Kept on this device.')).toBeInTheDocument());
     expect(chip()).toHaveTextContent('Offline');
     expect(button('Add person')).toBeDisabled();
     expect(button('Save')).toBeDisabled();

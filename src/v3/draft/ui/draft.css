@@ -64,9 +64,13 @@
 .v3 .v3-dbar .v3-btn {
   flex: none;
 }
-/* A bar under 480 wide: the second half is not drawn, and is still read out. */
+/* What the person has to do is drawn at every width, on a second line where it needs one. */
+.v3 .v3-dbar-msg:has(.v3-dbar-stays) {
+  white-space: normal;
+}
+/* A bar under 480 wide: any other second half is not drawn, and is still read out. */
 @container v3-dbar (max-width: 479px) {
-  .v3 .v3-dbar-rest {
+  .v3 .v3-dbar-rest:not(.v3-dbar-stays) {
     position: absolute;
     width: 1px;
     height: 1px;

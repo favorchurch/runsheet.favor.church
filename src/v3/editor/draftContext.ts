@@ -27,6 +27,8 @@ export interface EditorDraft {
   /** False until the device copy has been read: nothing can be typed before that. */
   ready: boolean;
   offline: boolean;
+  /** The device holds the draft, so it outlives this page. */
+  kept: boolean;
   /** The note after a Save that did not fully work. */
   failure: ReactNode;
   /** A pick is waiting on a field: Save goes to it and sends nothing. */

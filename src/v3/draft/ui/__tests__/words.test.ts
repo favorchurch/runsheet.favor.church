@@ -25,6 +25,8 @@ describe('draft words (issue 542)', () => {
     [{ kind: 'partly', notSaved: 1, saved: 5 }, '1 not saved · 5 saved'],
     [{ kind: 'review', review: 1, count: 6 }, '1 to review · 6 changes not saved'],
     [{ kind: 'offline', count: 6 }, '6 changes · offline, kept on this device'],
+    [{ kind: 'offline', count: 6, unkept: true }, '6 changes · offline, keep this page open'],
+    [{ kind: 'offline', count: 1, unkept: true }, '1 change · offline, keep this page open'],
   ])('%o reads "%s"', (state, words) => {
     expect(said(state)).toBe(words);
   });

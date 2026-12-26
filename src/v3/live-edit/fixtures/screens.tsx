@@ -169,6 +169,8 @@ export interface R6Options {
   open?: 'more' | 'picker' | 'view';
   history?: boolean;
   offline?: boolean;
+  /** Offer the same-day compare toggles of the service (runsheet 542). */
+  compare?: boolean;
   /** Edits kept on this device (offline) or waiting for a decision (conflict). */
   queue?: number;
   conflict?: boolean;
@@ -434,7 +436,7 @@ function Workspace({ options, serviceId, picked, onPick }: { options: R6Options;
             sub={service.sub}
             savedAt="9:46 AM"
             songs={options.sections ? NO_SONGS : FIXTURE_SONGS}
-            compare={options.sections && service.schedule.dateKey !== null ? parts.compare : undefined}
+            compare={options.compare || (options.sections && service.schedule.dateKey !== null) ? parts.compare : undefined}
             actions={actions}
             offline={offline}
             roleOptions={ROLE_OPTIONS}

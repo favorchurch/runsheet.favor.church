@@ -11,7 +11,7 @@ import type { ServicePlan } from '@/lib/v3/plan/types';
 import { SearchPopover } from '@/v3/editor/SearchPopover';
 import { stored } from '@/v3/workspace/__fixtures__/cardsDraft';
 import type { SaveDraftResult } from '@/lib/v3/plan/draft/types';
-import { Harness, barText, clearMedia, draftSend, pressSave, sentCells } from '../__fixtures__/harness';
+import { Harness, barText, clearMedia, draftSend, keepingDevice, pressSave, sentCells } from '../__fixtures__/harness';
 import { VIEW_ONLY_HINT } from '../layout';
 
 /*
@@ -453,11 +453,13 @@ describe('P3 offline', () => {
 
   it('still lets chips be switched and removed: the change is kept on this device', async () => {
     const send = draftSend();
-    render(<Harness plan={PLAN} services={services} send={send} offline />);
+    render(<Harness plan={PLAN} services={services} send={send} device={keepingDevice()} offline />);
+    // Nothing is changed before the device copy has been read.
+    await settle();
     open(huddle());
     fireEvent.click(within(picker()).getByRole('button', { name: 'Mara Santos is a guest' }));
     expect(huddle()).toHaveTextContent('Mara Santos (guest)');
-    expect(barText()).toBe('1 change · offline, kept on this device');
+    await waitFor(() => expect(barText()).toBe('1 change · offline, kept on this device'));
   });
 });
 

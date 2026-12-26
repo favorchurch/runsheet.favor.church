@@ -564,7 +564,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (saving) state = { kind: 'saving', count };
     else if (conflicts.length > 0) state = { kind: 'review', review: conflicts.length, count };
     else if (count === 0 || found !== null) state = barSaved ? { kind: 'saved' } : null;
-    else if (offline) state = { kind: 'offline', count };
+    else if (offline) state = { kind: 'offline', count, unkept: !draftState.kept };
     else if (outcome?.status === 'failed') state = { kind: 'failed', count };
     else if (outcome?.status === 'partial') state = { kind: 'partly', notSaved: outcome.notStored, saved: outcome.stored };
     else state = { kind: 'changed', count };
@@ -682,6 +682,7 @@ export function useCardsDraft(options: CardsDraftOptions) {
         saving,
         ready,
         offline,
+        kept: draftState.kept,
         failure,
         blocked: mine.some((conflict) => conflict.kind === 'value'),
         review: conflicts.some((conflict) => conflict.kind !== 'value' || conflict.itemId !== id) ? () => setReviewOpen(true) : null,

@@ -23,4 +23,7 @@ export const saveCancelTableFixtures: Record<string, ComponentType> = {
   'S542-t-roles': screen('roles'),
   'S542-t-cancelled': screen('cancelled'),
   'S542-t-readonly': screen('readonly'),
+  'S542-t-unkept': screen('unkept'),
+  'S542-t-deleted': screen('deleted'),
+  'S542-t-invalid': screen('invalid'),
 };

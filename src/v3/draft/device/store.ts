@@ -70,6 +70,11 @@ function toKept({ channelId, saveKey, nextId, edits, seen, errors, editNumbers, 
 const expired = (record: DraftRecord, now: number) => !(now - Date.parse(record.updatedAt) <= DRAFT_MAX_AGE_MS);
 
 export class DraftDevice {
+  private writing = 0;
+  private worked = false;
+  private refused = false;
+  private readonly watchers = new Set<() => void>();
+
   /** `area` null: the browser gives no storage, and every write says so. */
   constructor(
     private readonly area: Area | null,
@@ -79,6 +84,39 @@ export class DraftDevice {
   /** The browser gives this page no storage, so no draft is kept. */
   get blocked(): boolean {
     return this.area === null;
+  }
+
+  /**
+   * Whether what is written here stays: false where there is no storage, or the last write did not work. Null
+   * while the first write has not answered.
+   */
+  get keeps(): boolean | null {
+    if (this.blocked || this.refused) return false;
+    return this.writing > 0 && !this.worked ? null : true;
+  }
+
+  /** Told when `keeps` may read otherwise. Returns the way to stop. */
+  watch(told: () => void): () => void {
+    this.watchers.add(told);
+    return () => void this.watchers.delete(told);
+  }
+
+  /** One write, as `keeps` counts it. A draft another tab holds says nothing of the storage. */
+  private async write(work: () => Promise<DeviceResult>): Promise<DeviceResult> {
+    const tell = () => this.watchers.forEach((told) => told());
+    this.writing += 1;
+    tell();
+    let result: DeviceResult;
+    try {
+      result = await work();
+    } catch {
+      result = { ok: false, reason: 'failed' };
+    }
+    this.writing -= 1;
+    if (result.ok) this.worked = true;
+    if (result.ok || result.reason === 'failed') this.refused = !result.ok;
+    tell();
+    return result;
   }
 
   /** Whether a tab other than `holder` holds the draft at `key`. */
@@ -104,14 +142,12 @@ export class DraftDevice {
       ...(holder === undefined ? {} : { holder }),
       ...(told === undefined ? {} : { told }),
     };
-    try {
+    return this.write(async () => {
       const key = offlineKey(identity, draft.channelId);
       if (holder !== undefined && (await this.heldElsewhere(key, holder))) return { ok: false, reason: 'taken' };
-      await this.area.put('drafts', key, record);
+      await this.area!.put('drafts', key, record);
       return { ok: true };
-    } catch {
-      return { ok: false, reason: 'failed' };
-    }
+    });
   }
 
   /** This person's draft of this runsheet, or null. Rejects when the device cannot be read. */
@@ -136,14 +172,12 @@ export class DraftDevice {
 
   async remove(identity: OfflineIdentity, channelId: number, holder?: string): Promise<DeviceResult> {
     if (!this.area) return { ok: true };
-    try {
+    return this.write(async () => {
       const key = offlineKey(identity, channelId);
       if (holder !== undefined && (await this.heldElsewhere(key, holder))) return { ok: false, reason: 'taken' };
-      await this.area.delete('drafts', key);
+      await this.area!.delete('drafts', key);
       return { ok: true };
-    } catch {
-      return { ok: false, reason: 'failed' };
-    }
+    });
   }
 
   /** Removes every person's drafts that are too old. */

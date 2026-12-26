@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
-import { getDraftDevice } from '@/v3/draft/device/store';
+import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { getDraftDevice, type DraftDevice } from '@/v3/draft/device/store';
 import { Button, Toast } from '@/v3/ui';
 import { isAppOutdated, reportActionError, subscribeAppUpdate } from './appUpdate';
 
@@ -23,12 +23,15 @@ export function UpdateToast({ onReload, kept = true }: { onReload: () => void; k
  */
 export function UpdatePrompt() {
   const outdated = useSyncExternalStore(subscribeAppUpdate, isAppOutdated, () => false);
-  const [kept, setKept] = useState<boolean | null>(null);
+  const [device, setDevice] = useState<DraftDevice | null>(null);
+  // Followed while the prompt shows: a write that stops working, or works again, changes what it says.
+  const watch = useCallback((told: () => void) => device?.watch(told) ?? (() => undefined), [device]);
+  const kept = useSyncExternalStore(watch, () => device?.keeps ?? null, () => null);
 
   // Asked only once the prompt shows, so a page without it opens no storage. Imported with the page: this tab is
   // older than the deployment, so a chunk loaded now may be gone.
   useEffect(() => {
-    if (outdated) void getDraftDevice().then((device) => setKept(!device.blocked));
+    if (outdated) void getDraftDevice().then(setDevice);
   }, [outdated]);
 
   useEffect(() => {

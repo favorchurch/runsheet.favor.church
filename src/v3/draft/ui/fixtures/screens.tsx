@@ -5,8 +5,10 @@ import '@/v3/editor/editor.css';
 import '@/v3/sync/sync.css';
 import '../draft.css';
 
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
+import { MAX_SIZE } from '@/v3/type-controls/prefs';
+import { applyStoredTypePrefs, applyTypePrefs } from '@/v3/type-controls/useTypePrefs';
 import { Button } from '@/v3/ui';
 import { DiscardedToast } from '../DiscardedToast';
 import { DraftConflictNote, EditorFoot, FieldChanged, SaveFailedNote } from '../editorParts';
@@ -116,10 +118,39 @@ const CARDS: ReviewCard[] = [
   },
 ];
 
-export function ReviewScreen() {
+/**
+ * The Review list scrolled to its end, with `picked` one choice of every card taken. A radio is pressed as a person
+ * presses it, so the list's own state is what the picture shows.
+ */
+function useReviewEnd(end: boolean, picked: boolean) {
+  useEffect(() => {
+    if (!end) return;
+    let tries = 100;
+    let timer = 0;
+    const look = () => {
+      const radios = [...document.querySelectorAll<HTMLElement>('[role="dialog"] input[type="radio"], [role="dialog"] [role="radio"]')];
+      if (radios.length === 0) {
+        if ((tries -= 1) > 0) timer = window.setTimeout(look, 80);
+        return;
+      }
+      // Two choices to a card: the first of each.
+      if (picked) radios.filter((_, index) => index % 2 === 0).forEach((radio) => radio.click());
+      timer = window.setTimeout(() => {
+        let box = radios[radios.length - 1].parentElement;
+        while (box && box.scrollHeight <= box.clientHeight + 1) box = box.parentElement;
+        if (box) box.scrollTop = box.scrollHeight;
+      }, 80);
+    };
+    look();
+    return () => window.clearTimeout(timer);
+  }, [end, picked]);
+}
+
+export function ReviewScreen({ end = false, picked = false }: { end?: boolean; picked?: boolean }) {
   const [open, setOpen] = useState(true);
   const [only, setOnly] = useState(false);
   const [picks, setPicks] = useState<ReviewPicks>({});
+  useReviewEnd(end, picked);
   const show = (cell: boolean) => {
     setOnly(cell);
     setPicks({});
@@ -141,6 +172,31 @@ export function ReviewScreen() {
         onBack={() => setOpen(false)}
         onSave={() => setOpen(false)}
       />
+    </main>
+  );
+}
+
+const LARGE: ReadonlyArray<[string, DraftBarState]> = [
+  ...BARS.filter(([name]) => name.endsWith('-128')),
+  ['offline-unkept', { kind: 'offline', count: 6, unkept: true }],
+  ['offline-unkept-128', { kind: 'offline', count: 128, unkept: true }],
+];
+
+/** The widest counts at the largest Runsheet text size, which is put on for this page and not stored. */
+export function LargeBarScreen() {
+  useEffect(() => {
+    applyTypePrefs({ size: MAX_SIZE, font: null });
+    return () => applyStoredTypePrefs();
+  }, []);
+  return (
+    <main>
+      <style>{'nextjs-portal { display: none !important; }'}</style>
+      <h1 className="v3-vh">Save bar at the largest text</h1>
+      {LARGE.map(([name, state]) => (
+        <div key={name} className="v3-bk" data-testid={`bar-${name}`}>
+          <SaveBar state={state} savedMs={HELD} onCancel={nothing} onSave={nothing} onReview={nothing} />
+        </div>
+      ))}
     </main>
   );
 }

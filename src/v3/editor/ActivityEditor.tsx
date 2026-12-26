@@ -160,7 +160,7 @@ function DraftedEditor({ activity, plan, services, onSongPicked, onClose, pose, 
             {draft.isNew ? EDITOR_WORDS.newTitle : 'Edit activity'}
           </h2>
           <span className="v3-small v3-muted">
-            {draft.offline ? EDITOR_WORDS.offlineSub : draft.isNew ? EDITOR_WORDS.newSub : draft.dirty ? EDITOR_WORDS.changedSub : ''}
+            {draft.offline ? (draft.kept ? EDITOR_WORDS.offlineSub : EDITOR_WORDS.unkeptSub) : draft.isNew ? EDITOR_WORDS.newSub : draft.dirty ? EDITOR_WORDS.changedSub : ''}
           </span>
           <IconButton label="Close editor" icon={<XMarkIcon aria-hidden="true" className="v3-ic" />} className="v3-btn-quiet" onClick={done} />
         </div>

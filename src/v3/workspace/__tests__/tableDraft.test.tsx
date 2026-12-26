@@ -549,6 +549,52 @@ describe('deleted rows are passed over', () => {
   });
 });
 
+describe('offline, where the device does not hold the draft', () => {
+  const asksBeforeClosing = () => {
+    const event = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(event);
+    return event.defaultPrevented;
+  };
+  async function offlineTable(factory: IDBFactory) {
+    const w = world({ identity: true, device: await openDraftDevice(factory) });
+    const view = render(<Screen world={w} offline />);
+    await tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    return { w, online: () => view.rerender(<Screen world={w} />) };
+  }
+
+  it('asks to keep the page open, asks before it closes, and saves once back online', async () => {
+    const { w, online } = await offlineTable(createFakeIndexedDb({ refuse: true }));
+    typeMinutes('All-In Huddle', '20');
+    await tick();
+    expect(barText()).toBe('1 change · offline, keep this page open');
+    expect(barButton('Save')).toBeDisabled();
+    expect(asksBeforeClosing()).toBe(true);
+    expect(w.requests()).toBe(0);
+
+    online();
+    await save();
+    expect(w.send).toHaveBeenCalledTimes(1);
+    expect(sent(w).fields).toEqual([expect.objectContaining({ field: DURATION_FIELD_KEY, value: '20' })]);
+  });
+
+  it('says kept only once a write has worked, and no longer after one that did not', async () => {
+    const factory = createFakeIndexedDb();
+    await offlineTable(factory);
+    typeMinutes('All-In Huddle', '20');
+    // Before the device has answered the first change.
+    expect(barText()).toBe('1 change · offline, keep this page open');
+    await waitFor(() => expect(barText()).toBe('1 change · offline, kept on this device'));
+
+    factory.failWrites = true;
+    typeMinutes('MC2', '7');
+    await waitFor(() => expect(barText()).toBe('2 changes · offline, keep this page open'));
+    factory.failWrites = false;
+    typeMinutes('MC1', '19');
+    await waitFor(() => expect(barText()).toBe('3 changes · offline, kept on this device'));
+  });
+});
+
 describe('a draft kept from an earlier visit', () => {
   async function leftBehind() {
     const device = await openDraftDevice(createFakeIndexedDb());
@@ -752,11 +798,13 @@ describe('Cancel, Saving and what did not save', () => {
     expect(within(third).getByRole('button', { name: 'Save 1 change' })).toBeEnabled();
   });
 
-  it('offline the draft goes on and Save is off', () => {
-    const w = world();
-    show(w, { offline: true });
+  it('offline the draft goes on and Save is off', async () => {
+    const w = world({ identity: true, device: await openDraftDevice(createFakeIndexedDb()) });
+    render(<Screen world={w} offline />);
+    await tick();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
     typeMinutes('All-In Huddle', '20');
-    expect(barText()).toBe('1 change · offline, kept on this device');
+    await waitFor(() => expect(barText()).toBe('1 change · offline, kept on this device'));
     expect(barButton('Save')).toBeDisabled();
     keys('s');
     expect(w.requests()).toBe(0);
