@@ -130,8 +130,9 @@ export type SaveDraftResult =
       items: DraftItemResult[];
       conflicts: DraftConflict[];
       /**
-       * Real ids by clientId (and by groupId for a new heading). A row listed here is on the runsheet:
-       * send further changes to it by that id. Its own item can still be not stored (not yet in place).
+       * Real ids by clientId (and by groupId for a new heading) of the rows stored whole: send further
+       * changes to one by that id, also while its item is not stored (not yet in its place). A new row
+       * not listed is sent again as a new row. A `review` lists every row an earlier send made.
        */
       newIds: Record<string, number>;
       changes: DraftApplyChange[];

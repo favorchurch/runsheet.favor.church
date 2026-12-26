@@ -138,6 +138,8 @@ export interface SectionInSave {
   channelLock: FieldLock;
   /** The Save's cell locks, by `itemId:field`. Cells it does not hold are taken, and released, here. */
   locks: ReadonlyMap<string, FieldLock>;
+  /** Called before each write: throws when the Save has no time left. What was written is then put back. */
+  guard: () => Promise<void>;
   /** Something written could not be put back, or confirmed gone. */
   onUnconfirmed: () => void;
 }
@@ -332,11 +334,12 @@ async function insertHeading(
   plan: Plan,
   insert: SectionInsert,
   marker: string,
+  checkLease: (() => Promise<void>) | undefined,
 ): Promise<{ id: number } | PlanActionFailure> {
   const content = { title: insert.title, durationMinutes: 0, songItemId: null, attributeValues: { [SECTION_FIELD_KEY]: sectionToStored(insert.section) } };
-  const row = plan.halfMade ?? (await createPendingRow(ctx, plan.rows, content, insertIndex(plan.rows, insert.beforeItemId), pendingMarker(marker)));
+  const row = plan.halfMade ?? (await createPendingRow(ctx, plan.rows, content, insertIndex(plan.rows, insert.beforeItemId), pendingMarker(marker), checkLease));
   if (isFailure(row)) return row;
-  const finished = await finishPendingRow(ctx, row, content, marker);
+  const finished = await finishPendingRow(ctx, row, content, marker, checkLease);
   return finished === 'saved' ? { id: row.Id } : failure('rock-error', SAVE_FAILED_ERROR);
 }
 
@@ -494,6 +497,7 @@ async function runLocked(
   const checkLease = async () => {
     const held = await Promise.all([channelLock, ...allLocks.values()].map((lock) => lock.renew()));
     if (held.includes(false)) throw new Error('A field lock was lost.');
+    await inSave?.guard();
   };
 
   const marker = opMarker(`sc-${input.requestKey}`);
@@ -510,7 +514,7 @@ async function runLocked(
     problem = await writeFields(ctx, plan.pending, columns, checkLease, written, Boolean(inSave));
     if (!problem && input.insert && insertedItemId === null) {
       insertTried = true;
-      const made = await insertHeading(ctx, plan, input.insert, marker);
+      const made = await insertHeading(ctx, plan, input.insert, marker, inSave ? checkLease : undefined);
       if ('id' in made) insertedItemId = made.id;
       else problem = made;
     }

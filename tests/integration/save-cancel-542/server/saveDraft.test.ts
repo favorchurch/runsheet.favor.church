@@ -3,8 +3,6 @@
  * someone else changed what it changes, and stores nothing twice when sent again.
  */
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { getRockSession } from '@/auth0-hooks/server/getRockSession';
-import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { activityDraft, reorderDraft } from './drafts';
 import {
   COUNTDOWN,
@@ -16,32 +14,34 @@ import {
   SERVICE,
   SLOW_ONE,
   SLOW_SONGS,
+  ada,
+  ben,
+  benSaves,
   draft,
   edit,
-  editor,
+  entries,
   fault,
-  fields,
   heal,
   order,
   removal,
   rock,
+  save,
+  saveDraft,
   seed,
+  signIn,
   snapshot,
+  states,
+  summaries,
   titles,
   versions,
+  type Draft,
 } from './world';
 import { moveActivity } from '@/server-actions/v3/plan/activities';
-import { saveDraft } from '@/server-actions/v3/plan/saveDraft';
-import { saveField } from '@/server-actions/v3/plan/saveField';
 
 jest.mock('@/auth0-hooks/server/getRockSession', () => ({ getRockSession: jest.fn() }));
 jest.mock('@/server-actions/internal/rockFetch', () => jest.requireActual<any>('./world').rockFetchMock);
 jest.mock('@/server-actions/internal/redisClient', () => ({ isRedisEnabled: () => false, redisCommand: jest.fn() }));
 jest.mock('next/cache', () => ({ revalidatePath: jest.fn(), revalidateTag: jest.fn(), unstable_cache: (fn: unknown) => fn }));
-
-const ada = editor();
-const ben = { ...editor(), personId: 707, personIds: [707], contact: { id: 707, fullName: 'Ben Other' } };
-const signIn = (who: unknown) => jest.mocked(getRockSession).mockResolvedValue(who as never);
 
 beforeEach(() => {
   seed();
@@ -52,24 +52,6 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
 });
-
-/** Narrows an answer to one that looked at the draft. */
-function answered(result: SaveDraftResult) {
-  if (result.status === 'failed') throw new Error(`failed: ${result.error}`);
-  return result;
-}
-const save = async (input: SaveDraftInput) => answered(await saveDraft(input));
-const states = (result: SaveDraftResult) => answered(result).items.map((item) => item.state);
-const entries = () => versions.flatMap((version) => version.entries);
-const summaries = () => entries().map((entry) => entry.summary as string);
-
-/** Another person saves one cell, through the app, so the change log names them. */
-async function benSaves(itemId: number, field: string, value: string) {
-  signIn(ben);
-  const result = await saveField({ channelId: SERVICE, itemId, field, baseValue: fields(itemId)[field] ?? '', value });
-  expect(result.status).toBe('saved');
-  signIn(ada);
-}
 
 describe('who may save', () => {
   it('writes nothing for someone who may only view', async () => {
@@ -89,7 +71,7 @@ describe('who may save', () => {
     ['a place under a row it does not make', { moves: [{ itemId: 2003, afterItemId: 'nowhere' }] }],
     ['too many moves', { moves: Array.from({ length: 201 }, (_, i) => ({ itemId: i + 1, afterItemId: null })) }],
   ])('refuses %s before any Rock call', async (_name, changes) => {
-    const result = await saveDraft(draft(changes as Partial<SaveDraftInput>));
+    const result = await saveDraft(draft(changes));
     expect(result).toMatchObject({ status: 'failed', reason: 'invalid' });
     expect(rock.requests).toEqual([]);
   });
@@ -121,7 +103,7 @@ describe('one Save', () => {
     const result = await save(input);
 
     expect(result.status).toBe('saved');
-    expect(states(result).every((state) => state === 'stored')).toBe(true);
+    expect(states(result).every((state: string) => state === 'stored')).toBe(true);
     expect(titles()).toEqual([
       'Countdown', 'Welcome', 'Fast Songs', 'Angels Medley', 'Slow Songs', 'Slow one', 'The Joy', 'Extras', 'Response', 'Prayer',
     ]);
@@ -151,7 +133,7 @@ describe('one Save', () => {
     expect(summaries()).toContain('Deleted activity "Message"');
 
     // Made rows come first and deletes last, as the Apply list takes them.
-    expect(result.changes.map((change) => [change.kind, change.itemId])).toEqual([
+    expect(result.changes.map((change: any) => [change.kind, change.itemId])).toEqual([
       ['made', welcome],
       ['made', result.newIds.n2],
       ['made', result.newIds.g1],
@@ -276,7 +258,7 @@ describe('someone else saved first', () => {
   it('goes through with the picks, and is checked again against a newer change', async () => {
     const input = await conflicting();
     await save(input);
-    const picked: SaveDraftInput = {
+    const picked: Draft = {
       ...input,
       baseOrder: order(),
       // Keep mine for the duration and the delete, drop the change to the row that is gone.
@@ -346,7 +328,7 @@ describe('sent again', () => {
     expect(again.changes.length).toBeGreaterThan(0);
   });
 
-  const cuts: Array<['lose' | 'dieAfter', string, () => Partial<SaveDraftInput>]> = [
+  const cuts: Array<['lose' | 'dieAfter', string, () => Draft]> = [
     ['lose', 'every kind of change', activityDraft],
     ['dieAfter', 'every kind of change', activityDraft],
     ['lose', 'moves past others and a removed heading', reorderDraft],
@@ -363,7 +345,7 @@ describe('sent again', () => {
       await saveDraft(input).catch(() => null);
       heal();
       const again = await save(input);
-      if (again.status !== 'saved') wrong.push(`${n}: ${again.status} ${JSON.stringify(again.items.filter((i) => i.state !== 'stored'))}`);
+      if (again.status !== 'saved') wrong.push(`${n}: ${again.status} ${JSON.stringify(again.items.filter((i: any) => i.state !== 'stored'))}`);
       if (JSON.stringify(snapshot()) !== JSON.stringify(whole.rows)) wrong.push(`${n}: rows ${titles().join(', ')}`);
       if (versions.length !== 1) wrong.push(`${n}: ${versions.length} versions`);
       else if (JSON.stringify(summaries().sort()) !== JSON.stringify(whole.written)) wrong.push(`${n}: entries ${summaries().join('; ')}`);
@@ -449,7 +431,7 @@ describe('part way', () => {
     });
     const first = await save(input);
     expect(first.status).toBe('partial');
-    expect(first.items.map((item) => [item.target.kind, item.state])).toEqual([['row', 'not-stored'], ['group', 'stored']]);
+    expect(first.items.map((item: any) => [item.target.kind, item.state])).toEqual([['row', 'not-stored'], ['group', 'stored']]);
     expect(first.items[0].error).toMatch(/not yet in its place/);
     expect(titles().slice(-3)).toEqual(['Response', 'Message', 'Altar call']);
 

@@ -47,10 +47,15 @@ export function rowAbove(currentIds: readonly number[], id: number, counts: (row
   return null;
 }
 
-/** An anchor someone else has deleted: the nearest row above it, as the draft saw them, that is still there. */
-export function anchorOrAbove(anchor: number, present: ReadonlySet<number>, baseOrder: readonly number[]): number | null {
+/**
+ * An anchor someone else has deleted gives way to the nearest row above it, as the draft saw them, that
+ * is still there (null: none, the top). Undefined for a row the draft never saw: nothing says where it was.
+ */
+export function anchorOrAbove(anchor: number, present: ReadonlySet<number>, baseOrder: readonly number[]): number | null | undefined {
   if (present.has(anchor)) return anchor;
-  for (let i = baseOrder.indexOf(anchor) - 1; i >= 0; i--) if (present.has(baseOrder[i])) return baseOrder[i];
+  const from = baseOrder.indexOf(anchor);
+  if (from < 0) return undefined;
+  for (let i = from - 1; i >= 0; i--) if (present.has(baseOrder[i])) return baseOrder[i];
   return null;
 }
 

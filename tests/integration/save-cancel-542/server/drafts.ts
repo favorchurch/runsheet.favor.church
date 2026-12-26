@@ -1,8 +1,7 @@
 /** Drafts with every kind of change in them. All data is made up. */
-import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
-import { COUNTDOWN, EXTRAS, FAST_SONGS, JOY, MEDLEY, MESSAGE, SLOW_ONE, SLOW_SONGS, edit, removal } from './world';
+import { COUNTDOWN, EXTRAS, FAST_SONGS, JOY, MEDLEY, MESSAGE, SLOW_ONE, SLOW_SONGS, edit, removal, type Draft } from './world';
 
-export function activityDraft(): Partial<SaveDraftInput> {
+export function activityDraft(): Draft {
   return {
     fields: [edit(COUNTDOWN, 'DURATION', '3.283333333333333'), edit(COUNTDOWN, 'AUDIO', '<p>Mics on</p>')],
     newRows: [
@@ -22,7 +21,7 @@ export function activityDraft(): Partial<SaveDraftInput> {
 }
 
 /** Title and person cells, rows moved up past others, a removed heading and a group on a new row. */
-export function reorderDraft(): Partial<SaveDraftInput> {
+export function reorderDraft(): Draft {
   return {
     fields: [edit(JOY, 'ACTIVITYTITLE', '<p>The <strong>Joy</strong></p>'), edit(MEDLEY, 'PLATFORM', 'Sam Singer'), edit(MEDLEY, 'SONGITEMID', '555')],
     newRows: [{ clientId: 'n1', afterItemId: null, title: 'Doors', durationMinutes: 2 }],

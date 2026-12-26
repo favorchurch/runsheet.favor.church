@@ -8,7 +8,7 @@ import {
   MAX_DRAFT_NEW_ROWS,
   MAX_DRAFT_ORDER,
 } from '@/lib/v3/plan/draft/types';
-import { MAX_DURATION_MINUTES, MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
+import { canonicalFieldKey, MAX_DURATION_MINUTES, MAX_FIELD_VALUE_LENGTH } from '@/lib/v3/plan/fields';
 import { SECTION_CHANGE_FIELDS } from '@/lib/v3/sections/change/types';
 import { PG_INT4_MAX } from '@/server-actions/v3/internal/channelAccess';
 
@@ -177,7 +177,7 @@ export const SaveDraftInputSchema = z
     const made = [...newRows.map((row) => row.clientId), ...groups.filter((g) => g.insert).map((g) => g.groupId)];
     refuse(unique(made) && unique(groups.map((g) => g.groupId)), 'Draft ids must be unique.');
     const cells = [...fields, ...groups.flatMap((g) => g.fields)];
-    refuse(unique(cells.map((cell) => `${cell.itemId}:${cell.field.toLowerCase()}`)), 'One value per field.');
+    refuse(unique(cells.map((cell) => `${cell.itemId}:${canonicalFieldKey(cell.field)}`)), 'One value per field.');
     refuse(unique(moves.map((m) => m.itemId)), 'One place per row.');
     const removed = [...deletes.map((d) => d.itemId), ...groups.flatMap((g) => (g.remove ? [g.remove.itemId] : []))];
     refuse(unique(removed), 'A row is removed once.');

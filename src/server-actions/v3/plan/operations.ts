@@ -1113,6 +1113,7 @@ export async function createPendingRow(
   content: ActivityContent,
   index: number,
   pending: string,
+  checkLease?: () => Promise<void>,
 ): Promise<RockItem | PlanActionFailure> {
   // Read from the channel, not a sibling row: the runsheet may be empty.
   const channel = (await rockGet(`/ContentChannels/${ctx.channelId}`, undefined, NO_CACHE)) as { ContentChannelTypeId?: number } | null;
@@ -1121,7 +1122,7 @@ export async function createPendingRow(
   const { order, shifted } = roomAt(rows, index);
   // Run even with nothing to move: as part of a save with a new row, it repeats the edit gate and
   // keeps the channel manually ordered.
-  const moved = await bulkWrite(ctx, shifted);
+  const moved = await bulkWrite(ctx, shifted, [], checkLease);
   if (!moved.ok) return moved.failure;
 
   const row = {
@@ -1131,6 +1132,7 @@ export async function createPendingRow(
     Order: order,
     ForeignKey: pending,
   };
+  await checkLease?.();
   const created = (await rockPost('/ContentChannelItems', { ...row, Status: APPROVED_STATUS })) as number | { Id?: number } | null;
   const id = Number(typeof created === 'object' ? created?.Id : created);
   if (!Number.isSafeInteger(id) || id <= 0) return failure('rock-error', SAVE_FAILED_ERROR);
@@ -1148,6 +1150,7 @@ export async function finishPendingRow(
   row: RockItem,
   content: ActivityContent,
   marker: string,
+  checkLease?: () => Promise<void>,
 ): Promise<'saved' | 'not-saved' | 'unknown'> {
   const wanted: Record<string, string> = {
     ...content.attributeValues,
@@ -1171,12 +1174,13 @@ export async function finishPendingRow(
       changedKeys,
     }],
     [],
-    undefined,
+    checkLease,
     undefined,
     // Never recreate the row if it has gone: the new one would carry no marker.
     true,
   );
   if (!write.ok) return 'not-saved';
+  await checkLease?.();
 
   try {
     await rockPatch(`/ContentChannelItems/${row.Id}`, { ForeignKey: marker });

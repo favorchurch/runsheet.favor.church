@@ -6,7 +6,7 @@ import 'server-only';
  * deletes, and recorded as one version. Every step looks at what Rock holds before it writes, so the
  * same request can be sent again after any lost answer.
  */
-import { createHash } from 'crypto';
+import { createHash, randomUUID } from 'crypto';
 import { SIBLINGKEY_ATTRIBUTE_KEY } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
@@ -89,6 +89,7 @@ export const SAVE_TIME_BUDGET_MS = 40_000;
 export const OUT_OF_TIME_ERROR = 'Not saved yet: the save ran out of time.';
 const ABOVE_NOT_SAVED_ERROR = 'The row above it was not saved.';
 const NOT_PLACED_ERROR = 'Saved, but not yet in its place.';
+const ABOVE_GONE_ERROR = 'The row above it was deleted. Move it again.';
 /** The newest versions searched for what an earlier send of this Save recorded. */
 const RECORDED_LOOKBACK = 200;
 
@@ -105,21 +106,28 @@ class Refused extends Error {
 
 class Halted extends Error {}
 
-/** What earlier sends of this Save recorded: a fingerprint per item, and the ids of the rows made. */
+/** What earlier sends of this Save recorded: a fingerprint per item, the ids of the rows made, and each send. */
 interface Recorded {
   done: Map<string, string>;
   ids: Map<string, number>;
+  sends: Set<string>;
 }
 
 async function readRecorded(channelId: number, saveKey: string): Promise<Recorded> {
-  const recorded: Recorded = { done: new Map(), ids: new Map() };
+  const recorded: Recorded = { done: new Map(), ids: new Map(), sends: new Set() };
   const config = getV3StoreConfig();
   if (!config) return recorded;
   try {
+    // Newest first: what a later send recorded for an item stands.
     for (const { snapshot } of await fetchChannelVersionHistory(config, channelId, { limit: RECORDED_LOOKBACK })) {
       if (snapshot?.saveKey !== saveKey) continue;
-      for (const [key, print] of Object.entries((snapshot.done ?? {}) as Record<string, string>)) recorded.done.set(key, print);
-      for (const [key, id] of Object.entries((snapshot.ids ?? {}) as Record<string, number>)) recorded.ids.set(key, id);
+      recorded.sends.add(String(snapshot.send));
+      for (const [key, print] of Object.entries((snapshot.done ?? {}) as Record<string, string>)) {
+        if (!recorded.done.has(key)) recorded.done.set(key, print);
+      }
+      for (const [key, id] of Object.entries((snapshot.ids ?? {}) as Record<string, number>)) {
+        if (!recorded.ids.has(key)) recorded.ids.set(key, id);
+      }
     }
   } catch (error) {
     log.warn('Could not read what this save recorded before:', error instanceof Error ? error.message : error);
@@ -165,6 +173,7 @@ interface FieldItem extends Item {
   value: string;
   /** Typed back to what it was. */
   unchanged: boolean;
+  restoring: boolean;
   /** The stored display before this send, when Rock did not hold the new value yet. */
   before: string | null;
 }
@@ -251,6 +260,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       base: change.baseValue,
       value: change.value,
       unchanged: fieldValuesEqual(kind, change.baseValue, change.value),
+      restoring: Boolean(change.restoring),
       before: null,
     };
   });
@@ -259,6 +269,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
     const target: DraftTarget = { kind: 'row', clientId: row.clientId };
     const invalid = validateFieldValue('title', row.title);
     if (invalid) throw new Refused('rejected', invalid, target);
+    if (row.songItemId && !columns.some((col) => col.key === SONG_FIELD_KEY)) throw new Refused('rejected', 'This field cannot be edited.', target);
     for (const [key, value] of Object.entries(row.attributeValues ?? {})) {
       if (key === SECTION_FIELD_KEY ? !value : key === TITLE_FIELD_KEY || key === DURATION_FIELD_KEY || key === SONG_FIELD_KEY) continue;
       // A key the runsheet has no attribute for would be dropped without a word.
@@ -273,7 +284,7 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
       }
     }
     return {
-      ...item(target, `row:${row.clientId}`, row.clientId, recorded),
+      ...item(target, `row:${row.clientId}`, row, recorded),
       ref: row.clientId,
       row,
       marker: opMarker(`sd-${input.saveKey}:${row.clientId}`),
@@ -298,9 +309,11 @@ function buildItems(input: SaveDraftInput, columns: DynamicAttributeColumn[], re
     };
   });
 
-  const moves = input.moves.map(
-    ({ itemId, afterItemId }): MoveItem => ({ ...item({ kind: 'move', itemId }, `move:${itemId}`, afterItemId, recorded), itemId, after: afterItemId }),
-  );
+  const moves = input.moves.map(({ itemId, afterItemId }): MoveItem => {
+    // With the row it was under: the same place asked for again after a later draft is a new move.
+    const from = input.baseOrder[input.baseOrder.indexOf(itemId) - 1] ?? null;
+    return { ...item({ kind: 'move', itemId }, `move:${itemId}`, [afterItemId, from], recorded), itemId, after: afterItemId };
+  });
   const deletes = input.deletes.map(
     ({ itemId, baseFields }): DeleteItem => ({ ...item({ kind: 'delete', itemId }, `delete:${itemId}`, itemId, recorded), itemId, baseFields }),
   );
@@ -389,15 +402,54 @@ function inAnchorOrder(save: Save): Placing[] {
 }
 
 /**
- * Where `placing` goes: the id of its row, and of the row it goes under. Null when either is a row
- * this Save has not made. An anchor someone deleted gives way to the row above it.
+ * The row `placing` goes under, among those `present` (null: the top). A row of this draft that is
+ * gone, or was never made, gives way to what it was to go under, and a row someone else deleted to the
+ * row above it, after anything the draft puts under that one. Undefined when nothing says where.
  */
+function anchorFor(save: Save, placing: Placing, present: ReadonlySet<DraftRowRef>): DraftRowRef | null | undefined {
+  const all = placings(save);
+  const refOf = (ref: DraftRowRef) => resolve(save, ref) ?? ref;
+  const seen = new Set<DraftRowRef>([refOf(placing.ref)]);
+  for (let ref = placing.after; ref !== null; ) {
+    const id = refOf(ref);
+    if (seen.has(id)) return undefined;
+    seen.add(id);
+    if (present.has(id)) return id;
+    const made = all.find((other) => refOf(other.ref) === id);
+    if (made) {
+      ref = made.after;
+      continue;
+    }
+    if (typeof id !== 'number') return undefined;
+    const numbers = new Set([...present].filter((one): one is number => typeof one === 'number'));
+    let above = anchorOrAbove(id, numbers, save.input.baseOrder);
+    if (above === undefined) return undefined;
+    for (;;) {
+      const next = all.find((other) => other.after === above && !seen.has(refOf(other.ref)) && present.has(refOf(other.ref)));
+      if (!next) return above;
+      above = refOf(next.ref) as number;
+      seen.add(above);
+    }
+  }
+  return null;
+}
+
+/** The id of the row `placing` moves and of the row it goes under, or null when they cannot be told. */
 function placeOf(save: Save, placing: Placing, present: ReadonlySet<number>): { id: number; anchor: number | null } | null {
   const id = resolve(save, placing.ref);
   if (id === null || !present.has(id)) return null;
-  if (placing.after === null) return { id, anchor: null };
-  const anchor = resolve(save, placing.after);
-  return anchor === null ? null : { id, anchor: anchorOrAbove(anchor, present, save.input.baseOrder) };
+  const anchor = anchorFor(save, placing, present);
+  return anchor === undefined || typeof anchor === 'string' ? null : { id, anchor };
+}
+
+/** Those with a deleted row above them go last, so the rows that stayed are placed first. */
+function goneLast(save: Save, ordered: readonly Placing[], present: ReadonlySet<number>): Placing[] {
+  const gone = new Set<DraftRowRef>();
+  for (const placing of ordered) {
+    const after = placing.after;
+    if (after !== null && (gone.has(after) || (typeof after === 'number' && !present.has(after)))) gone.add(placing.ref);
+  }
+  return [...ordered].sort((a, b) => Number(gone.has(a.ref)) - Number(gone.has(b.ref)));
 }
 
 /** Whether a row is directly under its anchor, not counting rows others added or rows still to be placed. */
@@ -448,10 +500,14 @@ async function check(save: Save): Promise<void> {
   // Rows an earlier send of this Save made, finished or not.
   for (const made of save.newRows) {
     const marked = rows.find((row) => row.ForeignKey === made.marker || row.ForeignKey === pendingMarker(made.marker));
-    made.id ??= marked?.Id ?? null;
+    made.id = marked?.Id ?? made.id;
     if (made.id === null) continue;
     save.ids.set(made.ref, made.id);
+    // Stored as this request has it: what others have done to it since is theirs.
+    if (made.done) continue;
     const found = byId.get(made.id);
+    // Recorded as made and no longer there: someone deleted it, so it is not made again unasked.
+    if (!found) await gone(made.target, made.id);
     for (const difference of found ? differences(found, made.row, input.groups, columns) : []) {
       const entry = changeLog.find((e) => e.itemId === made.id && e.fieldKey === difference.field);
       conflict({ kind: 'value', target: made.target, itemId: made.id, ...difference, by: editor(entry) });
@@ -460,8 +516,11 @@ async function check(save: Save): Promise<void> {
   for (const group of save.groups) {
     if (!group.group.insert) continue;
     const marker = opMarker(`sc-${input.saveKey}:${group.group.groupId}`);
-    const id = rows.find((row) => row.ForeignKey === marker)?.Id;
-    if (id !== undefined) save.ids.set(group.group.groupId, id);
+    const marked = rows.find((row) => row.ForeignKey === marker || row.ForeignKey === pendingMarker(marker));
+    const id = marked?.Id ?? save.ids.get(group.group.groupId);
+    if (id === undefined) continue;
+    save.ids.set(group.group.groupId, id);
+    if (!group.done && !byId.has(id)) await gone(group.target, id);
   }
 
   for (const field of save.fields) {
@@ -504,10 +563,10 @@ async function check(save: Save): Promise<void> {
     }
   }
 
-  const ordered = inAnchorOrder(save);
+  const present = new Set(byId.keys());
+  const ordered = goneLast(save, inAnchorOrder(save), present);
   const moving = new Set(save.moves.map((move) => move.itemId));
   const waiting = placedIds(save, ordered);
-  const present = new Set(byId.keys());
   const ids = orderedIds(rows.map((row) => ({ id: row.Id, order: row.Order ?? 0 })), input.baseOrder);
   for (const placing of ordered) {
     const move = save.moves.find((one) => one === placing.item);
@@ -553,14 +612,14 @@ async function checkSetTimes(save: Save, ordered: readonly Placing[], pendingSec
   const timed = new Map(timingRows(rows).map((row) => [row.id as DraftRowRef, { ...row, id: row.id as DraftRowRef }]));
   const titles = new Map<DraftRowRef, string>(rows.map((row) => [row.Id, itemTitle(row)]));
   const set = new Map<DraftRowRef, DraftTarget>();
-  const change = (ref: DraftRowRef, field: string, value: string, target: DraftTarget) => {
+  const change = (ref: DraftRowRef, field: string, value: string, target: DraftTarget, judged = true) => {
     const id = resolve(save, ref);
     const row = timed.get(id ?? ref);
     if (!row) return;
     if (field === DURATION_FIELD_KEY) row.durationMinutes = Number(value) || 0;
     if (field !== SECTION_FIELD_KEY) return;
     row.section = parseSection(value);
-    set.set(row.id, target);
+    if (judged) set.set(row.id, target);
   };
   /** A row this Save makes is not on the runsheet yet: it takes part under its ref. */
   const add = (ref: string, title: string, durationMinutes: number, section: string, target: DraftTarget) => {
@@ -576,7 +635,8 @@ async function checkSetTimes(save: Save, ordered: readonly Placing[], pendingSec
   for (const { group, target } of save.groups) {
     if (group.insert) add(group.groupId, group.insert.title, 0, sectionToStored(group.insert.section), target);
   }
-  for (const field of save.fields) if (!field.done) change(field.itemId, field.key, field.value, field.target);
+  // Only the cells this send writes. An older time put back is not judged, as saveField does not.
+  for (const field of save.fields) if (field.before !== null) change(field.itemId, field.key, field.value, field.target, !field.restoring);
   for (const group of save.groups) {
     if (!group.done) for (const cell of group.cells) change(cell.itemId, cell.field, cell.value, group.target);
   }
@@ -586,11 +646,12 @@ async function checkSetTimes(save: Save, ordered: readonly Placing[], pendingSec
   const removed = new Set<DraftRowRef>([...save.deletes.map((d) => d.itemId), ...save.groups.flatMap((g) => g.group.remove?.itemId ?? [])]);
   const refOf = (ref: DraftRowRef) => resolve(save, ref) ?? ref;
   const current = [...timed.keys()];
-  const final = arrange(
-    current,
-    ordered.filter((placing) => timed.has(refOf(placing.ref))).map((placing) => [refOf(placing.ref), placing.after === null ? null : refOf(placing.after)] as const),
-    () => true,
-  ).filter((ref) => !removed.has(ref));
+  const present = new Set(current);
+  const anchors = ordered.flatMap((placing) => {
+    const anchor = anchorFor(save, placing, present);
+    return present.has(refOf(placing.ref)) && anchor !== undefined ? [[refOf(placing.ref), anchor] as const] : [];
+  });
+  const final = arrange(current, anchors, () => true).filter((ref) => !removed.has(ref));
   const projected = final.map((ref, index) => ({ ...timed.get(ref)!, id: index }));
   const bad = endsTooEarly(projected, new Set(final.flatMap((ref, index) => (set.has(ref) ? [index] : []))));
   if (bad !== null) throw new Refused('rejected', endTooEarlyError(plain(titles.get(final[bad]) ?? '')), set.get(final[bad]));
@@ -691,9 +752,9 @@ async function makeRow(save: Save, made: RowItem): Promise<boolean> {
     const anchor = made.row.afterItemId;
     const above = anchor === null ? null : resolve(save, anchor);
     const near = above === null ? null : anchorOrAbove(above, new Set(rows.map((one) => one.Id)), save.input.baseOrder);
-    const index = anchor === null ? 0 : near === null ? rows.length : positionOf(rows, near) + 1;
+    const index = anchor === null ? 0 : near == null ? rows.length : positionOf(rows, near) + 1;
     await save.guard();
-    const created = await createPendingRow(save.ctx, rows, content, index, pending);
+    const created = await createPendingRow(save.ctx, rows, content, index, pending, save.guard);
     if ('status' in created) return false;
     row = created;
     made.id = row.Id;
@@ -702,7 +763,7 @@ async function makeRow(save: Save, made: RowItem): Promise<boolean> {
   await save.guard();
   row = await storeSeconds(save, row, content.durationMinutes);
   await save.guard();
-  return (await finishPendingRow(save.ctx, row, content, made.marker)) === 'saved';
+  return (await finishPendingRow(save.ctx, row, content, made.marker, save.guard)) === 'saved';
 }
 
 async function writeRows(save: Save, ordered: readonly Placing[]): Promise<void> {
@@ -738,6 +799,7 @@ async function writeGroup(save: Save, group: GroupItem): Promise<boolean> {
   const result = await runSectionChange({ ...save.ctx, collect: [] }, change, {
     channelLock: save.channelLock,
     locks: save.locks,
+    guard: save.guard,
     onUnconfirmed: () => {
       group.unconfirmed = true;
     },
@@ -804,12 +866,19 @@ async function writeMoves(save: Save, ordered: readonly Placing[], placed: Set<I
     }
     // A new row or heading that was not made has no place to be given.
     if (!move && (id === null || one.state === 'not-confirmed')) continue;
-    if (placing.after !== null && resolve(save, placing.after) === null) {
+    const anchorRef = placing.after;
+    if (typeof anchorRef === 'string' && resolve(save, anchorRef) === null) {
       one.error ??= ABOVE_NOT_SAVED_ERROR;
       continue;
     }
     known ??= await readChannelRows(save.ctx.channelId).catch(() => null);
-    const place = known && placeOf(save, placing, new Set(known.map((row) => row.Id)));
+    const present = known && new Set(known.map((row) => row.Id));
+    const place = present && placeOf(save, placing, present);
+    // Nothing says where it goes any more, so it stays where it is.
+    if (present && id !== null && present.has(id) && !place) {
+      one.error = ABOVE_GONE_ERROR;
+      continue;
+    }
     const others = new Set(waiting);
     if (place && inPlace(save, known!, place, others)) {
       placed.add(one);
@@ -837,6 +906,8 @@ async function writeDeletes(save: Save): Promise<void> {
 }
 
 interface Outcome {
+  /** Real ids of the rows and headings stored whole. A row only begun is left to be sent again. */
+  ids: Record<string, number>;
   entries: V3ChangeEntryInput[];
   /** What the entries cover, for the version's record of this Save. */
   done: Record<string, string>;
@@ -869,7 +940,7 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
   const byId = new Map((final ?? []).map((row) => [row.Id, row]));
   const first = new Map(save.rows.map((row) => [row.Id, row]));
   const changeLog = save.log;
-  const out: Outcome = { entries: [], done: {}, changes: [], items: [] };
+  const out: Outcome = { ids: {}, entries: [], done: {}, changes: [], items: [] };
   const made: DraftApplyChange[] = [];
   const deleted: DraftApplyChange[] = [];
   const titleOf = (id: number, fallback = '') => plain(itemTitle(byId.get(id) ?? first.get(id) ?? { Id: id, ContentChannelId: ctx.channelId, Title: fallback }));
@@ -916,6 +987,7 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const whole = row.done || row.made || found?.ForeignKey === row.marker;
     const stored = report(row, whole && placed.has(row));
     if (!whole || row.id === null) continue;
+    out.ids[row.ref] = row.id;
     made.push({ kind: 'made', itemId: row.id });
     if (wasRecorded(row.id, 'beforeValue')) continue;
     const content = contentOf(row.row);
@@ -932,6 +1004,7 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     if (!written) continue;
     const id = save.ids.get(groupId);
     if (insert && id !== undefined) {
+      out.ids[groupId] = id;
       made.push({ kind: 'made', itemId: id });
       const label = plain(insert.title);
       const summary = `Added section "${label}"`;
@@ -959,9 +1032,11 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
     const anchor = move.after === null ? null : resolve(save, move.after);
     const from = input.baseOrder.indexOf(move.itemId);
     if (from >= 0 && anchor === (from > 0 ? input.baseOrder[from - 1] : null)) continue;
-    const to = anchor === null ? -1 : input.baseOrder.indexOf(anchor);
-    const now = final ? orderedIds(final.map((row) => ({ id: row.Id, order: row.Order ?? 0 })), input.baseOrder) : [];
-    const direction = (to >= 0 || anchor === null ? to < from : now.indexOf(move.itemId) < from) ? 'up' : 'down';
+    // Up or down among the rows both orders have.
+    const now = final ? orderedIds(final.map((row) => ({ id: row.Id, order: row.Order ?? 0 })), input.baseOrder).filter((id) => input.baseOrder.includes(id)) : [];
+    const was = input.baseOrder.filter((id) => now.includes(id));
+    const up = final ? now.indexOf(move.itemId) < was.indexOf(move.itemId) : anchor === null || input.baseOrder.indexOf(anchor) < from;
+    const direction = up ? 'up' : 'down';
     const last = changeLog.find((e) => e.itemId === move.itemId && e.fieldKey === 'order');
     if (!move.wrote && last && last.actorPersonId !== ctx.actor.personId && last.afterValue === direction) continue;
     record(move, { itemId: move.itemId, fieldKey: 'order', beforeValue: null, afterValue: direction, summary: `Moved "${titleOf(move.itemId)}" ${direction}` });
@@ -987,11 +1062,11 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
 async function record(save: Save, outcome: Outcome): Promise<PlanHistoryOutcome> {
   if (outcome.entries.length === 0) return { recorded: false, reason: 'unchanged' };
   const { ctx, input } = save;
-  const snapshot = { saveKey: input.saveKey, done: outcome.done, ids: Object.fromEntries(save.ids) };
+  const send = randomUUID();
+  const snapshot = { saveKey: input.saveKey, send, done: outcome.done, ids: Object.fromEntries(save.ids) };
   const history = await recordPlanChanges(ctx, outcome.entries, snapshot);
   if (history.recorded || history.reason !== 'error') return history;
-  const after = await readRecorded(ctx.channelId, input.saveKey);
-  const landed = Object.entries(outcome.done).every(([name, print]) => after.done.get(name) === print);
+  const landed = (await readRecorded(ctx.channelId, input.saveKey)).sends.has(send);
   return landed ? { recorded: true } : recordPlanChanges(ctx, outcome.entries, snapshot);
 }
 
@@ -1014,7 +1089,7 @@ async function runLocked(save: Save): Promise<SaveDraftResult> {
     await writeFields(save);
     await writeRows(save, ordered);
     await writeGroups(save);
-    await writeMoves(save, ordered, placed);
+    await writeMoves(save, goneLast(save, ordered, new Set(save.rows.map((row) => row.Id))), placed);
     await writeDeletes(save);
   } finally {
     invalidatePlanCache(save.ctx.channelId);
@@ -1026,7 +1101,7 @@ async function runLocked(save: Save): Promise<SaveDraftResult> {
     status: outcome.items.every((one) => one.state === 'stored') ? 'saved' : 'partial',
     items: outcome.items,
     conflicts: save.conflicts,
-    newIds: Object.fromEntries(save.ids),
+    newIds: outcome.ids,
     changes: outcome.changes,
     history: await record(save, outcome),
   };

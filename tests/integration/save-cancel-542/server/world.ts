@@ -2,11 +2,43 @@
  * The fake Rock of the section tests with a fake version store beside it, and the two ways a request
  * loses its answer. All data is made up.
  */
+import { jest, expect } from '@jest/globals';
+import { getRockSession } from '@/auth0-hooks/server/getRockSession';
 import { durationToStored } from '@/lib/v3/plan/duration';
-import type { SaveDraftInput } from '@/lib/v3/plan/draft/types';
 import { rock, editor } from '../../sections255/rock';
 
 export { rock, editor };
+
+/**
+ * A request and an answer, loosely typed, and saveDraft loaded only when called: with the change's
+ * source taken away, a test then fails as a test rather than as a file that cannot be loaded.
+ */
+export type Draft = Record<string, any>;
+export type Answer = any;
+export const saveDraft = (input: Draft): Promise<Answer> => require('@/server-actions/v3/plan/saveDraft').saveDraft(input);
+
+export const ada = editor();
+export const ben = { ...editor(), personId: 707, personIds: [707], contact: { id: 707, fullName: 'Ben Other' } };
+export const signIn = (who: unknown) => jest.mocked(getRockSession).mockResolvedValue(who as never);
+
+/** Narrows an answer to one that looked at the draft. */
+export function answered(result: Answer) {
+  if (result.status === 'failed') throw new Error(`failed: ${result.error}`);
+  return result;
+}
+export const save = async (input: Draft) => answered(await saveDraft(input));
+export const states = (result: Answer) => answered(result).items.map((item: any) => item.state);
+export const entries = () => versions.flatMap((version) => version.entries);
+export const summaries = () => entries().map((entry) => entry.summary as string);
+
+/** Another person saves one cell, through the app, so the change log names them. */
+export async function benSaves(itemId: number, field: string, value: string) {
+  signIn(ben);
+  const { saveField } = require('@/server-actions/v3/plan/saveField');
+  const result = await saveField({ channelId: SERVICE, itemId, field, baseValue: fields(itemId)[field] ?? '', value });
+  expect(result.status).toBe('saved');
+  signIn(ada);
+}
 
 interface Version {
   revision: number;
@@ -38,9 +70,16 @@ export function heal(next: Omit<Fault, 'seen' | 'dead'> = {}) {
 
 const lost = () => new Error('The answer was lost.');
 
+/** Rock holds one value for each attribute of an item: a second one is refused, so a repeat cannot add it. */
+function assertOneValue(method: string, url: string, body: any) {
+  if (method !== 'POST' || url !== '/AttributeValues') return;
+  if (rock.values.some((v) => v.EntityId === body.EntityId && v.AttributeId === body.AttributeId)) throw new Error('Rock API error: 400 Duplicate value');
+}
+
 async function through<T>(method: string, url: string, body: unknown, run: () => Promise<T>): Promise<T> {
   if (fault.dead) throw lost();
   if (fault.refuse?.(method, url, body)) throw new Error('Rock API error: 500 Refused');
+  assertOneValue(method, url, body);
   const result = await run();
   if (method === 'GET') return result;
   fault.after?.(method, url, body);
@@ -89,13 +128,18 @@ async function storeFetch(rawUrl: unknown, init?: { method?: string; body?: unkn
     });
   }
   return through('GET', 'store', undefined, async () => {
-    if (url.includes('change_log')) return respond(versions.flatMap(rowsOf).reverse());
+    const query = new URL(url).searchParams;
+    const channel = Number(query.get('channel_id')?.replace('eq.', ''));
+    const newest = <T extends { channel_id: number }>(rows: T[]) =>
+      rows.filter((row) => row.channel_id === channel).reverse().slice(0, Number(query.get('limit') ?? rows.length));
+    if (url.includes('change_log')) return respond(newest(versions.flatMap(rowsOf)));
     if (url.includes('version_snapshots')) {
       return respond(
-        versions
-          .filter((version) => version.snapshot)
-          .map((version) => ({ id: version.revision, channel_id: 20, revision: version.revision, snapshot: version.snapshot }))
-          .reverse(),
+        newest(
+          versions
+            .filter((version) => version.snapshot)
+            .map((version) => ({ id: version.revision, channel_id: version.entries[0].channel_id, revision: version.revision, snapshot: version.snapshot })),
+        ),
       );
     }
     return respond([]);
@@ -147,10 +191,11 @@ export const titles = () => rock.rows(SERVICE).map((row) => row.Title);
 export const snapshot = () =>
   rock.rows(SERVICE).map((row) => {
     const { SIBLINGKEY: _lineage, ...held } = fields(row.Id);
-    return { title: row.Title, pending: Boolean(row.ForeignKey?.startsWith('v3pend:')), ...held };
+    // As stored, not as a plan shows it: two forms of one duration are not the same rows.
+    return { title: row.Title, pending: Boolean(row.ForeignKey?.startsWith('v3pend:')), ...held, DURATION: rock.value(row.Id, 'DURATION') };
   });
 
-export function draft(changes: Partial<SaveDraftInput>): SaveDraftInput {
+export function draft(changes: Draft): Draft {
   return { channelId: SERVICE, saveKey: 'draft-1', baseOrder: order(), fields: [], newRows: [], groups: [], moves: [], deletes: [], ...changes };
 }
 
