@@ -91,6 +91,8 @@ export interface RunsheetDraft {
   editNumbers: Record<string, number>;
   /** Cells and places a Save sent that no answer has spoken for. */
   unanswered: string[];
+  /** `loadedAt` of the newest plan the draft has stood on. */
+  planAt: string;
 }
 
 export type DraftOp =
@@ -145,6 +147,7 @@ export function createDraft(plan: Plan, saveKey: string = newOpId()): RunsheetDr
     errors: {},
     editNumbers: {},
     unanswered: [],
+    planAt: plan.loadedAt,
   };
 }
 
@@ -168,6 +171,23 @@ const isHeading = (edits: DraftEdits, id: number) => edits.groups.some((g) => g.
 const isDraftRow = (edits: DraftEdits, id: number) => Object.hasOwn(edits.added, id) || isHeading(edits, id);
 
 const groupRemovals = (edits: DraftEdits) => edits.groups.flatMap((g) => (g.remove ? [g.remove.itemId] : []));
+
+/** The groups without what they do to `ids`; a group left with nothing to do goes. */
+function groupsWithout(groups: readonly DraftGroup[], ids: ReadonlySet<number>): DraftGroup[] {
+  return groups.flatMap((group): DraftGroup[] => {
+    if (ids.has(group.id)) return [];
+    const fields = group.fields.filter((c) => !ids.has(c.itemId));
+    const { remove: held, ...rest } = group;
+    const remove = held && !ids.has(held.itemId) ? held : undefined;
+    return fields.length > 0 || group.insert || remove ? [{ ...rest, fields, ...(remove ? { remove } : {}) }] : [];
+  });
+}
+
+/** The groups a Save sends: one whose every row is deleted has nothing to write, and waits for a Restore. */
+function liveGroups(edits: DraftEdits): DraftGroup[] {
+  const gone = removedIds(edits);
+  return edits.groups.filter((g) => g.insert || g.remove || g.fields.some((c) => !gone.has(c.itemId)));
+}
 const removedIds = (edits: DraftEdits) => new Set([...Object.keys(edits.deleted).map(Number), ...groupRemovals(edits)]);
 
 /** Every row of the draft in the order it shows, deleted rows included. */
@@ -279,6 +299,14 @@ function tidy(plan: Plan, edits: DraftEdits, newer = false): DraftEdits {
   return next;
 }
 
+/**
+ * `tidy`, unless the plan is older than what the draft has stood on (a cached copy): what such a
+ * plan holds proves nothing about what is left to save.
+ */
+function settled(plan: Plan, draft: RunsheetDraft, edits: DraftEdits): DraftEdits {
+  return plan.loadedAt < draft.planAt ? edits : tidy(plan, edits);
+}
+
 /** Takes a row's changes out of the draft. A draft row goes without a trace. */
 function withoutRow(plan: Plan, edits: DraftEdits, id: number): DraftEdits {
   const added = { ...edits.added };
@@ -290,7 +318,7 @@ function withoutRow(plan: Plan, edits: DraftEdits, id: number): DraftEdits {
     added,
     deleted,
     cells: Object.fromEntries(Object.entries(edits.cells).filter(([, cell]) => cell.itemId !== id)),
-    groups: edits.groups.filter((g) => g.id !== id && g.remove?.itemId !== id && !g.fields.some((c) => c.itemId === id)),
+    groups: groupsWithout(edits.groups, new Set([id])),
   };
   next.placed = edits.placed.filter((p) => p.id !== id);
   if (id < 0) {
@@ -344,15 +372,14 @@ function setValue(plan: Plan, edits: DraftEdits, op: Extract<DraftOp, { kind: 's
     const patch = section ? { section } : { title: value };
     return { ...edits, groups: edits.groups.map((g) => (g.id === id && g.insert ? { ...g, insert: { ...g.insert, ...patch } } : g)) };
   }
-  if (id < 0) {
-    if (!Object.hasOwn(edits.added, id)) return edits;
-    return { ...edits, added: { ...edits.added, [id]: cleanValues({ ...edits.added[id], [field]: value }) } };
-  }
-
-  // A cell a section group writes stays part of that group.
+  // A cell a section group writes stays part of that group, also on a new row: the group writes last.
   if (edits.groups.some((g) => g.fields.some((c) => c.itemId === id && c.field === field))) {
     const groups = edits.groups.map((g) => ({ ...g, fields: g.fields.map((c) => (c.itemId === id && c.field === field ? { ...c, value } : c)) }));
     return { ...edits, groups };
+  }
+  if (id < 0) {
+    if (!Object.hasOwn(edits.added, id)) return edits;
+    return { ...edits, added: { ...edits.added, [id]: cleanValues({ ...edits.added[id], [field]: value }) } };
   }
   const key = fieldKey(id, field);
   const cell = nextCell(plan, edits.cells[key], plan.activities.find((a) => a.id === id), id, field, value, op.restoring);
@@ -511,28 +538,39 @@ function commit(plan: Plan, draft: RunsheetDraft, edits: DraftEdits, step?: stri
 export function applyDraft(plan: Plan, draft: RunsheetDraft, op: DraftOp, { step }: { step?: string } = {}): RunsheetDraft {
   const reduced = reduce(plan, draft, op);
   if (reduced === draft.edits) return draft;
-  const next = commit(plan, draft, tidy(plan, reduced), step);
+  const next = commit(plan, draft, settled(plan, draft, reduced), step);
   const takesId = op.kind === 'add' || (op.kind === 'section' && next.edits.groups.some((g) => g.id === draft.nextId));
   return next !== draft && takesId ? { ...next, nextId: draft.nextId - 1 } : next;
 }
 
 /** Drops the whole draft, or one row's changes. Undo brings them back. */
 export function dropDraft(plan: Plan, draft: RunsheetDraft, id?: number): RunsheetDraft {
-  const edits = id === undefined ? emptyEdits(idsOf(plan)) : tidy(plan, withoutRow(plan, draft.edits, id));
+  const edits = id === undefined ? emptyEdits(idsOf(plan)) : settled(plan, draft, withoutRow(plan, draft.edits, id));
   return commit(plan, { ...draft, step: undefined }, edits);
+}
+
+/** Undo and Redo step over what was typed, not over what an unanswered Save may have left in Rock. */
+function carrySent(from: DraftEdits, to: DraftEdits): DraftEdits {
+  const cells = { ...to.cells };
+  for (const [key, cell] of Object.entries(from.cells)) {
+    if (cell.sent === undefined) continue;
+    // Not in that step: there the cell still held what it had been.
+    cells[key] = { ...(cells[key] ?? { ...cell, value: cell.base ?? '' }), sent: cell.sent };
+  }
+  return { ...to, cells };
 }
 
 export function undoDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
   const previous = draft.past[draft.past.length - 1];
   if (!previous) return draft;
-  const edits = tidy(plan, previous);
+  const edits = settled(plan, draft, carrySent(draft.edits, previous));
   return { ...draft, edits, past: draft.past.slice(0, -1), future: [...draft.future, draft.edits], step: undefined, errors: keptErrors(draft, edits) };
 }
 
 export function redoDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
   const next = draft.future[draft.future.length - 1];
   if (!next) return draft;
-  const edits = tidy(plan, next);
+  const edits = settled(plan, draft, carrySent(draft.edits, next));
   return { ...draft, edits, past: [...draft.past, draft.edits], future: draft.future.slice(0, -1), step: undefined, errors: keptErrors(draft, edits) };
 }
 
@@ -546,7 +584,7 @@ export function draftCount(draft: RunsheetDraft): number {
     Object.keys(edits.added).length +
     edits.placed.filter((p) => p.id > 0 && !gone.has(p.id)).length +
     Object.keys(edits.deleted).filter((id) => !byGroup.has(Number(id))).length +
-    edits.groups.length
+    liveGroups(edits).length
   );
 }
 
@@ -735,7 +773,9 @@ export function draftConflicts(plan: Plan, draft: RunsheetDraft): DraftConflict[
 
 /** A newer plan from the server, filled in around the draft. */
 export function rebaseDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
-  const edits = tidy(plan, draft.edits, true);
+  if (plan.loadedAt < draft.planAt) return draft;
+  // The same read again shows nothing new about an unanswered Save.
+  const edits = tidy(plan, draft.edits, plan.loadedAt > draft.planAt);
   const found = planConflicts(plan, edits);
   // The old order is still needed to ask about a row moved two ways, or to put a deleted one back.
   if (![...found.values()].some((c) => c.kind === 'moved' || c.kind === 'deleted')) edits.baseOrder = idsOf(plan);
@@ -749,6 +789,7 @@ export function rebaseDraft(plan: Plan, draft: RunsheetDraft): RunsheetDraft {
     seen: seenWith(plan, draft.seen, edits),
     reported: draft.reported.filter((c) => found.has(conflictKey(c))),
     step: undefined,
+    planAt: plan.loadedAt,
   };
 }
 
@@ -822,7 +863,7 @@ export function resolveConflict(plan: Plan, draft: RunsheetDraft, conflict: Draf
 
   const key = conflictKey(conflict);
   const reported = draft.reported.filter((c) => conflictKey(c) !== key);
-  return { ...commit(plan, { ...draft, step: undefined }, tidy(plan, next)), reported, nextId };
+  return { ...commit(plan, { ...draft, step: undefined }, settled(plan, draft, next)), reported, nextId };
 }
 
 // ---- marks ----------------------------------------------------------------------------------
@@ -933,7 +974,7 @@ export function toSaveInput(plan: Plan, draft: RunsheetDraft): SaveDraftInput | 
         attributeValues,
       };
     });
-  const groups = edits.groups.map((g) => ({
+  const groups = liveGroups(edits).map((g) => ({
     groupId: `g${-g.id}`,
     fields: g.fields
       .filter((c) => !gone.has(c.itemId))
@@ -985,13 +1026,18 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
   const { edits } = draft;
   const states = new Map(result.items.map((item) => [targetKey(item.target), item]));
   const stored = (target: DraftTarget) => states.get(targetKey(target))?.state === 'stored';
+  // A review names every row an earlier send made, also one that send may not have filled.
+  const review = result.status === 'review';
   /** Draft row id to the id Rock gave it. */
   const made = new Map<number, number>(
     Object.entries(result.newIds)
       .map(([ref, id]) => [-Number(ref.slice(1)), id] as const)
-      .filter(([draftId]) => isDraftRow(edits, draftId)),
+      // A heading not said to be stored stays with its group, to be sent again whole.
+      .filter(([draftId]) => isDraftRow(edits, draftId) && !(review && isHeading(edits, draftId) && !stored({ kind: 'group', groupId: `g${-draftId}` }))),
   );
   const real = (id: number) => made.get(id) ?? id;
+  /** Made rows whose content no answer vouches for: all of it stays in the draft. */
+  const unfilled = new Set([...made.keys()].filter((id) => review && !isHeading(edits, id) && !stored({ kind: 'row', clientId: `n${-id}` })));
 
   const storedCells = Object.entries(edits.cells).filter(([, c]) => stored({ kind: 'field', itemId: c.itemId, field: c.field }));
   const storedGroups = edits.groups.filter((g) => made.has(g.id) || stored(groupTarget(g)));
@@ -1006,7 +1052,9 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
       .filter(([id]) => made.has(Number(id)))
       .map(([id, values]) => {
         const held = theirs.filter((c) => c.itemId === real(Number(id))).map((c) => [c.field, c.theirs] as const);
-        return [id, { ...values, ...Object.fromEntries(held) }];
+        // Only the title is surely on a row that may not have been filled.
+        const sure = unfilled.has(Number(id)) ? { [TITLE_FIELD_KEY]: values[TITLE_FIELD_KEY] ?? '' } : values;
+        return [id, { ...sure, ...Object.fromEntries(held) }];
       }),
   );
   const done: DraftEdits = { ...emptyEdits(edits.baseOrder), cells: Object.fromEntries(storedCells), added, groups: storedGroups };
@@ -1014,9 +1062,10 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
   const full = orderOf(plan, edits);
   const unmovedYet = new Set(edits.placed.filter((p) => p.id > 0 && !placedNow(p.id)).map((p) => p.id));
   // A plan read after a lost answer may already have a made row: it is not shown twice.
-  const inPlan = new Set(idsOf(plan));
+  const before = idsOf(plan);
+  const inPlan = new Set(before);
   const madeAndPlaced = new Set([...made].filter(([draftId]) => placedNow(draftId)).map(([, id]) => id));
-  const planIds = idsOf(plan).filter((id) => !madeAndPlaced.has(id));
+  const planIds = before.filter((id) => !madeAndPlaced.has(id));
   const there = new Set([...planIds.filter((id) => !unmovedYet.has(id)), ...full.filter(placedNow)]);
   const places = edits.placed
     .filter((p) => placedNow(p.id))
@@ -1036,26 +1085,35 @@ export function takeAnswer<P extends Plan>(plan: P, draft: RunsheetDraft, result
   // ---- what is left ----
   const renamed = (c: DraftCell): DraftCell => ({ ...c, itemId: real(c.itemId) });
   const cells = Object.fromEntries(Object.entries(edits.cells).filter(([, c]) => !stored({ kind: 'field', itemId: c.itemId, field: c.field })));
+  for (const id of unfilled) {
+    for (const [field, value] of Object.entries(edits.added[id])) cells[fieldKey(real(id), field)] = { itemId: real(id), field, base: null, value };
+  }
   // A made row that someone has changed since: each difference is a change of that stored row now.
   for (const c of theirs) cells[fieldKey(c.itemId, c.field)] = { itemId: c.itemId, field: c.field, base: null, value: c.yours };
   const left: DraftEdits = {
-    cells,
+    // Nothing is left to do to a row this Save removed.
+    cells: Object.fromEntries(Object.entries(cells).filter(([, c]) => !removed.has(c.itemId))),
     added: Object.fromEntries(Object.entries(edits.added).filter(([id]) => !made.has(Number(id)))),
     deleted: Object.fromEntries(Object.entries(edits.deleted).filter(([id]) => !storedDeletes.has(Number(id)))),
-    groups: edits.groups.filter((g) => !storedGroups.includes(g)).map((g) => ({ ...g, fields: g.fields.map(renamed) })),
+    groups: groupsWithout(
+      edits.groups.filter((g) => !storedGroups.includes(g)).map((g) => ({ ...g, fields: g.fields.map(renamed) })),
+      removed,
+    ),
     placed: edits.placed
-      .filter((p) => !placedNow(p.id))
+      .filter((p) => !placedNow(p.id) && !removed.has(p.id))
       .map((p) => ({ id: real(p.id), after: p.after === null ? null : real(p.after) })),
     baseOrder: edits.baseOrder.map(real),
   };
-  const remaining = tidy(nextPlan, left);
+  const remaining = settled(nextPlan, draft, left);
   if (progressed) remaining.baseOrder = idsOf(nextPlan);
 
   const errors: Record<string, string> = {};
   if (result.status === 'partial') {
     for (const [key, item] of states) {
       if (item.state === 'stored') continue;
-      const madeAs = item.target.kind === 'row' ? made.get(-Number(item.target.clientId.slice(1))) : undefined;
+      const ref = item.target.kind === 'row' ? item.target.clientId : item.target.kind === 'group' ? item.target.groupId : undefined;
+      // A made row or heading goes on as a row to be put in its place: the mark goes there.
+      const madeAs = ref === undefined ? undefined : made.get(-Number(ref.slice(1)));
       errors[madeAs === undefined ? key : `move|${madeAs}`] = item.error ?? NOT_SAVED;
     }
   }

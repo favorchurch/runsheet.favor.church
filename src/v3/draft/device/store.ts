@@ -18,7 +18,7 @@ export const DRAFT_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
 export type DraftView = 'table' | 'cards';
 
 /** The parts of a draft that are kept: Undo history and the server's answers are not. */
-type KeptDraft = Pick<RunsheetDraft, 'channelId' | 'saveKey' | 'nextId' | 'edits' | 'seen' | 'errors' | 'editNumbers' | 'unanswered'>;
+type KeptDraft = Pick<RunsheetDraft, 'channelId' | 'saveKey' | 'nextId' | 'edits' | 'seen' | 'errors' | 'editNumbers' | 'unanswered' | 'planAt'>;
 
 export interface DraftRecord {
   version: 1;
@@ -36,24 +36,24 @@ export type DeviceResult = { ok: true } | { ok: false; reason: 'blocked' | 'fail
 
 type Area = KeyValueArea<'drafts'>;
 
-const open = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([field]) => !isRestrictedPreacherNoteField(field)));
-const openRows = (rows: Record<string, Record<string, string>>) => Object.fromEntries(Object.entries(rows).map(([id, values]) => [id, open(values)]));
-const openCell = (cell: DraftCell) => !isRestrictedPreacherNoteField(cell.field);
+const unrestricted = (values: Record<string, string>) => Object.fromEntries(Object.entries(values).filter(([field]) => !isRestrictedPreacherNoteField(field)));
+const unrestrictedRows = (rows: Record<string, Record<string, string>>) => Object.fromEntries(Object.entries(rows).map(([id, values]) => [id, unrestricted(values)]));
+const mayKeep = (cell: DraftCell) => !isRestrictedPreacherNoteField(cell.field);
 
 /** A draft as it may be written: no restricted field, whatever put it there. */
-function toKept({ channelId, saveKey, nextId, edits, seen, errors, editNumbers, unanswered }: RunsheetDraft): KeptDraft {
+function toKept({ channelId, saveKey, nextId, edits, seen, errors, editNumbers, unanswered, planAt }: RunsheetDraft): KeptDraft {
   const safe: DraftEdits = {
     ...edits,
-    cells: Object.fromEntries(Object.entries(edits.cells).filter(([, cell]) => openCell(cell))),
-    added: openRows(edits.added),
-    deleted: openRows(edits.deleted),
+    cells: Object.fromEntries(Object.entries(edits.cells).filter(([, cell]) => mayKeep(cell))),
+    added: unrestrictedRows(edits.added),
+    deleted: unrestrictedRows(edits.deleted),
     groups: edits.groups.map((group) => ({
       ...group,
-      fields: group.fields.filter(openCell),
-      ...(group.remove ? { remove: { ...group.remove, baseFields: open(group.remove.baseFields) } } : {}),
+      fields: group.fields.filter(mayKeep),
+      ...(group.remove ? { remove: { ...group.remove, baseFields: unrestricted(group.remove.baseFields) } } : {}),
     })),
   };
-  return sanitizeSnapshotForStorage({ channelId, saveKey, nextId, edits: safe, seen: openRows(seen), errors, editNumbers, unanswered });
+  return sanitizeSnapshotForStorage({ channelId, saveKey, nextId, edits: safe, seen: unrestrictedRows(seen), errors, editNumbers, unanswered, planAt });
 }
 
 const expired = (record: DraftRecord, now: number) => !(now - Date.parse(record.updatedAt) <= DRAFT_MAX_AGE_MS);
@@ -65,7 +65,8 @@ export class DraftDevice {
     private readonly now: () => number = Date.now,
   ) {}
 
-  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView): Promise<DeviceResult> {
+  /** `changedAt`: when the person last changed it, when this write is not such a change. */
+  async save(identity: OfflineIdentity, draft: RunsheetDraft, view: DraftView, changedAt?: string): Promise<DeviceResult> {
     if (!this.area) return { ok: false, reason: 'blocked' };
     const record: DraftRecord = {
       version: 1,
@@ -73,7 +74,7 @@ export class DraftDevice {
       campus: identity.campus,
       channelId: draft.channelId,
       view,
-      updatedAt: new Date(this.now()).toISOString(),
+      updatedAt: changedAt ?? new Date(this.now()).toISOString(),
       draft: toKept(draft),
     };
     try {

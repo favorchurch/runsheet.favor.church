@@ -155,6 +155,21 @@ describe('the same key, another send', () => {
     expect(rock.value(COUNTDOWN, 'AUDIO')).toBe('theirs');
   });
 
+  it('asks about a value typed into an empty cell of a new row an earlier send already made', async () => {
+    await save(draft({ newRows: [newRow('n1', COUNTDOWN)] }));
+    const again = await save(draft({ newRows: [newRow('n1', COUNTDOWN, 'Prayer', { attributeValues: { AUDIO: 'Bring chairs' } })] }));
+    expect(again.status).toBe('review');
+    expect(again.conflicts).toEqual([expect.objectContaining({ kind: 'value', field: 'AUDIO', yours: 'Bring chairs', theirs: '' })]);
+  });
+
+  it('refuses to pass over a change to a heading an earlier send already made', async () => {
+    const group = heading('g1', null, EXTRAS);
+    const first = await save(draft({ groups: [group] }));
+    const again = await saveDraft(draft({ groups: [{ ...group, insert: { ...group.insert, title: 'Worship' } }] }));
+    expect(again).toMatchObject({ status: 'failed', reason: 'rejected', target: { kind: 'group', groupId: 'g1' } });
+    expect(rock.items.get(first.newIds.g1)!.Title).toBe('Response');
+  });
+
   it('keeps one draft apart from another on the same cell and the same client id', async () => {
     const first = await save(draft({ fields: [edit(COUNTDOWN, 'AUDIO', 'a')], newRows: [newRow('n1', COUNTDOWN)] }));
     const second = await save(draft({ saveKey: 'draft-2', fields: [edit(COUNTDOWN, 'AUDIO', 'b')], newRows: [newRow('n1', COUNTDOWN, 'Offering')] }));

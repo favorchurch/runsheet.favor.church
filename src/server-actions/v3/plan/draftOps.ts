@@ -359,8 +359,11 @@ function contentOf({ title, durationMinutes, songItemId, attributeValues = {} }:
   };
 }
 
-/** Cells of an already made new row that hold something other than what this request leaves in it. */
-function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSectionGroup[], columns: readonly DynamicAttributeColumn[]) {
+/**
+ * Cells of an already made new row that hold something other than what this request leaves in it.
+ * `whole`: the earlier send finished the row.
+ */
+function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSectionGroup[], columns: readonly DynamicAttributeColumn[], whole: boolean) {
   const content = contentOf(row);
   const wanted: Record<string, string> = {
     ...content.attributeValues,
@@ -373,8 +376,9 @@ function differences(found: RockItem, row: DraftNewRow, groups: readonly DraftSe
   return Object.entries(wanted).flatMap(([field, yours]) => {
     const kind = resolveFieldKind(field, columns);
     const theirs = storedRaw(found, field);
-    // What is not stored yet is still to be written, and is no one's change.
-    if (!kind || !theirs || field === SIBLINGKEY_ATTRIBUTE_KEY) return [];
+    // What an unfinished row does not hold yet is still to be written, and is no one's change. A
+    // finished row is not written again, so an empty cell there is asked about, not passed over.
+    if (!kind || (!theirs && !whole) || field === SIBLINGKEY_ATTRIBUTE_KEY) return [];
     const same = [yours, written.get(field)].some((value) => value !== undefined && holds(found, kind, field, value));
     return same ? [] : [{ field, yours, theirs: storedValue(found, kind, field).display }];
   });
@@ -508,7 +512,7 @@ async function check(save: Save): Promise<void> {
     const found = byId.get(made.id);
     // Recorded as made and no longer there: someone deleted it, so it is not made again unasked.
     if (!found) await gone(made.target, made.id);
-    for (const difference of found ? differences(found, made.row, input.groups, columns) : []) {
+    for (const difference of found ? differences(found, made.row, input.groups, columns, found.ForeignKey === made.marker) : []) {
       const entry = changeLog.find((e) => e.itemId === made.id && e.fieldKey === difference.field);
       conflict({ kind: 'value', target: made.target, itemId: made.id, ...difference, by: editor(entry) });
     }
@@ -521,6 +525,17 @@ async function check(save: Save): Promise<void> {
     if (id === undefined) continue;
     save.ids.set(group.group.groupId, id);
     if (!group.done && !byId.has(id)) await gone(group.target, id);
+    const made = byId.get(id);
+    if (group.done || !made) continue;
+    // Made by a send whose answer was lost: running the group again does not write the heading, so a
+    // change to it would be dropped without a word.
+    const { title, section } = group.group.insert;
+    const differs =
+      (itemTitle(made) !== '' && !holds(made, 'title', TITLE_FIELD_KEY, title)) ||
+      (storedRaw(made, SECTION_FIELD_KEY) !== '' && !holds(made, 'section', SECTION_FIELD_KEY, sectionToStored(section)));
+    if (differs) {
+      throw new Refused('rejected', 'This section was already made. Reload the runsheet and change it there.', group.target);
+    }
   }
 
   for (const field of save.fields) {

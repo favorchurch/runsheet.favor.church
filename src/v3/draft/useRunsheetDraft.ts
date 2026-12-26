@@ -74,6 +74,8 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   let device: Promise<DraftDevice> | null = null;
   let loading: Promise<void> | null = null;
   let writes: Promise<void> = Promise.resolve();
+  /** When the person last changed the draft: a newer plan or a view switch writes it too. */
+  let changedAt: string | undefined;
   const listeners = new Set<() => void>();
   let state: DraftSnapshot<P> = {
     plan: options.plan,
@@ -99,10 +101,11 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   const persist = (draft: RunsheetDraft) => {
     if (!open || !identity) return;
     const written = view;
+    const at = changedAt;
     writes = writes.then(async () => {
       try {
         const copy = await (device ??= open());
-        deviceFailed(draftCount(draft) === 0 ? await copy.remove(identity, channelId) : await copy.save(identity, draft, written));
+        deviceFailed(draftCount(draft) === 0 ? await copy.remove(identity, channelId) : await copy.save(identity, draft, written, at));
       } catch {
         deviceFailed({ ok: false, reason: 'failed' });
       }
@@ -112,9 +115,10 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   const editable = () => state.ready && !state.found && !state.saving;
 
   /** Takes a changed draft, and writes it. */
-  const change = (draft: RunsheetDraft, patch: Partial<DraftSnapshot<P>> = {}) => {
+  const change = (draft: RunsheetDraft) => {
     if (draft === state.draft) return false;
-    set({ outcome: null, ...patch, draft });
+    changedAt = new Date().toISOString();
+    set({ outcome: null, draft });
     persist(draft);
     return true;
   };
@@ -147,6 +151,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
           if (record) {
             const kept: RunsheetDraft = { ...record.draft, past: [], future: [], reported: [] };
             const draft = rebaseDraft(state.plan, kept);
+            changedAt = record.updatedAt;
             if (draftCount(draft) > 0) return set({ ready: true, found: { draft, view: record.view, updatedAt: record.updatedAt } });
             deviceFailed(await copy.remove(identity, channelId));
           }
@@ -198,7 +203,8 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       if (!input) return null;
       // Kept as sent while it is on its way: the page can close before the answer.
       const sending = markSent(before);
-      change(sending, { saving: true });
+      set({ outcome: null, saving: true, draft: sending });
+      persist(sending);
       let result: SaveDraftResult | null = null;
       try {
         result = await send(input);
@@ -228,7 +234,9 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       const { found } = state;
       if (!found) return;
       view = found.view;
-      change(rebaseDraft(state.plan, found.draft), { found: null });
+      const draft = rebaseDraft(state.plan, found.draft);
+      set({ found: null, draft });
+      persist(draft);
     },
     discardFound() {
       if (!state.found) return;
