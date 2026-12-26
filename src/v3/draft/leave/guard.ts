@@ -34,7 +34,7 @@ let seq = 0;
 /** The entry on screen: its step number, the place its address names and the last scroll position. */
 let position = 0;
 let place = '';
-let scrollY = 0;
+let lastY = 0;
 /** Set while a Back or Forward that would leave is being undone. */
 let returning = false;
 
@@ -89,8 +89,14 @@ export function askToLeave(action: () => void): void {
   setPending(pending?.screen === screen ? { ...pending, action } : { id: (seq += 1), screen, action, saving: false });
 }
 
-export function keepEditing(): void {
+/** Closes the question and leaves the person where they were: handing focus back can scroll to the field. */
+function stay() {
   setPending(null);
+  window.requestAnimationFrame(() => window.scrollTo(0, lastY));
+}
+
+export function keepEditing(): void {
+  if (pending) stay();
 }
 
 async function answer(id: number, settle: (screen: LeaveScreen) => Promise<boolean>): Promise<void> {
@@ -100,9 +106,12 @@ async function answer(id: number, settle: (screen: LeaveScreen) => Promise<boole
   const done = await settle(asked.screen).catch(() => false);
   // Keep editing, or the screen going away, while it ran: nothing more happens.
   if (pending?.id !== id) return;
+  if (!done) {
+    stay();
+    return;
+  }
   const { action } = pending;
   setPending(null);
-  if (!done) return;
   asked.screen.released = true;
   askToLeave(action);
 }
@@ -187,10 +196,9 @@ function onPop(event: PopStateEvent) {
       return;
     }
     returning = false;
-    const y = scrollY;
     // The browser may put a scroll position back after this event.
-    window.scrollTo(0, y);
-    window.requestAnimationFrame(() => window.scrollTo(0, y));
+    window.scrollTo(0, lastY);
+    window.requestAnimationFrame(() => window.scrollTo(0, lastY));
     return;
   }
   const leaves = placeOf(window.location.href) !== place;
@@ -232,12 +240,12 @@ function install() {
   };
   arrived(stepOf(history.state));
   if (history.state && typeof history.state === 'object') history.replaceState(history.state, '');
-  scrollY = window.scrollY;
+  lastY = window.scrollY;
   window.addEventListener(
     'scroll',
     () => {
       // Kept while a step is undone: the browser scrolls the page it passes through.
-      if (!returning && placeOf(window.location.href) === place) scrollY = window.scrollY;
+      if (!returning && placeOf(window.location.href) === place) lastY = window.scrollY;
     },
     { passive: true },
   );
