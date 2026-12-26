@@ -4,6 +4,8 @@
 import '@testing-library/jest-dom';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
+import { FIXTURE_NOW, fixtureServiceApi, sourcePlan } from '@/v3/actions/fixtures/data';
+import { useCompareSet } from '@/v3/actions/useCompareSet';
 import { clearMedia, MANILA, mockMedia } from '@/v3/bulk/__fixtures__/harness';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
@@ -616,6 +618,61 @@ describe('Cancel, Saving and what did not save', () => {
     expect(barText()).toBe('2 changes not saved');
     expect(minutes('All-In Huddle').value).toBe('20');
     expect(w.requests()).toBe(0);
+  });
+
+  const undoDiscarded = () => fireEvent.click(within(screen.getByText('1 change discarded').closest<HTMLElement>('.v3-toast')!).getByRole('button', { name: 'Undo' }));
+  const tableGone = () => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull();
+  /** The Table again, with the change and its Save. */
+  const backWithItsBar = async (w: World) => {
+    await waitFor(() => expect(barText()).toBe('1 change not saved'));
+    expect(minutes('All-In Huddle').value).toBe('20');
+    expect(barButton('Save')).toBeEnabled();
+    expect(w.requests()).toBe(0);
+  };
+
+  it('Undo of a Cancel, pressed in Cards, opens the Table with the change and its bar', async () => {
+    const w = world();
+    show(w);
+    typeMinutes('All-In Huddle', '20');
+    fireEvent.click(barButton('Cancel'));
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    tableGone();
+    undoDiscarded();
+    await backWithItsBar(w);
+  });
+
+  it('Undo of a Discard on the way to Cards goes back to the Table with the change', async () => {
+    const w = world();
+    show(w);
+    typeMinutes('All-In Huddle', '20');
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    const question = screen.getByRole('dialog', { name: 'Save 1 change?' });
+    await act(async () => void fireEvent.click(within(question).getByRole('button', { name: 'Discard' })));
+    await waitFor(tableGone);
+    undoDiscarded();
+    await backWithItsBar(w);
+  });
+
+  it('Undo of a Discard on the way into compare closes compare and shows the Table again', async () => {
+    window.history.replaceState(null, '', '/');
+    const w = world();
+    // The made-up plan that has other services on its day.
+    Object.assign(w.plan, sourcePlan(true));
+    function WithCompare() {
+      const compare = useCompareSet({ plan: w.plan, api: fixtureServiceApi(), now: FIXTURE_NOW, offline: false });
+      return <Screen world={w} compare={compare} />;
+    }
+    render(<WithCompare />);
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    typeMinutes('All-In Huddle', '20');
+    const toggle = await screen.findByRole('button', { name: 'Compare with MNL Sunday Service · 11:00 AM · today' }, { timeout: 5000 });
+    fireEvent.click(toggle);
+    const question = screen.getByRole('dialog', { name: 'Save 1 change?' });
+    await act(async () => void fireEvent.click(within(question).getByRole('button', { name: 'Discard' })));
+    await waitFor(tableGone);
+    undoDiscarded();
+    await backWithItsBar(w);
+    window.history.replaceState(null, '', '/');
   });
 
   it('while a Save is on its way nothing can be typed', async () => {

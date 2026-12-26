@@ -370,11 +370,16 @@ export function useCardsDraft(options: CardsDraftOptions) {
     });
   };
 
+  /** Undo of a Table draft that was let go: it comes back with the Table, where its Save and Cancel are. */
+  const backToTable = () => {
+    if (controller.undo()) latest.current.openTable();
+  };
+
   /** Cancel in the Table's bar: the whole draft goes, and Undo brings it back. */
   const cancelTable = () => {
     const dropped = draftCount(controller.getSnapshot().draft);
     if (dropped === 0 || !controller.drop()) return;
-    offerUndo(dropped, undefined, () => void controller.undo());
+    offerUndo(dropped, undefined, backToTable);
   };
 
   /** Discard in the leave question. */
@@ -387,8 +392,9 @@ export function useCardsDraft(options: CardsDraftOptions) {
     const reordering = Boolean(reorder?.active);
     if (reorder?.active) reorder.finish(false, false);
     offerUndo(dropped, title, () => {
+      // Neither the editor's nor reordering's: the Table's.
+      if (!reordering && id === null) return backToTable();
       if (!controller.undo()) return;
-      if (!reordering && id === null) return;
       // The editor and the reorder bar are the Cards view's: the changes are never left without Save and Cancel.
       afterCards.current = () => (reordering ? latest.current.reorder.current?.start() : setEditingId(id));
       if (latest.current.view === 'table') latest.current.openCards();

@@ -966,7 +966,11 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if ((next === 'bulk') !== bulk) keepDraft();
     showLayout(next);
   };
-  openTableRef.current = () => showDraftView('bulk');
+  openTableRef.current = () => {
+    // Compare stands in place of the Table, and of its bar.
+    if (comparing) compare?.clear();
+    showDraftView('bulk');
+  };
   openCardsRef.current = () => showDraftView('timeline');
   const changeLayout = (next: WorkspaceLayout) => {
     if (!plan.canEdit) return showLayout(next);
