@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { useContext, useState, type MouseEvent } from 'react';
 
@@ -13,7 +13,7 @@ window.addEventListener('popstate', early);
 /* eslint-disable @typescript-eslint/no-var-requires */
 const { useLeaveGuard } = require('../useLeaveGuard') as typeof import('../useLeaveGuard');
 const { guardRouter } = require('../guardRouter') as typeof import('../guardRouter');
-const { STEP_KEY } = require('../guard') as typeof import('../guard');
+const { askToLeave, getPending, STEP_KEY } = require('../guard') as typeof import('../guard');
 const { Dialog } = require('@/v3/ui/Dialog') as typeof import('@/v3/ui/Dialog');
 const { OVERLAY_KEY } = require('@/v3/ui/overlayHistory') as typeof import('@/v3/ui/overlayHistory');
 const { useViewParam } = require('@/v3/workspace/useViewParam') as typeof import('@/v3/workspace/useViewParam');
@@ -66,6 +66,9 @@ function Screen({ startDirty = true }: { startDirty?: boolean }) {
       <a href="/file.pdf" download onClick={follow}>Download</a>
       <a href="#main" onClick={follow}>Skip</a>
       <a href="mailto:a@example.org" onClick={follow}>Mail</a>
+      <div contentEditable suppressContentEditableWarning>
+        <a href="/roster" onClick={follow}>In text</a>
+      </div>
       <button type="button" onClick={() => app.push('/roster')}>Push</button>
       <button type="button" onClick={() => app.replace('/runsheet?service=2')}>Replace</button>
       <button type="button" onClick={() => guard.ask(ran)}>Own action</button>
@@ -194,15 +197,16 @@ describe('links', () => {
     expect(question()).not.toBeNull();
   });
 
-  it('does not ask for a new tab, a download, a jump on the page or a mail link', () => {
+  it('does not ask for a new tab, a download, a jump on the page, a mail link or a link in typed text', () => {
     show();
     for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) link('Roster', modifier);
     link('New tab');
     link('Download');
     link('Skip');
     link('Mail');
+    link('In text');
     expect(question()).toBeNull();
-    expect(followed).toHaveBeenCalledTimes(8);
+    expect(followed).toHaveBeenCalledTimes(9);
   });
 });
 
@@ -316,5 +320,67 @@ describe('Back and Forward', () => {
     const first = (window.history.state as Record<string, number>)[STEP_KEY];
     window.history.pushState({ other: true }, '', '/services/2');
     expect(window.history.state).toEqual({ other: true, [STEP_KEY]: first + 1 });
+  });
+});
+
+describe('staying, and more than one screen', () => {
+  it('puts the scroll place back after Keep editing', async () => {
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 300 });
+    window.dispatchEvent(new Event('scroll'));
+    show();
+    link('Roster');
+    await answer('Keep editing');
+    expect(window.scrollTo).toHaveBeenLastCalledWith(0, 300);
+    Object.defineProperty(window, 'scrollY', { configurable: true, value: 0 });
+  });
+
+  it('lets a closing sheet step back over its own entry, even when the address under it differs', async () => {
+    show();
+    press('Sheet');
+    await tick();
+    // As a screen that rewrites its address while a sheet is open does.
+    window.history.replaceState(window.history.state, '', '/services/1?service=2');
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'A sheet' })).getByRole('button', { name: 'Close' }));
+    await tick();
+    await tick();
+    expect(question()).toBeNull();
+    expect(address()).toBe('/services/1');
+  });
+
+  it('forgets the question when its screen goes away', () => {
+    const view = show();
+    link('Roster');
+    expect(getPending()).not.toBeNull();
+    view.unmount();
+    expect(getPending()).toBeNull();
+  });
+
+  it('asks each screen that has unsaved changes, the last one first', async () => {
+    function Dirty({ name }: { name: string }) {
+      const [dirty, setDirty] = useState(true);
+      const guard = useLeaveGuard({
+        dirty,
+        save: async () => true,
+        discard: () => setDirty(false),
+        dialog: (asked) => (
+          <button type="button" onClick={asked.discard}>
+            Discard {name}
+          </button>
+        ),
+      });
+      return <>{guard.dialog}</>;
+    }
+    render(
+      <>
+        <Dirty name="first" />
+        <Dirty name="second" />
+      </>,
+    );
+    act(() => askToLeave(ran));
+    expect(screen.queryByRole('button', { name: 'Discard first' })).toBeNull();
+    await answer('Discard second');
+    expect(ran).not.toHaveBeenCalled();
+    await answer('Discard first');
+    expect(ran).toHaveBeenCalledTimes(1);
   });
 });

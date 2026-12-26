@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef } from 'react';
-import { askToLeave, hasUnsaved } from '@/v3/draft/leave/guard';
+import { askToLeave, getPending, hasUnsaved } from '@/v3/draft/leave/guard';
 import { withoutOverlay } from '@/v3/ui/overlayHistory';
 import { parseView, sameView, TIMELINE, withView, type ViewState } from './viewParam';
 
@@ -107,6 +107,8 @@ export function useViewParam({ current, bulkAvailable, compareAvailable, apply, 
     restoring.current = null;
     if (sameView(named, current)) return;
     if (!target && hasUnsaved()) {
+      // With the question already open, putting the view back is still settling: the first destination stands.
+      if (getPending()) return;
       applyRef.current(named);
       askToLeave(() => applyRef.current(current));
       return;

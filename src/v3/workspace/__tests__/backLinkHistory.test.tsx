@@ -2,7 +2,9 @@
  * @jest-environment jsdom
  */
 import '@testing-library/jest-dom';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { useLeaveGuard } from '@/v3/draft/leave';
 import { recordPath, resetNavTrail } from '@/v3/shell/navTrail';
 import { useOverlayHistory } from '@/v3/ui/overlayHistory';
 import { BackLink } from '../states';
@@ -30,6 +32,39 @@ describe('the header back arrow goes back when it would land on the page this ta
     render(<BackLink href="/services" />);
     fireEvent.click(screen.getByRole('link', { name: 'Back to Services' }));
     expect(back).not.toHaveBeenCalled();
+    back.mockRestore();
+  });
+
+  it('asks first with unsaved changes, and steps back only after Discard (issue 542)', async () => {
+    recordPath('/services');
+    recordPath('/services/12');
+    function Unsaved() {
+      const [dirty, setDirty] = useState(true);
+      const guard = useLeaveGuard({
+        dirty,
+        save: async () => true,
+        discard: () => setDirty(false),
+        dialog: (question) => (
+          <button type="button" onClick={question.discard}>
+            Discard
+          </button>
+        ),
+      });
+      return <>{guard.dialog}</>;
+    }
+    const back = jest.spyOn(window.history, 'back').mockImplementation(() => undefined);
+    render(
+      <>
+        <Unsaved />
+        <BackLink href="/services" />
+      </>,
+    );
+    fireEvent.click(screen.getByRole('link', { name: 'Back to Services' }));
+    expect(back).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    });
+    expect(back).toHaveBeenCalledTimes(1);
     back.mockRestore();
   });
 

@@ -31,9 +31,9 @@ const listeners = new Set<() => void>();
 let pending: Pending | null = null;
 let seq = 0;
 
-/** The entry on screen: its step number, the place its address names and the last scroll position. */
+/** The entry on screen: its step number, its address and the last scroll position. */
 let position = 0;
-let place = '';
+let address = '';
 let lastY = 0;
 /** Set while a Back or Forward that would leave is being undone. */
 let returning = false;
@@ -55,13 +55,13 @@ function placeOf(href: string): string {
   return url.origin + url.pathname + '?' + url.searchParams.toString();
 }
 
-/** True when there are unsaved changes and `href` is somewhere else. */
-export function wouldLose(href: string): boolean {
-  return dirtyScreen() !== undefined && placeOf(href) !== placeOf(window.location.href);
-}
-
 export function hasUnsaved(): boolean {
   return dirtyScreen() !== undefined;
+}
+
+/** True when there are unsaved changes and `href` is somewhere else. */
+export function wouldLose(href: string): boolean {
+  return hasUnsaved() && placeOf(href) !== placeOf(window.location.href);
 }
 
 function setPending(next: Pending | null) {
@@ -117,7 +117,8 @@ async function answer(id: number, settle: (screen: LeaveScreen) => Promise<boole
 }
 
 export function saveAndLeave(id: number): Promise<void> {
-  return answer(id, (screen) => screen.save());
+  // Async, so a save that throws at once is a failed save too.
+  return answer(id, async (screen) => screen.save());
 }
 
 export function discardAndLeave(id: number): Promise<void> {
@@ -179,7 +180,7 @@ function stepOf(state: unknown): number | undefined {
 
 function arrived(step: number | undefined) {
   position = step ?? position;
-  place = placeOf(window.location.href);
+  address = window.location.href;
 }
 
 function onPop(event: PopStateEvent) {
@@ -201,7 +202,7 @@ function onPop(event: PopStateEvent) {
     window.requestAnimationFrame(() => window.scrollTo(0, lastY));
     return;
   }
-  const leaves = placeOf(window.location.href) !== place;
+  const leaves = placeOf(window.location.href) !== placeOf(address);
   // Back with the question (or a sheet under it) open answers Keep editing.
   const dismisses = pending !== null && (leaves || openOverlayCount() > 0);
   if (!dismisses && (!leaves || !hasUnsaved())) {
@@ -245,7 +246,7 @@ function install() {
     'scroll',
     () => {
       // Kept while a step is undone: the browser scrolls the page it passes through.
-      if (!returning && placeOf(window.location.href) === place) lastY = window.scrollY;
+      if (!returning && window.location.href === address) lastY = window.scrollY;
     },
     { passive: true },
   );
