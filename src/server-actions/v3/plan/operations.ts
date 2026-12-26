@@ -82,6 +82,8 @@ const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
 export interface PlanWriteContext {
   channelId: number;
   actor: V3StoreActor;
+  /** Set inside a Save (runsheet 542), which records its one version itself: entries are handed over here. */
+  collect?: V3ChangeEntryInput[];
 }
 
 interface RockAttributeEntry {
@@ -244,12 +246,16 @@ export function orderOnlyRow(item: RockItem, order: number): RunsheetItemRow {
 }
 
 /** Records a change set in the V3 store. Never throws: the Rock write has already happened. */
-export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3ChangeEntryInput[]): Promise<PlanHistoryOutcome> {
+export async function recordPlanChanges(ctx: PlanWriteContext, entries: V3ChangeEntryInput[], snapshot?: Record<string, unknown>): Promise<PlanHistoryOutcome> {
+  if (ctx.collect) {
+    ctx.collect.push(...entries);
+    return { recorded: false, reason: 'unchanged' };
+  }
   const config = getV3StoreConfig();
   if (!config) return { recorded: false, reason: 'unconfigured' };
   try {
     const worded = await withSectionSummaries(ctx.channelId, entries);
-    const result = await appendChannelChanges(config, { channelId: ctx.channelId, actor: ctx.actor, entries: worded });
+    const result = await appendChannelChanges(config, { channelId: ctx.channelId, actor: ctx.actor, entries: worded, snapshot });
     return { recorded: true, revision: result.revision };
   } catch (error) {
     log.warn('Rock write succeeded, but recording the V3 change set failed:', error instanceof Error ? error.message : error);
@@ -375,9 +381,9 @@ function copiedAttributeId(kind: PlanFieldKind, key: string, columns: readonly D
 }
 
 /** The requests that write one field of an existing item, as rockBulkSaveRunsheetItems would send them. */
-async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[]): Promise<FieldWriteStep[]> {
+async function copiedWriteSteps(itemId: number, kind: PlanFieldKind, key: string, value: string, columns: readonly DynamicAttributeColumn[], form?: string): Promise<FieldWriteStep[]> {
   const attributeId = copiedAttributeId(kind, key, columns);
-  const stored = kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value;
+  const stored = form ?? (kind === 'duration' ? String(Number(value.trim()) || 0) : kind === 'song' ? (value.trim() ? String(Number(value.trim())) : '') : value);
   const steps: FieldWriteStep[] = [];
   if (kind === 'title') {
     const plain = plainItemTitle(value);
@@ -409,6 +415,8 @@ export async function writeCopiedField(w: {
   kind: PlanFieldKind;
   key: string;
   value: string;
+  /** The exact attribute value to store, when it is not the one this write makes from `value`. */
+  storedForm?: string;
   columns: readonly DynamicAttributeColumn[];
   checkLease: () => Promise<void>;
   /** Null while Rock still holds what the client loaded; otherwise what to return instead of writing. */
@@ -424,7 +432,7 @@ export async function writeCopiedField(w: {
     const access = await requireV3ChannelEditAccess(ctx.channelId);
     if (!access.allowed) return { ok: false, failure: failure(access.notFound ? 'not-found' : 'unauthorized', access.error) };
     await checkLease();
-    steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns);
+    steps = await copiedWriteSteps(item.Id, kind, key, w.value, w.columns, w.storedForm);
     await checkLease();
     const latest = await readItem(item.Id);
     await checkLease();

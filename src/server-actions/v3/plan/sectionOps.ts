@@ -9,6 +9,7 @@ import { HIDDEN_ATTRIBUTE_KEYS } from '@/constants/runsheetColumns';
 import { htmlToPlainText } from '@/lib/richText';
 import { serverLog } from '@/lib/serverLog';
 import { acquireFieldLock, type FieldLock } from '@/lib/v3/fieldLock';
+import { durationToStored } from '@/lib/v3/plan/duration';
 import { fieldValuesEqual, validateFieldValue } from '@/lib/v3/plan/fields';
 import { isStoredSection, parseSection, SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import { v3GetChangeLog, type V3ChangeLogQueryOptions } from '@/server-actions/v3/store/changeLog';
@@ -79,7 +80,7 @@ function invalidValue({ field, value }: SectionFieldChange): string | null {
   return validateFieldValue(kindOf(field), value);
 }
 
-async function unknownValuesAllowed(channelId: number, fields: readonly SectionFieldChange[]): Promise<boolean> {
+export async function unknownValuesAllowed(channelId: number, fields: readonly SectionFieldChange[]): Promise<boolean> {
   const remaining = fields.filter(({ field, value }) => field === SECTION_FIELD_KEY && value && !isStoredSection(value));
   if (!remaining.length) return true;
   let before: V3ChangeLogQueryOptions['before'];
@@ -100,14 +101,14 @@ async function unknownValuesAllowed(channelId: number, fields: readonly SectionF
   } while (true);
 }
 
-function invalidChange(change: SectionChange): PlanActionFailure | null {
+export function invalidChange(change: SectionChange): PlanActionFailure | null {
   const errors = [...change.fields.map(invalidValue), change.insert ? validateFieldValue('title', change.insert.title) : null];
   const error = errors.find(Boolean);
   return error ? failure('rejected', error) : null;
 }
 
 /** Every cell this change writes, or could lose: a removed row's are all of them. In one order for all callers. */
-function cellsOf(change: SectionChange, columns: readonly DynamicAttributeColumn[]): Array<{ itemId: number; key: string }> {
+export function cellsOf(change: SectionChange, columns: readonly DynamicAttributeColumn[]): Array<{ itemId: number; key: string }> {
   const cells = change.fields.map(({ itemId, field }) => ({ itemId, key: field }));
   if (change.remove) {
     const { itemId } = change.remove;
@@ -118,7 +119,7 @@ function cellsOf(change: SectionChange, columns: readonly DynamicAttributeColumn
 }
 
 /** Whether a heading holds anything that taking it out, and putting its title and time back, would lose. */
-function holdsContent(row: RockItem, columns: readonly DynamicAttributeColumn[]): boolean {
+export function holdsContent(row: RockItem, columns: readonly DynamicAttributeColumn[]): boolean {
   if (storedRaw(row, SONG_FIELD_KEY)) return true;
   return columns.some(({ key }) => {
     if (key === TITLE_FIELD_KEY || HIDDEN_ATTRIBUTE_KEYS.includes(key)) return false;
@@ -132,8 +133,17 @@ async function missingItem(ctx: PlanWriteContext, itemId: number): Promise<PlanA
   return isFailure(owned) ? owned : failure('not-found', 'This activity was deleted.');
 }
 
+/** A section change run as one group of a Save (runsheet 542), which already holds the locks. */
+export interface SectionInSave {
+  channelLock: FieldLock;
+  /** The Save's cell locks, by `itemId:field`. Cells it does not hold are taken, and released, here. */
+  locks: ReadonlyMap<string, FieldLock>;
+  /** Something written could not be put back, or confirmed gone. */
+  onUnconfirmed: () => void;
+}
+
 /** A field that does not hold its new value yet. */
-interface Pending {
+export interface Pending {
   change: SectionFieldChange;
   kind: PlanFieldKind;
   row: RockItem;
@@ -158,6 +168,7 @@ async function check(
   input: ApplySectionChangeInput,
   marker: string,
   columns: readonly DynamicAttributeColumn[],
+  checkedTimes: boolean,
 ): Promise<Plan | PlanActionFailure | Extract<SaveFieldResult, { status: 'conflict' }>> {
   const rows = await readChannelRows(ctx.channelId);
   const byId = new Map(rows.map((row) => [row.Id, row]));
@@ -207,6 +218,8 @@ async function check(
   }
 
   const plan: Plan = { rows, pending, inserted, halfMade, removing, unrecorded, replayBefore };
+  // A Save has judged the set times on the runsheet as all of its changes leave it, before its first write.
+  if (checkedTimes) return plan;
   return tooEarly(plan, insert, await putBacks(ctx, pending)) ?? plan;
 }
 
@@ -219,7 +232,7 @@ async function conflictOn(ctx: PlanWriteContext, { change, kind, row }: Pending)
  * The rows whose set time goes back to what this person's own last change replaced, as Undo does. What
  * was there is put back even where rows above have since grown past it.
  */
-async function putBacks(ctx: PlanWriteContext, pending: readonly Pending[]): Promise<Set<number>> {
+export async function putBacks(ctx: PlanWriteContext, pending: readonly Pending[]): Promise<Set<number>> {
   const ids = new Set<number>();
   for (const { change, kind, row } of pending) {
     if (kind !== 'section' || !change.value) continue;
@@ -276,6 +289,7 @@ async function writeFields(
   columns: readonly DynamicAttributeColumn[],
   checkLease: () => Promise<void>,
   written: Written[],
+  storedSeconds: boolean,
 ): Promise<Problem | null> {
   for (const item of pending) {
     const { change, kind, row } = item;
@@ -288,6 +302,7 @@ async function writeFields(
         kind,
         key: change.field,
         value: change.value,
+        ...(storedSeconds && kind === 'duration' && change.value ? { storedForm: durationToStored(Number(change.value)) } : {}),
         columns,
         checkLease,
         // Only a writer that takes no cell lock can have changed it since it was checked.
@@ -379,6 +394,7 @@ async function putBack(
   insertTried: boolean,
   locks: ReadonlyMap<string, FieldLock>,
   problem: Problem,
+  onUnconfirmed?: () => void,
 ): Promise<ApplySectionChangeResult> {
   const remains: string[] = plan.unrecorded.map((pending) => `${fieldName(pending)} still holds the new value from an earlier attempt.`);
   if (insertTried && input.insert && !(await takeOutInsert(ctx, plan, input.insert, marker))) {
@@ -394,6 +410,7 @@ async function putBack(
     else if (outcome === 'unknown') remains.push(`${fieldName(pending)} may still hold the new value.`);
   }
   if (remains.length > 0) {
+    onUnconfirmed?.();
     return failure('rock-error', `Could not save these changes, and not everything could be put back. ${remains.join(' ')} Reload the runsheet and check.`);
   }
   if (problem.status === 'conflict') return problem;
@@ -464,21 +481,23 @@ async function runLocked(
   columns: readonly DynamicAttributeColumn[],
   locks: Map<string, FieldLock>,
   channelLock: FieldLock,
+  inSave?: SectionInSave,
 ): Promise<ApplySectionChangeResult> {
   for (const { itemId, key } of cellsOf(input, columns)) {
     const id = `${itemId}:${key}`;
-    if (locks.has(id)) continue;
+    if (locks.has(id) || inSave?.locks.has(id)) continue;
     const lock = await acquireFieldLock(ctx.channelId, itemId, key);
     if (!lock) return failure('rock-error', FIELD_BUSY_ERROR);
     locks.set(id, lock);
   }
+  const allLocks = new Map([...(inSave?.locks ?? []), ...locks]);
   const checkLease = async () => {
-    const held = await Promise.all([channelLock, ...locks.values()].map((lock) => lock.renew()));
+    const held = await Promise.all([channelLock, ...allLocks.values()].map((lock) => lock.renew()));
     if (held.includes(false)) throw new Error('A field lock was lost.');
   };
 
   const marker = opMarker(`sc-${input.requestKey}`);
-  const plan = await check(ctx, input, marker, columns);
+  const plan = await check(ctx, input, marker, columns, Boolean(inSave));
   if ('status' in plan) return plan;
   if (!(await unknownValuesAllowed(ctx.channelId, input.fields))) return failure('rejected', 'This section time could not be found in the version history. Nothing was changed.');
 
@@ -488,7 +507,7 @@ async function runLocked(
   let problem: Problem | null;
   try {
     await checkLease();
-    problem = await writeFields(ctx, plan.pending, columns, checkLease, written);
+    problem = await writeFields(ctx, plan.pending, columns, checkLease, written, Boolean(inSave));
     if (!problem && input.insert && insertedItemId === null) {
       insertTried = true;
       const made = await insertHeading(ctx, plan, input.insert, marker);
@@ -503,6 +522,7 @@ async function runLocked(
         // The rest is in Rock and stays, so it is recorded.
         if (written.length > 0) await record(ctx, input, { ...plan, removing: null }, written, insertedItemId);
         const rest = written.length > 0 ? ' The other changes were saved.' : '';
+        inSave?.onUnconfirmed();
         return failure('rock-error', `It could not be confirmed that “${htmlToPlainText(itemTitle(plan.removing))}” was removed.${rest} Reload the runsheet and check.`);
       }
       if (!removed) problem = failure('rock-error', SAVE_FAILED_ERROR);
@@ -514,7 +534,7 @@ async function runLocked(
     // Also covers a heading an earlier send made and may have ended before dropping the cached plan.
     invalidatePlanCache(ctx.channelId);
   }
-  if (problem) return putBack(ctx, input, plan, marker, written, insertTried, locks, problem);
+  if (problem) return putBack(ctx, input, plan, marker, written, insertTried, allLocks, problem, inSave?.onUnconfirmed);
 
   return {
     status: 'saved',
@@ -525,12 +545,12 @@ async function runLocked(
   };
 }
 
-export async function runSectionChange(ctx: PlanWriteContext, input: ApplySectionChangeInput): Promise<ApplySectionChangeResult> {
+export async function runSectionChange(ctx: PlanWriteContext, input: ApplySectionChangeInput, inSave?: SectionInSave): Promise<ApplySectionChangeResult> {
   const invalid = invalidChange(input);
   if (invalid) return invalid;
 
   // One section change at a time on a runsheet, so a request sent twice at once cannot add two headings.
-  const channelLock = await acquireFieldLock(ctx.channelId, 0, 'section-change');
+  const channelLock = inSave?.channelLock ?? (await acquireFieldLock(ctx.channelId, 0, 'section-change'));
   if (!channelLock) return failure('rock-error', FIELD_BUSY_ERROR);
   const locks = new Map<string, FieldLock>();
   try {
@@ -538,9 +558,9 @@ export async function runSectionChange(ctx: PlanWriteContext, input: ApplySectio
     if (!channel) return failure('rock-error', SAVE_FAILED_ERROR);
     const columns = await readItemColumns(ctx.channelId, channel.typeId);
     if (!columns.some((column) => column.key === SECTION_FIELD_KEY)) return failure('rejected', SECTIONS_UNAVAILABLE_ERROR);
-    return await runLocked(ctx, input, columns, locks, channelLock);
+    return await runLocked(ctx, input, columns, locks, channelLock, inSave);
   } finally {
     await Promise.all([...locks.values()].map((release) => release()));
-    await channelLock();
+    if (!inSave) await channelLock();
   }
 }
