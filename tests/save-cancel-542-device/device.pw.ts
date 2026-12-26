@@ -95,6 +95,8 @@ test('a sign-out the app starts by itself after a version change keeps the draft
   page.on('request', (request) => asked.push(request.url()));
   await page.reload();
   expect(asked.some((url) => url.includes('/api/auth/logout?clearAllCookies=1'))).toBe(true);
+  // Signed out, the sign-in page starts a sign-in by itself: it ends at the stand-in before the person goes on.
+  await page.waitForURL(/\/authorize\?/);
 
   await open(page);
   await expect(found(page)).toContainText('1 change to MC2 from');
@@ -111,10 +113,9 @@ test('sign out with Discard removes the draft', async ({ page }) => {
 
   await page.locator('.v3-rail').getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('link', { name: 'Sign out' }).click();
-  const left = page.waitForRequest((request) => request.url().includes('/api/auth/logout'));
   await page.getByRole('dialog', { name: /^Save changes/ }).getByRole('button', { name: 'Discard' }).click();
-  await left;
-  await page.waitForLoadState();
+  // The person's own sign-out ends on the sign-in page, which waits there.
+  await page.waitForURL(/\/signin/);
 
   await open(page);
   await expect(row(page, 'MC2')).toBeVisible();
