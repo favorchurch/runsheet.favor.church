@@ -49,6 +49,7 @@ import {
   bulkWrite,
   createPendingRow,
   failure,
+  FALLBACK_DURATION_ATTRIBUTE_ID,
   FIELD_BUSY_ERROR,
   finishPendingRow,
   itemTitle,
@@ -219,7 +220,8 @@ interface Save {
   inTime: () => boolean;
   /** Renews every lock, and stops the Save when it is out of time: called before each Rock write. */
   guard: () => Promise<void>;
-  log: () => Promise<V3ChangeLogEntry[]>;
+  /** The change log as it was before this send wrote anything. */
+  log: V3ChangeLogEntry[];
 }
 
 const itemsOf = (save: Save): Item[] => [...save.fields, ...save.newRows, ...save.groups, ...save.moves, ...save.deletes];
@@ -419,12 +421,12 @@ async function check(save: Save): Promise<void> {
   };
   const gone = async (target: DraftTarget, itemId: number) => {
     await assertNotForeign(ctx, itemId, target);
-    const entry = (await changeLog()).find((e) => e.itemId === itemId && e.fieldKey === 'activity' && e.afterValue === null);
+    const entry = changeLog.find((e) => e.itemId === itemId && e.fieldKey === 'activity' && e.afterValue === null);
     conflict({ kind: 'deleted', target, itemId, by: editor(entry) });
   };
   const valueConflict = async (target: DraftTarget, row: RockItem, kind: PlanFieldKind, field: string, yours: string) => {
     const stored = storedValue(row, kind, field);
-    const entry = (await changeLog()).find((e) => e.itemId === row.Id && e.fieldKey === field);
+    const entry = changeLog.find((e) => e.itemId === row.Id && e.fieldKey === field);
     const theirs = entry && stored.candidates.some((candidate) => fieldValuesEqual(kind, entry.afterValue, candidate));
     conflict({ kind: 'value', target, itemId: row.Id, field, yours, theirs: stored.display, by: editor(theirs ? entry : undefined) });
   };
@@ -451,7 +453,7 @@ async function check(save: Save): Promise<void> {
     save.ids.set(made.ref, made.id);
     const found = byId.get(made.id);
     for (const difference of found ? differences(found, made.row, input.groups, columns) : []) {
-      const entry = (await changeLog()).find((e) => e.itemId === made.id && e.fieldKey === difference.field);
+      const entry = changeLog.find((e) => e.itemId === made.id && e.fieldKey === difference.field);
       conflict({ kind: 'value', target: made.target, itemId: made.id, ...difference, by: editor(entry) });
     }
   }
@@ -492,7 +494,7 @@ async function check(save: Save): Promise<void> {
       }
       const changes = changedSince(row, remove.baseFields, columns);
       if (changes.length > 0) {
-        const entry = (await changeLog()).find((e) => e.itemId === row.Id);
+        const entry = changeLog.find((e) => e.itemId === row.Id);
         conflict({ kind: 'changed', target: group.target, itemId: row.Id, changes, by: editor(entry) });
       } else if (!parseSection(storedRaw(row, SECTION_FIELD_KEY))) {
         throw new Refused('invalid', 'Only a section can be removed this way.', group.target);
@@ -518,7 +520,7 @@ async function check(save: Save): Promise<void> {
     const others = new Set([...waiting].filter((id) => id !== move.itemId));
     if (place && inPlace(save, rows, place, others)) continue;
     if (!movedByOthers(ids, input.baseOrder, move.itemId, moving)) continue;
-    const entry = (await changeLog()).find((e) => e.itemId === move.itemId && e.fieldKey === 'order');
+    const entry = changeLog.find((e) => e.itemId === move.itemId && e.fieldKey === 'order');
     conflict({
       kind: 'moved',
       target: move.target,
@@ -538,7 +540,7 @@ async function check(save: Save): Promise<void> {
     }
     const changes = changedSince(row, deleted.baseFields, columns);
     if (changes.length === 0) continue;
-    const entry = (await changeLog()).find((e) => e.itemId === row.Id && changes.some((change) => change.field === e.fieldKey));
+    const entry = changeLog.find((e) => e.itemId === row.Id && changes.some((change) => change.field === e.fieldKey));
     conflict({ kind: 'changed', target: deleted.target, itemId: row.Id, changes, by: editor(entry) });
   }
 
@@ -665,7 +667,7 @@ async function writeFields(save: Save): Promise<void> {
 async function storeSeconds(save: Save, row: RockItem, minutes: number): Promise<RockItem> {
   const stored = durationToStored(minutes);
   if (stored === String(minutes) || storedRaw(row, DURATION_FIELD_KEY)) return row;
-  const attributeId = save.columns.find((col) => col.key === DURATION_FIELD_KEY)?.id ?? 8432;
+  const attributeId = save.columns.find((col) => col.key === DURATION_FIELD_KEY)?.id ?? FALLBACK_DURATION_ATTRIBUTE_ID;
   const values = (await rockGet('/AttributeValues', { $filter: `EntityId eq ${row.Id} and AttributeId eq ${attributeId}`, $select: 'Id' }, true)) as Array<{ Id?: number }> | null;
   await save.guard();
   if (values?.[0]?.Id) await rockPatch(`/AttributeValues/${values[0].Id}`, { Value: stored });
@@ -765,8 +767,7 @@ async function writeGroups(save: Save): Promise<void> {
 }
 
 /** Puts one row under its anchor. True when it is there, having written nothing if it already was. */
-async function placeRow(save: Save, placing: Placing, waiting: ReadonlySet<number>): Promise<boolean> {
-  const rows = await readChannelRows(save.ctx.channelId);
+async function placeRow(save: Save, placing: Placing, waiting: ReadonlySet<number>, rows: RockItem[]): Promise<boolean> {
   const place = placeOf(save, placing, new Set(rows.map((row) => row.Id)));
   if (!place) return false;
   if (inPlace(save, rows, place, waiting)) return true;
@@ -790,6 +791,8 @@ async function placeRow(save: Save, placing: Placing, waiting: ReadonlySet<numbe
 /** Puts every moved row, new row and new heading where the draft has it, anchors first. */
 async function writeMoves(save: Save, ordered: readonly Placing[], placed: Set<Item>): Promise<void> {
   const waiting = placedIds(save, ordered);
+  /** The runsheet as last read, dropped after a write. */
+  let known: RockItem[] | null = null;
   for (const placing of ordered) {
     const { item: one } = placing;
     const id = resolve(save, placing.ref);
@@ -805,15 +808,17 @@ async function writeMoves(save: Save, ordered: readonly Placing[], placed: Set<I
       one.error ??= ABOVE_NOT_SAVED_ERROR;
       continue;
     }
-    const rows = await readChannelRows(save.ctx.channelId).catch(() => null);
-    const place = rows && placeOf(save, placing, new Set(rows.map((row) => row.Id)));
+    known ??= await readChannelRows(save.ctx.channelId).catch(() => null);
+    const place = known && placeOf(save, placing, new Set(known.map((row) => row.Id)));
     const others = new Set(waiting);
-    if (place && inPlace(save, rows, place, others)) {
+    if (place && inPlace(save, known!, place, others)) {
       placed.add(one);
       continue;
     }
     const had = { wrote: one.wrote, error: one.error };
-    if (await attempt(save, one, () => placeRow(save, placing, others))) {
+    const there = await attempt(save, one, async () => placeRow(save, placing, others, await readChannelRows(save.ctx.channelId)));
+    known = null;
+    if (there) {
       placed.add(one);
       if (!move) one.error = had.error;
     } else if (!move) {
@@ -824,14 +829,10 @@ async function writeMoves(save: Save, ordered: readonly Placing[], placed: Set<I
 }
 
 async function writeDeletes(save: Save): Promise<void> {
-  const has = async (itemId: number) => (await readChannelRows(save.ctx.channelId)).some((row) => row.Id === itemId);
   for (const deleted of save.deletes) {
     if (deleted.done || !save.rows.some((row) => row.Id === deleted.itemId)) continue;
-    deleted.ok = await attempt(save, deleted, async () => {
-      if (!(await has(deleted.itemId))) return true;
-      await save.guard();
-      return (await bulkWrite(save.ctx, [], [deleted.itemId], save.guard)).ok;
-    });
+    // A row already gone is left out of the delete, so this is safe to send again.
+    deleted.ok = await attempt(save, deleted, async () => (await bulkWrite(save.ctx, [], [deleted.itemId], save.guard)).ok);
   }
 }
 
@@ -867,7 +868,7 @@ async function outcomeOf(save: Save, final: RockItem[] | null, placed: ReadonlyS
   const { input, ctx } = save;
   const byId = new Map((final ?? []).map((row) => [row.Id, row]));
   const first = new Map(save.rows.map((row) => [row.Id, row]));
-  const changeLog = await save.log();
+  const changeLog = save.log;
   const out: Outcome = { entries: [], done: {}, changes: [], items: [] };
   const made: DraftApplyChange[] = [];
   const deleted: DraftApplyChange[] = [];
@@ -1062,7 +1063,6 @@ export async function runSaveDraft(ctx: PlanWriteContext, input: SaveDraftInput)
     }
 
     const inTime = () => Date.now() - started < SAVE_TIME_BUDGET_MS;
-    let changeLog: Promise<V3ChangeLogEntry[]> | null = null;
     const rows = await readChannelRows(ctx.channelId);
     const recorded = await readRecorded(ctx.channelId, input.saveKey);
     const save: Save = {
@@ -1081,10 +1081,8 @@ export async function runSaveDraft(ctx: PlanWriteContext, input: SaveDraftInput)
         const held = await Promise.all([channelLock, ...locks.values()].map((lock) => lock.renew()));
         if (held.includes(false)) throw new Halted(FIELD_BUSY_ERROR);
       },
-      // Read before the first write, so it never holds what this send records.
-      log: () => (changeLog ??= readLog(ctx.channelId)),
+      log: await readLog(ctx.channelId),
     };
-    await save.log();
     return await runLocked(save);
   } catch (error) {
     if (error instanceof Refused) return { ...failure(error.reason, error.message), ...(error.target ? { target: error.target } : {}) };

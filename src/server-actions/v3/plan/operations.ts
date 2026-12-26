@@ -76,7 +76,7 @@ const UNCONFIRMED_ERROR = 'It could not be confirmed.';
 /** How far back saveField looks in the change log to name the last editor of a field. */
 const LAST_EDITOR_LOOKBACK = 500;
 /** The DURATION attribute id rockBulkSaveRunsheetItems falls back to when the channel's own attribute list lacks it. */
-const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
+export const FALLBACK_DURATION_ATTRIBUTE_ID = 8432;
 
 /** The caller, already through the shared edit gate for this channel. */
 export interface PlanWriteContext {
