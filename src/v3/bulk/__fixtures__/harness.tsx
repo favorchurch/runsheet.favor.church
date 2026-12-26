@@ -26,7 +26,7 @@ export function storedChanges(input: SaveDraftInput): SaveDraftResult {
   return {
     ...all,
     changes: [
-      ...input.fields.map((f) => ({ kind: 'field' as const, itemId: f.itemId, field: f.field, fieldKind: 'text' as const, before: f.baseValue ?? '', after: f.value, title: '' })),
+      ...input.fields.map((f) => ({ kind: 'field' as const, itemId: f.itemId, field: f.field, fieldKind: 'richText' as const, before: f.baseValue ?? '', after: f.value, title: '' })),
       ...input.newRows.map((row) => ({ kind: 'made' as const, itemId: all.newIds[row.clientId] })),
     ],
   };

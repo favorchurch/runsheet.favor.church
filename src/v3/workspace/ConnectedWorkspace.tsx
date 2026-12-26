@@ -266,6 +266,7 @@ export function ConnectedWorkspace({ plan, title, time, date, sub, globalTime, s
     () => ({
       identity: personId === undefined || campus === undefined ? null : { personId, campus },
       legacy: legacyChanges(),
+      broughtBack: apply.broughtBack,
       send: apply.wrapDraft(async (input) => {
         const { saveDraft } = await import('@/server-actions/v3/plan/saveDraft');
         return saveDraft(prepareDraftInput({ columns }, input));

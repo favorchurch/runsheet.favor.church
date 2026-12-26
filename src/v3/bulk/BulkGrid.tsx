@@ -1648,7 +1648,7 @@ function DurationInput({
   inputRef,
   label,
   minutes,
-  keep,
+  raw,
   readOnly,
   onFocus,
   onChange,
@@ -1657,15 +1657,16 @@ function DurationInput({
   inputRef: (el: HTMLInputElement | null) => void;
   label: string;
   minutes: number;
-  keep?: { raw?: string };
+  /** Invalid text the draft holds: the box shows it. */
+  raw?: string;
   /** Closed: the same box as open, read-only (C11). */
   readOnly: boolean;
   onFocus: () => void;
-  /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid (kept, not sent). */
+  /** The stored value: minutes ("3", or 197/60 for 3:17), or the text as typed while it is not valid. */
   onChange: (value: string) => void;
   onKeyDown: (event: ReactKeyboardEvent) => void;
 }) {
-  const box = useDurationDraft(minutes, onChange, keep);
+  const box = useDurationDraft(minutes, onChange, raw);
   // Issue 322: the number, then a small muted "min" right after it ("2min"). Only the number is typed.
   // Issue 355: "3:17" takes seconds and shows no unit.
   return (

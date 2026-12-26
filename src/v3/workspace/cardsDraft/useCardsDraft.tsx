@@ -11,7 +11,7 @@ import { flushSync } from 'react-dom';
 import type { DraftConflict, SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { walkRows } from '@/lib/v3/plan/sections';
-import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
+import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanActivity, type ServicePlan } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import type { TableDraft } from '@/v3/bulk/tableDraft';
 import type { DraftDevice, DraftView } from '@/v3/draft/device/store';
@@ -45,6 +45,8 @@ export interface DraftHost {
   identity: OfflineIdentity | null;
   /** The one Save. */
   send: (input: SaveDraftInput) => Promise<SaveDraftResult>;
+  /** The draft's new row `draftId` brings a removed activity back (the Apply list takes its removal off at Save). */
+  broughtBack?: (draftId: number, snapshot: ActivitySnapshot) => void;
   device?: DraftDevice;
   /** The other tabs; the browser's when unset. */
   tabs?: DraftTabs | null;

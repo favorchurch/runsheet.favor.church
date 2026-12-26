@@ -22,6 +22,11 @@ jest.mock('@/v3/offline/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
 jest.mock('@/v3/apply/styles', () => ({}));
 jest.mock('@/v3/actions/connected', () => ({ connectServiceActions: () => ({}) }));
+// The pages check ids with the shared Rock int4 rule; its module also loads the Rock session, which jsdom cannot.
+jest.mock('@/server-actions/v3/internal/channelAccess', () => ({
+  PG_INT4_MAX: 2_147_483_647,
+  isValidChannelId: (id: number) => Number.isSafeInteger(id) && id > 0 && id <= 2_147_483_647,
+}));
 jest.mock('@/server-actions/v3/plan/activities', () => ({ addActivity: jest.fn() }));
 jest.mock('@/server-actions/v3/plan/saveDraft', () => ({
   saveDraft: jest.fn(async (input: { newRows: Array<{ clientId: string }> }) => ({

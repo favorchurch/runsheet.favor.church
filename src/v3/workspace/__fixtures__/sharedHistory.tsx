@@ -37,7 +37,9 @@ export const flow = () => screen.getByRole('list', { name: 'Service flow' });
 
 export const row = (title: string) => within(flow()).getByRole('button', { name: new RegExp(`^\\d{1,2}:\\d{2} [AP]M (?:\\d+ min|\\d+:\\d{2}) ${title}`) });
 
-export const editor = () => screen.getByRole('region', { name: 'Edit activity' });
+/** A new activity's editor is headed "New activity" until it is saved. */
+const EDITOR = { name: /^(Edit|New) activity$/ };
+export const editor = () => screen.getByRole('region', EDITOR);
 
 export const field = (name: string) => within(editor()).getByRole('textbox', { name });
 
@@ -87,7 +89,7 @@ export const saveMoves = async () => {
 
 /** Saves whatever draft a change opened: the editor's, or the moves'. A change stored at once has neither. */
 export const commit = async () => {
-  if (screen.queryByRole('region', { name: 'Edit activity' })) await saveEditor();
+  if (screen.queryByRole('region', EDITOR)) await saveEditor();
   if (reorderBarNow()) await saveMoves();
 };
 
@@ -96,7 +98,7 @@ export const saveEditor = async () => {
   await act(async () => {
     fireEvent.click(within(editor()).getByRole('button', { name: 'Save' }));
   });
-  await waitFor(() => expect(screen.queryByRole('region', { name: 'Edit activity' })).toBeNull());
+  await waitFor(() => expect(screen.queryByRole('region', EDITOR)).toBeNull());
 };
 
 export const OCEANS = { id: 77, title: 'Oceans' } as unknown as WorkspaceSong;
@@ -184,13 +186,14 @@ export function Running() {
   const actions = useMemo(() => fixtureActions(plan), [plan]);
   const editing = useActivityEditing({ plan, save: ok, debounceMs: 10 });
   const [reading, setReading] = useState(false);
+  const draft = useMemo(() => ({ identity: null, tabs: null, send: draftSend() }), []);
   const live: ServiceWorkspaceProps['live'] = { phase: 'running', schedule: MANILA, clock: DURING, readFirst: reading, editing: !reading, setEditing: () => undefined };
   return (
     <>
       <button type="button" onClick={() => setReading(!reading)}>
         {reading ? 'resume' : 'finish'}
       </button>
-      <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" offline={false} actions={actions} {...editing} live={live} />
+      <ServiceWorkspace plan={plan} title="Sunday Service" sub="Sun 13 Dec" offline={false} actions={actions} {...editing} live={live} draft={draft} />
     </>
   );
 }

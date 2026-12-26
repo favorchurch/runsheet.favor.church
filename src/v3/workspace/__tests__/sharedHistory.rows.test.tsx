@@ -36,6 +36,16 @@ describe('Timeline row changes', () => {
     const sermon = fixturePlan({ canEdit: true }).activities.find((a) => a.titleText === 'Sermon')!.id;
     if (name.startsWith('Move')) await actions.moveActivity({ itemId: sermon, direction: name === 'Move up' ? 'up' : 'down' });
     const after = titles();
+    // The fixture Rock never saw a row the Save made: its delete answers with the place the row stands in.
+    if (/Add|Duplicate/.test(name)) {
+      const position = after.findIndex((title, index) => title !== before[index]);
+      jest.mocked(actions.deleteActivity).mockImplementationOnce(async ({ itemId }) => ({
+        status: 'saved',
+        itemId,
+        restore: { title: '', durationMinutes: 0, songItemId: null, attributeValues: {}, afterItemId: null, position },
+        history: { recorded: false, reason: 'unconfigured' },
+      }));
+    }
     await press('Undo');
     await waitFor(() => expect(titles()).toEqual(before));
     await press('Redo');

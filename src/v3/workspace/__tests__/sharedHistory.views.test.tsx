@@ -34,8 +34,10 @@ describe('one history across Timeline and Bulk edit', () => {
     await waitFor(() => expect(gridBox('Activity title, row 11')).toHaveValue('Sermon'));
     expect(barText()).toBe('1 change not saved');
     expect(sent()).toEqual([minutes]);
-    await press('Redo');
+    // With a draft open, Undo again takes that draft change back: a saved step is only reached with no draft.
+    await press('Undo');
     await waitFor(() => expect(gridBox('Activity title, row 11')).toHaveValue('Message'));
+    expect(sent()).toEqual([minutes]);
   });
 
   it('keeps the newest 50 steps', async () => {

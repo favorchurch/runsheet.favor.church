@@ -11,6 +11,8 @@ import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import { TITLE_REQUIRED } from '@/v3/sync/values';
+import type { ApplyClient } from '@/v3/apply/client';
+import { createApplyController } from '@/v3/apply/controller';
 import { bar as workspaceBar, rowMenu, Screen, stored, titles, world, type World } from '../__fixtures__/cardsDraft';
 import { ACT } from '../fixtures/data';
 
@@ -741,6 +743,18 @@ describe('beside the draft', () => {
   });
 });
 
+describe('a duration that is not one', () => {
+  it('keeps an invalid duration when the Table is opened again', async () => {
+    const w = world();
+    show(w);
+    typeMinutes('MC2', '1:2x');
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    await tick();
+    expect(minutes('MC2').value).toBe('1:2x');
+  });
+});
+
 describe('rows taken out and moved by a Save from the Table', () => {
   type Stored = Extract<SaveDraftResult, { items: unknown }>;
   /** Stored, with the removed rows listed as the server lists them. */
@@ -787,6 +801,51 @@ describe('rows taken out and moved by a Save from the Table', () => {
       AUDIO: 'Handheld 2, pad under',
     });
     expect(Object.values(row!.attributeValues!).join()).toContain('Grow Class starts 10 January');
+  });
+
+  /** The workspace's Save and its Apply list, as the route wires them. */
+  const withApply = (w: World) => {
+    const apply = createApplyController({ channelId: w.plan.channelId, client: { list: async () => ({ success: true, targets: [] }) } as unknown as ApplyClient });
+    apply.setSource(w.plan);
+    w.host.send = apply.wrapDraft(w.send);
+    w.host.broughtBack = apply.broughtBack;
+    return { apply, deletes: () => apply.getSnapshot().rows.filter((row) => row.kind === 'delete') };
+  };
+  /** The made rows are listed as made, as the server lists them. */
+  const adding = async (input: SaveDraftInput): Promise<SaveDraftResult> => {
+    const all = stored(input) as Stored;
+    return { ...all, changes: input.newRows.map((row) => ({ kind: 'made' as const, itemId: all.newIds[row.clientId]! })) };
+  };
+
+  it('a removal saved and then brought back in the Table leaves the Apply list', async () => {
+    const w = world();
+    w.send.mockImplementationOnce(removing(w)).mockImplementationOnce(adding);
+    const { deletes } = withApply(w);
+    show(w);
+    deleteRow('MC2');
+    await save();
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    await press(tableUndo());
+    await waitFor(() => expect(names()).toContain('MC2'));
+    // Not stored yet: the other services can still be offered the removal.
+    expect(deletes()).toHaveLength(1);
+    await save();
+    await waitFor(() => expect(deletes()).toHaveLength(0));
+  });
+
+  it('a removal stored in Cards and brought back in the Table leaves the Apply list', async () => {
+    const w = world();
+    w.send.mockImplementationOnce(adding);
+    const { apply, deletes } = withApply(w);
+    render(<Screen world={w} actions={apply.wrapActions(w.actions)} />);
+    rowMenu('MC2', 'Delete');
+    await act(async () => void fireEvent.click(screen.getByRole('button', { name: 'Delete activity' })));
+    await waitFor(() => expect(deletes()).toHaveLength(1));
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    await press(tableUndo());
+    await waitFor(() => expect(names()).toContain('MC2'));
+    await save();
+    await waitFor(() => expect(deletes()).toHaveLength(0));
   });
 
   it('Undo in Cards of a removal saved from the Table makes the activity once', async () => {

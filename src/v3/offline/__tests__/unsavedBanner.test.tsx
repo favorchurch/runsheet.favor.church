@@ -148,6 +148,8 @@ describe('texts an earlier visit did not finish saving', () => {
 
   it('do not replace what the draft on this device already holds for that field', async () => {
     const first = await mount();
+    // The test before leaves the Table open, and its history step can put that back into the address.
+    fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
     openEditorOn('Sermon');
     type('Title', 'Typed now');
     await waitFor(async () => expect(await keptCells(first.device)).toHaveLength(1));

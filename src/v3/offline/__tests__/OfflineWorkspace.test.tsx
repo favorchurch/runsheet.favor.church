@@ -24,7 +24,11 @@ const HISTORY = { recorded: false, reason: 'unconfigured' } as const;
 type Send = jest.Mock<Promise<SaveDraftResult>, [SaveDraftInput]>;
 type Stored = Extract<SaveDraftResult, { items: unknown }>;
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 40)));
-beforeEach(() => window.localStorage.clear());
+beforeEach(() => {
+  window.localStorage.clear();
+  // The workspace keeps its view in the address: a test that opened the Table must not leave the next one there.
+  window.history.replaceState(null, '', '/');
+});
 
 function server(plan: ServicePlan) {
   return {
@@ -125,7 +129,7 @@ describe('offline editing', () => {
     w.view.unmount();
     await setup({ offline: true, device: w.device, store: w.store });
     const dialog = await foundDialog();
-    expect(dialog).toHaveTextContent('1 change to this runsheet');
+    expect(dialog).toHaveTextContent('1 change to Sermon');
     fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(field('Title')).toHaveValue('Sermon part 3'));
   });
@@ -353,7 +357,7 @@ describe('reconnect', () => {
     await tick();
     expect(Object.values((await slow.load(MARA, 2291))!.draft.edits.cells).map((c) => c.value)).toEqual(['MC2 and offering']);
     await slow.release();
-    expect(await foundDialog()).toHaveTextContent('1 change to this runsheet');
+    expect(await foundDialog()).toHaveTextContent('1 change to MC2');
   });
 
   it('takes no move until the device copy has been read, and then offers the copy whole', async () => {
@@ -364,7 +368,7 @@ describe('reconnect', () => {
     await tick();
     expect((await slow.load(MARA, 2291))!.draft.edits.placed).toEqual([]);
     await slow.release();
-    expect(await foundDialog()).toHaveTextContent('1 change to this runsheet');
+    expect(await foundDialog()).toHaveTextContent('1 change to MC2');
     expect((await slow.load(MARA, 2291))!.draft.edits.placed).toEqual([]);
   });
 

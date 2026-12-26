@@ -6,7 +6,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { Harness, barText } from '@/v3/bulk/__fixtures__/harness';
 import { fixturePlan } from '@/v3/workspace/fixtures/data';
 import { startDrag } from '@/v3/workspace/reorderDrag';
-import { setupHistoryTests, place, row, barButton, press, timeline, titles, spyActions, menu, toBulk, saveMoves } from '../__fixtures__/sharedHistory';
+import { setupHistoryTests, place, row, barButton, press, timeline, titles, spyActions, menu, toBulk, toTimeline, saveMoves } from '../__fixtures__/sharedHistory';
 
 /* Issue 401, through the rendered workspace: Undo and Redo of a move of several places is all or nothing against Rock's order. */
 
@@ -75,6 +75,7 @@ describe('a co-editor\'s move that is in Rock but not on this screen', () => {
     expect(barText()).toContain('not saved');
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(move).not.toHaveBeenCalled();
+    toTimeline();
     expect(before).not.toEqual(titles());
   });
 

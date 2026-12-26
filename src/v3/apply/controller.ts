@@ -4,7 +4,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { canonicalFieldKey, resolveFieldKind } from '@/lib/v3/plan/fields';
 import { SECTION_FIELD_KEY, sectionToStored } from '@/lib/v3/plan/sections';
 import type { ApplySectionChangeInput, ApplySectionChangeResult } from '@/lib/v3/sections/change/types';
-import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
+import { SONG_FIELD_KEY, TITLE_FIELD_KEY, type ActivitySnapshot, type PlanFieldKind, type ServicePlan } from '@/lib/v3/plan/types';
 import type { EditorServices } from '@/v3/editor/types';
 import type { HistoryClient } from '@/v3/history/types';
 import type { OfflineServer } from '@/v3/offline/OfflineWorkspace';
@@ -152,6 +152,16 @@ export function createApplyController({ channelId, client }: { channelId: number
     confirmed();
   };
 
+  /** A removed activity is in Rock again under `itemId`: its delete leaves the list. */
+  const cameBack = (snapshot: ActivitySnapshot, itemId: number) => {
+    list.restored(snapshot, itemId);
+    if (snapshot.title) renames.set(itemId, { from: new Set(), to: snapshot.title });
+  };
+
+  /** New rows of a draft that bring a removed activity back, by the clientId their Save sends. */
+  const returning = new Map<string, ActivitySnapshot>();
+  const broughtBack = (draftId: number, snapshot: ActivitySnapshot) => void returning.set(`n${-draftId}`, snapshot);
+
   const wrapActions = (actions: WorkspaceActions): WorkspaceActions => ({
     ...actions,
     addActivity: async (input) => {
@@ -186,9 +196,7 @@ export function createApplyController({ channelId, client }: { channelId: number
         throw error;
       }
       if (result.status === 'saved') {
-        list.restored(input.snapshot, result.itemId);
-        const title = input.snapshot.title;
-        if (title) renames.set(result.itemId, { from: new Set(), to: title });
+        cameBack(input.snapshot, result.itemId);
         confirmed();
       } else if (result.reason === 'rock-error') unsure();
       return result;
@@ -244,10 +252,15 @@ export function createApplyController({ channelId, client }: { channelId: number
     async (input: SaveDraftInput) => {
       const result = await send(input);
       if (result.status === 'failed') return result;
+      const back = new Map(Object.entries(result.newIds).flatMap(([ref, id]) => (returning.has(ref) ? [[id, returning.get(ref)!] as const] : [])));
       for (const change of result.changes) {
         if (change.kind === 'field') record(change.itemId, change.field, change.before, change.after);
-        else if (change.kind === 'made') list.made(change.itemId);
-        else list.deleted(change.itemId, change.restore, change.title);
+        else if (change.kind === 'deleted') list.deleted(change.itemId, change.restore, change.title);
+        else {
+          const snapshot = back.get(change.itemId);
+          if (snapshot) cameBack(snapshot, change.itemId);
+          else list.made(change.itemId);
+        }
       }
       if (result.changes.length > 0) confirmed();
       return result;
@@ -502,6 +515,7 @@ export function createApplyController({ channelId, client }: { channelId: number
     wrapServer,
     wrapHistory,
     wrapDraft,
+    broughtBack,
     wrapSectionChange,
     wrapServices,
     open: () => open(),

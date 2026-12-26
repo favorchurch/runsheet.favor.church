@@ -1110,13 +1110,16 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const label = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
 
   /** With a draft, a new activity is a row of the draft, open in the editor: nothing is sent until Save. */
-  const addDraft = (afterItemId: number | null, values: () => Record<string, string>) => {
+  const addDraft = (afterItemId: number | null, values: () => Record<string, string>, copyOf?: number) => {
     // The rows down to its place, nearest first: a Discard on the way takes a new row out of them.
     const at = draftRows.findIndex((row) => row.id === afterItemId);
     const above = draftRows.slice(0, at + 1).map((row) => row.id).reverse();
     draft.ask(() => {
       const id = draft.addRow(above, values());
-      if (id !== null) setEditingId(id);
+      if (id === null) return;
+      // The rows as they stand now: the new one springs in, a copy out from under its source (C12).
+      markRows(copyOf === undefined ? undefined : { copy: { id, of: copyOf } });
+      setEditingId(id);
     });
   };
 
@@ -1355,7 +1358,9 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       const after = snapshot.afterItemId;
       const anchor = after === null || all.some((row) => row.id === after) ? after : (all[Math.min(snapshot.position, all.length) - 1]?.id ?? null);
       const values = { ...valuesOf(removed.activity, NO_EDITS), ...Object.fromEntries(removed.unsaved.map((entry) => [entry.field, entry.value])) };
-      return draft.addRow(anchor === null ? [] : [anchor], values);
+      const made = draft.addRow(anchor === null ? [] : [anchor], values);
+      if (made !== null) props.draft?.broughtBack?.(made, snapshot);
+      return made;
     },
     hasRow: (itemId) => rowNow(itemId) !== undefined,
     neighbour: (itemId, direction) => neighbourId(liveNow(), itemId, direction),
@@ -1410,7 +1415,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
       state?.moveBy(draft.resolve(activity.id), direction === 'up' ? -1 : 1);
     });
 
-  const duplicate = (activity: PlanActivity) => addDraft(activity.id, () => copyValues(activity.id));
+  const duplicate = (activity: PlanActivity) => addDraft(activity.id, () => copyValues(activity.id), activity.id);
 
   const remove = async (activity: PlanActivity) => {
     setConfirmDelete(null);

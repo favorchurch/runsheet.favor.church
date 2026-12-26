@@ -421,9 +421,6 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     fireEvent.change(minutes('MC1'), { target: { value: '9' } });
     await settle();
     await pressSave();
-    const layout = within(screen.getByRole('group', { name: 'View' }));
-    fireEvent.click(layout.getByRole('button', { name: 'Cards' }));
-    await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
     await waitFor(() => expect(undoButton()).toBeEnabled());
     fireEvent.click(undoButton());
     await waitFor(() => expect(minutes('MC1')).toHaveValue('3'));
@@ -452,7 +449,7 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
 
   it('finds an edited row again after it is brought back from the Timeline under a new id', async () => {
     const send = draftSend();
-    render(<Harness send={send} />);
+    const view = render(<Harness send={send} />);
     const original = (title(1) as HTMLTextAreaElement).value;
     open(title(1));
     fireEvent.change(title(1), { target: { value: 'Prayer' } });
@@ -463,13 +460,17 @@ describe('B4 undo and redo cover text, durations and row changes', () => {
     const layout = () => within(screen.getByRole('group', { name: 'View' }));
     fireEvent.click(layout().getByRole('button', { name: 'Cards' }));
     await waitFor(() => expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull());
-    fireEvent.click(within(screen.getByRole('list', { name: 'Service flow' })).getByRole('button', { name: /Prayer/ }));
+    fireEvent.click(within(screen.getByRole('list', { name: 'Service flow' })).getByRole('button', { name: /[AP]M \d+ min Prayer/ }));
     fireEvent.click(screen.getByRole('button', { name: 'More actions for Prayer' }));
     fireEvent.click(within(screen.getByRole('menu', { name: 'More actions for Prayer' })).getByRole('menuitem', { name: 'Delete' }));
     fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete activity' }));
     await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeInTheDocument());
     fireEvent.click(within(screen.getByText('"Prayer" deleted.').closest('.v3-toast') as HTMLElement).getByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(screen.queryByText('"Prayer" deleted.')).toBeNull());
+    // The restore asks for a new read, which is what brings the row, under its new id, into the draft.
+    const read = fixturePlan({ canEdit: true });
+    const activities = read.activities.map((row, index) => (index === 0 ? { ...row, id: 1000, title: 'Prayer', titleText: 'Prayer' } : row));
+    view.rerender(<Harness plan={{ ...read, loadedAt: '2026-12-13T03:00:00.000Z', activities }} send={send} />);
     fireEvent.click(layout().getByRole('button', { name: 'Table' }));
     await waitFor(() => expect(title(1)).toHaveValue('Prayer'));
 

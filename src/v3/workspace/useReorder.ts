@@ -109,7 +109,7 @@ export interface UseReorderParams {
 export type PlanVerdict = 'apply' | 'hold';
 
 export function useReorder(params: UseReorderParams) {
-  const { enabled, rows, serviceStartMinutes, widthKnown } = params;
+  const { enabled, rows, widthKnown } = params;
   const [active, setActive] = useState(Boolean(params.initial));
   const [selectedId, setSelectedId] = useState<number | null>(params.initial?.selected ?? null);
   const [moves, setMoves] = useState<MoveRecord[]>(params.initial?.moved ?? []);
@@ -243,6 +243,14 @@ export function useReorder(params: UseReorderParams) {
     },
     [active],
   );
+
+  // The state is about one service's rows: another one on screen ends it, and nothing of it is reported.
+  const serviceRef = useRef(params.serviceKey);
+  useEffect(() => {
+    if (serviceRef.current === params.serviceKey) return;
+    serviceRef.current = params.serviceKey;
+    if (active) finish(false);
+  }, [params.serviceKey, active, finish]);
 
   // Editing turned off, Bulk edit, or no rights any more: the state ends with it.
   useEffect(() => {

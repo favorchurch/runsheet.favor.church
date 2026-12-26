@@ -235,7 +235,7 @@ describe('editor as the same object (SPEC 14.6)', () => {
       rowTop = (el) => (el.dataset.flip === 'a-1' ? 700 : 0);
       render(<Harness />);
       fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
-      await screen.findByRole('region', { name: 'Edit activity' });
+      await screen.findByRole('region', { name: /^(Edit|New) activity$/ });
       const clip = withProp(section(), 'clipPath');
       expect(clip).toHaveLength(1);
       expect(clip[0].keyframes[0].clipPath).toBe('inset(700px 0px 58px 0px round 12px)');
