@@ -156,6 +156,41 @@ describe('two tabs of one runsheet', () => {
     expect(await cells()).toEqual([`${ACT.mc1}|DURATION`]);
   });
 
+  it('a holder that missed the notice and presses Save at once sends nothing', async () => {
+    const { page, send } = await world();
+    const first = await page('a', true);
+    await write(first, EDIT);
+    const second = await page('b');
+    await second.continueFound();
+    await second.written();
+    expect(first.getSnapshot().moved).toBe(false);
+    expect(await first.save()).toBeNull();
+    expect(first.getSnapshot()).toMatchObject({ moved: true, saving: false });
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('a new row after another tab took over never reuses the id of one already saved here', async () => {
+    const { page, send } = await world();
+    send.mockImplementation(async (input) => ({
+      ...saved(input),
+      items: input.newRows.map((row) => ({ target: { kind: 'row' as const, clientId: row.clientId }, state: 'stored' as const })),
+      newIds: Object.fromEntries(input.newRows.map((row) => [row.clientId, 500])),
+    }));
+    const add: DraftOp = { kind: 'add', after: ACT.mc1, values: { ACTIVITYTITLE: 'Welcome' } };
+    const first = await page('a');
+    await write(first, add);
+    await first.save();
+    await first.written();
+    await write(first, EDIT);
+    const second = await page('b');
+    await second.discardFound();
+    await second.written();
+    await tick();
+    expect(first.getSnapshot().moved).toBe(false);
+    await write(first, add);
+    expect(Object.keys(first.getSnapshot().draft.edits.added)).toEqual(['-2']);
+  });
+
   it('Discard in the second tab removes the draft from both', async () => {
     const { page, cells } = await world();
     const first = await page('a');

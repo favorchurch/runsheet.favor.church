@@ -6,7 +6,8 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { SaveCancelProvider } from '@/v3/draft/switch';
 import { awarenessClient } from '@/v3/awareness/client';
 import { ConnectedWorkspace } from '@/v3/workspace/ConnectedWorkspace';
-import { fixturePlan } from '@/v3/workspace/fixtures/data';
+import { openEditorOn } from '@/v3/workspace/__fixtures__/cardsDraft';
+import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 
 // Runsheet 542: others see "is editing" for a row they have, and nothing of a row that is only in a draft.
 jest.mock('@/v3/workspace/workspace.css', () => ({}));
@@ -41,8 +42,14 @@ jest.mock('@/v3/awareness/client', () => {
 });
 
 const tick = () => act(() => new Promise((resolve) => setTimeout(resolve, 100)));
+/** The page comes to the front, which sends a heartbeat at once. */
+const beat = async () => {
+  act(() => void document.dispatchEvent(new Event('visibilitychange')));
+  await tick();
+};
+const last = () => jest.mocked(awarenessClient.heartbeat).mock.calls.at(-1)![0].editingItemId;
 
-it('never tells others about a new activity that is only in the draft', async () => {
+it('tells others about a row they have, and never about a new one that is only in the draft', async () => {
   render(
     <SaveCancelProvider value>
       <ConnectedWorkspace
@@ -56,10 +63,16 @@ it('never tells others about a new activity that is only in the draft', async ()
     </SaveCancelProvider>,
   );
   await tick();
+  openEditorOn('MC2');
+  await tick();
+  await beat();
+  expect(last()).toBe(ACT.mc2);
+
   fireEvent.click(screen.getAllByRole('button', { name: 'Add activity' })[0]);
   expect(await screen.findByRole('heading', { name: 'New activity' })).toBeInTheDocument();
   await tick();
-  const beats = jest.mocked(awarenessClient.heartbeat).mock.calls.map(([input]) => input.editingItemId);
-  expect(beats.length).toBeGreaterThan(0);
-  expect(beats.filter((id) => id !== null)).toEqual([]);
+  const sent = jest.mocked(awarenessClient.heartbeat).mock.calls.length;
+  await beat();
+  expect(jest.mocked(awarenessClient.heartbeat).mock.calls.length).toBeGreaterThan(sent);
+  expect(last()).toBeNull();
 });

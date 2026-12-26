@@ -74,13 +74,16 @@ test('after a reload the same person is offered the draft, and another person on
   await expect(found(page)).toContainText('1 change to MC2 from');
 
   await open(page, 8);
-  await expect(row(page, 'MC2')).toBeVisible();
+  await row(page, 'MC2').locator('.v3-act-h').click();
+  await row(page, 'MC2').getByRole('button', { name: 'Edit', exact: true }).click();
+  // Takes typing only once the device has been read, so a draft offered to them would be on screen by now.
+  await expect(page.locator('.v3-ed-b:not([inert])')).toBeVisible();
   await expect(found(page)).toHaveCount(0);
-  await expect(page.getByText(TITLE)).toHaveCount(0);
+  await expect(title(page)).toHaveValue('MC2');
 
   await open(page);
   await found(page).getByRole('button', { name: 'Continue' }).click();
-  await expect(title(page)).toHaveText(TITLE);
+  await expect(title(page)).toHaveValue(TITLE);
   expect(await writes(page)).toEqual([]);
 });
 
@@ -109,7 +112,7 @@ test('sign out with Discard removes the draft', async ({ page }) => {
   // The editor's column is closed by its own question first, so the draft is left without it.
   await page.reload();
   await found(page).getByRole('button', { name: 'Continue' }).click();
-  await expect(title(page)).toHaveText(TITLE);
+  await expect(title(page)).toHaveValue(TITLE);
 
   await page.locator('.v3-rail').getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('link', { name: 'Sign out' }).click();
@@ -131,7 +134,7 @@ test('a second tab takes the draft, the first says so, and only the second saves
   const second = await context.newPage();
   await open(second);
   await found(second).getByRole('button', { name: 'Continue' }).click();
-  await expect(title(second)).toHaveText(TITLE);
+  await expect(title(second)).toHaveValue(TITLE);
 
   const moved = first.getByRole('dialog', { name: 'Your unsaved changes moved to another tab' });
   await expect(moved).toBeVisible();

@@ -3,6 +3,7 @@
  * a save had not confirmed. They join the draft once, so the same dialog offers them, and their old copies are
  * removed after the draft holds them. Nothing here sends.
  */
+import { htmlToPlainText } from '@/lib/richText';
 import { canonicalFieldKey } from '@/lib/v3/plan/fields';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { isRestrictedPreacherNoteField } from '@/lib/v3/store/redaction';
@@ -45,8 +46,13 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
     const at = fieldKey(itemId, field);
     if (itemId > 0 && !cells[at] && !isRestrictedPreacherNoteField(field)) cells[at] = { itemId, field, base, value };
   };
+  /** Rows of the older copy that the draft now changes, for those the plan no longer has. */
+  const changed = new Set<number>();
 
-  for (const change of old?.fields ?? []) add(change.itemId, change.field, change.base, change.value);
+  for (const change of old?.fields ?? []) {
+    add(change.itemId, change.field, change.base, change.value);
+    changed.add(change.itemId);
+  }
 
   if (old && old.moves.length > 0) {
     const before = old.base.activities.map((row) => row.id);
@@ -56,6 +62,7 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
     const moved = [...new Set(old.moves.map((move) => move.itemId))].filter((id) => after.includes(id)).sort((a, b) => after.indexOf(a) - after.indexOf(b));
     for (const id of moved) {
       const at = after.indexOf(id);
+      changed.add(id);
       if (!placed.some((place) => place.id === id)) placed = [...placed, { id, after: at > 0 ? after[at - 1] : null }];
     }
   }
@@ -67,16 +74,22 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
     if (card.kind === 'field') {
       // A base that is not their value, so that Review asks before theirs is written over.
       add(card.itemId, card.field, card.theirs === '' ? card.mine : null, card.mine);
+      changed.add(card.itemId);
     } else if (card.kind === 'moved') {
       if (placed.some((place) => place.id === card.itemId)) continue;
-      const ids = plan.activities.map((row) => row.id);
-      baseOrder = under(ids, card.itemId, card.afterIds);
+      // Over the order so far: a second card keeps what the first one needs asked.
+      baseOrder = under(baseOrder, card.itemId, card.afterIds);
       placed = [...placed, { id: card.itemId, after: card.afterIds.find((id) => rows.has(id)) ?? null }];
     } else {
       const { restore } = card;
-      // Sent to be brought back with no answer, and a row of that name is new in the plan: it arrived.
+      // Sent to be brought back, and a row of that name is new in the plan: it arrived. Its changes may not have.
       const known = new Set(old!.base.activities.map((row) => row.id));
-      if (review!.restoring?.includes(card.id) && plan.activities.some((row) => !known.has(row.id) && row.titleText === restore.title)) continue;
+      const name = htmlToPlainText(restore.title).trim();
+      const arrived = review!.restoring?.includes(card.id) ? plan.activities.find((row) => !known.has(row.id) && row.titleText.trim() === name) : undefined;
+      if (arrived) {
+        for (const change of card.changes) add(arrived.id, change.field, null, change.value);
+        continue;
+      }
       seen[card.itemId] = {
         ...restore.attributeValues,
         [TITLE_FIELD_KEY]: restore.title,
@@ -96,6 +109,25 @@ function mergeLegacy(plan: CachedServicePlan, draft: RunsheetDraft, old: Offline
     const current = storedValue(row, text.field, detailKey);
     if (current !== text.value) add(text.itemId, text.field, text.base ?? current, text.value);
   }
+
+  // A changed row that someone deleted since: what it held, so that Review can bring all of it back.
+  const before = old?.base.activities ?? [];
+  const oldDetail = old ? detailColumnKey(old.base.columns) : undefined;
+  before.forEach((row, index) => {
+    if (rows.has(row.id) || !changed.has(row.id)) return;
+    const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...old!.base.columns.map((column) => column.key)];
+    seen[row.id] = Object.fromEntries(keys.filter((key) => !isRestrictedPreacherNoteField(key)).map((key) => [key, storedValue(row, key, oldDetail)]));
+    if (!baseOrder.includes(row.id)) {
+      baseOrder = under(
+        baseOrder,
+        row.id,
+        before
+          .slice(0, index)
+          .map((one) => one.id)
+          .reverse(),
+      );
+    }
+  });
 
   return { ...draft, edits: { ...draft.edits, cells, placed, baseOrder }, seen };
 }

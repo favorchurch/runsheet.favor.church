@@ -11,7 +11,7 @@ import { loadUnsaved, saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
 import { ACT, fixturePlan } from '@/v3/workspace/fixtures/data';
 import { openDraftDevice } from '../device/store';
 import { legacyChanges } from '../legacy';
-import { draftConflicts, draftCount, toSaveInput } from '../model';
+import { applyDraft, createDraft, draftConflicts, draftCount, toSaveInput } from '../model';
 import { createDraftController } from '../useRunsheetDraft';
 
 const MARA = { personId: 4021, campus: 'MNL' };
@@ -24,7 +24,7 @@ beforeEach(() => window.localStorage.clear());
 const offlineDraft = () => createOfflineDraft(MARA, plan.channelId, toCachedServicePlan(plan));
 const title = (draft: OfflineDraft, value: string) => recordField(draft, { itemId: ACT.sermon, field: 'ACTIVITYTITLE', value, loaded: 'Sermon' });
 
-async function world({ offline, texts = [] }: { offline?: OfflineDraft; texts?: Parameters<typeof saveUnsaved>[2] }) {
+async function world({ offline, texts = [], shown = plan }: { offline?: OfflineDraft; texts?: Parameters<typeof saveUnsaved>[2]; shown?: typeof plan }) {
   const store = new OfflineStore(createMemoryArea());
   await store.ensureIdentity(MARA.personId);
   if (offline) await store.saveDraft(offline);
@@ -34,7 +34,7 @@ async function world({ offline, texts = [] }: { offline?: OfflineDraft; texts?: 
   const send = jest.fn(async (_input: SaveDraftInput): Promise<SaveDraftResult> => ({ status: 'failed', reason: 'rock-error', error: 'no' }));
   const open = async () => {
     const controller = createDraftController({
-      plan,
+      plan: shown,
       identity: MARA,
       view: 'cards',
       send,
@@ -127,9 +127,76 @@ describe('changes the older version kept on the device', () => {
     expect(w.send).not.toHaveBeenCalled();
   });
 
-  it('keep restricted preacher notes off the device', async () => {
+  it('keep restricted preacher notes out of the draft and off the device', async () => {
     const w = await world({ texts: [{ itemId: ACT.mc1, field: 'PREACHERNOTES', value: 'private', base: null }, UNSAVED] });
-    await w.open();
+    const controller = await w.open();
+    expect(JSON.stringify(controller.getSnapshot().found!.draft)).not.toContain('private');
     expect(JSON.stringify(await w.device.load(MARA, plan.channelId))).not.toContain('private');
+  });
+
+  it('older than a draft lives are still offered, and again on the next visit', async () => {
+    const month = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+    const w = await world({ offline: { ...title(offlineDraft(), 'Sermon part 3'), updatedAt: month } });
+    await w.open();
+    const next = await w.open();
+    expect(draftCount(next.getSnapshot().found!.draft)).toBe(1);
+  });
+
+  it('join a draft already on the device without writing over what it holds', async () => {
+    const w = await world({ texts: [{ ...UNSAVED }, { itemId: ACT.sermon, field: 'DURATION', value: '40', base: durationToStored(45) }] });
+    const kept = applyDraft(plan, createDraft(plan), { kind: 'set', id: ACT.mc1, field: 'DURATION', value: '6' });
+    await w.device.save(MARA, kept, 'cards');
+    const controller = await w.open();
+    const found = controller.getSnapshot().found!;
+    expect(found.view).toBe('cards');
+    expect(Object.values(found.draft.edits.cells).map((c) => [c.itemId, c.value])).toEqual([
+      [ACT.mc1, '6'],
+      [ACT.sermon, '40'],
+    ]);
+  });
+
+  it('ask about both of two rows moved two ways', async () => {
+    const card = (itemId: number) => ({ id: `m${itemId}`, title: 'x', kind: 'moved', itemId, afterIds: [ids[0]] }) as unknown as ConflictCard;
+    const review: OfflineDraft = { ...offlineDraft(), status: 'review', review: { synced: 0, others: 1, othersBy: [], cards: [card(ACT.mc2), card(ACT.sermon)], decisions: {}, applied: [] } };
+    const controller = await (await world({ offline: review })).open();
+    const conflicts = draftConflicts(plan, controller.getSnapshot().found!.draft);
+    expect(conflicts.map((c) => [c.kind, c.itemId])).toEqual(
+      expect.arrayContaining([
+        ['moved', ACT.mc2],
+        ['moved', ACT.sermon],
+      ]),
+    );
+  });
+
+  it('do not bring back an activity that already came back, and keep what had not reached it', async () => {
+    const card = (id: string, itemId: number, name: string) =>
+      ({
+        id,
+        title: name,
+        kind: 'deleted',
+        itemId,
+        changes: [{ field: 'DURATION', label: 'Duration', value: '9' }],
+        restore: { title: name, durationMinutes: 5, songItemId: null, attributeValues: {}, position: 1, afterIds: [ids[0]] },
+      }) as unknown as ConflictCard;
+    // MC2 is in the plan and not in the older copy: it is the row the restore made.
+    const offline = offlineDraft();
+    const review: OfflineDraft = {
+      ...offline,
+      base: { ...offline.base, activities: offline.base.activities.filter((a) => a.id !== ACT.mc2) },
+      status: 'review',
+      review: { synced: 0, others: 1, othersBy: [], cards: [card('sent', 998, 'MC2'), card('done', 999, 'Baby dedication')], decisions: {}, applied: ['done'], restoring: ['sent'] },
+    };
+    const controller = await (await world({ offline: review })).open();
+    const { edits } = controller.getSnapshot().found!.draft;
+    expect(Object.values(edits.cells).map((c) => [c.itemId, c.field, c.value])).toEqual([[ACT.mc2, 'DURATION', '9']]);
+    expect(Object.keys(edits.added)).toEqual([]);
+  });
+
+  it('keep the whole of a row someone has deleted since, so that it can be brought back', async () => {
+    const without = { ...plan, activities: plan.activities.filter((a) => a.id !== ACT.sermon) };
+    const w = await world({ offline: title(offlineDraft(), 'Sermon part 3'), shown: without });
+    const { draft } = (await w.open()).getSnapshot().found!;
+    expect(draftConflicts(without, draft)).toEqual([expect.objectContaining({ kind: 'deleted', itemId: ACT.sermon })]);
+    expect(draft.seen[ACT.sermon]).toMatchObject({ ACTIVITYTITLE: 'Sermon', DURATION: durationToStored(45) });
   });
 });

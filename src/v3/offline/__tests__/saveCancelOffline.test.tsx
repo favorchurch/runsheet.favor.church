@@ -6,6 +6,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { SaveCancelProvider } from '@/v3/draft/switch';
+import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
 import { saveUnsaved, unsavedKey } from '@/v3/sync/unsavedStore';
 import { field, openEditorOn, press, stored, type } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { ACT, fixtureActions, fixturePlan } from '@/v3/workspace/fixtures/data';
@@ -161,5 +162,24 @@ describe('the offline page with Save and Cancel', () => {
     await tick();
     expect(saveButton()).toBeEnabled();
     expect(field('Title')).toHaveValue('MC2 and offering');
+
+    act(() => void window.dispatchEvent(new Event('offline')));
+    await tick();
+    expect(saveButton()).toBeDisabled();
+    act(() => void window.dispatchEvent(new Event('online')));
+    await tick();
+
+    // jsdom cannot load a page: it says so when a reload is asked for.
+    const said = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const reloads = () => said.mock.calls.filter((call) => String(call[0]).includes('Not implemented: navigation')).length;
+    jest.useFakeTimers();
+    press('Cancel');
+    // Its Undo is still offered: the page stays.
+    act(() => void jest.advanceTimersByTime(UNDO_TOAST_MS - 1_000));
+    expect(reloads()).toBe(0);
+    act(() => void jest.advanceTimersByTime(2_000));
+    expect(reloads()).toBe(1);
+    jest.useRealTimers();
+    said.mockRestore();
   });
 });

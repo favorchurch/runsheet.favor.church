@@ -96,7 +96,9 @@ it.each(['Cards', 'Table'] as const)('a found draft from %s over a cell someone 
     // In Cards the one row opens in the editor, with both values under the field.
     expect(within(editor()!).getByRole('button', { name: 'Keep mine' })).toBeInTheDocument();
   }
-  await act(async () => void fireEvent.keyDown(document.body, { key: 's', ctrlKey: true }));
+  // Ctrl+S where each view hears it.
+  const heard = view === 'Table' ? document.body : within(editor()!).getByRole('textbox', { name: 'Title' });
+  await act(async () => void fireEvent.keyDown(heard, { key: 's', ctrlKey: true }));
   expect(w.send).not.toHaveBeenCalled();
 });
 

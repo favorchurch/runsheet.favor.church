@@ -588,12 +588,22 @@ export function OfflineWorkspace(props: OfflineWorkspaceProps) {
   }, [restoreKey]);
   // Keep what is unconfirmed in this browser. An offer not yet answered stays stored beside it
   // (a field being edited again now wins over its older offer).
+  const keptLive = useRef(false);
   useEffect(() => {
+    // With a draft there is no offer here, but a step of Undo that is not confirmed is still kept. Nothing is
+    // cleared that this visit did not write: the draft takes the older texts over.
+    if (drafting) {
+      const unconfirmed = unsavedFrom(liveSnapshot);
+      if (unconfirmed.length === 0 && !keptLive.current) return;
+      keptLive.current = unconfirmed.length > 0;
+      saveUnsaved(siteStorage(), restoreKey, unconfirmed);
+      return;
+    }
     if (restorable === null) return;
     const live = unsavedFrom(liveSnapshot);
     const taken = new Set(live.map((edit) => `${edit.itemId}|${edit.field}`));
     saveUnsaved(siteStorage(), restoreKey, [...live, ...restorable.filter((edit) => !taken.has(`${edit.itemId}|${edit.field}`))]);
-  }, [liveSnapshot, restorable, restoreKey]);
+  }, [liveSnapshot, restorable, restoreKey, drafting]);
   const restoreEdits = () => {
     const detailKey = detailColumnKey(plan.columns);
     const entries = liveSync.getSnapshot().entries;

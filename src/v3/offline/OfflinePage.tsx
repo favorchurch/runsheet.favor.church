@@ -4,6 +4,7 @@ import { ArrowPathIcon } from '@heroicons/react/24/outline';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { prepareDraftInput } from '@/v3/draft/prepare';
 import { useSaveCancel } from '@/v3/draft/switch';
+import { UNDO_TOAST_MS } from '@/v3/draft/ui/DiscardedToast';
 import { PageHeader } from '@/v3/shell/PageHeader';
 import { Button } from '@/v3/ui';
 import type { DraftHost } from '@/v3/workspace/cardsDraft/useCardsDraft';
@@ -83,10 +84,14 @@ export function OfflinePage() {
     backRef.current = true;
     setBack(true);
   }, [saveCancel]);
+  const reloading = useRef<number>(undefined);
   const onDraftChange = useCallback((open: boolean) => {
     draftOpen.current = open;
-    if (!open && backRef.current) reload();
+    window.clearTimeout(reloading.current);
+    // A discarded draft can be brought back while its Undo is offered.
+    if (!open && backRef.current) reloading.current = window.setTimeout(reload, UNDO_TOAST_MS);
   }, []);
+  useEffect(() => () => window.clearTimeout(reloading.current), []);
 
   useEffect(() => {
     let live = true;

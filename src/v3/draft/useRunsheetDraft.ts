@@ -122,10 +122,13 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   const openCopy = () => (device ??= open!());
   const alone = <T>(name: string, work: () => Promise<T>) => (tabs ? tabs.alone(`${name}|${key}`, work) : work());
 
+  /** An empty draft whose row ids run on: the screen may still map the earlier ones to stored rows. */
+  const emptied = (): RunsheetDraft => ({ ...createDraft(state.plan), nextId: state.draft.nextId });
+
   /** The draft is another tab's now. */
   const give = () => {
     held = false;
-    set({ moved: true, found: null, outcome: null, draft: createDraft(state.plan) });
+    set({ moved: true, found: null, outcome: null, draft: emptied() });
   };
 
   /** Shows the draft another tab has written, instead of a second one here. */
@@ -133,7 +136,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
     const record = await (await openCopy()).load(identity!, channelId);
     const draft = record ? rebaseDraft(state.plan, revived(record)) : null;
     if (!record || !draft || draftCount(draft) === 0) return set({ found: null });
-    set({ found: { draft, view: record.view, updatedAt: record.updatedAt }, draft: createDraft(state.plan) });
+    set({ found: { draft, view: record.view, updatedAt: record.updatedAt }, draft: emptied() });
   };
 
   /** Writes run one after another, so an older draft never lands on a newer one. */
@@ -204,13 +207,18 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   const takeLegacy = async (copy: DraftDevice, record: DraftRecord | null): Promise<DraftRecord | null> => {
     const old = options.legacy ? await options.legacy(identity!, channelId).catch(() => null) : null;
     if (!old) return record;
+    // A tab that holds the draft gives it up here, so that it does not write over what is added.
+    if (tabs && record?.holder && record.holder !== tabs.id) {
+      await alone('write', () => copy.take(identity!, channelId, tabs.id));
+      tabs.post(key, 'taken');
+    }
     const merged = rebaseDraft(state.plan, old.merge(state.plan, record ? revived(record) : createDraft(state.plan)));
     const recorded = [record?.updatedAt, old.updatedAt].filter((at): at is string => Boolean(at)).sort().pop();
     // Kept longer than a draft lives, or with no time of its own: its fourteen days start now.
     const updatedAt = recorded && Date.now() - Date.parse(recorded) < DRAFT_MAX_AGE_MS ? recorded : new Date().toISOString();
     const offered = record?.view ?? 'table';
     if (draftCount(merged) > 0) {
-      const written = await copy.save(identity!, merged, offered, updatedAt);
+      const written = await alone('write', () => copy.save(identity!, merged, offered, updatedAt, tabs?.id));
       deviceFailed(written);
       if (written.ok) await old.clear().catch(() => undefined);
     } else {
@@ -223,7 +231,7 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
   /** Continue, or what follows a Discard, on the draft as it is now. */
   const resume = (kept: RunsheetDraft, keptView: DraftView) => {
     view = keptView;
-    const draft = rebaseDraft(state.plan, kept);
+    const draft = rebaseDraft(state.plan, { ...kept, nextId: Math.min(kept.nextId, state.draft.nextId) });
     set({ found: null, moved: false, draft });
     persist(draft);
   };
@@ -341,8 +349,12 @@ export function createDraftController<P extends CachedServicePlan>(options: Draf
       persist(sending);
       const exchange = async (): Promise<SaveDraftResult | null> => {
         if (tabs) {
-          // Sent only while this tab still holds it.
+          // Sent only while this tab still holds it. The notice of a takeover can come after the lock does.
           await writes;
+          const record = await openCopy()
+            .then((copy) => copy.load(identity!, channelId))
+            .catch(() => null);
+          if (record?.holder && record.holder !== tabs.id && !state.moved && !state.found) give();
           if (state.moved || state.found) {
             set({ saving: false });
             return null;

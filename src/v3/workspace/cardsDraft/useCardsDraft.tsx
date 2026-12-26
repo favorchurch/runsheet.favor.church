@@ -396,6 +396,11 @@ export function useCardsDraft(options: CardsDraftOptions) {
   /** Runs `action` at once when nothing is unsaved, else asks first. */
   const ask = (action: () => void) => (on ? guard.ask(action) : action());
 
+  // A draft from another tab has its own rows: none of them is one this page has stored.
+  useEffect(() => {
+    if (moved || found !== null) made.current.clear();
+  }, [moved, found]);
+
   // Another tab took the draft: what edits it closes, and the person is told.
   useEffect(() => {
     setMovedNotice(moved);
