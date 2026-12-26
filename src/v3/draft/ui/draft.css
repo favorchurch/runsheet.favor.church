@@ -1,0 +1,258 @@
+/*
+ * Save and Cancel (issue 542): the Table's bar, the marks on cells and rows, and the small parts of the
+ * editor and the review list. Values come only from tokens.css.
+ */
+
+/* ---------- the bar ---------- */
+/* The bar's drawn height: its 44px buttons, 8px above and below, and the top rule (61px). The handoff's 56 and
+   48 cannot hold that, and the stamped pictures show 61. The bar and everything it lifts read this one value. */
+.v3 {
+  --v3-dbar-h: calc(var(--touch) + var(--s2) * 2 + var(--hair));
+}
+.v3 .v3-dbar {
+  container: v3-dbar / inline-size;
+  position: relative;
+  z-index: var(--z-bar);
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: var(--v3-dbar-h);
+  padding: var(--s2) var(--s3);
+  background: var(--surface);
+  border-top: 1px solid var(--rule-2);
+  box-shadow: 0 calc(var(--tc-gap) * -1) var(--s4) color-mix(in srgb, var(--ink) 10%, transparent);
+  color: var(--ink);
+  /* The bar keeps the fixed type steps at every Runsheet text size, as the service header does. */
+  --t-s: var(--tc-s);
+  --t-m: var(--tc-m);
+  --t-b: var(--tc-b);
+  font-size: var(--t-m);
+}
+.v3 .v3-dbar:is([data-tone='failed'], [data-tone='partly']) {
+  background: var(--bad-soft);
+  border-top-color: var(--bad);
+}
+.v3 .v3-dbar:is([data-tone='review'], [data-tone='offline']) {
+  background: var(--warn-soft);
+  border-top-color: var(--warn);
+}
+/* Nothing to save: only the empty live region stays, taking no room. */
+.v3 .v3-dbar[data-tone='none'] {
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  box-shadow: none;
+}
+.v3 .v3-dbar-msg {
+  position: relative;
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  white-space: nowrap;
+}
+.v3 .v3-dbar-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.v3 .v3-dbar-rest {
+  color: var(--muted);
+}
+.v3 .v3-dbar .v3-btn {
+  flex: none;
+}
+/* A bar under 480 wide: the second half is not drawn, and is still read out. */
+@container v3-dbar (max-width: 479px) {
+  .v3 .v3-dbar-rest {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+/* The narrowest phones: the words, Cancel and Try again still fit on one line. */
+@container v3-dbar (max-width: 379px) {
+  .v3 .v3-dbar {
+    gap: var(--s1);
+    padding-inline: var(--s2);
+  }
+  .v3 .v3-dbar .v3-btn {
+    padding: 0 var(--s2);
+  }
+}
+/* "Saving 128 changes" beside a busy button needs the same room on any phone. */
+@container v3-dbar (max-width: 419px) {
+  .v3 .v3-dbar[data-tone='saving'] :is(.v3-dbar-msg, .v3-btn) {
+    gap: var(--s1);
+  }
+  .v3 .v3-dbar[data-tone='saving'] .v3-btn {
+    padding: 0 var(--s2);
+  }
+}
+/* Under 900 the text and eye buttons, and any message, move up by the bar's height. */
+@media (max-width: 899px) {
+  .v3:has(.v3-dbar:not([data-tone='none'])) :is(.v3-ws-fab, .tc-float, .v3-toast) {
+    margin-bottom: var(--v3-dbar-h);
+  }
+}
+
+/* ---------- cells ---------- */
+.v3 :is(.v3-dm-changed, .v3-dm-review, .v3-dm-bad) {
+  position: relative;
+  /* over the grid's own cell grounds, which are more specific */
+  background: var(--accent-soft) !important;
+}
+/* the corner mark: a 10px triangle at the top right */
+.v3 :is(.v3-dm-changed, .v3-dm-review, .v3-dm-bad)::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: var(--fab-dot);
+  height: var(--fab-dot);
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  pointer-events: none;
+}
+.v3 .v3-dm-review {
+  background: var(--warn-soft) !important;
+}
+.v3 .v3-dm-review::after {
+  background: var(--warn);
+}
+.v3 .v3-dm-bad {
+  background: var(--bad-soft) !important;
+}
+.v3 .v3-dm-bad::after {
+  background: var(--bad);
+}
+.v3 .v3-dm-note {
+  display: block;
+  overflow: hidden;
+  padding: 0 var(--s3) var(--s1);
+  font-size: var(--t-badge);
+  font-weight: 700;
+  white-space: nowrap;
+  color: var(--bad);
+}
+.v3 .v3-dm-note-review {
+  color: var(--warn);
+}
+
+/* ---------- rows ---------- */
+.v3 :is(.v3-dm-new, .v3-dm-moved) > * {
+  background: var(--accent-soft) !important;
+}
+/* Edges and frames are drawn as ::before: the grid's own box-shadows (the scrolled Activity column, a search
+   hit) are more specific and would replace a box-shadow on the cell. */
+.v3 :is(.v3-dm-new, .v3-dm-moved, .v3-dm-deleted) > :first-child::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: var(--mark);
+  background: var(--accent);
+  pointer-events: none;
+}
+.v3 :where(.v3-dm-new, .v3-dm-moved, .v3-dm-deleted) > :where(:first-child) {
+  position: relative;
+}
+/* the frame of a cell to review or not saved, over a row's edge on the same cell */
+.v3 .v3-dm-review.v3-dm-review::before,
+.v3 .v3-dm-bad.v3-dm-bad::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: auto;
+  background: none;
+  box-shadow: inset 0 0 0 2px var(--warn);
+  pointer-events: none;
+}
+.v3 .v3-dm-bad.v3-dm-bad::before {
+  box-shadow: inset 0 0 0 2px var(--bad);
+}
+.v3 .v3-dm-deleted > * {
+  background: var(--sunk) !important;
+  color: var(--muted);
+  text-decoration: line-through;
+}
+.v3 .v3-dm-deleted :is(input, textarea) {
+  color: var(--muted);
+  text-decoration: line-through;
+}
+/* The draft activity in Cards. */
+.v3 .v3-dm-draft {
+  outline: 2px dashed var(--accent);
+  outline-offset: calc(var(--ring-offset) * -1);
+  border-radius: var(--s2);
+}
+.v3 .v3-dm-tag {
+  display: inline-block;
+  margin-left: var(--s2);
+  padding: 0 var(--tc-gap);
+  border: 1px solid var(--accent-text);
+  border-radius: var(--s1);
+  background: var(--surface);
+  color: var(--accent-text);
+  font-size: var(--t-badge);
+  font-weight: 400;
+  line-height: var(--s4);
+  white-space: nowrap;
+  vertical-align: 1px;
+}
+.v3 .v3-dm-tag b {
+  font-weight: 700;
+}
+.v3 .v3-dm-deleted .v3-dm-tag {
+  border-color: var(--muted);
+  color: var(--muted);
+}
+/* On a phone the row keeps room under the tag, so Restore's target stays inside its own cell: the next row's
+   sticky cell would cover what reached past it. */
+@media (max-width: 899px) {
+  .v3 .v3-dm-deleted .v3-dm-tag {
+    margin-bottom: var(--s4);
+  }
+}
+.v3 .v3-dm-restore {
+  position: relative;
+  z-index: 1;
+  color: var(--link);
+  text-decoration: underline;
+}
+/* a 44 by 44 target around the small word */
+.v3 .v3-dm-restore::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--touch));
+  height: var(--touch);
+  translate: -50% -50%;
+}
+
+/* ---------- editor, review list, toast ---------- */
+.v3 .v3-de-note {
+  padding: 0 var(--s4) var(--s2);
+}
+.v3 .v3-dr-card {
+  margin-top: var(--s3);
+  border: 1px solid var(--rule);
+  border-radius: var(--r1);
+  background: var(--surface);
+}
+.v3 .v3-dr-head {
+  padding: var(--s2) var(--s4);
+  border-bottom: 1px solid var(--rule);
+}
+.v3 .v3-dt-undo {
+  padding: 0 var(--s2);
+  color: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+}

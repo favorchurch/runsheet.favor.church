@@ -37,6 +37,7 @@ import { sectionReadFixtures } from '@/v3/sections/read/fixtures';
 import { sectionCompareFixtures } from '@/v3/sections/compare/fixtures';
 import { sectionTimelineFixtures } from '@/v3/sections/timeline/fixtures';
 import { leaveFixtures } from '@/v3/draft/leave/fixtures';
+import { draftUiFixtures } from '@/v3/draft/ui/fixtures';
 
 /**
  * Render id (SPEC section 9, e.g. "D16") -> fixture screen for /dev/v3/[render].
@@ -85,4 +86,5 @@ export const fixtureRegistry: Record<string, ComponentType> = {
   ...welcomeFixtures,
   ...sectionTimelineFixtures,
   ...leaveFixtures,
+  ...draftUiFixtures,
 };
