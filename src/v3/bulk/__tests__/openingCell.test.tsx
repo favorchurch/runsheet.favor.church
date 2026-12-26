@@ -7,8 +7,9 @@ import { Screen, world } from '@/v3/workspace/__fixtures__/cardsDraft';
 import { Harness, clearMedia, ok } from '../__fixtures__/harness';
 
 /*
- * Issue 542: a text cell is open before its editor has focus, and a key can come in between. After Tab out of
- * an open text cell that key reaches the page; on a cell opened from its selection, the cell.
+ * Issue 542: a text cell is open before its editor holds the focus, and a key can come in between. After Tab out
+ * of an open text cell that key reaches the page; on a cell opened from its selection, the cell. In WebKit the
+ * editor can take focus and lose it again before it holds; jsdom has no such path, so a focusin stands for it.
  */
 
 configure({ asyncUtilTimeout: 4000 });
@@ -61,7 +62,7 @@ afterEach(async () => {
   await act(() => new Promise((r) => setTimeout(r, 30)));
 });
 
-describe('keys before the editor has focus', () => {
+describe('keys before the editor holds the focus', () => {
   it('Escape closes the cell, drops what was typed there and keeps the cell before it', async () => {
     const save = jest.fn(ok);
     render(<Harness save={save} />);
@@ -81,7 +82,10 @@ describe('keys before the editor has focus', () => {
     expect(save.mock.calls.filter(([request]) => !request.value.includes('Kept.'))).toEqual([]);
   });
 
-  it('Escape on a cell opened by typing takes back what already went into the draft', async () => {
+  it.each([
+    ['before any focus', false],
+    ['after a focus that did not hold', true],
+  ])('Escape on a cell opened by typing takes back what already went into the draft, %s', async (_, focusedOnce) => {
     const w = world();
     render(<Screen world={w} />);
     fireEvent.click(screen.getByRole('button', { name: 'Table' }));
@@ -91,6 +95,7 @@ describe('keys before the editor has focus', () => {
     key(cell, 'Z');
     expect(cell).toHaveFocus();
     expect(document.querySelector('.v3-dbar-msg')).toHaveTextContent('1 change');
+    if (focusedOnce) fireEvent.focusIn(box('Main instrument, MC2'));
     key(cell, 'Escape');
     expect(openCells()).toEqual([]);
     await settle();
@@ -111,7 +116,7 @@ describe('keys before the editor has focus', () => {
     expect(openCells()).toEqual([next]);
   });
 
-  it('typing, Backspace and Shift+Enter go in, in order, once the editor has focus', async () => {
+  it('typing, Backspace and Shift+Enter go in, in order, at the editor\'s focus', async () => {
     render(<Harness />);
     await tabOn('MC1');
     key(document.body, 'q');
@@ -124,6 +129,52 @@ describe('keys before the editor has focus', () => {
     expect(openCells()).toEqual([cellOf(editor)]);
     // From here on the keys are the editor's own.
     expect(fireEvent.keyDown(editor, { key: 'a' })).toBe(true);
+  });
+
+  it('a letter after a focus that did not hold goes in once, at the next one', async () => {
+    render(<Harness />);
+    const before = box('Main instrument, MC1').textContent!;
+    await tabOn('MC1');
+    const editor = box('Main instrument, MC1');
+    key(document.body, 'q');
+    fireEvent.focusIn(editor);
+    expect(editor.textContent).toBe(before + 'q');
+    key(document.body, 'r');
+    await editorUp('Main instrument, MC1');
+    await waitFor(() => expect(editor.textContent).toBe(before + 'qr'));
+  });
+
+  it('a key from the editor ends it, one with Cmd held too', async () => {
+    render(<Harness />);
+    const next = await tabOn('MC1');
+    key(box('Main instrument, MC1'), 'k', { metaKey: true });
+    key(document.body, 'Escape');
+    expect(openCells()).toEqual([next]);
+  });
+
+  it('leaves the link field its keys', async () => {
+    render(<Harness />);
+    const cell = at('Detail, MC1');
+    act(() => cell.focus());
+    key(cell, 'F2');
+    await editorUp('Detail, MC1');
+    fireEvent.click(screen.getByRole('button', { name: 'Attach link' }));
+    const link = within(cell).getByRole('textbox', { name: 'Attach link' });
+    expect(fireEvent.keyDown(link, { key: 'q' })).toBe(true);
+    expect(fireEvent.keyDown(link, { key: 'Backspace' })).toBe(true);
+    expect(openCells()).toEqual([cell]);
+  });
+
+  it('types at once on the open cell once focus is put on the cell itself', async () => {
+    render(<Harness />);
+    const cell = at('Main instrument, MC1');
+    const before = box('Main instrument, MC1').textContent!;
+    act(() => cell.focus());
+    key(cell, 'F2');
+    const editor = await editorUp('Main instrument, MC1');
+    act(() => cell.focus());
+    key(cell, 'z');
+    await waitFor(() => expect(editor.textContent).toBe(before + 'z'));
   });
 
   it('Tab keeps what was typed in the cell it leaves', async () => {
