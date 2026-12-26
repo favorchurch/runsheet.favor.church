@@ -8,6 +8,7 @@ import type { SaveDraftInput, SaveDraftResult } from '@/lib/v3/plan/draft/types'
 import { useBulkGridContext } from '@/v3/bulk/context';
 import { EditorDraftContext } from '@/v3/editor/draftContext';
 import { stored } from '../__fixtures__/cardsDraft';
+import { detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { embedCellUrl } from '@/lib/richText';
 import { DURATION_FIELD_KEY, SONG_FIELD_KEY, TITLE_FIELD_KEY, type ServicePlan } from '@/lib/v3/plan/types';
 import { ACT, FIXTURE_SONGS, ROLE_OPTIONS, SERVICE_ROSTER_URL, fixtureActions, fixtureChanges, fixturePlan } from '../fixtures/data';
@@ -441,25 +442,38 @@ describe('planner controls', () => {
     expect(actions.restoreActivity).toHaveBeenCalledTimes(1);
   });
 
-  it('shows a new activity once when a reload already has it before Save answers', async () => {
+  it.each([
+    ['an added', 'New activity', 1, async () => void fireEvent.click(screen.getByRole('button', { name: 'Add activity' }))],
+    [
+      'a duplicated',
+      'MC1',
+      2,
+      async () => {
+        fireEvent.click(rowButton('MC1'));
+        fireEvent.click(within(await openActivityMenu('MC1')).getByRole('menuitem', { name: 'Duplicate' }));
+      },
+    ],
+  ])('shows %s activity once when a reload already has it before Save answers', async (_name, title, shown, trigger) => {
     const plan = fixturePlan({ canEdit: true });
     const { rerender, send, draft, actions } = setup({ plan, renderEditor: () => <SaveStub /> });
     let answer: () => void = () => undefined;
     send.mockImplementationOnce((input) => new Promise((resolve) => (answer = () => resolve(stored(input)))));
     const before = titles().length;
-    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await trigger();
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save the draft' }));
     });
-    // The fixture Save names its first new row 500.
-    const arrived = { ...plan.activities[0], id: 500, title: 'Arrived', titleText: 'Arrived' };
-    const reloaded = { ...plan, activities: [...plan.activities, arrived] };
+    // What the Save made, as a reload reads it: the fixture Save names its first new row 500.
+    const made = { ...plan.activities[0], id: 500, title, titleText: title };
+    const reloaded = { ...plan, activities: [...plan.activities, made] };
     rerender(<ServiceWorkspace {...HEADING} songs={FIXTURE_SONGS} offline={false} draft={draft} plan={reloaded} actions={actions} renderEditor={() => <SaveStub />} />);
     await act(async () => answer());
     await waitFor(() => expect(actions!.refresh).toHaveBeenCalled());
     expect(titles()).toHaveLength(before + 1);
-    expect(titles().filter((t) => t === 'Arrived')).toHaveLength(1);
+    expect(titles().filter((t) => t === title)).toHaveLength(shown);
+    expect(titles().filter((t) => t?.endsWith('Draft not saved'))).toEqual([]);
     expect(actions!.addActivity).not.toHaveBeenCalled();
+    expect(actions!.duplicateActivity).not.toHaveBeenCalled();
   });
 
   it('puts an undone activity back at its old position when the one before it is gone', async () => {
@@ -517,9 +531,12 @@ describe('planner controls', () => {
   it('populates fields on a new draft row before opening the editor', async () => {
     let capturedFields: Record<string, string> | undefined;
     let capturedNotes: { key: string; label: string; value: string }[] | undefined;
+    let read: (key: string) => string = () => 'no editor';
     const renderEditor = jest.fn((activity) => {
       capturedFields = activity.fields;
       capturedNotes = activity.teamNotes;
+      // As the editor reads a field it shows.
+      read = (key) => storedValue(activity, key, detailColumnKey(fixturePlan({ canEdit: true }).columns));
       return <p>Editing {activity.titleText}</p>;
     });
     const { plan } = setup({ renderEditor });
@@ -527,9 +544,10 @@ describe('planner controls', () => {
     await waitFor(() => expect(screen.getByRole('complementary', { name: 'Edit activity' })).toHaveTextContent('Editing New activity'));
     expect(capturedFields?.[TITLE_FIELD_KEY]).toBe('New activity');
     expect(capturedFields?.[DURATION_FIELD_KEY]).toBe('5');
-    expect(capturedFields?.[SONG_FIELD_KEY]).toBe('');
+    // A draft row holds what was filled; everything else reads as empty.
+    expect(read(SONG_FIELD_KEY)).toBe('');
     for (const col of plan.columns) {
-      expect(capturedFields?.[col.key]).toBe('');
+      expect(read(col.key)).toBe('');
     }
     // The editor builds its team notes from teamNotes, so a new row must carry every note column.
     expect(capturedNotes).toEqual([
