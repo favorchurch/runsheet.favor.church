@@ -103,6 +103,7 @@ const address = () => window.location.pathname + window.location.search;
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  window.scrollTo = jest.fn();
   saved.mockResolvedValue(true);
   window.history.pushState({}, '', '/services');
   window.history.pushState({}, '', '/services/1');
