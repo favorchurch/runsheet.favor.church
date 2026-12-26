@@ -63,7 +63,7 @@ test('browser Back asks', async ({ page, screens }) => {
   const services = await screens.open('/services');
   // A step taken in the app, so that there is a page of it to go Back to.
   await page.getByRole('button', { name: /^Compare with / }).first().click();
-  await page.getByRole('link', { name: /^Edit .* service$/ }).first().click();
+  await page.getByRole('link', { name: /^Edit 11\s?PM service$/ }).click();
   await expect.poll(() => new URL(page.url()).pathname).toBe(`/services/${services.other}`);
   await expect(flow(page)).toBeVisible();
   await draftInTable(page);
