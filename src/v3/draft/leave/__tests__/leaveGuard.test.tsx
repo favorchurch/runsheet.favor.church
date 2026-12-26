@@ -1,6 +1,7 @@
 /**
  * @jest-environment jsdom
  */
+/* eslint-disable @next/next/no-html-link-for-pages -- the guard is tested on plain anchors */
 import '@testing-library/jest-dom';
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
@@ -356,6 +357,8 @@ describe('staying, and more than one screen', () => {
       Object.defineProperty(window, 'scrollY', { configurable: true, value: y });
       window.dispatchEvent(new Event('scroll'));
     };
+    // Ends a hold an earlier test left running: its scrolls would not count.
+    window.dispatchEvent(new Event('keydown'));
     show();
     scrollTo(300);
     link('Roster');
