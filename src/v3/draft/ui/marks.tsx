@@ -24,8 +24,9 @@ export const ROW_MARK_CLASS: Record<RowMark, string> = {
 
 /** The words inside a marked cell: "Paolo saved 6 min", "Not saved", or "Changed" for a screen reader only. */
 export function CellNote(props: { mark: 'changed' | 'bad' } | { mark: 'review'; name: string; value: string }) {
-  if (props.mark === 'changed') return <span className="v3-vh">Changed</span>;
-  if (props.mark === 'bad') return <span className="v3-dm-note">Not saved</span>;
+  if (props.mark !== 'review') {
+    return props.mark === 'changed' ? <span className="v3-vh">Changed</span> : <span className="v3-dm-note">Not saved</span>;
+  }
   const first = props.name.trim().split(/\s+/)[0] || 'Someone';
   return (
     <span className="v3-dm-note v3-dm-note-review">
