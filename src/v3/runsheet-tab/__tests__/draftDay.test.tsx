@@ -85,6 +85,16 @@ it.each(['Cancel', 'Save', 'Discard'])('waits while a draft is open, and moves a
   }
   await act(() => jest.advanceTimersByTimeAsync(2_000));
   expect(newDay()).toHaveLength(1);
+  // A reload here would have moved the tab while the draft was still open.
+  expect(mockRefresh).not.toHaveBeenCalled();
+});
+
+it('reloads after a Save before midnight', async () => {
+  tab();
+  fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+  fireEvent.click(within(document.querySelector<HTMLElement>('.v3-ed')!).getByRole('button', { name: 'Save' }));
+  await act(() => jest.advanceTimersByTimeAsync(2_000));
+  expect(mockRefresh).toHaveBeenCalled();
 });
 
 it('gives both runsheet pages longer than a Save takes', () => {

@@ -126,6 +126,17 @@ function stay() {
   setPending(null);
 }
 
+/**
+ * The screen has nothing unsaved any more while its question is open: a Save that was on its way when the
+ * person asked to leave has answered. There is nothing left to ask, so they go on.
+ */
+export function nothingLeft(screen: LeaveScreen): void {
+  if (pending?.screen !== screen || pending.running || screen.dirty()) return;
+  const { action } = pending;
+  setPending(null);
+  askToLeave(action);
+}
+
 export function keepEditing(): void {
   // A discard on its way cannot be taken back, so there is nothing left to keep editing.
   if (pending && pending.running !== 'discard') stay();

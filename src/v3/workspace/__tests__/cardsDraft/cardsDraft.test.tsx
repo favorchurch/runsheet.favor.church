@@ -7,7 +7,7 @@ import { createFakeIndexedDb } from '@/v3/offline/__fixtures__/fakeIndexedDb';
 import { openDraftDevice } from '@/v3/draft/device/store';
 import { DURATION_INVALID, TITLE_REQUIRED } from '@/v3/sync/values';
 import { ACT } from '../../fixtures/data';
-import { bar, editor, expand, field, openEditorOn, PERSON, press, rowMenu, rowOf, Screen, stored, titles, type, world, flow } from './harness';
+import { bar, editor, expand, field, flow, openEditorOn, PERSON, press, rowMenu, rowOf, Screen, stored, titles, type, world } from '../../__fixtures__/cardsDraft';
 
 jest.mock('@/v3/editor/styles', () => ({}));
 jest.mock('@/v3/draft/ui/styles', () => ({}));
@@ -234,6 +234,127 @@ describe('the editor over a stored activity', () => {
   });
 });
 
+describe('what happens around a Save and a Discard', () => {
+  it('lets the person go on once a Save they tried to leave has answered', async () => {
+    const w = world();
+    let answer = () => undefined as void;
+    w.send.mockImplementation((input) => new Promise((resolve) => (answer = () => resolve(stored(input)))));
+    render(<Screen world={w} />);
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    press('Save');
+    press('Close editor');
+    expect(question('MC2')).not.toBeNull();
+    await act(async () => answer());
+    await closed();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(w.requests()).toBe(1);
+  });
+
+  it('copies what was just saved when Duplicate asked first', async () => {
+    const w = world();
+    render(<Screen world={w} />);
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    rowMenu('MC2', 'Duplicate');
+    fireEvent.click(within(question('MC2')!).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(within(editor()!).getByRole('heading', { name: 'New activity' })).toBeInTheDocument());
+    expect(field('Title')).toHaveValue('MC2 and offering');
+  });
+
+  it('keeps an added row in its place when the draft row above it is discarded', async () => {
+    const w = world();
+    render(<Screen world={w} />);
+    expand('MC2');
+    fireEvent.click(within(rowOf('MC2')).getByRole('button', { name: 'Add below' }));
+    type('Title', 'Baby dedication');
+    rowMenu('Just A Minute', 'Add above');
+    fireEvent.click(within(question('Baby dedication')!).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(field('Title')).toHaveValue('New activity'));
+    const all = titles();
+    const at = all.findIndex((text) => text?.endsWith('Draft not saved'));
+    expect([all[at - 1], all[at + 1]]).toEqual(['MC2', 'Just A Minute']);
+  });
+
+  it('brings discarded moves back with Save and Cancel', async () => {
+    const w = world();
+    render(<Screen world={w} />);
+    rowMenu('MC2', 'Move up');
+    // The first Escape lets go of the row, the second leaves reordering.
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    fireEvent.click(within(screen.getByRole('dialog', { name: 'Save 1 change?' })).getByRole('button', { name: 'Discard' }));
+    fireEvent.click(document.querySelector('.v3-dt-undo')!);
+    await waitFor(() => expect(within(bar()).getByRole('button', { name: 'Save' })).toBeEnabled());
+    expect(screen.getByText('1 not saved')).toBeInTheDocument();
+    expect(w.requests()).toBe(0);
+  });
+
+  it('takes the changes of a deleted activity with it', async () => {
+    const w = world();
+    render(<Screen world={w} />);
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    rowMenu('MC2', 'Delete');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete activity' }));
+    await waitFor(() => expect(screen.queryByText('1 not saved')).toBeNull());
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Table' }));
+    expect(screen.queryByRole('dialog', { name: /^Save / })).toBeNull();
+    expect(w.send).not.toHaveBeenCalled();
+  });
+
+  it('asks in Review about a row moved two ways, with nothing picked and Save off until it is', async () => {
+    const w = world();
+    w.send.mockResolvedValueOnce({
+      status: 'review',
+      items: [],
+      conflicts: [
+        {
+          target: { kind: 'move', itemId: ACT.mc2 },
+          itemId: ACT.mc2,
+          kind: 'moved',
+          yoursAfterItemId: ACT.mc1,
+          theirsAfterItemId: ACT.sermon,
+          by: { personId: 2, displayName: 'Paolo Reyes', changedAt: '2026-12-13T01:44:00.000Z' },
+        },
+      ],
+      newIds: {},
+      changes: [],
+      history: { recorded: false, reason: 'unchanged' },
+    });
+    render(<Screen world={w} />);
+    rowMenu('MC2', 'Move up');
+    fireEvent.click(within(bar()).getByRole('button', { name: 'Save' }));
+    const review = await screen.findByRole('dialog', { name: '1 change to review' });
+    expect(within(review).getAllByRole('radio', { checked: false })).toHaveLength(2);
+    const save = within(review).getByRole('button', { name: 'Save 1 change' });
+    expect(save).toBeDisabled();
+    fireEvent.click(within(review).getByRole('radio', { name: /Your order/ }));
+    fireEvent.click(save);
+    await waitFor(() => expect(w.send).toHaveBeenCalledTimes(2));
+    const [again] = w.send.mock.calls[1];
+    expect(again.moves).toEqual([expect.objectContaining({ itemId: ACT.mc2, afterItemId: ACT.mc1 })]);
+    // Sent against their order, so the server does not ask again.
+    expect(again.baseOrder.indexOf(ACT.mc2)).toBe(again.baseOrder.indexOf(ACT.sermon) + 1);
+  });
+
+  it('drops a kept draft on Discard', async () => {
+    const device = await openDraftDevice(createFakeIndexedDb());
+    const w = world({ identity: true, device });
+    const first = render(<Screen world={w} />);
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    await waitFor(async () => expect(await device.load(PERSON, w.plan.channelId)).not.toBeNull());
+    first.unmount();
+    render(<Screen world={w} />);
+    await waitFor(() => expect(found()).not.toBeNull());
+    fireEvent.click(within(found()!).getByRole('button', { name: 'Discard' }));
+    await waitFor(async () => expect(await device.load(PERSON, w.plan.channelId)).toBeNull());
+    expect(w.requests()).toBe(0);
+  });
+});
+
 describe('a duration of 4:30 stays to the second', () => {
   const open = () => {
     const w = world();
@@ -428,21 +549,39 @@ describe('what is stored at once, and who sees a draft', () => {
     expect(screen.queryByRole('table', { name: 'Table grid' })).toBeNull();
   });
 
-  it('gives a viewer no Save, no marks and no draft', () => {
-    const w = world({ canEdit: false });
+  it('gives a viewer no Save, no marks and no draft, also with one kept on the device', async () => {
+    const device = await openDraftDevice(createFakeIndexedDb());
+    const planner = world({ identity: true, device });
+    const first = render(<Screen world={planner} />);
+    await act(() => new Promise((r) => setTimeout(r, 30)));
+    openEditorOn('MC2');
+    type('Title', 'MC2 and offering');
+    await waitFor(async () => expect(await device.load(PERSON, planner.plan.channelId)).not.toBeNull());
+    first.unmount();
+    const w = world({ canEdit: false, identity: true, device });
     render(<Screen world={w} />);
+    await act(() => new Promise((r) => setTimeout(r, 60)));
+    expect(found()).toBeNull();
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Add activity' })).toBeNull();
     expect(document.querySelector('[class*="v3-dm-"]')).toBeNull();
   });
 
-  it('changes nothing while the switch is off', async () => {
+  it('changes nothing while the switch is off: typing, adding and moving are stored as before', async () => {
     const w = world();
     render(<Screen world={w} on={false} />);
     openEditorOn('MC2');
     expect(within(editor()!).getByText('Changes save as you type.')).toBeInTheDocument();
-    expect(within(editor()!).getByRole('button', { name: 'Done' })).toBeInTheDocument();
     expect(within(editor()!).queryByText('For seconds, type 4:30.')).toBeNull();
+    type('Title', 'MC2 and offering');
+    await waitFor(() => expect(w.fieldSave).toHaveBeenCalled());
+    press('Done');
+    await closed();
+    rowMenu('Sermon', 'Move up');
+    await waitFor(() => expect(w.actions.moveActivity).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add activity' })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: 'Add activity' }));
+    await waitFor(() => expect(w.actions.addActivity).toHaveBeenCalled());
     expect(w.send).not.toHaveBeenCalled();
   });
 });

@@ -41,6 +41,12 @@ const SERVICES = { services: { searchPeople: async () => [], searchSongs: async 
 
 const NO_HISTORY = { recorded: false, reason: 'unchanged' } as const;
 
+/** Every write a scene has asked for, for the browser tests to read: no request leaves a fixture. */
+function record(what: string) {
+  const page = window as unknown as { __writes?: string[] };
+  (page.__writes ??= []).push(what);
+}
+
 /** What a Save of the scene answers. */
 function answer(scene: CardsScene, input: SaveDraftInput): Promise<SaveDraftResult> {
   const fields = input.fields.map((change) => ({ kind: 'field' as const, itemId: change.itemId, field: change.field }));
@@ -166,7 +172,7 @@ export function CardsSceneScreen({ scene }: { scene: CardsScene }) {
     () => ({
       identity: scene === 'found' ? PERSON : null,
       device: scene === 'found' ? keptDevice() : undefined,
-      send: (input) => answer(scene, input),
+      send: (input) => (record('draft'), answer(scene, input)),
       onReady: (screen) => begin(scene, screen),
     }),
     [scene],
@@ -179,6 +185,7 @@ export function CardsSceneScreen({ scene }: { scene: CardsScene }) {
           role={scene === 'readonly' ? 'volunteer' : 'planner'}
           editing={scene !== 'readonly'}
           draft={draft}
+          onWrite={record}
         />
       </EditingFixtureContext.Provider>
     </SaveCancelProvider>

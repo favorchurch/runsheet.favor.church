@@ -26,7 +26,7 @@ import type { EditorDraft } from '@/v3/editor/draftContext';
 import { displayValue, fieldLabel } from '@/v3/offline/draft';
 import type { OfflineIdentity } from '@/v3/offline/types';
 import { sameFor, type CellSync } from '@/v3/sync/fieldCells';
-import { fieldKey } from '@/v3/sync/fieldSync';
+import { fieldKey, type FieldEntry } from '@/v3/sync/fieldSync';
 import { applyLocalEdits, detailColumnKey, storedValue } from '@/v3/sync/overlay';
 import { SyncChip, type DraftChipState } from '@/v3/sync/SyncChip';
 import { retime } from '../model';
@@ -81,6 +81,7 @@ export interface CardsDraftOptions {
   onStored: (before: RunsheetDraft, result: StoredResult) => void;
   reorder: MutableRefObject<ReorderHandle | null>;
   openTable: () => void;
+  openCards: () => void;
 }
 
 interface Discarded {
@@ -140,24 +141,15 @@ export function useCardsDraft(options: CardsDraftOptions) {
   useEffect(() => {
     if (!on || !fieldSync) return;
     const confirm = () => {
-      const snapshot = fieldSync.getSnapshot();
       const held = controller.getSnapshot().plan;
-      const stored = new Map([...snapshot.entries].filter(([, entry]) => entry.state === 'saved'));
-      if (stored.size === 0) return;
-      const shown = applyLocalEdits(held.activities, { ...snapshot, entries: stored }, held);
-      const byId = new Map(shown.map((row) => [row.id, row]));
-      let changed = false;
-      const activities = held.activities.map((row) => {
-        const next = byId.get(row.id)!;
-        const fields = { ...row.fields };
-        for (const entry of stored.values()) {
-          if (entry.itemId !== row.id || storedValue(row, entry.field, detailColumnKey(held.columns)) !== entry.loaded || entry.value === entry.loaded) continue;
-          fields[entry.field] = entry.value;
-          changed = true;
-        }
-        return { ...next, fields };
-      });
-      if (changed) controller.confirm(activities);
+      const byId = new Map(held.activities.map((row) => [row.id, row]));
+      confirmValues(
+        [...fieldSync.getSnapshot().entries.values()].filter((entry) => {
+          const row = byId.get(entry.itemId);
+          // Only while the plan still holds what the value was typed over: a later read of the plan wins.
+          return entry.state === 'saved' && row !== undefined && storedValue(row, entry.field, detailColumnKey(held.columns)) === entry.loaded;
+        }),
+      );
     };
     confirm();
     return fieldSync.subscribe(confirm);
@@ -225,6 +217,8 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (!result || result.status === 'failed') return false;
     setLast(result);
     if (result.status === 'review') {
+      // What the answer says they saved is what the plan holds now, so a pick settles it without a reload.
+      takeTheirs(result.conflicts);
       if (needsReview(result.conflicts)) setReviewOpen(true);
       return false;
     }
@@ -236,6 +230,53 @@ export function useCardsDraft(options: CardsDraftOptions) {
     if (reorder?.active) reorder.finish(true, true);
     return true;
   };
+
+  /** Lays values the server is known to hold onto the draft's plan. */
+  function confirmValues(values: ReadonlyArray<{ itemId: number; field: string; value: string }>) {
+    if (values.length === 0) return;
+    const held = controller.getSnapshot().plan;
+    const byId = new Map(held.activities.map((row) => [row.id, row]));
+    const entries = new Map<string, FieldEntry>();
+    for (const { itemId, field, value } of values) {
+      const row = byId.get(itemId);
+      if (!row || storedValue(row, field, detailColumnKey(held.columns)) === value) continue;
+      const key = fieldKey(itemId, field);
+      entries.set(key, { key, itemId, field, value, base: value, loaded: '', state: 'local' });
+    }
+    if (entries.size === 0) return;
+    const shown = applyLocalEdits(held.activities, { entries, lastSavedAt: null, online: true }, held);
+    controller.confirm(
+      shown.map((row) => {
+        const fields = { ...row.fields };
+        for (const entry of entries.values()) if (entry.itemId === row.id) fields[entry.field] = entry.value;
+        return { ...row, fields };
+      }),
+    );
+  }
+
+  /** What a review says others saved, laid onto the draft's plan: values, places and deleted rows. */
+  function takeTheirs(conflicts: readonly DraftConflict[]) {
+    confirmValues(
+      conflicts.flatMap(({ itemId, ...conflict }) =>
+        conflict.kind === 'value'
+          ? [{ itemId, field: conflict.field, value: conflict.theirs }]
+          : conflict.kind === 'changed'
+            ? conflict.changes.map((change) => ({ itemId, field: change.field, value: change.theirs }))
+            : [],
+      ),
+    );
+    const held = controller.getSnapshot().plan;
+    let activities = held.activities;
+    for (const conflict of conflicts) {
+      const row = activities.find((one) => one.id === conflict.itemId);
+      if (!row || (conflict.kind !== 'moved' && conflict.kind !== 'deleted')) continue;
+      activities = activities.filter((one) => one !== row);
+      if (conflict.kind === 'deleted') continue;
+      const at = conflict.theirsAfterItemId === null ? 0 : activities.findIndex((one) => one.id === conflict.theirsAfterItemId) + 1;
+      activities = [...activities.slice(0, at), row, ...activities.slice(at)];
+    }
+    if (activities !== held.activities) controller.confirm(retime(activities, held.serviceStartMinutes));
+  }
 
   const offerUndo = (dropped: number, title: string | undefined, undo: () => void) => {
     const { past } = controller.getSnapshot().draft;
@@ -270,11 +311,26 @@ export function useCardsDraft(options: CardsDraftOptions) {
     const title = id === null ? undefined : titleOf(id);
     if (dropped === 0 || !controller.drop()) return;
     const reorder = latest.current.reorder.current;
+    const reordering = Boolean(reorder?.active);
     if (reorder?.active) reorder.finish(false, false);
     offerUndo(dropped, title, () => {
-      if (controller.undo() && id !== null) setEditingId(id);
+      if (!controller.undo()) return;
+      if (!reordering && id === null) return;
+      // The editor and the reorder bar are the Cards view's: the changes are never left without Save and Cancel.
+      afterCards.current = () => (reordering ? latest.current.reorder.current?.start() : setEditingId(id));
+      if (latest.current.view === 'table') latest.current.openCards();
+      else runAfterCards();
     });
   };
+  const afterCards = useRef<(() => void) | null>(null);
+  function runAfterCards() {
+    const action = afterCards.current;
+    afterCards.current = null;
+    action?.();
+  }
+  useEffect(() => {
+    if (view === 'cards') runAfterCards();
+  });
 
   const guard = useLeaveGuard({
     dirty,
@@ -507,10 +563,14 @@ export function useCardsDraft(options: CardsDraftOptions) {
     ask,
     resolve,
     openEditor,
-    /** A new row directly under `after` (null: the top). Its draft id, or null when it was not added. */
-    addRow(after: number | null, values: Record<string, string>): number | null {
-      const id = controller.getSnapshot().draft.nextId;
-      return controller.apply({ kind: 'add', after: after === null ? null : resolve(after), values }) ? id : null;
+    /**
+     * A new row directly under the first of `above` that is still there, nearest first (none: the top): the rows
+     * above its place when it was asked for. Its draft id, or null when it was not added.
+     */
+    addRow(above: readonly number[], values: Record<string, string>): number | null {
+      const { draft: now } = controller.getSnapshot();
+      const after = above.map(resolve).find((id) => (id < 0 ? Object.hasOwn(now.edits.added, id) : latest.current.rows.some((row) => row.id === id)));
+      return controller.apply({ kind: 'add', after: after ?? null, values }) ? now.nextId : null;
     },
     move: (id: number, after: number | null) => controller.apply({ kind: 'move', id, after }),
     /** A row deleted at once takes its changes with it. */

@@ -6,10 +6,10 @@ import type { DraftDevice } from '@/v3/draft/device/store';
 import { SaveCancelProvider } from '@/v3/draft/switch';
 import { useActivityEditing } from '@/v3/editor/useActivityEditing';
 import type { FieldSaveRequest } from '@/v3/sync/fieldSync';
-import type { DraftHost } from '../../cardsDraft/useCardsDraft';
-import { FIXTURE_SONGS, fixtureActions, fixturePlan } from '../../fixtures/data';
-import { ServiceWorkspace, type ServiceWorkspaceProps } from '../../ServiceWorkspace';
-import type { WorkspaceActions } from '../../types';
+import type { DraftHost } from '../cardsDraft/useCardsDraft';
+import { FIXTURE_SONGS, fixtureActions, fixturePlan } from '../fixtures/data';
+import { ServiceWorkspace, type ServiceWorkspaceProps } from '../ServiceWorkspace';
+import type { WorkspaceActions } from '../types';
 
 /* Runsheet 542: the workspace with the switch on, over made-up rows, with every write recorded. */
 

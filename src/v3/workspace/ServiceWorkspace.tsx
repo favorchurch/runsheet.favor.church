@@ -649,6 +649,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const reorderHandle = useRef<ReorderHandle | null>(null);
   const storedRef = useRef<(before: RunsheetDraft, result: StoredResult) => void>(() => undefined);
   const openTableRef = useRef<() => void>(() => undefined);
+  const openCardsRef = useRef<() => void>(() => undefined);
   const draft = useCardsDraft({
     host: props.draft,
     plan,
@@ -664,6 +665,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     onStored: (before, result) => storedRef.current(before, result),
     reorder: reorderHandle,
     openTable: () => openTableRef.current(),
+    openCards: () => openCardsRef.current(),
   });
   const draftRows = draft.rows;
   const { onDraftChange } = props;
@@ -970,6 +972,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     props.onLayoutChange?.(next);
   };
   openTableRef.current = () => showLayout('bulk');
+  openCardsRef.current = () => showLayout('timeline');
   const changeLayout = (next: WorkspaceLayout) => {
     if (!draft.on) return showLayout(next);
     draft.ask(() => {
@@ -1113,16 +1116,29 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   const label = (activity: PlanActivity) => activity.titleText || 'Untitled activity';
 
   /** With a draft, a new activity is a row of the draft, open in the editor: nothing is sent until Save. */
-  const addDraft = (afterItemId: number | null, values: Record<string, string>) =>
+  const addDraft = (afterItemId: number | null, values: () => Record<string, string>) => {
+    // The rows down to its place, nearest first: a Discard on the way takes a new row out of them.
+    const at = draftRows.findIndex((row) => row.id === afterItemId);
+    const above = draftRows.slice(0, at + 1).map((row) => row.id).reverse();
     draft.ask(() => {
-      const id = draft.addRow(afterItemId, values);
+      const id = draft.addRow(above, values());
       if (id !== null) setEditingId(id);
     });
+  };
+
+  /** A row's values as they read now, for its copy. */
+  const copyValues = (itemId: number): Record<string, string> => {
+    const row = rowsRef.current.find((one) => one.id === itemId);
+    if (!row) return {};
+    const source = { snapshot: cells.current.fieldSync?.getSnapshot() ?? NO_EDITS, columns: plan.columns, songs: cells.current.songs };
+    const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((column) => column.key), ...(row.section ? [SECTION_FIELD_KEY] : [])];
+    return Object.fromEntries(keys.map((key) => [key, cellValue(row, key, source)]));
+  };
 
   const addAfter = async (afterItemId: number | null) => {
     // The Table's own draft is not this one: there the add stays as it was.
     if (draft.on && !bulkRef.current) {
-      return addDraft(afterItemId, { [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) });
+      return addDraft(afterItemId, () => ({ [TITLE_FIELD_KEY]: titleToStored(NEW_ACTIVITY_TITLE), [DURATION_FIELD_KEY]: String(NEW_ACTIVITY_MINUTES) }));
     }
     const result = await write(
       () => actions!.addActivity({ afterItemId, title: NEW_ACTIVITY_TITLE, durationMinutes: NEW_ACTIVITY_MINUTES }),
@@ -1345,11 +1361,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
   };
 
   const duplicate = async (activity: PlanActivity) => {
-    if (draft.on && !bulkRef.current) {
-      const source = { snapshot: cells.current.fieldSync?.getSnapshot() ?? NO_EDITS, columns: plan.columns, songs };
-      const keys = [TITLE_FIELD_KEY, DURATION_FIELD_KEY, SONG_FIELD_KEY, ...plan.columns.map((column) => column.key), ...(activity.section ? [SECTION_FIELD_KEY] : [])];
-      return addDraft(activity.id, Object.fromEntries(keys.map((key) => [key, cellValue(activity, key, source)])));
-    }
+    if (draft.on && !bulkRef.current) return addDraft(activity.id, () => copyValues(activity.id));
     const result = await write(
       () => actions!.duplicateActivity({ itemId: activity.id }),
       `Could not duplicate "${label(activity)}".`,

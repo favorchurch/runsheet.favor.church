@@ -2,7 +2,10 @@ import fs from 'fs';
 import path from 'path';
 import { expect, test, type Page } from 'playwright/test';
 
-/** Issue 542: the Cards scenes in a browser. Every request is recorded: nothing here may write. */
+/**
+ * Issue 542: the Cards scenes in a browser. A fixture sends no request, so each scene also lists the writes it
+ * asked for (window.__writes). Both are recorded: a scene that does not press Save may have neither.
+ */
 
 const SIZES = { 390: 844, 820: 1180, 1440: 900 } as const;
 type Width = keyof typeof SIZES;
@@ -24,9 +27,18 @@ const SCENES: Record<string, (page: Page) => Promise<void>> = {
   'c-found': (page) => expect(page.getByRole('dialog', { name: 'Pick up your unsaved changes?' })).toBeVisible(),
   'c-live': (page) => expect(page.locator('.v3-ed').getByText('Not saved yet.')).toBeVisible(),
   'c-cancelled': (page) => expect(page.locator('.v3-toast')).toContainText('Changes to MC2 discarded'),
-  'c-reorder': (page) => expect(page.locator('.v3-wsbar[data-state="reorder"]')).toContainText('Reordering'),
+  'c-reorder': async (page) => {
+    // The end of the scene: both rows moved, and MC2 selected.
+    await expect(page.locator('.v3-ws-list [aria-pressed="true"]')).toContainText('MC2');
+    await expect(page.locator('.v3-sync')).toContainText('not saved');
+  },
   'c-readonly': (page) => expect(page.locator('.v3-ws-list > li.v3-ws-item').first()).toBeVisible(),
 };
+
+/** The scenes that press Save once: the only write they may ask for. */
+const PRESSES_SAVE = ['c-saving', 'c-saved', 'c-failed', 'c-partly', 'c-conflict'];
+
+const asked = (page: Page) => page.evaluate(() => (window as unknown as { __writes?: string[] }).__writes ?? []);
 
 /** Every request that is not a read, from the moment the page opens. */
 function recordWrites(page: Page): string[] {
@@ -71,6 +83,7 @@ for (const width of WIDTHS) {
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
         expect(errors).toEqual([]);
         expect(writes).toEqual([]);
+        expect(await asked(page)).toEqual(PRESSES_SAVE.includes(scene) ? ['draft'] : []);
       });
     }
   });
@@ -83,6 +96,8 @@ test('B1: "Reordering" is not cut off at 390, and the chip says the moves are no
   const box = (await word.boundingBox())!;
   const next = (await page.locator('.v3-wsbar[data-state="reorder"] .v3-wsbar-ic').first().boundingBox())!;
   expect(box.x + box.width).toBeLessThanOrEqual(next.x);
+  const save = (await page.locator('.v3-wsbar[data-state="reorder"]').getByRole('button', { name: 'Save' }).boundingBox())!;
+  expect(save.x + save.width).toBeLessThanOrEqual(390);
   await expect(page.locator('.v3-sync')).toContainText('not saved');
 });
 
@@ -102,6 +117,7 @@ test('typing, hiding, waiting and leaving send nothing', async ({ page }) => {
   await page.getByRole('dialog', { name: 'Save changes to MC2?' }).getByRole('button', { name: 'Discard' }).click();
   await expect(page.locator('.v3-ed')).toHaveCount(0);
   expect(writes).toEqual([]);
+  expect(await asked(page)).toEqual([]);
 });
 
 test('Back asks first, and Keep editing leaves every letter', async ({ page }) => {
