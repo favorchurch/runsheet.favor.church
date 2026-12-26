@@ -9,8 +9,8 @@ import { Dot, Tag } from './Status';
 export type RowSyncState = 'saving' | 'local' | 'notSaved';
 
 const ROW_SYNC: Record<RowSyncState, { label: string; tone: 'quiet' | 'warn' | 'bad' }> = {
-  saving: { label: 'Saving', tone: 'quiet' },
-  local: { label: 'Saved on this device, not synced', tone: 'warn' },
+  saving: { label: 'Changed', tone: 'quiet' },
+  local: { label: 'Changed', tone: 'warn' },
   notSaved: { label: 'Not saved', tone: 'bad' },
 };
 
@@ -39,7 +39,7 @@ export interface ActivityRowProps {
 }
 
 /**
- * Activity row (SPEC section 7): hover sunk, ring on the row, "Saving" and "Not saved" marks,
+ * Activity row (SPEC section 7): hover sunk, ring on the row, "Changed" and "Not saved" marks,
  * expanded state turns the chevron. The header is one button with aria-expanded.
  */
 export const ActivityRow = forwardRef<HTMLButtonElement, ActivityRowProps>(function ActivityRow(

@@ -67,6 +67,8 @@ export interface DraftScreen {
 /** The parts of the reorder state the draft ends or starts. */
 export interface ReorderHandle {
   active: boolean;
+  /** The state holds moves of its own. */
+  canUndo: boolean;
   start: (select?: number) => void;
   moveBy: (id: number, delta: -1 | 1) => void;
   finish: (announce?: boolean, saved?: boolean) => void;

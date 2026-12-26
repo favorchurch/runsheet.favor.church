@@ -424,7 +424,7 @@ export function summarize(snapshot: FieldSyncSnapshot): SyncSummary {
 
 export type FieldMark = 'saving' | 'local' | 'notSaved' | null;
 
-/** What a field label shows (SPEC sync table: "Saving", "On this device only", "Not saved"). */
+/** What a field label shows: a value not stored yet reads "Changed", one Rock did not take "Not saved". */
 export function fieldMark(entry: FieldEntry | undefined): FieldMark {
   if (!entry) return null;
   switch (entry.state) {

@@ -11,7 +11,7 @@ import { SECTION_FIELD_KEY } from '@/lib/v3/plan/sections';
 import { DURATION_FIELD_KEY, TITLE_FIELD_KEY } from '@/lib/v3/plan/types';
 import { DURATION_HINT } from '@/v3/bulk/cells';
 import { TITLE_REQUIRED } from '@/v3/sync/values';
-import { bar as workspaceBar, rowMenu, Screen, stored, world, type World } from '../__fixtures__/cardsDraft';
+import { bar as workspaceBar, rowMenu, Screen, stored, titles, world, type World } from '../__fixtures__/cardsDraft';
 import { ACT } from '../fixtures/data';
 
 jest.mock('@/v3/editor/styles', () => ({}));
@@ -741,17 +741,145 @@ describe('beside the draft', () => {
   });
 });
 
-describe('moves saved from the Table', () => {
-  // A Save's answer lists no move (the same as before Save and Cancel was turned on), so the history gets no step.
-  it('are not in Undo after the Save', async () => {
+describe('rows taken out and moved by a Save from the Table', () => {
+  type Stored = Extract<SaveDraftResult, { items: unknown }>;
+  /** Stored, with the removed rows listed as the server lists them. */
+  const removing =
+    (w: World) =>
+    async (input: SaveDraftInput): Promise<SaveDraftResult> => ({
+      ...(stored(input) as Stored),
+      changes: input.deletes.map(({ itemId }) => {
+        const position = input.baseOrder.indexOf(itemId);
+        const row = w.plan.activities.find((one) => one.id === itemId)!;
+        const restore = { title: row.title, durationMinutes: row.durationMinutes, songItemId: row.songItemId, attributeValues: {}, afterItemId: position > 0 ? input.baseOrder[position - 1]! : null, position };
+        return { kind: 'deleted' as const, itemId, title: row.titleText, restore };
+      }),
+    });
+  const tableUndo = () => within(screen.getByRole('group', { name: 'Table tools' })).getByRole('button', { name: 'Undo' });
+  const cardsUndo = () => within(screen.getByRole('group', { name: 'Undo and redo' })).getByRole('button', { name: 'Undo' });
+  const press = async (button: HTMLElement) => {
+    await act(async () => void fireEvent.click(button));
+    await tick();
+  };
+  const toCards = () => fireEvent.click(screen.getByRole('button', { name: 'Cards' }));
+
+  it('a saved removal comes back in the draft with all its values, and nothing is sent', async () => {
+    const w = world();
+    w.send.mockImplementationOnce(removing(w));
+    show(w);
+    const before = names();
+    deleteRow('MC2');
+    await save();
+    await waitFor(() => expect(names()).not.toContain('MC2'));
+    await press(tableUndo());
+    await waitFor(() => expect(names()).toEqual(before));
+    expect(rowNamed('MC2')).toHaveClass('v3-dm-new');
+    expect(w.requests()).toBe(1);
+    await save();
+    const [row] = sent(w).newRows;
+    expect(row).toMatchObject({ afterItemId: ACT.slowSongs, durationMinutes: 5 });
+    expect(row!.title).toContain('MC2');
+    expect(row!.attributeValues).toMatchObject({
+      MAININSTRUMENT: 'Keys pad continues',
+      'LED WALL': 'Giving slide, then Next Steps slide',
+      OVERLAYBROADCAST: 'Giving QR lower third',
+      LIGHTING: 'House to 50%',
+      AUDIO: 'Handheld 2, pad under',
+    });
+    expect(Object.values(row!.attributeValues!).join()).toContain('Grow Class starts 10 January');
+  });
+
+  it('Undo in Cards of a removal saved from the Table makes the activity once', async () => {
+    const w = world();
+    w.send.mockImplementationOnce(removing(w));
+    show(w);
+    deleteRow('MC2');
+    await save();
+    toCards();
+    const undo = cardsUndo();
+    await act(async () => {
+      fireEvent.click(undo);
+      fireEvent.click(undo);
+    });
+    await waitFor(() => expect(titles()).toContain('MC2'));
+    await tick();
+    expect(w.actions.restoreActivity).toHaveBeenCalledTimes(1);
+    expect(titles().filter((title) => title === 'MC2')).toHaveLength(1);
+    expect(cardsUndo()).toBeDisabled();
+  });
+
+  it('a saved move goes back in the draft, and nothing is sent', async () => {
     const w = world();
     show(w);
+    const before = names();
     menu('MC2', 'Move up');
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled();
     await save();
     expect(sent(w).moves).toHaveLength(1);
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+    const moved = names();
+    expect(moved).not.toEqual(before);
+    await press(tableUndo());
+    await waitFor(() => expect(names()).toEqual(before));
+    expect(barText()).toBe('1 change not saved');
     expect(w.requests()).toBe(1);
+  });
+
+  it('several moves in one Save go back to the exact old order', async () => {
+    const w = world();
+    // The made-up actions keep their own order, which a Save does not reach: they answer for any move.
+    jest.mocked(w.actions.moveActivity).mockImplementation(async ({ itemId }) => ({ status: 'saved', itemId, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Screen world={w} />);
+    const before = titles();
+    fireEvent.click(screen.getByRole('button', { name: 'Table' }));
+    for (const [name, way] of [['MC2', 'Move up'], ['MC2', 'Move up'], ['All-In Huddle', 'Move down'], ['All-In Huddle', 'Move down'], ['Sermon', 'Move up'], ['Sermon', 'Move up'], ['Sermon', 'Move up']]) {
+      menu(name!, way!);
+    }
+    await save();
+    expect(sent(w).moves.length).toBeGreaterThan(1);
+    toCards();
+    expect(titles()).not.toEqual(before);
+    for (let presses = 0; presses < 10 && !cardsUndo().hasAttribute('disabled'); presses++) await press(cardsUndo());
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(w.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('a move saved from the reordering state of Cards is in Undo once', async () => {
+    const w = world();
+    jest.mocked(w.actions.moveActivity).mockImplementation(async ({ itemId }) => ({ status: 'saved', itemId, history: { recorded: false, reason: 'unchanged' } }));
+    render(<Screen world={w} />);
+    const before = titles();
+    rowMenu('MC2', 'Move up');
+    await act(async () => void fireEvent.click(within(workspaceBar()).getByRole('button', { name: 'Save' })));
+    await press(cardsUndo());
+    await waitFor(() => expect(titles()).toEqual(before));
+    expect(cardsUndo()).toBeDisabled();
+  });
+
+  it('after a part failure only what was stored is in Undo', async () => {
+    const w = world();
+    w.send.mockImplementationOnce(async (input) => {
+      const all = (await removing(w)(input)) as Stored;
+      const left = (target: Stored['items'][number]['target']) => target.kind === 'move' || (target.kind === 'delete' && target.itemId === ACT.sermon);
+      return {
+        ...all,
+        status: 'partial',
+        items: all.items.map((item) => (left(item.target) ? { ...item, state: 'not-stored' as const } : item)),
+        changes: all.changes.filter((change) => change.itemId !== ACT.sermon),
+      };
+    });
+    show(w);
+    deleteRow('MC2');
+    deleteRow('Sermon');
+    menu('Slow Songs', 'Move up');
+    await save();
+    expect(sent(w).moves).toHaveLength(1);
+    // What was not stored is dropped, so Cards can step back through what was.
+    fireEvent.click(barButton('Cancel'));
+    toCards();
+    await press(cardsUndo());
+    await waitFor(() => expect(titles()).toContain('MC2'));
+    expect(w.actions.restoreActivity).toHaveBeenCalledTimes(1);
+    expect(w.actions.moveActivity).not.toHaveBeenCalled();
+    expect(cardsUndo()).toBeDisabled();
   });
 });
 

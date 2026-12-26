@@ -32,6 +32,38 @@ export function moveTo<T>(rows: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
+/** One row's move, with the rows it passed, nearest first, in the order as it stood then. */
+export interface RowMove {
+  id: number;
+  direction: MoveDirection;
+  passed: number[];
+}
+
+/**
+ * The moves that take `before` to `after`, one row at a time, where only the rows in `moved` changed place.
+ * Each is made on the order the one before it left, so undoing them newest first gives `before` exactly, also
+ * when rows crossed each other. A row in only one of the two orders (removed or added) is left out.
+ */
+export function movesBetween(before: readonly number[], after: readonly number[], moved: ReadonlySet<number>): RowMove[] {
+  const target = after.filter((id) => before.includes(id));
+  let order = before.filter((id) => after.includes(id));
+  /** The rows that already read in `after`'s order. */
+  const placed = new Set(order.filter((id) => !moved.has(id)));
+  const moves: RowMove[] = [];
+  target.forEach((id, index) => {
+    if (placed.has(id)) return;
+    const above = target.slice(0, index).reverse().find((other) => placed.has(other));
+    const from = order.indexOf(id);
+    const to = above === undefined ? 0 : order.filter((other) => other !== id).indexOf(above) + 1;
+    placed.add(id);
+    if (to === from) return;
+    const passed = to > from ? order.slice(from + 1, to + 1) : order.slice(to, from).reverse();
+    order = moveTo(order, from, to);
+    moves.push({ id, direction: to > from ? 'down' : 'up', passed });
+  });
+  return moves;
+}
+
 /** The single-step moves (the existing move path) that take a row from one position to another. */
 export function stepsBetween(from: number, to: number): MoveDirection[] {
   return Array.from({ length: Math.abs(to - from) }, () => (to > from ? 'down' : 'up'));

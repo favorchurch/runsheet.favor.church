@@ -88,7 +88,7 @@ import {
   type TeamViewId,
 } from './model';
 import { PreacherNotesDisclosure, PreacherNotesSection, usePreacherNotes } from './PreacherNotes';
-import { DROP_TO_CANCEL, RELEASE_TO_CANCEL } from './reorder';
+import { DROP_TO_CANCEL, RELEASE_TO_CANCEL, movesBetween } from './reorder';
 import type { OnRoleSaved } from './rolePicker/useRolePicker';
 import { BackLink } from './states';
 import { captureReadingAnchor, restoreReadingAnchor, type ReadingAnchor } from './readingPosition';
@@ -1250,7 +1250,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     return true;
   };
 
-  // A draft's Save stored something: the rows take it, and Undo in Cards can step back what was saved.
+  // A draft's Save stored something: the rows take it, and Undo can step back what was saved.
   storedRef.current = (before, result) => {
     const held = rowsRef.current;
     const merged = takeAnswer({ ...plan, activities: held }, before, result).plan.activities;
@@ -1259,18 +1259,38 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     apply(() => merged);
     history.keepLent();
     history.seal();
+    // Undo takes the newest step first, and each needs the rows as the steps recorded after it leave them: typed
+    // values are recorded first, then the rows taken out, then the moves, and the rows made last.
     for (const change of result.changes) {
-      if (change.kind === 'field') {
-        const row = held.find((one) => one.id === change.itemId);
-        if (!row || !fieldSync) continue;
-        recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
-        history.seal();
-      } else if (change.kind === 'made') {
-        const row = merged.find((one) => one.id === change.itemId);
-        if (!row) continue;
-        noteAdded(change.itemId, row);
-        commands?.added(change.itemId);
+      if (change.kind !== 'field' || !fieldSync) continue;
+      const row = held.find((one) => one.id === change.itemId);
+      if (!row) continue;
+      recordCellChange(history, row, change.field, change.after, { snapshot, columns: plan.columns, songs });
+      history.seal();
+    }
+    const gone = result.changes.flatMap((change) => {
+      if (change.kind !== 'deleted') return [];
+      const at = held.findIndex((row) => row.id === change.itemId);
+      return at < 0 ? [] : [{ ...change, at }];
+    });
+    // The lowest first: the top one comes back first, so each finds the rows that were above it.
+    for (const { itemId, restore, at } of gone.sort((a, b) => b.at - a.at)) {
+      keepRemoved(restore, held[at]!);
+      commands?.removed(itemId, restore);
+    }
+    // Moves made in the reordering state are its own record, made as it ends (useReorder's onMoved).
+    if (!(reorderHandle.current?.active && reorderHandle.current.canUndo)) {
+      const stored = new Set(result.items.flatMap((item) => (item.target.kind === 'move' && item.state === 'stored' ? [item.target.itemId] : [])));
+      for (const move of movesBetween(held.map((row) => row.id), merged.map((row) => row.id), stored)) {
+        commands?.moved(move.id, move.direction, move.passed);
       }
+    }
+    for (const change of result.changes) {
+      if (change.kind !== 'made') continue;
+      const row = merged.find((one) => one.id === change.itemId);
+      if (!row) continue;
+      noteAdded(change.itemId, row);
+      commands?.added(change.itemId);
     }
     actions?.refresh?.();
   };
