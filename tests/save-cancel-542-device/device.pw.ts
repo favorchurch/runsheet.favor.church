@@ -93,13 +93,18 @@ test('a sign-out the app starts by itself after a version change keeps the draft
   await typeDraft(page);
 
   // The browser holds an older major version: the next page load is turned into a sign-out by the app.
-  await context.addCookies([{ name: 'favor-connect-major-version', value: '1', url: baseURL! }]);
+  // Cleared first: WebKit keeps the value it holds when one is added over it.
+  await context.clearCookies({ name: 'favor-connect-major-version' });
+  await context.addCookies([{ name: 'favor-connect-major-version', value: '1', domain: new URL(baseURL!).hostname, path: '/' }]);
   const asked: string[] = [];
   page.on('request', (request) => asked.push(request.url()));
+  // The sign-in page would start a sign-in by itself and leave while it is still loading, which WebKit reports as a
+  // page error of the dev server's own script. Marked as after a sign-out, it waits: the sign-out is what is checked.
+  await context.addCookies([{ name: 'runsheet_signed_out', value: '1', domain: new URL(baseURL!).hostname, path: '/' }]);
   await page.reload();
   expect(asked.some((url) => url.includes('/api/auth/logout?clearAllCookies=1'))).toBe(true);
-  // Signed out, the sign-in page starts a sign-in by itself: it ends at the stand-in before the person goes on.
-  await page.waitForURL(/\/authorize\?/);
+  await page.waitForURL(/\/signin/);
+  await page.waitForLoadState('networkidle');
 
   await open(page);
   await expect(found(page)).toContainText('1 change to MC2 from');
@@ -117,8 +122,9 @@ test('sign out with Discard removes the draft', async ({ page }) => {
   await page.locator('.v3-rail').getByRole('button', { name: /^Account:/ }).click();
   await page.getByRole('link', { name: 'Sign out' }).click();
   await page.getByRole('dialog', { name: /^Save changes/ }).getByRole('button', { name: 'Discard' }).click();
-  // The person's own sign-out ends on the sign-in page, which waits there.
+  // The person's own sign-out ends on the sign-in page, which waits there. It finishes loading before it is left.
   await page.waitForURL(/\/signin/);
+  await page.waitForLoadState('networkidle');
 
   await open(page);
   await expect(row(page, 'MC2')).toBeVisible();

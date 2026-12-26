@@ -178,29 +178,10 @@ function warn(event: BeforeUnloadEvent) {
   event.returnValue = '';
 }
 
-/** How the browser restored scroll before something was unsaved; null while nothing is. */
-let restored: ScrollRestoration | null = null;
-
-/**
- * The browser's own scroll restore is off for the entry with unsaved work: WebKit can put an entry's scroll back
- * late, after the hold here has ended, and leave the page at the top.
- */
-function ownScroll(unsaved: boolean): void {
-  if (unsaved) {
-    restored ??= window.history.scrollRestoration ?? 'auto';
-    window.history.scrollRestoration = 'manual';
-  } else if (restored !== null) {
-    window.history.scrollRestoration = restored;
-    restored = null;
-  }
-}
-
 /** The browser's warning is listened for only while something is unsaved (a listener costs the page its cache). */
 export function screenChanged(): void {
-  const unsaved = screens.some((screen) => screen.dirty());
-  if (unsaved) window.addEventListener('beforeunload', warn);
+  if (screens.some((screen) => screen.dirty())) window.addEventListener('beforeunload', warn);
   else window.removeEventListener('beforeunload', warn);
-  ownScroll(unsaved);
 }
 
 export function register(screen: LeaveScreen): () => void {
@@ -269,8 +250,6 @@ function onPop(event: PopStateEvent) {
       return;
     }
     returning = false;
-    // Back on the entry that holds the work, which may not be the one that was marked.
-    if (hasUnsaved()) ownScroll(true);
     const next = afterReturn;
     afterReturn = null;
     if (next) {
@@ -288,6 +267,9 @@ function onPop(event: PopStateEvent) {
     arrived(step);
     return;
   }
+  // The place as Back was pressed, before the browser moves the page to the other entry's own: the event of the
+  // person's last scroll may not have come yet.
+  if (!pending && !releaseScroll) lastY = window.scrollY;
   // Nothing else hears this step: it is undone, and repeated only if the person chooses to leave.
   event.stopImmediatePropagation();
   const to = step ?? position - 1;
