@@ -555,6 +555,8 @@ describe('a draft kept from an earlier visit', () => {
     typeMinutes('All-In Huddle', '20');
     await tick();
     first.unmount();
+    // The next visit starts in Cards: the address kept the Table's view.
+    window.history.replaceState(null, '', '/');
     render(<Screen world={w} />);
     return { w, dialog: await screen.findByRole('dialog', { name: 'Pick up your unsaved changes?' }) };
   }
@@ -562,8 +564,11 @@ describe('a draft kept from an earlier visit', () => {
   it('is about the runsheet, and Continue opens the Table with its marks', async () => {
     const { w, dialog } = await leftBehind();
     expect(dialog).toHaveTextContent('1 change to this runsheet');
+    expect(screen.queryByRole('table', { name: 'Table grid', hidden: true })).toBeNull();
     fireEvent.click(within(dialog).getByRole('button', { name: 'Continue' }));
     await waitFor(() => expect(barText()).toBe('1 change not saved'));
+    // The draft's own change of view is not a way out: nothing is asked.
+    expect(screen.queryByRole('dialog', { name: 'Save 1 change?' })).toBeNull();
     expect(cellOf(minutes('All-In Huddle'))).toHaveClass('v3-dm-changed');
     expect(w.requests()).toBe(0);
   });

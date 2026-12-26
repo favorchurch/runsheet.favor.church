@@ -494,7 +494,7 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (step && step.from === channelId && compare?.active && parseView(window.location.search).view !== 'compare') compare.clear();
     return false;
   }
-  const { cancelRestore } = useViewParam({
+  const { cancelRestore, keepDraft } = useViewParam({
     onStep: onHistoryStep,
     current: { view: comparing ? 'compare' : bulk ? 'bulk' : 'timeline', with: others },
     bulkAvailable,
@@ -995,8 +995,13 @@ function WorkspaceView(props: ServiceWorkspaceProps) {
     if (compare?.settling) compare.clear();
     props.onLayoutChange?.(next);
   };
-  openTableRef.current = () => showLayout('bulk');
-  openCardsRef.current = () => showLayout('timeline');
+  /** The draft opening the view its changes are in (runsheet 542). */
+  const showDraftView = (next: WorkspaceLayout) => {
+    if ((next === 'bulk') !== bulk) keepDraft();
+    showLayout(next);
+  };
+  openTableRef.current = () => showDraftView('bulk');
+  openCardsRef.current = () => showDraftView('timeline');
   const changeLayout = (next: WorkspaceLayout) => {
     if (!draft.on) return showLayout(next);
     draft.ask(() => {
