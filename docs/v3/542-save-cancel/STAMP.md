@@ -11,7 +11,8 @@
 - B3 A new activity has no "Changed" tags: its title line already says it is a draft. Tags stay for edits of an existing activity.
 - B4 People and Songs keep their add controls in the editor, also when empty.
 
-## Not stamped
-- K1 Key roles stored at once, outside the shared Save: OPEN. Rico is being asked. Nothing about Key roles is built or worded until main sends his answer. This covers DESIGN.md section K1, the Key roles row of the table, the t-roles pictures and item 9 of the text list.
+## Key roles (K1): stamped 2026-12-26
+- K1 Key roles stored at once, outside the shared Save: STAMPED as designed. Rico was asked and chose "Save at once (Recommended)". His answer was passed on by rico-mode main on 2026-12-26.
+- This covers DESIGN.md section K1, the Key roles row of the table, the t-roles pictures and item 9 of the text list, all at the same commit 829c98f0 and content hash 806e1fec90fc.
 
 This is design approval only. It is not approval to merge or deploy. Final design acceptance of the built screens is a separate step.

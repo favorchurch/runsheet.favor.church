@@ -1,11 +1,11 @@
 # Handoff: Save and Cancel for new activities and edits (#542)
 
-Design R1 is GOLD STAMPED, 2026-12-26 10:13 Manila, by rico-mode main in marathon mode. This is main's stamp, not Rico's own. Target: commit 829c98f0 on branch `design/542-save-cancel` (local branch in the worktree `runsheet.favor.church-wt-542`, not pushed), content hash 806e1fec90fc, base origin/main 897896f2. Folder `docs/v3/542-save-cancel`: read DESIGN.md first, then STAMP.md. Pictures are in `evidence/shots`, named `<scene>-<width>.png`, 28 scenes at 390, 820 and 1440. How to run the prototype is in PROVENANCE.md.
+Design R1 is GOLD STAMPED, 2026-12-26 10:13 Manila, by rico-mode main in marathon mode. This is main's stamp, not Rico's own. Target: commit 829c98f0 on branch `design/542-save-cancel` (pushed to origin), content hash 806e1fec90fc, base origin/main 897896f2. Folder `docs/v3/542-save-cancel`: read DESIGN.md first, then STAMP.md. Pictures are in `evidence/shots`, named `<scene>-<width>.png`, 28 scenes at 390, 820 and 1440. How to run the prototype is in PROVENANCE.md.
 
 Rico's ask, 2026-12-26: "Runsheet: new activities shouldn't save immediately. There should be a save / cancel . Also edits should be like that." For the Table view: "One save for all and make sure to capture when things aren't saved and they try to exit."
 
-## Not stamped: Key roles (K1)
-Whether key roles keep saving at once, outside the shared Save, is open with Rico. Do not build or word anything about Key roles until main sends his answer. Ignore DESIGN.md section K1, the Key roles row of its table, the `t-roles` pictures and item 9 of its text list until then. Read-only check to do meanwhile: does Rock message the person when a key role is picked.
+## Key roles (K1): stamped
+Key roles keep saving at once, outside the shared Save, as designed. Rico chose "Save at once (Recommended)" on 2026-12-26, passed on by rico-mode main. Build DESIGN.md section K1, the Key roles row of its table, the `t-roles` pictures and item 9 of its text list. Read-only check still to do before building it: does Rock message the person when a key role is picked. If it does, bring that back to main before building.
 
 ## What to build
 The rule: nothing typed, picked, dragged or deleted in a runsheet reaches the server before Save. Until then it is a draft on the device and nobody else sees it. DESIGN.md sections D1 to D8 and the table "Draft or stored at once" are the target.
@@ -69,7 +69,7 @@ Names, numbers and times are fixture content. The structure and wording are the 
 Architecture, data, tests and performance are the engineers' choice within the repo's rules.
 
 ## Acceptance
-Match the pictures at 390, 820 and 1440 for every scene, with B1 to B4 applied and without the Key roles scene. The 21 checks in `evidence/checks.json` describe the behaviour to reproduce. If something cannot be matched, or a real conflict with the design appears, stop that part and bring it back to main before changing the target. Final design acceptance of the built screens is a separate step, and so are merge and deploy.
+Match the pictures at 390, 820 and 1440 for every scene, with B1 to B4 applied, the Key roles scene included. The 21 checks in `evidence/checks.json` describe the behaviour to reproduce. If something cannot be matched, or a real conflict with the design appears, stop that part and bring it back to main before changing the target. Final design acceptance of the built screens is a separate step, and so are merge and deploy.
 
 Not checked in the design, to check in the build: a real phone and its keyboard, pinch zoom at 50% and 200%, smallest and largest text, section heading rows, a screen reader, measured contrast, the Classic look.
 
