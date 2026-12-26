@@ -202,11 +202,12 @@ describe('what is shown', () => {
   });
 
   it('keeps a duration with seconds to the second through the draft and a kept copy', () => {
-    const draft = make([set(ACT.mc1, 'DURATION', '4.5'), add(ACT.mc1, 'Prayer', '4.5')]);
+    // 4:30 as Rock stores it.
+    const draft = make([set(ACT.mc1, 'DURATION', '4.500000'), add(ACT.mc1, 'Prayer', '4.500000')]);
     const kept = rebaseDraft(plan, JSON.parse(JSON.stringify(draft)) as RunsheetDraft);
     expect(row(kept, ACT.mc1).durationMinutes).toBe(4.5);
     const input = toSaveInput(plan, kept)!;
-    expect(input.fields[0].value).toBe('4.5');
+    expect(input.fields[0].value).toBe('4.500000');
     expect(input.newRows[0].durationMinutes).toBe(4.5);
     expect(row(undoDraft(plan, undoDraft(plan, kept)), ACT.mc1).durationMinutes).toBe(3);
   });
